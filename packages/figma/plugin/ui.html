@@ -48,7 +48,7 @@
     if (m.type === 'file') { file = m.file; version = m.version || null; hello(); }
     if (m.type === 'config') setApi(m.api);
     if (m.type === 'ack') postJson('figma/ack', { id: m.id, uiFocused: !!m.uiFocused }).catch(() => {});
-    if (m.type === 'linked') postJson('figma/linked', { cap: m.cap, linked: m.linked, total: m.total, missingFonts: m.missingFonts, file }).catch(() => {});
+    if (m.type === 'linked') postJson('figma/linked', { cap: m.cap, linked: m.linked, total: m.total, missingFonts: m.missingFonts, missingFamilies: m.missingFamilies, swappedFonts: m.swappedFonts, file }).catch(() => {});
     if (m.type === 'tree') { try { const r = await fetch(`${API}/api/figma/cap?cap=${m.cap}`).then((x) => x.json()); toCode({ type: 'tree', cap: m.cap, tree: r.tree || null, label: r.label, thread: r.threadId || null }); dot('on'); } catch (e) { dot('off'); say(`Could not reach Stardust: ${e.message}`); } }
     if (m.type === 'edits') sendEdits(m);
     if (m.type === 'closed') { await chain; postJson('figma/closed', { cap: m.cap }).catch(() => {}); }

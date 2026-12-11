@@ -27,6 +27,12 @@ overlay's Figma tool.
 - **The plugin** (`plugin/`, a development plugin of Figma Desktop) fetches the part's tree, links each layer to its node by place, size,
   tag and text, records each linked layer's look as CSS (its baseline) and, on every change, sends what differs from it. `plugin/COVERAGE.md`
   says which of Figma's change properties are sent; `node plugin/coverage.mjs` checks it against Figma's current typings.
+- **Fonts.** The importer names a font by the page's CSS family, which is often the site's own alias (`interVariable`, `"Inter var"`,
+  `proxima-nova`). Before a part's look is recorded, the plugin shows each missing font as the same family among Figma's fonts, matched by
+  its name without case, spaces, dashes or a variable suffix, keeping the style or the nearest weight of the same slant; the page is not
+  changed. A font Figma still lacks is named on the page: on a site whose fonts come from Adobe Fonts, with a link to activate them (Figma
+  uses fonts activated through Creative Cloud); on the Node host, with an offer to make the site's font files installable, when their
+  licence allows installing them on your computer.
 - **The server** (`src/module.mjs`, `src/figma.mjs`) keeps captures and their accumulated edits per page and space (another visitor of the
   page does not get a designer's edits), and sends edits to the page: in memory on the Node host; on a Worker host, through the relay.
 
@@ -88,4 +94,5 @@ plugins run in Figma Desktop only; Figma in the browser needs the plugin publish
 - Not sent back yet: duplicated or new layers; text re-wrapping when a frame is made narrower in Figma (the page re-wraps).
 - Polygon clip-paths on elements with content stay boxes. CSS without a Figma equivalent (filters other than blur, `mask-image`, 3D
   transforms) comes in as the importer decides.
-- Fonts are made installable on the Node host only; on a Worker host a missing font is named.
+- The site's font files are made installable on the Node host only, and variable fonts are not split into their weights; on a Worker host
+  a missing font is named.
