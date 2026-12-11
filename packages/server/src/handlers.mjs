@@ -159,7 +159,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space;
   const gatedNow = () => ctx.env?.SL_CODE && !(typeof body.code === 'string' && body.code.length === ctx.env.SL_CODE.length && [...ctx.env.SL_CODE].every((c, i) => c === body.code[i]));
 
-  // routes of the modules this server was made with (createHandler({ modules })): Save to EDS, Figma, Express… live outside the core
+  // routes of the modules this server was made with (createHandler({ modules })): Refine in Figma (packages/figma), and a deployment's own (Save to EDS, Express…)
   { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, scopeOps, reachOf, siteEdit };
     for (const m of modules) { if (!m.route) continue; const r = await m.route(kit); if (r) return r; } }
   // edit on the page (EDIT.md): a stretch of the designer's own edits as one entry, the net change updated in place (lines), kept as a proposal

@@ -1,0 +1,19 @@
+{
+  "name": "Stardust",
+  "id": "stardust-dev",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": [
+    "figma"
+  ],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["none"],
+    "devAllowedDomains": [
+      "http://localhost:4330"
+    ],
+    "reasoning": "Stardust: fetches the part opened from a web page and sends the designer's edits back to that page."
+  },
+  "enablePrivatePluginApi": true
+}

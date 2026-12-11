@@ -10,6 +10,7 @@ Three pieces, usable apart:
 | `packages/overlay` | The overlay: selection, comment threads, changes and versions. One script, host-agnostic: mount it in any page or app. |
 | `packages/extension` | A Chrome extension that puts the overlay on any page you visit. |
 | `packages/server` | The API behind the overlay: threads, versions, the design agent and its model calls. Runs on Node (`packages/node`) or Cloudflare Workers (`packages/worker`). |
+| `packages/figma` | Optional module, Refine in Figma: a part of the page goes to Figma as layers, edits there show on the page and become a change (its server module, host routes, overlay add-on, Figma plugin and relay; see its README). |
 
 You bring the model key; the server never ships with one.
 
@@ -187,7 +188,7 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
   sign-in, and where.
 - **modules**: features outside the core, each `{ name, features, route(kit), open?(route), reset?(ctx, where) }`. A feature no module
   provides is reported as off, and the overlay hides its tools. Both hosts put `waitUntil` on `ctx`, also without `forwarded`; a module
-  passes it a promise for work that must finish after the response.
+  passes it a promise for work that must finish after the response. `packages/figma` is one, with the host routes and overlay add-on it brings.
 
 ## Tests
 
