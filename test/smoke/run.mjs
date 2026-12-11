@@ -68,6 +68,20 @@ async function demo(browser) {
     await step('Gallery and Split view are not in the toolbar (not ready yet); Versions is', async () => { for (const q of ['.bar .svs', '.bar .sps']) if (await $(q).isVisible()) throw new Error(`${q} is showing`); if (!(await $('.bar .views').isVisible())) throw new Error('Versions is missing'); });
     await step('the versions menu', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .views').click(); await $('.menu [data-v=""]').waitFor(); await page.keyboard.press('Escape'); });
     await step('the toolbar Ask: a request about the page', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .ask').click(); await $('.xaskbar input').waitFor(); if (!(await $('.xaskbar input').evaluate((i) => i.placeholder)).startsWith('Ask for a change to this page')) throw new Error('not the page ask'); await page.keyboard.press('Escape'); if (await $('.xaskbar').count()) throw new Error('Esc did not close it'); });
+    // a change made for every page in another tab (the component canvas, kept in the site's list) shows here without a reload: when this tab
+    // comes back into view, and when another tab of the site says its changes moved
+    await step("a change made for every page in another tab shows here without a reload", async () => {
+      const space = await page.evaluate(() => localStorage.getItem('sl:space')); const url = `${API}/demo`;
+      const post = (route, body) => fetch(`${API}/api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, space, ...body }) }).then((r) => r.json());
+      const t = (await post('threads', { selector: '.hero h1', text: 'on the canvas' })).thread; if (!t) throw new Error('no thread');
+      const keep = (id, color) => post('edit/keep', { threadId: t.id, entryId: `ed${id}`, proposalId: `pe${id}`, ops: [{ op: 'style', css: `.hero h1 { color: ${color}; }` }], lines: ['Heading colour'], reach: { level: 'block', block: 'hero' } });
+      const colour = () => heading.evaluate((h) => getComputedStyle(h).color);
+      const r1 = await keep('sitetab1', 'rgb(1, 2, 3)'); if (r1.error) throw new Error(r1.error);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForFunction(() => getComputedStyle(document.querySelector('.hero h1')).color === 'rgb(1, 2, 3)', null, { timeout: 5000 }).catch(async () => { throw new Error(`back in view: the heading is ${await colour()}`); });
+      const r2 = await keep('sitetab1', 'rgb(4, 5, 6)'); if (r2.error) throw new Error(r2.error);
+      const other = await page.context().newPage(); try { await other.goto(`${API}/demo`); await other.evaluate((sp) => new BroadcastChannel('stardust-site-changes').postMessage({ space: sp, path: '/demo' }), space); await page.waitForFunction(() => getComputedStyle(document.querySelector('.hero h1')).color === 'rgb(4, 5, 6)', null, { timeout: 5000 }).catch(() => {}); } finally { await other.close(); }
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.hero h1')).color === 'rgb(4, 5, 6)', null, { timeout: 5000 }).catch(async () => { throw new Error(`told by another tab: the heading is ${await colour()}`); });
+      await post('thread/delete', { threadId: t.id }); });
     await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
