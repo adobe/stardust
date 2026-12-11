@@ -1,0 +1,93 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Stardust smoke test: the overlay on the demo page (packages/node/demo), headless, injected as the extension injects it, against its own
+// API (test/smoke/server.mjs: a fixed fake model, so no key and nothing billed) on a fresh state (a temp dir: your threads and versions are
+// never touched).
+//   node test/smoke/run.mjs            every step
+//   --headed                           watch it
+// A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
+const HEADED = process.argv.includes('--headed');
+const PORT = 4394; const API = `http://127.0.0.1:${PORT}`;
+const T = (s) => s * 1000;
+
+async function startApi() {
+  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-'));
+  const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', SL_STATE: state };
+  const proc = spawn(process.execPath, [path.join(HERE, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
+  proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
+  await new Promise((ok, no) => { const t = setTimeout(() => no(new Error(`the API did not start:\n${log}`)), 15000); proc.stdout.on('data', () => { if (/Stardust →/.test(log)) { clearTimeout(t); ok(); } }); proc.on('exit', () => no(new Error(log))); });
+  console.log(log.trim().split('\n').map((l) => `  ${l}`).join('\n'));
+  return { stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
+}
+
+const steps = [];
+async function demo(browser) {
+  await rm(OUT, { recursive: true, force: true }); await mkdir(OUT, { recursive: true });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // what the extension sets before it injects (the designer's name, so the name prompt stays away)
+  await ctx.addInitScript(({ api }) => { window.__SL_API = api; try { localStorage.setItem('sl:name', 'Sam'); } catch {} }, { api: API });
+  const page = await ctx.newPage(); const problems = [];
+  page.on('pageerror', (e) => { if (/\/(overlay|capture)\.js/.test(e.stack || '')) problems.push(`overlay error: ${e.message}`); });
+  page.on('requestfinished', async (rq) => { const u = rq.url(); if (!u.startsWith(`${API}/api/`)) return; const r = await rq.response().catch(() => null); if (!r) return;
+    const route = new URL(u).pathname.slice(5); if (r.status() >= 500) problems.push(`API ${r.status()} on ${route}`);
+    if ((r.headers()['content-type'] || '').includes('event-stream')) { const body = await r.text().catch(() => ''); for (const l of body.split('\n')) if (l.includes('"type":"error"')) problems.push(`${route}: ${JSON.parse(l.slice(6)).message}`); } });
+  page.on('request', (rq) => { const u = new URL(rq.url()); if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !u.protocol.startsWith('data')) problems.push(`a request off this machine: ${u.origin}`); });
+  const $ = (s) => page.locator(`#stardust-host ${s}`);
+  let n = 0;
+  const step = async (label, fn) => { const s0 = Date.now(); const before = problems.length;
+    try { await fn(); if (problems.length > before) throw new Error(problems.slice(before).join('; ')); steps.push({ label, ok: true, ms: Date.now() - s0 }); }
+    catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); throw e; }
+    finally { await page.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`) }).catch(() => {}); } };
+  const ask = async (text, timeout) => { const before = await $('.card .entries > .en:not(.work)').count(); await $('.card:not(.min) .reply textarea').fill(text); await $('.card:not(.min) .reply textarea').press('Enter');
+    await page.waitForFunction(([b]) => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= b + 2; }, [before], { timeout }); };
+  const patches = () => page.evaluate(() => Object.keys(window.__slPatches || {}).length);
+  const heading = page.locator('.hero h1');
+  try {
+    await step('open the page with the overlay', async () => { await page.goto(`${API}/demo`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.bar').waitFor({ timeout: 15000 }); });
+    await step('point at a part: its breadcrumb', async () => { if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: 10000 }); const t = await $('.xchip.ghost').innerText(); if (!/Section 1/.test(t) || !/Heading/.test(t)) throw new Error(`the breadcrumb says ${JSON.stringify(t)}`); });
+    await step('click it: the ask card', async () => { await heading.click(); await $('.xchip:not(.ghost) textarea').waitFor({ timeout: 10000 }); const ph = await $('.xchip:not(.ghost) textarea').getAttribute('placeholder'); if (ph !== 'Ask about Heading…') throw new Error(`the field says ${JSON.stringify(ph)}`); if (await $('.card:not(.min)').count()) throw new Error('a comment was made before anything was asked'); });
+    {
+      await step('a change from Stardust', async () => { const p = await patches(); await $('.xchip:not(.ghost) textarea').fill('Make this heading bolder and a little larger.'); await $('.xchip:not(.ghost) textarea').press('Enter');
+        await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.xchip:not(.ghost)') && !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= 2; }, null, { timeout: T(60) }); if ((await patches()) <= p) throw new Error('no change came back'); const tt = await $('.card:not(.min) .hd .ttl').innerText(); if (!/Hero heading weight/.test(tt)) throw new Error(`the card's title is "${tt}"`); });
+      await step('its switch: off, then on', async () => { await page.waitForFunction(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.card .en.work'), null, { timeout: T(20) }); const sw = $('.card:not(.min) .acts [data-show]').last(); await sw.click(); await page.waitForTimeout(400); if (await patches()) throw new Error('the change is still on the page'); await sw.click(); await page.waitForTimeout(400); if (!(await patches())) throw new Error('the change did not come back'); });
+    }
+    await step('Gallery and Split view are not in the toolbar (not ready yet); Versions is', async () => { for (const q of ['.bar .svs', '.bar .sps']) if (await $(q).isVisible()) throw new Error(`${q} is showing`); if (!(await $('.bar .views').isVisible())) throw new Error('Versions is missing'); });
+    await step('the versions menu', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .views').click(); await $('.menu [data-v=""]').waitFor(); await page.keyboard.press('Escape'); });
+    await step('the toolbar Ask: a request about the page', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .ask').click(); await $('.xaskbar input').waitFor(); if (!(await $('.xaskbar input').evaluate((i) => i.placeholder)).startsWith('Ask for a change to this page')) throw new Error('not the page ask'); await page.keyboard.press('Escape'); if (await $('.xaskbar').count()) throw new Error('Esc did not close it'); });
+    await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
+    // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
+    // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
+    await step('a direct-flow page: ready() once its comments are loaded, then the direction card', async () => { const url = `${API}/demo?direct`;
+      const space = await page.evaluate(() => localStorage.getItem('sl:space')); // the comment is made in the space this browser reads
+      const made = await page.request.post(`${API}/api/threads`, { data: { url, space, selector: '.hero h1', label: 'Heading', text: 'A comment from before' } }); if (!made.ok()) throw new Error(`the comment was not made (${made.status()})`);
+      await page.addInitScript(() => { window.__slReady = []; (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-ready', setup: (kit) => ({ ready: () => window.__slReady.push([kit.state.threads.length, !!kit.$('.startwrap .dir')]) }) }); });
+      await page.goto(url); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.startwrap .dir').waitFor({ timeout: 15000 });
+      const told = await page.evaluate(() => window.__slReady); if (JSON.stringify(told) !== '[[1,false]]') throw new Error(`the add-on was told ${JSON.stringify(told)}, not once with the one comment and before the direction card`); });
+  } catch {}
+  if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });
+  await ctx.close();
+}
+
+const api = await startApi();
+const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
+const t0 = Date.now();
+try { await demo(browser); } finally { await browser.close(); await api.stop(); }
+const ok = steps.every((s) => s.ok);
+console.log(`${ok ? '✓' : '✗'} demo (${Math.round((Date.now() - t0) / 1000)} s)`);
+for (const s of steps) console.log(`   ${s.skipped ? '–' : s.ok ? '✓' : '✗'} ${s.label}  ${(s.ms / 1000).toFixed(1)} s${s.error ? `\n     ${s.error}` : ''}`);
+console.log(`\nScreenshots: ${path.relative(process.cwd(), OUT)}/`);
+process.exit(ok ? 0 : 1);

@@ -1,0 +1,12 @@
+{
+  "name": "stardust",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "start": "node packages/node/server.mjs",
+    "test": "npm test --workspace @adobe/stardust-server && npm test --workspace @adobe/stardust-extension",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "engines": { "node": ">=20" }
+}

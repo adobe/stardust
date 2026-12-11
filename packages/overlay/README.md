@@ -1,0 +1,173 @@
+# @adobe/stardust-overlay
+
+The Stardust overlay: one classic script (`src/overlay.js`, plus `src/capture.js` for saving references) that puts Stardust on any page.
+It talks to a Stardust server (`packages/node` or `packages/worker`) and never edits the page's source: changes are DOM patches the
+server keeps as views.
+
+## Three ways in
+
+**The Chrome extension** (`packages/extension`) injects it into the page and sends its API calls through the extension's background
+(`transport: 'bridge'`).
+
+**A script tag** mounts it at once:
+
+```html
+<script src="https://your-stardust-server/overlay.js" data-api="https://your-stardust-server" data-mode="viewer"></script>
+```
+
+When the page's host signs the person in and forwards the overlay's calls through a path on its own origin:
+
+```html
+<script src="/tools/stardust/overlay.js"
+  data-api="https://preview.example.test/tools/stardust"
+  data-mode="viewer"
+  data-auth="forwarded"></script>
+```
+
+**An app** loads it with `data-manual` and mounts it when it wants to:
+
+```html
+<script src="/overlay.js" data-manual></script>
+<script>
+  Stardust.mount({
+    api: 'https://your-stardust-server',
+    mode: 'app',
+    user: { name: 'Ada' },
+    headers: { authorization: `Bearer ${appToken}` },   // on every API call
+    // or a fetch of your own (it must return a Response; streamed replies are read from its body)
+    // fetch: (url, init) => myFetch(url, init),
+    off: ['versions'],
+  });
+</script>
+```
+
+The same forwarded-mode mount through JavaScript is:
+
+```html
+<script src="/tools/stardust/overlay.js" data-manual></script>
+<script>
+  Stardust.mount({
+    api: 'https://preview.example.test/tools/stardust',
+    mode: 'viewer',
+    auth: 'forwarded',
+  });
+</script>
+```
+
+A second `mount()` toggles the overlay, as a second click on the extension's icon does.
+
+A site that installs the overlay with a script tag steps aside for the Stardust extension. When the extension has marked the page
+(`data-stardust-extension` on `<html>`, set before the page's scripts run), the site's copy does not mount and dispatches
+`stardust:extension-wanted` on `document`. The extension answers by putting in its own overlay, which already holds the person's sign-in.
+An app that calls `mount()` itself is not affected. A script tag with `data-auth="forwarded"` also keeps the page's copy: its forwarded API
+path is the one the host signs in, so replacing it with the extension would lose that identity. If the forwarded copy mounted first, a later
+click on the extension's icon shows and hides that copy, including its sign-in gate. If another, non-forwarded overlay mounted first, the
+forwarded script leaves it as it is, does not mount, and warns once in the console. In either order, a later overlay script leaves
+`window.Stardust` connected to the copy that mounted, so add-ons registered or finishing their load afterwards still run there.
+
+## Options
+
+| Option | | |
+|---|---|---|
+| `api` | string | The address the overlay's calls go to: normally a server origin; in forwarded mode, an origin and forwarding path on the page's host. Default: the origin the script was loaded from. |
+| `mode` | `'extension'` \| `'viewer'` \| `'app'` | `viewer` is a page served for people without the extension (its save controls wait for a sign-in when the server asks for one). |
+| `transport` | `'fetch'` \| `'bridge'` | `bridge` only inside the extension. Forwarded mode ignores `bridge`. Default `fetch`. |
+| `fetch` | function | Used instead of `window.fetch` for API calls (`fetch` transport). |
+| `headers` | object | Added by the fetch transport to calls made by the overlay's `api()` and streamed replies, including `kit.api`; the extension bridge does not add mount headers. In forwarded mode they are not added to `auth/me`, images, the usage beacon, add-on scripts or `kit.net`. |
+| `user` | `{ name }` | The designer's name on their comments; asked for when missing (except in `viewer` mode). |
+| `code` | string | The server's passcode, when it has one (`SL_CODE`). |
+| `model`, `effort` | string | The model and effort for Stardust's replies, where the server lets the designer pick. |
+| `board` | string | The inspiration board's id (default: this browser's space). |
+| `pageUrl` | string | The page's identity when it is served from elsewhere (a hosted copy, a dev server). |
+| `off` | string[] | Tools to hide, added to the ones the server switches off (`identify` → `off`). |
+| `auth` | `false` \| `'forwarded'` \| `{ signIn, required, label }` | The sign-in, instead of asking the server (`GET /api/auth/config`). |
+
+## Sign-in
+
+When the server asks for one (`GET /api/auth/config` → `{ required: true, signIn: 'https://…' }`), the overlay sends the designer to that
+website with `back` and `state`; the website returns to `back` with `#sl-session=…&sl-state=…`, and the page keeps only that Stardust
+session (`x-sl-session` on every call). Without a sign-in configured, nothing of it shows.
+
+With `data-auth="forwarded"` or `auth: 'forwarded'`, the page's host owns the sign-in. The overlay keeps no session, sends no
+`x-sl-session`, asks `auth/me` for the person, and offers no sign-in or sign-out. The host must serve the forwarding path, add the
+person's sign-in when it forwards a call, and never forward an `x-sl-session` header from the page.
+
+The forwarded server answers `auth/me` with the person, and answers `401` when the host's sign-in has ended. Only a route that wants a
+passcode answers `401 {"error":"passcode"}`. Any other `401` from the API's own address replaces the overlay with a reload gate; a `401`
+from another service is returned to the add-on without ending the sign-in. The gate stops the overlay's own requests to `api`, closes
+add-on lines opened through `kit.net` and its sockets, and refuses calls through the add-on kit. A streamed
+overlay reply is cancelled when the gate arrives while its body is being read; if its headers arrive after the gate, its body is cancelled
+without being read. Images keep their own addresses as on a page without forwarded mode. With an API at a bare origin, `/api/`, the overlay
+script and each exact add-on, redesign thumbnail, design image, design data or prototype address the overlay builds count as the API's. A failed API image
+asks `auth/me` at most once in thirty seconds, whatever its address or the answer to the check; failures while a check is under way share
+it, so a later `401` there raises the gate. If the toolbar was tucked away on a narrow page, the gate brings it back; showing the overlay
+through `toggle()` or another `mount()` does too. The gate does not stop an add-on that calls the page's own `fetch`.
+
+The start does not wait for `auth/me`. An `auth/me` failure alone leaves the person unknown while the overlay starts; `404` hides the
+person button through later checks unless one answers with a person. A known person stays shown while a later check is pending. An error
+from `identify`, or a network failure reaching it, shows “The overlay could not start.” with the API's words (or “The API could not be
+reached.”) and a Try again button. Try again starts `identify` and `auth/me` together. An older non-`401` `auth/me` answer is ignored; an
+older non-passcode `401` still brings the gate. A successful retry shows none of the earlier failure. A later `503` is an ordinary error
+returned to its caller; callers that report errors may show a toast, while the shown or hidden person state changes only when an
+`auth/me` check answers.
+
+## Add-ons
+
+A feature that lives outside the core (in another tool, or behind a service of your own) is an add-on: a script that registers itself
+with `Stardust.use(addon)`. A server module names the scripts it brings (`{ name, features, overlay: ['my-addon.js'] }`, see
+`createHandler({ modules })`); `identify` lists the ones whose feature is on (`addons`), and the overlay loads each from the API's origin
+(or, inside the extension, from the extension: a plugin of its background lists it in `scripts`). An app may also include an add-on's
+script itself, before or after the overlay.
+
+```js
+(() => {
+  const addon = { name: 'my-tool', feature: 'my-tool', css: '.reply .mt { … }',
+    setup(kit) {
+      return {
+        tools: (thread) => '<button class="mt" title="Open in my tool">…</button>',
+        card: (card, thread) => card.querySelector('.reply .mt')?.addEventListener('click', () => kit.toast('Opening…')),
+      };
+    } };
+  (window.__slAddons = window.__slAddons || []).push(addon); window.Stardust?.use?.(addon);
+})();
+```
+
+`feature` ties the add-on to the server's switches: when the server reports it off (`identify` → `off`), the add-on is not set up.
+`setup(kit)` runs once, after the server has answered `identify`, and returns the hooks. Every hook is optional.
+
+| Hook | Called | Returns |
+|---|---|---|
+| `tools(thread)` | building a comment card's tool row | HTML for the add-on's buttons |
+| `card(el, thread)` | after a card is built | (wire the buttons and the add-on's entries) |
+| `entry(thread, entry, acts)` | rendering an entry | HTML for an entry of the add-on's own (`acts`: the entry's switches), or `null` |
+| `entryKey(entry)` | deciding whether a card needs rebuilding | a short string that changes when the add-on's entry does |
+| `toggle(thread, entry)` | the folded card's switches, for an entry with no change | HTML for a switch, or `''` |
+| `keep(threadId)` | before a reply, a resolve, a save | a promise: live work in the add-on becomes a change first |
+| `live()` | deciding whether the page has unsaved edits | `true` while the add-on holds live work |
+| `marks({ seen, box })` | drawing the marks over the page | (`box(key, rect, className, zoomed)` places one) |
+| `saved(version)` | after Save / Save as new | `'started'` when the add-on takes it further and says so itself |
+| `versionSub(version)` | a version's line in the versions menu | the line's status text, or `null` |
+| `versionRow(version)` | a version's row in the versions menu | HTML for buttons at the end of the row |
+| `versionsMenu(menuEl)` | after the versions menu opens | (wire those buttons) |
+| `ready()` | when the page's threads and versions are loaded and drawn (with the overlay as a reload left it), on every page whose rows load; on a page whose `flow` is `direct`, before its direction card opens, when it opens (a card the add-on starts gives way to it). Again each time the page's rows are loaded again (signing in, Reset this page). Not for an add-on set up after that | |
+| `reset()` | Reset this page | |
+| `relay(message)` | a message from another frame (a split, a wall) | `true` when it was the add-on's own |
+
+`kit` is what an add-on may use of the overlay: `api(route, body, method, headers)`, `apiBase`, `assets`, `bridged`, `space`, `mode`,
+`load(script)` (another script, the same way), `bridge(message)`, `net` (with the extension `{ json, stream }`; in forwarded mode
+`{ fetch, out, json, stream, socket }`; otherwise `null`), `touch()`,
+`state` (threads, views, `off`…), `patches`, `root` (the overlay's shadow root), `host`, `$(selector)`, `esc`, `ago`, `avatar`, `nameOf`,
+`icons`, `showTgl`, `toast`, `startCard`, `render`, `track`, `dropDrafts`, `applyPatch`, `removePatch`, `setShown`, `selsOf`, `selectorFor`,
+`labelFor`, `saveDraft`, `hashOf`, `b64of`, `signIn` (`{ isSignIn, signedOut, needed, hint }`, plus `onEnded` in forwarded mode;
+`onEnded(fn)` registers `fn` for the forwarded-mode gate and returns an unsubscribe function; the add-on stops its own timers or live work in `fn`),
+`versions` (`{ current, edited, apply, lit,
+redraw, settled }`), `plan(version)` (a version's changes sorted into the site's code: per block, the shared styles, images, what is left)
+and `reach` (`{ of(thread), label(reach), sel(element, level) }`: the level picked on a comment's card, and the selector a change is written
+with at that level). An op whose target is a mark the add-on set itself (`[data-slp="…"]`) stays on its page at any level.
+These are the overlay's internals as they are today, not a stable interface yet.
+
+In forwarded mode an add-on makes its own calls through `kit.net` (or `kit.api`), and a `401` from the API's own address raises the same gate.
+A call made with the page's own `fetch` is outside that gate. `kit.net.fetch()` and `kit.net.json()` accept an address as a string, a `URL` or a
+`Request`, and headers as a plain object, a `Headers` object or a list of pairs; every header except `x-sl-session` is kept. `kit.net.stream()` returns `{}` when the stream ends normally and
+`{ error, status }` when the answer is not OK or has no body. `kit.bridge()` answers immediately that forwarded mode has no bridge. After a
+socket's first error, `kit.net.socket()` asks `auth/me`; this may raise the gate when the host sign-in ended.

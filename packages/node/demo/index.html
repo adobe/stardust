@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fieldnote · Notes that stay where you left them</title>
+<meta name="description" content="A demo page for Stardust: a fictional product, written for trying the overlay.">
+<style>
+  :root { --ink: #1d1b16; --paper: #fbf8f1; --muted: #6b665c; --accent: #2f5d50; --line: #e4ddcf; --radius: 10px; font-family: Georgia, 'Times New Roman', serif; color: var(--ink); background: var(--paper); }
+  * { box-sizing: border-box; } body { margin: 0; line-height: 1.55; }
+  header, main > section, footer { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding-top: 20px; padding-bottom: 20px; font-family: system-ui, sans-serif; }
+  header .brand { font-weight: 700; letter-spacing: .02em; } header nav a { margin-left: 20px; color: var(--muted); text-decoration: none; font-size: 15px; }
+  .hero { padding-top: 72px; padding-bottom: 72px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 48px; align-items: center; }
+  .hero h1 { font-size: 52px; line-height: 1.08; margin: 0 0 20px; font-weight: 400; }
+  .hero p { font-size: 19px; color: var(--muted); margin: 0 0 28px; }
+  .button { display: inline-block; background: var(--accent); color: #fff; padding: 12px 22px; border-radius: var(--radius); text-decoration: none; font-family: system-ui, sans-serif; font-size: 15px; }
+  .hero .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; font-family: system-ui, sans-serif; font-size: 15px; box-shadow: 0 10px 30px rgba(29, 27, 22, .06); }
+  .hero .card .tag { display: inline-block; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 10px; }
+  .features { padding-top: 24px; padding-bottom: 72px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .features article { border-top: 2px solid var(--ink); padding-top: 16px; } .features h2 { font-size: 22px; font-weight: 400; margin: 0 0 8px; } .features p { margin: 0; color: var(--muted); font-family: system-ui, sans-serif; font-size: 15px; }
+  .pricing { padding-top: 48px; padding-bottom: 80px; border-top: 1px solid var(--line); }
+  .pricing h2 { font-size: 34px; font-weight: 400; margin: 0 0 28px; } .plans { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; font-family: system-ui, sans-serif; }
+  .plan { border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; background: #fff; } .plan h3 { margin: 0 0 4px; font-size: 18px; } .plan .price { font-size: 30px; margin: 8px 0 12px; } .plan ul { margin: 0 0 20px; padding-left: 18px; color: var(--muted); }
+  footer { padding-top: 32px; padding-bottom: 48px; color: var(--muted); font-family: system-ui, sans-serif; font-size: 14px; border-top: 1px solid var(--line); }
+  @media (max-width: 760px) { .hero, .features, .plans { grid-template-columns: 1fr; } .hero h1 { font-size: 38px; } header nav { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Fieldnote</div>
+  <nav><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#pricing">Sign in</a></nav>
+</header>
+<main>
+  <section class="hero">
+    <div>
+      <h1>Notes that stay where you left them</h1>
+      <p>Fieldnote pins what you write to the place it is about: a paragraph, a photo, a line in a spreadsheet. Come back a month later and it is still there.</p>
+      <a class="button" href="#pricing">Start for free</a>
+    </div>
+    <div class="card">
+      <span class="tag">New</span>
+      <p><strong>Shared notebooks.</strong> Invite a colleague to a page and see their notes next to yours, in a colour of their own.</p>
+    </div>
+  </section>
+  <section class="features" id="features">
+    <article><h2>Pinned, not filed</h2><p>A note belongs to what it describes, so there is no folder to choose and nothing to file away later.</p></article>
+    <article><h2>Quiet by default</h2><p>Notes fold into a dot until you hover them. Your page stays readable; your thoughts stay close.</p></article>
+    <article><h2>Yours to export</h2><p>Every note is plain text with a link back to its place. Take them anywhere, any time.</p></article>
+  </section>
+  <section class="pricing" id="pricing">
+    <h2>Simple pricing</h2>
+    <div class="plans">
+      <div class="plan"><h3>Personal</h3><div class="price">Free</div><ul><li>Unlimited notes</li><li>Three notebooks</li></ul><a class="button" href="#">Start writing</a></div>
+      <div class="plan"><h3>Team</h3><div class="price">$6 <small>per person / month</small></div><ul><li>Shared notebooks</li><li>Comments and mentions</li></ul><a class="button" href="#">Try it for 30 days</a></div>
+    </div>
+  </section>
+</main>
+<footer>Fieldnote is a fictional product: this page exists to try Stardust on.</footer>
+</body>
+</html>

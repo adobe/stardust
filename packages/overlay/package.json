@@ -1,0 +1,3 @@
+{ "name": "@adobe/stardust-overlay", "version": "0.1.0", "private": true,
+  "description": "The Stardust overlay: one classic script, mountable in any page or app (window.Stardust.mount).",
+  "main": "src/overlay.js", "files": ["src/overlay.js", "src/capture.js"] }

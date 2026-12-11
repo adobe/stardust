@@ -1,0 +1,10 @@
+{
+  "name": "@adobe/stardust-node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stardust on Node: the API and the overlay's scripts on your machine",
+  "exports": { ".": "./server.mjs" },
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "@adobe/stardust-server": "0.1.0" }
+}

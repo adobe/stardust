@@ -1,0 +1,294 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Stardust — background. Click the icon: inject the bridge (isolated world) and the overlay (main world, so patches see the page's own JS).
+// The bridge relays API calls here; fetching from the extension is exempt from the page's CSP and local-network rules.
+// The Stardust server is the one set in the options (no default): until there is one, the icon opens the options.
+// Identity: everything the overlay asks of Stardust goes through here, and only here does anything to do with the designer's identity live:
+// the page (and every script of it, since the overlay runs in the page's own world) never holds a session or a token.
+//  - Sign-in, when the server asks for one (GET /api/auth/config: { required, signIn }): the toolbar's Sign in opens the server's sign-in
+//    website with this extension's id and a nonce; that website (and only its origin) hands back a token, traded at once with the server for a
+//    session and dropped. The session is added to the server's requests here.
+//  - The network: the server's own origin only, with the session; anything else only as a plain GET for a stylesheet or an image (the board's
+//    captures), without cookies. A page cannot use the extension to reach other sites or to send its tokens elsewhere.
+//  - Plugins (plugins.js; none in the open-source build) get copies of a request to the server before it goes (beforeApi), e.g. to have the
+//    designer confirm it in the extension's own page. A reply ends the request; a URL beyond the configured server address means nothing is
+//    sent. They may return plain string headers, a string body for a non-GET/HEAD request or a URL under that address; after headers are added,
+//    later plugins may only add headers or reply. They may also offer scripts the overlay loads from the extension (scripts).
+import { plugins } from './plugins.js';
+import { applyBeforeApi } from './before-api.js';
+// the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
+const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+const apiBase = async () => String((await chrome.storage.sync.get('api')).api || (await built).api || '').replace(/\/$/, '');
+const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
+// what the server asks of the people who use it (kept for the session, per server)
+async function authConfig(api) { api = api || (await apiBase()); if (!api) return null; const k = `authcfg:${api}`; const { [k]: had } = await chrome.storage.session.get(k); if (had) return had;
+  const c = await fetch(`${api}/api/auth/config`, { credentials: 'omit', cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const signIn = typeof c?.signIn === 'string' && /^https:\/\//.test(c.signIn) ? c.signIn.replace(/\/$/, '') : null; const cfg = { required: !!c?.required, signIn };
+  if (c) await chrome.storage.session.set({ [k]: cfg }); return cfg; }
+// the session, for the server it was made with, until shortly before it ends
+async function signedIn() { const { auth: a } = await chrome.storage.local.get('auth'); if (!a?.session) return null; if (a.api !== (await apiBase()) || !(a.exp > Date.now() + 60e3)) return null; return a; }
+const pub = (a) => (a ? { name: a.name, first: a.first, email: a.email } : null);
+async function tellAll(a) { for (const t of await chrome.tabs.query({})) chrome.tabs.sendMessage(t.id, { __slAuth: { me: pub(a) } }).catch(() => {}); }
+async function signIn(fromTab) { const cfg = await authConfig(); if (!cfg?.signIn) return; const state = hex(16); await chrome.storage.session.set({ signin: { state, tab: fromTab ?? null, at: Date.now() } });
+  await chrome.tabs.create({ url: `${cfg.signIn}/?${new URLSearchParams({ ext: chrome.runtime.id, state })}`, ...(fromTab != null ? { openerTabId: fromTab } : {}) }); }
+async function signOut() { const { auth: a } = await chrome.storage.local.get('auth'); await chrome.storage.local.remove('auth');
+  if (a?.session) fetch(`${a.api}/api/auth/logout`, { method: 'POST', credentials: 'omit', headers: { 'x-sl-session': a.session } }).catch(() => {}); tellAll(null); }
+// the token from the server's sign-in website (only that origin; the manifest's externally_connectable must name it), traded for a session
+chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type !== 'sl-signin') return;
+  (async () => { const cfg = await authConfig(); if (!cfg?.signIn || sender.origin !== new URL(cfg.signIn).origin) return reply({ error: 'Not the sign-in website of this Stardust server.' });
+    const { signin } = await chrome.storage.session.get('signin');
+    if (!signin || m.state !== signin.state || Date.now() - signin.at > 15 * 60e3) return reply({ error: 'This sign-in was not started from the Stardust toolbar.' });
+    await chrome.storage.session.remove('signin'); const api = await apiBase();
+    const r = await fetch(`${api}/api/auth/session`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: String(m.token || '') }) }).then((x) => x.json()).catch(() => ({ error: 'Stardust could not be reached.' }));
+    if (!r.session) return reply({ error: r.error || 'Stardust could not sign you in.' });
+    const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.local.set({ auth: a }); reply({ name: r.name, email: r.email }); tellAll(a);
+    if (sender.tab?.id) setTimeout(() => chrome.tabs.remove(sender.tab.id).catch(() => {}), 1200); if (signin.tab != null) chrome.tabs.update(signin.tab, { active: true }).catch(() => {}); })();
+  return true; });
+// the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
+for (const pl of plugins) pl.setup?.({ apiBase, hex });
+const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
+// the options page's Sign in / Sign out
+chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.url || '').startsWith(chrome.runtime.getURL('options.html'))) return;
+  if (m?.type === 'sl-options-auth') { if (m.signin) signIn(null); else signOut(); return; }
+  if (m?.type === 'sl-options-authcfg') { chrome.storage.session.remove(`authcfg:${m.api || ''}`).then(() => authConfig(m.api)).then((c) => reply(c)); return true; } });
+// The overlay stays on its tab across reloads and navigations until the designer closes it (its ×, or the icon): the tabs it is on are kept
+// for the session, and a page loading in one gets it back. A restore (or the veil's ask) never toggles an overlay already there.
+const onKey = (tabId) => `on:${tabId}`; const injecting = new Map();
+// A frame of the wall (opts.frameId) gets it too: its zoom is the tab's times the frame's scale, and opts.wall says which frame it is
+function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; if (injecting.has(k)) return injecting.get(k); const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
+async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, frameIds: [opts.frameId] } : { tabId };
+  if (opts.restore) { const [{ result: there } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: () => !!window.__stardustLive }); if (there) return;
+    // a split pane reloaded can come back at normal zoom: it takes its partner's again (a reference pane, its own 50%)
+    const pt = !opts.frameId && zoomed.has(tabId) && (await partnerOf(tabId)); if (pt != null && pt !== false) { const [a, b] = await Promise.all([chrome.tabs.getZoom(tabId), ownZoom.has(tabId) ? ownZoom.get(tabId) : chrome.tabs.getZoom(pt)]).catch(() => [1, 1]); if (a !== b) await chrome.tabs.setZoom(tabId, b).catch(() => {}); } }
+  const { code = '', model = '', effort = '' } = await chrome.storage.sync.get(['code', 'model', 'effort']); const api = await apiBase(); if (!api) { chrome.runtime.openOptionsPage(); return; }
+  await chrome.scripting.executeScript({ target, files: ['bridge.js'] });
+  const zoom = (await chrome.tabs.getZoom(tabId).catch(() => 1)) * (opts.wall?.s || 1);
+  // one inspiration board and one name across every site (a page's own storage is per origin)
+  let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
+  await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl) => { window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null] });
+  await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
+  // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
+  if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
+}
+chrome.action.onClicked.addListener(async (tab) => { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return; } if (tab.id && /^https?:/.test(tab.url || '')) inject(tab.id); });
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '')) return; const k = onKey(tabId);
+  if ((await chrome.storage.session.get(k))[k]) inject(tabId, { restore: true }).catch(() => {}); });
+// the veil asks for the overlay on a draft opened by "Redesign this page", so the run continues there without a click
+chrome.runtime.onMessage.addListener((m, sender) => { if (m?.type === 'sl-inject' && sender.tab?.id) inject(sender.tab.id, { restore: true });
+  // a save made in a child frame goes to the top frame's overlay, which crops the picture and keeps it
+  if (m?.type === 'sl-frame-saved' && sender.tab?.id) chrome.tabs.sendMessage(sender.tab.id, { __slFrameSaved: { id: m.id, href: m.href, rect: m.rect, vw: m.vw, ref: m.ref } }, { frameId: 0 }).catch(() => {}); });
+// The wall (the split chevron's Wall, or #sl-wall): the overlay lays five frames over the page, this page down the middle and two pages
+// stacked on each side (the overlay's wallOpen). Here: which pages, the overlay in each frame once it loads, and changes between them.
+// the four around (0, 1 left; 2, 3 right; top first): the designer's page in each, to be followed to other pages from there
+function wallUrls(url) { const u = new URL(url); u.hash = ''; return [u.href, u.href, u.href, u.href]; }
+// the wall's frames on a tab, one key each (wall:<tab>:<name> → { id: frame id, url: the page it shows }; kept for the session, the service worker
+// forgets between events). The page a frame shows decides which changes reach it (wallcast below)
+const wallKey = (tabId) => `wall:${tabId}:`; const wallFrames = async (tabId) => Object.entries(await chrome.storage.session.get(null)).filter(([k]) => k.startsWith(wallKey(tabId))).map(([k, v]) => [k, typeof v === 'number' ? { id: v, url: '' } : v]);
+const wallForget = async (tabId) => chrome.storage.session.remove((await wallFrames(tabId)).map(([k]) => k)); chrome.tabs.onRemoved.addListener((tabId) => { wallForget(tabId); });
+// a page's path, as two frames compare theirs: no host, hash or query, no .html or trailing index
+const pathOf = (u) => { try { return (new URL(u).pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1')) || '/'; } catch { return String(u || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; } };
+// a frame of the wall has loaded (also after a link followed in it): found by its name, given the overlay, and sent the page's changes
+async function wallFrame(tabId, f) { const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ({ name: window.name, url: location.href }) }).catch(() => []);
+  const hit = all.find((x) => x.frameId && x.result?.name === f.name); if (!hit) throw new Error('That frame of the wall is not there.');
+  await chrome.storage.session.set({ [wallKey(tabId) + f.name]: { id: hit.frameId, url: hit.result.url } });
+  await inject(tabId, { restore: true, frameId: hit.frameId, wall: { role: f.role, s: f.s } });
+  chrome.tabs.sendMessage(tabId, { __slRelay: { type: 'wall-sync' } }, { frameId: 0 }).catch(() => {}); }
+// Stylesheets from another domain, for a capture running in a frame or a background tab (the page itself cannot read them)
+chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m?.type !== 'sl-fetch') return; let u; try { u = new URL(m.url); } catch { reply({ text: '' }); return; } if (!/^https?:$/.test(u.protocol)) { reply({ text: '' }); return; }
+  fetch(u.href, { credentials: 'omit' }).then((r) => (r.ok && /^text\/css\b/.test(r.headers.get('content-type') || '') ? r.text() : '')).then((text) => reply({ text: text.slice(0, 3e6) }), () => reply({ text: '' })); return true; });
+// Follow a gallery shot to the real site (INFUSE.md): open it in a background tab, outline its sections, let the API say which
+// one the shot shows, capture that one with the same capture, and keep it with the reference. The tab closes when done.
+async function follow(origin, id, url) { let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
+  const { code = '' } = await chrome.storage.sync.get(['code']); const api = await apiBase(); if (!api) return; const { board } = await chrome.storage.local.get('board');
+  const a = await signedIn(); const post = (route, body) => fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify({ board, code, ...body }) }).then((r) => r.json());
+  const tell = (m) => chrome.tabs.sendMessage(origin, { __slFollowed: { id, host, ...m } }, { frameId: 0 }).catch(() => {});
+  let tab = null;
+  try { tab = await chrome.tabs.create({ url, active: false });
+    await new Promise((ok) => { const t = setTimeout(done, 25000); function done() { clearTimeout(t); chrome.tabs.onUpdated.removeListener(on); ok(); } function on(tid, info) { if (tid === tab.id && info.status === 'complete') done(); } chrome.tabs.onUpdated.addListener(on); });
+    await new Promise((ok) => setTimeout(ok, 2500));
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
+    const [{ result: outline }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__slCapture.outline() });
+    const loc = await post('board/locate', { id, url, outline }); if (loc.error) throw new Error(loc.error);
+    if (loc.index == null) { const r = await post('board/source', { id, url, miss: loc.why || 'not found' }); tell({ miss: true, entry: r.entry }); return; }
+    const [{ result: pack }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (i) => window.__slCapture.packAt(i), args: [loc.index] });
+    const r = await post('board/source', { id, url, pack, section: outline.sections[loc.index] }); if (r.error) throw new Error(r.error); tell({ entry: r.entry });
+  } catch (e) { tell({ error: String(e?.message || e).slice(0, 120) }); }
+  finally { if (tab) chrome.tabs.remove(tab.id).catch(() => {}); for (const t of await chrome.tabs.query({})) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); } }
+// Save mode in child frames (component previews in iframes): the capture script goes into every frame, then each is told on / off
+async function frames(tabId, on) { if (on) await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['capture.js'] }).catch(() => {}); chrome.tabs.sendMessage(tabId, { __slFrameSave: on }).catch(() => {}); }
+// Split view (Chrome 155+): the redesign opens as a tab paired with the page it redesigns, both zoomed to show desktop layouts
+// in half a window. The two overlays talk through here (scroll, run steps); a tab's partner is the other tab of its split.
+// the page Chrome's split view opens with (chrome/common/webui_url_constants.h, kChromeUISplitViewNewTabPageURL); if it cannot be opened, a new tab
+const NATIVE_SPLIT_PAGE = 'chrome://tab-search.top-chrome/split_new_tab_page.html';
+const zoomed = new Set(); const ownZoom = new Map(); const splitZoom = new Map(); const partners = new Map(); const zoomFor = (win) => Math.max(0.4, Math.min(1, Math.round(((win.width || 1440) / 2 / 1440) * 100) / 100));
+async function partnerOf(tabId) { if (partners.has(tabId)) return partners.get(tabId);
+  const t = await chrome.tabs.get(tabId).catch(() => null); if (!t || t.splitViewId == null || t.splitViewId === -1) return null;
+  const p = (await chrome.tabs.query({ windowId: t.windowId })).find((x) => x.splitViewId === t.splitViewId && x.id !== tabId); if (p) { partners.set(tabId, p.id); partners.set(p.id, tabId); } return p?.id ?? null; }
+// where the reference's part sits on its page (#sl-model&sl-at=…), handed to the overlay as well: a page's own router may rewrite the hash first
+const atOf = (url) => { try { return new URLSearchParams(String(url).split('#')[1] || '').get('sl-at') || ''; } catch { return ''; } };
+async function split(tab, url, zoom) {
+  if (typeof chrome.tabs.createSplit !== 'function') throw new Error('Split view needs Chrome 155 or later.');
+  // already in a split, a page to open (a reference clicked with another one beside the page): it replaces the other pane
+  if (url) { const pt = await partnerOf(tab.id); if (pt != null) return replacePane(pt, url, zoom); }
+  // the toolbar's split view, no URL: Chrome's own split frame beside the page (the pick-a-tab page its split view opens with), both panes at 50%;
+  // once a site loads in that pane it is zoomed again (if the pick page could not be) and gets the overlay (Save mode for a reference opened with #sl-model)
+  if (!url) { const z = 0.5; await chrome.tabs.setZoomSettings(tab.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(tab.id, z); zoomed.add(tab.id); splitZoom.set(tab.id, z);
+    const mk = (u) => chrome.tabs.create({ ...(u ? { url: u } : {}), splitWithTabId: tab.id, active: true, openerTabId: tab.id });
+    const nt = await mk(NATIVE_SPLIT_PAGE).catch(() => mk()); partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
+    try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); zoomed.add(nt.id); } catch {}
+    const on = async (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; const t = await chrome.tabs.get(nt.id).catch(() => null); if (!t || !/^https?:/.test(t.url || '')) return;
+      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} inject(nt.id, { save: /#sl-model\b/.test(t.url) }).catch(() => {}); };
+    chrome.tabs.onUpdated.addListener(on); const gone = (tid) => { if (tid !== nt.id) return; chrome.tabs.onUpdated.removeListener(on); chrome.tabs.onRemoved.removeListener(gone); }; chrome.tabs.onRemoved.addListener(gone); return { tabId: nt.id, zoom: z }; }
+  const z = zoomFor(await chrome.windows.get(tab.windowId));
+  for (const id of [tab.id]) { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, z); zoomed.add(id); splitZoom.set(id, z); }
+  const nt = await chrome.tabs.create({ url, splitWithTabId: tab.id, active: true, openerTabId: tab.id });
+  // a new tab can only be zoomed once it has its URL (before that the extension has no access to it)
+  // a reference opened beside the page asks for its own zoom (50%): the whole page at a glance, its saved part marked
+  const nz = zoom > 0 ? zoom : z; if (zoom > 0) ownZoom.set(nt.id, nz); splitZoom.set(nt.id, nz);
+  zoomed.add(nt.id); for (let i = 0; i < 40; i += 1) { try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, nz); break; } catch { await new Promise((r) => setTimeout(r, 150)); } }
+  partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
+  // a model opened beside the page (Infuse): it gets the overlay once loaded, in Save mode (the overlay reads #sl-model)
+  if (/#sl-model\b/.test(url)) { const on = (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
+  return { tabId: nt.id, zoom: nz }; }
+// the other pane of a split loads the page instead, at the zoom asked for (a reference, 50%) or the split's. A navigation resets a per-tab zoom:
+// it is set again once the new page is in the pane and once more when loaded, then the page gets its overlay (Save mode, the saved part marked);
+// the overlay that was there is not restored. The same page again (another part of it) is reloaded at the new address, so it is marked anew
+async function replacePane(pt, url, zoom) {
+  const base = (u) => String(u || '').split('#')[0]; const cur = await chrome.tabs.get(pt); const same = base(cur.url) === base(url);
+  await chrome.storage.session.remove(onKey(pt));
+  const nz = zoom > 0 ? zoom : (splitZoom.get(pt) ?? (await chrome.tabs.getZoom(pt).catch(() => 0.5)));
+  if (zoom > 0) ownZoom.set(pt, nz); else ownZoom.delete(pt); splitZoom.set(pt, nz); zoomed.add(pt);
+  const fit = () => chrome.tabs.setZoomSettings(pt, { mode: 'automatic', scope: 'per-tab' }).then(() => chrome.tabs.setZoom(pt, nz)).catch(() => {});
+  const stop = () => chrome.tabs.onUpdated.removeListener(on);
+  const on = async (tid, info, t) => { if (tid !== pt || !/^https?:/.test(t.url || '')) return; if (info.status === 'loading') { fit(); return; } if (info.status !== 'complete') return;
+    stop(); await fit(); if (/#sl-model\b/.test(url)) inject(pt, { save: true, at: atOf(url) }).catch(() => {}); };
+  chrome.tabs.onUpdated.addListener(on); setTimeout(stop, 60e3);
+  if (same) await chrome.scripting.executeScript({ target: { tabId: pt }, func: (u) => { history.replaceState(null, '', u); location.reload(); }, args: [url] });
+  else await chrome.tabs.update(pt, { url });
+  return { tabId: pt, zoom: nz }; }
+// the overlay scales its own UI back to normal size when its page is zoomed
+chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => { chrome.tabs.sendMessage(tabId, { __slZoom: newZoomFactor }).catch(() => {}); });
+// unsplit (by the designer, in Chrome's own UI): the pages go back to their normal zoom. Read from the tab's zoom settings, not from memory
+// (the service worker forgets between events, and an extension reload forgets everything): a tab out of a split still zoomed per tab gets
+// Chrome's own zoom back, per site, so ⌘0 and the zoom menu work on it again
+const inSplit = (t) => !!t && t.splitViewId != null && t.splitViewId !== -1;
+async function unzoom(tabId) { zoomed.delete(tabId); ownZoom.delete(tabId); splitZoom.delete(tabId); const st = await chrome.tabs.getZoomSettings(tabId).catch(() => null); if (st?.scope !== 'per-tab') return;
+  await chrome.tabs.setZoom(tabId, 0).catch(() => {}); await chrome.tabs.setZoomSettings(tabId, { mode: 'automatic', scope: 'per-origin' }).catch(() => {}); }
+// a page loading outside a split (a tab left zoomed reloaded): the same; not one being split right now (zoomed here, not yet in its split)
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status === 'complete' && /^https?:/.test(tab.url || '') && !inSplit(tab) && !zoomed.has(tabId)) unzoom(tabId); });
+// a tab joins or leaves a split: its overlay lights its split icon, or not (a click on the lit icon unsplits)
+chrome.tabs.onUpdated.addListener((tabId, info) => { if (!('splitViewId' in info)) return; chrome.tabs.sendMessage(tabId, { __slSplit: inSplit(info) }).catch(() => {}); const p = partners.get(tabId); partners.delete(tabId); if (p != null) partners.delete(p);
+  // out of a split: back to normal zoom, but only once it stays out. A tab picked on Chrome's pick-a-tab pane replaces that pane: the page beside it
+  // leaves its split for a moment and is in a new one right after, and must keep its zoom
+  if (info.splitViewId === -1) { setTimeout(async () => { const t = await chrome.tabs.get(tabId).catch(() => null); if (t && !inSplit(t)) unzoom(tabId); }, 600); return; }
+  joined(tabId).catch(() => {}); });
+// a tab in a split we zoomed (picked on the pick-a-tab pane, dragged in, or the page beside it back in a split): both panes at the split's zoom;
+// a pane that asked for its own zoom (a reference at 50%) keeps it. A tab new to the split gets the overlay, like a site loaded in the pick pane
+async function joined(tabId) { const pt = await partnerOf(tabId); if (pt == null) return;
+  // which pane is ours: remembered here, or (the service worker forgot) still zoomed per tab, which only a split of ours does
+  const ours = []; for (const id of [tabId, pt]) { if (zoomed.has(id) || splitZoom.has(id)) ours.push(id); else { const [st, zz] = await Promise.all([chrome.tabs.getZoomSettings(id), chrome.tabs.getZoom(id)]).catch(() => []); if (st?.scope === 'per-tab' && zz && zz !== 1) { ours.push(id); splitZoom.set(id, zz); } } }
+  if (!ours.length) return;
+  const z = splitZoom.get(ours[0]) ?? (await chrome.tabs.getZoom(ours[0]).catch(() => 0.5));
+  for (const id of [tabId, pt]) { const want = splitZoom.get(id) ?? z; const fresh = !zoomed.has(id); zoomed.add(id); splitZoom.set(id, want);
+    const now = await chrome.tabs.getZoom(id).catch(() => null); if (now !== want) { try { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, want); } catch {} }
+    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '')) inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } }
+chrome.tabs.onRemoved.addListener((tabId) => { chrome.storage.session.remove(onKey(tabId)); const p = partners.get(tabId); partners.delete(tabId); if (p != null) { partners.delete(p); chrome.tabs.sendMessage(p, { __slRelay: { type: 'gone' } }).catch(() => {}); } zoomed.delete(tabId); ownZoom.delete(tabId); splitZoom.delete(tabId); });
+// A block's canvas, opened from the overlay: in a new tab right after the page's, the overlay put on it when it has loaded (as the on:<tab>
+// flag does for a reload), and the site's consent manager kept from loading in it: declarativeNetRequest session rules for that tab alone,
+// added before it navigates (it is made blank first) and gone with the tab. Only a canvas of the sender's own site, so a page cannot open
+// other addresses through the extension. Back: the page's tab again, the canvas's closed.
+const CMP_DOMAINS = ['cookielaw.org', 'onetrust.com', 'cookiepro.com', 'cookiebot.com', 'privacy-center.org', 'didomi.io', 'trustarc.com', 'truste.com', 'usercentrics.eu', 'quantcast.com', 'osano.com',
+  'cookieyes.com', 'cdn-cookieyes.com', 'iubenda.com', 'sp-prod.net', 'privacy-mgmt.com', 'ketchcdn.com', 'termly.io', 'axept.io', 'cookie-script.com', 'consensu.org', 'trustcommander.net', 'cookiefirst.com', 'consentmanager.net'];
+const CMP_PATHS = ['otSDKStub', 'otBannerSdk', 'optanon'];
+const CMP_TYPES = ['script', 'xmlhttprequest', 'sub_frame', 'stylesheet', 'image', 'font'];
+// rule ids from a counter kept for the session (tab ids are too large to derive them from), each canvas tab its own run of ids
+const cmpIds = (base) => [0, ...CMP_PATHS.map((_, i) => i + 1)].map((k) => base + k);
+const cmpRules = (tabId, base) => { const [first, ...rest] = cmpIds(base); return [{ id: first, priority: 1, action: { type: 'block' }, condition: { tabIds: [tabId], requestDomains: CMP_DOMAINS, resourceTypes: CMP_TYPES } },
+  ...CMP_PATHS.map((f, i) => ({ id: rest[i], priority: 1, action: { type: 'block' }, condition: { tabIds: [tabId], urlFilter: f, resourceTypes: CMP_TYPES } }))]; };
+const canvasKey = (tabId) => `cvopener:${tabId}`;
+async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
+  if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(u.searchParams.has('sl-component') || u.pathname.startsWith('/system/components'))) throw new Error('Not a canvas of this site.');
+  const { cvRuleNext: base = 1 } = await chrome.storage.session.get('cvRuleNext'); await chrome.storage.session.set({ cvRuleNext: base + 10 });
+  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
+  try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: cmpIds(base), addRules: cmpRules(t.id, base) });
+    await chrome.storage.session.set({ [onKey(t.id)]: true, [canvasKey(t.id)]: { opener: from.id, base } });
+    await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
+  return { tabId: t.id }; }
+async function canvasBack(me) { const k = canvasKey(me?.id); const { [k]: cv } = await chrome.storage.session.get(k); const opener = cv?.opener; if (opener == null) return { ok: false };
+  const o = await chrome.tabs.get(opener).catch(() => null); if (!o) return { ok: false };
+  await chrome.tabs.update(o.id, { active: true }); await chrome.windows.update(o.windowId, { focused: true }).catch(() => {}); chrome.tabs.remove(me.id).catch(() => {}); return { ok: true }; }
+chrome.tabs.onRemoved.addListener((tabId) => { chrome.storage.session.get(canvasKey(tabId)).then((x) => { const cv = x[canvasKey(tabId)]; if (!cv) return;
+  chrome.storage.session.remove(canvasKey(tabId)); chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: cmpIds(cv.base) }).catch(() => {}); }); });
+chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-live') return;
+  // an answer to a page that has gone (navigated, closed, or put in the back/forward cache, which closes its port) goes nowhere, quietly:
+  // posting on a closed port throws, and the catch that reports an error would throw again
+  { const post = port.postMessage.bind(port); let gone = false; port.onDisconnect.addListener(() => { gone = true; void chrome.runtime.lastError; }); port.postMessage = (msg) => { if (gone) return; try { post(msg); } catch { gone = true; } }; }
+  port.onMessage.addListener(async (m) => { if (m.ping) return; const { id, url, init, stream, binary } = m;
+    const me = port.sender?.tab;
+    if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
+    // the overlay shown or closed on this tab (its ×, the icon): whether a reload brings it back
+    if (m.shown != null) { if (me && !port.sender.frameId) { if (m.shown) chrome.storage.session.set({ [onKey(me.id)]: true }); else chrome.storage.session.remove(onKey(me.id)); } return; }
+    if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
+    if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
+    if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }
+    // a change in one window of the wall, to the others: one made for this element goes to the frames showing the same page only (the middle frame
+    // and the page under the wall), one made for every block of a name or for the site's shared styles to every frame (PROMPT-SCOPE-LEVELS.md)
+    if (m.wallcast) { const w = me ? (await wallFrames(me.id)).map(([, f]) => f) : []; if (!w.length) return; const fromId = port.sender.frameId || 0; const level = m.wallcast.level || 'element';
+      const here = pathOf(fromId ? m.wallcast.from || '' : me.url); const all = [{ id: 0, url: me.url }, ...w];
+      for (const f of all) { if (f.id === fromId) continue; if (level === 'element' && pathOf(f.url) !== here) continue; chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: f.id }).catch(() => {}); } return; }
+    if (m.relay) { const p = me && (await partnerOf(me.id)); if (p != null) chrome.tabs.sendMessage(p, { __slRelay: m.relay }).catch(() => {}); return; }
+    if (m.splitState) { port.postMessage({ id, done: true, on: inSplit(me && (await chrome.tabs.get(me.id).catch(() => null))) }); return; }
+    // `single`: this page goes on alone, the active tab at 100% (the design picked in the gallery of more designs)
+    if (m.unsplit) { try { const t = me && (await chrome.tabs.get(me.id)); if (!inSplit(t)) throw new Error('This page is not in a split view.'); await chrome.tabs.unsplit(t.splitViewId);
+      if (m.single) { await chrome.tabs.update(me.id, { active: true }); await unzoom(me.id); await chrome.tabs.setZoom(me.id, 1).catch(() => {}); } port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // a script of the overlay's from the extension (figma.js), not from the API: a page loading from the local API asks for local network access
+    if (m.load) { try { if (!LOADABLE.has(m.load)) throw new Error('Not a script of the overlay.'); await chrome.scripting.executeScript({ target: { tabId: me.id, frameIds: [port.sender.frameId || 0] }, world: 'MAIN', files: [m.load] }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // the wall: its pages (a new wall forgets the last one's frames), a frame loaded, the wall closed
+    if (m.wall) { try { await wallForget(me.id); port.postMessage({ id, done: true, around: wallUrls(me.url) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.wallFrame) { try { await wallFrame(me.id, m.wallFrame); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.wallEnd) { if (me) await wallForget(me.id); port.postMessage({ id, done: true }); return; }
+    // the page beside Figma (the local API tiled its window and Figma's in a Split View): zoomed out to show its desktop layout, also as a pane
+    // of a split (its zoom there, kept while it is beside Figma); `zoom: 0` puts back the zoom it had before (kept for the session: the
+    // service worker can stop between the two)
+    if (m.zoom != null) { try { const t = me && (await chrome.tabs.get(me.id)); const k = `figzoom:${t?.id}`; const { [k]: was } = t ? await chrome.storage.session.get(k) : {};
+      if (t && m.zoom > 0) { if (was == null) await chrome.storage.session.set({ [k]: await chrome.tabs.getZoom(t.id) }); await chrome.tabs.setZoomSettings(t.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(t.id, m.zoom); if (inSplit(t)) { zoomed.add(t.id); splitZoom.set(t.id, m.zoom); } }
+      else if (t && was != null) { await chrome.storage.session.remove(k); if (inSplit(t)) { splitZoom.set(t.id, was); await chrome.tabs.setZoom(t.id, was); } else await unzoom(t.id); }
+      port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.split) { try { port.postMessage({ id, done: true, ...(await split(me, m.split.url, m.split.zoom)) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // the designer's screen as they see it now (for Stardust): the visible part of the tab the request came from. Chrome only captures the
+    // window's active tab, and in a split view the other pane can be the active one: then no picture rather than the other page's
+    if (m.capture) { try { if (!(await chrome.tabs.get(me.id)).active) throw new Error('This pane is not the active one.'); const dataUrl = await chrome.tabs.captureVisibleTab(port.sender.tab.windowId, { format: 'jpeg', quality: 80 }); port.postMessage({ id, done: true, dataUrl }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // the overlay's signed-in state, sign in, sign out
+    // the first-run tour, seen once for every site
+    if (m.canvas) { try { port.postMessage({ id, done: true, ...(await openCanvas(me, String(m.canvas))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.canvasBack) { port.postMessage({ id, done: true, ...(await canvasBack(me)) }); return; }
+    if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
+    if (m.auth) { if (m.auth === 'signin') await signIn(me?.id); else if (m.auth === 'signout') await signOut(); port.postMessage({ id, done: true, me: pub(await signedIn()) }); return; }
+    try {
+      const api = await apiBase(); let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); }
+      const toApi = u.origin === new URL(api).origin; let req;
+      if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
+        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' };
+        const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
+      else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
+      const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';
+      // another site: a stylesheet or an image, nothing else
+      if (!toApi && !(binary ? /^image\//.test(ct) : /^text\/css\b/.test(ct))) { port.postMessage({ id, done: true, status: 415, ct, text: '' }); return; }
+      // the API no longer knows the session (ended, or the sign-in expired): signed out everywhere
+      if (toApi && r.status === 401 && (await signedIn())) { await chrome.storage.local.remove('auth'); tellAll(null); }
+      if (binary) { const buf = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); port.postMessage({ id, done: true, status: r.status, ct, dataUrl: `data:${ct};base64,${btoa(bin)}` }); return; }
+      if (stream && ct.includes('event-stream')) { const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+        for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2); if (line.startsWith('data: ')) port.postMessage({ id, ev: line.slice(6) }); } }
+        port.postMessage({ id, done: true, status: r.status }); }
+      else { const text = await r.text(); port.postMessage({ id, done: true, status: r.status, ct, text }); }
+    } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } });
+});

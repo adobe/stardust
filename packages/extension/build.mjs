@@ -1,0 +1,44 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Builds the Chrome extension into a folder Chrome can load (chrome://extensions → Developer mode → Load unpacked).
+//   node packages/extension/build.mjs                          → packages/extension/dist
+//   node packages/extension/build.mjs --api <url>              with a default server (otherwise the options must set one)
+//   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
+//                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
+//                                                              and its manifest.patch.json is merged over the manifest
+// No bundler: the overlay is one classic script, the background a module service worker.
+import { cp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
+import path from 'node:path'; import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '../..');
+const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
+let API = '';
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); }
+if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
+
+const OWN = ['background.js', 'before-api.js', 'bridge.js', 'options.html', 'options.js', 'plugins.js', 'icons'];
+const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
+
+await rm(OUT, { recursive: true, force: true });
+await mkdir(OUT, { recursive: true });
+for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
+for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
+let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
+for (const dir of ADD) {
+  for (const f of await readdir(dir)) if (f !== 'manifest.patch.json') await cp(path.join(dir, f), path.join(OUT, f), { recursive: true, dereference: true });
+  const patch = JSON.parse(await readFile(path.join(dir, 'manifest.patch.json'), 'utf8').catch(() => '{}')); delete patch._comment;
+  manifest = { ...manifest, ...patch };
+}
+if (API) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ api: API })}\n`); // the server it talks to until the options say another
+await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+console.log(`Stardust extension → ${path.relative(ROOT, OUT)} (${(await readdir(OUT)).length} entries)`);

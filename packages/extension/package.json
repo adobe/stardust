@@ -1,0 +1,11 @@
+{
+  "name": "@adobe/stardust-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stardust as a Chrome extension (MV3): the overlay on any page, its API calls through the background.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,83 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Which model does which task. Three layers: the models the designer may pick (MODELS: who serves it), one entry per agent task
+// (TASKS: agent.task → model, effort, tokens, thinking), and the overrides. Every model call reads its settings here and goes through the
+// one client (ctx.llm, client.mjs), which routes by the model's provider.
+// Switch without code changes with SL_MODELS (env or Worker variable), JSON merged over the defaults, most specific last:
+// "*" (every task) → agent ("optel", "stardust", "router") → exact task. A string is a model id.
+//   SL_MODELS='{"*":"claude-opus-5-5-fast","stardust.memory":"claude-opus-5-5"}'   every task the designer waits on, in fast mode
+//   SL_MODELS='{"stardust.reply":"claude-sonnet-5-5","optel":{"effort":"medium"}}'
+// A request may also name the model for the tasks marked pick (the extension's Model option): body.model → ctx.model.
+export const OPUS = 'claude-opus-5-5';
+export const OPUS_FAST = 'claude-opus-5-5-fast';
+
+// provider: claude | openai · pick: the designer may choose it
+export const MODELS = {
+  [OPUS_FAST]: { provider: 'claude', pick: true, name: 'Claude Opus 5.5 Fast' },
+  [OPUS]: { provider: 'claude', pick: true, name: 'Claude Opus 5.5' },
+};
+// a model id not in the catalog (SL_MODELS naming another Claude id on the resource) is Claude's
+export const providerOf = (id) => MODELS[id]?.provider || 'claude';
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+// model · effort (low…max) · maxTokens · thinking: stream a summary of the model's thinking to the overlay · pick: the designer may choose the model
+export const TASKS = {
+  'router': { model: OPUS, effort: 'low', maxTokens: 1000, thinking: false, does: 'picks who answers a thread reply: OpTel or Stardust' },
+  'stardust.reply': { model: OPUS, effort: 'medium', maxTokens: 24000, thinking: true, pick: true, does: 'answers in a thread: a note and a DOM patch (also infuses board references)' },
+  // maxTokens leaves room for thinking, which Opus 5.5 always does: at 30 the match could end before the id
+  'stardust.match': { model: OPUS, effort: 'low', maxTokens: 1000, thinking: false, pick: true, does: 'matches a request to a prepared candidate (id or NONE)' },
+  // after a reply (TUNERS.md): a short JSON answer the designer waits on; no thinking, no pick
+  'stardust.suggest': { model: OPUS, effort: 'low', maxTokens: 400, thinking: false, does: 'when a comment opens on a part: three short requests that fit that part, as JSON' },
+  'stardust.tuners': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'after an answer: the handful of properties worth tuning by hand for that request, as JSON (TUNERS.md)' },
+  'stardust.fix': { model: OPUS, effort: 'medium', maxTokens: 32000, thinking: true, pick: true, does: '"Fix the page": redesigns the page in its own design, streamed EDS sections' },
+  'stardust.fixes': { model: OPUS, effort: 'low', maxTokens: 4000, thinking: false, does: '"Fix the page" list: the fix each issue\'s comment thread settled on' },
+  // after the reply's stream: nobody waits for it, so standard speed
+  'stardust.memory': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'records what a comment thread decided, for the other threads (memory.mjs)' },
+  'stardust.board.read': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'reads a saved board reference (label and qualities), names a saved version, searches the board' },
+  'stardust.board.locate': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'finds which live section a gallery shot shows' },
+  'optel.answer': { model: OPUS, effort: 'low', maxTokens: 8000, thinking: true, does: 'answers visitor questions with tools over the site\'s data' },
+  'optel.issues': { model: OPUS, effort: 'low', maxTokens: 12000, thinking: true, does: 'decides a page\'s issues from its measured numbers' },
+  'optel.impact': { model: OPUS, effort: 'low', maxTokens: 4000, thinking: true, does: 'estimates a change\'s effect on visitors from the lessons' },
+};
+
+const overrides = (ctx) => { const raw = ctx?.env?.SL_MODELS; if (!raw) return {};
+  try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { console.error('[models] SL_MODELS is not valid JSON; using the defaults'); return {}; } };
+const asEntry = (v) => (typeof v === 'string' ? { model: v } : v || {});
+
+// The settings a task runs with: defaults, the overrides that apply to it, then the designer's pick where the task allows it.
+export function modelFor(ctx, task) {
+  const base = TASKS[task]; if (!base) throw new Error(`no model task ${task}`);
+  const o = overrides(ctx); const m = [o['*'], o[task.split('.')[0]], o[task]].reduce((a, v) => ({ ...a, ...asEntry(v) }), base);
+  if (m.pick && ctx?.model && MODELS[ctx.model]?.pick) m.model = ctx.model;
+  // and their effort pick (the extension's Effort option), for the tasks that think: a short, capped task (match) keeps its own
+  if (m.pick && m.thinking && EFFORTS.includes(ctx?.effort)) m.effort = ctx.effort;
+  return m;
+}
+
+// Request params for messages.create / messages.stream: spread them, then add system, messages, tools.
+// Room for thinking: at high effort and above Opus 5.5 thinks far more (at xhigh a reply's thinking alone passed 24k tokens and
+// the answer never came), so a thinking task's cap grows with its effort. Every such task streams, so a large cap is safe.
+const ROOM = { high: 32000, xhigh: 64000, max: 96000 };
+export function params(ctx, task) {
+  const m = modelFor(ctx, task);
+  return { model: m.model, max_tokens: m.thinking ? Math.max(m.maxTokens, ROOM[m.effort] || 0) : m.maxTokens, output_config: { effort: m.effort }, ...(m.thinking ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}) };
+}
+
+// The whole table as it runs now (GET /api/models): each task with its provider and whether this server can call it, the models
+// the designer may pick (with a key behind them), and the providers that are up.
+export function table(ctx) {
+  const providers = ctx?.llm?.providers || {};
+  const tasks = Object.fromEntries(Object.keys(TASKS).map((t) => { const m = modelFor(ctx, t); const p = providerOf(m.model);
+    return [t, { ...m, provider: p, available: !!providers[p] }]; }));
+  const models = Object.fromEntries(Object.entries(MODELS).map(([id, c]) => [id, { ...c, available: !!providers[c.provider] }]));
+  return { providers, models, tasks, efforts: EFFORTS };
+}

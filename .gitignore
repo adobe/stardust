@@ -1,0 +1,11 @@
+# installed packages, folders or links to them (a worktree sharing another's)
+node_modules
+.DS_Store
+packages/node/state/
+packages/extension/dist/
+packages/extension/dist-*/
+packages/worker/public/
+packages/worker/wrangler.jsonc
+.wrangler/
+.dev.vars
+.env

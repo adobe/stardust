@@ -1,0 +1,36 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
+// billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger; the short calls around it
+// (suggestions, tuners, the thread's memory, a version's name) get answers of the right shape. /demo?direct is the demo page as a page whose
+// flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
+import { startServer } from '../../packages/node/server.mjs';
+
+export const REPLY = '<title>Hero heading weight</title>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
+const usage = { input_tokens: 1, output_tokens: 1 };
+const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
+const short = (system) => { const s = JSON.stringify(system || '');
+  if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
+  if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
+  if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
+  return 'Bolder hero'; };
+export const fake = { providers: { claude: { via: 'fake' } }, messages: {
+  stream: () => ({ async* [Symbol.asyncIterator]() {
+      yield { type: 'message_start', message: { model: 'fake', usage } }; yield { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } };
+      for (let i = 0; i < REPLY.length; i += 40) yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: REPLY.slice(i, i + 40) } };
+      yield { type: 'content_block_stop', index: 0 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
+    finalMessage: async () => message(REPLY) }),
+  create: async (req) => message(short(req.system)) } };
+
+export const DIRECT = { id: 'smoke_demo_direct', name: 'Demo (direct flow)', flow: 'direct', data: {}, match: (u) => /^\/demo\/?$/.test(u.pathname) && u.searchParams.has('direct') };
+
+await startServer({ llm: fake, profiles: { pages: [DIRECT] } });

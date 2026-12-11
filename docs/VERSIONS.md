@@ -1,0 +1,46 @@
+# Versions
+
+Versions are named snapshots of the page, like tags in Git. The designer opens one, keeps changing, and saves over it or as a new one.
+
+## The model
+
+- **What the page shows is the work in progress:** the changes switched on (each change's Show switch) and, on a page with a redesign,
+  the redesign under them.
+- **A version** stores which changes are on (with their edits) and the redesign, if any; a name, a date, and how many changes. Stardust
+  names a new version from what its changes did ("Warmer hero, tighter tracking"); the designer can rename it (click the open version's
+  name, Enter saves, Escape leaves it).
+- **Edited since…:** once the page differs from the version it came from (Original when none), the versions icon gets a dot and the menu
+  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**.
+- **Unsaved:** opening another version with edits not saved keeps them, automatically, as one *Unsaved* entry; opening it brings them back,
+  and while it is open the menu starts with *Unsaved changes since ‹version›*, **Save** (over that version) and **Save as new**; any save
+  clears it.
+- **Link:** each version copies a link that opens the page in this comment space at that version (`#space=…&sl-version=…`).
+- Redesigns ("Redesign 1") are versions in the same list.
+- The menu stays open through every action, so the designer sees what happens: the row acted on lights up softly and fades, Save / Save as
+  new read *Saving…* until the row appears.
+
+A version records which changes are on, not a copy of the page: deleting a comment removes its changes from every version.
+
+A server may add a module that also turns a saved version into a page of the site (for example a branch and a document of an Edge Delivery
+Services site). Without one, the server reports that feature off and the overlay keeps versions in its own store only.
+
+## Where it lives
+
+- Overlay (`packages/overlay/src/overlay.js`): `versionsMenu`, `applyView`, `saveVersion`, `keepUnsaved`, `openLinkedVersion`.
+- API: `views/save` (new, over one, or the Unsaved entry; names a new version), `views/rename`; versions are the page's views
+  (`views:<page>[:<space>]` in the store). `SL_OFF=versions` hides Save and Save as new.
+
+## Changes that reach every page
+
+A change can be made for the selection on this page, for every block of its name, or for the site's shared styles
+(`PROMPT-SCOPE-LEVELS.md`). Block and style changes are kept for the site, not the page (`sitechanges:‹site›[:‹space›]`; on an Edge Delivery
+Services site the site is `‹org›/‹site›`, and a change made on a branch stays with that branch's pages while `main`'s show on every branch):
+`{ proposalId, threadId, page, pageUrl, level, block, ops, note, shown, at }`. `site/changes` returns them for any URL, and the overlay
+applies the shown ones before the page's own, on pages it has never seen too. Show, delete and reset keep the list in step, and every reply
+to a comment on another page of the site reads them (`siteChangesText` in `memory.mjs`). A version includes the site's block and style
+changes that are shown, even those made on another page, each with its reach.
+
+**The check.** Before the usual page check, an answer at block or style level is sorted into layers: at block level every rule must stay
+inside the block, at style level it must be global, nothing left over, narrowed or swapping an image, and no edit of the page's words at
+style level. A miss goes to the single repair round with the reason ("a rule reached outside the cards block: …"); still missing after it,
+the change is switched off, since it would land on every page.

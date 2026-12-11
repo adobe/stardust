@@ -1,0 +1,9 @@
+Stardust
+Copyright 2026 Adobe. All rights reserved.
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE).
+
+It includes third-party software:
+
+- optel-client.js (packages/server/src/vendor/optel-client.js), from https://github.com/keepthebyte/aem-optel-clients,
+  licensed under the Apache License, Version 2.0.

@@ -1,0 +1,201 @@
+# Security model
+
+Stardust acts for a person on a live page: it calls a language model with your key, keeps threads and versions, and can read a site's
+usage data. This page says who a Stardust server answers, how a sign-in plugs in, what the extension lets a page do, and where secrets
+live. Report a problem privately: [SECURITY.md](../SECURITY.md).
+
+## Who a server answers
+
+The server's **auth** (`createHandler({ auth })`, `packages/server/src/auth.mjs`) decides who is asking. Without one it is **anonymous**:
+no sign-in, threads and versions kept per browser ("space"). Anonymous is safe by default:
+
+- **The local server** (`packages/node`) listens on `127.0.0.1` and answers **this computer only**: requests from this machine that come
+  from a page on localhost, an extension, or a process here. A website open in the same browser sends its own `Origin` and is refused,
+  so it cannot spend your model key or read your threads.
+- **A Worker** (`packages/worker`) is never "this computer": with no sign-in it **answers nobody**.
+- Open a server to others **on purpose**: `SL_CODE` (a passcode the overlay sends with every model call; with no sign-in it also lets
+  requests in from anywhere), `SL_OPEN=1` (anyone who reaches the server may use it and spend its model key), or a sign-in.
+
+The list of models (`GET /api/models`) and the sign-in's own configuration (`GET /api/auth/config`) never need a person.
+The Node host refuses a target it cannot parse or decode with `400 {"error":"Bad request."}` before routing. The API keeps its existing
+`500` answer with the error's sentence; the host logs any other uncaught request failure and answers `500 {"error":"Internal server error."}`
+if no answer began, or closes the connection if an answer began but did not end; a client which was told the length or reads chunks sees that the answer was cut.
+
+## Signing people in
+
+An auth is `{ config, user(ctx, req), route?, open?, message?, forwarded? }`. `user` returns a person, `null`, an `Error`, or an object or
+function with its own `error` property. An `Error` and a value with that own property are refusals. Their status is `status` when that is
+an integer from 400 through 599, otherwise 401. Their text is `error` when that is a non-empty string, otherwise the auth's `message` or
+the default text; an `Error`'s message is not shown. A protected route answers with the refusal, and `null` also answers 401. An open route
+continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. The overlay and the extension read `GET /api/auth/config`
+(`{ required, signIn, label }`) to know whether to show a sign-in, and where.
+
+`imsAuth({ signIn, label })` (`packages/server/src/auth-ims.mjs`) signs people in with **Adobe IMS** through a sign-in website you run:
+
+- The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
+  IMS for a token of a visitor who has an IMS session.
+- It gets the person's IMS access token and hands it to the server (`POST /api/auth/session`), which reads the profile from IMS (a verified
+  email is required), keeps the token server-side and answers with a **Stardust session** (`as_…`). The page or the extension only ever
+  holds the session (`x-sl-session`). A stolen session reaches this Stardust server alone, never the person's account elsewhere, and it
+  ends with the token.
+- On a page that mounts the overlay (`viewer` mode), the website returns to the page with `#sl-session=…&sl-state=…`; the overlay checks the
+  state it sent, takes the session out of the address at once and keeps it in the page's storage.
+
+`forwardedAuth({ profileUrl, message, otherwise, timeout, clock })` (`packages/server/src/auth-forwarded.mjs`) is for an API behind a
+trusted service that has signed the person in already:
+
+- `profileUrl` selects the IMS profile endpoint. `message` selects the forwarded 401 text. `otherwise` handles page calls, which carry
+  neither service header. `timeout` is the IMS time limit in milliseconds; it defaults to 10 seconds. `clock` supplies the time for tests.
+  `forwardedAuth()` returns an auth marked `forwarded: true`. The mark promises that every request with a string `req.bearer` uses
+  `forwardedAuth`'s own `user` and `route`, never another auth, so every identity it accepts is checked with IMS. The host can require the
+  mark but cannot check the promise. Spreading `forwardedAuth()` into another object carries the mark; code that then replaces `user` or
+  `route` takes the promise over.
+- `forwarded: true` on `startServer` or `makeWorker` enables the host check. No other present value is usable. The host reads
+  `SL_FORWARD_SECRET` and, when present, `SL_FORWARD_SECRET_NEXT`; the option cannot name another entry. The primary entry is required.
+  Every present value must be 32 to 256 characters and contain only `A-Z a-z 0-9 . _ ~ + / = -`. Length is not strength: make the
+  secret random, for example 32 random bytes encoded as base64. Node resolves and checks the entries at startup:
+
+  ```js
+  await startServer({ auth: forwardedAuth(), forwarded: true, env: process.env });
+  ```
+
+  A Worker resolves them from the `env` passed to each request:
+
+  ```js
+  export default makeWorker({ auth: forwardedAuth(), forwarded: true });
+  ```
+
+  Node does not start when the option, auth mark or entries are unusable. Its entry error names the entry and says whether it is missing,
+  shorter than 32 characters, longer than 256 characters or contains a forbidden character, without showing the value or its length.
+  `makeWorker` throws when the option or auth mark is unusable. With usable code configuration but unusable entries, a Worker request
+  carrying `authorization` or `x-sl-forwarded` answers `503 Forwarded sign-in is not configured.` on every path the Worker answers before
+  routes, request extras, the handler or assets. With no option the hosts keep their ordinary request and preflight behavior.
+- The service sends its secret exactly once as `x-sl-forwarded: {secret}` and the person's token as `authorization: Bearer {token}`.
+  With `forwarded`, `authorization` belongs to the forwarding service on every path. The call is trusted only after the secret matches.
+  `Bearer` ignores case. One or more spaces follow it. The token uses letters, digits, `-._~+/`, and final `=` characters; spaces may
+  follow it. Any other authorization value is a forwarded call without a usable token.
+  Consequently nothing else can use `authorization` on this server: a page mounting the overlay with its own authorization header, a
+  host route taking that header from somebody else, or a gate that makes the browser send it all get the fixed 403 without the service
+  secret when the caller is of the same origin or is not a browser. A page of another origin never gets that far: its preflight comes
+  back without `authorization`, so the browser does not send the call.
+
+  For `/api/`:
+
+  | `x-sl-forwarded` | `authorization` | Result |
+  |---|---|---|
+  | Matches once | Present | Forwarded. Except for `auth/config`, the auth's own answer to `auth/logout`, and an answer from a host's `routes` or `wrap`, the auth resolves the usable token through IMS or its still-usable memory/shared lookup before the route says whether it is open; an unusable or repeated authorization header gives `req.bearer: ''`. |
+  | Matches once | Absent | Forwarded with `req.bearer: ''`; a protected route answers the forwarded 401. |
+  | Absent, wrong or repeated | Either header is present | `403 This request was not forwarded by the trusted service.` before routes, auth, sessions or modules. |
+  | Absent | Absent | An ordinary page call, subject only to the differences below. |
+
+  For every other path:
+
+  | `x-sl-forwarded` | `authorization` | Result |
+  |---|---|---|
+  | Matches once | Present | The request continues with `authorization` unchanged and `x-sl-forwarded` removed; the route, file, proxy or asset decides its status. |
+  | Matches once | Absent | The request continues without `x-sl-forwarded`; what follows decides its status. |
+  | Absent, wrong or repeated | Either header is present | `403 This request was not forwarded by the trusted service.` before routes, files, the proxy or assets. |
+  | Absent | Absent | The ordinary host behavior, subject only to the differences below. |
+
+  These tables cover every path the Node host answers and every path the Worker itself answers. The example Worker asset setting lets the
+  platform serve files in `public/` first because `run_worker_first` names only `/api/*` and `/s/*`; those files are served whatever their
+  request headers are. Set it to `true` when files must follow the rule too. On a usable forwarded host, a request with neither service
+  header differs from the same request without the option only in these ways: a `bearer` returned by `requestExtras` is dropped; every
+  answer carries the fixed filtered allowed-header list, so a preflight gets that list rather than the list it asks for; and the
+  environment handed on lacks both secret entries. Node uses the copy made at start, including for its own per-request `SL_PROXY` check.
+  The Worker makes a new copy for every request and hands it to `routes` and `requestExtras`.
+
+- The forwarding service must:
+
+  - Send its secret as `x-sl-forwarded` exactly once on every call it forwards, and never pass on an `x-sl-forwarded` that the request
+    brought. The secret says that the call came through the service. Keep it where no page can read it, and use a private or encrypted
+    connection to the server.
+  - Send the token of the person signed in at the service as `authorization: Bearer {token}`, once: the token that the request brought in
+    its own `authorization` header, or else the one that the service's own sign-in holds. The token says who; this server checks it with
+    IMS and takes nothing else about the person from the service.
+  - Not let a page of another site make it send a call: forward the API under its own origin, and when the token comes from its cookie,
+    refuse calls from other sites. Both hosts accept a `text/plain` POST body as JSON, so a plain cross-site form post through a service
+    that accepts other sites could otherwise act as the signed-in person.
+
+  The service need not pass on `x-sl-session` or `sls`; this server ignores both on a forwarded call.
+
+  The service need not send `authorization` outside `/api/`. If it does, host routes and files, and assets the Worker itself handles, see
+  the person's token. The proxy drops it before its upstream request.
+- Another browser origin must preflight either service header. With `forwarded`, a preflight never allows `authorization`,
+  `x-sl-forwarded` or `*`, including through the host's `headers` option. An app that sends other headers of its own must list them there.
+- Replace a secret without a gap:
+
+  1. Check the new value against the 32-to-256-character grammar, then put it in `SL_FORWARD_SECRET_NEXT`; both values are accepted. A bad
+     next value prevents Node from starting and makes every forwarded Worker call answer 503. Restart every Node instance; the Worker
+     reads the entry on the next request.
+  2. Only after every Node instance has restarted, switch the forwarding service to the new value; it remains accepted.
+  3. Put the new value in `SL_FORWARD_SECRET` first, then remove `SL_FORWARD_SECRET_NEXT`. Removed means the entry is gone, not empty: an
+     empty entry is unusable. Restart every Node instance; the Worker reads each change on the next request.
+
+  At every step the value sent by the service is accepted.
+- The comparison uses Web Crypto SHA-256 in Node and Workers. Configured values are hashed at Node startup and for each Worker claim; the
+  caller's value is hashed once, then all 32 bytes of every configured digest are XORed without an early return. A match does not skip the
+  remaining configured secrets.
+- The secret stays at the host boundary. Its header and both environment entries are removed before routes, `requestExtras`, the handler,
+  an auth or a module receives the request or environment. A trusted Worker call also has no `ctx.request`. Node removes the header from
+  the request object itself, including `headers`, `headersDistinct` and `rawHeaders`, before its first `await`. This removal promise covers
+  everything the host hands the request to. On a request carrying `x-sl-forwarded`, a listener added to the Node server normally runs
+  after that synchronous redaction but before the trust comparison finishes: it can still see `authorization` and act before the request
+  is accepted or refused. A prepended listener or runtime observer that runs earlier can see the original header. On a Worker, anything
+  the platform logs or runs before the Worker can see the original request. These are outside the downstream handoff. Fixed refusals and
+  startup errors do not contain a value or its length. Code in the same Node process or the same Worker can still read the runtime's own
+  environment. Node hands downstream code a copy made at start.
+- A host that wants only its own people to reach the API must keep the API itself off the public network. The code does not enforce that.
+- The service normally forwards the API under a path on the page's own origin. A page behind it needs neither the token nor a Stardust
+  session; a session header the page sends anyway is dropped when the call is forwarded.
+- On a forwarded call the host supplies `query` and `bearer` and removes `sessionId`; values returned for `query`, `sessionId`, and
+  `bearer` by `requestExtras` are not used. It carries no Stardust session, including one in the address.
+- A non-empty usable token of at most 10,000 characters is checked with IMS unless a still-usable memory entry or shared lookup already
+  covers it. A longer token is refused without asking IMS. A 400, 401, or 403 is a refusal. A profile without a verified email is a refusal.
+  A token with less than one minute left is a refusal. Exactly one minute left is still valid. With no `otherwise`, its default answer is
+  `401 Sign in to use Stardust.` A forwarded refusal carries this auth's `message`. For a page call with neither service header, a route
+  that needs a person carries `otherwise`'s `message` when it has one, else this auth's message.
+- The token payload normally supplies its end. If the end cannot be read, the auth uses 20 hours from the IMS check. The person's `exp`
+  is capped at 24 hours from that check.
+- A failed connection, the 10-second limit, a 5xx, an unexpected status, or unreadable JSON is unavailable. It answers
+  `503 Could not check your sign-in: try again.` A parsed JSON value without a verified email is a refusal.
+- Each `forwardedAuth` has its own memory. It remembers up to 300 tokens and drops the oldest first. An entry is used for at most five
+  minutes and never into the token's last minute. An entry past that time stays in the map, with its token, until that token comes again or
+  300 newer tokens push it out. It remembers no failure. Calls for the same token share one IMS lookup. Every call gets its own copy of the
+  person. The person has `via: 'forwarded'`.
+- The memory never uses the store. After the service secret matches, `req.bearer` is the token for an authorization header in the form
+  above; it is `''` when that header is absent, unusable or repeated. An open route receives it even when IMS refused it or could not be
+  asked. A module or wrapper can read its copy of the checked person from `ctx.user`, including `ctx.user.token`; a refused or unavailable
+  `auth/me` leaves `ctx.user` as `null`.
+- `otherwise` handles page calls with neither service header. Its config and open routes also apply to forwarded calls. Its user and routes
+  do not replace a forwarded person or refusal.
+- A forwarded call never creates, reads, or ends a session. `POST auth/session` with a usable token reaches no auth route and answers
+  `404 no such api`; a refused or unavailable token answers its 401 or 503 first. `auth/me` returns `{ name, first, email, exp }` for a
+  checked person, or the forwarded 401/503. `auth/logout` returns `{ ok: true }`, asks IMS nothing, and ends no session.
+- The Node host keeps post-response jobs until they settle. `server.jobsDone()` waits for them. A job that never settles keeps it waiting.
+  The host logs a rejected job's message once and consumes the rejection.
+
+## The extension
+
+The overlay runs in the page's own JavaScript world (its changes must see the page's scripts), so **any script on the page can drive the
+overlay**. The extension is built so that this gives a page nothing it did not already have:
+
+- **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
+  this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.
+- **The network**: the bridge sends the overlay's requests to the configured Stardust server's origin only, without cookies, with only
+  `content-type` kept from the page. Anything else is a plain `GET` answered only if it is a stylesheet or an image (the inspiration board's
+  captures). A page cannot use the extension to reach other sites or to send a session or token elsewhere.
+- **Plugins** (`plugins.js`, none in the open-source build) get copies of a request before it goes (`beforeApi`), e.g. to have the person
+  confirm a write in a page of the extension's own, which the web page can neither read nor click. They may return a reply (which ends the
+  request), plain string headers, a string body for a non-`GET`/`HEAD` request or a URL at or below the configured server address. Once a
+  plugin adds headers, later plugins may only add headers or reply. Anything else is refused and nothing is sent.
+- The extension has **no default server**: until one is set in its options, it opens the options.
+
+## Secrets
+
+- **Model keys live on the server** (environment, or a Worker's secrets: `.env.example`), never in the overlay or the extension, where any
+  script on the page could read them.
+- The server never sends cookies to anything and asks for none: every credential is a header, so `Access-Control-Allow-Origin: *` exposes
+  nothing on its own.
+- **The hosted copy** of a page (`SL_PROXY=on`, `/s/<host>/<path>`) drops that page's security headers and serves it from the server's
+  origin: it is off by default and for local use only, never on a public server.

@@ -1,0 +1,12 @@
+{
+  "name": "@adobe/stardust-smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "node run.mjs",
+    "smoke:forwarded": "node forwarded.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.59.1"
+  }
+}

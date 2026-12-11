@@ -1,0 +1,10 @@
+{
+  "name": "@adobe/stardust-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Stardust API: threads, versions, the design agent and its model calls, independent of the host",
+  "exports": { ".": "./src/handlers.mjs", "./*": "./src/*" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.17.0", "@anthropic-ai/foundry-sdk": "^1.1.1" },
+  "scripts": { "test": "node --test \"test/*.test.mjs\"" }
+}

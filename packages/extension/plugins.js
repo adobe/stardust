@@ -1,0 +1,17 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Plugins of the background (none in the open-source build). beforeApi gets copies of url and req; it may return { reply, headers,
+// body: string, url }. A reply ends the request; headers are a plain string map, body is for non-GET/HEAD requests, and url stays under api.
+// After headers are added, later plugins may only add headers or reply. A plugin is
+// { name, setup?(ctx), beforeApi?({ api, url, req, sender }), scripts?: [files the overlay may load from the extension], options?(element) }.
+// A build with --add takes plugins.js from the folder passed to --add, replacing this one.
+export const plugins = [];

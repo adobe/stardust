@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Stardust options</title>
+<body style="font:13px/1.5 -apple-system,sans-serif;padding:16px;width:360px;color:#1d1d1f">
+<label>Stardust server<br><input id="api" required spellcheck="false" style="width:100%;font:inherit;padding:6px;border:1px solid #ccc;border-radius:6px" placeholder="http://localhost:4330"></label>
+<p id="apiHint" style="color:#6e6e73;margin:8px 0 0">The address of the Stardust server this extension talks to: your own (<code>http://localhost:4330</code> when you run it locally, or your Worker's URL).</p>
+<label style="display:block;margin-top:10px">Model for Stardust<br><select id="model" style="width:100%;font:inherit;padding:6px;border:1px solid #ccc;border-radius:6px"><option value="">Server default</option></select></label>
+<label style="display:block;margin-top:10px">Effort for Stardust <span style="color:#6e6e73">(replies and redesigns)</span><br><select id="effort" style="width:100%;font:inherit;padding:6px;border:1px solid #ccc;border-radius:6px"><option value="">Server default</option></select></label>
+<div id="auth" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
+<b>Sign-in</b> <span id="who" style="color:#6e6e73">…</span><br><button id="signin" style="margin-top:6px;padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit"></button>
+<p style="color:#6e6e73;margin:6px 0 0">This server asks you to sign in before you use it.</p></div>
+<div id="plugins"></div>
+<label style="display:block;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">Inspiration board<br><input id="board" spellcheck="false" style="width:100%;font:12px ui-monospace,Menlo,monospace;padding:6px;border:1px solid #ccc;border-radius:6px" placeholder="bd_…"></label>
+<p style="color:#6e6e73;margin:4px 0 0">The same board on every site; paste another browser's id to share its board.</p>
+<button id="save" style="margin-top:10px;padding:6px 14px;border-radius:999px;border:0;background:#1d1d1f;color:#fff;font:inherit">Save</button> <span id="ok" style="color:#34a853"></span>
+<script type="module" src="options.js"></script>
