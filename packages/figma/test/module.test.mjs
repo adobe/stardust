@@ -76,3 +76,18 @@ test("the plugin's build: a deployment's hosted server, name and id; the source 
   const m = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8')); assert.equal(m.name, 'Ours'); assert.equal(m.id, 'ours-dev'); assert.deepEqual(m.networkAccess.allowedDomains, ['https://stardust.example.com']);
   assert.match(await readFile(path.join(out, 'ui.html'), 'utf8'), /HOSTED = "https:\/\/stardust\.example\.com"/);
 });
+
+test("a font the page names by its own alias is shown in Figma as the same family, by its plain name", async () => {
+  const code = await readFile(path.join(HERE, '../plugin/code.js'), 'utf8');
+  const block = /\/\* FONT-MATCH-START \*\/([\s\S]*?)\/\* FONT-MATCH-END \*\//.exec(code)[1];
+  const { fontMatch } = new Function(`${block}; return { fontMatch };`)();
+  const W = { thin: 100, light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, black: 900 };
+  const weight = (st) => W[st.toLowerCase().replace(/[\s_-]/g, '').replace(/italic|oblique/, '') || 'regular'] || 400;
+  const figma = [['Inter', 'Regular'], ['Inter', 'Medium'], ['Inter', 'Bold'], ['Inter', 'Italic'], ['Inter Variable', 'Regular'], ['Proxima Nova', 'Regular'], ['Proxima Nova', 'Semibold'], ['Roboto Flex', 'Regular']].map(([family, style]) => ({ family, style }));
+  assert.deepEqual(fontMatch({ family: 'interVariable', style: 'Medium' }, figma, weight), { family: 'Inter', style: 'Medium' });
+  assert.deepEqual(fontMatch({ family: 'Inter var', style: 'Regular' }, figma, weight), { family: 'Inter', style: 'Regular' });
+  assert.deepEqual(fontMatch({ family: 'proxima-nova', style: 'Bold' }, figma, weight), { family: 'Proxima Nova', style: 'Semibold' }); // the nearest weight
+  assert.deepEqual(fontMatch({ family: 'interVariable', style: 'Medium Italic' }, figma, weight), { family: 'Inter', style: 'Italic' }); // the slant first
+  assert.equal(fontMatch({ family: 'Gotham', style: 'Regular' }, figma, weight), null); // not in Figma: stays missing, named on the page
+  assert.equal(fontMatch({ family: 'Roboto', style: 'Regular' }, figma, weight), null); // another family, not a near name
+});

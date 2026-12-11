@@ -51,8 +51,18 @@
       const was = e.proposal && P[e.proposal.id]; if (e.proposal) removePatch(e.proposal.id); Object.assign(t, res.thread); const ne = t.entries.find((x) => x.id === entryId); if (was && ne?.proposal) applyPatch({ id: ne.proposal.id, ops: ne.proposal.ops }); toast(`${r.label} is back on the page.`, 3500); render(); }
     addEventListener('sl-figma-closed', (ev) => toast(`Closed in Figma: ${String(ev.detail.label || 'the part').split(' · ')[0]}. The page is unchanged.`, 5000));
     // a font Figma doesn't have breaks the match with the page: the site's fonts, converted and named as Figma asks for them
-    addEventListener('sl-figma-linked', (e) => { const d = e.detail; if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.`, 5000);
-      startCard(`<p>Figma is missing ${esc(d.missingFonts.join(', '))}, so the part there won't match the page.</p><div class="acts"><button data-fonts>Get the site's fonts</button></div>`);
+    // after a paste: the layers linked, the fonts Figma shows by their plain name (interVariable as Inter), and the ones it does not have.
+    // A site on Adobe Fonts: the designer activates them (Creative Cloud), which Figma then uses. Otherwise, on the local server only, the
+    // site's font files can be made installable; whether that is allowed is the font's licence's to say
+    const adobeFonts = () => !!document.querySelector('link[href*="typekit.net"], script[src*="typekit.net"]') || performance.getEntriesByType('resource').some((r) => /^https:\/\/(use|p)\.typekit\.net\//.test(r.name));
+    addEventListener('sl-figma-linked', (e) => { const d = e.detail; const swapped = (d.swappedFonts || []).map((x) => x.split(' → ')).filter((x) => x.length === 2);
+      const shown = swapped.length ? ` Figma shows ${swapped.map(([a, b]) => `${a} as ${b}`).join(', ')}.` : '';
+      if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.${shown}`, swapped.length ? 7000 : 5000);
+      const fams = d.missingFamilies?.length ? d.missingFamilies : d.missingFonts; const missing = `Figma is missing ${esc(d.missingFonts.join(', '))}, so the part there won't match the page.`;
+      if (adobeFonts()) { startCard(`<p>${missing}</p><p class="sub">This site's fonts come from Adobe Fonts: activate ${esc(fams.join(', '))} with your Creative Cloud account, then open the part in Figma again.</p><div class="acts"><button data-adobe>Find in Adobe Fonts</button></div>`);
+        $('.startwrap [data-adobe]').onclick = () => window.open(`https://fonts.adobe.com/search?query=${encodeURIComponent(String(fams[0]).replace(/[-_]+/g, ' '))}`, '_blank', 'noopener'); return; }
+      if (!/^http:\/\/(localhost|127\.)/.test(API)) return startCard(`<p>${missing}</p><p class="sub">Install ${esc(fams.join(', '))} on this computer, if its licence allows, then open the part in Figma again.</p>`);
+      startCard(`<p>${missing}</p><p class="sub">The site's own font files can be made installable for Figma, if their licence allows installing them on your computer.</p><div class="acts"><button data-fonts>Get the site's fonts</button></div>`);
       $('.startwrap [data-fonts]').onclick = async () => { startCard('<p><span class="dots"><i></i><i></i><i></i></span> Preparing the fonts for Figma…</p>'); let r; try { r = await window.__slFigma.fonts(d.cap); } catch (err) { r = { error: err.message }; }
         startCard(r.error ? `<p>${esc(r.error)}</p>` : `<p>Downloaded ${r.fonts.length} font${r.fonts.length === 1 ? '' : 's'} for Figma${r.skipped?.length ? ` (${r.skipped.length} could not be read)` : ''}. Install them, then open the part in Figma again.</p>`); }; });
     // a part kept from Figma in another frame of the wall: its live layer here gives way to the kept change (which marks the part's elements data-slp="<cap>-<n>")

@@ -21,6 +21,7 @@ const capOk = (c) => /^c[a-z0-9]{6,20}$/.test(String(c || ''));
 const pageKey = (u) => String(u || '').split('#')[0];
 const lineKey = (space, url) => `${/^[a-z0-9_-]{4,40}$/i.test(space || '') ? space : '-'}|${pageKey(url)}`;
 const CSS_PROP = /^-?[a-z][a-z-]{1,40}$/;
+const list = (x, len = 60) => (Array.isArray(x) ? x : []).slice(0, 6).map((v) => String(v).slice(0, len));
 
 async function emit(ctx, key, ev) { if (ctx.relay) return ctx.relay.send(key, ev); const set = subs.get(key) || new Set(); for (const push of set) push(ev); return { listening: set.size }; }
 
@@ -99,7 +100,7 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
   if (route === 'figma/ack') { acks.get(String(body.id || ''))?.({ uiFocused: !!body.uiFocused }); acks.delete(String(body.id || '')); return ok({ ok: true }); }
   if (route === 'figma/linked') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); linkedAt.set(c.cap, Date.now());
     if (body.file?.key) await ctx.store.put(`figma-file:${c.space || '-'}`, { key: String(body.file.key).slice(0, 40), name: String(body.file.name || '').slice(0, 120) }); // where this designer's parts open next time
-    await emit(ctx, lineKey(c.space, c.url), { type: 'linked', cap: c.cap, linked: Number(body.linked) || 0, total: Number(body.total) || 0, missingFonts: (Array.isArray(body.missingFonts) ? body.missingFonts : []).slice(0, 6).map((x) => String(x).slice(0, 60)) }); return ok({ ok: true }); }
+    await emit(ctx, lineKey(c.space, c.url), { type: 'linked', cap: c.cap, linked: Number(body.linked) || 0, total: Number(body.total) || 0, missingFonts: list(body.missingFonts), missingFamilies: list(body.missingFamilies), swappedFonts: list(body.swappedFonts, 120) }); return ok({ ok: true }); }
   // the part deleted in Figma: its link is closed, the page keeps everything
   if (route === 'figma/closed') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); await emit(ctx, lineKey(c.space, c.url), { type: 'closed', cap: c.cap, label: c.label }); return ok({ ok: true }); }
   if (route === 'figma/probe') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); const key = lineKey(c.space, c.url); if (!ctx.relay && !subs.get(key)?.size) return ok({ error: 'the page is not open' });

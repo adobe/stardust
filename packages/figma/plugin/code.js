@@ -198,6 +198,24 @@ function lookCost(n, L) { if (!L) return 0; let c = 0; const lm = n.layoutMode |
   return c; }
 // how well a layer's name fits a tag: 0 best, then the hint's later tags (an Image is an IMG before a PICTURE), 2 no fit
 function hintCost(name, tag) { const h = /^Heading (\d)/.exec(name); if (h) return tag === `H${h[1]}` ? 0 : 2; const k = Object.keys(TAG_HINT).find((x) => name === x || name.startsWith(`${x} `)); if (!k) return 0; const i = TAG_HINT[k].indexOf(tag); return i < 0 ? 2 : i * 0.5; }
+// A page often names its font by an alias of its own (interVariable, "Inter var", proxima-nova): Figma has the font, under its plain name, and
+// marks the layer's font missing. Before a part's look is recorded, each missing font becomes the same family among Figma's fonts, matched by
+// its name without case, spaces, dashes or a variable suffix; its style kept, else the nearest weight of the same slant.
+/* FONT-MATCH-START */
+const famKey = (f) => String(f).toLowerCase().replace(/["']/g, '').replace(/[\s_-]+/g, '').replace(/(variable|var|vf)$/, '');
+function fontMatch(want, available, weight) { const byKey = available.filter((f) => famKey(f.family) === famKey(want.family)); if (!byKey.length) return null;
+  const family = byKey.map((f) => f.family).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0]; // the plain name: Inter before Inter Variable
+  const styles = byKey.filter((f) => f.family === family).map((f) => f.style); if (styles.indexOf(want.style) >= 0) return { family, style: want.style };
+  const slant = (st) => /italic|oblique/i.test(st); const same = styles.filter((st) => slant(st) === slant(want.style)); const from = same.length ? same : styles; const w = Number(weight(want.style));
+  return { family, style: from.slice().sort((a, b) => Math.abs(Number(weight(a)) - w) - Math.abs(Number(weight(b)) - w))[0] }; }
+/* FONT-MATCH-END */
+async function matchFonts(root) { const texts = root.findAll((n) => n.type === 'TEXT' && n.hasMissingFont); if (!texts.length) return [];
+  let available; try { available = (await figma.listAvailableFontsAsync()).map((f) => f.fontName); } catch (e) { return []; }
+  const have = new Set(available.map((f) => `${f.family}\u0000${f.style}`)); const swapped = [];
+  for (const n of texts) { for (const seg of n.getStyledTextSegments(['fontName'])) { const fn = seg.fontName; if (have.has(`${fn.family}\u0000${fn.style}`)) continue;
+    const to = fontMatch(fn, available, weightOf); if (!to) continue;
+    try { await figma.loadFontAsync(to); n.setRangeFontName(seg.start, seg.end, to); const k = `${fn.family} → ${to.family}`; if (swapped.indexOf(k) < 0) swapped.push(k); } catch (e) { /* stays missing: named on the page */ } } }
+  return swapped; }
 async function link(root, cap, tree, label, thread) { const flat = flatten(tree); const used = {}; const pairs = [[root, { id: tree.id, kind: 'el', tag: tree.tag, family: tree.family, stack: tree.fontStack }]];
   for (const n of root.findAll(() => true)) { const r = relOf(n, root); let best = null, score = 1e9;
     for (let i = 0; i < flat.length; i += 1) { const f = flat[i]; if (used[f.id]) continue;
@@ -205,6 +223,7 @@ async function link(root, cap, tree, label, thread) { const flat = flatten(tree)
       if (f.kind === 'text') continue; const g = Math.max(Math.abs(f.r.x - r.x), Math.abs(f.r.y - r.y), Math.abs(f.r.w - r.w), Math.abs(f.r.h - r.h)); if (g > 1.5) continue;
       const s = g + hintCost(n.name, f.tag) + lookCost(n, f.look) + i * 0.001; if (s < score) { score = s; best = f; } }
     if (best) { used[best.id] = 1; pairs.push([n, best]); } }
+  const swapped = await matchFonts(root); // before the look is recorded: the page keeps its own font, Figma shows the same one by its name
   root.setPluginData('slcap', cap); root.name = label || root.name.replace(CAP, '').trim();
   const rootArea = root.width * root.height;
   for (const [n, f] of pairs) { const d = { cap, n: f.id, kind: f.kind, tag: f.kind === 'text' ? f.ptag : f.tag, shape: !!f.shape, f: n.id, family: f.family || tree.family, stack: f.stack || tree.fontStack, root: n === root, area: n.width * n.height, rootArea };
@@ -213,8 +232,8 @@ async function link(root, cap, tree, label, thread) { const flat = flatten(tree)
   if (thread) await besidePrevious(root, thread, label, tree.rect);
   // the designer lands on the part: selected, in view; missing fonts are named (they break the match with the page)
   figma.currentPage.selection = [root]; figma.viewport.scrollAndZoomIntoView([root]);
-  const missing = []; root.findAll((n) => n.type === 'TEXT' && n.hasMissingFont).forEach((n) => { const fn = n.fontName === figma.mixed ? null : n.fontName; const k = fn ? `${fn.family} ${fn.style}` : 'mixed fonts'; if (missing.indexOf(k) < 0) missing.push(k); });
-  ui({ type: 'linked', cap, linked: pairs.length, total, missingFonts: missing, root: root.id });
+  const missing = [], families = []; root.findAll((n) => n.type === 'TEXT' && n.hasMissingFont).forEach((n) => { const fn = n.fontName === figma.mixed ? null : n.fontName; const k = fn ? `${fn.family} ${fn.style}` : 'mixed fonts'; if (missing.indexOf(k) < 0) missing.push(k); if (fn && families.indexOf(fn.family) < 0) families.push(fn.family); });
+  ui({ type: 'linked', cap, linked: pairs.length, total, missingFonts: missing, missingFamilies: families, swappedFonts: swapped, root: root.id });
   ui({ type: 'status', text: missing.length ? `Linked ${pairs.length} of ${total} layers · missing font: ${missing.join(', ')}` : `Linked ${root.name}: ${pairs.length} of ${total} layers` }); }
 
 // Parts opened from one comment are placed as they sit on the page (their page boxes, relative to each other), in a Figma
