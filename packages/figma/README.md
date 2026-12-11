@@ -1,0 +1,91 @@
+# Refine in Figma (optional module)
+
+A part of a page goes to Figma as editable layers; edits made there restyle the real element on the page in about a second, and a stretch
+of Figma work becomes an entry of the comment's thread, kept as a change like any other. Optional: a server without this module hides the
+overlay's Figma tool.
+
+## The flow
+
+1. On the page, select a part (the comment card opens) and click **Figma** in its tool row.
+2. Figma Desktop comes forward on the file where the plugin runs, and the part is pasted there: editable layers with auto layout. The
+   plugin links each layer to the element it came from; the page says how many are linked (or names a missing font). Off the local
+   server, or without the Accessibility permission for keystrokes, the part is on the clipboard: press ⌘V in Figma.
+3. Edit in Figma. Fills, padding, gaps, radii, borders, shadows, opacity, text (content, size, weight, letter-spacing, line height, case,
+   alignment), images, icons, links and the order of a frame's children show on the page, live, and stay after a reload.
+4. Reply, resolve or open Figma again: the stretch of work is kept as a change of the thread. With the card's switch at a block or variant
+   level (packages/overlay, the reach switch), its styles are written from the block and reach every instance on every page; words,
+   images, links, icons and moves stay on the page they were made on.
+
+## How it works
+
+- **Figma's importer.** Figma's own capture script (`https://mcp.figma.com/mcp/html-to-design/capture.js`, fetched and served by the host
+  at `/figma/capture.js`, never kept in this repository) serialises the part; on paste, Figma turns it into layers. `addon/figma.js`
+  rewrites the payload where the importer falls short (polygon `clip-path` as vectors, shapes the page never shows left out, a transparent
+  part given the colour behind it) and names the root by the capture id, so the plugin finds the paste.
+- **The map.** Each node of the payload gets a selector while the page is as captured, and its element a token (`data-slf`), so the
+  edits keep finding it after elements move. One adopted stylesheet holds the overrides; everything remembers what it replaced.
+- **The plugin** (`plugin/`, a development plugin of Figma Desktop) fetches the part's tree, links each layer to its node by place, size,
+  tag and text, records each linked layer's look as CSS (its baseline) and, on every change, sends what differs from it. `plugin/COVERAGE.md`
+  says which of Figma's change properties are sent; `node plugin/coverage.mjs` checks it against Figma's current typings.
+- **The server** (`src/module.mjs`, `src/figma.mjs`) keeps captures and their accumulated edits per page and space (another visitor of the
+  page does not get a designer's edits), and sends edits to the page: in memory on the Node host; on a Worker host, through the relay.
+
+## Install
+
+The module, on either host (`packages/server` `createHandler({ modules })`):
+
+```js
+import { figmaModule } from '@adobe/stardust-figma';
+```
+
+**Node host** (`packages/node`): the module, and the host routes for Figma's capture script, images, the add-on scripts and the routes
+that act on this Mac (fonts, Figma Desktop):
+
+```js
+import { figmaNodeRoutes } from '@adobe/stardust-figma/node';
+const figma = figmaNodeRoutes(); // { guard, pluginName, env }: see src/node.mjs
+await startServer({ modules: [figmaModule()], routes: (req, res, url, tools) => figma(req, res, url, tools) });
+```
+
+Opening a part in Figma Desktop by itself needs macOS, Figma Desktop and the Accessibility permission for keystrokes of the app that
+started the server. Fonts need Python 3 with fontTools (`pip install fonttools brotli`). Those routes answer requests from this computer
+only, unless `guard` says otherwise.
+
+**Worker host** (`packages/worker`): the module, its routes, and the relay as the module's `ctx.relay`:
+
+```js
+import { figmaWorkerRoutes } from '@adobe/stardust-figma/worker';
+import { relayOf } from '@adobe/stardust-figma/relay';
+makeWorker({ modules: [figmaModule()], routes: (request, env, ctx, tools) => figmaWorkerRoutes(request, env, ctx, tools),
+  wrap: (h) => (req, ctx) => h(req, { ...ctx, relay: relayOf(ctx.env || {}) }) });
+```
+
+Serve `addon/figma.js` and `addon/figma-ui.js` with the overlay's other static files. The relay (`relay/`, a Worker with one Durable
+Object per space + page; pages connect with a hibernating WebSocket): copy `relay/wrangler.example.jsonc` to `relay/wrangler.jsonc`, deploy
+it, set `SL_RELAY_SECRET` on both Workers and `SL_RELAY_URL` (the relay's address) on the host; on the same Cloudflare account, give the
+host a service binding `RELAY` to the relay (a Worker cannot fetch another Worker of its account on workers.dev).
+
+**The extension** (`packages/extension`): build it with this folder, so the add-on scripts load from the extension:
+
+```sh
+node packages/extension/build.mjs --add packages/figma/addon
+```
+
+**The plugin:** in Figma Desktop, Plugins → Development → Import plugin from manifest, `plugin/manifest.json`: it reaches the local server
+(`http://localhost:4330`). For a hosted server, build a copy that reaches it too, under your plugin's name and id:
+
+```sh
+node packages/figma/plugin/build.mjs --api https://stardust.example.com --name "Stardust" --id stardust-dev --out dist/figma-plugin
+```
+
+Give the Node host the same name (`figmaNodeRoutes({ pluginName })`): it starts the plugin from Figma's menu by that name. Development
+plugins run in Figma Desktop only; Figma in the browser needs the plugin published (privately to an organisation, or publicly).
+
+## Limits
+
+- The plugin's calls hold no session: they name a capture by its unguessable id. Images uploaded from the plugin are kept by hash with no
+  other check (`SL_CODE`, when set, is asked for).
+- Not sent back yet: duplicated or new layers; text re-wrapping when a frame is made narrower in Figma (the page re-wraps).
+- Polygon clip-paths on elements with content stay boxes. CSS without a Figma equivalent (filters other than blur, `mask-image`, 3D
+  transforms) comes in as the importer decides.
+- Fonts are made installable on the Node host only; on a Worker host a missing font is named.

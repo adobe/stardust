@@ -1,0 +1,14 @@
+{
+  "name": "@adobe/stardust-figma",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Refine in Figma: an optional Stardust module. A part of the page goes to Figma as layers; edits there show on the page and become a change",
+  "exports": {
+    ".": "./src/module.mjs",
+    "./node": "./src/node.mjs",
+    "./worker": "./src/worker.mjs",
+    "./relay": "./src/relay.mjs"
+  },
+  "scripts": { "test": "node --test" }
+}

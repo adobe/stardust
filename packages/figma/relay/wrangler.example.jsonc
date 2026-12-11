@@ -1,0 +1,11 @@
+// The Figma relay Worker (../README.md, "On a Worker host"): copy to wrangler.jsonc, set your account, deploy with
+//   npx wrangler deploy -c packages/figma/relay/wrangler.jsonc        and its secret:  npx wrangler secret put SL_RELAY_SECRET
+// The host Worker gets the same SL_RELAY_SECRET, SL_RELAY_URL = this Worker's address, and (same account) a service binding RELAY to it.
+{
+  "name": "stardust-figma-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-15",
+  "durable_objects": { "bindings": [{ "name": "LINES", "class_name": "Line" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Line"] }],
+  "observability": { "enabled": true }
+}
