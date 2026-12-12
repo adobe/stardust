@@ -9,8 +9,10 @@ switch at the end of its tool row:
 | **This page** (the default) | the selection, on this page only | anything: style, moves, inserts, words, images |
 | **This variant** | every block of the selection's name with the same variant classes (`cards tagged`), on every page; no other variant | the block's look and structure, with selectors that name the block and its variant classes |
 | **All ‹block› blocks** | every block of the name, every variant, on every page | the block's look and structure, with selectors that start at the block (`.cards …`) |
+| **New variant** (on the block's canvas) | no block that exists: a new look, shown where its class is put on a block | the new look's CSS, with selectors that start at the block and its new class (`.cards.text-only …`) |
 
-Where the site has no block library, there is no switch: changes stay on this page. Hovering an option outlines what it reaches on this page.
+Where the site has no block library, there is no switch: changes stay on this page. A block's canvas (`?sl-component=‹block›`, a virtual one
+drawn from the page too) is the block's own place, so there the switch is always offered, with New variant at its end. Hovering an option outlines what it reaches on this page.
 The level is kept on the thread and on each proposal made under it (`proposal.reach`).
 
 The server also accepts a fourth level, **style** (the site's shared styles, every page: root variables, section styles, default content,
@@ -23,6 +25,25 @@ shared classes; CSS only, global selectors), which the card no longer offers.
   that text is per page and offers This page; no patch.
 - A colour or spacing request changes the custom property the rules use, and a `var()` uses only the page's own custom property names (a
   token name from a brief that the CSS doesn't define would make a button invisible).
+
+## New variant
+
+On a block's canvas the designer can ask for a new look of the block: with the switch's **New variant**, or in so many words ("build a new
+variant…", "another look"), in a comment or in the toolbar's Ask (which on a canvas is about the block in view, not the page).
+
+- **The request** goes at the `new` reach, `{ level: 'new', block, classes, looks }`: the classes of the instance it starts from and the looks
+  the canvas knows, so the new one is none of them. The block's whole CSS goes with it, as at block level.
+- **The answer names the look**: `<look class="text-only">what it is for</look>` before the patch. A name the block already has takes `-2`
+  (in the CSS too); without `<look>`, the request's title names it. A look is CSS only: the answer's other ops are dropped, and an answer with
+  no CSS makes no change and says so.
+- **It becomes a variant of one class.** The proposal's reach is `{ level: 'variant', block, classes: [class], look: { class, note, from } }`,
+  scoped by `scope.mjs` like any variant (`.step h3` → `.step.text-only h3`), kept for the site, and the thread goes on in it: the next
+  request in the thread is at that variant, on the look's frame.
+- **On the canvas** the look is an instance of its own beside the one it came from: a copy of that instance with the class added (frame
+  `#sl-cv-look-‹class›`), listed with the block's variants as new, while a change of it is on. Switched off, it leaves the canvas; back on, it
+  returns.
+- **Like any change** it stays local until a version is saved. The save plan lists it (`plan.looks: [{ block, class, note, from }]`) with
+  its CSS in the block's code, so the save can declare it in the site's design system (`design/components/‹block›.json` looks).
 
 ## How it works
 
@@ -48,3 +69,5 @@ shared classes; CSS only, global selectors), which the card no longer offers.
 - On a card, "make the card titles larger" at **All cards blocks**: `.cards h3 { font-size: … }`, on every page with a cards block.
 - On a tagged card, "make the tag pill green" at **This variant**: `.cards.tagged .tag { … }`; untagged cards elsewhere don't change.
 - On the hero, "make the headline bolder" at **This page**: a rule for this hero on this page only.
+- On the step canvas, "a new variant with just the text, no mock": the look `text-only`, `.step.text-only .mock { display: none }`, drawn
+  beside the step it came from; no step on any page changes until an author gives it the class.

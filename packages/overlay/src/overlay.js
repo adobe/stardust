@@ -755,15 +755,17 @@
     const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; xrDismiss();
     await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (t) await reply(t, v); }
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
-  // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part.
+  // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
+  // the page is the block: the comment is on the block in view (the first frame), so Stardust reads its code and can make it a new look.
+  const cvBlockInView = () => (CV.on && CV.b ? CV.shown?.find((f) => !f.failed)?.area.querySelector(`.${CSS.escape(CV.id)}`) || null : null);
   function xrAskBarClose() { XR.bar?.remove(); XR.bar = null; $('.ask')?.classList.remove('on'); }
   function xrAskBar() { if (forwardedOut) return; if (XR.bar) return xrAskBarClose(); xrDismiss();
     const b = document.createElement('div'); b.className = 'xaskbar'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Ask');
     const f = document.createElement('label'); f.className = 'xaf'; const ic = document.createElement('span'); ic.innerHTML = XI.svg(XI.ask, 15);
-    const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = 'Ask for a change to this page…'; inp.setAttribute('aria-label', 'Ask for a change to this page');
+    const what = cvBlockInView() ? `this ${CV.b.name.toLowerCase()} block` : 'this page'; const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = `Ask for a change to ${what}…`; inp.setAttribute('aria-label', `Ask for a change to ${what}`);
     const k = document.createElement('kbd'); k.textContent = '↵'; f.append(ic, inp, k); b.append(f);
     inp.addEventListener('keydown', async (e) => { e.stopPropagation(); if (e.key === 'Escape') return xrAskBarClose(); if (e.key !== 'Enter' || e.isComposing) return; const v = inp.value.trim(); if (!v) return;
-      xrAskBarClose(); track('ask-bar', { sent: true }); const n = document.querySelector('main') || document.body; await newThread(n, { x: 0.5, y: 0 }); const t = S.threads[S.threads.length - 1]; if (t) await reply(t, v); });
+      xrAskBarClose(); track('ask-bar', { sent: true }); const n = cvBlockInView() || document.querySelector('main') || document.body; await newThread(n, { x: 0.5, y: 0 }); const t = S.threads[S.threads.length - 1]; if (t) await reply(t, v); });
     xl.append(b); XR.bar = b; $('.ask')?.classList.add('on'); xrAskBarPlace(); track('ask-bar', {}); inp.focus({ preventScroll: true }); }
   // centred over the toolbar, wherever the toolbar was dragged
   function xrAskBarPlace() { const b = XR.bar; if (!b) return; const r = bar.getBoundingClientRect(); const w = b.offsetWidth, h = b.offsetHeight;
@@ -790,7 +792,7 @@
   // first line and its Show switches, or expanded (any number at once). Cards are persistent nodes, so typing, scrolling and transitions
   // survive re-renders. The marks layer (pinNodes) holds the highlight of the elements commented on.
   const pinNodes = new Map(); const cardNodes = new Map(); const nowMs = () => performance.now();
-  function render() { if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); scheduleBg(); if (S.page) siteNudge(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
+  function render() { if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); scheduleBg(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
     paintDock(); const dk = dockId();
     if (!show || !(S.comments || S.select)) { if (S.edit) edClose(); pinsL.innerHTML = ''; pinNodes.clear(); cardsL.innerHTML = ''; for (const id of [...cardNodes.keys()]) if (id !== dk) cardNodes.delete(id); ui.classList.remove('focus'); return; }
     const seen = new Set(); const shown = new Set(); let due = 0; const order = [];
@@ -1138,7 +1140,9 @@
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
   async function reply(t, text, refs = [], opts = {}) { try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
-    const el = targetOf(t); const tcss = el ? cssPack(el, 7000, blocksIn(el)) : null; const target = el ? { selector: t.selector, html: (el.outerHTML.length > 20000 ? compactHtml(el) : el.outerHTML).slice(0, 20000), css: tcss.css, other: cssOther(el, t), vars: cssVars() } : { selector: t.selector, html: '', css: '', vars: cssVars() };
+    // on a block's canvas, a request in so many words for a new variant makes one (the "new" reach); a thread that made a look works on its frame
+    if (CV.on && NEWV.test(text) && !lookOf(t) && libHas(reachBlock(t)) && reachBlock(t) === CV.id) S.reach[t.id] = 'new';
+    const el = (reachLevel(t) === 'variant' && lookEl(t)) || targetOf(t); const tcss = el ? cssPack(el, 7000, blocksIn(el)) : null; const target = el ? { selector: t.selector, html: (el.outerHTML.length > 20000 ? compactHtml(el) : el.outerHTML).slice(0, 20000), css: tcss.css, other: cssOther(el, t), vars: cssVars() } : { selector: t.selector, html: '', css: '', vars: cssVars() };
     // who answers is asked now, alongside the screen capture: the thread shows that agent from the start (no switch)
     const named = refs.length ? 'stardust' : (text.match(/@(optel|stardust)\b/i) || [])[1]?.toLowerCase() || null;
     const routed = named ? Promise.resolve(named) : api('route', { threadId: t.id, text }).then((r) => r.agent || null).catch(() => null);
@@ -1152,7 +1156,11 @@
     // the page map with the neighbours' CSS (a section the designer's words point at gets more room) and the blocks' own scripts
     const map = window.__SL_NOMAP ? null : await mapScripts(pageMap(el, { text, skip: tcss ? new Set(tcss.used) : null })); if (forwardedOut) { delete S.working[t.id]; return; } let got = null, before = null; let took = [...(opts.replaces || [])];
     // how far the change reaches, with the CSS of that level as the page has it: the block's whole CSS, or the shared styles
-    const rc = reachOf(t); const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), css: rc.level === 'block' || rc.level === 'variant' ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
+    // on the block's canvas, at any reach: the block, its looks, its CSS and the pinned instance's classes, so Stardust can make new looks of it
+    // when the designer asks for new variants in their own words
+    const rc = reachOf(t); const cvb = CV.on && CV.b && reachBlock(t) === CV.id ? CV.id : null;
+    const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: cvKnownLooks(cvb || rc.block) } : {}),
+      ...(cvb ? { canvas: cvb, own: ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
     await tnFlush(t); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id);
@@ -1161,7 +1169,9 @@
       else if (ev.type === 'progress') { line(`Reading the whole site… ${Math.round((ev.done / ev.total) * 100)}%`); S.working[t.id].step = true; }
       else if (ev.type === 'thinking') { const w = S.working[t.id]; line(((w.step ? '' : w.thinking) + ev.text).slice(-160), w.step); w.step = false; }
       else if (ev.type === 'error') { toast(ev.message, 6000); }
-      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); }
+      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops });
+          // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
+          const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } }
         // the answer shows now; what follows in the stream (the tuners, then the check) is a line under it, not a new entry
         if (S.working[t.id] && ev.entry.author === 'stardust') { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
       else if (ev.type === 'tuners') tnOffered(t, ev); }); if (forwardedOut) { delete S.working[t.id]; return; }
@@ -1170,7 +1180,8 @@
     if (got && took.length) { const off = took.filter((id) => id !== got.proposal.id); await setShown(Object.fromEntries(off.map((id) => [id, false]))); if (forwardedOut) { delete S.working[t.id]; return; }
       // their tuner sets retire with them (a tuner moved there would bring the old change back on top of the new one)
       for (const e of t.entries) if (e.tuners?.length && e !== got && off.includes(tnProposal(t, e)?.id)) { delete e.tuners; delete e.tuned; api('proposal/tune', { threadId: t.id, entryId: e.id, tuners: [] }).catch(() => {}); } render(); }
-    if (got && P[got.proposal.id]) await verify(t, got, before, { el, target, line, reach }).catch((e) => { console.warn('[stardust live] check', e); track('check', { result: 'crashed', msg: String(e?.message || e).slice(0, 200) }, { thread: t.id, proposal: got.proposal.id }); }); if (forwardedOut) { delete S.working[t.id]; return; }
+    // a look's CSS has nothing on the page to check until its frame is drawn: its reach is checked (step 2), not the page
+    if (got && P[got.proposal.id] && !got.proposal.reach?.look) await verify(t, got, before, { el, target, line, reach }).catch((e) => { console.warn('[stardust live] check', e); track('check', { result: 'crashed', msg: String(e?.message || e).slice(0, 200) }, { thread: t.id, proposal: got.proposal.id }); }); if (forwardedOut) { delete S.working[t.id]; return; }
     // step 2: a variant or block change is checked on every variant of the library (the card says which it reached)
     { const last = [...t.entries].reverse().find((x) => x.author === 'stardust' && x.proposal?.reach && P[x.proposal.id]); if (last && /^(block|variant)$/.test(last.proposal.reach.level)) reachCheck(last.proposal).then((res) => { if (!res) return; (S.reachRes ||= {})[last.proposal.id] = res; S.reachV = (S.reachV || 0) + 1; render(); }).catch((e) => console.warn('[stardust live] reach check', e)); }
     delete S.working[t.id]; if (!(S.exp.has(t.id) && (shows(t) || dockId() === t.id))) toast('A thread has an answer', 2500); render(); }
@@ -1179,7 +1190,7 @@
   // the new one lands, then go off in the same frame (the first card never loses the change); Stardust answers in the card with the change at
   // that reach (its own tuners follow). A switch on a card without a change just holds for the next request, as before.
   async function rescope(t, level) { if (S.working[t.id] || t.draft || !t.entries.some((e) => e.author === 'stardust' && e.proposal)) return;
-    const where = level === 'block' ? `for all ${reachBlock(t) || 'these'} blocks` : level === 'variant' ? `for this variant of ${reachBlock(t) || 'the'} block only (${reachClasses(t).join(' ')})` : level === 'style' ? 'for every page' : 'for this page only';
+    const where = level === 'block' ? `for all ${reachBlock(t) || 'these'} blocks` : level === 'new' ? `as a new variant of the ${reachBlock(t) || ''} block` : level === 'variant' ? `for this variant of ${reachBlock(t) || 'the'} block only (${reachClasses(t).join(' ')})` : level === 'style' ? 'for every page' : 'for this page only';
     const last = [...t.entries].reverse().find((e) => e.proposal && (e.author === 'stardust' || e.proposal.kind === 'tuned')); const note = String(last.proposal.note || '').replace(/ · tuned$/, '').split(/(?<=[.!?])\s+/).filter((x) => !/\?$/.test(x)).join(' '); const tuned = t.entries.find((e) => e.tuners?.length && tnProposal(t, e) === last.proposal)?.tuned || [];
     const live = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); // stay on until the new change is on the page
     track('rescope', { level, off: live.length }, { thread: t.id }); await reply(t, `Same change, ${where}: ${note || 'the change above'}${tuned.length ? ` (tuned to: ${tuned.join(', ')})` : ''}`, [], { replaces: live }); }
@@ -1373,15 +1384,25 @@
      proposal made under it; block, variant and style changes are kept for the site (S.site) and applied on every page of it. */
   // How far a change reaches: where the site has a library of its blocks (component pages, or a library found on an
   // Edge Delivery host), the block or one of its variants; anywhere else, this page only. On a canvas frame with a library, the variant first.
-  const libHas = (b) => !!b && (!!CV.links?.has(b) || (CV.on && !!CV.b && !CV.b.virtual && CV.id === b) || !!S.lib?.blocks?.has(b));
+  // a canvas is the block's own place, a virtual one too (drawn from this page): there a change may reach the block, a variant, or make a new look
+  const libHas = (b) => !!b && (!!CV.links?.has(b) || (CV.on && !!CV.b && CV.id === b) || !!S.lib?.blocks?.has(b));
   const RUNTIME_CLS = /^(block$|sl-|is-|has-|js-|in-view$|is-visible$|aos-animate$|appear$|ev-container$)/;
   const reachBlock = (t) => { const el = targetOf(t); return (el && blockKey(el)) || t.reach?.block || null; };
-  const reachClasses = (t) => { const el = targetOf(t); const b = el && blockOf(el); const n = b && blockName(b); return b ? [...b.classList].filter((c) => c !== n && !RUNTIME_CLS.test(c)) : (t.reach?.classes || []); };
+  // the classes of the pinned block (its variant), without what scripts add
+  const ownClasses = (t) => { const el = targetOf(t); const b = el && blockOf(el); const n = b && blockName(b); return b ? [...b.classList].filter((c) => c !== n && !RUNTIME_CLS.test(c)) : (t.reach?.classes || []); };
+  // A new look (the "new" reach): Stardust names it, and it is a variant of that one class from then on (reach.look: its class, what it is for,
+  // the classes of the instance it started from). The thread works on the look it made, its latest; the switch can still take it elsewhere.
+  const lookOf = (t) => [...t.entries].reverse().map((e) => e.proposal?.reach).find((r) => r?.level === 'variant' && r.look?.class)?.look || (t.reach?.level === 'variant' && t.reach.look?.class ? t.reach.look : null);
+  const reachClasses = (t) => { const lk = lookOf(t); return lk ? [lk.class] : ownClasses(t); };
+  // asked for in so many words on a canvas: a new variant, another look (not "another style", "try another one" or "the new variants": those are
+  // changes to what is there)
+  const NEWV = /\b(a\s+new|another|an?\s+(?:extra|additional))\s+(variant|look)\b/i;
   const reachLevel = (t) => { const b = reachBlock(t); if (!libHas(b)) return 'element'; const lv = S.reach[t.id] || t.reach?.level; if (lv && lv !== 'style') return lv;
     return CV.on && targetOf(t)?.closest?.('.sl-cv-area') ? (reachClasses(t).length ? 'variant' : 'block') : 'element'; };
-  const reachOf = (t) => { const level = isDock(t) ? 'element' : reachLevel(t); const block = level === 'block' || level === 'variant' ? reachBlock(t) : null; if ((level === 'block' || level === 'variant') && !block) return { level: 'element', block: null };
-    if (level === 'variant') { const classes = reachClasses(t); return classes.length ? { level, block, classes } : { level: 'block', block }; } return { level, block }; };
-  const reachLabel = (r) => (r?.level === 'block' ? `All ${r.block} blocks` : r?.level === 'variant' ? `This variant (${(r.classes || []).join(' ')})` : r?.level === 'style' ? 'Every page' : '');
+  const reachOf = (t) => { const level = isDock(t) ? 'element' : reachLevel(t); const block = /^(block|variant|new)$/.test(level) ? reachBlock(t) : null; if (/^(block|variant|new)$/.test(level) && !block) return { level: 'element', block: null };
+    if (level === 'new') { const classes = ownClasses(t); return { level, block, ...(classes.length ? { classes } : {}) }; }
+    if (level === 'variant') { const classes = reachClasses(t); const lk = lookOf(t); return classes.length ? { level, block, classes, ...(lk ? { look: lk } : {}) } : { level: 'block', block }; } return { level, block }; };
+  const reachLabel = (r) => (r?.level === 'block' ? `All ${r.block} blocks` : r?.level === 'variant' ? (r.look ? `New look: ${r.look.class}` : `This variant (${(r.classes || []).join(' ')})`) : r?.level === 'new' ? 'New variant' : r?.level === 'style' ? 'Every page' : '');
   // a change's reach by its id: its proposal's, or the site's list (a change made on another page)
   const reachById = (id) => proposals().find((p) => p.id === id)?.reach || ((c) => (c ? { level: c.level, block: c.block, ...(c.classes ? { classes: c.classes } : {}) } : null))(S.site.find((c) => c.proposalId === id)) || null;
   const levelOf = (id) => reachById(id)?.level || 'element';
@@ -1392,10 +1413,12 @@
   const REACH_I = { element: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="9" height="9" rx="1.5"/><rect x="5.5" y="5.5" width="3" height="3" rx=".5" fill="currentColor" stroke="none"/></svg>',
     block: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="2" width="4" height="4" rx=".8"/><rect x="8" y="2" width="4" height="4" rx=".8"/><rect x="2" y="8" width="4" height="4" rx=".8"/><rect x="8" y="8" width="4" height="4" rx=".8"/></svg>',
     style: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M7 1.8c2.2 2.8 3.6 4.8 3.6 6.6a3.6 3.6 0 0 1-7.2 0C3.4 6.6 4.8 4.6 7 1.8Z"/></svg>',
-    variant: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="2" width="4" height="4" rx=".8" fill="currentColor"/><rect x="8" y="2" width="4" height="4" rx=".8"/><rect x="2" y="8" width="4" height="4" rx=".8"/><rect x="8" y="8" width="4" height="4" rx=".8"/></svg>' };
+    variant: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="2" width="4" height="4" rx=".8" fill="currentColor"/><rect x="8" y="2" width="4" height="4" rx=".8"/><rect x="2" y="8" width="4" height="4" rx=".8"/><rect x="8" y="8" width="4" height="4" rx=".8"/></svg>',
+    new: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="2" width="4" height="4" rx=".8"/><rect x="8" y="2" width="4" height="4" rx=".8"/><rect x="2" y="8" width="4" height="4" rx=".8"/><path d="M10 7.8v4.4M7.8 10h4.4" stroke-linecap="round"/></svg>' };
   const reachHtml = (t) => { if (isDock(t)) return ''; const b = reachBlock(t); if (!libHas(b)) return ''; const cur = reachOf(t).level; const cls = reachClasses(t);
     const opt = (lv, title) => `<button class="rc${cur === lv ? ' on' : ''}" data-reach="${lv}" title="${esc(title)}">${REACH_I[lv]}</button>`;
-    return `${opt('element', 'This page only')}${cls.length ? opt('variant', `This variant (${cls.join(' ')}): every ${b} block with these classes, on every page; no other variant`) : ''}${opt('block', `All ${b} blocks: every variant, on every page`)}`; };
+    const lk = lookOf(t); const canNew = CV.on && CV.id === b;
+    return `${opt('element', 'This page only')}${cls.length ? opt('variant', lk ? `The new look (${lk.class}): every ${b} block that carries it, on every page; no other variant` : `This variant (${cls.join(' ')}): every ${b} block with these classes, on every page; no other variant`) : ''}${opt('block', `All ${b} blocks: every variant, on every page`)}${canNew ? opt('new', `New variant: a look of its own for the ${b} block, made from this one, beside it on the canvas; no other ${b} block changes`) : ''}`; };
   // the page's CSS rules that pass a test (media queries kept), for Stardust: a block's whole CSS, or the shared styles not tied to any block
   function cssWhere(test, max = 12000) { const out = []; let n = 0;
     const pick = (rules) => { const got = []; for (const r of rules) { if (r.type === 4) { const inner = pick(r.cssRules); if (inner.length) got.push(`@media ${r.conditionText} {\n${inner.join('\n')}\n}`); } else if (r.type === 1 && test(r.selectorText, r)) got.push(r.cssText); } return got; };
@@ -1479,7 +1502,10 @@
   function sitePlan(v) { MARKS.on = v.runId || !document.querySelector('main .section[data-sl-n]') ? null : new Map();
     // each patch with its reach (a block or style change goes to its layer as written): the version's own, else the proposal's or the site's
     const withReach = { ...v, patches: (v.patches || []).map((x) => (x.reach ? x : ((r) => (r ? { ...x, reach: r } : x))(reachById(x.id)))) };
-    try { const plan = planOf(withReach); const used = JSON.stringify(plan.code); const marks = [...(MARKS.on?.values() || [])].filter((mk) => new RegExp(`\\.${mk.cls}(?![\\w-])`).test(used)); if (marks.length) plan.marks = marks; return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
+    try { const plan = planOf(withReach); const used = JSON.stringify(plan.code); const marks = [...(MARKS.on?.values() || [])].filter((mk) => new RegExp(`\\.${mk.cls}(?![\\w-])`).test(used)); if (marks.length) plan.marks = marks;
+      // the new looks the version's changes make (a block's variant of one class, made in Stardust): the save declares them with the block's code
+      const looks = new Map(); for (const x of withReach.patches) { const r = x.reach; if (r?.level === 'variant' && r.look?.class && plan.code[r.block] && !looks.has(`${r.block}.${r.look.class}`)) looks.set(`${r.block}.${r.look.class}`, { block: r.block, class: r.look.class, note: r.look.note || '', from: r.look.from || [] }); }
+      if (looks.size) plan.looks = [...looks.values()]; return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
   function planOf(v) { const plan = { code: {}, images: [], left: [] }; let reorder = false; const add = (name, part) => { const k = name || '_global'; plan.code[k] = plan.code[k] || { css: [], ops: [] }; return plan.code[k]; }; const pics = new Set();
     // one selector of a CSS rule: where its elements live decides the layer and the rebased selector; the rebased selector must pick on the
     // page what the rule picked (a rule for one hero must not reach every section with a background), else the block's or section's own
@@ -3377,7 +3403,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
   // Only what the pages use: a block's variants may come with content of their own (one variant reads a category, another an icon,
   // a number and a caption), so a value is a way to the instance that has it, never a class put on another instance's content. A frame is an
   // instance as it is on its page; ⌘-click shows several side by side; a value no page uses is listed, greyed, with the reason.
-  const cvWith = (key, v) => CV.b.instances.map((_, i) => i).filter((i) => CV.b.instances[i].values[key] === v);
+  const cvWith = (key, v) => CV.b.instances.map((_, i) => i).filter((i) => !CV.b.instances[i].gone && CV.b.instances[i].values[key] === v);
   // the instance with that value that keeps most of the current frame's other values
   function cvNear(key, v) { const cur = CV.b.instances[CV.picked[0] ?? 0].values; let best = null, score = -1;
     for (const i of cvWith(key, v)) { const n = CV.b.dims.filter((d) => d.key !== key && CV.b.instances[i].values[d.key] === cur[d.key]).length; if (n > score) { score = n; best = i; } } return best; }
@@ -3446,12 +3472,12 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
     // and structure: aem.live's title section makes its first heading the eyebrow); its other blocks go
     if (CV.src[i]?.rendered) { const live = CV.src[i].rendered; const chain = []; for (let n = live.parentElement; n && n.localName !== 'main'; n = n.parentElement) chain.unshift(n);
       // what holds it is there for the site's CSS, not for where its code moved it (a carousel's list translated to its current slide)
-      let top = null, at = null; for (const n of chain) { const c = n.cloneNode(false); for (const k of ['transform', 'translate', 'animation']) c.style.setProperty(k, 'none', 'important'); if (!top) top = c; else at.append(c); at = c; } const copy = live.cloneNode(true); copy.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
-      if (at) at.append(copy); const area = cell.querySelector('.sl-cv-area'); area.id = `sl-cv-${i}`; area.append(top || copy); if (CV.b.frame?.background) cell.querySelector('.sl-cv-box').style.background = CV.b.frame.background;
+      let top = null, at = null; for (const n of chain) { const c = n.cloneNode(false); for (const k of ['transform', 'translate', 'animation']) c.style.setProperty(k, 'none', 'important'); if (!top) top = c; else at.append(c); at = c; } const copy = live.cloneNode(true); copy.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); if (CV.b.instances[i].look) copy.classList.add(CV.b.instances[i].look);
+      if (at) at.append(copy); const area = cell.querySelector('.sl-cv-area'); area.id = cvAreaId(i); area.append(top || copy); if (CV.b.frame?.background) cell.querySelector('.sl-cv-box').style.background = CV.b.frame.background;
       f = { key, cell, area, i, vals, cls, ready: Promise.resolve(), done: true, failed: '' }; CV.frames.set(key, f);
       new ResizeObserver(() => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); }).observe(area); return f; }
     const sec = cvSection(CV.src[i]); for (const b of [...sec.children]) { if (b.classList.contains(CV.id)) b.className = cls; else if (b.classList.contains('section-metadata')) continue; else if (b.localName === 'div' && b.classList.length) b.remove(); else b.setAttribute('data-sl-context', ''); }
-    const area = cell.querySelector('.sl-cv-area'); area.id = `sl-cv-${i}`; area.append(sec); if (CV.b.frame?.background) cell.querySelector('.sl-cv-box').style.background = CV.b.frame.background;
+    const area = cell.querySelector('.sl-cv-area'); area.id = cvAreaId(i); area.append(sec); if (CV.b.frame?.background) cell.querySelector('.sl-cv-box').style.background = CV.b.frame.background;
     f = { key, cell, area, i, vals, cls, ready: null, failed: '' }; CV.frames.set(key, f);
     new ResizeObserver(() => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); }).observe(area); return f; }
   const cvW = () => document.documentElement.clientWidth;
@@ -3509,7 +3535,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
       const multi = ids.length > 1; return `<button type="button" class="sl-cv-pill${multi ? ' multi' : ''}${open ? ' open' : ''}" data-dim="${esc(key)}" aria-haspopup="dialog" aria-expanded="${open}" title="${esc(`${name}: ${ids.map(label).join(', ')}`)}"><span>${esc(name)}</span> · <b>${esc(multi ? String(ids.length) : label(ids[0]))}</b><span class="car" aria-hidden="true">▾</span></button>`; };
     const pills = CV.b.dims.map((d) => pill(d.key, d.name, [...new Set(P.map((v) => v[d.key]).filter(Boolean))], (id) => cvVal(d, id)?.label || id)).join('')
       + (I.length > 1 ? `<span class="sl-cv-pdiv" aria-hidden="true"></span>${pill('@all', 'Content', CV.picked, (i) => cvPage(i))}` : '');
-    bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">${esc(CV.b.name)}</strong></nav><span class="sl-cv-chip">${cvNVar(I)} variant${cvNVar(I) === 1 ? '' : 's'}</span>
+    bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">${esc(CV.b.name)}</strong></nav><span class="sl-cv-chip">${cvNVar(I.filter((x) => !x.gone))} variant${cvNVar(I.filter((x) => !x.gone)) === 1 ? '' : 's'}</span>
       ${pills ? `<span class="sl-cv-vdiv" aria-hidden="true"></span><div class="sl-cv-pills" role="toolbar" aria-label="Variants">${pills}</div>` : '<span class="sl-cv-sp"></span>'}
       <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
     bar.querySelectorAll('.sl-cv-pill').forEach((b) => { b.onclick = () => (CV.open === b.dataset.dim ? cvSheetClose() : cvSheetOpen(b.dataset.dim)); });
@@ -3522,13 +3548,13 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
   function cvSheet() { const sh = CV.sheet; if (!sh || !CV.open) return; const I = CV.b.instances; sh.hidden = false;
     const chip = (attrs, label, on, off, tip) => `<button type="button" class="sl-cv-opt${on ? ' on' : ''}" ${attrs} aria-pressed="${on}"${off ? ` aria-disabled="true" title="${esc(tip)}"` : tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</button>`;
     const rows = CV.b.dims.map((d) => { const on = new Set(CV.picked.map((i) => I[i].values[d.key]).filter(Boolean)); const any = I.some((x) => d.key in x.values); const all = I.filter((x) => d.key in x.values).every((x, _, arr) => CV.picked.some((i) => I[i] === x)) && on.size > 1;
-      return `<div class="sl-cv-srow${on.size ? '' : ' off'}${CV.open === d.key ? ' focus' : ''}" data-k="${esc(d.key)}"><span class="lab" title="${esc(d.name)}">${esc(d.name)}</span><div class="opts" role="group" aria-label="${esc(d.name)}">${d.values.map((v) => { const has = cvWith(d.key, v.id); return chip(`data-k="${esc(d.key)}" data-v="${esc(v.id)}"`, v.label, on.has(v.id), !has.length, has.length ? `${v.doc ? `${v.doc} — ` : ''}as on ${[...new Set(has.map((i) => I[i].page))].join(', ')}` : 'No MAX page uses it: its content would have to be written first'); }).join('')}${any && d.values.filter((v) => cvWith(d.key, v.id).length).length > 1 ? chip(`data-act="all" data-k="${esc(d.key)}"`, 'All', all, false, '') : ''}</div></div>`; }).join('');
-    const content = I.length > 1 ? `<div class="sl-cv-srow${CV.open === '@all' ? ' focus' : ''}" data-k="@all"><span class="lab">Content</span><div class="opts" role="group" aria-label="Content">${I.map((x, i) => chip(`data-i="${i}"`, cvPage(i), CV.picked.includes(i), false, `${cvLabel(x.values)} · ${x.from}${x.rendered ? ' · as this page renders it (the site\'s code builds it)' : ''}${x.other.length ? ` · also ${x.other.join(' ')}` : ''}`)).join('')}${chip('data-act="all" data-k="@all"', 'All', CV.picked.length === I.length, false, '')}</div></div>` : '';
+      return `<div class="sl-cv-srow${on.size ? '' : ' off'}${CV.open === d.key ? ' focus' : ''}" data-k="${esc(d.key)}"><span class="lab" title="${esc(d.name)}">${esc(d.name)}</span><div class="opts" role="group" aria-label="${esc(d.name)}">${d.values.filter((v) => !v.gone).map((v) => { const has = cvWith(d.key, v.id); return chip(`data-k="${esc(d.key)}" data-v="${esc(v.id)}"`, v.label, on.has(v.id), !has.length, has.length ? `${v.doc ? `${v.doc} — ` : ''}as on ${[...new Set(has.map((i) => I[i].page))].join(', ')}` : 'No MAX page uses it: its content would have to be written first'); }).join('')}${any && d.values.filter((v) => cvWith(d.key, v.id).length).length > 1 ? chip(`data-act="all" data-k="${esc(d.key)}"`, 'All', all, false, '') : ''}</div></div>`; }).join('');
+    const content = I.length > 1 ? `<div class="sl-cv-srow${CV.open === '@all' ? ' focus' : ''}" data-k="@all"><span class="lab">Content</span><div class="opts" role="group" aria-label="Content">${I.map((x, i) => (x.gone ? '' : chip(`data-i="${i}"`, cvPage(i), CV.picked.includes(i), false, `${cvLabel(x.values)} · ${x.from}${x.rendered ? ' · as this page renders it (the site\'s code builds it)' : ''}${x.other.length ? ` · also ${x.other.join(' ')}` : ''}`))).join('')}${chip('data-act="all" data-k="@all"', 'All', CV.picked.length === I.filter((x) => !x.gone).length, false, '')}</div></div>` : '';
     sh.style.setProperty('--lab', `${Math.round(Math.max(86, Math.min(150, Math.max(...CV.b.dims.map((d) => d.name.length), 7) * 6.4 + 6)))}px`);
     sh.innerHTML = `<div class="sl-cv-shint"><span>Click to pick · ${CV_MAC ? '⌘' : 'Ctrl'}-click to add</span><button type="button" data-act="reset">Reset</button></div>${rows}${content}`;
     const show = (ids) => { CV.picked = ids.length ? [...new Set(ids)].sort((a, b) => a - b) : [CV.picked[0] ?? 0]; cvSave(); cvBar(); cvSheet(); cvShow(); };
     sh.querySelectorAll('.sl-cv-opt').forEach((o) => { if (o.getAttribute('aria-disabled') === 'true') return; o.onclick = (e) => { const add = e.metaKey || e.ctrlKey; const k = o.dataset.k;
-      if (o.dataset.act === 'all') return show(k === '@all' ? I.map((_, i) => i) : I.map((_, i) => i).filter((i) => k in I[i].values));
+      if (o.dataset.act === 'all') return show(k === '@all' ? I.map((_, i) => i).filter((i) => !I[i].gone) : I.map((_, i) => i).filter((i) => !I[i].gone && k in I[i].values));
       if (o.dataset.i !== undefined) { const i = Number(o.dataset.i); return show(add ? (CV.picked.includes(i) ? CV.picked.filter((x) => x !== i) : [...CV.picked, i]) : [i]); }
       const has = cvWith(k, o.dataset.v); if (add) { const on = CV.picked.some((i) => has.includes(i)); return show(on ? CV.picked.filter((i) => !has.includes(i)) : [...CV.picked, cvNear(k, o.dataset.v)]); } return show([cvNear(k, o.dataset.v)]); }; });
     sh.querySelector('[data-act="reset"]').onclick = () => show([0]);
@@ -3629,6 +3655,27 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
       instances.push({ from: lib.path, page: 'Library', values: { variant: sig || '(none)' }, other: [] }); }
     const values = instances.map((x) => { const sig = x.values.variant; return { id: sig, label: sig === '(none)' ? 'Default' : cvWords(sig.replace(/ /g, ' · ')), classes: sig === '(none)' ? [] : sig.split(' ') }; });
     return { b: { name: cvWords(block), path: lib.path, library: true, dims: [{ key: 'variant', name: 'Variant', values, default: '' }], instances, used: instances.map((x) => x.values), usedOn: [lib.path], doc: lib.desc ? { role: lib.desc } : {} }, src }; }
+  // New looks on the canvas. A look Stardust made (a variant of one class: reach.look) is drawn as an instance of its own: a copy of the instance
+  // it started from (look.from, that one's classes) with the look's class added, listed with the block's variants as new, for as long as a change
+  // of it is on (this page's or the site's). Its frame is sl-cv-look-<class>, so a comment on it keeps its name whatever order the looks come in;
+  // a look switched off leaves the picker and the view (its index stays, so the others keep theirs) and comes back with its change.
+  const cvAreaId = (i) => (CV.b.instances[i]?.look ? `sl-cv-look-${CV.b.instances[i].look}` : `sl-cv-${i}`);
+  // the block's looks as the canvas knows them (its variants' classes, the new looks too): a new one must be none of them
+  const cvKnownLooks = (block) => (CV.on && CV.id === block && CV.b ? [...new Set(CV.b.dims.flatMap((d) => d.values.flatMap((v) => v.classes || [])))] : []);
+  function cvLookList() { const out = new Map(); const add = (r, id) => { if (!P[id] || r?.level !== 'variant' || r.block !== CV.id || !r.look?.class || out.has(r.look.class)) return; out.set(r.look.class, r.look); };
+    for (const pr of proposals()) add(pr.reach, pr.id); for (const c of S.site) add(c, c.proposalId); return out; }
+  function cvLooks() { if (!CV.on || !CV.b || !CV.src || CV.b.dims?.[0]?.key !== 'variant') return; const looks = cvLookList(); const key = [...looks.keys()].join(); if (key === (CV.lookKey ?? '')) return; CV.lookKey = key;
+    const I = CV.b.instances, d = CV.b.dims[0]; const sig = (x) => [...(cvVal(d, x.values.variant)?.classes || [])].sort().join(' ');
+    for (const [cls, lk] of looks) { if (I.some((x) => x.look === cls)) continue; const from = [...(lk.from || [])].sort().join(' ');
+      let bi = I.findIndex((x) => !x.look && sig(x) === from); if (bi < 0) bi = I.findIndex((x) => !x.look); if (bi < 0 || !CV.src[bi]) continue; const b = I[bi];
+      const id = [...(cvVal(d, b.values.variant)?.classes || []), cls].join(' '); if (!cvVal(d, id)) d.values.push({ id, label: `${cvWords(cls)} · new`, classes: id.split(' '), doc: lk.note || undefined, look: cls });
+      const x = { from: b.from, page: `${b.page} · new look`, values: { ...b.values, variant: id }, other: b.other, rendered: b.rendered, look: cls }; I.push(x); CV.src.push(CV.src[bi]); }
+    for (const x of I) if (x.look) x.gone = !looks.has(x.look); for (const v of d.values) if (v.look) v.gone = !looks.has(v.look);
+    const keep = CV.picked.filter((i) => !I[i]?.gone); if (keep.length !== CV.picked.length) { CV.picked = keep.length ? keep : [0]; cvSave(); if (CV.stage) cvShow(); } cvBar(); if (CV.open) cvSheet(); cvDocs(); }
+  // a look just made: added to what is in view (the instance it came from, and the looks made with it)
+  function cvLookShow(cls) { cvLooks(); const k = CV.b?.instances.findIndex((x) => x.look === cls); if (k == null || k < 0) return; if (!CV.picked.includes(k)) { CV.picked = [...CV.picked, k]; cvSave(); } cvBar(); cvShow(); }
+  // the frame of the look a thread works on: its block there
+  const lookEl = (t) => { const lk = CV.on && lookOf(t); return lk ? document.querySelector(`#sl-cv-look-${CSS.escape(lk.class)} .${CSS.escape(CV.id)}`) : null; };
   // Is a change kept to its reach? Every variant of the block in the library is rendered out of sight once, by the
   // site's own code; the change is taken off and put back, and each variant's computed styles are compared. The card says which variants it
   // reached: at variant level, the ones that are not this variant are a leak (a variant whose classes include this one's), at block level all count.

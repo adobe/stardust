@@ -95,10 +95,31 @@ export function cleanOps(raw, held = [], max = 200) { if (!Array.isArray(raw)) r
       ops.push({ op: 'attr', target: o.target, set, ...(rm.length ? { remove: rm } : {}) }); continue; }
     return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; }
   return { ops }; }
-// variant: one variant of the block, its classes on the block element; kept to them by construction (scope.mjs)
-const reachOf = (r) => { if (!r || typeof r !== 'object' || !/^(block|variant|style)$/.test(r.level)) return null; const block = typeof r.block === 'string' && /^[a-z0-9-]{1,60}$/.test(r.block) ? r.block : null;
+// variant: one variant of the block, its classes on the block element; kept to them by construction (scope.mjs). A look made in Stardust is a
+// variant of one class, with what it is for (`look`): the canvas shows it on a copy of the instance it started from (`from`, that one's classes).
+// new (only on a request, { fresh: true }): a new look of the block, from the pinned instance (`classes`, its own); the answer names it
+// (<look class>) and the reach becomes that look's variant. Anywhere else a "new" reach is this page's (null).
+export const LOOK = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const reachOf = (r, { fresh = false } = {}) => { if (!r || typeof r !== 'object' || !(fresh ? /^(block|variant|style|new)$/ : /^(block|variant|style)$/).test(r.level)) return null; const block = typeof r.block === 'string' && /^[a-z0-9-]{1,60}$/.test(r.block) ? r.block : null;
   const classes = Array.isArray(r.classes) ? r.classes.filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8) : [];
-  if ((r.level === 'block' || r.level === 'variant') && !block) return null; if (r.level === 'variant' && !classes.length) return { level: 'block', block }; return r.level === 'variant' ? { level: 'variant', block, classes } : { level: r.level, block }; };
+  if ((r.level === 'block' || r.level === 'variant' || r.level === 'new') && !block) return null; if (r.level === 'new') return { level: 'new', block, ...(classes.length ? { classes } : {}) };
+  if (r.level === 'variant' && !classes.length) return { level: 'block', block };
+  const l = r.level === 'variant' && r.look && typeof r.look === 'object' && typeof r.look.class === 'string' && LOOK.test(r.look.class) && r.look.class.length <= 40 && classes.length === 1 && classes[0] === r.look.class ? r.look : null;
+  const look = l && { class: l.class, note: clip(l.note, 240), from: (Array.isArray(l.from) ? l.from : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c) && c !== l.class).slice(0, 8) };
+  return r.level === 'variant' ? { level: 'variant', block, classes, ...(look ? { look } : {}) } : { level: r.level, block }; };
+// A new look from the answer: its class (the model's <look class>, else the request's title as a class), never the block's name, a look it has
+// or the classes it starts from (a clash takes -2, -3…, in the CSS too); its CSS only: a look is the block's stylesheet, and words, images and
+// scripts belong to each page
+function newLook(reach, patch, look, title, looks) {
+  const ops = (Array.isArray(patch.ops) ? patch.ops : []).filter((o) => o?.op === 'style' && typeof o.css === 'string'); if (!ops.length) return { error: 'A new look is CSS, and this answer had none.' };
+  const kebab = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').slice(0, 32).replace(/-+$/, '');
+  const named = typeof look?.class === 'string' && LOOK.test(look.class) && look.class.length <= 40 ? look.class : ''; const base = named || kebab(title) || 'new-look';
+  const taken = new Set([reach.block, ...looks, ...(reach.classes || [])]); let cls = base; for (let k = 2; taken.has(cls); k += 1) cls = `${base}-${k}`;
+  const re = named && named !== cls ? new RegExp(`\\.${named.replace(/-/g, '\\-')}(?![\\w-])`, 'g') : null;
+  const lk = { class: cls, note: clip(look?.note || title || '', 240), from: (reach.classes || []).filter((c) => c !== cls) };
+  return { ops: re ? ops.map((o) => ({ ...o, css: o.css.replace(re, `.${cls}`) })) : ops, look: { ...lk, reach: { level: 'variant', block: reach.block, classes: [cls], look: lk } } }; }
+// a change's reach as the site's list keeps it
+const siteReach = (r) => ({ level: r.level, block: r.block, ...(r.classes ? { classes: r.classes } : {}), ...(r.look ? { look: r.look } : {}) });
 const siteKeys = (ctx, url) => { const e = edsOf(url); let base, ref = ''; if (e) { base = `${e.org}/${e.site}`; if (e.ref !== 'main') ref = `@${e.ref}`; } else { try { base = new URL(url).hostname; } catch { return null; } }
   const k = (b) => `sitechanges:${ctx.space ? `${b}:${ctx.space}` : b}`; return { own: k(base + ref), all: ref ? [k(base), k(base + ref)] : [k(base)] }; };
 async function siteChanges(ctx, url) { const ks = siteKeys(ctx, url); if (!ks) return []; const lists = await Promise.all(ks.all.map((k) => ctx.store.get(k).then((v) => (Array.isArray(v) ? v : [])))); return lists.flat().sort((a, b) => String(a.at).localeCompare(String(b.at))); }
@@ -174,7 +195,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     e.text = lines.join('\n') || 'Edited on the page'; e.updatedAt = now(); e.edit = { lines, edits: Math.max(1, Number(body.edits) || lines.length), live: !!body.live };
     e.proposal = { id: prid, ops, note: `Edited on the page: ${lines.slice(0, 3).join('; ')}`, kind: 'edit', shown: e.proposal?.shown ?? true, ...(reach ? { reach } : {}) };
     await saveThreads(ctx, pid, threads);
-    await site(reach ? [{ proposalId: prid, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), level: reach.level, block: reach.block, ...(reach.classes ? { classes: reach.classes } : {}), ops, note: e.proposal.note, shown: e.proposal.shown, at: now() }] : []);
+    await site(reach ? [{ proposalId: prid, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(reach), ops, note: e.proposal.note, shown: e.proposal.shown, at: now() }] : []);
     return ok({ thread: t, entry: e }); }
   // tuners (TUNERS.md): the designer tuned a change by hand. The proposal's ops are replaced in place (the first tuning keeps Stardust's ops as
   // `base`), the tuner set keeps its values, the entry its "tuned" lines; never a new entry. A tuners-only answer gets its proposal here, with the
@@ -187,7 +208,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       if (!pr) { const id = String(body.proposalId || ''); if (!/^pt[a-z0-9]{4,24}$/.test(id)) return err('the tuned change needs its id'); const reach = reachOf(body.reach); pr = e.proposal = { id, ops, base: [], note: 'Tuned by hand', kind: 'tuned', shown: true, ...(reach ? { reach } : {}) }; fresh = true; }
       else { if (!pr.base) pr.base = pr.ops; pr.ops = ops; } // Stardust's ops are the server's own: the first tuning keeps them as the base
       pr.tuned = e.tuned.length > 0; if (pr.tuned && !/ · tuned$/.test(pr.note || '')) pr.note = `${pr.note || 'Change'} · tuned`; else if (!pr.tuned) pr.note = String(pr.note || '').replace(/ · tuned$/, '');
-      if (pr.reach) await siteEdit(ctx, body.url, (l) => (fresh || !l.some((c) => c.proposalId === pr.id) ? [...l.filter((c) => c.proposalId !== pr.id), { proposalId: pr.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), level: pr.reach.level, block: pr.reach.block, ...(pr.reach.classes ? { classes: pr.reach.classes } : {}), ops, note: pr.note, shown: pr.shown !== false, at: now() }] : l.map((c) => (c.proposalId === pr.id ? { ...c, ops, note: pr.note } : c)))); }
+      if (pr.reach) await siteEdit(ctx, body.url, (l) => (fresh || !l.some((c) => c.proposalId === pr.id) ? [...l.filter((c) => c.proposalId !== pr.id), { proposalId: pr.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(pr.reach), ops, note: pr.note, shown: pr.shown !== false, at: now() }] : l.map((c) => (c.proposalId === pr.id ? { ...c, ops, note: pr.note } : c)))); }
     await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); }
   // the model the designer picked for Stardust (the extension's Model option): models.mjs takes it where the task allows a pick
   ctx.model = typeof body.model === 'string' ? body.model : typeof query.model === 'string' ? query.model : '';
@@ -388,7 +409,7 @@ async function reply(ctx, page, body) {
   const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404);
   if (typeof body.block === 'string' && /^[a-z0-9-]{2,60}$/.test(body.block)) t.block = body.block; // the element's block (the overlay knows it): the site's memory is by block
   // how far this comment's changes reach (the card's switch): kept on the thread, and on each proposal made under it
-  if (body.reach && typeof body.reach === 'object') t.reach = reachOf(body.reach) || { level: 'element' };
+  if (body.reach && typeof body.reach === 'object') t.reach = reachOf(body.reach, { fresh: true }) || { level: 'element' };
   // references from the board and attached files travel with the message (shown as thumbnails on the designer's entry); they are for Stardust
   const pk = refs.length ? await boardPack(ctx, body.board, refs) : null; // waits for a reference still being saved
   const text = clip(body.text, 2000) || (pk?.refs.some((r) => r.kind !== 'file') ? 'Infuse this.' : 'Use the attachment.');
@@ -439,8 +460,14 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   const d = await pageData(ctx, page); const region = d.reading.regions.find((r) => r.id === t.regionId) || null; const lessons = lessonsById(d.lessons, t.lessonIds);
   const audience = body.audience || page.optel?.audience, device = body.device || page.optel?.device;
   // the request's reach (PROMPT-SCOPE-LEVELS.md): block or style changes are made for every page, and kept for the site as well as in the thread
-  const reach = reachOf(body.reach); const reachCss = reach ? clip(body.reach?.css, 12000) : '';
-  const forSite = async (e, from) => { if (!(e?.proposal && reach) && !from) return; const add = e?.proposal && reach ? [{ proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), level: reach.level, block: reach.block, ...(reach.classes ? { classes: reach.classes } : {}), ops: e.proposal.ops, note: e.proposal.note, shown: true, at: now() }] : [];
+  // a new look: the classes of the block's looks the overlay knows (the new one must be none of them); the answer's <look> turns the reach into its variant
+  let reach = reachOf(body.reach, { fresh: true }); const reachCss = reach ? clip(body.reach?.css, 12000) : '';
+  // on a block's canvas every request carries the block (`canvas`), its CSS and the pinned instance's classes (`own`): there the answer may make
+  // new looks of it when the designer asks for new variants in their own words (<look>s), at whatever reach the card is
+  const canvas = typeof body.reach?.canvas === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.canvas) ? body.reach.canvas : null;
+  const own = (Array.isArray(body.reach?.own) ? body.reach.own : reach?.level === 'new' ? reach.classes || [] : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8);
+  const looks = reach?.level === 'new' || canvas ? [...new Set((Array.isArray(body.reach?.looks) ? body.reach.looks : []).filter((c) => typeof c === 'string' && LOOK.test(c)).slice(0, 40))] : [];
+  const forSite = async (e, from) => { if (!(e?.proposal && reach) && !from) return; const add = e?.proposal && reach ? [{ proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(reach), ops: e.proposal.ops, note: e.proposal.note, shown: true, at: now() }] : [];
     await siteEdit(ctx, body.url, (l) => [...l.filter((c) => c.proposalId !== from), ...add]); };
   // the changes a new one takes the place of (the model's <replaces>): kept in the thread as history, switched off, and pointing at the new
   // one. `from`: the change a repair removed; what pointed at it points at the repair's change, or comes back when the repair made none.
@@ -483,17 +510,28 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   const mine = t.entries.filter((e) => e.proposal && e !== repair?.entry && active.includes(e.proposal.id)).slice(-6).map((e, i) => ({ label: `c${i + 1}`, id: e.proposal.id, note: clip(e.proposal.note || e.text, 200), ops: e.proposal.ops }));
   const [views, decisions] = await Promise.all([loadViews(ctx, pid), loadDecisions(ctx, decisionsKey(ctx, pid))]); const elsewhere = [ledger({ threads, decisions, views, current: t.id }), await siteMemory(ctx, page, body.url, t.block), siteChangesText(await siteChanges(ctx, body.url), pid)].filter(Boolean).join('\n\n');
   const before = repair ? t.entries.slice(0, t.entries.indexOf(repair.request)) : t.entries.slice(0, -1);
-  const asked = withScreen(userMessage({ thread: { entries: before }, reply: text, target, region, lessons, candidate, map, elsewhere, mine, reach: reach && { ...reach, css: reachCss }, repair: repair && { findings: repair.findings, note: repair.entry.proposal?.note || repair.entry.text, ops: repair.entry.proposal?.ops || [] } }), body.screen);
+  const asked = withScreen(userMessage({ thread: { entries: before }, reply: text, target, region, lessons, candidate, map, elsewhere, mine, reach: reach && { ...reach, css: reachCss }, canvas: canvas && { block: canvas, css: clip(body.reach?.blockCss, 12000) }, repair: repair && { findings: repair.findings, note: repair.entry.proposal?.note || repair.entry.text, ops: repair.entry.proposal?.ops || [] } }), body.screen);
   // infusion: the references come first (pictures + what makes them), then the designer's screen and request
   const pk = refs.length ? await boardPack(ctx, body.board, refs) : null; if (refs.length && !pk.refs.length) return err('Those references are no longer on the board.', 404);
   const user = pk ? [...pk.content, ...(typeof asked === 'string' ? [{ type: 'text', text: asked }] : asked)] : asked;
   return { stream: (async function* () { let out = '', stop = '';
     // a page built in a Stardust design system: the system's rules come with every request, so changes stay in it (the signature, the palette's roles)
     const design = page.data?.design ? await ctx.assets.json(page.data.design).catch(() => null) : null; const t0 = performance.now();
-    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, memory: !!elsewhere, reach, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
-      const { title, note, patch, suggest, replaces } = parseParts(out); const sug = suggestions(suggest);
+    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
+      const { title, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
       // the thread's name in its card's header (as AWT's request title): the latest answer's
-      if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; } if (patch?.error) yield { type: 'error', message: patch.error };
+      if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; }
+      // New looks (at the "new" reach, or asked for on a block's canvas): each <look> with its patch is a change of its own, a variant of its
+      // class (newLook), six at most; the thread goes on in the last. At the "new" reach a patch without <look> is one look named by the title.
+      const fresh = made.length ? made : reach?.level === 'new' && patch && !patch.error ? [{ ...(look || {}), patch }] : [];
+      if ((reach?.level === 'new' || canvas) && fresh.length) {
+        const base = { level: 'new', block: reach?.level === 'new' ? reach.block : canvas, classes: own }; const taken = [...looks]; const ok = [];
+        for (const f of fresh.slice(0, 6)) { const p = f.patch?.error ? f.patch : newLook(base, f.patch || {}, f.class ? { class: f.class, note: f.note } : null, title, taken); if (p.error) { yield { type: 'error', message: p.error }; continue; } taken.push(p.look.class); ok.push({ p, note: f.note }); }
+        if (!ok.length) { yield await finish(note || out.slice(0, 200), null); return; }
+        let last = null; for (const [i, x] of ok.entries()) { reach = x.p.look.reach; t.reach = reach; last = await finish(i === 0 ? note || x.note : `${x.p.look.class}: ${x.note || 'a new look'}`, x.p, {}, i === ok.length - 1 && sug.length ? { suggest: sug } : {}); yield last; }
+        console.log(`[reply] ${page.id} new look${ok.length === 1 ? '' : 's'} of ${base.block}: ${ok.map((x) => x.p.look.class).join(', ')}`);
+        const tn = await tunerStep(ctx, pid, t, threads, last.entry, { text, target, reach }); if (tn) yield tn; return; }
+      if (patch?.error) yield { type: 'error', message: patch.error };
       const took = patch && !patch.error ? [...new Set(String(replaces || '').match(/\bc\d+\b/g) || [])].map((l) => mine.find((m) => m.label === l)?.id).filter(Boolean) : []; if (took.length) console.log(`[reply] ${page.id} takes the place of ${took.join(', ')}`);
       // the answer cut off by its token cap (thinking took the room): the designer learns that, not "Done."
       const cut = stop === 'max_tokens' && !patch; if (cut) yield { type: 'error', message: 'The answer ran out of room before a change.' };
