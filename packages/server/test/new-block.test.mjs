@@ -112,3 +112,7 @@ describe('a block added here, on a page', () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
     await host.made({ ...DOC, for: 't_p' }, 'block', ARGS, 'c1'); assert.equal((await ctx.store.get(SITE_KEY))[0].block.for, 't_p'); });
 });
+
+test('a look of a made block has a class: its name when it gave none; the default has none', () => {
+  const { block } = madeBlock({ ...ARGS, contract: JSON.stringify({ title: 'T', looks: [{ name: 'default' }, { name: 'gold-ramp' }, { name: 'quiet', class: 'calm' }] }) });
+  assert.deepEqual(block.contract.looks, [{ name: 'default' }, { name: 'gold-ramp', class: 'gold-ramp' }, { name: 'quiet', class: 'calm' }]); });

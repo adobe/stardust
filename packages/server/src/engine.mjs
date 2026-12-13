@@ -176,6 +176,7 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 - Sample content follows DESIGN.md and PRODUCT.md's voice; no invented facts (figures, names, prices, quotes): where a fact or the creator's own words are needed, a plain placeholder in brackets. Never wait for the words: make the block now with its sample content; the creator writes theirs where it is used. Images: only the site's own, else none (the module leaves room for one).
 - A block that shows the site's content (the latest articles, the most read recipes) reads it when it runs: read_site first to see what the site serves (its query index), then its module fetches that same path on the site. Where nothing the site serves has what it needs, say so in your answer and give the index definition it would need.
 - Asked to revise the new block, call make_block again with its name and the whole block.
+- Asked for a new variant of the block made here (a look), call make_block again with the whole block, adding the look: its CSS at .<name>.<look>, the look in the contract's looks with its class and what it is for. The sample content stays the default (no look class on it): the canvas draws each declared look beside the default. Say in your answer that the new look is the frame beside the default.
 - When you are done, answer in one or two plain sentences: what you made, along which axes, and any rule you bent. No lists, no headings.`;
 
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).

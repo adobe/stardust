@@ -3726,7 +3726,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     const pill = (key, name, ids, label) => { const open = CV.open === key; if (!ids.length) return `<button type="button" class="sl-cv-pill off${open ? ' open' : ''}" data-dim="${esc(key)}" aria-haspopup="dialog" aria-expanded="${open}" title="${esc(`${name}: not an option of ${CV.picked.length > 1 ? 'these variants' : 'this variant'}`)}"><span>${esc(name)}</span> · <b>—</b></button>`;
       const multi = ids.length > 1; return `<button type="button" class="sl-cv-pill${multi ? ' multi' : ''}${open ? ' open' : ''}" data-dim="${esc(key)}" aria-haspopup="dialog" aria-expanded="${open}" title="${esc(`${name}: ${ids.map(label).join(', ')}`)}"><span>${esc(name)}</span> · <b>${esc(multi ? String(ids.length) : label(ids[0]))}</b><span class="car" aria-hidden="true">▾</span></button>`; };
     const pills = CV.b.dims.map((d) => pill(d.key, d.name, [...new Set(P.map((v) => v[d.key]).filter(Boolean))], (id) => cvVal(d, id)?.label || id)).join('')
-      + (I.length > 1 ? `<span class="sl-cv-pdiv" aria-hidden="true"></span>${pill('@all', 'Content', CV.picked, (i) => cvPage(i))}` : '');
+      + (I.length > 1 && !CV.b.made ? `<span class="sl-cv-pdiv" aria-hidden="true"></span>${pill('@all', 'Content', CV.picked, (i) => cvPage(i))}` : ''); // a made block has one content, its sample
     bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">${esc(CV.b.name)}</strong></nav><span class="sl-cv-chip">${cvNVar(I.filter((x) => !x.gone))} variant${cvNVar(I.filter((x) => !x.gone)) === 1 ? '' : 's'}</span>
       ${pills ? `<span class="sl-cv-vdiv" aria-hidden="true"></span><div class="sl-cv-pills" role="toolbar" aria-label="Variants">${pills}</div>` : '<span class="sl-cv-sp"></span>'}
       <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="tx${CV.fit ? ' on' : ''}" aria-pressed="${!!CV.fit}" title="Fit the frames in the space the panels leave">Fit</button><button type="button" data-zoom="real" class="tx${!CV.fit && CV.zoom === 1 ? ' on' : ''}" title="Real size: the panels go over the frames">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
@@ -3846,7 +3846,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // it started from (look.from, that one's classes) with the look's class added, listed with the block's variants as new, for as long as a change
   // of it is on (this page's or the site's). Its frame is sl-cv-look-<class>, so a comment on it keeps its name whatever order the looks come in;
   // a look switched off leaves the picker and the view (its index stays, so the others keep theirs) and comes back with its change.
-  const cvAreaId = (i) => (CV.b.made ? 'sl-cv-new' : CV.b.instances[i]?.look ? `sl-cv-look-${CV.b.instances[i].look}` : `sl-cv-${i}`);
+  const cvAreaId = (i) => (CV.b.made ? (i ? `sl-cv-new-${CV.b.instances[i].values.variant}` : 'sl-cv-new') : CV.b.instances[i]?.look ? `sl-cv-look-${CV.b.instances[i].look}` : `sl-cv-${i}`);
   // the block's looks as the canvas knows them (its variants' classes, the new looks too): a new one must be none of them
   const cvKnownLooks = (block) => (CV.on && CV.id === block && CV.b ? [...new Set(CV.b.dims.flatMap((d) => d.values.flatMap((v) => v.classes || [])))] : []);
   function cvLookList() { const out = new Map(); const add = (r, id) => { if (!P[id] || r?.level !== 'variant' || r.block !== CV.id || !r.look?.class || out.has(r.look.class)) return; out.set(r.look.class, r.look); };
@@ -3912,12 +3912,19 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   function cvMadeOf(name) { if (!name) return null; const own = proposals().filter((p) => p.block?.name === name && shownOf(p)).at(-1); if (own) return { id: own.id, block: own.block, ops: own.ops };
     const c = (S.site || []).filter((x) => x.block?.name === name && x.shown !== false).at(-1); return c ? { id: c.proposalId, block: c.block, ops: c.ops } : null; }
   // the canvas of a made block: its sample content, one frame
+  // the canvas of a made block: its sample content once per look its contract declares (Default, then each look's class on it), side by side
   function cvMadeCanvas(name) { const m = cvMadeOf(name); if (!m) return { b: null }; const here = location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/';
     const sec = new DOMParser().parseFromString(`<main><div>${m.block.sample || `<div class="${name}"></div>`}</div></main>`, 'text/html').querySelector('main > div');
-    // its frame has the page's ground (a dark site's blocks are written for it)
-    const ground = CV.ground;
-    return { b: { name: m.block.title || cvWords(name), path: location.pathname, virtual: true, made: true, ...(ground ? { frame: { background: ground } } : {}), dims: [{ key: 'variant', name: 'Variant', values: [{ id: '(none)', label: 'Default', classes: [] }], default: '' }],
-      instances: [{ from: here, page: 'its sample content', values: { variant: '(none)' }, other: [] }], used: [{ variant: '(none)' }], usedOn: [here], doc: { role: m.block.note || '', kind: 'made in Stardust, not saved yet' } }, src: [sec] }; }
+    const looks = [...new Map((m.block.contract?.looks || []).map((l) => [l.class || l.name, l])).values()].filter((l) => (l.class || l.name) && (l.class || l.name) !== 'default' && (l.class || l.name) !== name).slice(0, 8);
+    const lookCls = new Set(looks.map((l) => l.class || l.name)); const root = sec.querySelector(`:scope > .${CSS.escape(name)}`);
+    // the sample's own classes stay on every frame, but a look's class only on that look's frame
+    const other = root ? [...root.classList].filter((c) => c !== name && !lookCls.has(c)) : [];
+    const values = [{ id: '(none)', label: 'Default', classes: [] }, ...looks.map((l) => ({ id: l.class || l.name, label: cvWords(l.name || l.class), classes: [l.class || l.name], ...(l.description ? { doc: l.description } : {}) }))];
+    const ground = CV.ground; // its frame has the page's ground (a dark site's blocks are written for it)
+    return { b: { name: m.block.title || cvWords(name), path: location.pathname, virtual: true, made: true, ...(ground ? { frame: { background: ground } } : {}), dims: [{ key: 'variant', name: 'Variant', values, default: '' }],
+      instances: values.map((v) => ({ from: here, page: 'its sample content', values: { variant: v.id }, other })), used: values.map((v) => ({ variant: v.id })), usedOn: [here], doc: { role: m.block.note || '', kind: 'made in Stardust, not saved yet' } }, src: values.map(() => sec) }; }
+  // a made block's canvas opens on all its looks at once
+  const cvMadePicked = () => (CV.b?.made ? CV.b.instances.map((_, k) => k) : [0]);
   // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)
   const cvMods = new Map();
   function cvMadeModule(m) { if (cvMods.has(m.id)) return cvMods.get(m.id); const base = new URL(`${window.hlx?.codeBasePath || ''}/blocks/${m.block.name}/${m.block.name}.js`, location.origin).href;
@@ -3947,7 +3954,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     for (const c of S.site || []) if (c.block?.name === name && c.proposalId !== pr.id && c.shown !== false) { c.shown = false; removePatch(c.proposalId); } }
   // a block made (or revised) in a request on this canvas: the canvas becomes the block's
   async function cvMadeShow(name) { if (!CV.on || !CV.fresh || (CV.id && CV.id !== name)) return; const v = cvMadeCanvas(name); if (!v.b) return;
-    CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = [0]; CV.frames.clear(); CV.lookKey = undefined; CV.stage.querySelector('.sl-cv-gbox')?.classList.remove('fresh');
+    CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); CV.frames.clear(); CV.lookKey = undefined; CV.stage.querySelector('.sl-cv-gbox')?.classList.remove('fresh');
     try { const u = new URL(location.href); u.searchParams.delete('sl-new-block'); u.searchParams.set('sl-component', name); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); } catch {}
     cvBar(); cvDocs(); CV.navReload?.(); await cvShow(); }
   // the site's blocks a new one must not be named after: this page's, the library's, the design system's (the one this canvas made is its own)
@@ -4013,7 +4020,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     if (name === '') { CV.fresh = true; cvBar(); cvFresh(); CV.navDraw?.(); cvDocs(); track('canvas', { fresh: true, inPlace: true }); return true; }
     if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); cvDocs(); return true; }
     cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
-    if (!v.b) { cvBar(); toast(`No “${name}” on this page.`, 6000); return true; } CV.b = v.b; CV.src = v.src; cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
+    if (!v.b) { cvBar(); toast(`No “${name}” on this page.`, 6000); return true; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
   addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search); cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
   async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || '';
     // the site's own ground, before the canvas covers it (a block made here is drawn on it): the body's, else the page's
@@ -4036,7 +4043,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       return; }
     if (page.virtual && !CV.id) { cvBar(); await cvBlockList(); track('canvas', { list: true, virtual: true }); return; }
     if (page.virtual) { let v = await cvVirtual(CV.id); if (forwardedOut) return; if (!v.b) { await cvKnown(); if (forwardedOut) return; v = cvMadeCanvas(CV.id); if (v.b) CV.fresh = true; }
-      if (!v.b) { cvBar(); toast(`No “${CV.id}” on this page.`, 6000); return; } CV.b = v.b; CV.src = v.src; CV.picked = [0];
+      if (!v.b) { cvBar(); toast(`No “${CV.id}” on this page.`, 6000); return; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked();
       // opened from a part of the page: on that instance (its variant, its content)
       { const at = Number.parseInt(new URLSearchParams(location.search).get('sl-at') ?? '', 10); const el = Number.isInteger(at) ? cvRendered(CV.id)[at] : null; const k = el ? v.b.instances.findIndex((x) => x.live === el) : -1; if (k >= 0) CV.picked = [k]; }
       cvBar(); cvDocs(); addEventListener('resize', () => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); if (CV.open) cvSheet(); });
