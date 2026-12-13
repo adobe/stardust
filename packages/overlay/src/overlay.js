@@ -4009,9 +4009,25 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       const groups = GROUPS.map(([k, why]) => [why, items.filter((x) => hit(x) && !seen.has(x.name) && x.from.has(k) && (seen.add(x.name), true)), k === 'design']).filter(([, xs]) => xs.length);
       nav.querySelector('.ls').innerHTML = `${groups.map(([why, xs, off]) => `<div class="gr">${xs.map((x) => { const label = esc((x.title || cvWords(x.name)).split(/\s+[—–-]\s+/)[0]);
         return off ? `<span class="it off" title="${esc(why)}">${label}</span>` : `<a class="it${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state && ds.state !== 'ok' && !CV.dsBlocks.length ? `<p class="muted">The design system was not read (${esc(ds.state)}).</p>` : ''}`; };
-    q.oninput = draw; draw(); }
+    q.oninput = draw; draw(); CV.navDraw = draw;
+    // a block or a new block: switched in place (a modified click is the browser's: a new tab)
+    nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
+      const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null) return; e.preventDefault(); if (name !== '' && name === CV.id && CV.b) return; cvSwitch(name); }); }
   addEventListener('keydown', (e) => { if (CV.on && CV.nav && (e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); cvNavSet(CV.nav.classList.contains('shut')); } }, true);
   async function cvBlockList() { cvNavSet(true); const ix = document.createElement('div'); ix.className = 'sl-cv-pick'; ix.dataset.slChrome = ''; ix.innerHTML = '<b>Pick a block</b><span>Every block of the site is in the panel on the left, with “New block” at the top.</span>'; CV.stage.replaceChildren(ix); }
+  const CV_STAGE = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div><section class="sl-cv-docs" data-sl-chrome></section>';
+  // Another block from the navigator, in place: the bar, the navigator and the comments stay; the canvas is drawn again for that block (its
+  // instances on this page, its library document, or the block made in Stardust). name: a block; '' a new block's canvas; null the list. The
+  // address follows (back and forward too). A prepared component page (its components' data) still goes to the block's own page.
+  async function cvSwitch(name, { push = true } = {}) { if (!CV.on || !CV.stage || CV.data || forwardedOut) return false; const my = (CV.sw = (CV.sw || 0) + 1);
+    if (push) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-component']) u.searchParams.delete(k); if (name === '') u.searchParams.set('sl-new-block', ''); else u.searchParams.set('sl-component', name || '');
+      history.pushState({ slCv: name }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`); }
+    CV.stage.innerHTML = CV_STAGE; cvSheetClose(); xrAskBarClose(); CV.frames.clear(); CV.shown = null; CV.b = null; CV.src = []; CV.picked = [0]; CV.lookKey = undefined; CV.fresh = false; CV.forT = null; CV.id = name || '';
+    if (name === '') { CV.fresh = true; cvBar(); cvFresh(); CV.navDraw?.(); track('canvas', { fresh: true, inPlace: true }); return true; }
+    if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); return true; }
+    cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
+    if (!v.b) { cvBar(); toast(`No “${name}” on this page.`, 6000); return true; } CV.b = v.b; CV.src = v.src; cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
+  addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search); cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
   async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || '';
     // the site's own ground, before the canvas covers it (a block made here is drawn on it): the body's, else the page's
     CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
@@ -4023,7 +4039,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     const [r] = await Promise.all([page.virtual ? null : api('components', {}, 'GET').catch(() => null), cvPageReady()]);
     if (forwardedOut) return;
     CV.stage = document.createElement('div'); CV.stage.className = 'sl-cv-stage-wrap sl-cv-stage';
-    CV.stage.innerHTML = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div><section class="sl-cv-docs" data-sl-chrome></section>';
+    CV.stage.innerHTML = CV_STAGE;
     (document.querySelector('main') || document.body).append(CV.stage);
     if (page.virtual && page.fresh) { CV.fresh = true; const q = new URLSearchParams(location.search); CV.forT = /^t_[a-z0-9]{1,40}$/.test(q.get('sl-for') || '') ? q.get('sl-for') : null; const ask = (q.get('sl-ask') || '').trim().slice(0, 800);
       cvBar(); cvFresh(!!ask); track('canvas', { fresh: true, handed: !!ask });
