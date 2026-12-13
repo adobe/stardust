@@ -35,6 +35,7 @@ export function engineDurableObject(baseEnv = {}) {
     async keepAwake() { const runs = (await this.runsStore.get('engine:runs')) || []; if (runs.length) await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); }
     async start(o) { const r = await (await this.engine()).start(o); await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); return r; }
     async tools(id) { return (await this.engine()).tools(id); }
+    async partial(id) { return (await this.engine()).partial(id); }
     async wait(id) { return (await this.engine()).wait(id); }
     async answer(conv, id) { return (await this.engine()).answer(conv, id); }
     async progress(key, since) { return (await this.engine()).progress(key, since); }

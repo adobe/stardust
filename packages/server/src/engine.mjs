@@ -15,7 +15,7 @@
 // read, and make changes through the host (handlers.mjs engineHost), which writes each one into the thread as an ordinary proposal, with the
 // server's checks (scope.mjs, the design system's rules) whatever the model wrote.
 import { BACKGROUND_CONTEXT as BG } from '@earendil-works/chord/context';
-import { createRegistry, defineDoc, defineExtension, defineTool, section, Harness } from '@earendil-works/pi-durable';
+import { createRegistry, defineDoc, defineExtension, defineTool, section, Harness, LiveDoc } from '@earendil-works/pi-durable';
 import { obj, opt, str } from '@earendil-works/pi-schema';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
@@ -73,7 +73,12 @@ export function canvasExtension(host) {
   // what the site serves (C2), for a block that shows its content: an index's columns and first rows, or a page's content
   const readSite = defineTool({ name: 'read_site', description: "What the site serves, for a block that shows the site's own content when it runs: an index (a path ending in .json, e.g. /query-index.json) as its columns and first rows, or a page's authored content (its path).",
     parameters: obj({ path: str({ description: 'a path on the site, starting with /' }) }), replay: 'safe', execute: async (a, api, c) => text(await host.site(await docOf(api, c), a.path)) });
-  return defineExtension({ name: 'stardust-canvas', tools: [readBlock, readContract, readDesign, makeLook, change, makeBlock, readSite],
+  // what it is about to make, shown at once (the look's name, what it changes, its colours, the rule it bends) while it is being made
+  const plan = defineTool({ name: 'plan', description: 'Say what you are about to make, before making it: shown to the designer at once, and a frame is set for it on the canvas while you make it. One call per look or block.',
+    parameters: obj({ name: str({ description: "the look's class (or the new block's name) you will give it" }), title: str({ description: 'its name for people, two or three words' }), what: str({ description: 'what it changes, one plain sentence' }),
+      colors: opt(str({ description: "the design system's colours it uses, as custom properties or token names, comma-separated (e.g. --color-gold, --color-navy)" })), bends: opt(str({ description: 'the design system rule it bends, if any, and why, one sentence' })) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'plan', a, api.callId)).text) });
+  return defineExtension({ name: 'stardust-canvas', tools: [plan, readBlock, readContract, readDesign, makeLook, change, makeBlock, readSite],
     sections: [section('stardust', () => CANVAS_PROMPT, { tag: false })] });
 }
 
@@ -165,7 +170,9 @@ const PLACE_PROMPT = `Adding a block here:
 - Asked to place a block made in Stardust, add_block with its sample content.`;
 
 const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior designer, on the canvas of one block of a website (its variants side by side). Speak the designer's language: never name products, vendors or platforms; say what a thing is in plain words.
-- Read before you design: read_block for the block as it is; read_design and read_contract for the site's design system. A change stays in the system (its palette roles, type, spacing, shapes) unless the designer asks to break it; when one bends a rule, its note says which.
+- What you need is in the request when the server could give it (the block, its design system, its contract): read with read_block, read_design or read_contract only what is missing. A change stays in the system (its palette roles, type, spacing, shapes) unless the designer asks to break it; when one bends a rule, its note says which.
+- Before making a look or a block, call plan alone, in a message of its own (its name, what it changes, its colours, any rule it bends), and only then make it: the designer sees the plan at once and a frame is set for it.
+- Build a look in layers, each drawn on the canvas as you go: make_look with its colours and grounds first; then make_look again with the same class and the whole CSS so far plus layout and type; then once more with hover, focus and motion. Three calls, each with the whole CSS so far.
 - Asked for new variants, in any words ("3 variants", "a dark version as a new variant", "the next one"), make each with make_look, one call per look, as many as asked (calls can run together); the blocks that exist never change. Each look differs from the others along what the designer asked (an axis each, a mood each).
 - A look is a class on the block: lowercase words joined by hyphens, for what it is, never the block's name nor a look it has. Its CSS: every selector starts at .<block>.<class>, over the block's own rules at their specificity or above (repeat the class: .<block>.<class>.<class>); the site's custom properties for colour, type and spacing, never a raw value where one exists; never a section, a page position or an id.
 - A look is CSS first. When it needs behaviour (a list it fills from the site's own content, a toggle, a carousel), give it js: an IIFE that finds its blocks with document.querySelectorAll('.<block>.<class>') and acts on each, fetching only the site's own paths (its query index, its pages); never styles that CSS can set, never storage, cookies or other origins. Words and images belong to each page, except content the look reads from the site when it runs.
@@ -176,7 +183,7 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 - Sample content follows DESIGN.md and PRODUCT.md's voice; no invented facts (figures, names, prices, quotes): where a fact or the creator's own words are needed, a plain placeholder in brackets. Never wait for the words: make the block now with its sample content; the creator writes theirs where it is used. Images: only the site's own, else none (the module leaves room for one).
 - A block that shows the site's content (the latest articles, the most read recipes) reads it when it runs: read_site first to see what the site serves (its query index), then its module fetches that same path on the site. Where nothing the site serves has what it needs, say so in your answer and give the index definition it would need.
 - Asked to revise the new block, call make_block again with its name and the whole block.
-- Asked for a new variant of the block made here (a look), call make_block again with the whole block, adding the look: its CSS at .<name>.<look>, the look in the contract's looks with its class and what it is for. The sample content stays the default (no look class on it): the canvas draws each declared look beside the default. Say in your answer that the new look is the frame beside the default.
+- Asked for a new variant of the block made here (a look), use make_look, in layers as for any look: its CSS at .<name>.<look>; the server adds it to the block and declares it in the block's contract, and the canvas draws it beside the block's other looks. Say in your answer that the new look is the frame beside the others.
 - When you are done, answer in one or two plain sentences: what you made, along which axes, and any rule you bent. No lists, no headings.`;
 
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
@@ -206,6 +213,9 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
       return out.reverse(); },
     // a submission settled: { status: 'done' | 'unanswered' | …, answer (entry id), reason }; null when unknown
     async wait(subId) { const sub = await harness.submission(subId, BG); if (!sub) return null; const s = await sub.wait(BG); return { status: s.status, answer: s.answer ?? null, reason: s.reason ?? null }; },
+    // the tool calls the model is writing right now, with their arguments so far (Pi keeps a throttled partial of the answer being written)
+    async partial(convId) { const conv = await conversationOf(convId); if (!conv) return []; const live = await conv.commit(async (tx) => { const l = await tx.doc(LiveDoc, conv.id); return l?.generation?.message?.content ? JSON.parse(JSON.stringify(l.generation.message.content)) : null; }, BG).catch(() => null);
+      return (live || []).filter((c) => c?.type === 'toolCall' && c.name).map((c) => ({ callId: c.id, name: c.name, args: c.arguments || {} })); },
     // the text of an answer entry
     async answer(convId, entryId) { const conv = await conversationOf(convId); if (!conv || entryId == null) return ''; const { items } = await conv.entries({ minEntryId: entryId, maxEntryId: entryId, order: 'ascending' }, 1, undefined, BG); const m = items?.[0]?.model?.[0];
       return (m?.content || []).filter((x) => x.type === 'text').map((x) => x.text).join(' ').trim(); },

@@ -1089,7 +1089,7 @@
     // a stretch of edits on the page (EDIT.md): the net change, one line per part (live while the panel is open)
     if (e.edit) { const f = e.edit; const ls = f.lines || []; const more = ls.length > 6 ? `<li class="more">+${ls.length - 6} more</li>` : '';
       return `<div class="en">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><span class="src">${f.live ? 'Editing on the page' : 'Edited on the page'}</span><time>${ago(e.updatedAt || e.at)}</time></div>${ls.length ? `<ul class="fgl">${ls.slice(0, 6).map((l) => `<li>${esc(l)}</li>`).join('')}${more}</ul>` : `<p>${esc(e.text)}</p>`}<div class="fgm">${f.edits} edit${f.edits === 1 ? '' : 's'}</div>${acts}</div></div>`; }
-    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${handoffLink(e, t)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
+    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${planHtml(e)}${handoffLink(e, t)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
   // the next step the agent offers, under the thread's last answer only: a click sends it as the designer's reply
   const sugHtml = (t, e) => (e.suggest?.length && t.entries[t.entries.length - 1] === e && !S.working[t.id] && !t.resolved ? `<div class="sug">${e.suggest.map((s) => `<button data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '');
 
@@ -1321,7 +1321,10 @@
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
-      else if (ev.type === 'tool') { line(`${ev.label}…`, true); S.working[t.id].step = true; }
+      else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
+        // how long it has been, on the step's line, every second while it runs
+        if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
+      else if (ev.type === 'draft') { if (CV.on) cvDraft(t, ev); }
       else if (ev.type === 'progress') { line(`Reading the whole site… ${Math.round((ev.done / ev.total) * 100)}%`); S.working[t.id].step = true; }
       else if (ev.type === 'thinking') { const w = S.working[t.id]; line(((w.step ? '' : w.thinking) + ev.text).slice(-160), w.step); w.step = false; }
       else if (ev.type === 'error') { toast(ev.message, 6000); }
@@ -1329,10 +1332,11 @@
       else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
       else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops });
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
-          const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } }
+          const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
+        if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
         // the answer shows now; what follows in the stream (the tuners, then the check) is a line under it, not a new entry
-        if (S.working[t.id] && ev.entry.author === 'stardust') { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
-      else if (ev.type === 'tuners') tnOffered(t, ev); }).catch((e) => { broke = true; console.warn('[stardust live] the answer stream stopped', e?.message || e); }); if (forwardedOut) { delete S.working[t.id]; return; } // a run on the engine goes on: followed below
+        if (S.working[t.id] && ev.entry.author === 'stardust' && !ev.entry.plan) { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
+      else if (ev.type === 'tuners') tnOffered(t, ev); }).catch((e) => { broke = true; console.warn('[stardust live] the answer stream stopped', e?.message || e); }); if (!broke && CV.on) cvDraftsEnd(t); if (forwardedOut) { delete S.working[t.id]; return; } // a run on the engine goes on: followed below
     if (got) track('apply', { result: P[got.proposal.id] ? 'applied' : waiting[got.proposal.id] ? 'waiting' : 'failed', ops: got.proposal.ops?.length || 0 }, { thread: t.id, proposal: got.proposal.id });
     // the changes the new one took over from: kept off once the stream is over (a save inside the stream would write them back on)
     if (got && took.length) { const off = took.filter((id) => id !== got.proposal.id); await setShown(Object.fromEntries(off.map((id) => [id, false]))); if (forwardedOut) { delete S.working[t.id]; return; }
@@ -1349,8 +1353,8 @@
   async function followRun(t) { if ((S.following ||= new Set()).has(t.id)) return; S.following.add(t.id); const t0 = Date.now();
     try { while (Date.now() - t0 < 15 * 60000) { await pause(2500); if (forwardedOut) return; const r = await api('threads', {}, 'GET').catch(() => null); if (!Array.isArray(r?.threads)) continue; /* the server away (a restart): ask again */ const nt = r.threads.find((x) => x.id === t.id); if (!nt) return;
         const known = new Set(t.entries.map((e) => e.id)); const add = (nt.entries || []).filter((e) => !known.has(e.id));
-        if (add.length) { tnAdopt(t, nt); for (const e of add) { fresh(e.id); if (e.proposal && shownOf(e.proposal) && !P[e.proposal.id]) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); const lk = e.proposal?.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (e.proposal?.block) { cvMadeTakeOver(e.proposal); if (CV.on) cvMadeShow(e.proposal.block.name); } } S.scroll[t.id] = 1e6; render(); }
-        if (!nt.engine || nt.engine.done) { tnAdopt(t, nt); render(); return; } } } finally { S.following.delete(t.id); } }
+        if (add.length) { tnAdopt(t, nt); for (const e of add) { fresh(e.id); if (e.proposal && shownOf(e.proposal) && !P[e.proposal.id]) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); const lk = e.proposal?.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (e.proposal?.block) { cvMadeTakeOver(e.proposal); if (CV.on) cvMadeShow(e.proposal.block.name); } if (CV.on && e.proposal) cvDraftDone(t, e.proposal); if (CV.on && e.plan) cvPlan(t, e.plan); } S.scroll[t.id] = 1e6; render(); }
+        if (!nt.engine || nt.engine.done) { tnAdopt(t, nt); if (CV.on) cvDraftsEnd(t); render(); return; } } } finally { S.following.delete(t.id); } }
   // The reach switched on a card that already has a change: the change is made again at the new reach. The last request
   // is re-asked in the thread as the designer's words ("Same change, for all tile-grid blocks: …"); the thread's changes stay on the page until
   // the new one lands, then go off in the same frame (the first card never loses the change); Stardust answers in the card with the change at
@@ -2386,6 +2390,7 @@
   const handoffLink = (e, t) => { if (!e.handoff?.request || CV.on) return ''; const placed = t.entries.some((x) => x.proposal?.ops?.some((o) => o.op === 'block') && x.at > e.at);
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-for', t.id); u.searchParams.set('sl-ask', e.handoff.request);
     return placed ? '' : `<a class="cmpl" data-cmpl href="${esc(`${u.pathname}${u.search}`)}" title="Opens a new block's canvas in a new tab, with this request; the block is placed here once made"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${[[8, 4], [12, 8], [8, 12], [4, 8]].map(([x, y]) => `M${x} ${y - 2.2}l2.2 2.2-2.2 2.2-2.2-2.2z`).join('')}"/></svg>Make it on its canvas</a>`; };
+  const planHtml = (e) => (e.plan ? `<div class="plan">${(e.plan.swatches || []).length ? `<div class="sw">${e.plan.swatches.map((x) => `<span title="${esc(x.name)}"><i style="background:${esc(x.value)}"></i>${esc(x.name)}</span>`).join('')}</div>` : ''}${e.plan.bends ? `<p class="bends">Bends: ${esc(e.plan.bends)}</p>` : ''}</div>` : '');
   const dsChecks = (e) => { const c = e.checks; if (!c || (!c.fixed?.length && !c.findings?.length)) return '';
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
@@ -3473,6 +3478,10 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
 .sl-cv-props .row{all:unset;box-sizing:border-box;display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-props .row:hover{background:var(--cv-field)}.sl-cv-props .row.on{background:var(--cv-field-hi);font-weight:600}
 .sl-cv-props .row small{font:10.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}.sl-cv-props .row small.prose{font:11.5px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}.sl-cv-props .row.off{color:var(--cv-muted);cursor:default}.sl-cv-props .row.off:hover,.sl-cv-props .row.plain:hover{background:none}.sl-cv-props .row.plain{cursor:default}
 .sl-cv-pick{display:flex;flex-direction:column;align-items:center;gap:6px;padding:160px 24px;text-align:center;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#5d6382}.sl-cv-pick b{font-size:15px;color:#151e42}
+.sl-cv-cell.drafting .sl-cv-box,.sl-cv-cell.building .sl-cv-box{outline:2px dashed var(--cv-sel);outline-offset:4px}
+.sl-cv-cell.drafting .sl-cv-box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%) 0 0/250% 100%;animation:sl-cv-shimmer 1.4s linear infinite;pointer-events:none}
+@keyframes sl-cv-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+.sl-cv-cell.drafting .sl-cv-clabel::after,.sl-cv-cell.building .sl-cv-clabel::after{content:" · being made";color:var(--cv-sel);font-weight:600}
 html.sl-cv{background-color:#eceef3!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
 body.sl-cv{min-height:100vh!important}
 body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
@@ -3578,7 +3587,8 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-gbox.one .sl-cv-box > i{display:block}
 .sl-cv-canvas.real .sl-cv-gbox.one .sl-cv-box{box-shadow:0 0 0 1px var(--cv-sel)}
 `;
-  const CV_UI_CSS = `:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}:host([data-cv][data-props]) .cards{right:280px}
+  const CV_UI_CSS = `.card .plan{margin:6px 0 2px}.card .plan .sw{display:flex;flex-wrap:wrap;gap:6px 10px}.card .plan .sw span{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--sl-muted,#ccd0e1)}.card .plan .sw i{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}.card .plan .bends{margin:6px 0 0;font-size:11.5px;color:var(--sl-muted,#ccd0e1)}
+:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}:host([data-cv][data-props]) .cards{right:280px}
 .card .rk{margin-left:6px;font-size:11px;color:#9fe3b0}.card .rk.leak{color:#ffb27a}
 .card .cmpl{display:flex;align-items:center;gap:7px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;margin:8px 12px 2px;padding:5px 10px 5px 8px;border:1px solid rgba(180,196,255,.55);border-radius:7px;background:rgba(180,196,255,.12);color:#dfe5ff;font:500 12px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-decoration:none}
 .card .cmpl svg{width:14px;height:14px;flex:none;fill:none;stroke:#b4c4ff;stroke-width:1.3;stroke-linejoin:round}.card .cmpl:hover{background:rgba(180,196,255,.24);border-color:#b4c4ff;color:#fff}.card.min .cmpl{display:none}`;
@@ -3716,7 +3726,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     // a look with behaviour: its scripts ran when its change was applied, before its frame existed; they run again now that it is drawn
     for (const f of list) { const lk = I[f.i]?.look; if (lk && !f.scripted) { f.scripted = true; cvLookScripts(lk); } }
     for (const f of list) { const b = f.area.querySelector(`.${CSS.escape(CV.id)}`); if (f.failed || !b || b.dataset.failed) f.cell.querySelector('.sl-cv-clabel').insertAdjacentHTML('beforeend', ` <span style="color:#b3261e">· the block did not load${f.failed ? `: ${esc(f.failed.slice(0, 80))}` : ''}</span>`); }
-    cvLayout(); render(); }
+    cvLayout(); cvDraftMarks(); render(); }
   // The app bar: the way back to the page this one was opened from, or the component mark; the name; the variants chip; one pill per option
   // ("Name · Value ▾"; several values: their count; an option the frames do not have: dashed "—"), then Content (the page an instance is from); zoom
   function cvBar() { cvBar0(); cvNavToggle(); cvPropsToggle(); }
@@ -3854,7 +3864,9 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // the block's looks as the canvas knows them (its variants' classes, the new looks too): a new one must be none of them
   const cvKnownLooks = (block) => (CV.on && CV.id === block && CV.b ? [...new Set(CV.b.dims.flatMap((d) => d.values.flatMap((v) => v.classes || [])))] : []);
   function cvLookList() { const out = new Map(); const add = (r, id) => { if (!P[id] || r?.level !== 'variant' || r.block !== CV.id || !r.look?.class || out.has(r.look.class)) return; out.set(r.look.class, r.look); };
-    for (const pr of proposals()) add(pr.reach, pr.id); for (const c of S.site) add(c, c.proposalId); return out; }
+    for (const pr of proposals()) add(pr.reach, pr.id); for (const c of S.site) add(c, c.proposalId);
+    for (const [cls, d] of CV.drafts || []) if (!out.has(cls) && !CV.b?.made) out.set(cls, { class: cls, note: d.what, from: [], draft: true }); // planned, being made
+    return out; }
   function cvLooks() { if (!CV.on || !CV.b || !CV.src || CV.b.dims?.[0]?.key !== 'variant') return; const looks = cvLookList(); const key = [...looks.keys()].join(); if (key === (CV.lookKey ?? '')) return; CV.lookKey = key;
     const I = CV.b.instances, d = CV.b.dims[0]; const sig = (x) => [...(cvVal(d, x.values.variant)?.classes || [])].sort().join(' ');
     for (const [cls, lk] of looks) { if (I.some((x) => x.look === cls)) continue; const from = [...(lk.from || [])].sort().join(' ');
@@ -3919,7 +3931,8 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // the canvas of a made block: its sample content once per look its contract declares (Default, then each look's class on it), side by side
   function cvMadeCanvas(name) { const m = cvMadeOf(name); if (!m) return { b: null }; const here = location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/';
     const sec = new DOMParser().parseFromString(`<main><div>${m.block.sample || `<div class="${name}"></div>`}</div></main>`, 'text/html').querySelector('main > div');
-    const looks = [...new Map((m.block.contract?.looks || []).map((l) => [l.class || l.name, l])).values()].filter((l) => (l.class || l.name) && (l.class || l.name) !== 'default' && (l.class || l.name) !== name).slice(0, 8);
+    const declared = (m.block.contract?.looks || []).map((l) => [l.class || l.name, l]); const planned = [...(CV.drafts || [])].filter(([cls]) => !declared.some(([k]) => k === cls)).map(([cls, d]) => [cls, { name: d.title || cls, class: cls, description: d.what }]);
+    const looks = [...new Map([...declared, ...planned]).values()].filter((l) => (l.class || l.name) && (l.class || l.name) !== 'default' && (l.class || l.name) !== name).slice(0, 8);
     const lookCls = new Set(looks.map((l) => l.class || l.name)); const root = sec.querySelector(`:scope > .${CSS.escape(name)}`);
     // the sample's own classes stay on every frame, but a look's class only on that look's frame
     const other = root ? [...root.classList].filter((c) => c !== name && !lookCls.has(c)) : [];
@@ -3927,6 +3940,23 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     const ground = CV.ground; // its frame has the page's ground (a dark site's blocks are written for it)
     return { b: { name: m.block.title || cvWords(name), path: location.pathname, virtual: true, made: true, ...(ground ? { frame: { background: ground } } : {}), dims: [{ key: 'variant', name: 'Variant', values, default: '' }],
       instances: values.map((v) => ({ from: here, page: 'its sample content', values: { variant: v.id }, other })), used: values.map((v) => ({ variant: v.id })), usedOn: [here], doc: { role: m.block.note || '', kind: 'made in Stardust, not saved yet' } }, src: values.map(() => sec) }; }
+  // While a look is being made (GENERATION.md, 2026-12-13): its plan sets a frame for it at once (marked as being made); the CSS the agent is
+  // writing is drawn on it as it comes (each rule once complete); the change that lands takes the draft's place.
+  CV.drafts = new Map(); const draftCss = new Map();
+  const cssDone = (css) => { let d = 0, last = 0, q = null; for (let i = 0; i < css.length; i += 1) { const ch = css[i]; if (q) { if (ch === '\\') i += 1; else if (ch === q) q = null; continue; } if (ch === '"' || ch === "'") q = ch; else if (ch === '{') d += 1; else if (ch === '}') { d -= 1; if (d === 0) last = i + 1; } } return css.slice(0, last); };
+  function draftStyle() { let st = document.getElementById('sl-draft-css'); if (!st) { st = document.createElement('style'); st.id = 'sl-draft-css'; document.head.append(st); } st.textContent = [...draftCss.values()].join('\n'); }
+  function cvDraftMarks() { for (const f of CV.shown || []) { const x = CV.b?.instances[f.i]; const cls = x?.look || (CV.b?.made ? x?.values.variant : null); f.cell.classList.toggle('drafting', !!cls && CV.drafts.has(cls) && !CV.drafts.get(cls).css); f.cell.classList.toggle('building', !!cls && CV.drafts.has(cls) && !!CV.drafts.get(cls).css); } }
+  function cvPlan(t, plan) { if (!CV.on || !CV.b || !plan?.name) return; if (CV.b.made ? plan.name === CV.id : plan.name === CV.id) return; CV.drafts.set(plan.name, { title: plan.title, what: plan.what, thread: t.id });
+    if (CV.b.made) cvMadeShow(CV.id); else { cvLooks(); cvLookShow(plan.name); } setTimeout(cvDraftMarks, 50); }
+  function cvDraft(t, ev) { const scope = ev.class ? `.${CSS.escape(ev.class)}` : null; const css = cssDone(String(ev.css || '')); if (!css) return;
+    // a look being written before its plan arrived (the plan comes with it in the same answer): its frame is set from the draft itself
+    if (ev.tool === 'make_look' && ev.class && CV.b && !CV.drafts.has(ev.class) && !CV.b.instances.some((x) => x.look === ev.class || (CV.b.made && x.values.variant === ev.class))) cvPlan(t, { name: ev.class, title: cvWords(ev.class) });
+    // a look's rules only (they name its class); a revision of the block on this canvas, all of it
+    if (ev.tool === 'make_look' && scope) { draftCss.set(ev.callId, css); const d = CV.drafts.get(ev.class); if (d) d.css = true; } else if (ev.tool === 'make_block' && ev.name && ev.name === CV.id) draftCss.set(ev.callId, css); else return;
+    (S.draftOf ||= new Map()).set(ev.callId, t.id); draftStyle(); cvDraftMarks(); }
+  function cvDraftDone(t, pr) { if (pr?.callId && draftCss.delete(pr.callId)) draftStyle(); const cls = pr?.reach?.look?.class || null; if (cls) CV.drafts.delete(cls);
+    if (pr?.block) for (const l of pr.block.contract?.looks || []) CV.drafts.delete(l.class || l.name); cvDraftMarks(); }
+  function cvDraftsEnd(t) { let n = 0; for (const [k, tid] of S.draftOf || []) if (tid === t.id) { draftCss.delete(k); S.draftOf.delete(k); n += 1; } for (const [cls, d] of CV.drafts) if (d.thread === t.id) CV.drafts.delete(cls); if (n) draftStyle(); if (CV.on && CV.b) { if (CV.b.made) cvMadeShow(CV.id); else { CV.lookKey = undefined; cvLooks(); } } }
   // a made block's canvas opens on all its looks at once
   const cvMadePicked = () => (CV.b?.made ? CV.b.instances.map((_, k) => k) : [0]);
   // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)

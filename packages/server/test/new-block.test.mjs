@@ -116,3 +116,29 @@ describe('a block added here, on a page', () => {
 test('a look of a made block has a class: its name when it gave none; the default has none', () => {
   const { block } = madeBlock({ ...ARGS, contract: JSON.stringify({ title: 'T', looks: [{ name: 'default' }, { name: 'gold-ramp' }, { name: 'quiet', class: 'calm' }] }) });
   assert.deepEqual(block.contract.looks, [{ name: 'default' }, { name: 'gold-ramp', class: 'gold-ramp' }, { name: 'quiet', class: 'calm' }]); });
+
+describe('while a look is being made', () => {
+  test('plan: what is about to be made, at once, its colours with their values from the tokens', async () => {
+    const pack = { tokens: [{ css: '--color-gold', path: 'color.gold', value: '#f2b632' }, { css: '--color-ink', path: 'color.ink', value: 'var(--color-navy)' }, { css: '--color-navy', path: 'color.navy', value: '#081e3d' }] };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], packK: pack } }); const host = engineHost(ctx.store);
+    const r = await host.made({ ...DOC, packKey: 'packK' }, 'plan', { name: 'Ember Ramp', title: 'Ember ramp', what: 'Cells step from coral to ember.', colors: '--color-gold, color.ink, #ff0000, --nothing', bends: 'One accent.' }, 'p1');
+    assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.plan.name, 'ember-ramp'); assert.equal(e.proposal, undefined);
+    assert.deepEqual(e.plan.swatches, [{ name: 'gold', value: '#f2b632' }, { name: 'color.ink', value: '#081e3d' }, { name: '#ff0000', value: '#ff0000' }]); });
+  test('a look of a made block: only its CSS is written; the block keeps the rest, declares the look, and a later layer takes the earlier one\'s place', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    await host.made(DOC, 'block', ARGS, 'c1'); const doc = { ...DOC, made: null };
+    const r1 = await host.made(doc, 'look', { class: 'ember', note: 'Coral cells.', css: '.recipe-strip.ember li { background: coral; }' }, 'c2'); assert.match(r1.text, /Look "ember" added to recipe-strip/);
+    let p = (await stored(ctx))[0].entries.at(-1).proposal; assert.equal(p.block.name, 'recipe-strip'); assert.match(p.block.js, /createOptimizedPicture/); assert.deepEqual(p.block.contract.looks.map((l) => l.class || l.name), ['default', 'ember']);
+    assert.match(p.ops[0].css, /\.recipe-strip ul[\s\S]*\/\* look: ember \*\/\n\.recipe-strip\.ember li/); assert.equal((await stored(ctx))[0].entries.at(-1).text, 'ember: Coral cells.');
+    const r2 = await host.made(doc, 'look', { class: 'ember', note: 'Coral cells, brick on hover.', css: '.recipe-strip.ember li { background: tomato; } .recipe-strip.ember li:hover { background: brown; }' }, 'c3'); assert.match(r2.text, /revised/);
+    p = (await stored(ctx))[0].entries.at(-1).proposal; assert.equal((p.ops[0].css.match(/look: ember/g) || []).length, 1); assert.doesNotMatch(p.ops[0].css, /coral/); assert.match(p.ops[0].css, /brown/);
+    assert.match((await host.made(doc, 'look', { class: 'recipe-strip', note: 'x', css: '' }, 'c4')).text, /class of its own/); });
+  test('the request streams what a make tool is writing (its CSS so far)', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), entries: [] }] } }); const host = engineHost(ctx.store); let n = 0;
+    const engine = { async start(o) { host.started(o.doc, { conv: 3, sub: 1 }); return { convId: 3, subId: 1 }; }, tools: async () => [], answer: async () => 'Done.', progress: (k, s) => host.progress(k, s),
+      partial: async () => { n += 1; return n < 4 ? [{ callId: 'k1', name: 'make_look', args: { class: 'ember', css: '.x.ember { color: red; }'.repeat(n * 5) } }] : []; },
+      wait: () => new Promise((ok) => setTimeout(() => ok({ status: 'done', answer: 1 }), 2600)) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'a red look', target: { html: '' }, reach: { level: 'new-block', newBlock: { blocks: [] } } }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const drafts = ev.filter((x) => x.type === 'draft'); assert.ok(drafts.length >= 2); assert.equal(drafts[0].class, 'ember'); assert.ok(drafts.at(-1).css.length > drafts[0].css.length); });
+});

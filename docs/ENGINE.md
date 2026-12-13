@@ -36,6 +36,13 @@ or attachments, and the repair round after the page check, still take the one-ca
   on and the rules it bends. A save module writes the set (`pages/write` with `pages`: every document, their new blocks on one branch);
   the canvas then shows the original and the variants as frames, desktop or phone, to select and open, each with its card (why it is
   there), which the variant's own page shows too (`variants/explain`).
+- **While a look or a block is being made** the designer sees it come: the agent first calls `plan` on its own (the look's name, what it
+  changes, its colours as swatches from the tokens, the rule it bends), which sets a frame for it on the canvas, marked as being made;
+  it builds a look in layers (colours and grounds, then layout and type, then hover and motion), each drawn as it lands; and while a make
+  tool is being written, the request reads the call's arguments so far (Pi's live partial, `partial()`) and the canvas applies each CSS
+  rule as soon as it is complete. The design system, the block and its contract come with the request, so it reads less before making.
+  A look of a block made in Stardust is a patch: the model writes the look's CSS only, and the host adds it to the block (marked with
+  the look's name, so a later layer takes its place) and declares it in the block's contract.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine
