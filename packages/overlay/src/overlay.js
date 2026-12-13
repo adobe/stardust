@@ -3453,8 +3453,8 @@ body.sl-cv{--cv-top:44px;--cv-bar:rgba(21,30,66,.8);--cv-line:rgba(130,150,230,.
   background-color:var(--cv-canvas)!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
 body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;background:none!important}
 .sl-cv-navtg{all:unset;box-sizing:border-box;display:inline-grid;place-items:center;width:30px;height:30px;margin:0 6px 0 -4px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-navtg svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3}.sl-cv-navtg:hover,.sl-cv-navtg.on{background:var(--cv-soft)}
-.sl-cv-nav{position:fixed;z-index:2147482990;top:calc(var(--cv-top) + 8px);left:8px;bottom:8px;width:240px;box-sizing:border-box;display:flex;flex-direction:column;border-radius:12px;background:rgba(21,30,66,.9);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 0 0 1px var(--cv-line),0 8px 28px rgba(21,30,66,.22);font:13px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
-.sl-cv-nav.shut{transform:translateX(calc(-100% - 16px));opacity:0;pointer-events:none}
+.sl-cv-nav{position:fixed;z-index:2147482990;top:var(--cv-top);left:0;bottom:0;width:240px;box-sizing:border-box;display:flex;flex-direction:column;border-right:1px solid var(--cv-line);background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);font:13px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
+.sl-cv-nav.shut{transform:translateX(-100%);opacity:0;pointer-events:none}
 .sl-cv-nav .hd{display:flex;align-items:center;gap:2px;padding:10px 8px 8px 16px}.sl-cv-nav .hd b{flex:1;font-size:13px;font-weight:600}
 .sl-cv-nav .ib{all:unset;display:grid;place-items:center;width:28px;height:28px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-nav .ib:hover{background:var(--cv-field-hi)}.sl-cv-nav .ib svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
 .sl-cv-nav input{all:unset;box-sizing:border-box;margin:0 10px 8px;padding:6px 10px;border-radius:7px;background:var(--cv-field);box-shadow:inset 0 0 0 1px var(--cv-line);font-size:12.5px;color:var(--cv-fg)}.sl-cv-nav input[hidden]{display:none}.sl-cv-nav input::placeholder{color:var(--cv-muted)}
@@ -3462,8 +3462,8 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
 .sl-cv-nav .it{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-cv-nav .it:hover{background:var(--cv-field)}.sl-cv-nav .it.cur{background:var(--cv-field-hi);font-weight:600}
 .sl-cv-nav .it.off{color:var(--cv-muted);opacity:.6;cursor:default}.sl-cv-nav .it.off:hover{background:none}.sl-cv-nav .muted{margin:8px;color:var(--cv-muted);font-size:12px}
 .sl-cv-stage .sl-cv-docs{display:none!important}
-.sl-cv-props{position:fixed;z-index:2147482990;top:calc(var(--cv-top) + 8px);right:8px;bottom:8px;width:272px;box-sizing:border-box;overflow:auto;padding:0 8px 12px;border-radius:12px;background:rgba(21,30,66,.9);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 0 0 1px var(--cv-line),0 8px 28px rgba(21,30,66,.22);font:12.5px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
-.sl-cv-props.shut{transform:translateX(calc(100% + 16px));opacity:0;pointer-events:none}
+.sl-cv-props{position:fixed;z-index:2147482990;top:var(--cv-top);right:0;bottom:0;width:272px;box-sizing:border-box;overflow:auto;padding:0 8px 12px;border-left:1px solid var(--cv-line);background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);font:12.5px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
+.sl-cv-props.shut{transform:translateX(100%);opacity:0;pointer-events:none}
 .sl-cv-props .hd{display:flex;align-items:baseline;gap:8px;padding:12px 8px 2px}.sl-cv-props .hd b{font-size:13px;font-weight:600}.sl-cv-props .hd code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted)}
 .sl-cv-props .meta{margin:0 8px 8px;color:var(--cv-muted);font-size:11.5px}.sl-cv-props p{margin:0 8px}.sl-cv-props .muted{margin:8px;color:var(--cv-muted)}
 .sl-cv-props section{padding:10px 0;border-top:1px solid var(--cv-line)}.sl-cv-props h4{all:unset;display:block;margin:0 8px 6px;font-size:11px;font-weight:600;color:var(--cv-muted)}.sl-cv-props h4 span{font-weight:400;opacity:.8}
@@ -3512,6 +3512,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-zoom button:focus-visible{box-shadow:inset 0 0 0 2px var(--cv-accent)}
 .sl-cv-zoom .sl-cv-zval{box-sizing:border-box;width:52px;height:24px;padding:0 4px;border:0;border-radius:5px;background:none;color:inherit;font:inherit;font-size:12px;text-align:center;font-variant-numeric:tabular-nums;cursor:text}
 .sl-cv-zoom .sl-cv-zval:hover{background:var(--cv-field-hi)}
+.sl-cv-zoom button.tx{min-width:0;padding:0 9px}.sl-cv-zoom button.tx.on{color:var(--cv-fg);background:var(--cv-field-hi)}.sl-cv-zoom .sep{width:1px;height:16px;margin:0 3px;background:var(--cv-line)}
 .sl-cv-zoom .sl-cv-zval:focus{background:rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px var(--cv-accent);outline:none}
 .sl-cv-sheet{position:fixed;z-index:2147483001;top:calc(var(--cv-top) + 6px);max-height:calc(100vh - var(--cv-top) - 100px);overflow:auto;box-sizing:border-box;padding:5px 6px 6px;border-radius:10px;background:var(--cv-bar);border:1px solid var(--cv-line);box-shadow:0 8px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}
 .sl-cv-sheet[hidden]{display:none}
@@ -3608,7 +3609,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-gbox.one .sl-cv-box > i{display:block}
 .sl-cv-canvas.real .sl-cv-gbox.one .sl-cv-box{box-shadow:0 0 0 1px var(--cv-sel)}
 `;
-  const CV_UI_CSS = `:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}:host([data-cv][data-props]) .cards{right:288px}
+  const CV_UI_CSS = `:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}:host([data-cv][data-props]) .cards{right:280px}
 .card .rk{margin-left:6px;font-size:11px;color:#9fe3b0}.card .rk.leak{color:#ffb27a}
 .card .cmpl{display:flex;align-items:center;gap:7px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;margin:8px 12px 2px;padding:5px 10px 5px 8px;border:1px solid rgba(180,196,255,.55);border-radius:7px;background:rgba(180,196,255,.12);color:#dfe5ff;font:500 12px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-decoration:none}
 .card .cmpl svg{width:14px;height:14px;flex:none;fill:none;stroke:#b4c4ff;stroke-width:1.3;stroke-linejoin:round}.card .cmpl:hover{background:rgba(180,196,255,.24);border-color:#b4c4ff;color:#fff}.card.min .cmpl{display:none}`;
@@ -3701,8 +3702,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     new ResizeObserver(() => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); }).observe(area); return f; }
   const cvW = () => document.documentElement.clientWidth;
   // the room: the window less the canvas's margins (72 px each side) and, while comments are open, their column
-  const cvRoom = () => cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0);
-  const cvRoomH = () => innerHeight - 44 - 56 - 150;
+  // Fit: the frames fit the space the open panels leave (beside them, centred, whole); 100 %: real size, the panels over the frames
+  const cvPanelW = () => ({ l: CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth : 0, r: CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth : 0 });
+  const cvRoom = () => (CV.fit ? (({ l, r }) => cvW() - l - r - 64 - (CV.shown?.length > 1 ? 40 : 0))(cvPanelW()) : cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0));
+  const cvRoomH = () => (CV.fit ? innerHeight - 44 - 56 - 48 : innerHeight - 44 - 56 - 150);
   const cvHs = () => (CV.shown || []).map((f) => f.area.offsetHeight || cvW() * 0.35);
   function cvFitK(k) { const n = CV.shown.length, W = cvW(), hs = cvHs(); const zw = (cvRoom() - (k - 1) * 28) / (k * W); let sum = 0, rows = 0;
     for (let i = 0; i < n; i += k) { sum += Math.max(...hs.slice(i, i + k)); rows += 1; } const zh = (cvRoomH() - rows * 36) / sum; return Math.max(0.05, Math.min(1, zw, zh)); }
@@ -3710,9 +3713,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // that shows them all, or, under a readable size (22 %), as many as fit the width and the canvas scrolls
   const CV_MINZ = 0.22;
   const cvCols = (n) => { if (n <= 1) return 1; const byWidth = (z) => Math.max(1, Math.min(n, Math.floor((cvRoom() + 28) / (cvW() * z + 28))));
-    if (CV.zoom != null) return byWidth(CV.zoom); let best = 1, bz = 0; for (let k = 1; k <= n; k += 1) { const z = cvFitK(k); if (z > bz * 1.02) { bz = z; best = k; } } return bz >= CV_MINZ ? best : byWidth(CV_MINZ); };
-  const cvZoom = (n) => { if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
-  function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
+    if (CV.zoom != null && !CV.fit) return byWidth(CV.zoom); let best = 1, bz = 0; for (let k = 1; k <= n; k += 1) { const z = cvFitK(k); if (z > bz * 1.02) { bz = z; best = k; } } return bz >= CV_MINZ ? best : byWidth(CV_MINZ); };
+  const cvZoom = (n) => { if (CV.fit) { let bz = 0; for (let k = 1; k <= Math.max(1, n); k += 1) bz = Math.max(bz, cvFitK(k)); return bz; } if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
+  function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = !CV.fit && n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
+    { const { l, r } = CV.fit ? cvPanelW() : { l: 0, r: 0 }; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = CV.fit ? `${l + 32}px` : ''; st.style.paddingRight = CV.fit ? `${r + 32}px` : ''; }
     st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); grid.style.gridTemplateColumns = `repeat(${n === 1 ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
     for (const f of CV.shown) { const sc = f.cell.querySelector('.sl-cv-scaler'), bx = f.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`;
       const h = cvExtent(f); bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(h * z)}px`; f.h = h; }
@@ -3760,11 +3764,12 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       + (I.length > 1 ? `<span class="sl-cv-pdiv" aria-hidden="true"></span>${pill('@all', 'Content', CV.picked, (i) => cvPage(i))}` : '');
     bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">${esc(CV.b.name)}</strong></nav><span class="sl-cv-chip">${cvNVar(I.filter((x) => !x.gone))} variant${cvNVar(I.filter((x) => !x.gone)) === 1 ? '' : 's'}</span>
       ${pills ? `<span class="sl-cv-vdiv" aria-hidden="true"></span><div class="sl-cv-pills" role="toolbar" aria-label="Variants">${pills}</div>` : '<span class="sl-cv-sp"></span>'}
-      <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
+      <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="tx${CV.fit ? ' on' : ''}" aria-pressed="${!!CV.fit}" title="Fit the frames in the space the panels leave">Fit</button><button type="button" data-zoom="real" class="tx${!CV.fit && CV.zoom === 1 ? ' on' : ''}" title="Real size: the panels go over the frames">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
     bar.querySelectorAll('.sl-cv-pill').forEach((b) => { b.onclick = () => (CV.open === b.dataset.dim ? cvSheetClose() : cvSheetOpen(b.dataset.dim)); });
-    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const cur = cvZoom(CV.shown?.length || 1); CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (b.dataset.zoom === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvLayout(); }; });
+    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { CV.fit = k === 'fit'; CV.zoom = k === 'real' ? 1 : null; cvSave(); cvBar(); cvLayout(); return; }
+      const cur = cvZoom(CV.shown?.length || 1); CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvBar(); cvLayout(); }; });
     const zv = bar.querySelector('.sl-cv-zval'); zv.onfocus = () => zv.select();
-    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
+    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
   // The sheet: every option as a row of values under the pills (the one opened from, highlighted), "Click to pick · ⌘-click to add", Reset.
   // A value shows the instance that has it, as on its page; ⌘-click adds it beside, or takes it away; All; a value no page uses is greyed
   function cvSheetOpen(key) { CV.open = key; cvBar(); cvSheet(); }
@@ -3794,7 +3799,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // to use it, its variants (one picked from here), its parts; the canvas holds only the frames. It folds away (its button in the bar, ⌘.).
   const cvPropsOpen = () => { try { return localStorage.getItem('sl:cv-props') !== '0'; } catch { return true; } };
   function cvPropsSet(open) { try { localStorage.setItem('sl:cv-props', open ? '1' : '0'); } catch {} CV.props?.classList.toggle('shut', !open); if (open) host.setAttribute('data-props', ''); else host.removeAttribute('data-props');
-    const t = CV.bar?.querySelector('.sl-cv-proptg'); t?.classList.toggle('on', open); t?.setAttribute('aria-expanded', String(open)); }
+    const t = CV.bar?.querySelector('.sl-cv-proptg'); t?.classList.toggle('on', open); t?.setAttribute('aria-expanded', String(open)); if (CV.fit) cvLayout(); }
   function cvPropsToggle() { const bar = CV.bar; if (!bar || bar.querySelector('.sl-cv-proptg')) return; const b = document.createElement('button'); b.type = 'button'; b.className = `sl-cv-navtg sl-cv-proptg${cvPropsOpen() ? ' on' : ''}`; b.title = 'Properties (⌘.)'; b.setAttribute('aria-label', 'Properties'); b.setAttribute('aria-expanded', String(cvPropsOpen()));
     b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>'; b.onclick = () => cvPropsSet(CV.props?.classList.contains('shut')); bar.append(b); }
   function cvProps() { if (CV.props || forwardedOut) return; const p = document.createElement('aside'); p.className = `sl-cv-props${cvPropsOpen() ? '' : ' shut'}`; p.dataset.slChrome = ''; p.setAttribute('aria-label', 'Properties'); CV.props = p; document.body.append(p); cvPropsSet(cvPropsOpen()); cvDocs(); }
@@ -4026,7 +4031,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     for (const p of [...proposals(), ...(S.site || []).map((c) => ({ block: c.block, shown: c.shown }))]) if (p.block?.name && shownOf(p)) add(p.block.name, 'made', p.block.title);
     return { ds, items: [...all.values()].sort((a, b) => a.name.localeCompare(b.name)) }; }
   const cvNavOpen = () => { try { return localStorage.getItem('sl:cv-nav') !== '0'; } catch { return true; } };
-  function cvNavSet(open) { try { localStorage.setItem('sl:cv-nav', open ? '1' : '0'); } catch {} CV.nav?.classList.toggle('shut', !open); CV.bar?.querySelector('.sl-cv-navtg')?.setAttribute('aria-expanded', String(open)); CV.bar?.querySelector('.sl-cv-navtg')?.classList.toggle('on', open); }
+  function cvNavSet(open) { try { localStorage.setItem('sl:cv-nav', open ? '1' : '0'); } catch {} CV.nav?.classList.toggle('shut', !open); CV.bar?.querySelector('.sl-cv-navtg')?.setAttribute('aria-expanded', String(open)); CV.bar?.querySelector('.sl-cv-navtg')?.classList.toggle('on', open); if (CV.fit) cvLayout(); }
   function cvNavToggle() { const bar = CV.bar; if (!bar || bar.querySelector('.sl-cv-navtg')) return; const b = document.createElement('button'); b.type = 'button'; b.className = `sl-cv-navtg${cvNavOpen() ? ' on' : ''}`; b.title = 'Blocks (⌘\\)'; b.setAttribute('aria-label', 'Blocks'); b.setAttribute('aria-expanded', String(cvNavOpen()));
     b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>'; b.onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.prepend(b); }
   const cvNavHref = (name) => { const x = new URL(location.href); x.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask']) x.searchParams.delete(k); x.searchParams.set('sl-component', name); return `${x.pathname}${x.search}`; };
