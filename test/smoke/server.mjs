@@ -33,4 +33,13 @@ export const fake = { providers: { claude: { via: 'fake' } }, messages: {
 
 export const DIRECT = { id: 'smoke_demo_direct', name: 'Demo (direct flow)', flow: 'direct', data: {}, match: (u) => /^\/demo\/?$/.test(u.pathname) && u.searchParams.has('direct') };
 
-await startServer({ llm: fake, profiles: { pages: [DIRECT] } });
+// /blocks: a page as Edge Delivery serves it once decorated (sections, blocks with their names and status), two teasers (one of them a
+// look, wide) and a quote, for the canvas's steps; it has no authored markup (.plain.html), so the canvas copies the blocks as rendered
+export const BLOCKS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Blocks</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px}.teaser{padding:24px;background:#eef}.teaser.wide{background:#fee}.quote{font-style:italic}</style></head><body><header></header><main>
+<div class="section"><div class="teaser-wrapper"><div class="teaser block" data-block-name="teaser" data-block-status="loaded"><h2>A teaser</h2><p>Its words.</p></div></div></div>
+<div class="section"><div class="teaser-wrapper"><div class="teaser wide block" data-block-name="teaser" data-block-status="loaded"><h2>A wide teaser</h2><p>Its words.</p></div></div></div>
+<div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
+</main><footer></footer></body></html>`;
+const routes = async (req, res, url) => { if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
+
+await startServer({ llm: fake, profiles: { pages: [DIRECT] }, routes });

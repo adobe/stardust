@@ -3461,7 +3461,6 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
 .sl-cv-nav .ls{flex:1;overflow:auto;padding:0 8px 10px}.sl-cv-nav .gr{padding:6px 0}.sl-cv-nav .gr+.gr{border-top:1px solid var(--cv-line)}
 .sl-cv-nav .it{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-cv-nav .it:hover{background:var(--cv-field)}.sl-cv-nav .it.cur{background:var(--cv-field-hi);font-weight:600}
 .sl-cv-nav .it.off{color:var(--cv-muted);opacity:.6;cursor:default}.sl-cv-nav .it.off:hover{background:none}.sl-cv-nav .muted{margin:8px;color:var(--cv-muted);font-size:12px}
-.sl-cv-stage .sl-cv-docs{display:none!important}
 .sl-cv-props{position:fixed;z-index:2147482990;top:var(--cv-top);right:0;bottom:0;width:272px;box-sizing:border-box;overflow:auto;padding:0 8px 12px;border-left:1px solid var(--cv-line);background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);font:12.5px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
 .sl-cv-props.shut{transform:translateX(100%);opacity:0;pointer-events:none}
 .sl-cv-props .hd{display:flex;align-items:baseline;gap:8px;padding:12px 8px 2px}.sl-cv-props .hd b{font-size:13px;font-weight:600}.sl-cv-props .hd code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted)}
@@ -3564,45 +3563,11 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-area{display:flow-root;box-sizing:border-box;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;background:none}
 .sl-cv-area > .section{margin-top:0;margin-bottom:0}
 .sl-cv-area [data-sl-context],.sl-cv-area .default-content-wrapper:not(:has(> :not([data-sl-context]))){display:none!important}
-.sl-cv-index{display:block;max-width:1180px;margin:0 auto;padding:28px 72px 120px}
-.sl-cv-group h2{margin:28px 0 10px;color:#151e42;font:600 13px/1.3 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;letter-spacing:normal;text-transform:none}
-.sl-cv-group h2 span{color:#5d6382;font-weight:400}
-.sl-cv-group ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:0;padding:0;list-style:none}
-.sl-cv-group li{margin:0;padding:0}
-.sl-cv-tile{display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:8px;background:#fff;box-shadow:0 0 0 1px rgba(21,30,66,.1),0 2px 8px rgba(21,30,66,.06);color:#151e42!important;text-decoration:none!important;font:12px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}
-.sl-cv-tile b{font-size:13px;font-weight:600}
-.sl-cv-tile span{color:#5d6382}
-.sl-cv-tile:hover,.sl-cv-tile:focus-visible{box-shadow:0 0 0 2px var(--cv-sel),0 4px 14px rgba(21,30,66,.12);outline:none}
-.sl-cv-tile.off{opacity:.55;box-shadow:0 0 0 1px rgba(21,30,66,.08)}
-.sl-cv-tile.sl-cv-new{background:#f4f6fe;box-shadow:0 0 0 1px var(--cv-sel)}
-.sl-cv-tile code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
 .sl-cv-fresh .sl-cv-box{width:min(960px,calc(100vw - 200px));margin:0 auto}
 .sl-cv-fresh .sl-cv-area{min-height:280px;display:grid;place-items:center;background:repeating-linear-gradient(45deg,#fafbff 0 12px,#f3f5fc 12px 24px);border-radius:8px}
 .sl-cv-newblock{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:460px;text-align:center;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#5d6382}
 .sl-cv-newblock b{font-size:16px;color:#151e42}
 .sl-cv-newblock button{font:600 13px/1 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;padding:9px 14px;border-radius:999px;border:0;background:var(--cv-sel,#3b63fb);color:#fff;cursor:pointer}
-.sl-cv-docs{box-sizing:border-box;max-width:1040px;margin:0 auto;padding:8px 72px 160px;color:#1c2140;font:400 14px/1.55 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;letter-spacing:normal;text-transform:none;text-align:left}
-.sl-cv-docs *{letter-spacing:normal;text-transform:none}
-.sl-cv-docs h2{margin:0!important;font:650 22px/1.3 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif!important;color:#1c2140!important}
-.sl-cv-docs h3{margin:0 0 6px!important;font:600 12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif!important;letter-spacing:.04em!important;text-transform:uppercase!important;color:#5d6382!important}
-.sl-cv-docs p,.sl-cv-docs td,.sl-cv-docs th,.sl-cv-docs li,.sl-cv-docs span,.sl-cv-docs a{font-family:-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif!important}
-.sl-cv-docs-props code{white-space:nowrap}
-.sl-cv-docs p{margin:0;font:inherit;color:inherit}
-.sl-cv-docs ul{margin:0;padding-left:18px}.sl-cv-docs li{margin:2px 0}
-.sl-cv-docs code{font:500 12.5px/1.4 ui-monospace,Menlo,monospace;color:#2b3160}
-.sl-cv-docs a{color:#2f54eb}
-.sl-cv-docs-head{padding-bottom:16px;border-bottom:1px solid #d5d8e6}
-.sl-cv-docs-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:6px!important;color:#5d6382!important;font-size:12.5px!important}
-.sl-cv-docs-prose{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px;padding:20px 0}
-.sl-cv-docs-where{padding:0 0 20px;color:#5d6382!important;font-size:12.5px!important}
-.sl-cv-docs-block{padding:20px 0;border-top:1px solid #d5d8e6}
-.sl-cv-docs-props{width:100%;border-collapse:collapse;font-size:13px}
-.sl-cv-docs-props th,.sl-cv-docs-props td{padding:8px 12px 8px 0;border-bottom:1px solid #e3e5ef;text-align:left;vertical-align:top;font:inherit;font-size:13px;color:#1c2140;background:none}
-.sl-cv-docs-props thead th{font-size:11.5px;font-weight:600;color:#5d6382}
-.sl-cv-docs-props tbody th{font-weight:600}
-.sl-cv-docs-props small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:#5d6382}
-.sl-cv-docs-note{color:#5d6382;font-size:12px}
-@media (width < 768px){.sl-cv-docs{padding-inline:20px}.sl-cv-docs-prose{grid-template-columns:minmax(0,1fr)}}
 .sl-cv-gbox.one{padding:0;border:0;background:none;border-radius:0}
 .sl-cv-gbox.one > i,.sl-cv-gbox.one .sl-cv-clabel{display:none}
 .sl-cv-gbox.one .sl-cv-box{box-shadow:0 0 0 1px var(--cv-sel),0 8px 28px rgba(21,30,66,.12)}
@@ -3804,23 +3769,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>'; b.onclick = () => cvPropsSet(CV.props?.classList.contains('shut')); bar.append(b); }
   function cvProps() { if (CV.props || forwardedOut) return; const p = document.createElement('aside'); p.className = `sl-cv-props${cvPropsOpen() ? '' : ' shut'}`; p.dataset.slChrome = ''; p.setAttribute('aria-label', 'Properties'); CV.props = p; document.body.append(p); cvPropsSet(cvPropsOpen()); cvDocs(); }
   addEventListener('keydown', (e) => { if (CV.on && CV.props && (e.metaKey || e.ctrlKey) && e.key === '.') { e.preventDefault(); cvPropsSet(CV.props.classList.contains('shut')); } }, true);
-  function cvDocs() { const pp = CV.props; if (pp) { pp.innerHTML = cvPropsHtml(); pp.querySelectorAll('[data-pick]').forEach((el) => { el.onclick = () => { const i = Number(el.dataset.pick); if (!CV.b?.instances[i]) return; CV.picked = [i]; cvBar(); cvShow(); cvDocs(); }; }); return; }
-    const w = CV.stage?.querySelector('.sl-cv-docs'); if (!w || !CV.b) return; const B = CV.b, D = B.doc || {}; const I = B.instances;
-    const txt = (v) => esc(typeof v === 'string' ? v : JSON.stringify(v)); const list = (a) => (Array.isArray(a) ? a.map((x) => txt(x)).join('; ') : txt(a || ''));
-    const pages = B.usedOn.map((p) => `<a href="${esc(p)}">${esc(CV_PAGES[p] || p)}</a>`).join(', ');
-    const prose = [['Description', D.role], ['Usage', [D.choose_when ? `Use it when ${list(D.choose_when)}.` : '', D.avoid_when ? `Avoid: ${list(D.avoid_when)}.` : ''].filter(Boolean).join(' ')], ['Voice', D.tone]].filter(([, t]) => t);
-    const when = (d) => Object.entries(d.when || {}).map(([k, ids]) => { const p = B.dims.find((x) => x.key === k); return `${p?.name}: ${ids.map((id) => cvVal(p, id)?.label).join(' or ')}`; }).join(', ');
-    const opts = B.dims.length ? `<div class="sl-cv-docs-block"><h3>Options</h3><table class="sl-cv-docs-props"><thead><tr><th>Option</th><th>Value</th><th>What it does</th><th>On the pages</th></tr></thead><tbody>${B.dims.map((d) => d.values.map((v, j) => { const has = cvWith(d.key, v.id);
-      return `<tr>${j ? '<th></th>' : `<th rowspan="1">${esc(d.name)}${d.when ? `<small>with ${esc(when(d))}</small>` : ''}</th>`}<td>${esc(v.label)}${v.id === d.default ? '<small>default</small>' : ''}${v.classes.length ? `<small><code>${esc(v.classes.join(' '))}</code></small>` : ''}</td><td>${esc(v.doc || '')}</td><td>${has.length ? esc([...new Set(has.map((i) => I[i].page))].join(', ')) : '<span class="sl-cv-docs-note">no MAX page uses it</span>'}</td></tr>`; }).join('')).join('')}</tbody></table></div>` : '';
-    const parts = Array.isArray(D.anatomy) ? `<div class="sl-cv-docs-block"><h3>Parts</h3><table class="sl-cv-docs-props"><tbody>${D.anatomy.map((a) => (typeof a === 'string' ? `<tr><th>${esc(a)}</th><td></td></tr>` : `<tr><th>${esc(a.part)}${a.optional ? '<small>optional</small>' : ''}</th><td>${esc(a.note || '')}</td></tr>`)).join('')}</tbody></table></div>` : '';
-    const content = D.content ? `<p class="sl-cv-docs-where">${Object.entries(D.content).map(([k, v]) => `${esc(k[0].toUpperCase() + k.slice(1))}: ${txt(v)}`).join(' · ')}</p>` : '';
-    w.innerHTML = `<header class="sl-cv-docs-head"><h2>${esc(B.name)}</h2><p class="sl-cv-docs-meta"><code>${esc(CV.id)}</code>${D.kind ? `<span>${esc(D.kind)}</span>` : ''}<span>${cvNVar(I)} variant${cvNVar(I) === 1 ? '' : 's'}, on ${pages}</span>${B.virtual ? '<span>drawn by the overlay from this page: no component page</span>' : ''}</p></header>
-      ${prose.length ? `<div class="sl-cv-docs-prose">${prose.map(([t, x]) => `<div><h3>${esc(t)}</h3><p>${esc(x)}</p></div>`).join('')}</div>` : ''}${content}${opts}${parts}
-      ${D.motion ? `<div class="sl-cv-docs-block"><h3>Motion</h3><p>${txt(D.motion)}</p></div>` : ''}${D.alternatives ? `<div class="sl-cv-docs-block"><h3>Alternatives</h3><p>${list(D.alternatives)}</p></div>` : ''}`; }
-  // The list: the components by kind, one tile each with its count of variants
-  function cvList() { const groups = new Map(); for (const [id, b] of Object.entries(CV.data.blocks)) { const k = b.doc?.kind ? b.doc.kind[0].toUpperCase() + b.doc.kind.slice(1) : 'Other'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push([id, b]); }
-    const html = [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([k, bs]) => `<section class="sl-cv-group"><h2>${esc(k)} <span>${bs.length}</span></h2><ul>${bs.map(([, b]) => `<li><a class="sl-cv-tile" href="${esc(b.path)}"><b>${esc(b.name)}</b><span>${cvNVar(b.instances)} variant${cvNVar(b.instances) === 1 ? '' : 's'} · on ${esc(b.usedOn.map((p) => CV_PAGES[p] || p).join(', '))}</span></a></li>`).join('')}</ul></section>`).join('');
-    const ix = document.createElement('div'); ix.className = 'sl-cv-index'; ix.dataset.slChrome = ''; ix.innerHTML = html; CV.stage.replaceChildren(ix); }
+  function cvDocs() { const pp = CV.props; if (pp) { pp.innerHTML = cvPropsHtml(); pp.querySelectorAll('[data-pick]').forEach((el) => { el.onclick = () => { const i = Number(el.dataset.pick); if (!CV.b?.instances[i]) return; CV.picked = [i]; cvBar(); cvShow(); cvDocs(); }; }); } }
   // The virtual component view: ?sl-component=<block> on any page of any EDS site, with no component page prepared. Only this page
   // (no scan of the site: reading every page is a burst a production CDN may refuse): the block's instances in this page's
   // authored markup (.plain.html, one request), one per combination of its classes, each decorated by the site's own code in its frame; a block
@@ -4000,7 +3949,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   async function cvMadeShow(name) { if (!CV.on || !CV.fresh || (CV.id && CV.id !== name)) return; const v = cvMadeCanvas(name); if (!v.b) return;
     CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = [0]; CV.frames.clear(); CV.lookKey = undefined; CV.stage.querySelector('.sl-cv-gbox')?.classList.remove('fresh');
     try { const u = new URL(location.href); u.searchParams.delete('sl-new-block'); u.searchParams.set('sl-component', name); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); } catch {}
-    cvBar(); cvDocs(); await cvShow(); }
+    cvBar(); cvDocs(); CV.navReload?.(); await cvShow(); }
   // the site's blocks a new one must not be named after: this page's, the library's, the design system's (the one this canvas made is its own)
   function cvSiteBlocks() { const out = new Set(); for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage')) out.add(el.dataset.blockName);
     for (const k of S.lib?.blocks?.keys() || []) out.add(k); for (const b of CV.dsBlocks || []) out.add(b.name); if (CV.b?.made) out.delete(CV.id); return [...out].filter((n) => /^[a-z0-9-]{1,60}$/.test(n)); }
@@ -4016,7 +3965,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     const cur = CV.b.instances[CV.picked[0]]?.values || {};
     const variants = B.dims.map((d) => d.values.map((v) => { const has = cvWith(d.key, v.id); const on = cur[d.key] === v.id; const pages = [...new Set(has.map((i) => B.instances[i].page))].join(', ');
       return `<${has.length ? `button type="button" data-pick="${has[0]}"` : 'div'} class="row${on ? ' on' : ''}${has.length ? '' : ' off'}" title="${esc(v.doc || pages || 'no page uses it')}"><span>${esc(v.label)}</span><small>${esc(v.classes.length ? v.classes.join(' ') : 'default')}</small></${has.length ? 'button' : 'div'}>`; }).join('')).join('');
-    const parts = Array.isArray(D.anatomy) ? D.anatomy.map((a) => (typeof a === 'string' ? `<div class="row plain"><span>${esc(a)}</span></div>` : `<div class="row plain"><span>${esc(a.part)}</span><small>${esc(a.note || a.selector || '')}</small></div>`)).join('') : '';
+    const parts = Array.isArray(D.anatomy) ? D.anatomy.map((a) => (typeof a === 'string' ? `<div class="row plain"><span>${esc(a)}</span></div>` : `<div class="row plain" title="${esc(a.note || a.selector || '')}"><span>${esc(a.part)}</span><small${a.note ? ' class="prose"' : ''}>${esc(a.note || a.selector || '')}</small></div>`)).join('') : '';
     return `${hd(B.name, `<code>${esc(CV.id)}</code>`)}<p class="meta">${esc([D.kind, `on ${B.usedOn.map((p) => CV_PAGES[p] || p).join(', ')}`, B.made ? '' : B.virtual ? 'drawn from this page' : ''].filter(Boolean).join(' · '))}</p>
       ${sec('Description', D.role ? `<p>${esc(D.role)}</p>` : '')}${sec('Usage', usage ? `<p>${esc(usage)}</p>` : '')}${sec('Voice', D.tone ? `<p>${esc(D.tone)}</p>` : '')}
       ${sec('Variants', variants, cvNVar(B.instances))}${cvContractHtml(sec)}${parts && !CV.contracts?.[CV.id] ? sec('Parts', parts) : ''}${sec('Content', D.content ? `<p>${esc(Object.entries(D.content).map(([k, v]) => `${k}: ${txt(v)}`).join(' · '))}</p>` : '')}${sec('Motion', D.motion ? `<p>${esc(txt(D.motion))}</p>` : '')}${sec('Alternatives', D.alternatives ? `<p>${esc(txt(D.alternatives))}</p>` : '')}`; }
@@ -4027,33 +3976,33 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   async function cvBlockItems() { if (!cvBlockItems.p) cvBlockItems.p = (async () => { const ds = await api('design/blocks', {}).catch(() => null); CV.dsBlocks = ds?.blocks || []; await libDetect().catch(() => null); await cvKnown(); return ds; })();
     const ds = await cvBlockItems.p; const all = new Map(); const add = (name, from, title = '') => { if (!/^[a-z][a-z0-9-]{0,59}$/.test(name)) return; const x = all.get(name) || { name, title: '', from: new Set() }; x.from.add(from); if (title && !x.title) x.title = title; all.set(name, x); };
     for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage') && !el.parentElement.closest('[data-block-name]')) add(el.dataset.blockName, 'page');
-    for (const k of S.lib?.blocks?.keys() || []) add(k, 'library'); for (const k of CV.links || []) add(k, 'library'); for (const b of CV.dsBlocks || []) add(b.name, 'design', b.title);
+    for (const k of S.lib?.blocks?.keys() || []) add(k, 'library'); for (const k of CV.links || []) add(k, 'library'); for (const [k, b] of Object.entries(CV.data?.blocks || {})) add(k, 'library', b.name); for (const b of CV.dsBlocks || []) add(b.name, 'design', b.title);
     for (const p of [...proposals(), ...(S.site || []).map((c) => ({ block: c.block, shown: c.shown }))]) if (p.block?.name && shownOf(p)) add(p.block.name, 'made', p.block.title);
     return { ds, items: [...all.values()].sort((a, b) => a.name.localeCompare(b.name)) }; }
   const cvNavOpen = () => { try { return localStorage.getItem('sl:cv-nav') === '1'; } catch { return false; } }; // folded until opened
   function cvNavSet(open, keep = true) { if (keep) try { localStorage.setItem('sl:cv-nav', open ? '1' : '0'); } catch {} CV.nav?.classList.toggle('shut', !open); CV.bar?.querySelector('.sl-cv-navtg')?.setAttribute('aria-expanded', String(open)); CV.bar?.querySelector('.sl-cv-navtg')?.classList.toggle('on', open); if (CV.fit) cvLayout(); }
   function cvNavToggle() { const bar = CV.bar; if (!bar || bar.querySelector('.sl-cv-navtg')) return; const b = document.createElement('button'); b.type = 'button'; b.className = `sl-cv-navtg${cvNavOpen() ? ' on' : ''}`; b.title = 'Blocks (⌘\\)'; b.setAttribute('aria-label', 'Blocks'); b.setAttribute('aria-expanded', String(cvNavOpen()));
     b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>'; b.onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.prepend(b); }
-  const cvNavHref = (name) => { const x = new URL(location.href); x.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask']) x.searchParams.delete(k); x.searchParams.set('sl-component', name); return `${x.pathname}${x.search}`; };
+  const cvNavHref = (name) => { if (CV.data?.blocks?.[name]?.path) return CV.data.blocks[name].path; const x = new URL(location.href); x.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask']) x.searchParams.delete(k); x.searchParams.set('sl-component', name); return `${x.pathname}${x.search}`; };
   const cvNavNew = () => { const x = new URL(location.href); x.hash = ''; for (const k of ['sl-component', 'sl-at']) x.searchParams.delete(k); x.searchParams.set('sl-new-block', ''); return `${x.pathname}${x.search.replace(/=(?=&|$)/g, '')}`; };
   async function cvNav() { if (CV.nav || forwardedOut) return; const nav = document.createElement('aside'); nav.className = `sl-cv-nav${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Blocks'); CV.nav = nav;
     const ICON = { lens: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.6 3.6"/></svg>', plus: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>' };
     nav.innerHTML = `<div class="hd"><b>Blocks</b><button type="button" class="ib" data-nav="find" aria-label="Find a block" title="Find a block">${ICON.lens}</button><a class="ib" href="${esc(cvNavNew())}" aria-label="New block" title="New block: describe it, Stardust makes it">${ICON.plus}</a></div><input type="text" placeholder="Find a block" aria-label="Find a block" spellcheck="false" autocomplete="off" hidden><div class="ls"></div>`;
     document.body.append(nav); const q = nav.querySelector('input'); q.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { q.value = ''; q.hidden = true; draw(); } });
     nav.querySelector('[data-nav=find]').onclick = () => { q.hidden = !q.hidden; if (q.hidden) { q.value = ''; draw(); } else q.focus(); };
-    const { ds, items } = await cvBlockItems(); if (forwardedOut) return; const GROUPS = [['page', 'On this page'], ['library', 'In the library'], ['made', 'Made in Stardust, not saved'], ['design', 'In the design system only: open its canvas from a page that has it']];
+    let { ds, items } = await cvBlockItems(); if (forwardedOut) return; const GROUPS = [['page', 'On this page'], ['library', 'In the library'], ['made', 'Made in Stardust, not saved'], ['design', 'In the design system only: open its canvas from a page that has it']];
     // one label per block (its name); the kinds of blocks apart by a hairline, what each is said on hover
     const draw = () => { const f = q.value.trim().toLowerCase(); const hit = (x) => !f || x.name.includes(f) || x.title.toLowerCase().includes(f); const seen = new Set();
       const groups = GROUPS.map(([k, why]) => [why, items.filter((x) => hit(x) && !seen.has(x.name) && x.from.has(k) && (seen.add(x.name), true)), k === 'design']).filter(([, xs]) => xs.length);
       nav.querySelector('.ls').innerHTML = `${groups.map(([why, xs, off]) => `<div class="gr">${xs.map((x) => { const label = esc((x.title || cvWords(x.name)).split(/\s+[—–-]\s+/)[0]);
-        return off ? `<span class="it off" title="${esc(why)}">${label}</span>` : `<a class="it${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state && ds.state !== 'ok' && !CV.dsBlocks.length ? `<p class="muted">The design system was not read (${esc(ds.state)}).</p>` : ''}`; };
-    q.oninput = draw; draw(); CV.navDraw = draw;
+        return off ? `<span class="it off" title="${esc(why)}">${label}</span>` : `<a class="it${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: add your GitHub token in the extension\'s options.</p>' : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
+    q.oninput = draw; draw(); CV.navDraw = draw; CV.navReload = async () => { ({ ds, items } = await cvBlockItems()); if (!forwardedOut) draw(); }; // the list again: a component page's data arrived, a block was made
     // a block or a new block: switched in place (a modified click is the browser's: a new tab)
     nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
       const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null) return; e.preventDefault(); if (name !== '' && name === CV.id && CV.b) return; cvSwitch(name); }); }
   addEventListener('keydown', (e) => { if (CV.on && CV.nav && (e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); cvNavSet(CV.nav.classList.contains('shut')); } }, true);
   async function cvBlockList() { cvNavSet(true, false); /* the list is the navigator: open here, folded again elsewhere unless opened */ const ix = document.createElement('div'); ix.className = 'sl-cv-pick'; ix.dataset.slChrome = ''; ix.innerHTML = '<b>Pick a block</b><span>Every block of the site is in the panel on the left, with “New block” at the top.</span>'; CV.stage.replaceChildren(ix); }
-  const CV_STAGE = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div><section class="sl-cv-docs" data-sl-chrome></section>';
+  const CV_STAGE = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div>';
   // Another block from the navigator, in place: the bar, the navigator and the comments stay; the canvas is drawn again for that block (its
   // instances on this page, its library document, or the block made in Stardust). name: a block; '' a new block's canvas; null the list. The
   // address follows (back and forward too). A prepared component page (its components' data) still goes to the block's own page.
@@ -4092,8 +4041,8 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       { const at = Number.parseInt(new URLSearchParams(location.search).get('sl-at') ?? '', 10); const el = Number.isInteger(at) ? cvRendered(CV.id)[at] : null; const k = el ? v.b.instances.findIndex((x) => x.live === el) : -1; if (k >= 0) CV.picked = [k]; }
       cvBar(); cvDocs(); addEventListener('resize', () => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); if (CV.open) cvSheet(); });
       track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); return; }
-    if (!r?.blocks) { toast('The components did not load.', 5000); return; } CV.data = r;
-    if (!CV.id) { cvBar(); cvList(); track('canvas', { list: true }); return; }
+    if (!r?.blocks) { toast('The components did not load.', 5000); return; } CV.data = r; CV.navReload?.();
+    if (!CV.id) { cvBar(); cvBlockList(); cvDocs(); CV.navDraw?.(); track('canvas', { list: true }); return; }
     CV.b = r.blocks[CV.id]; if (!CV.b) { cvBar(); toast(`No component “${CV.id}”.`, 5000); return; }
     let st = null; try { st = JSON.parse(sessionStorage.getItem(`sl:cv:${CV.id}`) || 'null'); } catch {}
     CV.picked = [0]; if (Array.isArray(st?.picked)) { const ok = st.picked.filter((i) => Number.isInteger(i) && CV.b.instances[i]); if (ok.length) CV.picked = ok; }
