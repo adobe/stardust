@@ -3452,6 +3452,11 @@ body.sl-cv > main > .sl-cv-stage{display:block!important;margin:0!important;padd
 body.sl-cv{--cv-top:44px;--cv-bar:rgba(21,30,66,.8);--cv-line:rgba(130,150,230,.22);--cv-fg:#f5f5f7;--cv-muted:#ccd0e1;--cv-soft:rgba(255,255,255,.14);--cv-field:rgba(255,255,255,.07);--cv-field-hi:rgba(255,255,255,.13);--cv-accent:#b4c4ff;--cv-canvas:#eceef3;--cv-sel:#3d5fd0;
   background-color:var(--cv-canvas)!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
 body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;background:none!important}
+html.sl-cv{background-color:#eceef3!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
+body.sl-cv{min-height:100vh!important}
+body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
+.sl-cv-gbox.fresh{border:0!important;outline:0!important;background:none!important;padding:0!important;box-shadow:none!important}.sl-cv-gbox.fresh>i{display:none!important}
+.sl-cv-fresh .sl-cv-clip{height:auto!important;overflow:visible!important}.sl-cv-fresh .sl-cv-scaler{position:static!important;transform:none!important;width:auto!important;height:auto!important}
 .sl-cv-bar,.sl-cv-sheet{font:12px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;color:var(--cv-fg);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);letter-spacing:normal;text-transform:none}
 .sl-cv-bar *,.sl-cv-sheet *{box-sizing:border-box;letter-spacing:normal}
 .sl-cv-bar button,.sl-cv-sheet button{font:inherit;color:inherit;margin:0}
@@ -3927,7 +3932,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
   function cvMadeCanvas(name) { const m = cvMadeOf(name); if (!m) return { b: null }; const here = location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/';
     const sec = new DOMParser().parseFromString(`<main><div>${m.block.sample || `<div class="${name}"></div>`}</div></main>`, 'text/html').querySelector('main > div');
     // its frame has the page's ground (a dark site's blocks are written for it)
-    const ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c));
+    const ground = CV.ground;
     return { b: { name: m.block.title || cvWords(name), path: location.pathname, virtual: true, made: true, ...(ground ? { frame: { background: ground } } : {}), dims: [{ key: 'variant', name: 'Variant', values: [{ id: '(none)', label: 'Default', classes: [] }], default: '' }],
       instances: [{ from: here, page: 'its sample content', values: { variant: '(none)' }, other: [] }], used: [{ variant: '(none)' }], usedOn: [here], doc: { role: m.block.note || '', kind: 'made in Stardust, not saved yet' } }, src: [sec] }; }
   // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)
@@ -3952,14 +3957,14 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
   // the empty canvas of a new block: a frame waiting for it, and the request
   function cvFresh(handed = false) { const g = CV.stage.querySelector('.sl-cv-grid'); const cell = document.createElement('div'); cell.className = 'sl-cv-cell sl-cv-fresh';
     cell.innerHTML = '<div class="sl-cv-box"><div class="sl-cv-clip"><div class="sl-cv-scaler"><main class="sl-cv-area" id="sl-cv-new"><div class="sl-cv-newblock" data-sl-chrome><b>A new block</b><span>Say what it is for, what it shows and how it behaves. Stardust makes it in the site\'s design system: its style, its code, its contract and sample content.</span><button type="button" data-sl-ask>Describe the block</button></div></main></div></div></div>';
-    cell.querySelector('[data-sl-ask]').onclick = () => xrAskBar(); g.replaceChildren(cell);
+    cell.querySelector('[data-sl-ask]').onclick = () => xrAskBar(); g.replaceChildren(cell); CV.stage.querySelector('.sl-cv-gbox')?.classList.add('fresh');
     CV.stage.querySelector('.sl-cv-flabel').innerHTML = `${CV_HASH}<span>New block</span><span class="sl-cv-why">not made yet</span>`; if (!handed) setTimeout(() => { if (!XR.bar && CV.fresh && !CV.b) xrAskBar(); }, 400); }
   // one version of a made block is on at a time: a revision made in another thread takes the place of the one before (the server says so too)
   function cvMadeTakeOver(pr) { const name = pr.block?.name; if (!name) return; for (const p of proposals()) if (p.block?.name === name && p.id !== pr.id && shownOf(p)) { p.shown = false; p.replacedBy = pr.id; removePatch(p.id); }
     for (const c of S.site || []) if (c.block?.name === name && c.proposalId !== pr.id && c.shown !== false) { c.shown = false; removePatch(c.proposalId); } }
   // a block made (or revised) in a request on this canvas: the canvas becomes the block's
   async function cvMadeShow(name) { if (!CV.on || !CV.fresh || (CV.id && CV.id !== name)) return; const v = cvMadeCanvas(name); if (!v.b) return;
-    CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = [0]; CV.frames.clear(); CV.lookKey = undefined;
+    CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = [0]; CV.frames.clear(); CV.lookKey = undefined; CV.stage.querySelector('.sl-cv-gbox')?.classList.remove('fresh');
     try { const u = new URL(location.href); u.searchParams.delete('sl-new-block'); u.searchParams.set('sl-component', name); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); } catch {}
     cvBar(); cvDocs(); await cvShow(); }
   // the site's blocks a new one must not be named after: this page's, the library's, the design system's (the one this canvas made is its own)
@@ -3979,7 +3984,10 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
     const ix = document.createElement('div'); ix.className = 'sl-cv-index'; ix.dataset.slChrome = '';
     ix.innerHTML = `<section class="sl-cv-group"><h2>Make</h2><ul><li><a class="sl-cv-tile sl-cv-new" href="${esc(nu)}"><b>New block</b><span>describe it; Stardust makes it in the site's design system</span></a></li></ul></section><section class="sl-cv-group"><h2>This site's blocks <span>${all.size}</span></h2><ul>${tiles}</ul>${ds?.state && ds.state !== 'ok' && !CV.dsBlocks.length ? `<p class="sl-cv-docs-note">The design system was not read (${esc(ds.state)}): its blocks that are not on this page are not listed.</p>` : ''}</section>`;
     CV.stage.replaceChildren(ix); }
-  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
+  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || '';
+    // the site's own ground, before the canvas covers it (a block made here is drawn on it): the body's, else the page's
+    CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
+    document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
     CV.sheet = document.createElement('div'); CV.sheet.className = 'sl-cv-sheet'; CV.sheet.hidden = true; CV.sheet.dataset.slChrome = ''; CV.sheet.setAttribute('role', 'dialog'); CV.sheet.setAttribute('aria-label', 'Variants');
