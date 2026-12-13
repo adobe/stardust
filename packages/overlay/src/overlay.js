@@ -3461,6 +3461,14 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
 .sl-cv-nav .ls{flex:1;overflow:auto;padding:0 8px 10px}.sl-cv-nav .gr{padding:6px 0}.sl-cv-nav .gr+.gr{border-top:1px solid var(--cv-line)}
 .sl-cv-nav .it{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-cv-nav .it:hover{background:var(--cv-field)}.sl-cv-nav .it.cur{background:var(--cv-field-hi);font-weight:600}
 .sl-cv-nav .it.off{color:var(--cv-muted);opacity:.6;cursor:default}.sl-cv-nav .it.off:hover{background:none}.sl-cv-nav .muted{margin:8px;color:var(--cv-muted);font-size:12px}
+.sl-cv-stage .sl-cv-docs{display:none!important}
+.sl-cv-props{position:fixed;z-index:2147482990;top:calc(var(--cv-top) + 8px);right:8px;bottom:8px;width:272px;box-sizing:border-box;overflow:auto;padding:0 8px 12px;border-radius:12px;background:rgba(21,30,66,.9);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 0 0 1px var(--cv-line),0 8px 28px rgba(21,30,66,.22);font:12.5px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
+.sl-cv-props.shut{transform:translateX(calc(100% + 16px));opacity:0;pointer-events:none}
+.sl-cv-props .hd{display:flex;align-items:baseline;gap:8px;padding:12px 8px 2px}.sl-cv-props .hd b{font-size:13px;font-weight:600}.sl-cv-props .hd code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted)}
+.sl-cv-props .meta{margin:0 8px 8px;color:var(--cv-muted);font-size:11.5px}.sl-cv-props p{margin:0 8px}.sl-cv-props .muted{margin:8px;color:var(--cv-muted)}
+.sl-cv-props section{padding:10px 0;border-top:1px solid var(--cv-line)}.sl-cv-props h4{all:unset;display:block;margin:0 8px 6px;font-size:11px;font-weight:600;color:var(--cv-muted)}.sl-cv-props h4 span{font-weight:400;opacity:.8}
+.sl-cv-props .row{all:unset;box-sizing:border-box;display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-props .row:hover{background:var(--cv-field)}.sl-cv-props .row.on{background:var(--cv-field-hi);font-weight:600}
+.sl-cv-props .row small{font:10.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}.sl-cv-props .row small.prose{font:11.5px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}.sl-cv-props .row.off{color:var(--cv-muted);cursor:default}.sl-cv-props .row.off:hover,.sl-cv-props .row.plain:hover{background:none}.sl-cv-props .row.plain{cursor:default}
 .sl-cv-pick{display:flex;flex-direction:column;align-items:center;gap:6px;padding:160px 24px;text-align:center;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#5d6382}.sl-cv-pick b{font-size:15px;color:#151e42}
 html.sl-cv{background-color:#eceef3!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
 body.sl-cv{min-height:100vh!important}
@@ -3600,7 +3608,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-gbox.one .sl-cv-box > i{display:block}
 .sl-cv-canvas.real .sl-cv-gbox.one .sl-cv-box{box-shadow:0 0 0 1px var(--cv-sel)}
 `;
-  const CV_UI_CSS = `:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}
+  const CV_UI_CSS = `:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}:host([data-cv][data-props]) .cards{right:288px}
 .card .rk{margin-left:6px;font-size:11px;color:#9fe3b0}.card .rk.leak{color:#ffb27a}
 .card .cmpl{display:flex;align-items:center;gap:7px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;margin:8px 12px 2px;padding:5px 10px 5px 8px;border:1px solid rgba(180,196,255,.55);border-radius:7px;background:rgba(180,196,255,.12);color:#dfe5ff;font:500 12px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-decoration:none}
 .card .cmpl svg{width:14px;height:14px;flex:none;fill:none;stroke:#b4c4ff;stroke-width:1.3;stroke-linejoin:round}.card .cmpl:hover{background:rgba(180,196,255,.24);border-color:#b4c4ff;color:#fff}.card.min .cmpl{display:none}`;
@@ -3738,7 +3746,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     cvLayout(); render(); }
   // The app bar: the way back to the page this one was opened from, or the component mark; the name; the variants chip; one pill per option
   // ("Name · Value ▾"; several values: their count; an option the frames do not have: dashed "—"), then Content (the page an instance is from); zoom
-  function cvBar() { cvBar0(); cvNavToggle(); }
+  function cvBar() { cvBar0(); cvNavToggle(); cvPropsToggle(); }
   function cvBar0() { const bar = CV.bar; if (!bar) return; let from = null; try { from = JSON.parse(sessionStorage.getItem('sl:cv-from') || 'null'); } catch {}
     let tab = false; try { tab = sessionStorage.getItem('sl:cv-tab') === '1'; } catch {}
     const back = from?.path && !from.path.startsWith('/system/') ? `<a class="sl-cv-back" href="${esc(from.path)}" title="${tab ? `Back to ${esc(from.title)}: its tab (this one closes)` : `Back to ${esc(from.title)}`}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 3.6 5.4 8l4.4 4.4"/></svg><span>${esc(from.title)}</span></a>` : '';
@@ -3782,7 +3790,17 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   window.addEventListener('keydown', (e) => { if (CV.open && e.key === 'Escape') cvSheetClose(); }, true);
   // The docs under the canvas: the name and its facts; Description, Usage, Voice; the content it takes; Options (every value, what it does,
   // which pages use it); Parts; Motion; Alternatives. From the block's manifest, and only what it has
-  function cvDocs() { const w = CV.stage?.querySelector('.sl-cv-docs'); if (!w || !CV.b) return; const B = CV.b, D = B.doc || {}; const I = B.instances;
+  // The block's properties in a panel over the right of the canvas (prototype, 2026-12-13), the navigator's mirror: what the block is, how
+  // to use it, its variants (one picked from here), its parts; the canvas holds only the frames. It folds away (its button in the bar, ⌘.).
+  const cvPropsOpen = () => { try { return localStorage.getItem('sl:cv-props') !== '0'; } catch { return true; } };
+  function cvPropsSet(open) { try { localStorage.setItem('sl:cv-props', open ? '1' : '0'); } catch {} CV.props?.classList.toggle('shut', !open); if (open) host.setAttribute('data-props', ''); else host.removeAttribute('data-props');
+    const t = CV.bar?.querySelector('.sl-cv-proptg'); t?.classList.toggle('on', open); t?.setAttribute('aria-expanded', String(open)); }
+  function cvPropsToggle() { const bar = CV.bar; if (!bar || bar.querySelector('.sl-cv-proptg')) return; const b = document.createElement('button'); b.type = 'button'; b.className = `sl-cv-navtg sl-cv-proptg${cvPropsOpen() ? ' on' : ''}`; b.title = 'Properties (⌘.)'; b.setAttribute('aria-label', 'Properties'); b.setAttribute('aria-expanded', String(cvPropsOpen()));
+    b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>'; b.onclick = () => cvPropsSet(CV.props?.classList.contains('shut')); bar.append(b); }
+  function cvProps() { if (CV.props || forwardedOut) return; const p = document.createElement('aside'); p.className = `sl-cv-props${cvPropsOpen() ? '' : ' shut'}`; p.dataset.slChrome = ''; p.setAttribute('aria-label', 'Properties'); CV.props = p; document.body.append(p); cvPropsSet(cvPropsOpen()); cvDocs(); }
+  addEventListener('keydown', (e) => { if (CV.on && CV.props && (e.metaKey || e.ctrlKey) && e.key === '.') { e.preventDefault(); cvPropsSet(CV.props.classList.contains('shut')); } }, true);
+  function cvDocs() { const pp = CV.props; if (pp) { pp.innerHTML = cvPropsHtml(); pp.querySelectorAll('[data-pick]').forEach((el) => { el.onclick = () => { const i = Number(el.dataset.pick); if (!CV.b?.instances[i]) return; CV.picked = [i]; cvBar(); cvShow(); cvDocs(); }; }); return; }
+    const w = CV.stage?.querySelector('.sl-cv-docs'); if (!w || !CV.b) return; const B = CV.b, D = B.doc || {}; const I = B.instances;
     const txt = (v) => esc(typeof v === 'string' ? v : JSON.stringify(v)); const list = (a) => (Array.isArray(a) ? a.map((x) => txt(x)).join('; ') : txt(a || ''));
     const pages = B.usedOn.map((p) => `<a href="${esc(p)}">${esc(CV_PAGES[p] || p)}</a>`).join(', ');
     const prose = [['Description', D.role], ['Usage', [D.choose_when ? `Use it when ${list(D.choose_when)}.` : '', D.avoid_when ? `Avoid: ${list(D.avoid_when)}.` : ''].filter(Boolean).join(' ')], ['Voice', D.tone]].filter(([, t]) => t);
@@ -3986,6 +4004,21 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // The block navigator (prototype, 2026-12-13): the site's blocks in a panel over the left of any canvas, as a design tool lists its assets;
   // it floats over the canvas, which keeps the whole width, and folds away (its button in the bar, or ⌘\), remembered across canvases.
   // "New block" heads it; the block on the canvas is marked; a filter narrows it. The list view (?sl-component) is the navigator, open.
+  function cvPropsHtml() { const hd = (t, sub = '') => `<div class="hd"><b>${esc(t)}</b>${sub}</div>`;
+    if (!CV.b) return CV.fresh ? `${hd('New block')}<p class="muted">Its properties show here once Stardust has made it: what it is for, its variants, its parts.</p>` : `${hd('Properties')}<p class="muted">Pick a block on the left.</p>`;
+    const B = CV.b, D = B.doc || {}; const txt = (v) => (Array.isArray(v) ? v.join('; ') : typeof v === 'string' ? v : JSON.stringify(v)); const sec = (t, body, n = null) => (body ? `<section><h4>${esc(t)}${n != null ? ` <span>${n}</span>` : ''}</h4>${body}</section>` : '');
+    const usage = [D.choose_when ? `Use it when ${txt(D.choose_when)}.` : '', D.avoid_when ? `Avoid: ${txt(D.avoid_when)}.` : ''].filter(Boolean).join(' ');
+    const cur = CV.b.instances[CV.picked[0]]?.values || {};
+    const variants = B.dims.map((d) => d.values.map((v) => { const has = cvWith(d.key, v.id); const on = cur[d.key] === v.id; const pages = [...new Set(has.map((i) => B.instances[i].page))].join(', ');
+      return `<${has.length ? `button type="button" data-pick="${has[0]}"` : 'div'} class="row${on ? ' on' : ''}${has.length ? '' : ' off'}" title="${esc(v.doc || pages || 'no page uses it')}"><span>${esc(v.label)}</span><small>${esc(v.classes.length ? v.classes.join(' ') : 'default')}</small></${has.length ? 'button' : 'div'}>`; }).join('')).join('');
+    const parts = Array.isArray(D.anatomy) ? D.anatomy.map((a) => (typeof a === 'string' ? `<div class="row plain"><span>${esc(a)}</span></div>` : `<div class="row plain"><span>${esc(a.part)}</span><small>${esc(a.note || a.selector || '')}</small></div>`)).join('') : '';
+    return `${hd(B.name, `<code>${esc(CV.id)}</code>`)}<p class="meta">${esc([D.kind, `on ${B.usedOn.map((p) => CV_PAGES[p] || p).join(', ')}`, B.made ? '' : B.virtual ? 'drawn from this page' : ''].filter(Boolean).join(' · '))}</p>
+      ${sec('Description', D.role ? `<p>${esc(D.role)}</p>` : '')}${sec('Usage', usage ? `<p>${esc(usage)}</p>` : '')}${sec('Voice', D.tone ? `<p>${esc(D.tone)}</p>` : '')}
+      ${sec('Variants', variants, cvNVar(B.instances))}${cvContractHtml(sec)}${parts && !CV.contracts?.[CV.id] ? sec('Parts', parts) : ''}${sec('Content', D.content ? `<p>${esc(Object.entries(D.content).map(([k, v]) => `${k}: ${txt(v)}`).join(' · '))}</p>` : '')}${sec('Motion', D.motion ? `<p>${esc(txt(D.motion))}</p>` : '')}${sec('Alternatives', D.alternatives ? `<p>${esc(txt(D.alternatives))}</p>` : '')}`; }
+  // the block's contract in the site's design system, when it has one: its fields, its parts, its looks (read once per block, then drawn)
+  function cvContractHtml(sec) { const id = CV.id; CV.contracts ||= {}; if (!(id in CV.contracts)) { CV.contracts[id] = null; api('design/contract', { block: id }).then((r) => { CV.contracts[id] = r?.contract || false; if (CV.id === id) cvDocs(); }).catch(() => { CV.contracts[id] = false; }); return ''; }
+    const c = CV.contracts[id]; if (!c) return ''; const row = (a, b) => `<div class="row plain" title="${esc(b || '')}"><span>${esc(a)}</span>${b ? `<small${/^[.#[]|^[a-z-]+(, required)?$/.test(b) ? '' : ' class="prose"'}>${esc(b)}</small>` : ''}</div>`;
+    return `${sec('Fields', (c.properties || []).map((f) => row(f.name, `${f.type}${f.required ? ', required' : ''}`)).join(''), (c.properties || []).length || null)}${sec('Parts', (c.anatomy || []).map((a) => row(a.part, a.description || a.selector)).join(''), (c.anatomy || []).length || null)}${sec('Looks in the design system', (c.looks || []).map((l) => row(l.name, l.class || '')).join(''), (c.looks || []).length || null)}`; }
   async function cvBlockItems() { if (!cvBlockItems.p) cvBlockItems.p = (async () => { const ds = await api('design/blocks', {}).catch(() => null); CV.dsBlocks = ds?.blocks || []; await libDetect().catch(() => null); await cvKnown(); return ds; })();
     const ds = await cvBlockItems.p; const all = new Map(); const add = (name, from, title = '') => { if (!/^[a-z][a-z0-9-]{0,59}$/.test(name)) return; const x = all.get(name) || { name, title: '', from: new Set() }; x.from.add(from); if (title && !x.title) x.title = title; all.set(name, x); };
     for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage') && !el.parentElement.closest('[data-block-name]')) add(el.dataset.blockName, 'page');
@@ -4023,8 +4056,8 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     if (push) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-component']) u.searchParams.delete(k); if (name === '') u.searchParams.set('sl-new-block', ''); else u.searchParams.set('sl-component', name || '');
       history.pushState({ slCv: name }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`); }
     CV.stage.innerHTML = CV_STAGE; cvSheetClose(); xrAskBarClose(); CV.frames.clear(); CV.shown = null; CV.b = null; CV.src = []; CV.picked = [0]; CV.lookKey = undefined; CV.fresh = false; CV.forT = null; CV.id = name || '';
-    if (name === '') { CV.fresh = true; cvBar(); cvFresh(); CV.navDraw?.(); track('canvas', { fresh: true, inPlace: true }); return true; }
-    if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); return true; }
+    if (name === '') { CV.fresh = true; cvBar(); cvFresh(); CV.navDraw?.(); cvDocs(); track('canvas', { fresh: true, inPlace: true }); return true; }
+    if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); cvDocs(); return true; }
     cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
     if (!v.b) { cvBar(); toast(`No “${name}” on this page.`, 6000); return true; } CV.b = v.b; CV.src = v.src; cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
   addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search); cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
@@ -4035,7 +4068,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
     CV.sheet = document.createElement('div'); CV.sheet.className = 'sl-cv-sheet'; CV.sheet.hidden = true; CV.sheet.dataset.slChrome = ''; CV.sheet.setAttribute('role', 'dialog'); CV.sheet.setAttribute('aria-label', 'Variants');
-    document.body.append(CV.bar, CV.sheet); cvBar(); cvNav();
+    document.body.append(CV.bar, CV.sheet); cvBar(); cvNav(); cvProps();
     const [r] = await Promise.all([page.virtual ? null : api('components', {}, 'GET').catch(() => null), cvPageReady()]);
     if (forwardedOut) return;
     CV.stage = document.createElement('div'); CV.stage.className = 'sl-cv-stage-wrap sl-cv-stage';

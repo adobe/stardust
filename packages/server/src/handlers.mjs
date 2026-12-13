@@ -528,6 +528,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the site's blocks in its design system (C6, the block list): each contract's name and title, read with the designer's token as replies are
   if (route === 'design/blocks') { if (!url) return err('no page'); const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
     const comps = ds.pack?.components || {}; return ok({ state: ds.state, blocks: Object.keys(comps).sort().map((name) => ({ name, title: clip(comps[name].contract?.title || '', 120) })) }); }
+  // one block's contract in the site's design system (the canvas's properties panel)
+  if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
+    const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); const c = ds.pack?.components?.[block];
+    return ok({ state: ds.state, contract: c?.contract || null }); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
   if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
