@@ -27,7 +27,7 @@ import { list as boardList, save as boardSave, remove as boardRemove, pack as bo
 import { edsOf } from './eds-url.mjs';
 import { loadDecisions, remember, ledger, notePage, siteLedger, siteChangesText } from './memory.mjs';
 import { scopeOps } from './scope.mjs';
-import { designOf, designFor, sourceFor, contractText } from './design.mjs';
+import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH } from './newpage.mjs';
@@ -552,6 +552,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the site's blocks in its design system (C6, the block list): each contract's name and title, read with the designer's token as replies are
   if (route === 'design/blocks') { if (!url) return err('no page'); const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
     const comps = ds.pack?.components || {}; return ok({ state: ds.state, blocks: Object.keys(comps).sort().map((name) => ({ name, title: clip(comps[name].contract?.title || '', 120) })) }); }
+  // the site's design system as Stardust reads it here, and the one uploaded for the site, if any (the menu's Design system)
+  if (route === 'design/state') { if (!url) return err('no page'); const e = edsOf(url); const site = e ? `${e.org}/${e.site}` : null;
+    const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); const up = site ? await ctx.store.get(uploadKey(site)) : null;
+    return ok({ site, state: ds.state, from: ds.from || null, sha: ds.sha ? ds.sha.slice(0, 7) : null, tokens: ds.pack?.tokens.length || 0, contracts: Object.keys(ds.pack?.components || {}).length, name: /^name:\s*"?([^"\n]+)/m.exec(ds.pack?.design?.frontMatter || '')?.[1] || null,
+      upload: up ? { by: up.by, at: up.at, files: Object.keys(up.files || {}).length, sha: up.sha.slice(0, 7) } : null }); }
+  // a design/ folder uploaded for the site: kept in Stardust's store for everyone working on it; used where the site's repository has none
+  // (or cannot be read); taken back with design/remove
+  if (route === 'design/upload') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is added to an Edge Delivery site: this page is not on one.', 400);
+    const got = await uploadOf(body.files); if (got.error) return err(got.error, 400); const site = `${e.org}/${e.site}`; const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80);
+    await ctx.store.put(uploadKey(site), { files: got.files, sha: got.sha, by, at: now() }); return ok({ site, sha: got.sha.slice(0, 7), counts: got.counts, left: got.left.slice(0, 20) }); }
+  if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
   if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); const c = ds.pack?.components?.[block];
