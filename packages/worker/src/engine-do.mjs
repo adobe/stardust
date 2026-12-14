@@ -19,6 +19,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createEngine, durableStorage } from '../../server/src/engine.mjs';
 import { engineHost, engineResume } from '../../server/src/handlers.mjs';
+import { sharedStore } from './engine-proxy.mjs';
 
 export const kvStore = (env) => ({ get: (k) => env.SL_STATE.get(k, 'json'), put: (k, v, o) => env.SL_STATE.put(k, JSON.stringify(v), o?.ttl ? { expirationTtl: Math.max(60, Math.round(o.ttl)) } : undefined) });
 const AWAKE_MS = 30000;
@@ -26,9 +27,13 @@ const AWAKE_MS = 30000;
 export function engineDurableObject(baseEnv = {}) {
   return class StardustEngine extends DurableObject {
     get envAll() { return { ...baseEnv, ...this.env }; }
-    // the list of open runs in the object's own storage (strongly consistent), the threads in KV (where the Worker's requests read them)
+    // the list of open runs in the object's own storage (strongly consistent), and the threads (stateStore)
     get runsStore() { return { get: (k) => this.ctx.storage.get(k), put: (k, v) => this.ctx.storage.put(k, v) }; }
-    engine() { if (!this.ready) this.ready = (async () => { const env = this.envAll; const store = kvStore(env); const runs = this.runsStore;
+    // threads in the object's own storage, the rest in KV (engine-proxy.mjs, sharedStore): the requests read and write threads through it
+    get stateStore() { return sharedStore(kvStore(this.envAll), this.ctx.storage); }
+    async stateGet(k) { return this.stateStore.get(k); }
+    async statePut(k, v, o) { await this.stateStore.put(k, v, o || undefined); }
+    engine() { if (!this.ready) this.ready = (async () => { const env = this.envAll; const store = this.stateStore; const runs = this.runsStore;
         const e = await createEngine({ storage: await durableStorage(this.ctx.storage), env, host: engineHost(store, env, { runs }) }); if (!e) throw new Error('the engine needs a Claude key');
         await engineResume(store, env, e, { runs }); await this.keepAwake(); return e; })().catch((err) => { this.ready = null; throw err; });
       return this.ready; }
