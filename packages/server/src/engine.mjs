@@ -105,7 +105,9 @@ export function pageExtension(host) {
   const readSite = defineTool({ name: 'read_site', description: "What the site serves: a page's authored content (its path; this page's shows how its blocks are authored), or an index (a path ending in .json).",
     parameters: obj({ path: str({ description: 'a path on the site, starting with /' }) }), replay: 'safe', execute: async (a, api, c) => text(await host.site(await pageDoc(api, c), a.path)) });
   const blocksText = (d) => (d?.blocks?.length || d?.made?.length ? `${PLACE_PROMPT}\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust (place one with its sample content): ${d.made.map((m) => `${m.name} ("${m.title}")`).join(', ')}.` : ''}` : undefined);
-  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite],
+  const blockExamples = defineTool({ name: 'read_block_examples', description: "How this site writes one of its blocks: the looks it uses it with, how often, and an example of each as its pages write it.",
+    parameters: obj({ block: str({ description: "the block's name" }) }), replay: 'safe', execute: async (a, api, c) => text(await host.examples(await pageDoc(api, c), a.block)) });
+  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite, blockExamples],
     sections: [section('stardust-page', async (input, c) => (await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null))?.system || undefined, { tag: false }),
       section('stardust-blocks', async (input, c) => blocksText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
@@ -125,12 +127,14 @@ export function newPageExtension(host) {
       css: str({ description: 'its stylesheet, every selector at .<name>, on the site\'s custom properties' }), js: str({ description: "its module: export default function decorate(block), turning the authored rows into its markup; it may import from '../../scripts/aem.js'" }),
       contract: str({ description: 'its contract as JSON: {"title", "anatomy": [{"part", "selector"}], "properties": [{"name", "type", "part"}], "looks": [{"name"}]}' }), sample: str({ description: 'its sample content as authored: <div class="<name>"><div><div>…</div></div></div>' }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'block', a, api.callId)).text) });
+  const blockExamples = defineTool({ name: 'read_block_examples', description: "How this site writes one of its blocks: the looks it uses it with, how often, and an example of each as its pages write it. Read it before writing a block you have not seen written here.",
+    parameters: obj({ block: str({ description: "the block's name" }) }), replay: 'safe', execute: async (a, api, c) => text(await host.examples(await pageDoc(api, c), a.block)) });
   const makePage = defineTool({ name: 'make_page', description: 'Write the new page: its title, its description and its sections as the site\'s documents have them. Called again, it replaces the page.',
     parameters: obj({ title: str({ description: "the page's title" }), description: str({ description: 'one sentence for search and sharing' }), html: str({ description: 'the sections: each a <div>, with default content (headings, paragraphs, lists, links) and blocks as authored rows (<div class="name look"><div><div>…</div></div></div>); a section-metadata block for a section\'s style' }),
       note: str({ description: 'for the creator, one sentence: what the page has, and what is a placeholder' }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'newpage', a, api.callId)).text) });
   const listText = (d) => (d ? `The new page's path: ${d.path}. The site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust before: ${d.made.map((m) => m.name).join(', ')}.` : ''} Attached images: ${d.images?.length ? d.images.map((im) => `attachment:${im.n} ("${im.label}")`).join(', ') : 'none'}.` : undefined);
-  return defineExtension({ name: 'stardust-newpage', tools: [readDesign, readContract, readSite, makeBlock, makePage],
+  return defineExtension({ name: 'stardust-newpage', tools: [readDesign, readContract, readSite, blockExamples, makeBlock, makePage],
     sections: [section('stardust-newpage', () => NEWPAGE_PROMPT, { tag: false }), section('stardust-newpage-site', async (input, c) => listText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 
@@ -139,33 +143,41 @@ export function newPageExtension(host) {
 export function variantsExtension(host) {
   const doc = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(PageDoc, api.conversationId))), context);
   const base = newPageExtension(host).tools.filter((t) => ['read_design', 'read_contract', 'read_site', 'make_block'].includes(t.name));
+  const blockExamples = defineTool({ name: 'read_block_examples', description: "How this site writes one of its blocks: the looks it uses it with, how often, and an example of each as its pages write it. Read it before writing a block you have not seen written here.",
+    parameters: obj({ block: str({ description: "the block's name" }) }), replay: 'safe', execute: async (a, api, c) => text(await host.examples(await doc(api, c), a.block)) });
   const makeVariant = defineTool({ name: 'make_variant', description: 'Write one variant of the page: a whole page of its own, for one intent. One call per variant; the same slug again replaces it.',
     parameters: obj({ slug: str({ description: 'its name in the address: lowercase words joined by hyphens, for what it is for' }), title: str({ description: "the page's title (as the original's, or adapted)" }), description: opt(str({ description: 'one sentence for search' })),
       intent: str({ description: 'what this variant is for and what it changes, two plain sentences, for the creator' }), audience: opt(str({ description: 'the group of visitors it is for, as the data names it, when it is for one' })),
       signals: str({ description: 'the facts from the data it rests on, with their numbers, one per line' }), bends: opt(str({ description: "any design system rule it bends, and why" })),
       html: str({ description: "its sections as the site's documents have them: the original's content, reordered, cut or extended; blocks as authored rows" }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await doc(api, c), 'variant', a, api.callId)).text) });
+  // every variant it is about to write, at once: the creator sees them, and the page canvas sets a frame for each while they are made
+  const planVariants = defineTool({ name: 'plan_variants', description: 'Say which variants you are about to write, all of them, before writing any: shown to the creator at once, with a frame set for each.',
+    parameters: obj({ variants: str({ description: 'JSON array, one entry per variant: [{"slug": "…", "title": "…", "for": "who or what it is for", "what": "what it changes, one sentence"}]' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await doc(api, c), 'plans', a, api.callId)).text) });
   const ctxText = (d) => (d ? `The page: ${d.path}; its variants go under ${d.variantsBase}/. Make exactly ${d.n} variant${d.n === 1 ? '' : 's'} (the creator chose how many: when the intent names more groups, take the ${d.n} most worth it).\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust: ${d.made.map((m) => m.name).join(', ')}.` : ''}\nWhat visitors do on it:\n${d.signals || 'no data'}` : undefined);
-  return defineExtension({ name: 'stardust-variants', tools: [...base, makeVariant],
+  return defineExtension({ name: 'stardust-variants', tools: [planVariants, ...base, blockExamples, makeVariant],
     sections: [section('stardust-variants', () => VARIANTS_PROMPT, { tag: false }), section('stardust-variants-page', async (input, c) => ctxText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 
 const VARIANTS_PROMPT = `You are Stardust, the design agent, making variants of one page of a website: each a whole page for one intent the creator states (often one group of visitors the data shows), to be tried against the original. Speak the creator's language: never name products, vendors or platforms.
 - Read first: read_site of the page's path (its content as authored: every variant starts from it), read_design for the site's system and voice, read_contract for the blocks you use.
+- Write every block the way this site writes it: with looks it uses (the request lists them per block), rows as read_block_examples shows; a block written in a way the site never writes it is refused.
 - A variant is a full implementation when the intent needs it: reorder, cut, extend, change what comes first and what is offered; use the site's blocks; make a block the site lacks with make_block (named for what it is). Content the site serves (its top articles, its tools) is read when the page runs: read_site to see its index, then a block whose module fetches it.
 - Words: the page's own and the site's; you write only what the intent needs (a heading, a button label, a connecting line) in DESIGN.md and PRODUCT.md's voice. Never invented facts (figures, names, prices, quotes). Images: the page's and the site's own only.
-- Each variant rests on the data: its signals name the facts, with their numbers, that make it worth trying. Variants differ from each other.
-- One make_variant per variant. When you are done, answer in one or two plain sentences: the variants and what each tries. No lists, no headings.`;
+- Each variant rests on what is known: its signals name the facts that make it worth trying: the page's usage data with its numbers, and what the creator gave (data from elsewhere: groups, segments, figures), written as "Given: …". Never invent a figure or a fact: with no usage data, cite only what the creator gave, and where nothing was given, say what the variant assumes. Variants differ from each other.
+- First call plan_variants alone, in a message of its own, with every variant you will write; then write them, one make_variant per variant, in that order. When you are done, answer in one or two plain sentences: the variants and what each tries. No lists, no headings.`;
 
 const NEWPAGE_PROMPT = `You are Stardust, the design agent, making a new page of a website from the creator's request and the files they attached. Speak the creator's language: never name products, vendors or platforms.
 - Read first: read_design for the site's system and voice; read_site of an existing page (the one the request was started from) for how the site writes its sections and blocks; read_contract for each block you use.
 - Words: the creator's, word for word (their request and their attachments' text). You write only what the structure needs and the intent asks for: headings, button labels, short connecting lines, in the voice of the site's DESIGN.md and PRODUCT.md. Never invented facts (figures, names, prices, quotes, dates): a plain placeholder in brackets where one is missing. Nothing from the site's other pages.
 - Images: only the attached ones, as <img src="attachment:N" alt="…">; where a block wants one and none fits, leave it out.
+- Write every block the way this site writes it: with looks it uses (the request lists them per block), rows as read_block_examples shows; a block written in a way the site never writes it is refused.
 - Structure: sections as the site's documents have them, built the way its pages are: where its pages put a part in a block (an opening, a section's heading, a list of steps), use that block; default content only where its pages use default content. Each <div> is a section: default content (headings, paragraphs, lists; a link alone in its paragraph is a button) and blocks as authored rows of cells. The site's blocks first; a block the page needs and the site lacks: make_block first, then use it.
 - Then make_page once, with the whole page. When you are done, answer in one or two plain sentences: what the page has and what is a placeholder. No lists, no headings.`;
 
 const PLACE_PROMPT = `Adding a block here:
-- Asked to add a block (a part the page lacks, "add a … here"), first see whether one of the site's blocks fits: read_contract for its fields, read_site of this page's path to see how its blocks are authored. One that fits: add_block, its rows filled with the creator's words or this page's own content, placed after the selection's section (before, when asked). Never invented facts: where words are missing, a plain placeholder in brackets.
+- Asked to add a block (a part the page lacks, "add a … here"), first see whether one of the site's blocks fits: read_contract for its fields, read_block_examples for how the site writes it (its looks, its rows). One that fits: add_block, its rows filled with the creator's words or this page's own content, placed after the selection's section (before, when asked). Never invented facts: where words are missing, a plain placeholder in brackets.
 - None fits, or the creator asks for a new block: new_block with the request; it is made on its own canvas and placed here once made.
 - Asked to place a block made in Stardust, add_block with its sample content.`;
 

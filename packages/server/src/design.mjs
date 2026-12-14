@@ -11,8 +11,8 @@
  */
 // The site's design system: its design/ folder as the stardust skills write it (DESIGN.md, PRODUCT.md, context.json, tokens/tokens.json,
 // components/<block>.json and .md), read from a source, parsed into a pack, cached by the folder's tree SHA, and chosen per task for the
-// model. A source is { id, sha(), files() }: GitHub with the designer's own token (the request's; never kept), or a folder on disk for
-// local work. Without a source Stardust works as before, without the design system.
+// model. A source is { id, sha(), files() }: GitHub with the designer's own token (the request's; never kept), a folder on disk for
+// local work, or a design/ folder uploaded in Stardust for the site (kept in its store, read by everyone on the site). Without a source Stardust works as before, without the design system.
 import { edsOf } from './eds-url.mjs';
 
 const GQL = 'https://api.github.com/graphql';
@@ -47,13 +47,39 @@ export function folderSource(dir) {
     for (const [k, v] of [...last].sort()) h.update(`${k}\0${v}\0`); return h.digest('hex'); }, async files() { return last || read(); } };
 }
 
+// A design/ folder uploaded in Stardust for a site (design/upload): kept in Stardust's own store for the site, so everyone working on it
+// reads it, whatever their access to the site's repository. Its SHA is a hash of its files.
+export const uploadKey = (site) => `designup:${site}`;
+export function storedSource(ctx, site) { let rec;
+  const load = async () => { if (rec === undefined) rec = (await ctx.store.get(uploadKey(site))) || null; return rec; };
+  return { id: `up:${site}`, kind: 'upload', async sha() { return (await load())?.sha || null; }, async files() { return new Map(Object.entries((await load())?.files || {})); } }; }
+// the first source that has a design/ (the site's repository, else the one uploaded); a refusal of the first is the answer only when
+// nothing was uploaded
+function firstOf(a, b) { let used = a; return { get id() { return used.id; }, get kind() { return used.kind; },
+  async sha() { let fail = null; try { const s = await a.sha(); if (s) return s; } catch (e) { fail = e; } used = b; const s = await b.sha(); if (!s && fail) throw fail; return s; }, files: () => used.files() }; }
 // Where a page's design system is read from: a folder named for its site (SL_DESIGN_DIRS, local work), else its repository on GitHub with
-// the designer's token. The repo is the page's org/site unless SL_DESIGN_REPOS maps it; the ref is the page's branch (so an sl-* page reads
-// its own branch's design).
+// the designer's token, else the one uploaded for the site. The repo is the page's org/site unless SL_DESIGN_REPOS maps it; the ref is the
+// page's branch (so an sl-* page reads its own branch's design).
 export function sourceFor(ctx, url, token) {
   const e = edsOf(url); if (!e) return null; const site = `${e.org}/${e.site}`; const json = (v) => { try { return JSON.parse(v || '{}'); } catch { return {}; } };
   const dirs = json(ctx.env?.SL_DESIGN_DIRS); const dir = dirs[`${site}@${e.ref}`] || dirs[site]; if (dir) return folderSource(dir);
-  if (!token) return null; const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; return githubSource({ token, repo, ref: e.ref });
+  const up = ctx.store ? storedSource(ctx, site) : null;
+  if (!token) return up ? Object.assign(up, { noToken: true }) : null; const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gh = Object.assign(githubSource({ token, repo, ref: e.ref }), { kind: 'repo' });
+  return up ? firstOf(gh, up) : gh;
+}
+
+// An uploaded design/ folder, checked before it is kept: only the files a design system has (DESIGN.md, PRODUCT.md, context.json, tokens/,
+// components/), text, JSON that parses, at most 400 files and 4 MB; its SHA a hash of its files. { files, sha, counts } or { error }
+const UPLOADABLE = /^(DESIGN\.md|PRODUCT\.md|context\.json|tokens\/[a-z0-9._-]+\.json|components\/[a-z0-9-]+\.(json|md)|checks\/[a-z0-9._-]+\.(json|md))$/i;
+export async function uploadOf(raw) {
+  const entries = Object.entries(raw && typeof raw === 'object' ? raw : {}).map(([p, t]) => [String(p).replace(/^\.?\/?(design\/)?/, ''), t]); const files = {}; const left = []; let size = 0;
+  for (const [p, t] of entries) { if (!UPLOADABLE.test(p) || typeof t !== 'string') { left.push(p); continue; } if (p.endsWith('.json')) { try { JSON.parse(t); } catch { return { error: `${p} is not JSON` }; } }
+    size += t.length; files[p] = t; }
+  if (Object.keys(files).length > 400 || size > 4e6) return { error: 'That design system is too large (at most 400 files and 4 MB).' };
+  if (!files['tokens/tokens.json'] && !files['DESIGN.md']) return { error: 'A design system needs at least DESIGN.md or tokens/tokens.json (its design/ folder).' };
+  const enc = new TextEncoder(); const buf = await crypto.subtle.digest('SHA-1', enc.encode(Object.keys(files).sort().map((k) => `${k}\0${files[k]}\0`).join('')));
+  const sha = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join(''); const pack = parsePack(new Map(Object.entries(files)), sha);
+  return { files, sha, left, counts: { files: Object.keys(files).length, tokens: pack.tokens.length, contracts: Object.keys(pack.components).length } };
 }
 
 // The pack, from the cache when the folder's SHA is there (shared, but only reached through a SHA the designer's own token resolved).
@@ -61,10 +87,10 @@ export function sourceFor(ctx, url, token) {
 export async function designOf(ctx, source) {
   if (!source) return { state: 'no-source' };
   let sha; try { sha = await source.sha(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
-  if (!sha) return { state: 'none' };
-  const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', sha, key, pack: had };
+  if (!sha) return { state: source.noToken ? 'no-source' : 'none' };
+  const from = source.kind || 'folder'; const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
-  const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', sha, key, pack };
+  const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', from, sha, key, pack };
 }
 
 // ---------- the pack ----------

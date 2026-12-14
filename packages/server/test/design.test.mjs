@@ -102,3 +102,20 @@ describe('in a reply', () => {
     assert.equal(events.find((e) => e.type === 'design')?.state, 'no-source'); assert.doesNotMatch(JSON.stringify(m.calls[0].system), /The site's design system/);
     assert.equal(t.entries.at(-1).proposal.ops[0].css, '.cards h3 { color: #081e3d; }'); assert.equal(t.entries.at(-1).checks, undefined); });
 });
+
+// A design/ folder uploaded in Stardust for a site (design/upload): checked, kept for everyone on the site, read where the repo has none
+import { uploadOf, storedSource } from '../src/design.mjs';
+describe('a design system uploaded for a site', () => {
+  const FILES = { 'design/DESIGN.md': '---\nname: "Acme"\n---\n## 1. Overview\nPlain.\n', 'design/tokens/tokens.json': JSON.stringify({ color: { $type: 'color', ink: { $value: '#111111' } } }), 'design/components/cards.json': JSON.stringify({ name: 'cards', title: 'Cards' }), 'design/scripts/x.js': 'alert(1)' };
+  test('only a design system\'s files, JSON that parses, a hash of its files', async () => {
+    const u = await uploadOf(FILES); assert.deepEqual(Object.keys(u.files).sort(), ['DESIGN.md', 'components/cards.json', 'tokens/tokens.json']); assert.deepEqual(u.left, ['scripts/x.js']);
+    assert.deepEqual(u.counts, { files: 3, tokens: 1, contracts: 1 }); assert.match(u.sha, /^[0-9a-f]{40}$/); assert.equal((await uploadOf({ ...FILES })).sha, u.sha);
+    assert.match((await uploadOf({ 'tokens/tokens.json': '{' })).error, /not JSON/); assert.match((await uploadOf({ 'components/a.json': '{}' })).error, /DESIGN\.md or tokens/); });
+  test('the routes: upload, then every reader of the site gets it, then it is removed', async () => {
+    const { makeCtx, post } = await import('./helpers.mjs'); const ctx = makeCtx(); const url = 'https://main--web--acme.aem.page/about';
+    const r = await post(ctx, 'design/upload', { url, files: FILES }); assert.equal(r.status, 200); assert.equal(r.body.site, 'acme/web');
+    const st = await post(ctx, 'design/state', { url: 'https://other--web--acme.aem.live/' }); assert.equal(st.body.state, 'read'); assert.equal(st.body.from, 'upload'); assert.equal(st.body.tokens, 1); assert.equal(st.body.contracts, 1); assert.equal(st.body.name, 'Acme'); assert.equal(st.body.upload.files, 3);
+    const src = storedSource(ctx, 'acme/web'); assert.equal((await src.files()).get('DESIGN.md').startsWith('---'), true);
+    await post(ctx, 'design/remove', { url }); const st2 = await post(ctx, 'design/state', { url }); assert.equal(st2.body.state, 'no-source'); assert.equal(st2.body.upload, null);
+    assert.equal((await post(ctx, 'design/upload', { url: 'https://example.com/', files: FILES })).status, 400); });
+});

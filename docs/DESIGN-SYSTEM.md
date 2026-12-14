@@ -8,6 +8,10 @@ Stardust follows the design system a site keeps in its `design/` folder, as the 
 - **GitHub, with the designer's own token.** The host sends it with a request (`x-sl-gh-token`); the server uses it for that request and
   never keeps it. The page's address gives the repository and the branch (`<ref>--<site>--<org>.aem.page` → `org/site` at `ref`), so a
   page on an `sl-*` branch reads that branch's design system. `SL_DESIGN_REPOS` maps a site to another repository.
+- **Uploaded in Stardust** (the menu's Design system, routes `design/upload`, `design/state`, `design/remove`): a design/ folder uploaded
+  from the creator's computer, checked (only a design system's files, JSON that parses, at most 400 files and 4 MB) and kept in Stardust's
+  store for the site, so everyone working on it reads it, whatever their access to the site's repository. The site's repository comes
+  first when it has a design/ and can be read.
 - **A folder on disk**, for local work: `SL_DESIGN_DIRS` maps a site (or a site at a branch) to its `design/` folder.
 - **Neither:** Stardust works as before, without the design system, and the overlay says once per site what a token would give.
 
