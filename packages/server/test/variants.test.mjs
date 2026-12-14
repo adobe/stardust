@@ -88,6 +88,17 @@ describe('usage.mjs: the site\'s content, for a variant', () => {
     assert.match(contentText(findContent(content, 'zebra'), 'zebra'), /Nothing on the site's pages/); });
 });
 
+describe('a store that reads stale right after a run', () => {
+  test('the set keeps every variant the run streamed, even when the thread read after it is the thread as it was before', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const real = ctx.store.get.bind(ctx.store); let before = null; let stale = false; ctx.store.get = async (k) => (stale && k === THREADS_KEY ? JSON.parse(JSON.stringify(before)) : real(k));
+    const engine = { async start(o) { before = await real(THREADS_KEY); await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'Leads with the offer.', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
+      tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => { stale = true; return 'One variant.'; }, progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one for search visitors', n: 1, blocks: ['hero', 'cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    assert.ok(ev.some((x) => x.type === 'result' && x.entry.variant), 'the run streamed its variant'); assert.deepEqual(ev.at(-1).set.variants.map((v) => v.slug), ['for-search']); });
+});
+
 describe('variants made from what the creator knows', () => {
   test('the plan of every variant, at once; the request says when there is no usage data', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
