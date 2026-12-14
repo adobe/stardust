@@ -34,13 +34,13 @@ describe('signals.mjs: the data view', () => {
 });
 
 const thread = () => ({ id: 't_v', kind: 'designer', selector: 'main', label: 'Variants', createdAt: 'x', entries: [{ id: 'e_v1', author: 'designer', text: 'variants', at: 'x' }] });
-const DOC = { kind: 'variants', threadId: 't_v', pageId: PID, url: URL_ATTEND, space: '', path: '/attend', pageMeta: { Template: 'www-home' }, variantsBase: '/attend/variants', n: 2, setId: 'vs_1', blocks: ['hero', 'cards'], made: [], packKey: null };
+const DOC = { kind: 'variants', threadId: 't_v', pageId: PID, url: URL_ATTEND, space: '', path: '/attend', pageMeta: { template: 'www-home' }, variantsBase: '/attend/variants', n: 2, setId: 'vs_1', blocks: ['hero', 'cards'], made: [], packKey: null };
 describe('the host: a variant', () => {
   test('a whole page under the page\'s variants, never indexed, pointing at the page, the site\'s own images kept; the same slug replaces it', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const origin = new URL(URL_ATTEND).origin;
     const r = await host.made(DOC, 'variant', { slug: 'For Search!', title: 'Attend', intent: 'Leads with the offer.', audience: 'Phone visitors from Google search', signals: '86% leave without a click', html: `<div><div class="hero"><div><div><img src="./media_1a2b3c.jpg?width=750" alt="x"><img src="https://elsewhere.example/a.png"></div></div></div></div>` }, 'c1');
     assert.match(r.text, /Variant "for-search" written for \/attend\/variants\/for-search/); const v = (await stored(ctx))[0].entries.at(-1).variant;
-    assert.match(v.html, new RegExp(`<img src="${origin}/media_1a2b3c\\.jpg\\?width=750" alt="x">`)); assert.doesNotMatch(v.html, /elsewhere/); assert.match(v.html, /<div>Template<\/div><div>www-home<\/div><\/div><div><div>Robots<\/div><div>noindex, nofollow<\/div>/); assert.match(v.html, /<div>Canonical<\/div><div>https:/);
+    assert.match(v.html, new RegExp(`<img src="${origin}/media_1a2b3c\\.jpg\\?width=750" alt="x">`)); assert.doesNotMatch(v.html, /elsewhere/); assert.match(v.html, /<div>template<\/div><div>www-home<\/div><\/div><div><div>Robots<\/div><div>noindex, nofollow<\/div>/); assert.match(v.html, /<div>Canonical<\/div><div>https:/);
     assert.equal(v.audience, 'Phone visitors from Google search'); assert.equal(v.setId, 'vs_1');
     await host.made(DOC, 'variant', { slug: 'for-search', title: 'Attend 2', intent: 'x', signals: 'y', html: '<div><p>a</p></div>' }, 'c2'); assert.equal((await stored(ctx))[0].entries.filter((e) => e.variant && !e.variant.replacedBy).length, 1);
     assert.match((await host.made(DOC, 'variant', { slug: 'x', title: 't', intent: 'i', signals: 's', html: '<div><div class="carousel"></div></div>' }, 'c3')).text, /does not have: carousel/); });
@@ -56,4 +56,17 @@ describe('the routes', () => {
     assert.equal((await quiet(() => post(ctx, 'variants', {}))).body.sets.length, 1);
     const w = await quiet(() => post(ctx, 'variants/written', { setId: set.id, urls: { '/attend/variants/for-search': 'https://main--site--org.aem.page/attend/variants/for-search' }, branch: 'sl-attend-variants' })); assert.equal(w.body.sets[0].variants[0].url, 'https://main--site--org.aem.page/attend/variants/for-search');
     assert.equal((await quiet(() => post(ctx, 'variants/make', { followUp: '' }))).status, 400); });
+});
+
+describe('variants made from what the creator knows', () => {
+  test('the plan of every variant, at once; the request says when there is no usage data', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'Young Families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.' }, { slug: '', title: 'nameless' }]) }, 'p1');
+    assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.' }]);
+    assert.match((await host.made(DOC, 'plans', { variants: 'not json' }, 'p2')).text, /not a JSON array/);
+    const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host2 = engineHost(ctx2.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host2.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host2.progress(k, s) };
+    host2.attach(engine); ctx2.engine = engine; ctx2.waitUntil = () => {};
+    await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per group', context: 'Group A: 40% of members', n: 2 }); for await (const _ of res.stream); });
+    assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); });
 });

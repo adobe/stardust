@@ -131,7 +131,13 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
-    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    // the variants it is about to write, all at once (the page canvas sets a frame for each)
+    if (kind === 'plans') { let list = []; try { list = JSON.parse(String(args.variants || '[]')); } catch { return { text: 'The plan is not a JSON array: nothing was shown.' }; }
+      const items = (Array.isArray(list) ? list : []).slice(0, 6).map((v) => ({ slug: String(v?.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40), title: clip(v?.title, 80), for: clip(v?.for, 160), what: clip(v?.what, 300) })).filter((v) => /^[a-z]/.test(v.slug));
+      if (!items.length) return { text: 'The plan names no variant: nothing was shown.' };
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${items.length} variant${items.length === 1 ? '' : 's'}: ${items.map((v) => v.title || v.slug).join('; ')}`, 40), at: now(), plans: { items, callId } };
+      t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t); return { text: 'Shown to the creator, a frame set for each. Now write them, in that order.' }; }
     // what it is about to make, said at once: its name, what it changes, its colours (each with its value from the tokens), the rule it bends
     if (kind === 'plan') { const p = await pack(doc); const toks = new Map((p?.tokens || []).flatMap((tk) => [[tk.css, tk.value], [tk.path, tk.value], [String(tk.css || '').replace(/^--/, ''), tk.value]]));
       const resolve = (v, n = 0) => { const x = String(v || '').trim(); const ref = /^var\((--[a-z0-9-]+)\)$/i.exec(x)?.[1]; if (ref && n < 5) return resolve(toks.get(ref), n + 1); return x; };
@@ -254,7 +260,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it' };
+const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_variants: 'Planning the variants' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -318,8 +324,10 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input, target: { selector: t.selector, html: '', css: '' } });
   })() };
 }
-// what a variant keeps of the page's own metadata: how the site draws it (its template, its theme)
-const pageMetaOf = (m) => Object.fromEntries(['template', 'theme'].map((k) => [k, typeof m?.[k] === 'string' && /^[a-z0-9 ,-]{1,60}$/i.test(m[k]) ? m[k] : null]).filter(([, v]) => v).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]));
+// what a variant keeps of the page's own metadata: how the site draws it (its template, theme, alert banner, footer variant, breadcrumb…), not
+// what is the page's own (its title, description, indexing, social cards)
+const OWN_META = /^(title|description|keywords|robots|canonical|viewport|og:.*|twitter:.*|image|image-alt)$/;
+const pageMetaOf = (m) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => /^[a-z][a-z0-9-]{0,40}$/.test(k) && !OWN_META.test(k) && typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v)).slice(0, 20));
 const varKey = (ctx, pid) => `variants:${pid}${ctx.space ? `:${ctx.space}` : ''}`;
 const varsBase = (url) => { const p = new URL(url).pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, ''); return `${p}/variants`; };
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
@@ -337,7 +345,7 @@ async function variantsMake(ctx, page, body) {
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: varsBase(url), n, setId, signals: data ? signalsText(data) : '', pageMeta: pageMetaOf(body.pageMeta), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
-    const input = `The creator's intent for the variants:\n${followUp}${more ? `\n\nWhat they add:\n${more}` : ''}`;
+    const input = `The creator's intent for the variants:\n${followUp}${more ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change): cite it as given, never extend it with invented figures:\n${more}` : ''}${data ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
     yield* engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } });
     // the set as made: each variant's last version, kept for the page canvas and the explain card
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); for (const e of ft?.entries || []) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, (({ html, callId, ...v }) => v)(e.variant));

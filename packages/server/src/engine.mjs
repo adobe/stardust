@@ -145,8 +145,12 @@ export function variantsExtension(host) {
       signals: str({ description: 'the facts from the data it rests on, with their numbers, one per line' }), bends: opt(str({ description: "any design system rule it bends, and why" })),
       html: str({ description: "its sections as the site's documents have them: the original's content, reordered, cut or extended; blocks as authored rows" }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await doc(api, c), 'variant', a, api.callId)).text) });
+  // every variant it is about to write, at once: the creator sees them, and the page canvas sets a frame for each while they are made
+  const planVariants = defineTool({ name: 'plan_variants', description: 'Say which variants you are about to write, all of them, before writing any: shown to the creator at once, with a frame set for each.',
+    parameters: obj({ variants: str({ description: 'JSON array, one entry per variant: [{"slug": "…", "title": "…", "for": "who or what it is for", "what": "what it changes, one sentence"}]' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await doc(api, c), 'plans', a, api.callId)).text) });
   const ctxText = (d) => (d ? `The page: ${d.path}; its variants go under ${d.variantsBase}/. Make exactly ${d.n} variant${d.n === 1 ? '' : 's'} (the creator chose how many: when the intent names more groups, take the ${d.n} most worth it).\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust: ${d.made.map((m) => m.name).join(', ')}.` : ''}\nWhat visitors do on it:\n${d.signals || 'no data'}` : undefined);
-  return defineExtension({ name: 'stardust-variants', tools: [...base, makeVariant],
+  return defineExtension({ name: 'stardust-variants', tools: [planVariants, ...base, makeVariant],
     sections: [section('stardust-variants', () => VARIANTS_PROMPT, { tag: false }), section('stardust-variants-page', async (input, c) => ctxText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 
@@ -154,8 +158,8 @@ const VARIANTS_PROMPT = `You are Stardust, the design agent, making variants of 
 - Read first: read_site of the page's path (its content as authored: every variant starts from it), read_design for the site's system and voice, read_contract for the blocks you use.
 - A variant is a full implementation when the intent needs it: reorder, cut, extend, change what comes first and what is offered; use the site's blocks; make a block the site lacks with make_block (named for what it is). Content the site serves (its top articles, its tools) is read when the page runs: read_site to see its index, then a block whose module fetches it.
 - Words: the page's own and the site's; you write only what the intent needs (a heading, a button label, a connecting line) in DESIGN.md and PRODUCT.md's voice. Never invented facts (figures, names, prices, quotes). Images: the page's and the site's own only.
-- Each variant rests on the data: its signals name the facts, with their numbers, that make it worth trying. Variants differ from each other.
-- One make_variant per variant. When you are done, answer in one or two plain sentences: the variants and what each tries. No lists, no headings.`;
+- Each variant rests on what is known: its signals name the facts that make it worth trying: the page's usage data with its numbers, and what the creator gave (data from elsewhere: groups, segments, figures), written as "Given: …". Never invent a figure or a fact: with no usage data, cite only what the creator gave, and where nothing was given, say what the variant assumes. Variants differ from each other.
+- First call plan_variants alone, in a message of its own, with every variant you will write; then write them, one make_variant per variant, in that order. When you are done, answer in one or two plain sentences: the variants and what each tries. No lists, no headings.`;
 
 const NEWPAGE_PROMPT = `You are Stardust, the design agent, making a new page of a website from the creator's request and the files they attached. Speak the creator's language: never name products, vendors or platforms.
 - Read first: read_design for the site's system and voice; read_site of an existing page (the one the request was started from) for how the site writes its sections and blocks; read_contract for each block you use.
