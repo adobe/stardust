@@ -1,0 +1,38 @@
+# The engine
+
+On a block's canvas Stardust answers as an agent with tools, on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable)
+(MIT), instead of one model call whose answer the server parses. Elsewhere replies still take the one-call path.
+
+## What it does
+
+- **A thread is a Pi conversation.** What a request knows (the block as rendered, its CSS, the site's design system, the thread) is
+  a document of that conversation, so a run interrupted by a restart goes on with it.
+- **Tools** (`packages/server/src/engine.mjs`): `read_block`, `read_design`, `read_contract` read; `make_look` makes or revises a new
+  look of the block, `change` changes the block that exists at the card's reach. Calls run in parallel.
+- **Every change is an ordinary proposal in the thread**, written by the host (`engineHost` in `handlers.mjs`) with the server's
+  checks whatever the model wrote: a look's name, `scope.mjs`, CSS that cannot carry a script, the design system's rules. A
+  thread's writes are serialised; a call replayed after a restart finds its entry by its call id instead of making a second one.
+- **The run settles where the engine lives**, with or without the request that started it: its answer becomes the thread's
+  closing entry. Open runs are listed (`engine:runs`) and settle again when the host starts.
+- **The reply streams** each tool call as a line in the card and each change as soon as it is written. If the stream breaks (a
+  closed tab, a restart), the card follows the thread until the run is done.
+
+## Hosts
+
+- **Node** (`packages/node/server.mjs`): the engine runs in the server process, its runs in SQLite beside the state
+  (`engine-pi<minor>.sqlite`: one file per Pi minor version, since a minor version cannot read another's stored conversations).
+  On when the server uses its own model key (Claude directly or in Foundry).
+- **Worker**: one Durable Object holds the engine (`packages/worker/src/engine-do.mjs`), its runs in the object's SQLite. Requests
+  reach it by RPC (`engine-proxy.mjs`) and follow the thread in KV. While a run is open an alarm every 30 s keeps the object awake
+  and wakes it after an eviction, when Pi goes on from its last checkpoint. Bind it:
+
+  ```jsonc
+  "durable_objects": { "bindings": [{ "name": "SL_ENGINE_DO", "class_name": "StardustEngine" }] },
+  "migrations": [{ "tag": "engine-v1", "new_sqlite_classes": ["StardustEngine"] }]
+  ```
+
+  and export `StardustEngine = engineDurableObject()` from the Worker's module.
+- `SL_ENGINE=off` turns it off on either host.
+
+Pi Durable is pinned to one version in `packages/server/package.json` (1.9.1, the version Cloudflare's Agents SDK supports): its API
+and stored format are experimental, and only `engine.mjs` and `engine-node.mjs` import it.

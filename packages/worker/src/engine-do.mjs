@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The engine on a Worker (packages/server/src/engine.mjs): one Durable Object holds it, its runs in the object's SQLite (Pi's own storage
+// for it). The Worker's requests reach it by RPC (start, tools, wait, answer: plain data in and out) and follow the thread in KV; the object
+// settles the runs it starts itself. While a run is open an alarm every 30 s keeps it awake and brings it back after an eviction, when Pi
+// goes on from its last checkpoint and the open runs settle again. Export the class from the Worker's module and bind it as SL_ENGINE_DO:
+//   export const StardustEngine = engineDurableObject();
+//   "durable_objects": { "bindings": [{ "name": "SL_ENGINE_DO", "class_name": "StardustEngine" }] },
+//   "migrations": [{ "tag": "engine-v1", "new_sqlite_classes": ["StardustEngine"] }]
+import { DurableObject } from 'cloudflare:workers';
+import { createEngine, durableStorage } from '../../server/src/engine.mjs';
+import { engineHost, engineResume } from '../../server/src/handlers.mjs';
+
+export const kvStore = (env) => ({ get: (k) => env.SL_STATE.get(k, 'json'), put: (k, v, o) => env.SL_STATE.put(k, JSON.stringify(v), o?.ttl ? { expirationTtl: Math.max(60, Math.round(o.ttl)) } : undefined) });
+const AWAKE_MS = 30000;
+// baseEnv: what the host adds under the deployment's own bindings and secrets (as the Worker's fetch does)
+export function engineDurableObject(baseEnv = {}) {
+  return class StardustEngine extends DurableObject {
+    get envAll() { return { ...baseEnv, ...this.env }; }
+    engine() { if (!this.ready) this.ready = (async () => { const env = this.envAll; const store = kvStore(env);
+        const e = await createEngine({ storage: await durableStorage(this.ctx.storage), env, host: engineHost(store, env) }); if (!e) throw new Error('the engine needs a Claude key');
+        await engineResume(store, env, e); await this.keepAwake(); return e; })().catch((err) => { this.ready = null; throw err; });
+      return this.ready; }
+    async keepAwake() { const runs = (await kvStore(this.envAll).get('engine:runs')) || []; if (runs.length) await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); }
+    async start(o) { const r = await (await this.engine()).start(o); await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); return r; }
+    async tools(id) { return (await this.engine()).tools(id); }
+    async wait(id) { return (await this.engine()).wait(id); }
+    async answer(conv, id) { return (await this.engine()).answer(conv, id); }
+    async alarm() { await this.engine(); await this.keepAwake(); }
+  };
+}

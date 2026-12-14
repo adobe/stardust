@@ -1,0 +1,105 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The engine (GENERATION.md C4): Stardust as an agent with tools on Pi Durable, behind this adapter (the only module that imports it, pinned
+// to one version: its API and stored format are experimental). A Stardust thread is a Pi conversation; what a request knows (the block, its
+// CSS, the design system's pack, the thread) is a document of that conversation, so a run that a restart interrupts goes on with it. Tools
+// read, and make changes through the host (handlers.mjs engineHost), which writes each one into the thread as an ordinary proposal, with the
+// server's checks (scope.mjs, the design system's rules) whatever the model wrote.
+import { BACKGROUND_CONTEXT as BG } from '@earendil-works/chord/context';
+import { createRegistry, defineDoc, defineExtension, defineTool, section, Harness } from '@earendil-works/pi-durable';
+import { obj, str } from '@earendil-works/pi-schema';
+import { createModels } from '@earendil-works/pi-ai/models';
+import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
+
+// what a request knows, kept with its conversation: { threadId, pageId, url, space, block, html, css, vars, own, looks, reach, packKey }
+export const CanvasDoc = defineDoc({ kind: 'stardust.canvas', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({}), checkpointWhen: () => true });
+
+// The model, from the host's environment: Claude directly (ANTHROPIC_API_KEY), or in Microsoft Foundry (the same Messages API at the
+// resource's address, which the Foundry SDK the server already uses gives). The key goes to pi-ai through its auth context, never into
+// the process environment.
+export async function piModels(env = {}) {
+  const foundry = env.ANTHROPIC_FOUNDRY_API_KEY && env.ANTHROPIC_FOUNDRY_RESOURCE; const key = foundry ? env.ANTHROPIC_FOUNDRY_API_KEY : env.ANTHROPIC_API_KEY; if (!key) return null;
+  const models = createModels({ authContext: { env: async (n) => (n === 'ANTHROPIC_API_KEY' ? key : undefined), fileExists: async () => false } });
+  const base = anthropicProvider();
+  if (!foundry) { models.setProvider(base); return models; }
+  const { default: AnthropicFoundry } = await import('@anthropic-ai/foundry-sdk'); const baseUrl = String(new AnthropicFoundry({ apiKey: key, resource: env.ANTHROPIC_FOUNDRY_RESOURCE }).baseURL).replace(/\/+$/, '');
+  models.setProvider({ ...base, baseUrl, getModels: () => base.getModels().map((m) => ({ ...m, baseUrl })), getAllModels: () => base.getAllModels().map((m) => ({ ...m, baseUrl })) });
+  return models;
+}
+const modelIdOf = (id) => String(id || 'claude-opus-5-5').replace(/-fast$/, '');
+
+const text = (s) => ({ output: [{ type: 'text', text: String(s) }] });
+const docOf = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(CanvasDoc, api.conversationId))), context);
+
+// The block canvas (use case 4, and changes to the block that exists): what the agent can read and make. host: { pack(doc), made(doc, kind,
+// args, callId) → { text } }.
+export function canvasExtension(host) {
+  const readBlock = defineTool({ name: 'read_block', description: 'The block as the page renders it (the instance pinned on the canvas), every CSS rule that applies to it, and the page\'s custom properties.', parameters: obj({}), replay: 'safe',
+    execute: async (_a, api, c) => { const d = await docOf(api, c); return text(`The ${d.block} block, instance classes: ${(d.own || []).join(' ') || '(default look)'}; looks it has: ${(d.looks || []).join(', ') || 'none besides the default'}.\n\nHTML:\n${d.html || ''}\n\nCSS (every rule naming .${d.block}):\n${d.css || ''}\n\nCustom properties:\n${d.vars || ''}`); } });
+  const readContract = defineTool({ name: 'read_contract', description: "The block's contract in the site's design system: its parts and their selectors, its author fields, its looks; and its reference document.", parameters: obj({}), replay: 'safe',
+    execute: async (_a, api, c) => { const d = await docOf(api, c); const p = await host.pack(d); return text(p ? host.contractText(p, d.block) || `The ${d.block} block has no contract in the design system.` : 'This site has no design system Stardust can read (no design/ folder, or no token to read it).'); } });
+  const readDesign = defineTool({ name: 'read_design', description: "The site's design system: DESIGN.md (colours and their roles, typography, layout, elevation, shapes, components, do's and don'ts) and the tokens with their custom property names.", parameters: obj({}), replay: 'safe',
+    execute: async (_a, api, c) => { const d = await docOf(api, c); const p = await host.pack(d); return text(p ? host.designFor(p, { task: 'generate' }) : 'This site has no design system Stardust can read: follow the page\'s own CSS and custom properties.'); } });
+  const makeLook = defineTool({ name: 'make_look', description: 'Make a new look (variant) of the block, or revise one you made in this thread (the same class): a class of its own on the block and its CSS. One call per look; it is shown beside the instance it starts from, and no block that exists changes.',
+    parameters: obj({ class: str({ description: "the look's class: lowercase words joined by hyphens, for what the look is" }), note: str({ description: 'what the look is for, one plain sentence; name any design system rule it bends' }), css: str({ description: 'its CSS; every selector starts at .<block>.<class>' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'look', a, api.callId)).text) });
+  const change = defineTool({ name: 'change', description: 'Change the block that exists, at the reach the designer chose on the card (this instance, its variant, or every block of the name): CSS. Use it only when the request is about what is there, never for a new variant.',
+    parameters: obj({ note: str({ description: 'what changed, one plain sentence' }), css: str({ description: 'the CSS' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'change', a, api.callId)).text) });
+  return defineExtension({ name: 'stardust-canvas', tools: [readBlock, readContract, readDesign, makeLook, change],
+    sections: [section('stardust', () => CANVAS_PROMPT, { tag: false })] });
+}
+
+const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior designer, on the canvas of one block of a website (its variants side by side). Speak the designer's language: never name products, vendors or platforms; say what a thing is in plain words.
+- Read before you design: read_block for the block as it is; read_design and read_contract for the site's design system. A change stays in the system (its palette roles, type, spacing, shapes) unless the designer asks to break it; when one bends a rule, its note says which.
+- Asked for new variants, in any words ("3 variants", "a dark version as a new variant", "the next one"), make each with make_look, one call per look, as many as asked (calls can run together); the blocks that exist never change. Each look differs from the others along what the designer asked (an axis each, a mood each).
+- A look is a class on the block: lowercase words joined by hyphens, for what it is, never the block's name nor a look it has. Its CSS: every selector starts at .<block>.<class>, over the block's own rules at their specificity or above (repeat the class: .<block>.<class>.<class>); the site's custom properties for colour, type and spacing, never a raw value where one exists; never a section, a page position or an id. Words and images belong to each page. A look that needs the block's script to change is out of reach for now: say so.
+- Asked to revise a look you made in this thread, call make_look again with its class and the whole new CSS.
+- Asked to change what is there (not a new variant), use change, at the reach the designer chose; a question needs no tool.
+- What a tool answers is the server's check of your work (values tied to tokens, colours outside them): take it into account.
+- When you are done, answer in one or two plain sentences: what you made, along which axes, and any rule you bent. No lists, no headings.`;
+
+// The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
+export async function createEngine({ storage, env, host, onReport = (r) => console.error('[engine]', r.kind, r.error?.message || '') }) {
+  const models = await piModels(env); if (!models) return null;
+  const registry = createRegistry(); registry.install(canvasExtension(host));
+  const harness = await Harness.open(storage, { models, registry, settings: { toolExecution: 'parallel' }, onReport }, BG);
+  harness.resume(); // runs the last process left unfinished go on
+  const conversationOf = async (id) => (id != null ? harness.conversation(id, BG) : null);
+  const api = {
+    // a request: the thread's conversation (made on its first request), what the request knows, then the designer's words
+    async start({ convId, model, doc, input, requestId }) {
+      let conv = await conversationOf(convId);
+      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: 12 } }, BG);
+      await conv.commit(async (tx) => { const d = await tx.doc(CanvasDoc, conv.id); for (const k of Object.keys(d)) delete d[k]; Object.assign(d, doc); }, BG);
+      const sub = await conv.submit({ type: 'input', content: input, requestId }, BG);
+      // the run settles here, where the engine lives, whether or not the request that started it is still there
+      Promise.resolve(host.started?.(doc, { conv: conv.id, sub: sub.id })).catch((e) => console.error('[engine] settle', e?.message || e));
+      return { convId: conv.id, subId: sub.id };
+    },
+    // the current run's tool calls so far ({ callId, name }), from the transcript (the model's tool-call entries since the run's input): kept,
+    // unlike the live list, which holds a quick tool for milliseconds; polled, so the same on a Node host and through a Durable Object
+    async tools(convId) { const conv = await conversationOf(convId); if (!conv) return []; const { items } = await conv.entries({ order: 'descending' }, 60, undefined, BG).catch(() => ({ items: [] })); const out = [];
+      for (const e of items || []) { if (e.kind === 'pi.user') break; for (const c of e.model?.[0]?.content || []) if (c.type === 'toolCall') out.push({ callId: c.id, name: c.name }); }
+      return out.reverse(); },
+    // a submission settled: { status: 'done' | 'unanswered' | …, answer (entry id), reason }; null when unknown
+    async wait(subId) { const sub = await harness.submission(subId, BG); if (!sub) return null; const s = await sub.wait(BG); return { status: s.status, answer: s.answer ?? null, reason: s.reason ?? null }; },
+    // the text of an answer entry
+    async answer(convId, entryId) { const conv = await conversationOf(convId); if (!conv || entryId == null) return ''; const { items } = await conv.entries({ minEntryId: entryId, maxEntryId: entryId, order: 'ascending' }, 1, undefined, BG); const m = items?.[0]?.model?.[0];
+      return (m?.content || []).filter((x) => x.type === 'text').map((x) => x.text).join(' ').trim(); },
+    close: () => harness.close(BG),
+  };
+  host.attach?.(api); return api;
+}
+export { BG };
+// For a Worker: Pi's storage on a SQLite-backed Durable Object (a Node host's is in engine-node.mjs, kept out of a Worker's bundle).
+export async function durableStorage(storage) { const { openDurableObjectSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/cloudflare'); return openDurableObjectSqliteStorage(storage); }

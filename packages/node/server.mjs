@@ -67,6 +67,11 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   const assets = { json: async (p) => { const rel = p.replace(/^\//, ''); for (const base of assetDirs) { try { return JSON.parse(await readFile(path.join(base, rel), 'utf8')); } catch {} } throw new Error(`asset ${p} not found`); } };
   const llm = given !== undefined ? given : await client(shownEnv);
   const handle = wrap(createHandler({ auth, modules, profiles }), { state: STATE });
+  // the engine (Pi Durable, packages/server/src/engine.mjs): its runs in SQLite beside the state, gone on with after a restart; off with
+  // SL_ENGINE=off, or when no Claude key is set (the replies then work as before)
+  let engine = null; if (shownEnv.SL_ENGINE !== 'off' && given === undefined) { try { const [{ createEngine }, { nodeStorage, piVersion }, { engineHost, engineResume }] = await Promise.all([import('../server/src/engine.mjs'), import('../server/src/engine-node.mjs'), import('../server/src/handlers.mjs')]);
+    const minor = (await piVersion()).split('.').slice(0, 2).join('.'); // one stored file per Pi minor version
+    engine = await createEngine({ storage: await nodeStorage(path.join(STATE, `engine-pi${minor}.sqlite`)), env: shownEnv, host: engineHost(store, shownEnv) }); if (engine) { engineResume(store, shownEnv, engine); console.log(`[engine] on (Pi ${minor})`); } } catch (e) { console.error('[engine] off:', e?.message || e); } }
   const jobs = new Set(), registered = new WeakSet(); const keep = (job) => { if (!job?.then || (typeof job !== 'object' && typeof job !== 'function') || registered.has(job)) return; registered.add(job);
     let watched; watched = Promise.resolve(job).catch((e) => console.error('[api job]', e?.message || e)).finally(() => jobs.delete(watched)); jobs.add(watched); };
   const jobsDone = async () => { while (jobs.size) await Promise.all([...jobs]); };
@@ -105,7 +110,7 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
       let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), ...(await requestExtras(req)) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         r = await handle(handed,
-        { store, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep }); }
+        { store, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine }); }
       catch (e) { console.error('[api]', p, e); return json(res, 500, { error: String(e?.message || e).slice(0, 300) }); }
       if (r.job) keep(r.job);
       // a page gone (reloaded) does not stop the answer: it is written to the end and kept

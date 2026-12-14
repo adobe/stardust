@@ -62,9 +62,9 @@ export async function designOf(ctx, source) {
   if (!source) return { state: 'no-source' };
   let sha; try { sha = await source.sha(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
   if (!sha) return { state: 'none' };
-  const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', sha, pack: had };
+  const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', sha, key, pack: had };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
-  const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', sha, pack };
+  const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', sha, key, pack };
 }
 
 // ---------- the pack ----------

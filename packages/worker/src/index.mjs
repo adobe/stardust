@@ -20,6 +20,7 @@ import { createHandler } from '../../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, FORWARDED_UNCONFIGURED, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../../server/src/auth-forwarded.mjs';
 import { client } from '../../server/src/client.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../../server/src/proxy.mjs';
+import { engineProxy } from './engine-proxy.mjs';
 
 const withoutForwardedHeader = (request) => { const headers = new Headers(request.headers); headers.delete(FORWARDED_HEADER); return new Request(request, { headers }); };
 
@@ -55,7 +56,7 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
         const handed = { method: request.method, route, body, query, ...(trusted ? { bearer } : { sessionId: request.headers.get('x-sl-session') }), local: false, ...(await requestExtras(shownRequest, shownEnv)) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         // A forwarded module uses ctx.user.token. It does not get the raw request, which also carries the page's session header and sls.
-        const r = await handle(handed, { store, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil });
+        const r = await handle(handed, { store, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil, engine: engineProxy(shownEnv) });
         if (r.job) ctx.waitUntil(r.job);
         if (r.stream) { const { readable, writable } = new TransformStream(); const w = writable.getWriter(); const enc = new TextEncoder();
           // a page gone (reloaded) does not stop the answer: writes to it fail quietly, and the Worker stays up until the answer is kept

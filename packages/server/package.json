@@ -4,7 +4,19 @@
   "private": true,
   "type": "module",
   "description": "The Stardust API: threads, versions, the design agent and its model calls, independent of the host",
-  "exports": { ".": "./src/handlers.mjs", "./*": "./src/*" },
-  "dependencies": { "@anthropic-ai/sdk": "^1.17.0", "@anthropic-ai/foundry-sdk": "^1.1.1" },
-  "scripts": { "test": "node --test \"test/*.test.mjs\"" }
+  "exports": {
+    ".": "./src/handlers.mjs",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@anthropic-ai/foundry-sdk": "^1.1.1",
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@earendil-works/chord": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-durable": "1.9.1",
+    "@earendil-works/pi-schema": "1.9.1"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  }
 }

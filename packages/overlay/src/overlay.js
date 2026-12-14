@@ -1164,19 +1164,20 @@
       ...(cvb ? { canvas: cvb, own: ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
     await tnFlush(t); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
-    const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id);
+    const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach, active }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { line(`${ev.label}…`, true); S.working[t.id].step = true; }
       else if (ev.type === 'progress') { line(`Reading the whole site… ${Math.round((ev.done / ev.total) * 100)}%`); S.working[t.id].step = true; }
       else if (ev.type === 'thinking') { const w = S.working[t.id]; line(((w.step ? '' : w.thinking) + ev.text).slice(-160), w.step); w.step = false; }
       else if (ev.type === 'error') { toast(ev.message, 6000); }
       else if (ev.type === 'design') dsSay(ev);
+      else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
       else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops });
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
           const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } }
         // the answer shows now; what follows in the stream (the tuners, then the check) is a line under it, not a new entry
         if (S.working[t.id] && ev.entry.author === 'stardust') { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
-      else if (ev.type === 'tuners') tnOffered(t, ev); }); if (forwardedOut) { delete S.working[t.id]; return; }
+      else if (ev.type === 'tuners') tnOffered(t, ev); }).catch((e) => { broke = true; console.warn('[stardust live] the answer stream stopped', e?.message || e); }); if (forwardedOut) { delete S.working[t.id]; return; } // a run on the engine goes on: followed below
     if (got) track('apply', { result: P[got.proposal.id] ? 'applied' : waiting[got.proposal.id] ? 'waiting' : 'failed', ops: got.proposal.ops?.length || 0 }, { thread: t.id, proposal: got.proposal.id });
     // the changes the new one took over from: kept off once the stream is over (a save inside the stream would write them back on)
     if (got && took.length) { const off = took.filter((id) => id !== got.proposal.id); await setShown(Object.fromEntries(off.map((id) => [id, false]))); if (forwardedOut) { delete S.working[t.id]; return; }
@@ -1186,7 +1187,15 @@
     if (got && P[got.proposal.id] && !got.proposal.reach?.look) await verify(t, got, before, { el, target, line, reach }).catch((e) => { console.warn('[stardust live] check', e); track('check', { result: 'crashed', msg: String(e?.message || e).slice(0, 200) }, { thread: t.id, proposal: got.proposal.id }); }); if (forwardedOut) { delete S.working[t.id]; return; }
     // step 2: a variant or block change is checked on every variant of the library (the card says which it reached)
     { const last = [...t.entries].reverse().find((x) => x.author === 'stardust' && x.proposal?.reach && P[x.proposal.id]); if (last && /^(block|variant)$/.test(last.proposal.reach.level)) reachCheck(last.proposal).then((res) => { if (!res) return; (S.reachRes ||= {})[last.proposal.id] = res; S.reachV = (S.reachV || 0) + 1; render(); }).catch((e) => console.warn('[stardust live] reach check', e)); }
+    if ((t.engine && !t.engine.done) || broke) followRun(t); // a run goes on without this stream (or may: it broke): the card follows its thread
     delete S.working[t.id]; if (!(S.exp.has(t.id) && (shows(t) || dockId() === t.id))) toast('A thread has an answer', 2500); render(); }
+  // A run on the engine (engine.mjs) goes on without the stream that started it (a closed tab, a reload, a restart of the server): the card
+  // follows its thread until it settles, putting each change on the page as it arrives, as the stream would have
+  async function followRun(t) { if ((S.following ||= new Set()).has(t.id)) return; S.following.add(t.id); const t0 = Date.now();
+    try { while (Date.now() - t0 < 15 * 60000) { await pause(2500); if (forwardedOut) return; const r = await api('threads', {}, 'GET').catch(() => null); if (!Array.isArray(r?.threads)) continue; /* the server away (a restart): ask again */ const nt = r.threads.find((x) => x.id === t.id); if (!nt) return;
+        const known = new Set(t.entries.map((e) => e.id)); const add = (nt.entries || []).filter((e) => !known.has(e.id));
+        if (add.length) { tnAdopt(t, nt); for (const e of add) { fresh(e.id); if (e.proposal && shownOf(e.proposal) && !P[e.proposal.id]) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); const lk = e.proposal?.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } } S.scroll[t.id] = 1e6; render(); }
+        if (!nt.engine || nt.engine.done) { tnAdopt(t, nt); render(); return; } } } finally { S.following.delete(t.id); } }
   // The reach switched on a card that already has a change: the change is made again at the new reach. The last request
   // is re-asked in the thread as the designer's words ("Same change, for all tile-grid blocks: …"); the thread's changes stay on the page until
   // the new one lands, then go off in the same frame (the first card never loses the change); Stardust answers in the card with the change at
@@ -3851,6 +3860,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
     if (/sl-reveal=/.test(location.hash) && firstStart) { let prior = []; try { prior = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-run') || '[]'); } catch {} history.replaceState(null, '', location.pathname + location.search); await reveal(stepUi(prior)); if (forwardedOut) return; startCard(''); toast('Every word and image kept. This is a draft: edit it here, or in its editor.', 5000); }
     S.threads = r.threads || []; S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null;
     proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume(); hooks('ready');
+    S.threads.filter((x) => x.engine && !x.engine.done).forEach(followRun); // a run still going (the page was reloaded during it)
     const savedRd = S.views.find((v) => v.id === S.viewId && v.kind === 'redesign'); if (savedRd) showRedesign(savedRd);
     // pages without a prepared reading are read live by OpTel (any page); the redesign button needs the site's design
     const srcP = api('optel/source', {}).catch(() => null); srcP.then((src) => { RD.canRedesign = !!src?.redesign; RD.canCode = !!src?.code; paintPage(); });
