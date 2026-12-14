@@ -849,7 +849,7 @@
       <div class="sl-pv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="on" title="Every page side by side in the window">Fit</button><button type="button" data-zoom="real" title="Real size">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>
       <button type="button" data-pv="open" disabled>Open ↗</button><button type="button" data-pv="close">Close</button></div>
       <aside class="sl-pv-side"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div></aside><div class="sl-pv-frames"><div class="sl-pv-world"></div></div>`;
-    document.body.append(root); root.querySelectorAll('[data-dev]').forEach((b) => { b.onclick = () => { PV.dev = b.dataset.dev; root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x === b)); pvFrames(); }; });
+    document.body.append(root); root.querySelectorAll('[data-dev]').forEach((b) => { b.onclick = () => { if (PV.dev === b.dataset.dev) return; PV.dev = b.dataset.dev; root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x === b)); pvDevice(); }; });
     root.querySelector('[data-pv=close]').onclick = () => { root.remove(); document.body.classList.remove('sl-pv'); PV.on = false; removeEventListener('resize', pvLayout); const u = new URL(location.href); u.searchParams.delete('sl-variants'); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); };
     root.querySelector('[data-pv=earlier]').onclick = () => { PV.earlier = !PV.earlier; pvFrames(); };
     root.querySelector('[data-pv=over]').onclick = () => { try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} PV.earlier = false; PV.sel = null; pvFrames(); track('variants', { startOver: true }); };
@@ -882,13 +882,19 @@
   function pvZoom() { if (!PV.fit && PV.zoom) return PV.zoom; const fr = PV.root?.querySelector('.sl-pv-frames'); const n = Math.max(1, PV.items?.length || 1); const room = (fr?.clientWidth || innerWidth - 380) - PV_PAD * 2 - PV_GAP * (n - 1);
     return Math.max(0.05, Math.min(1, room / (n * pvW()))); }
   // a page's screen-height units as numbers of pixels of this screen (its stylesheets, as they load), so its height can be measured whole
+  const PV_VH = new WeakMap(); // each rule's values as the page wrote them, so they are held again at another device's screen height
   function pvHold(doc, vh) { const fix = (v) => v.replace(/(-?\d*\.?\d+)[sdl]?vh\b/g, (_m, n) => `${((parseFloat(n) * vh) / 100).toFixed(2)}px`);
-    const walk = (rules) => { for (const r of rules) { const st = r.style; if (st) for (let i = 0; i < st.length; i += 1) { const pr = st[i]; const v = st.getPropertyValue(pr); if (/vh\b/.test(v)) st.setProperty(pr, fix(v), st.getPropertyPriority(pr)); } if (r.cssRules) walk(r.cssRules); } };
+    const hold = (st) => { let had = PV_VH.get(st); for (let i = 0; i < st.length; i += 1) { const pr = st[i]; const v = st.getPropertyValue(pr); if (/vh\b/.test(v)) { if (!had) PV_VH.set(st, had = {}); had[pr] = { v, p: st.getPropertyPriority(pr) }; } }
+      if (had) for (const [pr, o] of Object.entries(had)) { const want = fix(o.v); if (st.getPropertyValue(pr) !== want) st.setProperty(pr, want, o.p); } };
+    const walk = (rules) => { for (const r of rules) { if (r.style) hold(r.style); if (r.cssRules) walk(r.cssRules); } };
     for (const sh of doc.styleSheets) { try { walk(sh.cssRules); } catch {} }
-    for (const el of doc.querySelectorAll('[style*="vh"]')) el.setAttribute('style', fix(el.getAttribute('style'))); }
+    for (const el of doc.querySelectorAll('[style*="vh"]')) hold(el.style); }
   function pvMeasure(el, fr = el.querySelector('iframe:last-of-type')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.documentElement) { el.dataset.top = '1'; return; } delete el.dataset.top;
-    const vh = pvVh(); const once = () => { if (!el.isConnected || !fr.isConnected) return false; try { pvHold(doc, vh); const h = Math.max(vh, Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; el.querySelectorAll('iframe').forEach((f) => { f.style.height = `${h}px`; }); pvLayout(); } } catch {} return true; };
-    el._measure = once; let k = 0; const tick = () => { if (!once() || (k += 1) > 30) return; setTimeout(tick, k < 10 ? 500 : 1500); }; tick(); }
+    const once = () => { if (!el.isConnected || !fr.isConnected) return false; const vh = pvVh(); try { pvHold(doc, vh); const h = Math.max(vh, Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; el.querySelectorAll('iframe').forEach((f) => { f.style.height = `${h}px`; }); pvLayout(); } } catch {} return true; };
+    el._measure = once;
+    // to another device: the same page, its frame at the device's width and one screen tall, so it lays out as there and is measured from the start
+    el._fit = () => { el.querySelectorAll('iframe').forEach((f) => { f.style.width = `${pvW()}px`; f.style.height = `${pvVh()}px`; }); delete PV.h[el.dataset.key]; once(); for (const ms of [300, 900, 2000, 4000]) setTimeout(once, ms); };
+    let k = 0; const tick = () => { if (!once() || (k += 1) > 30) return; setTimeout(tick, k < 10 ? 500 : 1500); }; tick(); }
   // A variant being built is drawn on the original page as its plan comes (the engine streams it while it writes it): every section grey at
   // first; in the plan's order as its entries complete, each turning to colour when its change is applied (words replaced, a picture swapped);
   // a block whose items are being replaced, a section copied from another page and the section being written now carry a moving light; what
@@ -963,13 +969,16 @@
       if (it.kind === 'plan') { const v = it.v; if (fresh) { el._slug = v.slug; el.className = 'sl-pv-frame building'; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvAll()[0].url)}" title="${esc(v.title || v.slug)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
           el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => pvBuild(el), 600); }, { once: true }); }
         el.dataset.state = v.state; const st = el.querySelector('.hd .st'); if (st && (v.state !== 'making' || !el._b)) st.textContent = v.state === 'making' ? 'Building' : STATE[v.state] || ''; continue; }
-      const id = `${PV.dev}|${pvSrc(it)}`; el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
+      const id = pvSrc(it); el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
       if (!fresh && el.querySelector('iframe')) { el.dataset.id = id; el.querySelector('.hd').innerHTML = pvHead(it); delete el.dataset.state; pvSwap(el, pvSrc(it), it.title); }
       else { el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.id = id; delete PV.h[it.key]; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
         el.querySelector('iframe').addEventListener('load', () => pvMeasure(el), { once: true }); }
       el.querySelector('.box').onclick = () => { PV.sel = el._it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
       el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); }
     pvLayout(); }
+  // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
+  // would), then is measured again; a page this canvas cannot measure (another address) shows the device's first screen
+  function pvDevice() { for (const el of PV.root?.querySelectorAll('.sl-pv-frame') || []) { if (el._fit) el._fit(); else el.querySelectorAll('iframe').forEach((f) => { f.style.width = `${pvW()}px`; f.style.height = `${pvVh()}px`; }); } pvLayout(); }
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
   function pvLayout() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world || !PV.items) return; const z = pvZoom(), W = pvW(), vh = pvVh();
     const tallest = Math.max(vh, ...Object.values(PV.h || {})); let x = PV_PAD, maxH = 0;
