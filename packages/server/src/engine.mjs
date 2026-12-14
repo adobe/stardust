@@ -129,6 +129,29 @@ export function newPageExtension(host) {
     sections: [section('stardust-newpage', () => NEWPAGE_PROMPT, { tag: false }), section('stardust-newpage-site', async (input, c) => listText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 
+// Page variants (use case 5): N variants of one page from the creator's intent and what its visitors do. Each is a whole page (its sections,
+// the site's blocks or ones made here, dynamic ones reading the site), written as a document of its own. host: { pack, made, site, contractText, designFor }.
+export function variantsExtension(host) {
+  const doc = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(PageDoc, api.conversationId))), context);
+  const base = newPageExtension(host).tools.filter((t) => ['read_design', 'read_contract', 'read_site', 'make_block'].includes(t.name));
+  const makeVariant = defineTool({ name: 'make_variant', description: 'Write one variant of the page: a whole page of its own, for one intent. One call per variant; the same slug again replaces it.',
+    parameters: obj({ slug: str({ description: 'its name in the address: lowercase words joined by hyphens, for what it is for' }), title: str({ description: "the page's title (as the original's, or adapted)" }), description: opt(str({ description: 'one sentence for search' })),
+      intent: str({ description: 'what this variant is for and what it changes, two plain sentences, for the creator' }), audience: opt(str({ description: 'the group of visitors it is for, as the data names it, when it is for one' })),
+      signals: str({ description: 'the facts from the data it rests on, with their numbers, one per line' }), bends: opt(str({ description: "any design system rule it bends, and why" })),
+      html: str({ description: "its sections as the site's documents have them: the original's content, reordered, cut or extended; blocks as authored rows" }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await doc(api, c), 'variant', a, api.callId)).text) });
+  const ctxText = (d) => (d ? `The page: ${d.path}; its variants go under ${d.variantsBase}/. Make exactly ${d.n} variant${d.n === 1 ? '' : 's'} (the creator chose how many: when the intent names more groups, take the ${d.n} most worth it).\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust: ${d.made.map((m) => m.name).join(', ')}.` : ''}\nWhat visitors do on it:\n${d.signals || 'no data'}` : undefined);
+  return defineExtension({ name: 'stardust-variants', tools: [...base, makeVariant],
+    sections: [section('stardust-variants', () => VARIANTS_PROMPT, { tag: false }), section('stardust-variants-page', async (input, c) => ctxText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
+}
+
+const VARIANTS_PROMPT = `You are Stardust, the design agent, making variants of one page of a website: each a whole page for one intent the creator states (often one group of visitors the data shows), to be tried against the original. Speak the creator's language: never name products, vendors or platforms.
+- Read first: read_site of the page's path (its content as authored: every variant starts from it), read_design for the site's system and voice, read_contract for the blocks you use.
+- A variant is a full implementation when the intent needs it: reorder, cut, extend, change what comes first and what is offered; use the site's blocks; make a block the site lacks with make_block (named for what it is). Content the site serves (its top articles, its tools) is read when the page runs: read_site to see its index, then a block whose module fetches it.
+- Words: the page's own and the site's; you write only what the intent needs (a heading, a button label, a connecting line) in DESIGN.md and PRODUCT.md's voice. Never invented facts (figures, names, prices, quotes). Images: the page's and the site's own only.
+- Each variant rests on the data: its signals name the facts, with their numbers, that make it worth trying. Variants differ from each other.
+- One make_variant per variant. When you are done, answer in one or two plain sentences: the variants and what each tries. No lists, no headings.`;
+
 const NEWPAGE_PROMPT = `You are Stardust, the design agent, making a new page of a website from the creator's request and the files they attached. Speak the creator's language: never name products, vendors or platforms.
 - Read first: read_design for the site's system and voice; read_site of an existing page (the one the request was started from) for how the site writes its sections and blocks; read_contract for each block you use.
 - Words: the creator's, word for word (their request and their attachments' text). You write only what the structure needs and the intent asks for: headings, button labels, short connecting lines, in the voice of the site's DESIGN.md and PRODUCT.md. Never invented facts (figures, names, prices, quotes, dates): a plain placeholder in brackets where one is missing. Nothing from the site's other pages.
@@ -158,7 +181,7 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
 export async function createEngine({ storage, env, host, onReport = (r) => console.error('[engine]', r.kind, r.error?.message || '') }) {
   const models = await piModels(env); if (!models) return null;
-  const canvas = canvasExtension(host), pageExt = pageExtension(host), newExt = newPageExtension(host); const registry = createRegistry(); registry.install(canvas); registry.install(pageExt); registry.install(newExt);
+  const canvas = canvasExtension(host), pageExt = pageExtension(host), newExt = newPageExtension(host), varExt = variantsExtension(host); const registry = createRegistry(); for (const x of [canvas, pageExt, newExt, varExt]) registry.install(x);
   const harness = await Harness.open(storage, { models, registry, settings: { toolExecution: 'parallel' }, onReport }, BG);
   harness.resume(); // runs the last process left unfinished go on
   const conversationOf = async (id) => (id != null ? harness.conversation(id, BG) : null);
@@ -167,8 +190,8 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
     // kind: 'canvas' (a block's canvas), 'page' (any other thread) or 'newpage' (a new page): which tools and prompt its conversation has, and where the request's
     // context is kept. input: the designer's words, or content (text and the screenshot)
     async start({ kind = 'canvas', convId, model, doc, input, requestId }) {
-      let conv = await conversationOf(convId); const ext = kind === 'page' ? pageExt : kind === 'newpage' ? newExt : canvas; const Doc = kind === 'canvas' ? CanvasDoc : PageDoc;
-      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: kind === 'newpage' ? 24 : 12, extensions: [ext] } }, BG);
+      let conv = await conversationOf(convId); const ext = kind === 'page' ? pageExt : kind === 'newpage' ? newExt : kind === 'variants' ? varExt : canvas; const Doc = kind === 'canvas' ? CanvasDoc : PageDoc;
+      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: kind === 'newpage' || kind === 'variants' ? 30 : 12, extensions: [ext] } }, BG);
       await conv.commit(async (tx) => { const d = await tx.doc(Doc, conv.id); for (const k of Object.keys(d)) delete d[k]; Object.assign(d, doc); }, BG);
       const sub = await conv.submit({ type: 'input', content: input, requestId }, BG);
       // the run settles here, where the engine lives, whether or not the request that started it is still there

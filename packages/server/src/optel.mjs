@@ -56,7 +56,7 @@ const thin = (views) => { const w = views.map((b) => b.weight).sort((a, b) => a 
 export function read(ctx, { domain, path, locales, hourly, minDays = 0, force }) {
   return { stream: (async function* () {
     const stored = await ctx.store.get(keyOf(domain)); if (!stored) { yield { type: 'error', message: 'nokey' }; return; }
-    const cacheKey = `optelpack2:${domain}${path}`;
+    const cacheKey = `optelpack3:${domain}${path}`; // 3: each visit names where it came from (a)
     const cached = !force && await ctx.store.get(cacheKey);
     // an hourly read is slow (minutes): it is kept for a day
     if (cached && Date.now() - new Date(cached.at) < (cached.hourly ? 24 : 6) * 3600e3) { yield { type: 'cached', at: cached.at }; yield { type: 'pack', pack: cached }; return; }
@@ -87,7 +87,7 @@ export function read(ctx, { domain, path, locales, hourly, minDays = 0, force })
         m: [...new Set(O.events(b, 'viewmedia').map((e) => id(base(e.target))))],
         b: [...new Set(O.events(b, 'viewblock').map((e) => id(e.source)))],
         c: O.events(b, 'click').map((e) => { let t = e.target ? String(e.target).replace(/^https?:\/\/[^/]+/, '') : ''; if (locales) t = t.replace(LOCALE, ''); return [id(e.source), id(t), O.classifyClick(e) === 'consent' ? 1 : 0]; }),
-        f: O.has(b, 'formsubmit') ? 2 : O.has(b, 'fill') ? 1 : 0, v: O.isVisit(b) ? 1 : 0 }));
+        f: O.has(b, 'formsubmit') ? 2 : O.has(b, 'fill') ? 1 : 0, v: O.isVisit(b) ? 1 : 0, a: O.isVisit(b) ? id(O.classifyAcquisition(b).label) : -1 }));
       const visits = dv.filter(O.isVisit); const acq = {}; visits.forEach((b) => { const c = O.classifyAcquisition(b); const k = c.label + (c.utm?.utm_campaign ? ` [${c.utm.utm_campaign}]` : ''); acq[k] = (acq[k] || 0) + b.weight; });
       const vw = O.weightOf(visits) || 1; const W = O.weightOf(dv) || 1;
       const p75 = (m) => { const v = dv.flatMap((b) => O.events(b, `cwv-${m}`).slice(0, 1).map((e) => e.value)).sort((a, b) => a - b); return v.length ? { p75: v[Math.floor(v.length * 0.75)], n: v.length } : null; };

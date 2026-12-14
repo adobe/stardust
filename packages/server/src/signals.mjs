@@ -1,0 +1,74 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Signals (GENERATION.md C3): what visitors do on one page, as the creator sees it before stating an intent and as facts the agent cites.
+// From an Optel pack (optel.mjs read): where visits come from, what they click and where they go (the flow, for a Sankey), what each
+// block of the page gets (seen, clicked), the groups of visitors that behave differently enough to be worth a variant, and the default
+// follow-up those groups suggest. Every number is a share of the page's sampled views, weighted as Optel weighs them.
+
+const CHROME = /(^|-)(header|footer|nav|navigation|menu|breadcrumbs?|cookie|consent|flags?|lang|language|locale|skip)(-|$)/;
+// a block by the first class of an Optel source selector (".cards .card-body" → cards); the site's chrome is no block of the page
+export const blockOfSource = (s) => { const m = /(?:^|[\s>])\.([a-z][a-z0-9-]*)/.exec(String(s || '')); const b = m?.[1]?.replace(/-(wrapper|container)$/, '') || null; return b && !CHROME.test(b) ? b : null; };
+// where a visit came from, as people say it (Optel's "earned:search:google" → Google search)
+const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+const NAMES = { chatgpt: 'ChatGPT', linkedin: 'LinkedIn', youtube: 'YouTube', bing: 'Bing', google: 'Google', perplexity: 'Perplexity', facebook: 'Facebook', x: 'X' };
+export function channelName(c) { const [type, kind, who] = String(c || 'unknown').split(':'); const name = NAMES[who] || cap(who);
+  if (kind === 'direct' || c === 'direct') return 'direct visits'; if (kind === 'search') return type === 'paid' ? `${name || 'search'} ads` : `${name || 'a'} search`;
+  if (kind === 'ai' || kind === 'llm') return name || 'AI assistants'; if (kind === 'social') return type === 'paid' ? `${name || 'social'} ads` : name || 'social media'; if (kind === 'affiliate') return 'affiliates';
+  if (kind === 'email') return 'email'; if (kind === 'referral') return who ? `links on ${who}` : 'links on other sites'; if (kind === 'display') return 'display ads'; return [kind, who].filter(Boolean).join(' ') || type || 'unknown'; }
+const pct = (x) => Math.round(x * 100);
+const where = (t) => { const p = String(t || ''); if (!p) return null; if (/^https?:/.test(p)) return 'another site'; const seg = p.split(/[?#]/)[0].split('/').filter(Boolean)[0]; return seg ? `/${seg}` : 'this page'; };
+
+// one device's records (pack.byDevice[d]) as plain views: weight, visit, channel, blocks seen, clicks (block, destination)
+const viewsOf = (d, device) => (d?.views || []).map((r) => ({ w: r.w || 1, visit: !!r.v, device, channel: r.a >= 0 ? channelName(d.dict[r.a]) : null,
+  seen: [...new Set((r.b || []).map((i) => blockOfSource(d.dict[i])).filter(Boolean))],
+  clicks: (r.c || []).filter((c) => !c[2]).map(([s, t]) => ({ block: blockOfSource(d.dict[s]), to: where(d.dict[t]) })) }));
+
+export function dataView(pack, { blocks = [] } = {}) {
+  const views = ['mobile', 'desktop'].flatMap((dv) => viewsOf(pack?.byDevice?.[dv], dv)); const W = views.reduce((a, v) => a + v.w, 0) || 1;
+  const visits = views.filter((v) => v.visit); const VW = visits.reduce((a, v) => a + v.w, 0) || 1;
+  const bounceOf = (vs) => { const w = vs.reduce((a, v) => a + v.w, 0) || 1; return vs.filter((v) => !v.clicks.length).reduce((a, v) => a + v.w, 0) / w; };
+  const sum = (vs) => vs.reduce((a, v) => a + v.w, 0);
+  // the page's blocks: the ones Optel saw, in the order the page has them when given
+  const seenAll = new Map(); for (const v of views) { for (const b of v.seen) seenAll.set(b, (seenAll.get(b) || 0) + v.w); for (const c of v.clicks) if (c.block && !seenAll.has(c.block)) seenAll.set(c.block, 0); }
+  const order = [...new Set([...blocks.filter((b) => seenAll.has(b)), ...[...seenAll.keys()].sort((a, b) => seenAll.get(b) - seenAll.get(a))])];
+  const sections = order.slice(0, 16).map((b) => { const clicked = views.filter((v) => v.clicks.some((c) => c.block === b)); return { block: b, saw: pct((seenAll.get(b) || 0) / W) / 100, clicked: pct(sum(clicked) / W) / 100 }; });
+  // the flow, over visits: where they came from → the block they first clicked in (or no click) → where that click went
+  const top = (m, n) => new Set([...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k));
+  const chW = new Map(), blW = new Map(), toW = new Map(); for (const v of visits) { const c = v.clicks[0]; chW.set(v.channel || 'unknown', (chW.get(v.channel || 'unknown') || 0) + v.w); if (c) { blW.set(c.block || 'elsewhere on the page', (blW.get(c.block || 'elsewhere on the page') || 0) + v.w); toW.set(c.to || 'this page', (toW.get(c.to || 'this page') || 0) + v.w); } }
+  const chs = top(chW, 5), bls = top(blW, 6), tos = top(toW, 5); const links = new Map(); const add = (a, b, w) => { const k = `${a}\u0000${b}`; links.set(k, (links.get(k) || 0) + w); };
+  for (const v of visits) { const c = v.clicks[0]; const ch = `from ${chs.has(v.channel || 'unknown') ? v.channel || 'unknown' : 'other sources'}`;
+    if (!c) { add(ch, 'left without a click', v.w); continue; } const bl = `clicked in ${bls.has(c.block || 'elsewhere on the page') ? c.block || 'elsewhere on the page' : 'other blocks'}`; add(ch, bl, v.w); add(bl, `to ${tos.has(c.to || 'this page') ? c.to || 'this page' : 'other pages'}`, v.w); }
+  const flowLinks = [...links].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / VW).toFixed(4) }; }).filter((l) => l.value >= 0.005);
+  const flow = { nodes: [...new Set(flowLinks.flatMap((l) => [l.source, l.target]))], links: flowLinks };
+  // groups: device × where the visit came from; worth a variant when big enough and behaving unlike the page as a whole
+  const all = bounceOf(visits); const groups = new Map(); for (const v of visits) { const k = `${v.device}|${v.channel || 'unknown'}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); }
+  const gs = [...groups].map(([k, vs]) => { const [device, channel] = k.split('|'); const share = sum(vs) / VW; const bounce = bounceOf(vs); const bw = new Map(); for (const v of vs) for (const c of v.clicks) if (c.block) bw.set(c.block, (bw.get(c.block) || 0) + v.w);
+    const topBlock = [...bw].sort((a, b) => b[1] - a[1])[0]?.[0] || null; return { key: k, device, channel, share: +share.toFixed(3), bounce: +bounce.toFixed(3), topBlock, score: share * (1 + Math.abs(bounce - all) * 3) }; })
+    .filter((g) => g.share >= 0.05).sort((a, b) => b.score - a.score);
+  const worth = gs.slice(0, 3).map(({ score, ...g }) => ({ ...g, label: `${g.device === 'mobile' ? 'Phone' : 'Desktop'} visitors from ${g.channel}` }));
+  const facts = { views: Math.round(pack?.byDevice ? ['mobile', 'desktop'].reduce((a, d) => a + (pack.byDevice[d]?.estViews || 0), 0) : W), days: pack?.days || null, sampled: views.length, bounce: +all.toFixed(3),
+    devices: ['mobile', 'desktop'].map((d) => ({ device: d, share: pack?.byDevice?.[d]?.deviceShare ?? null })) };
+  return { facts, flow, sections, groups: worth, followUp: followUpOf(worth, facts) };
+}
+
+// the default follow-up: one variant per group worth one, said with its numbers; the creator edits it and adds context
+export function followUpOf(groups, facts) {
+  if (!groups.length) return 'Make 3 variants of this page, each testing a different idea of what visitors come for, keeping its content.';
+  const one = (g) => `${g.label} (${pct(g.share)}% of visits, ${pct(g.bounce)}% leave without a click${g.topBlock ? `, most clicks in ${g.topBlock}` : ''})`;
+  return `Make ${groups.length} variant${groups.length === 1 ? '' : 's'} of this page, one for each group: ${groups.map(one).join('; ')}. Across the page ${pct(facts.bounce)}% of visits leave without a click. Keep the page's content and voice; change what each group meets first and what it is offered.`;
+}
+
+// the facts a variant may cite, as plain lines for the agent
+export const signalsText = (d) => [`${d.facts.views} views${d.facts.days ? ` in ${d.facts.days} days` : ''} (${d.facts.sampled} sampled); ${pct(d.facts.bounce)}% of visits leave without a click; ${d.facts.devices.map((x) => `${x.device} ${x.share == null ? '?' : pct(x.share)}%`).join(', ')}.`,
+  `Blocks (share of views that saw it / clicked in it): ${d.sections.map((s) => `${s.block} ${pct(s.saw)}%/${pct(s.clicked)}%`).join(', ')}.`,
+  `Groups worth a variant: ${d.groups.map((g) => `${g.label}: ${pct(g.share)}% of visits, ${pct(g.bounce)}% leave without a click${g.topBlock ? `, most clicks in ${g.topBlock}` : ''}`).join('; ') || 'none stands out'}.`,
+  `Flow of visits: ${d.flow.links.slice(0, 14).map((l) => `${l.source} → ${l.target} ${pct(l.value)}%`).join('; ')}.`].join('\n');
