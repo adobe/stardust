@@ -1,0 +1,85 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// A new block (GENERATION.md C5 make_block): what the agent wrote, checked in code before it becomes a change. A block is named by purpose; its
+// files are the site's convention (blocks/<name>/<name>.css and .js), its contract the design system's (design/components/<name>.json and its
+// reference document, which says Stardust made it), and its sample content the rows an author would write, which the canvas draws.
+import { scriptFindings } from './checks.mjs';
+import { scopeCss } from './scope.mjs';
+
+export const BLOCK_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+// names a page already gives a meaning to (EDS's own blocks and the page's frame)
+const RESERVED = new Set(['metadata', 'section-metadata', 'library-metadata', 'header', 'footer', 'main', 'section', 'block', 'default']);
+const TYPES = new Set(['text', 'richtext', 'image', 'link', 'boolean', 'select', 'number', 'date', 'list']);
+const clip = (s, n) => String(s ?? '').slice(0, n);
+const kebab = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').slice(0, 40).replace(/-+$/, '');
+
+// the block's module: an ES module whose default export decorates the block; it may import the site's own scripts (relative or root paths), never
+// another origin, and keeps to the rules for generated scripts
+export function moduleFindings(js) {
+  const s = String(js || ''); const out = scriptFindings(s);
+  if (!/\bexport\s+default\b/.test(s)) out.push('it has no default export (export default function decorate(block))');
+  for (const m of s.matchAll(/\b(?:import|export)\s+(?:[\w$*{}\s,]+?\s+from\s+)?['"]([^'"]+)['"]/g)) if (!/^(\.{1,2}\/|\/(?!\/))[^:]*\.js$/.test(m[1])) out.push(`it imports ${m[1]}, which is not one of the site's own scripts`);
+  return [...new Set(out)];
+}
+
+// a contract the schema accepts (design/components/<block>.json): the keys it knows, names as names, the fields' types; what is dropped is said
+function contractOf(raw, name, title) {
+  let c = raw; if (typeof c === 'string') { try { c = JSON.parse(c); } catch { c = {}; } } if (!c || typeof c !== 'object' || Array.isArray(c)) c = {}; const dropped = [];
+  const nameOk = (x) => typeof x === 'string' && BLOCK_NAME.test(x);
+  const anatomy = (Array.isArray(c.anatomy) ? c.anatomy : []).filter((p) => { const ok = nameOk(p?.part) && typeof p?.selector === 'string' && p.selector.trim(); if (!ok) dropped.push('a part without a name or selector'); return ok; })
+    .map((p) => ({ part: p.part, selector: clip(p.selector, 200), ...(p.repeats === true ? { repeats: true } : {}), ...(p.description ? { description: clip(p.description, 300) } : {}) }));
+  const prop = (p) => { if (!nameOk(p?.name) || !TYPES.has(p?.type)) { dropped.push(`a field ${p?.name ? `"${clip(p.name, 30)}" ` : ''}without a name or a known type`); return null; }
+    const o = { name: p.name, type: p.type }; if (p.required === true) o.required = true; if (Number.isInteger(p.maxLength) && p.maxLength > 0) o.maxLength = p.maxLength;
+    if (p.type === 'select') { const opts = (Array.isArray(p.options) ? p.options : []).filter((x) => typeof x === 'string' && x); if (!opts.length) { dropped.push(`the select field "${p.name}" without options`); return null; } o.options = opts; }
+    if (['string', 'number', 'boolean'].includes(typeof p.default)) o.default = p.default; if (p.description) o.description = clip(p.description, 300); if (nameOk(p.part) && anatomy.some((a) => a.part === p.part)) o.part = p.part;
+    if (p.type === 'list') { const of = (Array.isArray(p.of) ? p.of : []).map(prop).filter(Boolean); if (!of.length) { dropped.push(`the list field "${p.name}" without item fields`); return null; } o.of = of; }
+    return o; };
+  const properties = (Array.isArray(c.properties) ? c.properties : []).map(prop).filter(Boolean);
+  const looks = (Array.isArray(c.looks) ? c.looks : []).filter((l) => nameOk(l?.name)).map((l) => ({ name: l.name, ...(nameOk(l.class) ? { class: l.class } : {}), ...(l.description ? { description: clip(l.description, 300) } : {}) }));
+  const uses = (Array.isArray(c.related?.uses) ? c.related.uses : []).filter(nameOk);
+  return { contract: { $schema: 'https://stardust/schema/component/1', name, title: clip(c.title || title || name, 120), ...(anatomy.length ? { anatomy } : {}), ...(properties.length ? { properties } : {}), looks: looks.length ? looks : [{ name: 'default' }], ...(uses.length ? { related: { uses } } : {}) }, dropped };
+}
+
+// the sample content: the block as an author writes it (a div with the block's class, rows of cells), no script, no handlers, no other page's
+// address in a link's place of a script; its root carries the block's name
+export function sampleOf(html, name) {
+  let s = clip(html, 20000).replace(/<script\b[\s\S]*?<\/script\s*>/gi, '').replace(/<(iframe|object|embed|style|link|meta)\b[\s\S]*?(?:<\/\1\s*>|\/?>)/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1=$2#$2');
+  s = s.trim(); const root = /^<div\b([^>]*)>/i.exec(s); if (!root) return { error: 'The sample content must be the block as an author writes it: <div class="<name>"> with rows of cells.' };
+  const cls = /\bclass\s*=\s*(["'])([^"']*)\1/i.exec(root[1]); const list = cls ? cls[2].split(/\s+/).filter(Boolean) : [];
+  if (list[0] !== name) { const rest = list.filter((c) => c !== name); s = `<div class="${[name, ...rest].join(' ')}"${root[1].replace(/\s*\bclass\s*=\s*(["'])[^"']*\1/i, '')}>${s.slice(root[0].length)}`; }
+  return { html: s };
+}
+
+// the block's reference document: the CRD front matter the design system asks for, its intent as the first requirement (to review), how it is
+// authored, and the sample content
+export function referenceOf({ name, title, note, contract, sample }, day) {
+  const rows = (contract.properties || []).map((p, i) => `${i + 1}. ${p.name} (${p.type}${p.required ? ', required' : ''})${p.description ? `: ${p.description}` : ''}`);
+  return `---\nid: ${name}\nversion: 0.1.0\nlifecycle: interim\nlast_updated: ${day}\n---\n\n# ${title}\n\nMade in Stardust (${day}): ${String(note || '').replace(/\s+/g, ' ').trim()}\n\n## 1. Requirements\n\n- [review] F1: ${String(note || title).replace(/\s+/g, ' ').trim()}\n\n## 2. Authoring\n\n${rows.length ? `Authoring rows: ${rows.join(' · ')}` : 'See the sample content.'}\n\n## 3. Sample content\n\n\`\`\`html\n${sample}\n\`\`\`\n`;
+}
+
+// make_block's arguments, checked: { block: { name, title, note, css, js, contract, md, sample }, findings } or { error }. taken: the site's blocks and
+// contracts a new name must not be (the block being revised, same: its own name is fine)
+export function madeBlock(args, { taken = [], same = null, day = new Date().toISOString().slice(0, 10) } = {}) {
+  const asked = String(args?.name || ''); const name = BLOCK_NAME.test(asked) && asked.length <= 40 ? asked : kebab(asked);
+  if (!name) return { error: 'The block needs a name: lowercase words joined by hyphens, for what it is.' };
+  if (RESERVED.has(name)) return { error: `"${name}" is a name the page already uses for something else: name the block for what it is.` };
+  if (name !== same && taken.includes(name)) return { error: `The site already has a block named "${name}": name the new one for what makes it different, or change that block on its own canvas.` };
+  const note = clip(args.note, 400).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const css = scopeCss(String(args.css || ''), name); if (/<\/?script|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(css)) return { error: 'That CSS cannot be kept (a script, an expression or a binding in it). Nothing was made.' };
+  const js = String(args.js || '').trim(); const why = js ? moduleFindings(js) : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
+  const sm = sampleOf(args.sample, name); if (sm.error) return { error: `${sm.error} Nothing was made.` };
+  const { contract, dropped } = contractOf(args.contract, name, title);
+  const block = { name, title: contract.title, note, css, js: js || 'export default function decorate() {}', contract, sample: sm.html };
+  block.md = referenceOf(block, day);
+  return { block, findings: dropped.length ? [`left out of the contract: ${[...new Set(dropped)].slice(0, 5).join('; ')}`] : [] };
+}

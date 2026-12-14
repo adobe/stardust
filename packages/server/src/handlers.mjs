@@ -29,6 +29,7 @@ import { loadDecisions, remember, ledger, notePage, siteLedger, siteChangesText 
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
+import { madeBlock } from './block.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 
@@ -117,7 +118,7 @@ const locks = new Map();
 const locked = (key, fn) => { const run = (locks.get(key) || Promise.resolve()).then(fn, fn); locks.set(key, run.catch(() => {})); return run; };
 // runs: where the list of open runs is kept (default the store; a Worker's Durable Object passes its own storage, strongly consistent, since
 // a stale read of KV right after a restart could drop runs from the list and leave them unsettled)
-export function engineHost(store, env = {}, { runs = store } = {}) {
+export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch } = {}) {
   const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
   // since the thread in KV can be read stale from another location for up to a minute. Lost with an eviction: the request then reads KV.
@@ -129,8 +130,13 @@ export function engineHost(store, env = {}, { runs = store } = {}) {
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
     const dup = t.entries.find((e) => e.proposal?.callId === callId); if (dup) return { text: `Already made: ${dup.text}` };
-    const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [];
-    if (kind === 'look') { const mine = t.entries.filter((e) => e.proposal?.reach?.look?.class);
+    const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [], made = null, more = [], elsewhere = null;
+    // a new block: one per thread, every call after the first a revision of it (block.mjs checks it; its CSS is a change at the block's reach)
+    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy); const p = await pack(doc);
+      const b = madeBlock(args, { taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null }); if (b.error) return { text: b.error };
+      made = b.block; more = b.findings; same = mine; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
+      if (doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
+    else if (kind === 'look') { const mine = t.entries.filter((e) => e.proposal?.reach?.look?.class);
       same = mine.filter((e) => e.proposal.reach.look.class === args.class && !e.proposal.replacedBy); // a revision of a look made in this thread keeps its class
       const taken = [...(doc.looks || []), ...mine.map((e) => e.proposal.reach.look.class)].filter((c) => !(same.length && c === args.class));
       const p = newLook({ level: 'new', block: doc.block, classes: doc.own || [] }, { ops: [{ op: 'style', css }] }, { class: args.class, note }, note, taken); if (p.error) return { text: p.error };
@@ -152,12 +158,16 @@ export function engineHost(store, env = {}, { runs = store } = {}) {
     else { reach = doc.reach || null; ops = scopeOps([{ op: 'style', css }], reach); }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
     const ck = checkOps(ops, await pack(doc), reach);
-    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : note, kind === 'page' ? 30 : 45), at: now(),
-      proposal: { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
+    if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
+    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
+      proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
+    // a block made in another thread of this page: that change is replaced there too (one version of a block is on at a time)
+    if (elsewhere) for (const x of threads.flatMap((th) => th.entries)) if (x.proposal?.id === elsewhere && !same.includes(x)) same.push(x);
     if (same.length) { e.proposal.replaces = same.map((x) => x.proposal.id); for (const x of same) { x.proposal.replacedBy = e.proposal.id; x.proposal.shown = false; } }
     t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
-    if (reach && /^(block|variant|style)$/.test(reach.level)) { const off = new Set(same.map((x) => x.proposal.id));
-      await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, note: e.proposal.note, shown: true, at: now() }]); }
+    if (reach && /^(block|variant|style)$/.test(reach.level)) { const off = new Set([...same.map((x) => x.proposal.id), ...(elsewhere ? [elsewhere] : [])]);
+      await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(made ? { block: made } : {}), note: e.proposal.note, shown: true, at: now() }]); }
+    if (made) return { text: `Block "${made.name}" ${same.length ? 'revised' : 'made'} and drawn on the canvas.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...more].length ? ` Check: ${[...ck.findings, ...more].join('; ')}.` : ''}` };
     const what = kind === 'look' ? `Look "${reach.look.class}" ${same.length ? 'revised' : 'made'}, scoped to .${doc.block}.${reach.look.class}` : `Change made${same.length ? `, taking the place of ${same.length} earlier change${same.length === 1 ? '' : 's'}` : ''}`;
     return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` }; });
   // the engine it serves (createEngine attaches itself), and a run it started: kept in the host's list of open runs, settled when it ends
@@ -165,7 +175,17 @@ export function engineHost(store, env = {}, { runs = store } = {}) {
   const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...ids };
     await locked('engine:runs', async () => { const open = (await runs.get('engine:runs')) || []; await runs.put('engine:runs', [...open.filter((r) => r.sub !== ids.sub), run]); });
     return engineSettle(ctx, engine, run, (entry, thread) => wrote(run, entry, thread, run.sub)); };
-  return { pack, made, contractText, designFor, attach: (e) => { engine = e; }, started, progress };
+  // what the site serves (C2): an index as its columns and first rows, or a page's authored content; on the page's own origin only
+  const site = async (doc, path) => { let origin; try { origin = new URL(doc.url).origin; } catch { return 'The page has no address to read the site from.'; }
+    const p = String(path || ''); if (!/^\/(?!\/)[^\s]*$/.test(p) || /[<>"']/.test(p)) return 'A path on the site, starting with /.';
+    const json = /\.json(\?|$)/.test(p); const u = new URL(json ? p : `${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`, origin); if (u.origin !== origin) return 'Only the site\'s own paths.';
+    if (json && !u.searchParams.has('limit')) u.searchParams.set('limit', '500');
+    let r; try { r = await get(u.href, { signal: AbortSignal.timeout(8000) }); } catch (e) { return `Nothing read at ${p}: ${clip(e?.message || e, 120)}.`; } if (!r?.ok) return `Nothing at ${p} (HTTP ${r?.status}).`;
+    if (!json) return `The content of ${p} as authored:\n${clip(await r.text(), 8000)}`;
+    let j; try { j = await r.json(); } catch { return `${p} is not JSON.`; } const sheets = j[':names'] ? j[':names'].map((n) => [n, j[n]]) : [['data', j]];
+    return sheets.map(([n, sh]) => { const rows = Array.isArray(sh?.data) ? sh.data : []; const cols = sh?.columns || Object.keys(rows[0] || {});
+      return `${sheets.length > 1 ? `Sheet "${n}": ` : ''}${sh?.total ?? rows.length} rows; columns: ${cols.join(', ')}.\nFirst rows:\n${rows.slice(0, 12).map((x) => JSON.stringify(Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clip(v, 120)])))).join('\n')}`; }).join('\n\n'); };
+  return { pack, made, site, contractText, designFor, attach: (e) => { engine = e; }, started, progress };
 }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
@@ -187,7 +207,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change' };
+const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content" };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -214,7 +234,7 @@ async function* engineStream(ctx, pid, t, text, { kind, doc, input, target, fall
   while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await poll(); while (queue.length) yield queue.shift(); yield* fresh(); }
   while (queue.length) yield queue.shift();
   console.log(`[engine] ${pid} ${t.id} ${kind} settled in ${Math.round((Date.now() - t0) / 1000)} s · ${calls.size} tool calls`);
-  if (last) { const threads = await loadThreads(ctx, pid); let tt = threads.find((x) => x.id === t.id); if (!tt?.entries.some((e) => e.id === last.id)) { const p = await Promise.resolve(ctx.engine.progress?.(key, 0)).catch(() => null); if (p?.thread) { const i = threads.findIndex((x) => x.id === t.id); if (i >= 0) threads[i] = p.thread; tt = p.thread; } } const le = tt?.entries.find((e) => e.id === last.id);
+  if (last && !last.proposal?.block) { const threads = await loadThreads(ctx, pid); let tt = threads.find((x) => x.id === t.id); if (!tt?.entries.some((e) => e.id === last.id)) { const p = await Promise.resolve(ctx.engine.progress?.(key, 0)).catch(() => null); if (p?.thread) { const i = threads.findIndex((x) => x.id === t.id); if (i >= 0) threads[i] = p.thread; tt = p.thread; } } const le = tt?.entries.find((e) => e.id === last.id);
     if (le) { const tn = await tunerStep(ctx, pid, tt, threads, le, { text, target, reach: le.proposal.reach || null }); if (tn) yield tn; } }
 }
 // a block's canvas on the engine: what the canvas knows (the block as rendered, its CSS, its looks)
@@ -226,6 +246,21 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null };
     const input = o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text;
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input, target: { selector: t.selector, html: doc.html, css: '' } });
+  })() };
+}
+// the canvas of a new block: what the thread made so far (its last block, its CSS from the change) and the site's blocks a new name must not be
+function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
+  return { stream: (async function* () {
+    const ds = await o.dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    // the block made so far: this thread's, else the one the canvas is on (made in another thread, kept in the site's list)
+    const asked = typeof body.reach.newBlock.name === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.newBlock.name) ? body.reach.newBlock.name : null;
+    let cur = [...t.entries].reverse().find((e) => e.proposal?.block && !e.proposal.replacedBy)?.proposal;
+    if (!cur && asked) { const c = (await siteChanges(ctx, body.url)).filter((x) => x.block?.name === asked && x.shown !== false).at(-1); if (c) cur = { id: c.proposalId, block: c.block, ops: c.ops }; }
+    const blocks = [...new Set((Array.isArray(body.reach.newBlock.blocks) ? body.reach.newBlock.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 300);
+    const made = cur ? { ...cur.block, id: cur.id, css: (cur.ops || []).filter((x) => x.op === 'style').map((x) => x.css).join('\n') } : null;
+    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null };
+    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made in this thread is ${made.name}; revise it with make_block` : ': make it with make_block'}.)`;
+    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input, target: { selector: t.selector, html: '', css: '' } });
   })() };
 }
 // the one-call request's content (text, and the screenshot as Anthropic's image block) as Pi's input
@@ -408,6 +443,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the changes made for the whole site that reach this URL (any page, known or not): the overlay applies the shown ones before the page's own
   // the component canvas: the blocks, their variant picker and docs, for a component page (and a normal page's link to it)
   if (route === 'components') { const p = page?.data?.components; if (!p) return err('no component data for this page', 404); try { return ok(await ctx.assets.json(p)); } catch (e) { return err(String(e.message || e), 404); } }
+  // the site's blocks in its design system (C6, the block list): each contract's name and title, read with the designer's token as replies are
+  if (route === 'design/blocks') { if (!url) return err('no page'); const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
+    const comps = ds.pack?.components || {}; return ok({ state: ds.state, blocks: Object.keys(comps).sort().map((name) => ({ name, title: clip(comps[name].contract?.title || '', 120) })) }); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
   if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
@@ -608,6 +646,8 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   // are tokens written as tokens, what is left said on the entry
   let ds = null; const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); // started now: it overlaps what follows
   // On a block's canvas, with an engine on the host: the agent with tools (engine.mjs), not the one call below
+  // the canvas of a new block (use cases 2 and 3): only on the engine
+  if (body.reach?.newBlock && typeof body.reach.newBlock === 'object') { if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('A new block needs Stardust\'s engine, which is off on this server.', 409); return blockReply(ctx, page, body, t, text, { dsP }); }
   if (canvas && ctx.engine && !refs.length && !repair && ctx.env?.SL_ENGINE !== 'off') return engineReply(ctx, page, body, t, text, { reach, canvas, own, looks, dsP });
   const finish = async (note, patch, extra = {}, more = {}) => { const e = { id: mkId('e'), author: 'stardust', text: words(note || 'Done.', refs.length ? 45 : 30), at: now(), ...more };
     if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra };

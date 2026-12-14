@@ -10,6 +10,12 @@ or attachments, and the repair round after the page check, still take the one-ca
   a document of that conversation, so a run interrupted by a restart goes on with it.
 - **Tools** (`packages/server/src/engine.mjs`): `read_block`, `read_design`, `read_contract` read; `make_look` makes or revises a new
   look of the block, `change` changes the block that exists at the card's reach. Calls run in parallel.
+- **A new block** (`?sl-new-block` on any page, or "New block" at the head of the block list, `?sl-component` with no block named):
+  `make_block` makes the whole block in one call (its CSS, its module, its contract, its sample content; `block.mjs` checks each) and
+  revises it when called again; `read_site` reads what the site serves (an index's columns and first rows, a page's authored content,
+  the page's own origin only), for a block that shows the site's content when it runs. The block is a change at its own reach carrying
+  its files: the canvas draws its sample content, decorated by the site's own code and then by the block's module; Save writes its
+  module, its CSS, its contract and its reference document (`plan.newBlocks`).
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine

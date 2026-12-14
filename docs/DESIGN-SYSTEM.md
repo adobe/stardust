@@ -30,4 +30,9 @@ DESIGN.md. Each part is named as the design system's, so the model can say which
   type scale for font sizes, line heights, letter spacing, font families. A colour no token has is reported, not changed.
 - **Declared looks only.** A change kept to a variant names a look the block's contract declares, or a look made in Stardust.
 
+- **New blocks** (`block.mjs`): named for what they are, never a block or contract the site has; CSS kept to `.<name>`; the module an
+  ES module with a default export, importing only the site's own scripts, within the rules for generated scripts; a contract the
+  schema accepts (unknown fields dropped and said); sample content as an author writes it, with no script or handler. The reference
+  document says Stardust made it and carries its intent as the first requirement, marked for review.
+
 What a check changed or found is shown under the answer in its card.

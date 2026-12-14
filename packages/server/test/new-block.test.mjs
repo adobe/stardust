@@ -1,0 +1,90 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// A new block (GENERATION.md C5 make_block): block.mjs's checks, the host writing it into a thread, the site's content for a dynamic block, and
+// a request on a new block's canvas going to the engine.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { madeBlock, moduleFindings, sampleOf, referenceOf } from '../src/block.mjs';
+import { engineHost } from '../src/handlers.mjs';
+import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND, SITE_KEY } from './helpers.mjs';
+
+const JS = "import { createOptimizedPicture } from '../../scripts/aem.js';\nexport default function decorate(block) { block.querySelectorAll('img').forEach((img) => img.closest('picture').replaceWith(createOptimizedPicture(img.src, img.alt))); }";
+const ARGS = { name: 'recipe-strip', title: 'Recipe strip', note: 'The three most read recipes, in a row.', css: '.recipe-strip ul { display: grid; gap: 24px; } li { list-style: none; }', js: JS,
+  contract: JSON.stringify({ title: 'Recipe strip', anatomy: [{ part: 'item', selector: '.recipe-strip li', repeats: true }], properties: [{ name: 'heading', type: 'text', required: true, part: 'item' }, { name: 'mood', type: 'colour' }], looks: [{ name: 'default' }], extra: 1 }),
+  sample: '<div class="recipe-strip"><div><div>Most read this week</div></div><div><div><a href="/recipes/x" onclick="steal()">X</a></div></div></div>' };
+
+describe('block.mjs: a new block checked in code', () => {
+  test('a block: its CSS kept to its class, its module, a contract the schema accepts (unknown fields said), its sample, its reference document', () => {
+    const { block, findings } = madeBlock(ARGS, { day: '2026-12-12' });
+    assert.equal(block.name, 'recipe-strip'); assert.match(block.css, /^\.recipe-strip ul/); assert.match(block.css, /\.recipe-strip li/);
+    assert.deepEqual(Object.keys(block.contract), ['$schema', 'name', 'title', 'anatomy', 'properties', 'looks']); assert.equal(block.contract.name, 'recipe-strip');
+    assert.deepEqual(block.contract.properties, [{ name: 'heading', type: 'text', required: true, part: 'item' }]); assert.match(findings[0], /field "mood" without a name or a known type/);
+    assert.doesNotMatch(block.sample, /onclick/); assert.match(block.sample, /^<div class="recipe-strip">/);
+    assert.match(block.md, /^---\nid: recipe-strip\nversion: 0\.1\.0\nlifecycle: interim\nlast_updated: 2026-12-12\n---/); assert.match(block.md, /Made in Stardust \(2026-12-12\)/);
+    assert.match(block.md, /\n## 1\. Requirements\n\n- \[review\] F1: The three most read recipes, in a row\.\n/); });
+  test('the name: by purpose, never a block the site has (unless it is the block being revised) nor a name the page uses', () => {
+    assert.match(madeBlock({ ...ARGS, name: 'cards' }, { taken: ['cards'] }).error, /already has a block named "cards"/);
+    assert.equal(madeBlock({ ...ARGS, name: 'cards' }, { taken: ['cards'], same: 'cards' }).block.name, 'cards');
+    assert.match(madeBlock({ ...ARGS, name: 'section-metadata' }).error, /already uses/); assert.equal(madeBlock({ ...ARGS, name: 'Recipe Strip!' }).block.name, 'recipe-strip'); });
+  test('the module: a default export, the site\'s own scripts only, the rules for generated scripts', () => {
+    assert.deepEqual(moduleFindings(JS), []);
+    assert.match(moduleFindings('export function x() {}').join(), /no default export/);
+    assert.match(moduleFindings("import x from 'https://cdn.example/x.js'; export default x;").join(), /not one of the site's own scripts/);
+    assert.match(moduleFindings("export default function d(b) { localStorage.x = 1; }").join(), /storage/);
+    assert.match(madeBlock({ ...ARGS, js: 'export default function d() { eval("1"); }' }).error, /module cannot run/); });
+  test('the sample: the block as an author writes it, no script, its root named after the block', () => {
+    assert.match(sampleOf('<p>x</p>', 'a').error, /as an author writes it/);
+    assert.equal(sampleOf('<div class="other x"><div><div>a<script>x()</script></div></div></div>', 'teaser').html, '<div class="teaser other x"><div><div>a</div></div></div>');
+    assert.match(referenceOf({ name: 'a', title: 'A', note: 'n', contract: { properties: [] }, sample: '<div class="a"></div>' }, '2026-12-12'), /## 3\. Sample content/); });
+});
+
+const thread = () => ({ id: 't_1', kind: 'designer', selector: '#sl-cv-new', label: 'New block', createdAt: '2026-12-12T10:00:00.000Z', entries: [{ id: 'e_d1', author: 'designer', text: 'a strip of the most read recipes', at: '2026-12-12T10:00:00.000Z' }] });
+const DOC = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', newBlock: true, block: '', blocks: ['cards', 'hero'], made: null, reach: null, packKey: null };
+
+describe('the host: make_block in a thread', () => {
+  test('a block is a change at its own reach, carrying its files; the site\'s list gets it; a second call revises it', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    const r = await host.made(DOC, 'block', ARGS, 'c1'); assert.match(r.text, /Block "recipe-strip" made/); assert.match(r.text, /left out of the contract/);
+    const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.proposal.reach, { level: 'block', block: 'recipe-strip' }); assert.equal(e.proposal.ops[0].op, 'style'); assert.match(e.proposal.ops[0].css, /\.recipe-strip ul/);
+    assert.equal(e.proposal.block.name, 'recipe-strip'); assert.equal(e.proposal.block.css, undefined); assert.match(e.proposal.block.js, /export default/); assert.equal(e.text, 'recipe-strip: The three most read recipes, in a row.');
+    const site = await ctx.store.get(SITE_KEY); assert.equal(site[0].block.name, 'recipe-strip'); assert.equal(site[0].level, 'block');
+    const r2 = await host.made(DOC, 'block', { ...ARGS, note: 'Four now.' }, 'c2'); assert.match(r2.text, /revised/);
+    const ps = (await stored(ctx))[0].entries.filter((x) => x.proposal).map((x) => x.proposal); assert.equal(ps[0].replacedBy, ps[1].id); assert.equal(ps[0].shown, false);
+    assert.equal((await ctx.store.get(SITE_KEY)).find((c) => c.proposalId === ps[0].id).shown, false); });
+  test('revised from another thread of the page: the block made there is replaced there and in the site\'s list', async () => {
+    const other = { ...thread(), id: 't_2', entries: [{ id: 'e_d2', author: 'designer', text: 'outlined numbers', at: 'x' }] }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread(), other] } }); const host = engineHost(ctx.store);
+    await host.made(DOC, 'block', ARGS, 'c1'); const first = (await stored(ctx))[0].entries.at(-1).proposal;
+    const r = await host.made({ ...DOC, threadId: 't_2', made: { id: first.id, name: 'recipe-strip' } }, 'block', { ...ARGS, note: 'Outlined.' }, 'c2'); assert.match(r.text, /revised/);
+    const [t1, t2] = await stored(ctx); const p1 = t1.entries.at(-1).proposal, p2 = t2.entries.at(-1).proposal; assert.equal(p1.replacedBy, p2.id); assert.equal(p1.shown, false); assert.deepEqual(p2.replaces, [p1.id]);
+    assert.deepEqual((await ctx.store.get(SITE_KEY)).map((c) => [c.proposalId === p1.id ? 'first' : 'second', c.shown]), [['first', false], ['second', true]]); });
+  test('a name the site has is refused, nothing written', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    assert.match((await host.made(DOC, 'block', { ...ARGS, name: 'hero' }, 'c1')).text, /already has a block named "hero"/); assert.equal((await stored(ctx))[0].entries.length, 1); });
+  test('the site\'s content: an index as columns and first rows, a page\'s authored content, the site\'s own paths only', async () => {
+    const asked = []; const fetch = async (u) => { asked.push(u); if (u.includes('query-index')) return { ok: true, json: async () => ({ total: 2, columns: ['path', 'title'], data: [{ path: '/a', title: 'A' }, { path: '/b', title: 'B' }] }) };
+      if (u.endsWith('/recipes.plain.html')) return { ok: true, text: async () => '<div><h1>Recipes</h1></div>' }; return { ok: false, status: 404 }; };
+    const host = engineHost(makeCtx().store, {}, { fetch });
+    const ix = await host.site(DOC, '/query-index.json'); assert.match(ix, /^2 rows; columns: path, title\./); assert.match(ix, /"title":"B"/); assert.match(asked[0], /query-index\.json\?limit=500$/); assert.equal(new URL(asked[0]).origin, new URL(URL_ATTEND).origin);
+    assert.match(await host.site(DOC, '/recipes/'), /<h1>Recipes<\/h1>/); assert.match(await host.site(DOC, '/nothing'), /HTTP 404/);
+    assert.match(await host.site(DOC, '//evil.example/x.json'), /starting with \//); assert.match(await host.site(DOC, 'https://evil.example/'), /starting with \//); assert.equal(asked.length, 3); });
+});
+
+describe('a request on a new block\'s canvas', () => {
+  test('goes to the engine with the site\'s blocks and the block made so far; with no engine it is refused', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), entries: [] }] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); await host.made(o.doc, 'block', ARGS, 'c1'); host.started(o.doc, { conv: 3, sub: 1 }); return { convId: 3, subId: 1 }; }, tools: async () => [{ callId: 'c1', name: 'make_block' }], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'A strip of three recipes.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const events = await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'a strip of the most read recipes', target: { html: '' }, reach: { level: 'new-block', newBlock: { blocks: ['cards', 'hero', 'Bad Name'] } } }); const ev = []; for await (const x of r.stream) ev.push(x); return ev; });
+    assert.equal(calls[0].doc.newBlock, true); assert.deepEqual(calls[0].doc.blocks, ['cards', 'hero']); assert.equal(calls[0].doc.made, null); assert.match(calls[0].input, /canvas of a new block: make it with make_block/);
+    assert.deepEqual(events.filter((x) => x.type === 'tool').map((x) => x.label), ['Making the block']); assert.deepEqual(events.filter((x) => x.type === 'result').map((x) => x.entry.text), ['recipe-strip: The three most read recipes, in a row.', 'A strip of three recipes.']);
+    const off = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const r = await quiet(() => post(off, 'reply', { threadId: 't_1', text: 'x', target: { html: '' }, reach: { level: 'new-block', newBlock: {} } })); assert.equal(r.status, 409); });
+});

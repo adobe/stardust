@@ -20,7 +20,8 @@ import { obj, opt, str } from '@earendil-works/pi-schema';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
 
-// what a request knows, kept with its conversation: { threadId, pageId, url, space, block, html, css, vars, own, looks, reach, packKey }
+// what a request knows, kept with its conversation: { threadId, pageId, url, space, block, html, css, vars, own, looks, reach, packKey }; on a new
+// block's canvas { newBlock: true, blocks (the site's), made (the block so far) }
 export const CanvasDoc = defineDoc({ kind: 'stardust.canvas', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({}), checkpointWhen: () => true });
 
 // The model, from the host's environment: Claude directly (ANTHROPIC_API_KEY), or in Microsoft Foundry (the same Messages API at the
@@ -48,7 +49,8 @@ const docOf = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringi
 // args, callId) → { text } }.
 export function canvasExtension(host) {
   const readBlock = defineTool({ name: 'read_block', description: 'The block as the page renders it (the instance pinned on the canvas), every CSS rule that applies to it, and the page\'s custom properties.', parameters: obj({}), replay: 'safe',
-    execute: async (_a, api, c) => { const d = await docOf(api, c); return text(`The ${d.block} block, instance classes: ${(d.own || []).join(' ') || '(default look)'}; looks it has: ${(d.looks || []).join(', ') || 'none besides the default'}.\n\nHTML:\n${d.html || ''}\n\nCSS (every rule naming .${d.block}):\n${d.css || ''}\n\nCustom properties:\n${d.vars || ''}`); } });
+    execute: async (_a, api, c) => { const d = await docOf(api, c); if (d.newBlock) return text(d.made ? `The new block so far (${d.made.name}, "${d.made.title}"): ${d.made.note}\n\nCSS:\n${d.made.css}\n\nModule:\n${d.made.js}\n\nContract:\n${JSON.stringify(d.made.contract, null, 2)}\n\nSample content:\n${d.made.sample}` : `There is no block yet: this is the canvas of a new block. The site's blocks (a new one is none of them): ${(d.blocks || []).join(', ') || 'none known'}.`);
+      return text(`The ${d.block} block, instance classes: ${(d.own || []).join(' ') || '(default look)'}; looks it has: ${(d.looks || []).join(', ') || 'none besides the default'}.\n\nHTML:\n${d.html || ''}\n\nCSS (every rule naming .${d.block}):\n${d.css || ''}\n\nCustom properties:\n${d.vars || ''}`); } });
   const readContract = defineTool({ name: 'read_contract', description: "The block's contract in the site's design system: its parts and their selectors, its author fields, its looks; and its reference document.", parameters: obj({}), replay: 'safe',
     execute: async (_a, api, c) => { const d = await docOf(api, c); const p = await host.pack(d); return text(p ? host.contractText(p, d.block) || `The ${d.block} block has no contract in the design system.` : 'This site has no design system Stardust can read (no design/ folder, or no token to read it).'); } });
   const readDesign = defineTool({ name: 'read_design', description: "The site's design system: DESIGN.md (colours and their roles, typography, layout, elevation, shapes, components, do's and don'ts) and the tokens with their custom property names.", parameters: obj({}), replay: 'safe',
@@ -60,7 +62,18 @@ export function canvasExtension(host) {
   const change = defineTool({ name: 'change', description: 'Change the block that exists, at the reach the designer chose on the card (this instance, its variant, or every block of the name): CSS. Use it only when the request is about what is there, never for a new variant.',
     parameters: obj({ note: str({ description: 'what changed, one plain sentence' }), css: str({ description: 'the CSS' }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'change', a, api.callId)).text) });
-  return defineExtension({ name: 'stardust-canvas', tools: [readBlock, readContract, readDesign, makeLook, change],
+  // a new block (use cases 2 and 3): the whole block in one call, checked by the host (block.mjs) and drawn by the site's own block loading
+  const makeBlock = defineTool({ name: 'make_block', description: "Make the new block the designer asked for on this canvas, or revise it (call again with the same name and the whole block): its CSS, its module, its contract in the site's design system and its sample content, in one call. It is drawn on the canvas as the site draws its blocks.",
+    parameters: obj({ name: str({ description: "the block's name, for what it is: lowercase words joined by hyphens, none of the site's blocks" }), title: str({ description: 'its title, a few words' }), note: str({ description: 'what the block is for, one plain sentence; name any design system rule it bends' }),
+      css: str({ description: 'its stylesheet: every selector starts at .<name>; the site\'s custom properties for colour, type and spacing' }),
+      js: str({ description: "its module: an ES module whose default export decorates the block, export default function decorate(block), turning the authored rows into the block's markup; it may import from '../../scripts/aem.js' and fetch only the site's own paths" }),
+      contract: str({ description: 'its contract as JSON: {"title", "anatomy": [{"part", "selector", "description"}], "properties": [{"name", "type", "required", "part", "description"}], "looks": [{"name"}]}; selectors are in the decorated markup; types: text, richtext, image, link, boolean, select, number, date, list' }),
+      sample: str({ description: 'its sample content, the block as an author writes it: <div class="<name>"><div><div>…</div></div></div>, one div per row, one per cell' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'block', a, api.callId)).text) });
+  // what the site serves (C2), for a block that shows its content: an index's columns and first rows, or a page's content
+  const readSite = defineTool({ name: 'read_site', description: "What the site serves, for a block that shows the site's own content when it runs: an index (a path ending in .json, e.g. /query-index.json) as its columns and first rows, or a page's authored content (its path).",
+    parameters: obj({ path: str({ description: 'a path on the site, starting with /' }) }), replay: 'safe', execute: async (a, api, c) => text(await host.site(await docOf(api, c), a.path)) });
+  return defineExtension({ name: 'stardust-canvas', tools: [readBlock, readContract, readDesign, makeLook, change, makeBlock, readSite],
     sections: [section('stardust', () => CANVAS_PROMPT, { tag: false })] });
 }
 
@@ -87,6 +100,10 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 - Asked to revise a look you made in this thread, call make_look again with its class and the whole new CSS.
 - Asked to change what is there (not a new variant), use change, at the reach the designer chose; a question needs no tool.
 - What a tool answers is the server's check of your work (values tied to tokens, colours outside them): take it into account.
+- On the canvas of a new block (the request says so), make it with make_block, in one call: named for what it is (never one of the site's blocks); its CSS on the site's custom properties, every selector at .<name>; its module, export default function decorate(block), which turns the authored rows into the block's markup (it may import createOptimizedPicture or readBlockConfig from '../../scripts/aem.js'); its contract (the parts with their selectors in the decorated markup, the fields an author fills in, its looks); and its sample content, the rows an author would write. Read read_design first, and read_contract of a block it resembles when one does.
+- Sample content follows DESIGN.md and PRODUCT.md's voice; no invented facts (figures, names, prices, quotes): where a fact or the creator's own words are needed, a plain placeholder in brackets. Never wait for the words: make the block now with its sample content; the creator writes theirs where it is used. Images: only the site's own, else none (the module leaves room for one).
+- A block that shows the site's content (the latest articles, the most read recipes) reads it when it runs: read_site first to see what the site serves (its query index), then its module fetches that same path on the site. Where nothing the site serves has what it needs, say so in your answer and give the index definition it would need.
+- Asked to revise the new block, call make_block again with its name and the whole block.
 - When you are done, answer in one or two plain sentences: what you made, along which axes, and any rule you bent. No lists, no headings.`;
 
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
