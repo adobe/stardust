@@ -328,6 +328,9 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
 // what is the page's own (its title, description, indexing, social cards)
 const OWN_META = /^(title|description|keywords|robots|canonical|viewport|og:.*|twitter:.*|image|image-alt)$/;
 const pageMetaOf = (m) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => /^[a-z][a-z0-9-]{0,40}$/.test(k) && !OWN_META.test(k) && typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v)).slice(0, 20));
+// each set of variants has a folder of its own under the page's variants (and, for its new blocks, a branch of its own): a later set never
+// overwrites an earlier one's pages or code
+const setPath = (setId) => `set-${String(setId).toLowerCase().replace(/[^a-z0-9]/g, '').slice(-6)}`;
 const varKey = (ctx, pid) => `variants:${pid}${ctx.space ? `:${ctx.space}` : ''}`;
 const varsBase = (url) => { const p = new URL(url).pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, ''); return `${p}/variants`; };
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
@@ -344,12 +347,12 @@ async function variantsMake(ctx, page, body) {
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
-    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: varsBase(url), n, setId, signals: data ? signalsText(data) : '', pageMeta: pageMetaOf(body.pageMeta), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, signals: data ? signalsText(data) : '', pageMeta: pageMetaOf(body.pageMeta), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     const input = `The creator's intent for the variants:\n${followUp}${more ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change): cite it as given, never extend it with invented figures:\n${more}` : ''}${data ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
     yield* engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } });
     // the set as made: each variant's last version, kept for the page canvas and the explain card
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); for (const e of ft?.entries || []) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, (({ html, callId, ...v }) => v)(e.variant));
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, at, threadId: t.id, followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()] }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
+    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()] }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     yield { type: 'set', set: sets.at(-1) }; })() };
 }
 // A new page: a thread of the page it was started from holds the request (its words, its attachments) and the engine's run, which makes the

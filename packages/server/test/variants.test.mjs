@@ -52,9 +52,9 @@ describe('the routes', () => {
     const engine = { async start(o) { await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'Leads with the offer.', signals: 's', html: '<div><p>a</p></div>' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'One variant.', progress: (k, s) => host.progress(k, s) };
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
     const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one for search visitors', n: 1 }); const out = []; for await (const x of r.stream) out.push(x); return out; });
-    const set = ev.at(-1).set; assert.equal(ev.at(-1).type, 'set'); assert.deepEqual(set.variants.map((v) => v.path), ['/attend/variants/for-search']); assert.equal(set.variants[0].html, undefined);
+    const set = ev.at(-1).set; assert.equal(ev.at(-1).type, 'set'); assert.match(set.variants[0].path, /^\/attend\/variants\/set-[a-z0-9]{6}\/for-search$/); assert.equal(set.folder, set.variants[0].path.replace(/\/for-search$/, '')); assert.equal(set.variants[0].html, undefined);
     assert.equal((await quiet(() => post(ctx, 'variants', {}))).body.sets.length, 1);
-    const w = await quiet(() => post(ctx, 'variants/written', { setId: set.id, urls: { '/attend/variants/for-search': 'https://main--site--org.aem.page/attend/variants/for-search' }, branch: 'sl-attend-variants' })); assert.equal(w.body.sets[0].variants[0].url, 'https://main--site--org.aem.page/attend/variants/for-search');
+    const w = await quiet(() => post(ctx, 'variants/written', { setId: set.id, urls: { [set.variants[0].path]: 'https://main--site--org.aem.page/attend/variants/for-search' }, branch: 'sl-attend-variants' })); assert.equal(w.body.sets[0].variants[0].url, 'https://main--site--org.aem.page/attend/variants/for-search');
     assert.equal((await quiet(() => post(ctx, 'variants/make', { followUp: '' }))).status, 400); });
 });
 

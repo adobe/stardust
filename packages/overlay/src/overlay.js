@@ -813,17 +813,25 @@
   async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
     if (!document.getElementById('sl-pv-css')) { const st = document.createElement('style'); st.id = 'sl-pv-css'; st.textContent = PV_CSS; document.head.append(st); }
     const root = document.createElement('div'); root.className = 'sl-pv'; root.dataset.slChrome = ''; PV.root = root; document.body.classList.add('sl-pv');
-    root.innerHTML = `<div class="sl-pv-bar"><b>Variants of ${esc(document.title.split('|')[0].trim() || location.pathname)}</b><span class="sl-pv-count"></span><span class="sp"></span><button data-dev="desktop" class="on">Desktop</button><button data-dev="phone">Phone</button><button data-pv="open" disabled>Open the selected page ↗</button><button data-pv="close">Close</button></div>
+    root.innerHTML = `<div class="sl-pv-bar"><b>Variants of ${esc(document.title.split('|')[0].trim() || location.pathname)}</b><span class="sl-pv-count"></span><button data-pv="earlier" hidden>Earlier runs</button><button data-pv="over" hidden>Start over</button><span class="sp"></span><button data-dev="desktop" class="on">Desktop</button><button data-dev="phone">Phone</button><button data-pv="open" disabled>Open the selected page ↗</button><button data-pv="close">Close</button></div>
       <aside class="sl-pv-side"><h3>What visitors do here</h3><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div></aside><div class="sl-pv-frames"></div>`;
     document.body.append(root); root.querySelectorAll('[data-dev]').forEach((b) => { b.onclick = () => { PV.dev = b.dataset.dev; root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x === b)); pvFrames(); }; });
     root.querySelector('[data-pv=close]').onclick = () => { root.remove(); document.body.classList.remove('sl-pv'); PV.on = false; const u = new URL(location.href); u.searchParams.delete('sl-variants'); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); };
+    root.querySelector('[data-pv=earlier]').onclick = () => { PV.earlier = !PV.earlier; pvFrames(); };
+    root.querySelector('[data-pv=over]').onclick = () => { try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} PV.earlier = false; PV.sel = null; pvFrames(); track('variants', { startOver: true }); };
     root.querySelector('[data-pv=open]').onclick = () => { const f = PV.sel && pvAll().find((x) => x.key === PV.sel); if (f?.url) window.open(f.url, '_blank', 'noopener'); };
     track('variants', { open: true }); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; pvFrames(); pvData(); }
   // the original and every variant written, newest set first
-  const pvAll = () => [{ key: 'original', title: 'The page as it is', url: (() => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; return u.href; })(), original: true },
-    ...[...PV.sets].reverse().flatMap((st) => st.variants.filter((v) => v.url).map((v) => ({ key: v.path, title: v.title, url: v.url, v, set: st })))];
+  // the original and the newest run's variants; earlier runs on request ("Earlier runs"); "Start over" sets every run so far aside (only on this
+  // computer: nothing is deleted)
+  const pvFromKey = () => `sl:pv-from:${location.pathname}`; const pvFrom = () => { try { return localStorage.getItem(pvFromKey()) || ''; } catch { return ''; } };
+  const pvRuns = () => PV.sets.filter((st) => st.variants.some((v) => v.url) && st.at > pvFrom());
+  const pvAll = () => { const runs = pvRuns(); const shown = PV.earlier ? [...runs].reverse() : runs.slice(-1);
+    return [{ key: 'original', title: 'The page as it is', url: (() => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; return u.href; })(), original: true },
+      ...shown.flatMap((st) => st.variants.filter((v) => v.url).map((v) => ({ key: v.path, title: v.title, url: v.url, v, set: st })))]; };
   function pvFrames() { const box = PV.root?.querySelector('.sl-pv-frames'); if (!box) return; const all = pvAll(); const W = PV.dev === 'phone' ? 390 : 1280, w = PV.dev === 'phone' ? 260 : 420, k = w / W, h = PV.dev === 'phone' ? 520 : 480;
     PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
+    { const runs = pvRuns().length; const e = PV.root.querySelector('[data-pv=earlier]'); e.hidden = runs < 2; e.classList.toggle('on', !!PV.earlier); e.textContent = PV.earlier ? `All ${runs} runs` : `Earlier runs (${runs - 1})`; PV.root.querySelector('[data-pv=over]').hidden = !runs; }
     const STATE = { making: 'being made', made: 'made · the others are being made', writing: 'being written and previewed' };
     const planned = (PV.planned || []).map((v) => `<div class="sl-pv-frame planned ${v.state}"><div class="hd"><b>${esc(v.slug)}</b><span class="sp"></span><span class="st">${esc(STATE[v.state] || '')}</span></div><div class="box ph" style="width:${w}px;height:${h}px"><div><b>${esc(v.title || v.slug)}</b>${v.for ? `<span>For ${esc(v.for)}</span>` : ''}${v.what ? `<p>${esc(v.what)}</p>` : ''}</div></div><span class="aud">${esc(v.for || '')}</span></div>`).join('');
     box.innerHTML = all.map((f) => `<div class="sl-pv-frame${PV.sel === f.key ? ' sel' : ''}" data-key="${esc(f.key)}" style="width:${w}px"><div class="hd"><b>${esc(f.original ? 'Original' : f.v.slug)}</b><span class="sp"></span>${f.original ? '' : '<button data-why>Why</button>'}<a href="${esc(f.url)}" target="_blank" rel="noopener">Open ↗</a></div>
@@ -864,8 +872,9 @@
       // written together: each its own document, their new blocks on one branch
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
       const names = new Set([...last.values()].flatMap((v) => v.blocks || [])); const blocks = [...names].map((name) => entries.filter((e) => e.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean).map((pr) => ({ name: pr.block.name, js: pr.block.js, css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
-      const base = set.variants[0].path.replace(/\/variants\/[^/]+$/, ''); say('Writing them…'); window.__slVariants = { path: base, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), blocks, setId: set.id };
-      const w2 = await api('pages/write', { path: base, pages: window.__slVariants.pages, blocks }).catch((e) => ({ error: String(e?.message || e) }));
+      const base = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null; say('Writing them…');
+      window.__slVariants = { path: base, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), blocks, setId: set.id };
+      const w2 = await api('pages/write', { path: base, set: folder, pages: window.__slVariants.pages, blocks }).catch((e) => ({ error: String(e?.message || e) }));
       if (w2?.error) { PV.planned = []; pvFrames(); say(`Made, but not written: ${esc(w2.error)}`); go.disabled = false; return; } for (const l of w2.left || []) say(esc(l));
       const r = await api('variants/written', { setId: set.id, urls: w2.urls || {}, branch: w2.branch || null }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.planned = []; say(`Written${w2.branch ? `, their new blocks on ${esc(w2.branch)}` : ''}: previewed, never published.`); pvFrames(); go.disabled = false; track('variants', { made: set.variants.length, blocks: blocks.length }); }; }
   // The site's design system (menu, Design system): what Stardust follows here (read from the site's repository, or uploaded for the site), and
