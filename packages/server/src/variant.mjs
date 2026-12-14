@@ -1,0 +1,107 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// A variant of a page, made from the page itself: its sections, numbered, kept whole, in the order the intent needs; sections copied whole
+// from the site's other pages; inside a section, exact words replaced (a heading, a line, a button, a link, a picture) and a block's items
+// swapped for items of the same shape. The page then only changes in ways the site already draws: nothing is dropped by accident, no block is
+// written in a way the site never writes it. The server builds the document from the plan and checks every step.
+import { topDivs } from './newpage.mjs';
+
+const attr = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`, 'i').exec(tag)?.[1] ?? '';
+
+// a page's authored markup (.plain.html), its pictures as plain images (./media_….ext, with their size) and without heading ids
+export function simplify(html) {
+  return String(html || '').replace(/<picture>[\s\S]*?(<img\b[^>]*>)[\s\S]*?<\/picture>/gi, (_m, img) => {
+    const src = attr(img, 'src').split('?')[0]; const alt = attr(img, 'alt'); const w = attr(img, 'width'); const h = attr(img, 'height');
+    return `<img src="${src}" alt="${alt}"${w && h ? ` width="${w}" height="${h}"` : ''}>`; })
+    .replace(/(<h[1-6])\s+id="[^"]*"/gi, '$1').replace(/&#x26;/g, '&amp;').replace(/\n\s*/g, '\n').trim();
+}
+
+// the sections of a page's authored markup: each its inner markup, with the section's style (folded into the section's attributes by the
+// authored view) written back as the section-metadata block its document has
+export function sectionsOf(plain) {
+  return topDivs(simplify(plain)).map((sec) => { const open = /^<div\b[^>]*>/i.exec(sec)[0]; let inner = sec.slice(open.length, -'</div>'.length).trim();
+    const style = attr(open, 'class').split(/\s+/).filter(Boolean); const id = attr(open, 'id');
+    const data = [...open.matchAll(/\sdata-([a-z0-9-]+)\s*=\s*"([^"]*)"/gi)].map((m) => [m[1], m[2]]);
+    const rows = [...(style.length ? [['Style', style.join(', ')]] : []), ...(id ? [['id', id]] : []), ...data];
+    if (rows.length) inner += `\n<div class="section-metadata">${rows.map(([k, v]) => `<div><div>${k}</div><div>${v}</div></div>`).join('')}</div>`;
+    return inner; });
+}
+
+const plainText = (html) => String(html || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+// a section's blocks, each its class list
+export const blocksOfSection = (inner) => topDivs(inner).map((b) => attr(/^<div\b[^>]*>/i.exec(b)[0], 'class')).filter(Boolean);
+
+// the sections as the agent reads them: numbered, what is in each, then its markup
+export function sectionsText(sections, { max = 5000 } = {}) {
+  return sections.map((s, i) => { const blocks = blocksOfSection(s).filter((c) => !/^(section-metadata|metadata)\b/.test(c));
+    const heads = [...s.matchAll(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/gi)].map((m) => plainText(m[1])).filter(Boolean).slice(0, 4);
+    const body = s.length > max ? `${s.slice(0, max)}… (shortened)` : s;
+    return `Section ${i}: ${blocks.length ? blocks.join(' + ') : 'default content'}${heads.length ? ` — ${heads.map((h) => `"${h}"`).join(', ')}` : ''}\n${body}`; }).join('\n\n');
+}
+
+// the words to find, as they may be written in the markup (an ampersand escaped, a straight or curly apostrophe)
+const spellings = (s) => [...new Set([s, s.replace(/&(?!amp;)/g, '&amp;'), s.replace(/'/g, '’'), s.replace(/’/g, "'"), s.replace(/&(?!amp;)/g, '&amp;').replace(/'/g, '’')])];
+const count = (hay, needle) => { let n = 0; for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) n += 1; return n; };
+
+// one block of a section by its name or its classes ("cards" or "cards hub"): its markup's place in the section
+function blockAt(inner, which) { const want = String(which || '').trim().toLowerCase().split(/\s+/).filter(Boolean); let at = 0;
+  for (const b of topDivs(inner)) { const start = inner.indexOf(b, at); at = start + b.length; const cls = attr(/^<div\b[^>]*>/i.exec(b)[0], 'class').toLowerCase().split(/\s+/);
+    if (want.length && want.every((w) => cls.includes(w)) && cls[0] === want[0]) return { start, html: b }; }
+  return null; }
+const rowShape = (row) => { const cells = topDivs(row.replace(/^<div\b[^>]*>/i, '').replace(/<\/div>$/i, '')); return { cells: cells.length, picture: /<img\b/i.test(row) }; };
+
+// one section of the plan, built: { html } or { error }
+async function sectionOf(entry, i, { original, read, made, used }) {
+  const where = `Section ${i} of the plan`; let html;
+  if (Number.isInteger(entry.from)) { if (entry.from < 0 || entry.from >= original.length) return { error: `${where}: the page has no section ${entry.from} (0 to ${original.length - 1}).` };
+    if (used.has(`:${entry.from}`)) return { error: `${where}: section ${entry.from} is in the plan twice.` }; used.add(`:${entry.from}`); html = original[entry.from]; }
+  else if (typeof entry.page === 'string' && Number.isInteger(entry.section)) { const secs = await read(entry.page); if (!secs) return { error: `${where}: nothing could be read at ${entry.page}.` };
+    if (entry.section < 0 || entry.section >= secs.length) return { error: `${where}: ${entry.page} has no section ${entry.section} (0 to ${secs.length - 1}).` };
+    const k = `${entry.page}:${entry.section}`; if (used.has(k)) return { error: `${where}: ${entry.page} section ${entry.section} is in the plan twice.` }; used.add(k); html = secs[entry.section]; }
+  else if (typeof entry.html === 'string') { // a section of a block made in this run (make_block), with default content around it at most
+    const blocks = blocksOfSection(entry.html).map((c) => c.split(/\s+/)[0]).filter((n) => n !== 'section-metadata');
+    if (!blocks.length || blocks.some((n) => !made.includes(n))) return { error: `${where}: a new section holds a block made in this run (${made.join(', ') || 'none yet'}). Every other section is the page's own (from) or copied whole from another of the site's pages (page, section).` };
+    html = entry.html.trim(); }
+  else return { error: `${where}: each section is {"from": n} (the page's own), {"page": "/path", "section": n} (another page's, whole) or {"html": "…"} (a block made in this run).` };
+  const before = blocksOfSection(html).join('|');
+  // a block's items swapped for items of the same shape (the site's own content)
+  for (const r of [].concat(entry.rows || [])) { const b = blockAt(html, r.block); if (!b) return { error: `${where}: no block "${r.block}" in it (it has ${blocksOfSection(html).join(', ') || 'none'}).` };
+    const open = /^<div\b[^>]*>/i.exec(b.html)[0]; const rows = topDivs(b.html.slice(open.length, -'</div>'.length)); const first = Number(r.first), last = Number(r.last ?? r.first);
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < first || last >= rows.length) return { error: `${where}: "${r.block}" has rows 0 to ${rows.length - 1}; first and last name the rows replaced.` };
+    const fresh = topDivs(String(r.html || '')); if (!fresh.length) return { error: `${where}: the new rows of "${r.block}" are each <div><div>…</div></div>, as the block's rows are.` };
+    const shapes = rows.slice(first, last + 1).map(rowShape); const cells = new Set(shapes.map((s) => s.cells)); const pictured = shapes.every((s) => s.picture);
+    for (const [k, row] of fresh.entries()) { const s = rowShape(row); if (!cells.has(s.cells)) return { error: `${where}: new row ${k} of "${r.block}" has ${s.cells} cell(s); the rows it replaces have ${[...cells].join(' or ')}.` };
+      if (pictured && !s.picture) return { error: `${where}: new row ${k} of "${r.block}" has no picture; every row it replaces has one (a picture of the site's own, from find_content).` };
+      if (/<div\s+class\s*=/i.test(row)) return { error: `${where}: a row of "${r.block}" holds no block of its own (plain <div>s, as its rows are).` }; }
+    const body = [...rows.slice(0, first), ...fresh, ...rows.slice(last + 1)].join('\n'); html = `${html.slice(0, b.start)}${open}\n${body}\n</div>${html.slice(b.start + b.html.length)}`; }
+  // exact words replaced: a heading, a line, a button's label or link, a picture for another of the site's own
+  for (const e of [].concat(entry.edits || [])) { const find = String(e?.find ?? ''); const rep = String(e?.replace ?? '');
+    if (!find.trim()) return { error: `${where}: an edit needs the exact words (or markup) to find.` };
+    if (/<\/?(div|main|section|body)\b/i.test(rep)) return { error: `${where}: an edit changes words, links and pictures, never a section's or a block's structure (no <div> in it).` };
+    const hit = spellings(find).find((s) => html.includes(s)); if (!hit) return { error: `${where}: "${find.slice(0, 80)}" is not in it, written exactly so (copy it from the section's markup).` };
+    const n = count(html, hit); if (n > 1) return { error: `${where}: "${find.slice(0, 80)}" is in it ${n} times; give more of the words around it.` };
+    html = html.replace(hit, () => rep); }
+  if (blocksOfSection(html).join('|') !== before) return { error: `${where}: its blocks changed (${before.replace(/\|/g, ', ')}). Edits change words, links and pictures; a block's items change with rows.` };
+  return { html };
+}
+
+// the plan (JSON: an array of sections, or { sections }) → { html: the page's sections, each a <div>, sections, kept, copied } or { error }.
+// original: the page's sections (sectionsOf); read(path): another page's sections, or null; made: the blocks made in this run
+export async function composeVariant(plan, { original = [], read = async () => null, made = [] } = {}) {
+  let p = plan; if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return { error: 'The sections are JSON: an array, one entry per section of the variant, in order.' }; } }
+  const list = Array.isArray(p) ? p : p?.sections; if (!Array.isArray(list) || !list.length) return { error: 'The variant has no sections: list them in order, the page\'s own by number ({"from": n}).' };
+  if (list.length > 30) return { error: 'At most 30 sections.' };
+  const used = new Set(); const out = [];
+  for (const [i, entry] of list.entries()) { const s = await sectionOf(entry || {}, i, { original, read, made, used }); if (s.error) return s; out.push(`<div>\n${s.html}\n</div>`); }
+  const kept = list.filter((e) => Number.isInteger(e?.from)).map((e) => e.from); const cut = original.map((_, k) => k).filter((k) => !kept.includes(k));
+  return { html: out.join('\n'), sections: out.length, kept, cut, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`) };
+}

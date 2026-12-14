@@ -14,6 +14,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
+import { sectionsOf, composeVariant } from '../src/variant.mjs';
+import { contentOf, findContent, contentText } from '../src/usage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
 
 // a pack as optel.mjs makes it: per device, a dictionary and one record per view (w weight, v visit, a source, b blocks seen, c clicks)
@@ -35,27 +37,66 @@ describe('signals.mjs: the data view', () => {
 
 const thread = () => ({ id: 't_v', kind: 'designer', selector: 'main', label: 'Variants', createdAt: 'x', entries: [{ id: 'e_v1', author: 'designer', text: 'variants', at: 'x' }] });
 const DOC = { kind: 'variants', threadId: 't_v', pageId: PID, url: URL_ATTEND, space: '', path: '/attend', pageMeta: { template: 'www-home' }, variantsBase: '/attend/variants', n: 2, setId: 'vs_1', blocks: ['hero', 'cards'], made: [], packKey: null };
+// the page as authored (.plain.html): a hero with a picture and a button, then cards; another page with a section of its own
+const PLAIN = { '/attend': `<div>\n<div class="hero">\n<div>\n<div>\n<picture>\n<source srcset="./media_1a2b3c.jpg?width=2000">\n<img loading="lazy" alt="x" src="./media_1a2b3c.jpg?width=750&#x26;format=jpg" width="1600" height="900">\n</picture>\n</div>\n</div>\n<div>\n<div>\n<h1 id="come">Come along</h1>\n<p>Join us for the day.</p>\n<p><strong><a href="/tickets">Get tickets</a></strong></p>\n</div>\n</div>\n</div>\n</div>\n<div class="dark" data-anchor="talks">\n<div class="cards">\n<div><div><p>Talks</p></div></div>\n<div><div><img src="./media_aa.jpg" alt="" width="550" height="300"></div><div><p>A talk</p><p><a href="/a">Read</a></p></div></div>\n<div><div><img src="./media_bb.jpg" alt="" width="550" height="300"></div><div><p>B talk</p><p><a href="/b">Read</a></p></div></div>\n</div>\n</div>`,
+  '/other': '<div>\n<h2>Our partners</h2>\n<p>They make it happen.</p>\n</div>' };
+const plainFetch = async (u) => { const p = new URL(u).pathname.replace(/\.plain\.html$/, ''); return PLAIN[p] ? new Response(PLAIN[p]) : new Response('', { status: 404 }); };
+const PLAN = JSON.stringify([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg" alt=""></div><div><p>C talk</p><p><a href="/c">Read</a></p></div></div>' }] },
+  { from: 0, edits: [{ find: "Join us for the day.", replace: 'Your day starts here.' }, { find: 'Get tickets', replace: 'Book a seat' }] }, { page: '/other', section: 0 }]);
 describe('the host: a variant', () => {
-  test('a whole page under the page\'s variants, never indexed, pointing at the page, the site\'s own images kept; the same slug replaces it', async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const origin = new URL(URL_ATTEND).origin;
-    const r = await host.made(DOC, 'variant', { slug: 'For Search!', title: 'Attend', intent: 'Leads with the offer.', audience: 'Phone visitors from Google search', signals: '86% leave without a click', html: `<div><div class="hero"><div><div><img src="./media_1a2b3c.jpg?width=750" alt="x"><img src="https://elsewhere.example/a.png"></div></div></div></div>` }, 'c1');
-    assert.match(r.text, /Variant "for-search" written for \/attend\/variants\/for-search/); const v = (await stored(ctx))[0].entries.at(-1).variant;
-    assert.match(v.html, new RegExp(`<img src="${origin}/media_1a2b3c\\.jpg\\?width=750" alt="x">`)); assert.doesNotMatch(v.html, /elsewhere/); assert.match(v.html, /<div>template<\/div><div>www-home<\/div><\/div><div><div>Robots<\/div><div>noindex, nofollow<\/div>/); assert.match(v.html, /<div>Canonical<\/div><div>https:/);
+  test('made from the page: its sections reordered, words and items replaced, another page\'s section copied; never indexed, pointing at the page; the same slug replaces it', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const origin = new URL(URL_ATTEND).origin;
+    const r = await host.made(DOC, 'variant', { slug: 'For Search!', title: 'Attend', intent: 'Leads with the offer.', audience: 'Phone visitors from Google search', signals: '86% leave without a click', sections: PLAN }, 'c1');
+    assert.match(r.text, /Variant "for-search" written for \/attend\/variants\/for-search: 3 sections \(the page's 1, 0; copied: \/other 0\)/); const v = (await stored(ctx))[0].entries.at(-1).variant;
+    assert.ok(v.html.indexOf('C talk') < v.html.indexOf('Your day starts here.') && v.html.indexOf('Your day starts here.') < v.html.indexOf('Our partners')); assert.doesNotMatch(v.html, /A talk|B talk|Join us/);
+    assert.match(v.html, new RegExp(`<img src="${origin}/media_1a2b3c\\.jpg" alt="x">`)); assert.match(v.html, /<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>anchor<\/div><div>talks<\/div>/);
+    assert.match(v.html, /<div>template<\/div><div>www-home<\/div><\/div><div><div>Robots<\/div><div>noindex, nofollow<\/div>/); assert.match(v.html, /<div>Canonical<\/div><div>https:/);
     assert.equal(v.audience, 'Phone visitors from Google search'); assert.equal(v.setId, 'vs_1');
-    await host.made(DOC, 'variant', { slug: 'for-search', title: 'Attend 2', intent: 'x', signals: 'y', html: '<div><p>a</p></div>' }, 'c2'); assert.equal((await stored(ctx))[0].entries.filter((e) => e.variant && !e.variant.replacedBy).length, 1);
-    assert.match((await host.made(DOC, 'variant', { slug: 'x', title: 't', intent: 'i', signals: 's', html: '<div><div class="carousel"></div></div>' }, 'c3')).text, /does not have: carousel/); });
+    await host.made(DOC, 'variant', { slug: 'for-search', title: 'Attend 2', intent: 'x', signals: 'y', sections: '[{"from": 0}]' }, 'c2'); assert.equal((await stored(ctx))[0].entries.filter((e) => e.variant && !e.variant.replacedBy).length, 1);
+    assert.match((await host.made(DOC, 'variant', { slug: 'x', title: 't', intent: 'i', signals: 's', sections: '[{"from": 5}]' }, 'c3')).text, /has no section 5 \(0 to 1\)\. Nothing was written/);
+    assert.match((await host.made(DOC, 'variant', { slug: 'x', title: 't', intent: 'i', signals: 's', sections: '[{"html": "<div class=\\"carousel\\"></div>"}]' }, 'c4')).text, /a block made in this run/); });
 });
 
-describe('the routes', () => {
-  test('variants are made in a thread of the page; the set is kept with each variant\'s last version; written, each is known by its own page', async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store);
-    const engine = { async start(o) { await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'Leads with the offer.', signals: 's', html: '<div><p>a</p></div>' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'One variant.', progress: (k, s) => host.progress(k, s) };
+describe('variant.mjs: a variant made from the page', () => {
+  const original = sectionsOf(PLAIN['/attend']); const read = async (p) => (PLAIN[p] ? sectionsOf(PLAIN[p]) : null);
+  test('the sections as authored: pictures as plain images with their size, the section\'s style written back as its metadata', () => {
+    assert.equal(original.length, 2); assert.match(original[0], /<img src="\.\/media_1a2b3c\.jpg" alt="x" width="1600" height="900">/); assert.doesNotMatch(original[0], /<picture>|<source|id="come"/);
+    assert.match(original[1], /<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>id<\/div>|<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>anchor/); });
+  test('every step checked: words found once, as written (a curly apostrophe for a straight one); structure never changed by an edit; items of the same shape', async () => {
+    const ok = await composeVariant([{ from: 0, edits: [{ find: 'Join us for the day.', replace: "It's on." }] }], { original, read }); assert.equal(ok.sections, 1); assert.deepEqual(ok.cut, [1]);
+    const curly = sectionsOf('<div><p>We’re here.</p></div>'); assert.ok((await composeVariant([{ from: 0, edits: [{ find: "We're here.", replace: 'Here.' }] }], { original: curly })).html);
+    assert.match((await composeVariant([{ from: 0, edits: [{ find: 'nowhere', replace: 'x' }] }], { original, read })).error, /is not in it, written exactly so/);
+    assert.match((await composeVariant([{ from: 1, edits: [{ find: 'Read', replace: 'x' }] }], { original, read })).error, /is in it 2 times/);
+    assert.match((await composeVariant([{ from: 0, edits: [{ find: 'Come along', replace: 'x</h1></div></div><div><div class="cards">' }] }], { original, read })).error, /never a section's or a block's structure/);
+    assert.match((await composeVariant([{ from: 0 }, { from: 0 }], { original, read })).error, /section 0 is in the plan twice/);
+    assert.match((await composeVariant([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><p>no picture</p></div><div><p>x</p></div></div>' }] }], { original, read })).error, /has no picture; every row it replaces has one/);
+    assert.match((await composeVariant([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg"></div></div>' }] }], { original, read })).error, /has 1 cell\(s\); the rows it replaces have 2/);
+    assert.match((await composeVariant([{ from: 1, rows: [{ block: 'columns', first: 0 }] }], { original, read })).error, /no block "columns" in it \(it has cards, section-metadata\)/);
+    assert.match((await composeVariant([{ page: '/nope', section: 0 }], { original, read })).error, /nothing could be read at \/nope/);
+    assert.match((await composeVariant('nope', { original, read })).error, /JSON/); });
+});
+
+describe('usage.mjs: the site\'s content, for a variant', () => {
+  const html = `<div><h1>Retirement Planning</h1><h2>Plan for a comfortable retirement</h2><div class="cards topic"><div><div><picture><img src="./media_11aa.jpg?width=750" width="550" height="300" alt=""></picture></div><div><p>Retirement planning</p><h3><a href="/fp/rp/no-excuses">No Excuses</a></h3><p>It is never too late (or early) to save for retirement.</p><p><a href="/fp/rp/no-excuses">Learn more</a></p></div></div></div><div class="hero landing"><div><div><img src="./media_22bb.jpg" width="1500" height="400" alt="A couple on a dock"></div></div></div></div>`;
+  const content = [contentOf('/fp/retirement-planning', html), contentOf('/my-membership', '<div><h1>My Membership</h1></div>')];
+  test('a page\'s title, headings, items (picture, label, title, link) and large pictures', () => {
+    const c = content[0]; assert.equal(c.title, 'Retirement Planning'); assert.deepEqual(c.items, [{ block: 'cards topic', title: 'No Excuses', label: 'Retirement planning', text: 'It is never too late (or early) to save for retirement.', href: '/fp/rp/no-excuses', img: { src: '/media_11aa.jpg', w: 550, h: 300, alt: '' } }]);
+    assert.deepEqual(c.pictures, [{ src: '/media_22bb.jpg', w: 1500, h: 400, alt: 'A couple on a dock' }]); });
+  test('found by its words, best first; what the agent reads names each picture with its size', () => {
+    const f = findContent(content, 'retirement savings'); assert.equal(f.pages[0].path, '/fp/retirement-planning'); assert.equal(f.items[0].title, 'No Excuses'); assert.equal(f.pictures[0].src, '/media_22bb.jpg');
+    const t = contentText(f, 'retirement savings'); assert.match(t, /"No Excuses" \[Retirement planning\] → \/fp\/rp\/no-excuses; picture \.\/media_11aa\.jpg \(550×300\)/); assert.match(t, /\.\/media_22bb\.jpg \(1500×400, "A couple on a dock"\) on \/fp\/retirement-planning/);
+    assert.match(contentText(findContent(content, 'zebra'), 'zebra'), /Nothing on the site's pages/); });
+});
+
+describe('a store that reads stale right after a run', () => {
+  test('the set keeps every variant the run streamed, even when the thread read after it is the thread as it was before', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const real = ctx.store.get.bind(ctx.store); let before = null; let stale = false; ctx.store.get = async (k) => (stale && k === THREADS_KEY ? JSON.parse(JSON.stringify(before)) : real(k));
+    const engine = { async start(o) { before = await real(THREADS_KEY); await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'Leads with the offer.', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
+      tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => { stale = true; return 'One variant.'; }, progress: (k, s) => host.progress(k, s) };
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
-    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one for search visitors', n: 1 }); const out = []; for await (const x of r.stream) out.push(x); return out; });
-    const set = ev.at(-1).set; assert.equal(ev.at(-1).type, 'set'); assert.match(set.variants[0].path, /^\/attend\/variants\/set-[a-z0-9]{6}\/for-search$/); assert.equal(set.folder, set.variants[0].path.replace(/\/for-search$/, '')); assert.equal(set.variants[0].html, undefined);
-    assert.equal((await quiet(() => post(ctx, 'variants', {}))).body.sets.length, 1);
-    const w = await quiet(() => post(ctx, 'variants/written', { setId: set.id, urls: { [set.variants[0].path]: 'https://main--site--org.aem.page/attend/variants/for-search' }, branch: 'sl-attend-variants' })); assert.equal(w.body.sets[0].variants[0].url, 'https://main--site--org.aem.page/attend/variants/for-search');
-    assert.equal((await quiet(() => post(ctx, 'variants/make', { followUp: '' }))).status, 400); });
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one for search visitors', n: 1, blocks: ['hero', 'cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    assert.ok(ev.some((x) => x.type === 'result' && x.entry.variant), 'the run streamed its variant'); assert.deepEqual(ev.at(-1).set.variants.map((v) => v.slug), ['for-search']); });
 });
 
 describe('variants made from what the creator knows', () => {
@@ -68,5 +109,7 @@ describe('variants made from what the creator knows', () => {
     const engine = { async start(o) { calls.push(o); host2.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host2.progress(k, s) };
     host2.attach(engine); ctx2.engine = engine; ctx2.waitUntil = () => {};
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per group', context: 'Group A: 40% of members', n: 2 }); for await (const _ of res.stream); });
-    assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); });
+    assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); assert.equal(calls[0].doc.n, 2);
+    // no count given: Stardust makes one for each audience it finds in what the creator gave
+    await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
 });

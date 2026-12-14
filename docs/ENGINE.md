@@ -32,7 +32,13 @@ or attachments, and the repair round after the page check, still take the one-ca
   visitors that behave differently enough to be worth a variant; from them, the default follow-up, which the creator edits and adds
   context to. Then a run of its own kind (`variantsExtension`, route `variants/make`) reads the page as authored, the design system and
   the site, makes the blocks the variants need, and writes N variants (`make_variant`): each a whole page under `<page>/variants/<slug>`,
-  never indexed and pointing at the page, using the page's and the site's own images, with its intent, its audience, the facts it rests
+  made from the page itself (`variant.mjs`). The request carries the page's sections, numbered, as authored; a variant is a plan of
+  sections: the page's own by number, in the order its intent needs, or one copied whole from another of the site's pages
+  (`read_sections`), with words replaced inside a section (a heading, a line, a button, a link, a picture) and a block's items swapped
+  for items of the same shape. The server builds the document from the plan and refuses any step that does not hold (words not found
+  once, an edit that changes a block, a row unlike the rows it replaces, a section used twice), so the page only changes in ways the site
+  already draws. What a variant shows for its group comes from the site's content (`find_content`: its pages, the items they list with
+  their pictures and links, its large pictures, read with the block usage below). Each variant is never indexed and points at the page, using the page's and the site's own images, with its intent, its audience, the facts it rests
   on and the rules it bends. A save module writes the set (`pages/write` with `pages`: every document, their new blocks on one branch);
   the canvas then shows the original and the variants as frames, desktop or phone, to select and open, each with its card (why it is
   there), which the variant's own page shows too (`variants/explain`).
@@ -44,7 +50,8 @@ or attachments, and the repair round after the page check, still take the one-ca
   A look of a block made in Stardust is a patch: the model writes the look's CSS only, and the host adds it to the block (marked with
   the look's name, so a later layer takes its place) and declares it in the block's contract.
 - **Blocks written the way the site writes them** (`usage.mjs`): Stardust reads the site's pages (its index, else its sitemap, else
-  following its links), sees which looks each block is used with and how often, and keeps an example of each. A new page or a set of
+  following its links; 100 pages at most), sees which looks each block is used with and how often, and keeps an example of each,
+  along with what each page offers (its title, headings, the items its blocks list, its large pictures) for `find_content`. A new page or a set of
   variants gets that list with the request, `read_block_examples` gives the examples, and a block written in a way the site never writes
   it (it uses the block at least three times, never like that) is refused, with how the site does write it.
 - **Stardust looks at what it made** and fixes it, once: after a look or a block on a canvas, the overlay takes a picture of each new
