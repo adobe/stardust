@@ -32,6 +32,7 @@ import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH } from './newpage.mjs';
 import { dataView, signalsText } from './signals.mjs';
+import { siteUsage, examplesText, usageText, offPattern } from './usage.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 
@@ -120,6 +121,9 @@ const locks = new Map();
 const locked = (key, fn) => { const run = (locks.get(key) || Promise.resolve()).then(fn, fn); locks.set(key, run.catch(() => {})); return run; };
 // runs: where the list of open runs is kept (default the store; a Worker's Durable Object passes its own storage, strongly consistent, since
 // a stale read of KV right after a restart could drop runs from the list and leave them unsettled)
+// how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
+async function usageForUrl(store, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
+  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get }).catch(() => null))?.usage || null; }
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch } = {}) {
   const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
@@ -129,6 +133,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (thread) f.thread = thread; if (doneSub != null) f.doneSub = doneSub; feed.set(k, f); };
   const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); return f ? { items: f.items.filter((i) => i.seq > since), seq: f.seq, thread: f.thread || null, doneSub: f.doneSub } : null; };
   const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
+  // how the doc's site writes its blocks (usage.mjs), read when first asked and kept a day
+  const usageFor = (doc) => usageForUrl(store, doc.url, get);
+  const examples = async (doc, block) => examplesText(await usageFor(doc), String(block || '').toLowerCase());
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
     const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
@@ -159,7 +166,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // the whole new page (use case 1): its document, checked in code (newpage.mjs); called again it takes the place of the one before
     if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
-      const d = pageDocOf(args, { known, images: doc.images || [] }); if (d.error) return { text: `${d.error} Nothing was written.` };
+      const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId } };
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
@@ -168,7 +175,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (kind === 'variant') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const slug = String(args.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!/^[a-z]/.test(slug)) return { text: 'The variant needs a slug: lowercase words joined by hyphens.' };
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]); const path = `${doc.variantsBase}/${slug}`;
-      const d = pageDocOf(args, { known, site: doc.url, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
+      const d = pageDocOf(args, { known, site: doc.url, usage: await usageFor(doc), meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), callId };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;
       const e = { id: mkId('e'), author: 'stardust', text: words(`${d.title}: ${args.intent || ''}`, 40), at: now(), variant: v }; t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
@@ -181,6 +188,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     else if (kind === 'place') { const name = String(args.block || ''); const p = await pack(doc); const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {})]);
       if (!BLOCK_NAME.test(name) || !known.has(name)) return { text: `"${clip(name, 40)}" is not one of the site's blocks (${[...known].slice(0, 30).join(', ') || 'none known'}): nothing was placed. When none fits, use new_block.` };
       const sm = sampleOf(args.html, name); if (sm.error) return { text: `${sm.error} Nothing was placed.` }; if (!doc.target?.selector) return { text: 'There is no selection to place it by: nothing was placed.' };
+      { const cls = (/^<div class="([^"]+)"/.exec(sm.html)?.[1] || '').split(/\s+/); const why = offPattern(await usageFor(doc), name, cls.slice(1)); if (why) return { text: `${why} Nothing was placed.` }; }
       reach = null; ops = [{ op: 'block', target: doc.target.selector, position: args.where === 'before' ? 'beforebegin' : 'afterend', block: name, html: sm.html }];
       if (args.title) { const tt = clip(String(args.title).replace(/[✦.]+$/g, '').trim(), 60); if (tt) t.title = tt; } }
     // none fits: the request goes to a new block's canvas (the card links to it), which says when the block is made
@@ -238,7 +246,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     let j; try { j = await r.json(); } catch { return `${p} is not JSON.`; } const sheets = j[':names'] ? j[':names'].map((n) => [n, j[n]]) : [['data', j]];
     return sheets.map(([n, sh]) => { const rows = Array.isArray(sh?.data) ? sh.data : []; const cols = sh?.columns || Object.keys(rows[0] || {});
       return `${sheets.length > 1 ? `Sheet "${n}": ` : ''}${sh?.total ?? rows.length} rows; columns: ${cols.join(', ')}.\nFirst rows:\n${rows.slice(0, 12).map((x) => JSON.stringify(Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clip(v, 120)])))).join('\n')}`; }).join('\n\n'); };
-  return { pack, made, site, contractText, designFor, attach: (e) => { engine = e; }, started, progress };
+  return { pack, made, site, examples, contractText, designFor, attach: (e) => { engine = e; }, started, progress };
 }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
@@ -260,7 +268,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_variants: 'Planning the variants' };
+const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_variants: 'Planning the variants', read_block_examples: 'Reading how the site writes a block' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -303,7 +311,8 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null };
     const given = [ds.pack ? `The site's design system and this block's contract (already read for you):\n${designFor(ds.pack, { block: o.canvas, task: 'generate' })}` : '', doc.html ? `The ${o.canvas} block as rendered (instance classes: ${(o.own || []).join(' ') || 'default'}; looks it has: ${(o.looks || []).join(', ') || 'none besides the default'}):\n${clip(doc.html, 6000)}\nIts CSS:\n${clip(doc.css, 6000)}` : ''].filter(Boolean).join('\n\n');
     const input = `${o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text}${given ? `\n\n${given}` : ''}`;
-    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input, target: { selector: t.selector, html: doc.html, css: '' } });
+    const rv = reviewOf(body.review);
+    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input: rv ? reviewInput(input, rv) : input, target: { selector: t.selector, html: doc.html, css: '' } });
   })() };
 }
 // the canvas of a new block: what the thread made so far (its last block, its CSS from the change) and the site's blocks a new name must not be
@@ -321,7 +330,8 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
     const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
     const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block` : ': make it with make_block'}.)${given ? `\n\n${given}` : ''}`;
-    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input, target: { selector: t.selector, html: '', css: '' } });
+    const rv = reviewOf(body.review);
+    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input: rv ? reviewInput(input, rv) : input, target: { selector: t.selector, html: '', css: '' } });
   })() };
 }
 // what a variant keeps of the page's own metadata: how the site draws it (its template, theme, alert banner, footer variant, breadcrumb…), not
@@ -348,12 +358,25 @@ async function variantsMake(ctx, page, body) {
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, signals: data ? signalsText(data) : '', pageMeta: pageMetaOf(body.pageMeta), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
-    const input = `The creator's intent for the variants:\n${followUp}${more ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change): cite it as given, never extend it with invented figures:\n${more}` : ''}${data ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
+    const usage = await usageForUrl(ctx.store, doc.url); const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often); write each one with looks it uses, as read_block_examples shows:\n${usageText(usage)}` : '';
+    const input = `The creator's intent for the variants:\n${followUp}${how}${more ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change): cite it as given, never extend it with invented figures:\n${more}` : ''}${data ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
     yield* engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } });
     // the set as made: each variant's last version, kept for the page canvas and the explain card
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); for (const e of ft?.entries || []) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, (({ html, callId, ...v }) => v)(e.variant));
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()] }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
+    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()] }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     yield { type: 'set', set: sets.at(-1) }; })() };
+}
+async function variantsReview(ctx, page, body) {
+  if (!ctx.engine) return err('Page variants need Stardust\'s engine, which is off on this server.', 409); const rv = reviewOf(body.review); if (!rv) return err('Nothing to look at.');
+  const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; const set = sets.find((x) => x.id === body.setId); if (!set?.doc) return err('no such set of variants', 404);
+  const threads = await loadThreads(ctx, page.id); const t = threads.find((x) => x.id === set.threadId); if (!t?.engine?.conv) return err('That set has no conversation to go on with.', 409);
+  t.entries.push({ id: mkId('e'), author: 'designer', text: 'Look at the variants as written, and fix what is off.', at: now(), review: true }); await saveThreads(ctx, page.id, threads);
+  return { stream: (async function* () { yield* engineStream(ctx, page.id, t, 'review', { kind: 'variants', doc: set.doc, input: reviewInput('These are the variants as written, each in its frame (desktop width).', rv), target: { selector: 'main', html: '', css: '' } });
+    // the set again: each variant's last version (a revision takes the earlier one's place); the revised ones named, to be written again
+    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const since = ft.entries.findLastIndex((e) => e.review);
+    for (const [i, e] of (ft?.entries || []).entries()) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { v: (({ html, callId, ...v }) => v)(e.variant), html: e.variant.html, fresh: i > since });
+    const all = (await ctx.store.get(varKey(ctx, page.id))) || []; const cur = all.find((x) => x.id === set.id); if (cur) { const urls = Object.fromEntries((cur.variants || []).map((v) => [v.path, v.url])); cur.variants = [...vs.values()].map(({ v }) => ({ ...v, ...(urls[v.path] ? { url: urls[v.path] } : {}) })); await ctx.store.put(varKey(ctx, page.id), all); }
+    yield { type: 'revised', setId: set.id, pages: [...vs.values()].filter((x) => x.fresh).map(({ v, html }) => ({ path: v.path, html, slug: v.slug })) }; })() };
 }
 // A new page: a thread of the page it was started from holds the request (its words, its attachments) and the engine's run, which makes the
 // blocks it needs and the document; writing the document (DA, its images, the branch of its new blocks) is the save module's (pages/write)
@@ -373,13 +396,20 @@ async function newPage(ctx, page, body) {
     const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', path, images, ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     const files = piInput((pk?.content || []).filter((b) => b.type === 'image' || b.type === 'text'));
-    const input = [{ type: 'text', text: `The creator's request for a new page at ${path}, started from the page ${new URL(doc.url).pathname}:\n\n${intent}` }, ...(Array.isArray(files) ? files : [])];
+    const usage = await usageForUrl(ctx.store, doc.url); const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often); write each one with looks it uses, as read_block_examples shows:\n${usageText(usage)}` : '';
+    const input = [{ type: 'text', text: `The creator's request for a new page at ${path}, started from the page ${new URL(doc.url).pathname}:\n\n${intent}${how}` }, ...(Array.isArray(files) ? files : [])];
     yield* engineStream(ctx, page.id, t, intent, { kind: 'newpage', doc, input, target: { selector: 'main', html: '', css: '' } }); })() };
 }
 // the site's blocks the overlay knows, and the ones made in Stardust (their sample content), for a page request that may place one
 const pageBlocks = (body) => { const names = [...new Set((Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 200);
   const made = (Array.isArray(body.made) ? body.made : []).filter((m) => typeof m?.name === 'string' && BLOCK_NAME.test(m.name)).slice(0, 12).map((m) => ({ name: m.name, title: clip(m.title || m.name, 80), sample: clip(m.sample, 6000) }));
   return { blocks: names, made }; };
+// A look at what was made (the overlay's pictures of its frames, and what it measured on them): up to 18 JPEG pictures and 20 findings
+const reviewOf = (r) => { if (!r || typeof r !== 'object') return null; const images = (Array.isArray(r.images) ? r.images : []).filter((x) => typeof x?.data === 'string' && x.data.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.data.slice(0, 200))).slice(0, 18)
+  .map((x) => ({ data: x.data, label: clip(x.label, 160) })); const findings = (Array.isArray(r.findings) ? r.findings : []).map((f) => clip(f, 300)).filter(Boolean).slice(0, 20); return images.length || findings.length ? { images, findings } : null; };
+const REVIEW_ASK = 'Look at what you made, as it is drawn (the pictures), and at what was measured on it. If something is off (a block written or laid out unlike the site, text hard to read, an element out of line, something missing or broken), fix it now with the same tool, once; if it is right, say so in one sentence. Say what you fixed and why.';
+// Pi's input for a request that comes with a review: the words, what was measured, then each picture with its label
+const reviewInput = (text, review) => [{ type: 'text', text: `${text}\n\n${REVIEW_ASK}${review.findings.length ? `\n\nMeasured on the drawn result:\n- ${review.findings.join('\n- ')}` : ''}` }, ...review.images.flatMap((im) => [{ type: 'text', text: im.label || 'As drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }])];
 // the one-call request's content (text, and the screenshot as Anthropic's image block) as Pi's input
 const piInput = (u) => (typeof u === 'string' ? u : (u || []).map((b) => (b.type === 'image' ? { type: 'image', data: b.source?.data || '', mimeType: b.source?.media_type || 'image/jpeg' } : { type: 'text', text: String(b.text || '') })));
 // the host starts again: the runs it left open settle as they finish
@@ -578,6 +608,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); const c = ds.pack?.components?.[block];
     return ok({ state: ds.state, contract: c?.contract || null }); }
+  // whether a branch's code has reached its preview (an Edge Delivery host only): its scripts answer
+  if (route === 'site/ready') { let u; try { u = new URL(String(body.page || '')); } catch { return err('no page'); } if (!/^[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)$/.test(u.hostname)) return err('not an Edge Delivery page');
+    const r = await fetch(`${u.origin}/scripts/scripts.js`, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null); return ok({ ready: !!r?.ok }); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
   if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
@@ -643,7 +676,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
-  if (route === 'variants') { const bad = needPage(); if (bad) return bad; return ok({ sets: (await ctx.store.get(varKey(ctx, pid))) || [] }); }
+  if (route === 'variants') { const bad = needPage(); if (bad) return bad; return ok({ sets: ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st) }); }
+  // a look at the variants as written (the overlay's pictures of each frame): the same conversation fixes what is off, once
+  if (route === 'variants/review') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsReview(ctx, page, body); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
     const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) v.url = urls[v.path]; if (typeof body.branch === 'string') set.branch = clip(body.branch, 80);
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(`variantof:${site.org}/${site.site}${v.path}${ctx.space ? `:${ctx.space}` : ''}`, { page: url.split(/[?#]/)[0], ...v, html: undefined }); return ok({ sets }); }
@@ -722,7 +757,9 @@ async function reply(ctx, page, body) {
   const text = clip(body.text, 2000) || (pk?.refs.some((r) => r.kind !== 'file') ? 'Infuse this.' : 'Use the attachment.');
   const listed = refs.length ? await boardList(ctx, body.board) : [];
   const shown = (pk?.refs || []).map((r) => { const e = listed.find((x) => x.id === r.id) || r; return r.kind === 'file' ? { id: r.id, label: r.label, host: '', thumb: r.thumb || '', file: r.mime || 'file' } : { id: r.id, label: e.label, host: e.live?.host && !e.live.miss ? e.live.host : e.source.host, thumb: e.thumb }; });
-  t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}) }); await saveThreads(ctx, pid, threads);
+  // a review Stardust asked for itself (it looks at what it made): kept in the thread as such, not as the designer's words
+  const review = reviewOf(body.review);
+  t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}), ...(review ? { review: true } : {}) }); await saveThreads(ctx, pid, threads);
   if (refs.length) { const r = await stardustReply(ctx, page, body, t, threads, text, refs); return r.stream ? { stream: (async function* () { yield { type: 'agent', agent: 'stardust' }; yield* r.stream; })() } : r; }
   // Who answers: OpTel when the question is about visitors (this page or anywhere on the site; needs the site's key here),
   // Stardust for the rest. @OpTel / @Stardust decide; otherwise a short model call (already made by the overlay via `route`, else here).

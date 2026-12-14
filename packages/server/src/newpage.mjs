@@ -11,7 +11,9 @@
  */
 // A new page (GENERATION.md use case 1, C5 make_sections): the document the agent wrote, checked in code before it is written. Sections as the
 // site's documents have them (default content, blocks as authored rows, section metadata); every block one the site has or one made in the
-// same request; images only the ones the creator attached; no script, no handler; the page's title and description as its metadata.
+// same request, written the way the site writes it (usage.mjs); images only the ones the creator attached; no script, no handler; the page's
+// title and description as its metadata.
+import { offPattern } from './usage.mjs';
 
 export const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -28,14 +30,15 @@ export function cleanMarkup(html) {
 
 // { title, description, html } → { html (the DA document), title, blocks, images, sections, left } or { error }. known: the block names the page may
 // use; images: the attached ones ({ n, label, url })
-export function pageDocOf({ title, description, html }, { known = new Set(), images = [], site = null, meta = {} } = {}) {
+export function pageDocOf({ title, description, html }, { known = new Set(), images = [], site = null, meta = {}, usage = null } = {}) {
   const tt = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 140); if (!tt) return { error: 'The page needs a title.' };
   const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const body = cleanMarkup(String(html || '').slice(0, 200000)).replace(/^[\s\S]*?<main[^>]*>|<\/main>[\s\S]*$/gi, '').trim();
   let sections = topDivs(body); if (!sections.length) return { error: 'The page has no sections: each section is a <div>, its blocks <div class="name"> inside it.' };
-  const left = []; const used = new Set(), unknown = new Set(), att = new Set();
+  const left = []; const used = new Set(), unknown = new Set(), att = new Set(), odd = [];
   sections = sections.map((sec) => { const inner = sec.replace(/^<div\b[^>]*>/i, '').replace(/<\/div>$/i, '');
-    for (const b of topDivs(inner)) { const name = /^<div\s+class\s*=\s*["']\s*([a-z0-9-]+)/i.exec(b)?.[1]?.toLowerCase(); if (!name) continue; if (DOC_BLOCKS.has(name)) continue; if (known.has(name)) used.add(name); else unknown.add(name); }
+    for (const b of topDivs(inner)) { const cls = (/^<div\s+class\s*=\s*["']([^"']+)["']/i.exec(b)?.[1] || '').toLowerCase().split(/\s+/).filter(Boolean); const name = cls[0]; if (!name) continue; if (DOC_BLOCKS.has(name)) continue;
+      if (known.has(name)) { used.add(name); const why = offPattern(usage, name, cls.slice(1)); if (why && !odd.includes(why)) odd.push(why); } else unknown.add(name); }
     // images: an attached one by its number (attachment:N), never another
     const out = inner.replace(/<img\b[^>]*>/gi, (tag) => { const src = /\ssrc\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; const n = /^attachment:(\d+)$/.exec(src)?.[1];
       // a variant may show the site's own images (its media, on its own origin), written with the page's address
@@ -43,6 +46,7 @@ export function pageDocOf({ title, description, html }, { known = new Set(), ima
       const im = n && images.find((x) => String(x.n) === n); if (!im) { left.push(site ? 'an image that is not the site\'s own was left out' : 'an image that was not attached was left out'); return ''; } att.add(im.n); const alt = /\salt\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; return `<img src="attachment:${im.n}" alt="${esc(alt)}">`; });
     return `<div>${out}</div>`; });
   if (unknown.size) return { error: `The page uses blocks the site does not have: ${[...unknown].join(', ')}. Use one of the site's blocks, or make it first with make_block.` };
+  if (odd.length) return { error: `Blocks written the way this site never writes them: ${odd.join(' ')}` };
   const rows = [['Title', tt], ...(desc ? [['Description', desc]] : []), ...Object.entries(meta).filter(([, v]) => v)].map(([k, v]) => `<div><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join('');
   sections[sections.length - 1] = sections[sections.length - 1].replace(/<\/div>$/, `<div class="metadata">${rows}</div></div>`);
   return { html: `<body><header></header><main>${sections.join('')}</main><footer></footer></body>`, title: tt, description: desc, blocks: [...used], images: [...att], sections: sections.length, left: [...new Set(left)] };

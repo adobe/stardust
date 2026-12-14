@@ -43,6 +43,17 @@ or attachments, and the repair round after the page check, still take the one-ca
   rule as soon as it is complete. The design system, the block and its contract come with the request, so it reads less before making.
   A look of a block made in Stardust is a patch: the model writes the look's CSS only, and the host adds it to the block (marked with
   the look's name, so a later layer takes its place) and declares it in the block's contract.
+- **Blocks written the way the site writes them** (`usage.mjs`): Stardust reads the site's pages (its index, else its sitemap, else
+  following its links), sees which looks each block is used with and how often, and keeps an example of each. A new page or a set of
+  variants gets that list with the request, `read_block_examples` gives the examples, and a block written in a way the site never writes
+  it (it uses the block at least three times, never like that) is refused, with how the site does write it.
+- **Stardust looks at what it made** and fixes it, once: after a look or a block on a canvas, the overlay takes a picture of each new
+  frame as drawn (the extension's capture of the tab) and measures it (blocks the site's code left undecorated, what spills out
+  sideways, text below its contrast), and the same thread is asked to fix what is off (`review` on the request: pictures and findings);
+  after a set of variants is written, the overlay looks at each one in its frame (down to its third screen where the frame is on the
+  site's own address, and measured there; only its top on a branch's address), after a new branch's code has reached its preview, and
+  the set's conversation fixes what is off (`variants/review`), the fixed pages written again. The thread shows the review as Stardust's
+  own step.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine
