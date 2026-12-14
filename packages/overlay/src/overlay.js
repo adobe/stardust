@@ -905,6 +905,7 @@
     if (!doc.getElementById('sl-pv-build')) { const st = doc.createElement('style'); st.id = 'sl-pv-build'; st.textContent = PV_BUILD_CSS; doc.head.append(st); }
     el._b = { doc, main, secs, n: 0, placed: [], top: -1, now: null, cut: false }; return el._b; }
   // the plan so far, applied to a building frame; final: the variant is made (what the plan leaves out folds away)
+  const pvEmpty = (nd) => !nd.textContent.trim() && !nd.querySelector('img, video, iframe, picture'); // a section the page's metadata leaves empty
   function pvBuild(el, plan, final = false) { if (plan != null) el._plan = plan; if (final) el._final = true; const b = pvBuildInit(el); if (!b) return; const slug = el._slug || ''; const { done, cur } = pvPlanParse(el._plan);
     for (let k = b.n; k < done.length; k += 1) { const e = done[k] || {}; let node = null, what = '';
       if (Number.isInteger(e.from) && b.secs[e.from] && !b.placed.includes(b.secs[e.from])) { node = b.secs[e.from]; const name = pvSecName(node, e.from); let missed = 0;
@@ -913,14 +914,13 @@
         node.classList.add('sl-on'); if (missed) { node.classList.remove('sl-on'); pvSweep(node); } const up = e.from < b.top; b.top = Math.max(b.top, e.from);
         what = `${name} ${up ? 'moved up' : 'kept'}${(e.edits || []).length ? ', its words rewritten' : ''}${rows.length ? ', its items being replaced' : ''}`; }
       else if (typeof e.page === 'string' || typeof e.html === 'string') { node = b.doc.createElement('div'); node.className = 'section sl-slot sl-on'; node.textContent = e.page ? `From ${e.page}` : 'A new block'; pvSweep(node); what = e.page ? `a section from ${e.page}` : 'a new block'; }
-      b.n = k + 1; if (!node) continue; b.placed.push(node); PV.say?.(`<b>${esc(slug)}</b>: ${esc(what)}`); }
+      b.n = k + 1; if (!node) continue; b.placed.push(node); if (!pvEmpty(node)) PV.say?.(`<b>${esc(slug)}</b>: ${esc(what)}`); }
     for (const nd of b.placed) b.main.append(nd); for (const nd of b.secs) if (!b.placed.includes(nd)) b.main.append(nd);
     // the section being written now: a moving light on it, while it is grey
     if (b.now && b.now !== b.secs[cur]) { b.now.classList.remove('sl-now'); if (!b.now.classList.contains('sl-wait') && b.now.classList.contains('sl-on')) pvSweep(b.now, false); }
     b.now = Number.isInteger(cur) && b.secs[cur] && !b.placed.includes(b.secs[cur]) ? b.secs[cur] : null; if (b.now) { b.now.classList.add('sl-now'); pvSweep(b.now); }
     for (const nd of b.placed) if (nd.classList.contains('sl-on') && !nd.querySelector(':scope > .sl-wait') && !nd.classList.contains('sl-slot')) pvSweep(nd, false);
-    const empty = (nd) => !nd.textContent.trim() && !nd.querySelector('img, video, iframe, picture'); // a section the page's metadata leaves empty
-    if (el._final && !b.cut) { b.cut = true; for (const nd of b.secs) if (!b.placed.includes(nd) && !empty(nd)) { PV.say?.(`<b>${esc(slug)}</b>: ${esc(pvSecName(nd, b.secs.indexOf(nd)))} cut`); pvSweep(nd, false); nd.style.maxHeight = `${nd.offsetHeight}px`; nd.classList.add('sl-cut'); requestAnimationFrame(() => { nd.style.maxHeight = '0px'; }); } }
+    if (el._final && !b.cut) { b.cut = true; for (const nd of b.secs) if (!b.placed.includes(nd) && !pvEmpty(nd)) { PV.say?.(`<b>${esc(slug)}</b>: ${esc(pvSecName(nd, b.secs.indexOf(nd)))} cut`); pvSweep(nd, false); nd.style.maxHeight = `${nd.offsetHeight}px`; nd.classList.add('sl-cut'); requestAnimationFrame(() => { nd.style.maxHeight = '0px'; }); } }
     const hd = el.querySelector('.hd .st'); const pg = el.querySelector('.hd .pg b'); const n = b.placed.length; if (pg) pg.style.width = `${Math.min(100, Math.round((n / Math.max(n, b.secs.length)) * 100))}%`;
     if (hd && el.dataset.state === 'making') hd.textContent = `Building · ${n} section${n === 1 ? '' : 's'}`; setTimeout(() => el._measure?.(), 900); }
   // a frame's page swapped for another (the written variant, a revision): the new one loads under the old, then takes its place with one pulse
