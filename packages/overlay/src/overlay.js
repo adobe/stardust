@@ -803,7 +803,10 @@
 .sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600}.sl-pv-frame .hd .sp{flex:1}
 .sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
 .sl-pv-frame .box{position:relative;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(20,30,70,.14),0 8px 28px rgba(21,30,66,.08);cursor:pointer}.sl-pv-frame.sel .box{box-shadow:0 0 0 2px var(--pv-sel),0 8px 28px rgba(21,30,66,.12)}
-.sl-pv-frame iframe{border:0;transform-origin:0 0;pointer-events:none;position:absolute;left:0;top:0;background:#fff}
+.sl-pv-frame.building .box{animation:sl-pv-glow 1.8s ease-in-out infinite}@keyframes sl-pv-glow{0%,100%{box-shadow:0 0 0 2px rgba(61,95,208,.35),0 8px 28px rgba(21,30,66,.08)}50%{box-shadow:0 0 0 4px rgba(61,95,208,.95),0 8px 28px rgba(61,95,208,.28)}}
+.sl-pv-frame.fresh .box{animation:sl-pv-pulse 1.4s ease 1}@keyframes sl-pv-pulse{0%{box-shadow:0 0 0 0 rgba(63,191,127,.95)}60%{box-shadow:0 0 0 18px rgba(63,191,127,0)}100%{box-shadow:0 1px 3px rgba(20,30,70,.14)}}
+.sl-pv-frame .hd .pg{flex:none;width:64px;height:4px;border-radius:2px;background:rgba(61,95,208,.18);overflow:hidden;align-self:center}.sl-pv-frame .hd .pg b{display:block;width:0;height:100%;background:var(--pv-sel);transition:width .5s ease}.sl-pv-frame:not(.building) .hd .pg{display:none}
+.sl-pv-frame iframe{transition:opacity .5s ease;border:0;transform-origin:0 0;pointer-events:none;position:absolute;left:0;top:0;background:#fff}
 .sl-pv-frame .box.ph{display:grid;place-items:start center;cursor:default;background:#f4f6fe}.sl-pv-frame .box.ph>div{position:sticky;top:0;display:flex;flex-direction:column;gap:6px;max-width:80%;padding-top:40px;text-align:center;color:#5d6382;font-size:13px}.sl-pv-frame .box.ph b{font-size:16px;color:#151e42}.sl-pv-frame .box.ph p{margin:0}
 .sl-pv-frame.planned.making .box.ph::after,.sl-pv-frame.planned.writing .box.ph::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.7) 50%,transparent 70%) 0 0/250% 100%;animation:sl-cv-shimmer 1.4s linear infinite}.sl-pv-frame.planned.made .box.ph{background:#eaf7ee}
 @keyframes sl-cv-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
@@ -858,7 +861,7 @@
   // on another address (a branch of its own) shows its first screen only.
   const PV_GAP = 56, PV_PAD = 32, PV_HD = 26;
   const pvW = () => (PV.dev === 'phone' ? 390 : PV.pageW || 1440); const pvVh = () => (PV.dev === 'phone' ? 844 : PV.vh || 900);
-  const pvItems = () => [...pvAll().map((f) => ({ ...f, kind: 'page' })), ...(PV.planned || []).map((v) => ({ key: `plan:${v.slug}`, kind: 'plan', v }))];
+  const pvItems = () => [...pvAll().map((f) => ({ ...f, kind: 'page' })), ...(PV.planned || []).map((v) => ({ key: `plan:${v.key || v.slug}`, kind: 'plan', v }))];
   const pvSrc = (f) => (PV.bust && !f.original ? `${f.url}${f.url.includes('?') ? '&' : '?'}r=${PV.bust}` : f.url);
   function pvZoom() { if (!PV.fit && PV.zoom) return PV.zoom; const fr = PV.root?.querySelector('.sl-pv-frames'); const n = Math.max(1, PV.items?.length || 1); const room = (fr?.clientWidth || innerWidth - 380) - PV_PAD * 2 - PV_GAP * (n - 1);
     return Math.max(0.05, Math.min(1, room / (n * pvW()))); }
@@ -867,32 +870,96 @@
     const walk = (rules) => { for (const r of rules) { const st = r.style; if (st) for (let i = 0; i < st.length; i += 1) { const pr = st[i]; const v = st.getPropertyValue(pr); if (/vh\b/.test(v)) st.setProperty(pr, fix(v), st.getPropertyPriority(pr)); } if (r.cssRules) walk(r.cssRules); } };
     for (const sh of doc.styleSheets) { try { walk(sh.cssRules); } catch {} }
     for (const el of doc.querySelectorAll('[style*="vh"]')) el.setAttribute('style', fix(el.getAttribute('style'))); }
-  function pvMeasure(el) { const fr = el.querySelector('iframe'); let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.documentElement) { el.dataset.top = '1'; return; }
-    const vh = pvVh(); const once = () => { if (!el.isConnected) return false; try { pvHold(doc, vh); const h = Math.max(vh, Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; fr.style.height = `${h}px`; pvLayout(); } } catch {} return true; };
-    let k = 0; const tick = () => { if (!once() || (k += 1) > 30) return; setTimeout(tick, k < 10 ? 500 : 1500); }; tick(); }
+  function pvMeasure(el, fr = el.querySelector('iframe:last-of-type')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.documentElement) { el.dataset.top = '1'; return; } delete el.dataset.top;
+    const vh = pvVh(); const once = () => { if (!el.isConnected || !fr.isConnected) return false; try { pvHold(doc, vh); const h = Math.max(vh, Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; el.querySelectorAll('iframe').forEach((f) => { f.style.height = `${h}px`; }); pvLayout(); } } catch {} return true; };
+    el._measure = once; let k = 0; const tick = () => { if (!once() || (k += 1) > 30) return; setTimeout(tick, k < 10 ? 500 : 1500); }; tick(); }
+  // A variant being built is drawn on the original page as its plan comes (the engine streams it while it writes it): every section grey at
+  // first; in the plan's order as its entries complete, each turning to colour when its change is applied (words replaced, a picture swapped);
+  // a block whose items are being replaced, a section copied from another page and the section being written now carry a moving light; what
+  // the plan leaves out folds away when the variant is made. Then the written page takes the frame's place, with one pulse.
+  const PV_BUILD_CSS = `main>.section{transition:filter .7s ease,opacity .7s ease}main>.section:not(.sl-on){filter:grayscale(1);opacity:.45}
+.sl-now,.sl-wait,.sl-slot{position:relative}.sl-sweep{position:absolute;inset:0;pointer-events:none;z-index:50;background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.65) 50%,transparent 75%) 0 0/250% 100%;animation:sl-sweep 1.5s linear infinite}
+@keyframes sl-sweep{from{background-position:120% 0}to{background-position:-120% 0}}.sl-slot{min-height:480px;display:grid;place-items:center;background:#e9edf7;color:#5d6382;font:600 30px/1.3 system-ui,sans-serif}
+.sl-cut{overflow:hidden!important;transition:max-height .8s ease,opacity .5s ease;opacity:0!important}.sl-hl{animation:sl-hl 2.2s ease 1}
+@keyframes sl-hl{0%,45%{background:rgba(255,214,90,.9);box-shadow:0 0 0 8px rgba(255,214,90,.9)}100%{background:transparent;box-shadow:0 0 0 0 transparent}}`;
+  // the entries of a plan written so far (each complete), and the one being written (its section, once it is there)
+  function pvPlanParse(str) { const t = String(str || ''); const start = t.indexOf('['); const done = []; if (start < 0) return { done, cur: null };
+    let depth = 0, inStr = false, bs = false, from = -1;
+    for (let i = start + 1; i < t.length; i += 1) { const c = t[i]; if (inStr) { if (bs) bs = false; else if (c === '\\') bs = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true; else if (c === '{' || c === '[') { if (!depth && c === '{') from = i; depth += 1; }
+      else if (c === '}' || c === ']') { if (!depth) break; depth -= 1; if (!depth && from >= 0) { try { done.push(JSON.parse(t.slice(from, i + 1))); } catch {} from = -1; } } }
+    const m = from >= 0 ? /"from"\s*:\s*(\d+)/.exec(t.slice(from)) : null; return { done, cur: m ? Number(m[1]) : null }; }
+  const pvText = (h) => (new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim();
+  const pvSweep = (node, on = true) => { const had = [...node.children].find((c) => c.classList?.contains('sl-sweep')); if (on && !had) { const d = node.ownerDocument.createElement('div'); d.className = 'sl-sweep'; node.append(d); } if (!on) had?.remove(); };
+  const pvHl = (node) => { if (!node) return; node.classList.remove('sl-hl'); void node.offsetWidth; node.classList.add('sl-hl'); setTimeout(() => node.classList.remove('sl-hl'), 2400); };
+  // one replacement of the plan, on the drawn page: a picture swapped, or the words found in one text of the section; false when not found
+  function pvEdit(doc, node, ed) { const find = String(ed?.find || ''), rep = String(ed?.replace || ''); const media = /media_[0-9a-f]+\.[a-z0-9]+/i;
+    const mf = media.exec(find)?.[0], mr = media.exec(rep)?.[0]; if (mf && mr) { const img = [...node.querySelectorAll('img')].find((i) => (i.getAttribute('src') || '').includes(mf)); if (!img) return false;
+      img.closest('picture')?.querySelectorAll('source').forEach((x) => x.remove()); img.removeAttribute('srcset'); img.src = new URL(`/${mr}`, doc.baseURI).href; pvHl(img); return true; }
+    const f = pvText(find), r = pvText(rep); if (!f) return true; const w = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let tn = w.nextNode(); tn; tn = w.nextNode()) { const v = tn.nodeValue; for (const ff of [f, f.replace(/'/g, '’'), f.replace(/’/g, "'")]) { const i = v.indexOf(ff); if (i < 0) continue;
+      tn.nodeValue = `${v.slice(0, i)}${r}${v.slice(i + ff.length)}`; const href = /href="([^"]+)"/.exec(rep)?.[1]; const a = tn.parentElement?.closest('a'); if (href && a) a.setAttribute('href', href); pvHl(tn.parentElement); return true; } }
+    return false; }
+  const pvSecName = (node, i) => { const h = node.querySelector('h1, h2, h3, h4'); const t = (h?.textContent || '').trim(); const blk = node.querySelector('[data-block-name]')?.dataset.blockName; return t ? `“${t.length > 40 ? `${t.slice(0, 39)}…` : t}”` : blk ? `the ${blk} section` : `section ${i + 1}`; };
+  function pvBuildInit(el) { if (el._b) return el._b; const fr = el.querySelector('iframe'); let doc = null; try { doc = fr?.contentDocument; } catch {} const main = doc?.querySelector('main'); const secs = main ? [...main.children].filter((x) => x.classList.contains('section')) : []; if (!secs.length) return null;
+    if (!doc.getElementById('sl-pv-build')) { const st = doc.createElement('style'); st.id = 'sl-pv-build'; st.textContent = PV_BUILD_CSS; doc.head.append(st); }
+    el._b = { doc, main, secs, n: 0, placed: [], top: -1, now: null, cut: false }; return el._b; }
+  // the plan so far, applied to a building frame; final: the variant is made (what the plan leaves out folds away)
+  function pvBuild(el, plan, final = false) { if (plan != null) el._plan = plan; if (final) el._final = true; const b = pvBuildInit(el); if (!b) return; const slug = el._slug || ''; const { done, cur } = pvPlanParse(el._plan);
+    for (let k = b.n; k < done.length; k += 1) { const e = done[k] || {}; let node = null, what = '';
+      if (Number.isInteger(e.from) && b.secs[e.from] && !b.placed.includes(b.secs[e.from])) { node = b.secs[e.from]; const name = pvSecName(node, e.from); let missed = 0;
+        for (const ed of [].concat(e.edits || [])) if (!pvEdit(b.doc, node, ed)) missed += 1;
+        const rows = [].concat(e.rows || []); for (const r of rows) { const cls = String(r?.block || '').trim().split(/\s+/).filter(Boolean); const blk = cls.length ? node.querySelector(cls.map((c) => `.${CSS.escape(c)}`).join('')) : null; if (blk) { blk.classList.add('sl-wait'); pvSweep(blk); } }
+        node.classList.add('sl-on'); if (missed) { node.classList.remove('sl-on'); pvSweep(node); } const up = e.from < b.top; b.top = Math.max(b.top, e.from);
+        what = `${name} ${up ? 'moved up' : 'kept'}${(e.edits || []).length ? ', its words rewritten' : ''}${rows.length ? ', its items being replaced' : ''}`; }
+      else if (typeof e.page === 'string' || typeof e.html === 'string') { node = b.doc.createElement('div'); node.className = 'section sl-slot sl-on'; node.textContent = e.page ? `From ${e.page}` : 'A new block'; pvSweep(node); what = e.page ? `a section from ${e.page}` : 'a new block'; }
+      b.n = k + 1; if (!node) continue; b.placed.push(node); PV.say?.(`<b>${esc(slug)}</b>: ${esc(what)}`); }
+    for (const nd of b.placed) b.main.append(nd); for (const nd of b.secs) if (!b.placed.includes(nd)) b.main.append(nd);
+    // the section being written now: a moving light on it, while it is grey
+    if (b.now && b.now !== b.secs[cur]) { b.now.classList.remove('sl-now'); if (!b.now.classList.contains('sl-wait') && b.now.classList.contains('sl-on')) pvSweep(b.now, false); }
+    b.now = Number.isInteger(cur) && b.secs[cur] && !b.placed.includes(b.secs[cur]) ? b.secs[cur] : null; if (b.now) { b.now.classList.add('sl-now'); pvSweep(b.now); }
+    for (const nd of b.placed) if (nd.classList.contains('sl-on') && !nd.querySelector(':scope > .sl-wait') && !nd.classList.contains('sl-slot')) pvSweep(nd, false);
+    const empty = (nd) => !nd.textContent.trim() && !nd.querySelector('img, video, iframe, picture'); // a section the page's metadata leaves empty
+    if (el._final && !b.cut) { b.cut = true; for (const nd of b.secs) if (!b.placed.includes(nd) && !empty(nd)) { PV.say?.(`<b>${esc(slug)}</b>: ${esc(pvSecName(nd, b.secs.indexOf(nd)))} cut`); pvSweep(nd, false); nd.style.maxHeight = `${nd.offsetHeight}px`; nd.classList.add('sl-cut'); requestAnimationFrame(() => { nd.style.maxHeight = '0px'; }); } }
+    const hd = el.querySelector('.hd .st'); const pg = el.querySelector('.hd .pg b'); const n = b.placed.length; if (pg) pg.style.width = `${Math.min(100, Math.round((n / Math.max(n, b.secs.length)) * 100))}%`;
+    if (hd && el.dataset.state === 'making') hd.textContent = `Building · ${n} section${n === 1 ? '' : 's'}`; setTimeout(() => el._measure?.(), 900); }
+  // a frame's page swapped for another (the written variant, a revision): the new one loads under the old, then takes its place with one pulse
+  // a variant's plan, drawn in the frame set for it: the frame planned under its name, else the first planned frame not yet taken
+  function pvDraft(callId, slug, plan, final) { PV.drafts ||= new Map(); const P = PV.planned || []; // by its name first (a call's id can change while it is written)
+    const pl = (slug && P.find((v) => v.slug === slug)) || (callId && PV.drafts.get(callId)) || P.find((v) => !v.callId); if (!pl) return; if (callId) { pl.callId ||= callId; PV.drafts.set(callId, pl); }
+    if (final && slug) pl.slug = slug; const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === `plan:${pl.key || pl.slug}`); if (!el) return; if (slug) el._slug = slug; pvBuild(el, plan, final); }
+  // the frames settled: no page still taking another's place
+  const pvSettled = async () => { for (let i = 0; i < 40 && [...(PV.root?.querySelectorAll('.sl-pv-frame .box') || [])].some((bx) => bx.querySelectorAll('iframe').length > 1); i += 1) await pause(500); };
+  function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
+    nx.style.cssText = `width:${pvW()}px;height:${old[0]?.style.height || `${pvVh()}px`};opacity:0`; box.append(nx); pvLayout();
+    nx.addEventListener('load', () => { pvMeasure(el, nx); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
+  const pvHead = (it) => (it.kind === 'plan' ? `<b>${esc(it.v.slug)}</b><span class="aud">${esc(it.v.for || '')}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
+    : `<b>${esc(it.original ? 'Original' : it.v.slug)}</b><span class="aud">${esc(it.original ? 'as it is today' : it.v.audience || it.v.intent || '')}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
   function pvFrames() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world) return; const all = pvAll(); const items = pvItems(); PV.items = items; const W = pvW(), vh = pvVh();
     PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
     { const runs = pvRuns().length; const e = PV.root.querySelector('[data-pv=earlier]'); e.hidden = runs < 2; e.classList.toggle('on', !!PV.earlier); e.textContent = PV.earlier ? `All ${runs} runs` : `Earlier runs (${runs - 1})`; PV.root.querySelector('[data-pv=over]').hidden = !runs; }
-    const STATE = { making: 'being made', made: 'made · the others are being made', writing: 'being written and previewed' };
-    const keep = new Set(items.map((it) => it.key));
-    for (const el of [...world.children]) if (!keep.has(el.dataset.key)) el.remove();
-    for (const it of items) { let el = [...world.children].find((x) => x.dataset.key === it.key);
-      if (it.kind === 'plan') { const v = it.v; if (!el) { el = document.createElement('div'); el.dataset.key = it.key; world.append(el); }
-        el.className = `sl-pv-frame planned ${v.state}`; el.innerHTML = `<div class="hd"><b>${esc(v.slug)}</b><span class="aud">${esc(v.for || '')}</span><span class="sp"></span><span class="st">${esc(STATE[v.state] || '')}</span></div><div class="box ph"><div><b>${esc(v.title || v.slug)}</b>${v.for ? `<span>For ${esc(v.for)}</span>` : ''}${v.what ? `<p>${esc(v.what)}</p>` : ''}</div></div>`; continue; }
-      const id = `${PV.dev}|${pvSrc(it)}`; if (el && el.dataset.id === id) { el.classList.toggle('sel', PV.sel === it.key); continue; } el?.remove();
-      el = document.createElement('div'); el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.key = it.key; el.dataset.id = id; delete PV.h[it.key];
-      el.innerHTML = `<div class="hd"><b>${esc(it.original ? 'Original' : it.v.slug)}</b><span class="aud">${esc(it.original ? 'as it is today' : it.v.audience || it.v.intent || '')}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a></div>
-        <div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
-      world.append(el); const fr = el.querySelector('iframe'); fr.addEventListener('load', () => pvMeasure(el));
-      el.querySelector('.box').onclick = () => { PV.sel = it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
-      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(it.v)); }
+    const STATE = { made: 'made · being written', writing: 'being written and previewed' }; const byKey = (k) => [...world.children].find((x) => x.dataset.key === k);
+    // a variant just written takes over the frame it was built in
+    for (const it of items) if (it.kind === 'page' && !it.original && !byKey(it.key)) { const b = byKey(`plan:${it.v.slug}`) || [...world.children].find((x) => x.dataset.key?.startsWith('plan:') && x._slug === it.v.slug); if (b) b.dataset.key = it.key; }
+    const keep = new Set(items.map((it) => it.key)); for (const el of [...world.children]) if (!keep.has(el.dataset.key)) el.remove();
+    for (const it of items) { let el = byKey(it.key); const fresh = !el; if (fresh) { el = document.createElement('div'); el.dataset.key = it.key; world.append(el); }
+      el._it = it;
+      if (it.kind === 'plan') { const v = it.v; if (fresh) { el._slug = v.slug; el.className = 'sl-pv-frame building'; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvAll()[0].url)}" title="${esc(v.title || v.slug)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
+          el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => pvBuild(el), 600); }, { once: true }); }
+        el.dataset.state = v.state; const st = el.querySelector('.hd .st'); if (st && (v.state !== 'making' || !el._b)) st.textContent = v.state === 'making' ? 'Building' : STATE[v.state] || ''; continue; }
+      const id = `${PV.dev}|${pvSrc(it)}`; el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
+      if (!fresh && el.querySelector('iframe')) { el.dataset.id = id; el.querySelector('.hd').innerHTML = pvHead(it); delete el.dataset.state; pvSwap(el, pvSrc(it), it.title); }
+      else { el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.id = id; delete PV.h[it.key]; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
+        el.querySelector('iframe').addEventListener('load', () => pvMeasure(el), { once: true }); }
+      el.querySelector('.box').onclick = () => { PV.sel = el._it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
+      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); }
     pvLayout(); }
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
   function pvLayout() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world || !PV.items) return; const z = pvZoom(), W = pvW(), vh = pvVh();
     const tallest = Math.max(vh, ...Object.values(PV.h || {})); let x = PV_PAD, maxH = 0;
-    for (const it of PV.items) { const el = [...world.children].find((c) => c.dataset.key === it.key); if (!el) continue; const h = it.kind === 'plan' ? (PV.h.original || tallest) : el.dataset.top ? vh : (PV.h[it.key] || vh);
+    for (const it of PV.items) { const el = [...world.children].find((c) => c.dataset.key === it.key); if (!el) continue; const h = it.kind === 'plan' ? (PV.h[it.key] || PV.h.original || tallest) : el.dataset.top ? vh : (PV.h[it.key] || vh);
       el.style.left = `${x}px`; el.style.top = `${PV_PAD}px`; el.style.width = `${Math.round(W * z)}px`; const box = el.querySelector('.box'); box.style.width = `${Math.round(W * z)}px`; box.style.height = `${Math.round(h * z)}px`;
-      const fr = el.querySelector('iframe'); if (fr) fr.style.transform = `scale(${z})`; x += W * z + PV_GAP; maxH = Math.max(maxH, h * z); }
+      el.querySelectorAll('iframe').forEach((fr) => { fr.style.transform = `scale(${z})`; }); x += W * z + PV_GAP; maxH = Math.max(maxH, h * z); }
     world.style.width = `${Math.round(x - PV_GAP + PV_PAD)}px`; world.style.height = `${Math.round(PV_PAD * 2 + PV_HD + maxH)}px`;
     const zv = PV.root.querySelector('.sl-pv-zoom input'); if (zv && document.activeElement !== zv) zv.value = `${Math.round(z * 100)}%`;
     PV.root.querySelector('[data-zoom=fit]')?.classList.toggle('on', !!PV.fit); PV.root.querySelector('[data-zoom=real]')?.classList.toggle('on', !PV.fit && PV.zoom === 1); }
@@ -914,7 +981,7 @@
   function pvAsk(data) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.style.cssText = 'display:flex;flex-direction:column;gap:8px';
     w.innerHTML = `<h3>The variants</h3><textarea aria-label="What the variants are for">${esc(data?.followUp || 'Make 3 variants of this page, each for one of the groups or goals in what you know, keeping the page\'s content and voice.')}</textarea><h3>What you know</h3><textarea aria-label="What you know" placeholder="Data from elsewhere (groups, segments, their figures: paste a table or a list), a campaign, what must not change. The variants cite it as given; nothing is invented." style="min-height:${data ? 70 : 140}px"></textarea>
       <div class="sl-pv-row"><label class="muted">How many <input type="number" min="1" max="6" value="${Math.max(1, Math.min(6, data?.groups?.length || 3))}" style="width:56px"></label><span style="flex:1"></span><button class="go">Make the variants</button></div><ul class="sl-pv-log"></ul>`;
-    side.append(w); const [fu, ctx] = w.querySelectorAll('textarea'); const n = w.querySelector('input'); const go = w.querySelector('button.go'); const log = w.querySelector('.sl-pv-log'); const say = (h) => { log.insertAdjacentHTML('beforeend', `<li>${h}</li>`); }; new MutationObserver(() => { side.scrollTop = side.scrollHeight; }).observe(log, { childList: true, subtree: true, characterData: true }); // the latest line stays in sight
+    side.append(w); const [fu, ctx] = w.querySelectorAll('textarea'); const n = w.querySelector('input'); const go = w.querySelector('button.go'); const log = w.querySelector('.sl-pv-log'); const say = (h) => { log.insertAdjacentHTML('beforeend', `<li>${h}</li>`); }; PV.say = say; new MutationObserver(() => { side.scrollTop = side.scrollHeight; }).observe(log, { childList: true, subtree: true, characterData: true }); // the latest line stays in sight
     for (const x of [fu, ctx, n]) x.addEventListener('keydown', (e) => e.stopPropagation());
     n.oninput = () => { const k = Number(n.value) || 1; fu.value = fu.value.replace(/^Make \d+ variants?/, `Make ${k} variant${k === 1 ? '' : 's'}`); }; // the follow-up says how many the creator chose
     go.onclick = async () => { go.disabled = true; log.innerHTML = ''; const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
@@ -922,8 +989,9 @@
       const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
       const t0 = Date.now(); const first = log.firstElementChild; const tick = setInterval(() => { if (!PV.on) return clearInterval(tick); const li = log.querySelector('li.tick') || (() => { const x = document.createElement('li'); x.className = 'tick'; log.prepend(x); return x; })(); li.textContent = `${Math.round((Date.now() - t0) / 1000)} s`; }, 1000); void first;
       PV.planned = []; await stream('variants/make', { followUp: fu.value.trim(), context: ctx.value.trim(), n: Number(n.value) || 3, blocks: cvSiteBlocks(), made, pageMeta }, (ev) => { if (ev.type === 'thread') { S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); }
-        else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, state: 'making' })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`); pvFrames(); }
-        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { say(`Variant <b>${esc(ev.entry.variant.slug)}</b>: ${esc(ev.entry.variant.intent)}`); const pl = PV.planned.find((v) => v.slug === ev.entry.variant.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>`); else say(esc(ev.entry.text)); }
+        else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
+        else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`); pvFrames(); }
+        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>`); else say(esc(ev.entry.text)); }
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       clearInterval(tick); if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; pvFrames(); say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); go.disabled = false; return; }
       for (const pl of PV.planned) pl.state = 'writing'; pvFrames();
@@ -952,7 +1020,7 @@
       PV.bust = Date.now(); pvFrames(); await pause(4000); }
     // without the extension (the overlay installed on the site itself) no picture can be taken: the variants are measured as drawn, and only
     // what the measuring finds goes to Stardust
-    if (!BR) { say('Measuring the variants as drawn…'); const findings = []; await pause(3000);
+    await pvSettled(); if (!BR) { say('Measuring the variants as drawn…'); const findings = []; await pause(3000);
       for (const v of st.variants.filter((x) => x.url)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
       if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvReviewRun(setId, base, folder, branch, say, { images: [], findings }); }
     // the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)
@@ -2103,7 +2171,8 @@
   const TOUR = { on: false, i: 0, el: null, raf: 0, y: 0, steps: [], keys: null };
   const tourSeen = async () => { if (localStorage.getItem('sl:tour') === '1') return true; if (BR) return !!(await extReq({ tour: 'get' }))?.seen; return false; };
   const tourMark = () => { try { localStorage.setItem('sl:tour', '1'); } catch {} if (BR) extReq({ tour: 'done' }); };
-  const tShown = (el) => { const r = el?.getBoundingClientRect?.(); return r && r.width > 4 && r.height > 4 ? r : null; };
+  // what can be pointed at: on screen and seen (an element a canvas hides has a size but is not seen)
+  const tShown = (el) => { if (el?.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null; const r = el?.getBoundingClientRect?.(); return r && r.width > 4 && r.height > 4 ? r : null; };
   const tInView = (el) => { const r = tShown(el); return !!r && r.top >= 56 && r.bottom <= innerHeight - 150; };
   // what the steps point at, on this page as it is: a heading to ask about, a block for its canvas, the toolbar's own buttons
   const tourHeading = () => { const hs = [...document.querySelectorAll('main h1, main h2, main h3, h1, h2')].filter((h) => !ours(h) && tShown(h)); return hs.find(tInView) || hs[0] || null; };
@@ -2158,7 +2227,7 @@
   // the first time, once the person is signed in and the overlay is up: not in a frame of a wall, on a phone, in a canvas, in Save mode or a split,
   // nor in automated runs (tests start it themselves: window.__slTour)
   function maybeTour() { if (INTERNAL || TILE || PH() || CV.on || S.save || S.barOff || gated || TOUR.on) return;
-    setTimeout(async () => { if (TOUR.on || gated || CV.on || S.save || (await tourSeen())) return; tourStart(); }, 1400); }
+    setTimeout(async () => { if (TOUR.on || gated || CV.on || PV.on || S.save || (await tourSeen())) return; tourStart(); }, 1400); } // never over a canvas: it is about the page
   window.__slTour = { start: () => tourStart(), next: () => tourGo(TOUR.i + 1), end: () => tourEnd(false), get state() { return { on: TOUR.on, i: TOUR.i, steps: TOUR.steps.map((x) => ({ t: x.t, page: !!x.page, bar: !!x.bar, tag: x.tag || '' })) }; } };
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;

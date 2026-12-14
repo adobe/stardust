@@ -190,7 +190,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const original = await pageSections(doc.url, doc.path, get); if (!original?.length) return { text: 'The page\'s own sections could not be read: nothing was written.' };
       const plan = await composeVariant(args.sections, { original, read: (pth) => pageSections(doc.url, pth, get), made: madeHere }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
-      const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), callId };
+      const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), callId };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;
       const e = { id: mkId('e'), author: 'stardust', text: words(`${d.title}: ${args.intent || ''}`, 40), at: now(), variant: v }; t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
@@ -308,7 +308,10 @@ async function* engineStream(ctx, pid, t, text, { kind, doc, input, target, fall
     for (const e of ft?.entries || []) if (!seen.has(e.id)) { seen.add(e.id); if (e.proposal) last = e; yield { type: 'result', entry: e, thread: ft }; } };
   // what a make tool is writing right now (its CSS so far), for the canvas to draw while it is written; every 80 characters or more
   const drafted = new Map(); const draft = async () => { const pc = await Promise.resolve(ctx.engine.partial?.(r.convId)).catch(() => null);
-    for (const c of pc || []) { if (!/^(make_look|make_block)$/.test(c.name) || typeof c.args?.css !== 'string') continue; const n = c.args.css.length; if (n - (drafted.get(c.callId) || 0) < 80) continue; drafted.set(c.callId, n);
+    for (const c of pc || []) { // a variant's plan of sections as it is written, for the page canvas to build the variant on the original as it comes
+      if (c.name === 'make_variant' && typeof c.args?.sections === 'string') { const n = c.args.sections.length; if (n - (drafted.get(c.callId) || 0) < 40) continue; drafted.set(c.callId, n);
+        queue.push({ type: 'draft', tool: c.name, callId: c.callId, ...(typeof c.args.slug === 'string' ? { slug: c.args.slug } : {}), sections: c.args.sections.slice(0, 60000) }); continue; }
+      if (!/^(make_look|make_block)$/.test(c.name) || typeof c.args?.css !== 'string') continue; const n = c.args.css.length; if (n - (drafted.get(c.callId) || 0) < 80) continue; drafted.set(c.callId, n);
       queue.push({ type: 'draft', tool: c.name, callId: c.callId, ...(typeof c.args.class === 'string' ? { class: c.args.class } : {}), ...(typeof c.args.name === 'string' ? { name: c.args.name } : {}), css: c.args.css.slice(0, 40000) }); } };
   while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await Promise.all([poll(), draft()]); while (queue.length) yield queue.shift(); yield* fresh(); }
   while (queue.length) yield queue.shift();
@@ -381,7 +384,7 @@ async function variantsMake(ctx, page, body) {
     const input = `The creator's intent for the variants:\n${followUp}${secs}${how}${more ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change): cite it as given, never extend it with invented figures:\n${more}` : ''}${data ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
     const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
     // the set as made: each variant's last version (a later one of the same name takes its place), kept for the page canvas and the explain card
-    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); for (const e of withStreamed(ft?.entries, streamed)) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, (({ html, callId, ...v }) => v)(e.variant));
+    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); for (const e of withStreamed(ft?.entries, streamed)) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, (({ html, callId, plan, ...v }) => v)(e.variant));
     const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()] }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     yield { type: 'set', set: sets.at(-1) }; })() };
 }
@@ -393,7 +396,7 @@ async function variantsReview(ctx, page, body) {
   return { stream: (async function* () { const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, 'review', { kind: 'variants', doc: set.doc, input: reviewInput(rv.images.length ? 'These are the variants as written, each in its frame (desktop width).' : 'The variants as written: no pictures this time, only what was measured on each as drawn in its frame (desktop width). Fix only what a measure shows is wrong.', rv), target: { selector: 'main', html: '', css: '' } }), streamed);
     // the set again: each variant's last version (a revision takes the earlier one's place); the revised ones named, to be written again
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const list = withStreamed(ft?.entries, streamed); const since = list.findLastIndex((e) => e.review);
-    for (const [i, e] of list.entries()) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { v: (({ html, callId, ...v }) => v)(e.variant), html: e.variant.html, fresh: i > since || streamed.has(e.id) });
+    for (const [i, e] of list.entries()) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { v: (({ html, callId, plan, ...v }) => v)(e.variant), html: e.variant.html, fresh: i > since || streamed.has(e.id) });
     const all = (await ctx.store.get(varKey(ctx, page.id))) || []; const cur = all.find((x) => x.id === set.id); if (cur) { const urls = Object.fromEntries((cur.variants || []).map((v) => [v.path, v.url])); cur.variants = [...vs.values()].map(({ v }) => ({ ...v, ...(urls[v.path] ? { url: urls[v.path] } : {}) })); await ctx.store.put(varKey(ctx, page.id), all); }
     yield { type: 'revised', setId: set.id, pages: [...vs.values()].filter((x) => x.fresh).map(({ v, html }) => ({ path: v.path, html, slug: v.slug })) }; })() };
 }
