@@ -15,7 +15,7 @@
 // else by following its links from the page, its navigation and its footer (a site copied without an index). Kept a day per site.
 
 const SKIP = new Set(['section-metadata', 'metadata', 'library-metadata']);
-const MAX_PAGES = 60;
+const MAX_PAGES = 100;
 const short = (html) => html.replace(/<picture>[\s\S]*?<\/picture>/g, '<picture>…</picture>').replace(/>([^<]{60})[^<]+</g, '>$1…<').replace(/\s+/g, ' ').trim();
 
 // every block in a page's markup: its classes, and its outer markup (the div up to its matching close)
@@ -51,19 +51,20 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
   if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin ? u.pathname : null; } catch { return null; } }).filter(Boolean); }
   const pages = []; const seen = new Set();
   if (paths.length) { const pick = paths.filter((p) => !/^\/(nav|footer|fragments)\b/.test(p)).slice(0, MAX_PAGES);
-    for (let i = 0; i < pick.length; i += 4) { const got = await Promise.all(pick.slice(i, i + 4).map((p) => text(plain(p)))); pages.push(...got.filter(Boolean)); } }
+    for (let i = 0; i < pick.length; i += 4) { const batch = pick.slice(i, i + 4); const got = await Promise.all(batch.map((p) => text(plain(p)))); got.forEach((h, k) => { if (h) pages.push({ path: batch[k], html: h }); }); } }
   else { // follow the links: the page, its navigation and footer, then what they link to, breadth first
     const queue = [path, '/nav', '/footer'];
     while (queue.length && pages.length < MAX_PAGES) { const batch = queue.splice(0, 4).filter((p) => !seen.has(p)); batch.forEach((p) => seen.add(p)); if (!batch.length) continue;
       const got = await Promise.all(batch.map((p) => text(plain(p))));
-      for (const h of got) { if (!h) continue; pages.push(h); for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], origin); if (u.origin !== origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; }
+      for (const [k, h] of got.entries()) { if (!h) continue; pages.push({ path: batch[k], html: h }); for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], origin); if (u.origin !== origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; }
         if (/\.[a-z0-9]{2,5}$/i.test(p) || seen.has(p) || queue.includes(p)) continue; queue.push(p); } } } }
-  return { pages: pages.length, usage: usageOf(pages), at: new Date().toISOString() };
+  const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path));
+  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), at: new Date().toISOString() };
 }
 
 // the usage of a page's site, from the store when read in the last day
 export async function siteUsage(ctx, site, origin, path, { fetch: get } = {}) {
-  const key = `blockusage:${site}`; const had = await ctx.store.get(key); if (had?.usage && Date.now() - Date.parse(had.at) < 86400e3) return had;
+  const key = `blockusage2:${site}`; const had = await ctx.store.get(key); if (had?.usage && Date.now() - Date.parse(had.at) < 86400e3) return had;
   const fresh = await readUsage({ origin, path, ...(get ? { fetch: get } : {}) }); if (fresh.pages) await ctx.store.put(key, fresh); return fresh;
 }
 
@@ -75,3 +76,48 @@ export function examplesText(usage, name) {
 }
 // for the request: every block's looks in one line each
 export const usageText = (usage) => Object.entries(usage || {}).sort((a, b) => b[1].total - a[1].total).slice(0, 40).map(([n, x]) => `${n} (${x.total}): ${Object.entries(x.combos).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, k]) => `${c || '(no look)'} ${k}`).join(', ')}`).join('\n');
+
+// What a page has to offer another page (the site's own content, for variants): its title, headings, its items with a picture and a link (an
+// article, a story, a product: as its blocks list them) and its large pictures. Pictures as the site serves them, at its root (/media_….ext).
+const txt = (h) => String(h || '').replace(/\u200b/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x26;|&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+const imgOf = (tag) => { const src = /\ssrc="([^"]*)"/.exec(tag)?.[1] || ''; const name = /media_[0-9a-f]+\.[a-z0-9]+/i.exec(src)?.[0]; if (!name) return null;
+  return { src: `/${name}`, w: Number(/\swidth="(\d+)"/.exec(tag)?.[1]) || 0, h: Number(/\sheight="(\d+)"/.exec(tag)?.[1]) || 0, alt: /\salt="([^"]*)"/.exec(tag)?.[1] || '' }; };
+const rowsOf = (html) => { const out = []; let depth = 0, start = -1; for (const t of html.matchAll(/<(\/?)div\b[^>]*>/gi)) { if (!t[1]) { if (!depth) start = t.index; depth += 1; } else if (depth) { depth -= 1; if (!depth) out.push(html.slice(start, t.index + t[0].length)); } } return out; };
+export function contentOf(path, html) {
+  const heads = [...html.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => txt(m[2])).filter(Boolean);
+  const items = [];
+  for (const b of blocksIn(html)) { const inner = b.html.replace(/^<div[^>]*>/, '').replace(/<\/div>$/, '');
+    for (const row of rowsOf(inner)) { const im = /<img\b[^>]*>/i.exec(row); const a = [...row.matchAll(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)]; if (!im || !a.length) continue;
+      const pic = imgOf(im[0]); if (!pic) continue; const parts = [...row.matchAll(/<(h[1-6]|p)[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => ({ tag: m[1], t: txt(m[2]) })).filter((x) => x.t && !/^(learn more|read (the )?(full )?(article|story|more)|see more)$/i.test(x.t));
+      const head = parts.find((x) => /^h/i.test(x.tag)) || parts.find((x) => x.t.length > 12) || parts[0]; if (!head) continue; const at = parts.indexOf(head);
+      const label = parts.slice(0, at).map((x) => x.t).find((t) => t.length <= 40) || ''; const more = parts.slice(at + 1).map((x) => x.t).find((t) => t.length > 20 && !/^type:/i.test(t)) || '';
+      items.push({ block: [b.name, ...b.looks].join(' '), title: head.t.slice(0, 140), label: label.slice(0, 60), text: more.slice(0, 220), href: a.find((x) => !/^#/.test(x[1]))?.[1] || a[0][1], img: pic });
+      if (items.length >= 24) break; } }
+  const seen = new Set(); const pictures = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => imgOf(m[0])).filter((x) => x && x.w >= 800 && !seen.has(x.src) && seen.add(x.src)).slice(0, 8);
+  return { path, title: heads[0] || path, heads: heads.slice(1, 10), items, pictures };
+}
+
+// the site's content for words (a subject, an audience): the pages, items and large pictures that match, best first
+const STOP = new Set('the and for with from your you our this that are was were have has into about what when how who why can will all any more most their them they its'.split(' '));
+const words = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
+const stem = (w) => w.replace(/(ings?|ments?|ions?|ers?|es|s)$/, '');
+function scoreOf(q, fields) { let s = 0; for (const [text, weight] of fields) { const ws = new Set(words(text).map(stem)); for (const w of q) if (ws.has(w)) s += weight; } return s; }
+export function findContent(content, query, { max = 12 } = {}) {
+  const q = [...new Set(words(query).map(stem))]; if (!q.length) return { pages: [], items: [], pictures: [] };
+  const pages = (content || []).map((pg) => ({ pg, s: scoreOf(q, [[pg.title, 3], [pg.path.replace(/[/-]/g, ' '), 3], [pg.heads.join(' '), 1]]) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+  const items = []; const seenItem = new Set();
+  for (const pg of content || []) for (const it of pg.items) { const key = it.href; if (seenItem.has(key)) continue; const s = scoreOf(q, [[it.title, 3], [it.label, 2], [it.text, 1], [it.href.replace(/[/-]/g, ' '), 2]]); if (s > 0) { seenItem.add(key); items.push({ ...it, on: pg.path, s }); } }
+  items.sort((a, b) => b.s - a.s);
+  const top = new Set(pages.slice(0, 6).map((x) => x.pg.path)); const seenPic = new Set();
+  const pictures = pages.slice(0, 6).flatMap((x) => x.pg.pictures.map((p) => ({ ...p, on: x.pg.path }))).filter((p) => top.has(p.on) && !seenPic.has(p.src) && seenPic.add(p.src)).slice(0, max);
+  return { pages: pages.slice(0, 8).map((x) => x.pg), items: items.slice(0, max), pictures };
+}
+// what the agent reads
+export function contentText(found, query) {
+  const pic = (p) => `.${p.src} (${p.w && p.h ? `${p.w}×${p.h}` : 'size unknown'}${p.alt ? `, "${p.alt}"` : ''})`;
+  if (!found.pages.length && !found.items.length) return `Nothing on the site's pages read so far matches "${query}". Try other words (a subject, a product, a group).`;
+  return [`The site's content for "${query}" (pages, then items with a picture and a link, then large pictures; use them as they are, never invent one):`,
+    found.pages.length ? `Pages:\n${found.pages.map((p) => `- ${p.path}: "${p.title}"${p.heads.length ? ` (${p.heads.slice(0, 5).join(' · ')})` : ''}`).join('\n')}` : '',
+    found.items.length ? `Items:\n${found.items.map((it) => `- "${it.title}"${it.label ? ` [${it.label}]` : ''} → ${it.href}; picture ${pic(it.img)}${it.text ? `; "${it.text}"` : ''} (on ${it.on}, in ${it.block})`).join('\n')}` : '',
+    found.pictures.length ? `Large pictures:\n${found.pictures.map((p) => `- ${pic(p)} on ${p.on}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
+}
