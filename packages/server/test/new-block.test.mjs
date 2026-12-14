@@ -88,3 +88,27 @@ describe('a request on a new block\'s canvas', () => {
     assert.deepEqual(events.filter((x) => x.type === 'tool').map((x) => x.label), ['Making the block']); assert.deepEqual(events.filter((x) => x.type === 'result').map((x) => x.entry.text), ['recipe-strip: The three most read recipes, in a row.', 'A strip of three recipes.']);
     const off = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const r = await quiet(() => post(off, 'reply', { threadId: 't_1', text: 'x', target: { html: '' }, reach: { level: 'new-block', newBlock: {} } })); assert.equal(r.status, 409); });
 });
+
+const pthread = () => ({ id: 't_p', kind: 'designer', selector: 'main > div:nth-of-type(2) h2', label: 'Heading', createdAt: 'x', entries: [{ id: 'e_p1', author: 'designer', text: 'add a quote here', at: 'x' }] });
+const PDOC = { threadId: 't_p', pageId: PID, url: URL_ATTEND, space: '', kind: 'page', target: { selector: 'main > div:nth-of-type(2) h2' }, blocks: ['quote', 'cards'], made: [{ name: 'recipe-strip', title: 'Recipe strip', sample: '<div class="recipe-strip"></div>' }], packKey: null };
+describe('a block added here, on a page', () => {
+  test('one of the site\'s blocks is placed by the selection, as authored rows, in a section of its own', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [pthread()] } }); const host = engineHost(ctx.store);
+    const r = await host.made(PDOC, 'place', { block: 'quote', html: '<div class="quote"><div><div>[The quote]</div></div><div><div>[Who said it]</div></div></div>', note: 'A quote after the heading.', title: 'Quote here' }, 'c1'); assert.match(r.text, /^Change made/);
+    const t = (await stored(ctx))[0]; const p = t.entries.at(-1).proposal; assert.equal(t.title, 'Quote here'); assert.equal(p.reach, undefined);
+    assert.deepEqual(p.ops, [{ op: 'block', target: 'main > div:nth-of-type(2) h2', position: 'afterend', block: 'quote', html: '<div class="quote"><div><div>[The quote]</div></div><div><div>[Who said it]</div></div></div>' }]);
+    assert.equal(await ctx.store.get(SITE_KEY), null, 'a page change, not the site\'s');
+    await host.made(PDOC, 'place', { block: 'recipe-strip', html: '<div class="recipe-strip"></div>', where: 'before', note: 'x' }, 'c2'); assert.equal((await stored(ctx))[0].entries.at(-1).proposal.ops[0].position, 'beforebegin'); });
+  test('a block the site does not have is refused, pointing at new_block; a script in the rows never reaches the page', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [pthread()] } }); const host = engineHost(ctx.store);
+    assert.match((await host.made(PDOC, 'place', { block: 'carousel', html: '<div class="carousel"></div>', note: 'x' }, 'c1')).text, /not one of the site's blocks.*new_block/);
+    await host.made(PDOC, 'place', { block: 'cards', html: '<div class="cards"><div><div><img src="x" onerror="steal()">a<script>x()</script></div></div></div>', note: 'x' }, 'c2');
+    assert.doesNotMatch((await stored(ctx))[0].entries.at(-1).proposal.ops[0].html, /onerror|script/); });
+  test('none fits: the request is handed to a new block\'s canvas, an entry with no change', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [pthread()] } }); const host = engineHost(ctx.store);
+    const r = await host.made(PDOC, 'handoff', { request: 'a strip of the most read recipes', note: 'None of the blocks lists recipes: make it on its canvas.' }, 'c1'); assert.match(r.text, /^Handed over/);
+    const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.handoff, { request: 'a strip of the most read recipes', callId: 'c1' }); assert.equal(e.proposal, undefined); });
+  test('a block made for a page\'s request remembers that thread, so the page can place it', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    await host.made({ ...DOC, for: 't_p' }, 'block', ARGS, 'c1'); assert.equal((await ctx.store.get(SITE_KEY))[0].block.for, 't_p'); });
+});

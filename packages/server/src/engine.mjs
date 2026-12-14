@@ -88,9 +88,27 @@ export function pageExtension(host) {
   const change = defineTool({ name: 'change', description: 'Make the change on the page: the whole change at once, as the patch described in your instructions.',
     parameters: obj({ note: str({ description: 'what you did, one sentence, at most 20 words' }), patch: str({ description: 'the patch JSON, as a string: {"ops":[…]}' }), replaces: opt(str({ description: 'ids of your earlier changes it takes the place of, e.g. "c1 c2"' })), title: opt(str({ description: 'a name for this request, 2–4 words' })) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'page', a, api.callId)).text) });
-  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change],
-    sections: [section('stardust-page', async (input, c) => (await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null))?.system || undefined, { tag: false })] });
+  // a block added here (use case 2, GENERATION.md "Add a block here"): one of the site's blocks placed by the selection, its rows authored;
+  // none fits: the request goes to a new block's canvas, and the block is placed here once made
+  const addBlock = defineTool({ name: 'add_block', description: "Place one of the site's blocks on this page, in a section of its own right after (or before) the selection's section, with its rows as an author writes them.",
+    parameters: obj({ block: str({ description: "the block's name: one of the site's blocks, or one made in Stardust" }), html: str({ description: 'the block as authored: <div class="<block> [look]"><div><div>…</div></div></div>, one div per row, one per cell' }),
+      where: opt(str({ description: '"after" (the default) or "before" the selection\'s section' })), note: str({ description: 'what you placed and why that block, one sentence, at most 20 words' }), title: opt(str({ description: 'a name for this request, 2–4 words' })) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'place', a, api.callId)).text) });
+  const newBlock = defineTool({ name: 'new_block', description: "When none of the site's blocks fits, or the creator asks for a new one: hand the request to a new block's canvas, where the block is made; it is placed here once made.",
+    parameters: obj({ request: str({ description: "what the block is for, what it shows and how, in the creator's words plus what the page tells you" }), note: str({ description: 'one sentence for the creator: why a new block, and that it opens on its canvas' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'handoff', a, api.callId)).text) });
+  const readSite = defineTool({ name: 'read_site', description: "What the site serves: a page's authored content (its path; this page's shows how its blocks are authored), or an index (a path ending in .json).",
+    parameters: obj({ path: str({ description: 'a path on the site, starting with /' }) }), replay: 'safe', execute: async (a, api, c) => text(await host.site(await pageDoc(api, c), a.path)) });
+  const blocksText = (d) => (d?.blocks?.length || d?.made?.length ? `${PLACE_PROMPT}\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust (place one with its sample content): ${d.made.map((m) => `${m.name} ("${m.title}")`).join(', ')}.` : ''}` : undefined);
+  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite],
+    sections: [section('stardust-page', async (input, c) => (await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null))?.system || undefined, { tag: false }),
+      section('stardust-blocks', async (input, c) => blocksText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
+
+const PLACE_PROMPT = `Adding a block here:
+- Asked to add a block (a part the page lacks, "add a … here"), first see whether one of the site's blocks fits: read_contract for its fields, read_site of this page's path to see how its blocks are authored. One that fits: add_block, its rows filled with the creator's words or this page's own content, placed after the selection's section (before, when asked). Never invented facts: where words are missing, a plain placeholder in brackets.
+- None fits, or the creator asks for a new block: new_block with the request; it is made on its own canvas and placed here once made.
+- Asked to place a block made in Stardust, add_block with its sample content.`;
 
 const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior designer, on the canvas of one block of a website (its variants side by side). Speak the designer's language: never name products, vendors or platforms; say what a thing is in plain words.
 - Read before you design: read_block for the block as it is; read_design and read_contract for the site's design system. A change stays in the system (its palette roles, type, spacing, shapes) unless the designer asks to break it; when one bends a rule, its note says which.

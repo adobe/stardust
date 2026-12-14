@@ -16,6 +16,10 @@ or attachments, and the repair round after the page check, still take the one-ca
   the page's own origin only), for a block that shows the site's content when it runs. The block is a change at its own reach carrying
   its files: the canvas draws its sample content, decorated by the site's own code and then by the block's module; Save writes its
   module, its CSS, its contract and its reference document (`plan.newBlocks`).
+- **A block added here, on a page**: `add_block` places one of the site's blocks (or one made in Stardust) by the selection, in a section
+  of its own, its rows authored (`sampleOf` cleans them); the overlay decorates it with the site's own code, and the save puts it in the
+  document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
+  which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine
