@@ -130,9 +130,9 @@ Answer JSON only: {"ids":[reference numbers]}`,
 export async function remove(ctx, space, id) { const board = (await list(ctx, space)).filter((r) => r.id !== id); await ctx.store.put(listKey(space), board); await ctx.store.put(refKey(space, id), null); return board; }
 
 // The references a reply carries, as message content for Stardust: each one's picture, then what it is and what makes it.
-export async function pack(ctx, space, ids) {
+export async function pack(ctx, space, ids, max = 3) {
   // a reference dropped a moment ago may still be saving on the other pane: wait for it (up to 20 s)
-  const want = (ids || []).slice(0, 3).map(String); let refs = [];
+  const want = (ids || []).slice(0, max).map(String); let refs = [];
   for (let i = 0; i < 40; i += 1) { refs = (await Promise.all(want.map((x) => ctx.store.get(refKey(space, x))))).filter(Boolean); if (refs.length === want.length) break; await new Promise((ok) => setTimeout(ok, 500)); }
   return { refs, content: refs.flatMap((r, i) => (r.kind === 'file' ? [
     ...(r.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } }] : []),

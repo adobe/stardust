@@ -105,6 +105,37 @@ export function pageExtension(host) {
       section('stardust-blocks', async (input, c) => blocksText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 
+// A new page (use case 1): the site's blocks and the ones it makes (make_block), then the whole document (make_page). host: { pack, made, site,
+// contractText, designFor }.
+export function newPageExtension(host) {
+  const pageDoc = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(PageDoc, api.conversationId))), context);
+  const readDesign = defineTool({ name: 'read_design', description: "The site's design system: DESIGN.md, PRODUCT.md's voice and the tokens.", parameters: obj({}), replay: 'safe',
+    execute: async (_a, api, c) => { const d = await pageDoc(api, c); const p = await host.pack(d); return text(p ? host.designFor(p, { task: 'generate' }) : 'This site has no design system Stardust can read: follow its pages.'); } });
+  const readContract = defineTool({ name: 'read_contract', description: "A block's contract in the site's design system (its parts, author fields, looks) and its reference document.", parameters: obj({ block: str({ description: "the block's name" }) }), replay: 'safe',
+    execute: async (a, api, c) => { const d = await pageDoc(api, c); const p = await host.pack(d); return text(p ? host.contractText(p, a.block) || `No contract for ${a.block}.` : 'This site has no design system Stardust can read.'); } });
+  const readSite = defineTool({ name: 'read_site', description: "A page of the site as authored (its path): how the site writes its sections and blocks. Only for structure: no words or images from it go on the new page.",
+    parameters: obj({ path: str({ description: 'a path on the site, starting with /' }) }), replay: 'safe', execute: async (a, api, c) => text(await host.site(await pageDoc(api, c), a.path)) });
+  const makeBlock = defineTool({ name: 'make_block', description: "A block the page needs and the site does not have: made whole (CSS, module, contract, sample content), named for what it is. Called again with the same name, it revises it.",
+    parameters: obj({ name: str({ description: 'lowercase words joined by hyphens, none of the site\'s blocks' }), title: str({ description: 'its title' }), note: str({ description: 'what it is for, one sentence' }),
+      css: str({ description: 'its stylesheet, every selector at .<name>, on the site\'s custom properties' }), js: str({ description: "its module: export default function decorate(block), turning the authored rows into its markup; it may import from '../../scripts/aem.js'" }),
+      contract: str({ description: 'its contract as JSON: {"title", "anatomy": [{"part", "selector"}], "properties": [{"name", "type", "part"}], "looks": [{"name"}]}' }), sample: str({ description: 'its sample content as authored: <div class="<name>"><div><div>…</div></div></div>' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'block', a, api.callId)).text) });
+  const makePage = defineTool({ name: 'make_page', description: 'Write the new page: its title, its description and its sections as the site\'s documents have them. Called again, it replaces the page.',
+    parameters: obj({ title: str({ description: "the page's title" }), description: str({ description: 'one sentence for search and sharing' }), html: str({ description: 'the sections: each a <div>, with default content (headings, paragraphs, lists, links) and blocks as authored rows (<div class="name look"><div><div>…</div></div></div>); a section-metadata block for a section\'s style' }),
+      note: str({ description: 'for the creator, one sentence: what the page has, and what is a placeholder' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'newpage', a, api.callId)).text) });
+  const listText = (d) => (d ? `The new page's path: ${d.path}. The site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust before: ${d.made.map((m) => m.name).join(', ')}.` : ''} Attached images: ${d.images?.length ? d.images.map((im) => `attachment:${im.n} ("${im.label}")`).join(', ') : 'none'}.` : undefined);
+  return defineExtension({ name: 'stardust-newpage', tools: [readDesign, readContract, readSite, makeBlock, makePage],
+    sections: [section('stardust-newpage', () => NEWPAGE_PROMPT, { tag: false }), section('stardust-newpage-site', async (input, c) => listText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
+}
+
+const NEWPAGE_PROMPT = `You are Stardust, the design agent, making a new page of a website from the creator's request and the files they attached. Speak the creator's language: never name products, vendors or platforms.
+- Read first: read_design for the site's system and voice; read_site of an existing page (the one the request was started from) for how the site writes its sections and blocks; read_contract for each block you use.
+- Words: the creator's, word for word (their request and their attachments' text). You write only what the structure needs and the intent asks for: headings, button labels, short connecting lines, in the voice of the site's DESIGN.md and PRODUCT.md. Never invented facts (figures, names, prices, quotes, dates): a plain placeholder in brackets where one is missing. Nothing from the site's other pages.
+- Images: only the attached ones, as <img src="attachment:N" alt="…">; where a block wants one and none fits, leave it out.
+- Structure: sections as the site's documents have them, built the way its pages are: where its pages put a part in a block (an opening, a section's heading, a list of steps), use that block; default content only where its pages use default content. Each <div> is a section: default content (headings, paragraphs, lists; a link alone in its paragraph is a button) and blocks as authored rows of cells. The site's blocks first; a block the page needs and the site lacks: make_block first, then use it.
+- Then make_page once, with the whole page. When you are done, answer in one or two plain sentences: what the page has and what is a placeholder. No lists, no headings.`;
+
 const PLACE_PROMPT = `Adding a block here:
 - Asked to add a block (a part the page lacks, "add a … here"), first see whether one of the site's blocks fits: read_contract for its fields, read_site of this page's path to see how its blocks are authored. One that fits: add_block, its rows filled with the creator's words or this page's own content, placed after the selection's section (before, when asked). Never invented facts: where words are missing, a plain placeholder in brackets.
 - None fits, or the creator asks for a new block: new_block with the request; it is made on its own canvas and placed here once made.
@@ -127,17 +158,17 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
 export async function createEngine({ storage, env, host, onReport = (r) => console.error('[engine]', r.kind, r.error?.message || '') }) {
   const models = await piModels(env); if (!models) return null;
-  const canvas = canvasExtension(host), pageExt = pageExtension(host); const registry = createRegistry(); registry.install(canvas); registry.install(pageExt);
+  const canvas = canvasExtension(host), pageExt = pageExtension(host), newExt = newPageExtension(host); const registry = createRegistry(); registry.install(canvas); registry.install(pageExt); registry.install(newExt);
   const harness = await Harness.open(storage, { models, registry, settings: { toolExecution: 'parallel' }, onReport }, BG);
   harness.resume(); // runs the last process left unfinished go on
   const conversationOf = async (id) => (id != null ? harness.conversation(id, BG) : null);
   const api = {
     // a request: the thread's conversation (made on its first request), what the request knows, then the designer's words
-    // kind: 'canvas' (a block's canvas) or 'page' (any other thread): which tools and prompt its conversation has, and where the request's
+    // kind: 'canvas' (a block's canvas), 'page' (any other thread) or 'newpage' (a new page): which tools and prompt its conversation has, and where the request's
     // context is kept. input: the designer's words, or content (text and the screenshot)
     async start({ kind = 'canvas', convId, model, doc, input, requestId }) {
-      let conv = await conversationOf(convId); const ext = kind === 'page' ? pageExt : canvas; const Doc = kind === 'page' ? PageDoc : CanvasDoc;
-      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: 12, extensions: [ext] } }, BG);
+      let conv = await conversationOf(convId); const ext = kind === 'page' ? pageExt : kind === 'newpage' ? newExt : canvas; const Doc = kind === 'canvas' ? CanvasDoc : PageDoc;
+      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: kind === 'newpage' ? 24 : 12, extensions: [ext] } }, BG);
       await conv.commit(async (tx) => { const d = await tx.doc(Doc, conv.id); for (const k of Object.keys(d)) delete d[k]; Object.assign(d, doc); }, BG);
       const sub = await conv.submit({ type: 'input', content: input, requestId }, BG);
       // the run settles here, where the engine lives, whether or not the request that started it is still there

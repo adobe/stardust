@@ -643,6 +643,18 @@
 .xaskbar .xaf>span{display:inline-flex;color:var(--sl-accent)}
 .xaskbar input{all:unset;flex:1;min-width:0;height:30px;color:var(--sl-fg);font-size:14px}
 .xaskbar input::placeholder{color:var(--sl-muted)}
+.npdlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
+.npdlg h2{margin:0;font-size:15px;font-weight:600}
+.npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
+.npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
+.npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}
+.npdlg .np-note{color:var(--sl-muted);font-size:12px;margin:0}
+.npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
+.npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
+.npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
+.npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
+.npdlg .np-done a{color:var(--sl-accent);font-weight:600}
 .xaskbar kbd{font:11px/1 -apple-system,BlinkMacSystemFont,sans-serif;padding:3px 5px;border-radius:4px;background:rgba(255,255,255,.1);color:var(--sl-muted)}
 .xbox{position:fixed;pointer-events:none;border:1.5px solid #0d99ff;border-radius:2px;box-sizing:border-box}
 .xbox.soft{border-color:#0d99ffaa;background:#0d99ff12}.xbox.dashed{border-style:dashed}
@@ -763,6 +775,43 @@
   async function xrGo() { const ta = XR.card?.querySelector('textarea'); const v = ta?.value.trim(); const lv = XR.level; if (!v || !lv?.el) return; const n = lv.el; const r = n.getBoundingClientRect(); const cl = (k) => Math.max(0, Math.min(1, k));
     const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; xrDismiss();
     await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (t) await reply(t, v); }
+  // New page (GENERATION.md use case 1): the creator's intent and files (up to 20), and the path it takes (under this page, its slug from the
+  // first words; from the home page, at the top), shown and editable: the dialog is the confirmation. Stardust makes it (the engine, in a thread
+  // of this page: the blocks it needs, then the document); then it is written: the DA page with its images, previewed, never published, and its
+  // new blocks on a branch of their own (with the designer's GitHub token; else they stay in Stardust, drawn live, until a version is saved).
+  const npSlug = (txt) => String(txt || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 6).join('-').slice(0, 60).replace(/-+$/, '') || 'new-page';
+  const npBase = () => location.pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, '');
+  const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+  async function npFree(path) { for (let k = 1; k < 20; k += 1) { const p = k === 1 ? path : `${path}-${k}`; const r = await fetch(`${p}.plain.html`, { method: 'HEAD', cache: 'no-store' }).catch(() => null); if (!r || r.status === 404) return p; } return `${path}-${Date.now().toString(36)}`; }
+  function npOpen() { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
+    const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New page'); let edited = false;
+    d.innerHTML = `<h2>New page</h2><textarea placeholder="What the page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are." aria-label="What the page is for"></textarea>
+      <div class="np-files"></div><label class="np-path">Path <input type="text" spellcheck="false" aria-label="The new page's path" value="${esc(`${npBase()}/new-page`)}"></label>
+      <p class="np-note">Stardust writes it there and previews it, never publishes it. Blocks the page needs that the site lacks are made too, on a branch of their own.</p>
+      <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
+    const ta = d.querySelector('textarea'), path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
+    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}</span>`).join(''); };
+    ta.oninput = () => { if (!edited) path.value = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; }; path.oninput = () => { edited = true; };
+    for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
+    d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
+    const close = () => { d.remove(); XR.np = null; delete S.attach[t.id]; }; d.querySelector('[data-np=cancel]').onclick = close;
+    const say = (html) => { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${html}</li>`); };
+    go.onclick = async () => { const intent = ta.value.trim(); if (!intent) return ta.focus(); let p = path.value.trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) { toast('The path: lowercase words joined by hyphens, starting with /.', 5000); return path.focus(); }
+      if ((S.attach[t.id] || []).some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
+      go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
+      const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
+      let th = null; const entries = []; let failed = '';
+      await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
+        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
+        else if (ev.type === 'error') failed = ev.message; });
+      if (forwardedOut) return; const np = [...entries].reverse().find((e) => e.newPage)?.newPage; if (!np) { say(failed ? `It stopped: ${esc(failed)}` : 'No page was made.'); go.disabled = false; ta.readOnly = false; path.readOnly = false; return; }
+      // its new blocks, made in this request: their files go with the page
+      const blocks = np.blocks.map((name) => entries.filter((e) => e.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean).map((pr) => ({ name: pr.block.name, js: pr.block.js, css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
+      say('Writing it…'); window.__slNewPage = { path: np.path, html: np.html, images: np.images, blocks }; const w = await api('pages/write', window.__slNewPage).catch((e) => ({ error: String(e?.message || e) }));
+      if (forwardedOut) return; if (w?.error) { say(`It was made, but not written: ${esc(w.error)}`); go.disabled = false; return; }
+      d.querySelector('.np-acts').innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
+      for (const l of w.left || []) say(esc(l)); d.querySelector('[data-np=close]').onclick = close; track('newpage', { blocks: blocks.length, images: np.images.length, branch: !!w.branch }); };
+    xl.append(d); XR.np = d; setTimeout(() => ta.focus(), 0); track('newpage', { open: true }); }
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
   // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
   // the page is the block: the comment is on the block in view (the first frame), so Stardust reads its code and can make it a new look.
@@ -1060,7 +1109,7 @@
         if (on && (!was || was.shown === false || JSON.stringify(was.ops) !== JSON.stringify(c.ops))) { removePatch(c.proposalId); applyPatch({ id: c.proposalId, ops: c.ops }); moved = true; } // new ops: off, then on again
         else if (!on && was && was.shown !== false) { removePatch(c.proposalId); moved = true; } }
       for (const id of before.keys()) if (!mine.has(id) && !got.some((c) => c.proposalId === id)) { removePatch(id); moved = true; }
-      if (moved) render(); placeMade(); } finally { S.siteBusy = false; if (S.siteAgain) { S.siteAgain = false; setTimeout(refreshSite, 250); } } }
+      if (moved) render(); placeMade(); madeOnPage().catch(() => {}); } finally { S.siteBusy = false; if (S.siteAgain) { S.siteAgain = false; setTimeout(refreshSite, 250); } } }
   // a block made on a new block's canvas for a request of this page (block.for: the thread): once made, the thread asks for it to be placed
   // by its selection, as any change; once per block and thread (a placement already in the thread, or asked in this tab, is not asked again)
   function placeMade() { if (CV.on || forwardedOut) return; for (const c of S.site || []) { const b = c.block; if (!b?.for || c.shown === false) continue; const t = S.threads.find((x) => x.id === b.for); if (!t || S.working[t.id]) continue;
@@ -1100,11 +1149,11 @@
   // files attached to a message (the card's +, a drop or a paste): images, PDFs and text go with it to Stardust as references, not onto the board.
   // An image also goes to the image store as it is, so Stardust can put it on the page by its URL.
   const TEXT_EXT = /\.(txt|md|markdown|csv|json|css|html?|svg|xml|ya?ml)$/i;
-  async function attachFiles(t, files) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); };
-    for (const f of files.slice(0, 3)) { const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
+  async function attachFiles(t, files, max = 3, onDraw = null) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); onDraw?.(); };
+    for (const f of files.slice(0, max)) { const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
       if (!kind) { toast(`Can't read ${f.name}: attach an image, a PDF or a text file.`, 4000); continue; }
       if (f.size > (kind === 'pdf' ? 6e6 : kind === 'text' ? 1e6 : 15e6)) { toast(`${f.name} is too large to attach.`, 4000); continue; }
-      const id = `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; S.files[id] = { id, label: f.name, mime: f.type || kind, thumb: '', pending: true }; S.attach[t.id] = [...(S.attach[t.id] || []), id].slice(-3); redraw();
+      const id = `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; S.files[id] = { id, label: f.name, mime: f.type || kind, thumb: '', pending: true }; S.attach[t.id] = [...(S.attach[t.id] || []), id].slice(-max); redraw();
       const stopped = () => { if (!forwardedOut) return false; S.attach[t.id] = (S.attach[t.id] || []).filter((x) => x !== id); delete S.files[id]; return true; };
       try { const ref = { id, attach: true, label: f.name, mime: f.type || kind };
         if (kind === 'image') { const bm = await createImageBitmap(f); if (stopped()) return; const jpg = (max, q) => { const k = Math.min(1, max / Math.max(bm.width, bm.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', q).split(',')[1]; };
@@ -1877,8 +1926,8 @@
   window.__slTour = { start: () => tourStart(), next: () => tourGo(TOUR.i + 1), end: () => tourEnd(false), get state() { return { on: TOUR.on, i: TOUR.i, steps: TOUR.steps.map((x) => ({ t: x.t, page: !!x.page, bar: !!x.bar, tag: x.tag || '' })) }; } };
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;
-    openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
-      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
+    openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button><hr>'}<button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
+      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { npOpen(); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
           // the page from scratch: no read, no tints, no run card, the original page back
           try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
           render(); boot(true); } }; }), $('.more')); };
@@ -3803,7 +3852,14 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); const p = import(url).finally(() => URL.revokeObjectURL(url)); cvMods.set(m.id, p); return p; }
   // a frame's made blocks, decorated by their modules before the site loads the rest (the site skips a block already loading)
   async function cvMadeDecorate(area) { for (const el of area.querySelectorAll('[data-block-name]')) { const m = cvMadeOf(el.dataset.blockName); if (!m || el.dataset.blockStatus === 'loaded') continue; el.dataset.blockStatus = 'loading';
-    try { const mod = await cvMadeModule(m); if (forwardedOut) return; await mod.default?.(el); } catch (e) { el.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } el.dataset.blockStatus = 'loaded'; } }
+    el.dataset.slMade = '1'; try { const mod = await cvMadeModule(m); if (forwardedOut) return; await mod.default?.(el); } catch (e) { el.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } el.dataset.blockStatus = 'loaded'; } }
+  // a page that uses a block made in Stardust whose code is not on the site yet (a new page written without a GitHub token, or before its branch
+  // is merged): the site could not load it, so Stardust draws it live with its module, as the canvas does
+  async function madeOnPage() { if (CV.on || forwardedOut) return; for (const c of S.site || []) { const b = c.block; if (!b?.name || c.shown === false || !BLOCK_RE.test(b.name)) continue;
+    const els = [...document.querySelectorAll(`main [data-block-name="${b.name}"]`)].filter((el) => !el.dataset.slMade && !el.closest('.sl-cv-stage')); if (!els.length) continue;
+    const has = await fetch(`${window.hlx?.codeBasePath || ''}/blocks/${b.name}/${b.name}.js`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok).catch(() => false); if (has || forwardedOut) continue;
+    const m = cvMadeOf(b.name); if (!m) continue; for (const el of els) { el.dataset.slMade = '1'; try { const mod = await cvMadeModule(m); if (forwardedOut) return; await mod.default?.(el); el.dataset.blockStatus = 'loaded'; } catch (e) { console.warn('[stardust live] new block', e); } } } }
+  const BLOCK_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
   // a block placed on the page: its section decorated in a wrapper of its own (the site's decoration reads only what it is given), then put in
   // main's flow, where the site's CSS for sections applies
   async function placeLoad(wrap, sc, name) { try { const r = await cvLoader(); if (!r || forwardedOut || !wrap.isConnected) return; await r.render(wrap, name); } catch (e) { console.warn('[stardust live] placed block', e); }
@@ -3956,6 +4012,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
     // the changes made for every page of the site (All <block> blocks, This style everywhere), applied first, on any page of the site, known or not
     S.site = await api('site/changes', {}).then((x) => (Array.isArray(x.changes) ? x.changes : [])).catch(() => []); if (forwardedOut) return; for (const c of S.site) if (c.shown !== false && Array.isArray(c.ops)) applyPatch({ id: c.proposalId, ops: c.ops });
     cvKnown().then(() => setTimeout(placeMade, 1500)); // a block made in another tab while this one was away
+    setTimeout(() => madeOnPage().catch(() => {}), 1200); // this page's blocks made in Stardust, not on the site yet
     if (!r.page) { startCard('<p>Stardust works on web pages (http and https) only.</p>'); wireStart(); return; }
     if (r.page.flow === 'direct') { $('.op').classList.add('hidden'); const b = $('.rdz'); b.classList.toggle('hidden', S.off.has('direct')); b.disabled = false; b.title = r.page.draft ? 'Stardust: how this redesign was made' : 'Stardust: redesign this page from a direction';
       let info = null; if (/sl-reveal=/.test(location.hash) && firstStart) { try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || 'null'); } catch {} history.replaceState(null, '', location.pathname + location.search); }

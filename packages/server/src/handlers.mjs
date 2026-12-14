@@ -30,6 +30,7 @@ import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
+import { pageDocOf, PAGE_PATH } from './newpage.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 
@@ -129,10 +130,18 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
-    const dup = t.entries.find((e) => e.proposal?.callId === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
     const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [], made = null, more = [], elsewhere = null;
     // a new block: one per thread, every call after the first a revision of it (block.mjs checks it; its CSS is a change at the block's reach)
-    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy); const p = await pack(doc);
+    // the whole new page (use case 1): its document, checked in code (newpage.mjs); called again it takes the place of the one before
+    if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
+      const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
+      const d = pageDocOf(args, { known, images: doc.images || [] }); if (d.error) return { text: `${d.error} Nothing was written.` };
+      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId } };
+      for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
+      t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
+      return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
+    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && (doc.kind !== 'newpage' || e.proposal.block.name === args.name)); const p = await pack(doc);
       const b = madeBlock(args, { taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null }); if (b.error) return { text: b.error };
       made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
       if (doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
@@ -218,7 +227,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas' };
+const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -274,6 +283,27 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made in this thread is ${made.name}; revise it with make_block` : ': make it with make_block'}.)`;
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input, target: { selector: t.selector, html: '', css: '' } });
   })() };
+}
+// A new page: a thread of the page it was started from holds the request (its words, its attachments) and the engine's run, which makes the
+// blocks it needs and the document; writing the document (DA, its images, the branch of its new blocks) is the save module's (pages/write)
+async function newPage(ctx, page, body) {
+  if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('A new page needs Stardust\'s engine, which is off on this server.', 409);
+  const intent = clip(body.intent, 8000).trim(); if (!intent) return err('Say what the page is for.');
+  const path = String(body.path || ''); if (!PAGE_PATH.test(path) || path.length > 200) return err('The page needs a path: lowercase words joined by hyphens, e.g. /about/our-team.');
+  const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
+  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  const threads = await loadThreads(ctx, page.id); const at = now();
+  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'New page', title: `New page ${path}`, createdAt: at, newPage: { path },
+    entries: [{ id: mkId('e'), author: 'designer', text: intent, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
+  threads.push(t); await saveThreads(ctx, page.id, threads);
+  const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
+  const images = (pk?.refs || []).map((r, i) => (r.image && r.url ? { n: i + 1, label: clip(r.label, 80), url: r.url } : null)).filter(Boolean);
+  return { stream: (async function* () { yield { type: 'thread', thread: t };
+    const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', path, images, ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    const files = piInput((pk?.content || []).filter((b) => b.type === 'image' || b.type === 'text'));
+    const input = [{ type: 'text', text: `The creator's request for a new page at ${path}, started from the page ${new URL(doc.url).pathname}:\n\n${intent}` }, ...(Array.isArray(files) ? files : [])];
+    yield* engineStream(ctx, page.id, t, intent, { kind: 'newpage', doc, input, target: { selector: 'main', html: '', css: '' } }); })() };
 }
 // the site's blocks the overlay knows, and the ones made in Stardust (their sample content), for a page request that may place one
 const pageBlocks = (body) => { const names = [...new Set((Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 200);
@@ -523,6 +553,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       noteLlm(ctx, got.done, modelFor(ctx, 'stardust.suggest').effort); console.log(`[suggest] ${pid} ${got.done.model || ''} ${Math.round(performance.now() - t0)} ms · ${got.suggest.join(' · ')}`); return ok({ suggest: got.suggest }); }
     catch (er) { console.error('[suggest]', pid, er?.message || er); return ok({ suggest: [] }); } finally { clearTimeout(timer); } }
   if (route === 'reply') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return remembered(ctx, page, url, body.threadId, await busy(ctx, pid, body.threadId, body.refs?.length ? 'stardust' : body.agent, await reply(ctx, page, { ...body, board }))); }
+  // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
+  if (route === 'page/new') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return newPage(ctx, page, { ...body, board }); }
   if (route === 'impact') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return busy(ctx, pid, body.threadId, 'optel', await impact(ctx, page, body)); }
   if (route === 'fix') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401);
     if (!page.data?.catalog) return ok({ needsAgent: true });

@@ -1,0 +1,61 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// A new page (GENERATION.md use case 1): newpage.mjs's checks of the document, the host writing it into its thread, and the route.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageDocOf, pagePathOf, cleanMarkup } from '../src/newpage.mjs';
+import { engineHost } from '../src/handlers.mjs';
+import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
+
+const KNOWN = new Set(['cards', 'quote']); const IMAGES = [{ n: 2, label: 'team.jpg', url: 'https://x/team.jpg' }];
+describe('newpage.mjs: the document checked in code', () => {
+  test('sections as the site\'s documents have them, the title and description as metadata in the last section', () => {
+    const d = pageDocOf({ title: 'Our team', description: 'Who we are.', html: '<div><h1>Our team</h1><p>Words.</p></div><div><div class="cards"><div><div><img src="attachment:2" alt="The team"></div><div>Ana</div></div></div></div>' }, { known: KNOWN, images: IMAGES });
+    assert.equal(d.sections, 2); assert.deepEqual(d.blocks, ['cards']); assert.deepEqual(d.images, [2]); assert.deepEqual(d.left, []);
+    assert.equal(d.html, '<body><header></header><main><div><h1>Our team</h1><p>Words.</p></div><div><div class="cards"><div><div><img src="attachment:2" alt="The team"></div><div>Ana</div></div></div><div class="metadata"><div><div>Title</div><div>Our team</div></div><div><div>Description</div><div>Who we are.</div></div></div></div></main><footer></footer></body>'); });
+  test('a block the site does not have is refused; an image not attached, a script, a handler never reach the document', () => {
+    assert.match(pageDocOf({ title: 'x', html: '<div><div class="carousel"></div></div>' }, { known: KNOWN }).error, /blocks the site does not have: carousel.*make_block/);
+    const d = pageDocOf({ title: 'x', html: '<div><p onclick="x()">a</p><script>steal()</script><img src="https://elsewhere/x.png"><a href="javascript:x()">b</a></div>' }, { known: KNOWN });
+    assert.doesNotMatch(d.html, /onclick|script|elsewhere|javascript/); assert.deepEqual(d.left, ['an image that was not attached was left out']);
+    assert.match(pageDocOf({ title: '', html: '<div></div>' }).error, /title/); assert.match(pageDocOf({ title: 'x', html: 'no sections' }).error, /no sections/);
+    assert.equal(cleanMarkup('<div style="color:red">a</div>'), '<div>a</div>'); });
+  test('the path: under the page it was started from, its slug from the words; at the top from the home page', () => {
+    assert.equal(pagePathOf('/about/', 'Our Team & Values!'), '/about/our-team-values'); assert.equal(pagePathOf('/', 'Café menu'), '/cafe-menu'); assert.equal(pagePathOf('/index', ''), '/new-page'); });
+});
+
+const thread = () => ({ id: 't_n', kind: 'designer', selector: 'main', label: 'New page', createdAt: 'x', newPage: { path: '/about/team' }, entries: [{ id: 'e_n1', author: 'designer', text: 'a team page', at: 'x' }] });
+const DOC = { kind: 'newpage', threadId: 't_n', pageId: PID, url: URL_ATTEND, space: '', path: '/about/team', blocks: ['cards'], made: [], images: IMAGES, packKey: null };
+const BLOCK = { name: 'team-grid', title: 'Team grid', note: 'People in a grid.', css: '.team-grid { display: grid; }', js: 'export default function decorate() {}', contract: '{}', sample: '<div class="team-grid"><div><div>[Name]</div></div></div>' };
+describe('the host: a new page in its thread', () => {
+  test('the blocks it makes, then the page using them; a second page takes the first one\'s place', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    assert.match((await host.made(DOC, 'newpage', { title: 'Team', html: '<div><div class="team-grid"></div></div>' }, 'c0')).text, /does not have: team-grid/);
+    await host.made(DOC, 'block', BLOCK, 'c1'); await host.made(DOC, 'block', { ...BLOCK, name: 'team-quote', sample: '<div class="team-quote"></div>' }, 'c2');
+    const ps = (await stored(ctx))[0].entries.filter((e) => e.proposal).map((e) => e.proposal); assert.deepEqual(ps.map((p) => [p.block.name, !!p.replacedBy]), [['team-grid', false], ['team-quote', false]], 'two blocks, neither a revision of the other');
+    const r = await host.made(DOC, 'newpage', { title: 'Team', description: 'd', html: '<div><h1>Team</h1></div><div><div class="team-grid"><div><div><img src="attachment:2" alt=""></div></div></div><div class="cards"></div></div>', note: 'The team page.' }, 'c3');
+    assert.match(r.text, /ready: 2 sections, blocks: team-grid, cards/);
+    const e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.newPage.path, '/about/team'); assert.deepEqual(e.newPage.blocks, ['team-grid']); assert.deepEqual(e.newPage.images, IMAGES); assert.equal(e.newPage.callId, 'c3');
+    assert.match((await host.made(DOC, 'newpage', { title: 'Team', html: '<div></div>' }, 'c3')).text, /^Already made/);
+    await host.made(DOC, 'newpage', { title: 'Team 2', html: '<div><h1>Team</h1></div>' }, 'c4'); const pages = (await stored(ctx))[0].entries.filter((x) => x.newPage); assert.equal(pages[0].newPage.replacedBy, pages[1].id); });
+});
+
+describe('the route', () => {
+  test('a new page goes to the engine in a thread of its own with the path, the site\'s blocks and the attached images; a bad path or no engine is refused', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 4, sub: 1 }); return { convId: 4, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'A team page.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'page/new', { intent: 'a page for our team', path: '/about/team', blocks: ['cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    assert.equal(ev[0].type, 'thread'); assert.equal(calls[0].kind, 'newpage'); assert.equal(calls[0].doc.path, '/about/team'); assert.deepEqual(calls[0].doc.blocks, ['cards']); assert.match(calls[0].input[0].text, /new page at \/about\/team/);
+    const t = (await stored(ctx))[0]; assert.equal(t.newPage.path, '/about/team'); assert.equal(t.entries[0].text, 'a page for our team'); assert.equal(t.entries.at(-1).text, 'A team page.');
+    assert.equal((await quiet(() => post(ctx, 'page/new', { intent: 'x', path: '/About Us' }))).status, 400);
+    const off = makeCtx(); assert.equal((await quiet(() => post(off, 'page/new', { intent: 'x', path: '/a' }))).status, 409); });
+});

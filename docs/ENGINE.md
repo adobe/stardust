@@ -20,6 +20,12 @@ or attachments, and the repair round after the page check, still take the one-ca
   of its own, its rows authored (`sampleOf` cleans them); the overlay decorates it with the site's own code, and the save puts it in the
   document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
   which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
+- **A new page** (the menu's "New page", route `page/new`): the creator's words and files (up to 20) and the path it takes, shown and
+  editable. A run of its own kind (`newPageExtension`) reads the site's design system and how its pages are built, makes the blocks the
+  page needs and the site lacks (`make_block`), then the whole document (`make_page`, checked by `newpage.mjs`: sections as authored,
+  only the site's blocks or the ones just made, only the attached images, the title and description as metadata). Writing it (DA, its
+  images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
+  is not on the site yet draws it live with its module.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine
