@@ -109,5 +109,7 @@ describe('variants made from what the creator knows', () => {
     const engine = { async start(o) { calls.push(o); host2.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host2.progress(k, s) };
     host2.attach(engine); ctx2.engine = engine; ctx2.waitUntil = () => {};
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per group', context: 'Group A: 40% of members', n: 2 }); for await (const _ of res.stream); });
-    assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); });
+    assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); assert.equal(calls[0].doc.n, 2);
+    // no count given: Stardust makes one for each audience it finds in what the creator gave
+    await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
 });
