@@ -65,7 +65,7 @@ ${LOOKS_MANY}
 - A colour or spacing request changes the variable the rules use (the field's --ground, a button's background) rather than every rule that uses it; when no variable carries it, the shared class does (.btn:not(.btn-ghost)).
 - The site's shared styles as the page has them are in the message: build on them, and name the variable they define (a var() must be one of the page's custom properties).` };
 
-export const system = ({ pageName, audience, design, reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false }) => [
+export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false }) => [
   { type: 'text', text: `You are Stardust, the design agent: the hands of a senior designer, working on ${pageName}. The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
@@ -110,6 +110,8 @@ Suggest only when the next step is unmistakable: you described a change without 
   ...(infuse ? [{ type: 'text', text: INFUSE(infuse, !!design) }] : []),
   ...(attach ? [{ type: 'text', text: ATTACH(attach) }] : []),
   ...(memory ? [{ type: 'text', text: MEMORY_RULES }] : []),
+  // the site's own design system (design/, GENERATION.md C1): its rules, tokens and the target block's contract
+  ...(designSystem ? [{ type: 'text', text: designSystem }] : []),
   ...(design ? [{ type: 'text', text: `This page is a redesign you made in the design system "${design.name}". Every change stays in it: its palette roles, type, spacing and its signature. Unless the designer asks to break it, a change uses the system's own classes and tokens (read them in the target's CSS) and keeps the signature where the system puts it.\n\n${design.brief}` }] : []),
 ];
 

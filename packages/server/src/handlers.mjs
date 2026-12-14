@@ -27,6 +27,8 @@ import { list as boardList, save as boardSave, remove as boardRemove, pack as bo
 import { edsOf } from './eds-url.mjs';
 import { loadDecisions, remember, ledger, notePage, siteLedger, siteChangesText } from './memory.mjs';
 import { scopeOps } from './scope.mjs';
+import { designOf, designFor, sourceFor } from './design.mjs';
+import { checkOps } from './checks.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 
@@ -165,7 +167,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (!opened && refusal) return err(refusal.error, refusal.status);
   const user = refusal ? null : found;
   if (!user && !opened) return err(auth.message || 'Sign in to use Stardust.', 401);
-  ctx.user = user;
+  ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
   const needPage = () => (page ? null : err('Stardust does not know this page yet.', 404));
   // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
@@ -478,7 +480,12 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     for (const p of all) if (ids.includes(p.id)) { p.replacedBy = pr.id; p.shown = false; }
     const site = [...all.filter((p) => ids.includes(p.id) && p.reach).map((p) => [p.id, false]), ...back.filter((p) => p.reach).map((p) => [p.id, true])];
     if (site.length) { const set = Object.fromEntries(site); await siteEdit(ctx, body.url, (l) => l.map((c) => (c.proposalId in set ? { ...c, shown: set[c.proposalId] } : c))); } };
-  const finish = async (note, patch, extra = {}, more = {}) => { const e = { id: mkId('e'), author: 'stardust', text: words(note || 'Done.', refs.length ? 45 : 30), at: now(), ...more }; if (patch?.ops) e.proposal = { id: mkId('p'), ops: scopeOps(patch.ops, reach), note: words(note, 30), ...(reach ? { reach } : {}), ...extra };
+  // the site's design system (GENERATION.md C1), read once the stream starts; its rules checked in code on every change (C9): raw values that
+  // are tokens written as tokens, what is left said on the entry
+  let ds = null; const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); // started now: it overlaps what follows
+  const finish = async (note, patch, extra = {}, more = {}) => { const e = { id: mkId('e'), author: 'stardust', text: words(note || 'Done.', refs.length ? 45 : 30), at: now(), ...more };
+    if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra };
+      if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) }; }
     // a repair takes the first answer's place (the first change is already off the page)
     if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
     t.entries.push(e); if (e.proposal) await takeOver(e.proposal); await saveThreads(ctx, pid, threads); await forSite(e, null); return { type: 'result', entry: e, thread: t }; };
@@ -517,7 +524,10 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   return { stream: (async function* () { let out = '', stop = '';
     // a page built in a Stardust design system: the system's rules come with every request, so changes stay in it (the signature, the palette's roles)
     const design = page.data?.design ? await ctx.assets.json(page.data.design).catch(() => null) : null; const t0 = performance.now();
-    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
+    // the site's own design system (design/), with the designer's token or a local folder: the overlay hears how it went once per site
+    ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    const dsBlock = reach?.block || canvas || t.block || null; const dsText = ds.pack ? designFor(ds.pack, { block: ds.pack.components?.[dsBlock] ? dsBlock : null, task: canvas || reach?.level === 'new' ? 'generate' : 'reply' }) : '';
+    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
       const { title, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
       // the thread's name in its card's header (as AWT's request title): the latest answer's
       if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; }

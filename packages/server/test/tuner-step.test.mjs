@@ -43,7 +43,7 @@ const fresh = (llm, env = {}) => makeCtx({ seed: { [THREADS_KEY]: [{ ...seedThre
 describe('the tuner step: what the model answers', () => {
   test('tuner JSON: the set is on Stardust\'s entry, sent as a late event', async () => {
     const llm = stubLlm({ tuners: () => text(tunersJson([SIZE, LINE])) }); const { events, last, tn, t } = await reply(fresh(llm));
-    assert.deepEqual(events.map((e) => e.type), ['text', 'text', 'result', 'tuners']); assert.equal(llm.calls.tuners, 1); assert.equal(llm.calls.other, 0);
+    assert.deepEqual(events.map((e) => e.type), ['design', 'text', 'text', 'result', 'tuners'], 'how the design system was read comes first (design.mjs)'); assert.equal(llm.calls.tuners, 1); assert.equal(llm.calls.other, 0);
     assert.equal(last.author, 'stardust'); assert.deepEqual(last.proposal.ops, PATCH.ops); assert.deepEqual(last.tuners.map((x) => x.property), ['font-size', 'line-height']); assert.equal(last.tuners[0].value, null, 'the page fills the values'); assert.ok(!('tunote' in last));
     assert.deepEqual(tn.entry, last); assert.equal(tn.thread.id, 't_seed1'); assert.ok(!t.busy, 'the thread is no longer marked busy'); assert.equal(t.entries.length, 2); });
   test('the tuner call gets the request, the note and the change', async () => {
