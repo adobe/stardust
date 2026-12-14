@@ -26,15 +26,18 @@ const AWAKE_MS = 30000;
 export function engineDurableObject(baseEnv = {}) {
   return class StardustEngine extends DurableObject {
     get envAll() { return { ...baseEnv, ...this.env }; }
-    engine() { if (!this.ready) this.ready = (async () => { const env = this.envAll; const store = kvStore(env);
-        const e = await createEngine({ storage: await durableStorage(this.ctx.storage), env, host: engineHost(store, env) }); if (!e) throw new Error('the engine needs a Claude key');
-        await engineResume(store, env, e); await this.keepAwake(); return e; })().catch((err) => { this.ready = null; throw err; });
+    // the list of open runs in the object's own storage (strongly consistent), the threads in KV (where the Worker's requests read them)
+    get runsStore() { return { get: (k) => this.ctx.storage.get(k), put: (k, v) => this.ctx.storage.put(k, v) }; }
+    engine() { if (!this.ready) this.ready = (async () => { const env = this.envAll; const store = kvStore(env); const runs = this.runsStore;
+        const e = await createEngine({ storage: await durableStorage(this.ctx.storage), env, host: engineHost(store, env, { runs }) }); if (!e) throw new Error('the engine needs a Claude key');
+        await engineResume(store, env, e, { runs }); await this.keepAwake(); return e; })().catch((err) => { this.ready = null; throw err; });
       return this.ready; }
-    async keepAwake() { const runs = (await kvStore(this.envAll).get('engine:runs')) || []; if (runs.length) await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); }
+    async keepAwake() { const runs = (await this.runsStore.get('engine:runs')) || []; if (runs.length) await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); }
     async start(o) { const r = await (await this.engine()).start(o); await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); return r; }
     async tools(id) { return (await this.engine()).tools(id); }
     async wait(id) { return (await this.engine()).wait(id); }
     async answer(conv, id) { return (await this.engine()).answer(conv, id); }
+    async progress(key, since) { return (await this.engine()).progress(key, since); }
     async alarm() { await this.engine(); await this.keepAwake(); }
   };
 }

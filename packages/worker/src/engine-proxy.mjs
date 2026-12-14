@@ -12,4 +12,4 @@
 // The engine as a Worker's request sees it (engine-do.mjs holds it): the Durable Object's RPC methods, plain data in and out. Apart from
 // the object's class, so the Worker's module loads where cloudflare:workers does not (Node tests).
 export const engineProxy = (env) => { if (!env.SL_ENGINE_DO || env.SL_ENGINE === 'off') return null; const stub = env.SL_ENGINE_DO.getByName('stardust');
-  return { start: (o) => stub.start(o), tools: (id) => stub.tools(id), wait: (id) => stub.wait(id), answer: (c, id) => stub.answer(c, id) }; };
+  return { start: (o) => stub.start(o), tools: (id) => stub.tools(id), wait: (id) => stub.wait(id), answer: (c, id) => stub.answer(c, id), progress: (key, since) => stub.progress(key, since) }; };

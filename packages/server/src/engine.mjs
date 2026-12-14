@@ -16,7 +16,7 @@
 // server's checks (scope.mjs, the design system's rules) whatever the model wrote.
 import { BACKGROUND_CONTEXT as BG } from '@earendil-works/chord/context';
 import { createRegistry, defineDoc, defineExtension, defineTool, section, Harness } from '@earendil-works/pi-durable';
-import { obj, str } from '@earendil-works/pi-schema';
+import { obj, opt, str } from '@earendil-works/pi-schema';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
 
@@ -36,6 +36,10 @@ export async function piModels(env = {}) {
   return models;
 }
 const modelIdOf = (id) => String(id || 'claude-opus-5-5').replace(/-fast$/, '');
+
+// what a page request knows: { threadId, pageId, url, space, block, reach, packKey, mine: [{ label, id }], system (the rules, rendered as the
+// conversation's prompt), target: { selector, html, css } }
+export const PageDoc = defineDoc({ kind: 'stardust.page', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({}), checkpointWhen: () => true });
 
 const text = (s) => ({ output: [{ type: 'text', text: String(s) }] });
 const docOf = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(CanvasDoc, api.conversationId))), context);
@@ -59,6 +63,21 @@ export function canvasExtension(host) {
     sections: [section('stardust', () => CANVAS_PROMPT, { tag: false })] });
 }
 
+// A page (any thread not on a block's canvas): the same rules and context as the one-call reply (llm.mjs system and userMessage), the answer
+// a change tool whose result is the server's check. host: { pack(doc), made(doc, kind, args, callId), contractText, designFor }.
+export function pageExtension(host) {
+  const pageDoc = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(PageDoc, api.conversationId))), context);
+  const readDesign = defineTool({ name: 'read_design', description: "The site's whole design system: DESIGN.md and the tokens with their custom property names (the rules that matter to a change are already in your instructions).", parameters: obj({}), replay: 'safe',
+    execute: async (_a, api, c) => { const d = await pageDoc(api, c); const p = await host.pack(d); return text(p ? host.designFor(p, { task: 'generate' }) : 'This site has no design system Stardust can read.'); } });
+  const readContract = defineTool({ name: 'read_contract', description: "A block's contract in the site's design system (its parts, author fields, looks) and its reference document.", parameters: obj({ block: str({ description: "the block's name, e.g. cards" }) }), replay: 'safe',
+    execute: async (a, api, c) => { const d = await pageDoc(api, c); const p = await host.pack(d); return text(p ? host.contractText(p, a.block) || `No contract for ${a.block}.` : 'This site has no design system Stardust can read.'); } });
+  const change = defineTool({ name: 'change', description: 'Make the change on the page: the whole change at once, as the patch described in your instructions.',
+    parameters: obj({ note: str({ description: 'what you did, one sentence, at most 20 words' }), patch: str({ description: 'the patch JSON, as a string: {"ops":[…]}' }), replaces: opt(str({ description: 'ids of your earlier changes it takes the place of, e.g. "c1 c2"' })), title: opt(str({ description: 'a name for this request, 2–4 words' })) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'page', a, api.callId)).text) });
+  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change],
+    sections: [section('stardust-page', async (input, c) => (await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null))?.system || undefined, { tag: false })] });
+}
+
 const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior designer, on the canvas of one block of a website (its variants side by side). Speak the designer's language: never name products, vendors or platforms; say what a thing is in plain words.
 - Read before you design: read_block for the block as it is; read_design and read_contract for the site's design system. A change stays in the system (its palette roles, type, spacing, shapes) unless the designer asks to break it; when one bends a rule, its note says which.
 - Asked for new variants, in any words ("3 variants", "a dark version as a new variant", "the next one"), make each with make_look, one call per look, as many as asked (calls can run together); the blocks that exist never change. Each look differs from the others along what the designer asked (an axis each, a mood each).
@@ -71,16 +90,18 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
 export async function createEngine({ storage, env, host, onReport = (r) => console.error('[engine]', r.kind, r.error?.message || '') }) {
   const models = await piModels(env); if (!models) return null;
-  const registry = createRegistry(); registry.install(canvasExtension(host));
+  const canvas = canvasExtension(host), pageExt = pageExtension(host); const registry = createRegistry(); registry.install(canvas); registry.install(pageExt);
   const harness = await Harness.open(storage, { models, registry, settings: { toolExecution: 'parallel' }, onReport }, BG);
   harness.resume(); // runs the last process left unfinished go on
   const conversationOf = async (id) => (id != null ? harness.conversation(id, BG) : null);
   const api = {
     // a request: the thread's conversation (made on its first request), what the request knows, then the designer's words
-    async start({ convId, model, doc, input, requestId }) {
-      let conv = await conversationOf(convId);
-      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: 12 } }, BG);
-      await conv.commit(async (tx) => { const d = await tx.doc(CanvasDoc, conv.id); for (const k of Object.keys(d)) delete d[k]; Object.assign(d, doc); }, BG);
+    // kind: 'canvas' (a block's canvas) or 'page' (any other thread): which tools and prompt its conversation has, and where the request's
+    // context is kept. input: the designer's words, or content (text and the screenshot)
+    async start({ kind = 'canvas', convId, model, doc, input, requestId }) {
+      let conv = await conversationOf(convId); const ext = kind === 'page' ? pageExt : canvas; const Doc = kind === 'page' ? PageDoc : CanvasDoc;
+      if (!conv) conv = await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: { model: { provider: 'anthropic', modelId: modelIdOf(model) }, thinkingLevel: 'medium', maxTurns: 12, extensions: [ext] } }, BG);
+      await conv.commit(async (tx) => { const d = await tx.doc(Doc, conv.id); for (const k of Object.keys(d)) delete d[k]; Object.assign(d, doc); }, BG);
       const sub = await conv.submit({ type: 'input', content: input, requestId }, BG);
       // the run settles here, where the engine lives, whether or not the request that started it is still there
       Promise.resolve(host.started?.(doc, { conv: conv.id, sub: sub.id })).catch((e) => console.error('[engine] settle', e?.message || e));
@@ -96,6 +117,8 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
     // the text of an answer entry
     async answer(convId, entryId) { const conv = await conversationOf(convId); if (!conv || entryId == null) return ''; const { items } = await conv.entries({ minEntryId: entryId, maxEntryId: entryId, order: 'ascending' }, 1, undefined, BG); const m = items?.[0]?.model?.[0];
       return (m?.content || []).filter((x) => x.type === 'text').map((x) => x.text).join(' ').trim(); },
+    // what a thread's run wrote so far, where it runs (the host's feed)
+    progress: (key, since) => host.progress?.(key, since) ?? null,
     close: () => harness.close(BG),
   };
   host.attach?.(api); return api;

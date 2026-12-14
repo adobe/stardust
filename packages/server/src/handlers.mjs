@@ -115,8 +115,16 @@ const reachOf = (r, { fresh = false } = {}) => { if (!r || typeof r !== 'object'
 // calls tools in parallel); a call replayed after a restart finds its entry by its call id instead of making a second one.
 const locks = new Map();
 const locked = (key, fn) => { const run = (locks.get(key) || Promise.resolve()).then(fn, fn); locks.set(key, run.catch(() => {})); return run; };
-export function engineHost(store, env = {}) {
-  const ctxOf = (doc) => ({ store, env, space: doc.space || '' });
+// runs: where the list of open runs is kept (default the store; a Worker's Durable Object passes its own storage, strongly consistent, since
+// a stale read of KV right after a restart could drop runs from the list and leave them unsettled)
+export function engineHost(store, env = {}, { runs = store } = {}) {
+  const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs });
+  // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
+  // since the thread in KV can be read stale from another location for up to a minute. Lost with an eviction: the request then reads KV.
+  const feed = new Map(); const keyOf = (o) => `${o.space || ''}|${o.pageId}|${o.threadId}`;
+  const wrote = (o, entry, thread, doneSub = null) => { const k = keyOf(o); const f = feed.get(k) || { seq: 0, items: [], doneSub: null }; if (entry) { f.seq += 1; f.items = [...f.items, { seq: f.seq, entry }].slice(-200); }
+    if (thread) f.thread = thread; if (doneSub != null) f.doneSub = doneSub; feed.set(k, f); };
+  const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); return f ? { items: f.items.filter((i) => i.seq > since), seq: f.seq, thread: f.thread || null, doneSub: f.doneSub } : null; };
   const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
@@ -127,35 +135,45 @@ export function engineHost(store, env = {}) {
       const taken = [...(doc.looks || []), ...mine.map((e) => e.proposal.reach.look.class)].filter((c) => !(same.length && c === args.class));
       const p = newLook({ level: 'new', block: doc.block, classes: doc.own || [] }, { ops: [{ op: 'style', css }] }, { class: args.class, note }, note, taken); if (p.error) return { text: p.error };
       reach = p.look.reach; ops = scopeOps(p.ops, reach); }
+    else if (kind === 'page') { let patch = null; try { patch = typeof args.patch === 'string' ? JSON.parse(args.patch) : args.patch; } catch { return { text: 'The patch is not valid JSON: nothing changed.' }; }
+      if (!Array.isArray(patch?.ops) || !patch.ops.length) return { text: 'The patch has no ops: nothing changed.' };
+      reach = doc.reach || null; ops = scopeOps(patch.ops, reach);
+      // the earlier changes it takes the place of, by the labels the request gave them (c1, c2…): switched off, pointing at the new one
+      const ids = [...new Set(String(args.replaces || '').match(/\bc\d+\b/g) || [])].map((l) => (doc.mine || []).find((m) => m.label === l)?.id).filter(Boolean);
+      same = t.entries.filter((e) => e.proposal && ids.includes(e.proposal.id) && !e.proposal.replacedBy);
+      if (args.title) { const tt = clip(String(args.title).replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; } }
     else { reach = doc.reach || null; ops = scopeOps([{ op: 'style', css }], reach); }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
     const ck = checkOps(ops, await pack(doc), reach);
-    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : note, 45), at: now(),
+    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : note, kind === 'page' ? 30 : 45), at: now(),
       proposal: { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
     if (same.length) { e.proposal.replaces = same.map((x) => x.proposal.id); for (const x of same) { x.proposal.replacedBy = e.proposal.id; x.proposal.shown = false; } }
-    t.entries.push(e); await saveThreads(ctx, doc.pageId, threads);
-    if (reach && /^(block|variant)$/.test(reach.level)) { const off = new Set(same.map((x) => x.proposal.id));
+    t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
+    if (reach && /^(block|variant|style)$/.test(reach.level)) { const off = new Set(same.map((x) => x.proposal.id));
       await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, note: e.proposal.note, shown: true, at: now() }]); }
-    const what = kind === 'look' ? `Look "${reach.look.class}" ${same.length ? 'revised' : 'made'}, scoped to .${doc.block}.${reach.look.class}` : 'Change made';
+    const what = kind === 'look' ? `Look "${reach.look.class}" ${same.length ? 'revised' : 'made'}, scoped to .${doc.block}.${reach.look.class}` : `Change made${same.length ? `, taking the place of ${same.length} earlier change${same.length === 1 ? '' : 's'}` : ''}`;
     return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` }; });
   // the engine it serves (createEngine attaches itself), and a run it started: kept in the host's list of open runs, settled when it ends
   let engine = null;
-  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', ...ids };
-    await locked('engine:runs', async () => { const runs = (await store.get('engine:runs')) || []; await store.put('engine:runs', [...runs.filter((r) => r.sub !== ids.sub), run]); });
-    return engineSettle(ctx, engine, run); };
-  return { pack, made, contractText, designFor, attach: (e) => { engine = e; }, started };
+  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...ids };
+    await locked('engine:runs', async () => { const open = (await runs.get('engine:runs')) || []; await runs.put('engine:runs', [...open.filter((r) => r.sub !== ids.sub), run]); });
+    return engineSettle(ctx, engine, run, (entry, thread) => wrote(run, entry, thread, run.sub)); };
+  return { pack, made, contractText, designFor, attach: (e) => { engine = e; }, started, progress };
 }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
-export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub }) {
+export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas' }, onSettled = null) {
   // the wait is outside the thread's lock: the run's tools write under it while it goes on
   const s = await engine.wait(sub); if (!s) return null;
   const said = s.status === 'done' ? await engine.answer(conv, s.answer).catch(() => '') : '';
   const out = await locked(`${ctx.space || ''}|${pageId}|${threadId}`, async () => {
     const threads = await loadThreads(ctx, pageId); const ft = threads.find((x) => x.id === threadId); if (!ft || (ft.engine?.done && ft.engine.sub === sub)) return null;
-    const e = { id: mkId('e'), author: 'stardust', text: words(said || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
-    ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); return { entry: e, thread: ft }; });
-  await locked('engine:runs', async () => { await ctx.store.put('engine:runs', ((await ctx.store.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
+    // on a page, a request that made a change has said what it did in that change's entry: the closing words would only repeat it (a question,
+    // or a run that stopped, still gets its entry); on a canvas the closing answer sums up its looks
+    const since = ft.entries.length - 1 - [...ft.entries].reverse().findIndex((x) => x.author === 'designer'); const changed = ft.entries.slice(since + 1).some((x) => x.proposal?.callId);
+    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: words(said || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
+    if (e) ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); onSettled?.(e, ft); return { entry: e, thread: ft }; });
+  const runs = ctx.runs || ctx.store; await locked('engine:runs', async () => { await runs.put('engine:runs', ((await runs.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
   return out;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -163,34 +181,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
 const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change' };
+// page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
+// repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
+const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
+// A request on the engine, canvas or page: the thread's conversation goes on with what the request knows (doc); the run's tool calls stream
+// as lines, each change as soon as its tool writes it into the thread, the closing answer once the engine settles the run, then the
+// tuners of the last change.
+async function* engineStream(ctx, pid, t, text, { kind, doc, input, target, fallback = false }) {
+  const asked = [...t.entries].reverse().find((e) => e.author === 'designer');
+  let r; try { r = await ctx.engine.start({ kind, convId: t.engine?.conv ?? null, model: modelFor(ctx, 'stardust.reply').model, doc, input, requestId: asked?.id }); }
+  catch (e) { console.error('[engine] start', e?.message || e); if (fallback) return 'fallback'; yield { type: 'error', message: clip(e?.message || e, 300) }; return; } // a page falls back to the one call
+  // the run is kept on the thread under the lock the tools write with (a change written meanwhile is never undone by this write; a run that
+  // already settled stays done)
+  await locked(`${ctx.space || ''}|${pid}|${t.id}`, async () => { const threads = await loadThreads(ctx, pid); const ft = threads.find((x) => x.id === t.id); if (ft) { const done = ft.engine?.sub === r.subId && ft.engine.done; ft.engine = { conv: r.convId, sub: r.subId, at: now(), ...(done ? { done: true } : {}) }; await saveThreads(ctx, pid, threads); } });
+  yield { type: 'engine', engine: { conv: r.convId, sub: r.subId } }; // the card knows from now on that a run goes on, and follows it if this stream breaks
+  const queue = []; const calls = new Set(); const poll = async () => { for (const tc of await ctx.engine.tools(r.convId).catch(() => [])) if (!calls.has(tc.callId)) { calls.add(tc.callId); queue.push({ type: 'tool', label: TOOL_LABEL[tc.name] || tc.name }); } };
+  // the request follows the thread until the engine marks the run done (it settles it where it runs)
+  const seen = new Set(t.entries.map((e) => e.id)); let done = false; let last = null; const t0 = Date.now();
+  // what the run wrote: from the engine's feed (where it runs: current), else the thread in KV (a Worker may read it stale for a while)
+  const key = { space: ctx.space || '', pageId: pid, threadId: t.id }; let since = 0, n = 0;
+  const fresh = async function* () { n += 1; const p = await Promise.resolve(ctx.engine.progress?.(key, since)).catch(() => null);
+    if (p) { since = p.seq; if (p.doneSub === r.subId) done = true; for (const { entry } of p.items) if (!seen.has(entry.id)) { seen.add(entry.id); if (entry.proposal) last = entry; yield { type: 'result', entry, thread: p.thread }; } if (n % 6) return; }
+    const ft = (await loadThreads(ctx, pid)).find((x) => x.id === t.id); if (ft?.engine?.done && ft.engine.sub === r.subId) done = true;
+    for (const e of ft?.entries || []) if (!seen.has(e.id)) { seen.add(e.id); if (e.proposal) last = e; yield { type: 'result', entry: e, thread: ft }; } };
+  while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await poll(); while (queue.length) yield queue.shift(); yield* fresh(); }
+  while (queue.length) yield queue.shift();
+  console.log(`[engine] ${pid} ${t.id} ${kind} settled in ${Math.round((Date.now() - t0) / 1000)} s · ${calls.size} tool calls`);
+  if (last) { const threads = await loadThreads(ctx, pid); let tt = threads.find((x) => x.id === t.id); if (!tt?.entries.some((e) => e.id === last.id)) { const p = await Promise.resolve(ctx.engine.progress?.(key, 0)).catch(() => null); if (p?.thread) { const i = threads.findIndex((x) => x.id === t.id); if (i >= 0) threads[i] = p.thread; tt = p.thread; } } const le = tt?.entries.find((e) => e.id === last.id);
+    if (le) { const tn = await tunerStep(ctx, pid, tt, threads, le, { text, target, reach: le.proposal.reach || null }); if (tn) yield tn; } }
+}
+// a block's canvas on the engine: what the canvas knows (the block as rendered, its CSS, its looks)
 function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
   return { stream: (async function* () {
     const ds = await o.dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const r0 = o.reach && o.reach.level !== 'new' ? o.reach : null;
     const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', block: o.canvas, html: clip(body.target?.html, 20000), css: clip(body.reach?.blockCss || body.reach?.css, 12000), vars: clip(body.target?.vars, 6000),
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null };
-    const asked = [...t.entries].reverse().find((e) => e.author === 'designer');
     const input = o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text;
-    let r; try { r = await ctx.engine.start({ convId: t.engine?.conv ?? null, model: modelFor(ctx, 'stardust.reply').model, doc, input, requestId: asked?.id }); }
-    catch (e) { console.error('[engine] start', e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; return; }
-    // the run is kept on the thread under the lock the tools write with (a look written meanwhile is never undone by this write; a run that
-    // already settled stays done)
-    await locked(`${ctx.space || ''}|${pid}|${t.id}`, async () => { const threads = await loadThreads(ctx, pid); const ft = threads.find((x) => x.id === t.id); if (ft) { const done = ft.engine?.sub === r.subId && ft.engine.done; ft.engine = { conv: r.convId, sub: r.subId, at: now(), ...(done ? { done: true } : {}) }; await saveThreads(ctx, pid, threads); } });
-    yield { type: 'engine', engine: { conv: r.convId, sub: r.subId } }; // the card knows from now on that a run goes on, and follows it if this stream breaks
-    const queue = []; const calls = new Set(); const poll = async () => { for (const tc of await ctx.engine.tools(r.convId).catch(() => [])) if (!calls.has(tc.callId)) { calls.add(tc.callId); queue.push({ type: 'tool', label: TOOL_LABEL[tc.name] || tc.name }); } };
-    // the request follows the thread until the engine marks the run done (it settles it where it runs)
-    const seen = new Set(t.entries.map((e) => e.id)); let done = false; let last = null; const t0 = Date.now();
-    const fresh = async function* () { const ft = (await loadThreads(ctx, pid)).find((x) => x.id === t.id); if (ft?.engine?.done && ft.engine.sub === r.subId) done = true;
-      for (const e of ft?.entries || []) if (!seen.has(e.id)) { seen.add(e.id); if (e.proposal) last = e; yield { type: 'result', entry: e, thread: ft }; } };
-    while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await poll(); while (queue.length) yield queue.shift(); yield* fresh(); }
-    while (queue.length) yield queue.shift();
-    console.log(`[engine] ${pid} ${t.id} settled in ${Math.round((Date.now() - t0) / 1000)} s · ${calls.size} tool calls`);
-    if (last) { const threads = await loadThreads(ctx, pid); const tt = threads.find((x) => x.id === t.id); const le = tt?.entries.find((e) => e.id === last.id);
-      if (le) { const tn = await tunerStep(ctx, pid, tt, threads, le, { text, target: { selector: t.selector, html: doc.html, css: '' }, reach: le.proposal.reach || null }); if (tn) yield tn; } }
+    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input, target: { selector: t.selector, html: doc.html, css: '' } });
   })() };
 }
+// the one-call request's content (text, and the screenshot as Anthropic's image block) as Pi's input
+const piInput = (u) => (typeof u === 'string' ? u : (u || []).map((b) => (b.type === 'image' ? { type: 'image', data: b.source?.data || '', mimeType: b.source?.media_type || 'image/jpeg' } : { type: 'text', text: String(b.text || '') })));
 // the host starts again: the runs it left open settle as they finish
-export async function engineResume(store, env, engine) { for (const r of (await store.get('engine:runs')) || []) if (r.sub != null) engineSettle({ store, env, space: r.space || '' }, engine, r).catch((e) => console.error('[engine] settle', e?.message || e)); }
+export async function engineResume(store, env, engine, { runs = store } = {}) { for (const r of (await runs.get('engine:runs')) || []) if (r.sub != null) engineSettle({ store, env, space: r.space || '', runs }, engine, r).catch((e) => console.error('[engine] settle', e?.message || e)); }
 
 // A new look from the answer: its class (the model's <look class>, else the request's title as a class), never the block's name, a look it has
 // or the classes it starts from (a clash takes -2, -3…, in the CSS too); its CSS only: a look is the block's stylesheet, and words, images and
@@ -612,6 +646,11 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     // the site's own design system (design/), with the designer's token or a local folder: the overlay hears how it went once per site
     ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const dsBlock = reach?.block || canvas || t.block || null; const dsText = ds.pack ? designFor(ds.pack, { block: ds.pack.components?.[dsBlock] ? dsBlock : null, task: canvas || reach?.level === 'new' ? 'generate' : 'reply' }) : '';
+    if (pageOnEngine(ctx, { refs, repair, canvas })) { // the same rules and context, the answer a tool call (engine.mjs pageExtension)
+      const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true });
+      const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', block: dsBlock, reach: reach && reach.level !== 'new' ? siteReach(reach) : null, packKey: ds.key || null,
+        mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css } };
+      if ((yield* engineStream(ctx, pid, t, text, { kind: 'page', doc: { ...doc, kind: 'page' }, input: piInput(user), target, fallback: true })) !== 'fallback') return; }
     try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
       const { title, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
       // the thread's name in its card's header (as AWT's request title): the latest answer's

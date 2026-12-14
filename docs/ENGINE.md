@@ -1,7 +1,8 @@
 # The engine
 
-On a block's canvas Stardust answers as an agent with tools, on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable)
-(MIT), instead of one model call whose answer the server parses. Elsewhere replies still take the one-call path.
+Stardust answers as an agent with tools, on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) (MIT), instead of one
+model call whose answer the server parses: on a block's canvas, and in any other thread on a page. Requests that infuse board references
+or attachments, and the repair round after the page check, still take the one-call path.
 
 ## What it does
 
@@ -9,6 +10,10 @@ On a block's canvas Stardust answers as an agent with tools, on [Pi Durable](htt
   a document of that conversation, so a run interrupted by a restart goes on with it.
 - **Tools** (`packages/server/src/engine.mjs`): `read_block`, `read_design`, `read_contract` read; `make_look` makes or revises a new
   look of the block, `change` changes the block that exists at the card's reach. Calls run in parallel.
+- **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
+  screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
+  the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine
+  cannot start a run, a page reply falls back to the one call.
 - **Every change is an ordinary proposal in the thread**, written by the host (`engineHost` in `handlers.mjs`) with the server's
   checks whatever the model wrote: a look's name, `scope.mjs`, CSS that cannot carry a script, the design system's rules. A
   thread's writes are serialised; a call replayed after a restart finds its entry by its call id instead of making a second one.
@@ -32,7 +37,7 @@ On a block's canvas Stardust answers as an agent with tools, on [Pi Durable](htt
   ```
 
   and export `StardustEngine = engineDurableObject()` from the Worker's module.
-- `SL_ENGINE=off` turns it off on either host.
+- `SL_ENGINE=off` turns it off on either host; `SL_ENGINE_PAGE=off` keeps page replies on the one call.
 
 Pi Durable is pinned to one version in `packages/server/package.json` (1.9.1, the version Cloudflare's Agents SDK supports): its API
 and stored format are experimental, and only `engine.mjs` and `engine-node.mjs` import it.

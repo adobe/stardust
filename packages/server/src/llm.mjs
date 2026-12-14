@@ -30,6 +30,9 @@ The page is live, with its own scripts. The page map's "wiring" lines say how it
 - Your change is checked on the page once it is applied (is everything you moved or added visible, not covered, not collapsed).
 Rules: never remove or rewrite the designer's content; add, restyle, move or wrap existing elements, reorder with CSS, or hide with CSS. Never copy content to fake a move: move it. Keep every word and link. Reuse the page's own assets, fonts and tokens; invent no URLs. Work at 1440 and 390 px. Honour prefers-reduced-motion. Selectors must exist in the HTML or the page map you were given.`;
 
+// On the engine (engine.mjs) the answer is a tool call, not tagged text: the same patch, through the change tool and its checks
+const ANSWER_TOOLS = `To change the page, call change once with the whole change: note (what you did, one sentence, at most 20 words, plain words), patch (the JSON described above, as a string), replaces (the ids of your earlier changes it takes the place of, as above, e.g. "c1 c2"; empty otherwise) and title (a name for this request, 2–4 words, sentence case, no full stop). What change answers is the server's check of your patch: take it into account, and call change again only to put right what it found. A question, or a request out of reach, needs no tool. Then answer in one or two plain sentences: what you did, or your answer (the card shows plain text: no lists, no headings, no bold).`;
+
 // Several looks in one answer: each its own <look> and <patch>, in that order; six at most (the answer has room for that)
 const LOOKS_MANY = `- Asked for several, make them in this one answer, up to 6: for each, its <look> and right after it its <patch>, one after the other; each look different from the others along what the designer asked (an axis each, a mood each). Asked for more than 6, make 6 and say in the note that they can ask for the rest. The <note> covers them all.`;
 
@@ -65,7 +68,7 @@ ${LOOKS_MANY}
 - A colour or spacing request changes the variable the rules use (the field's --ground, a button's background) rather than every rule that uses it; when no variable carries it, the shared class does (.btn:not(.btn-ghost)).
 - The site's shared styles as the page has them are in the message: build on them, and name the variable they define (a var() must be one of the page's custom properties).` };
 
-export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false }) => [
+export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false }) => [
   { type: 'text', text: `You are Stardust, the design agent: the hands of a senior designer, working on ${pageName}. The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
@@ -97,14 +100,14 @@ Rules:
 
 ${PATCH_RULES}
 
-Answer with these parts, in this order, and nothing else:
+${tools ? ANSWER_TOOLS : `Answer with these parts, in this order, and nothing else:
 <title>a name for this request, 2–4 words, sentence case, no full stop (e.g. Hero banner spacing)</title>
 <note>what you did or your answer, one sentence, at most 20 words, plain words</note>
 <patch>…JSON…</patch>   (omit when the reply needs no change to the page)
 <replaces>c1 c2</replaces>   (only with a patch that takes the place of earlier changes of yours in this thread, by their ids; omit otherwise)
 <suggest>the designer's next reply, at most 4 words; alternatives separated by |</suggest>   (usually omit)
 
-Suggest only when the next step is unmistakable: you described a change without making it → "Do it". Add an alternative only when it is just as clear and short. When in doubt, omit.` },
+Suggest only when the next step is unmistakable: you described a change without making it → "Do it". Add an alternative only when it is just as clear and short. When in doubt, omit.`}` },
   ...(reach?.level === 'block' && reach.block ? [{ type: 'text', text: REACH.block(reach.block) }] : reach?.level === 'variant' && reach.block ? [{ type: 'text', text: REACH.variant(reach.block, reach.classes || []) }] : reach?.level === 'new' && reach.block ? [{ type: 'text', text: REACH.new(reach.block, reach.classes || [], looks) }] : reach?.level === 'style' ? [{ type: 'text', text: REACH.style }] : []),
   ...(canvas && reach?.level !== 'new' ? [{ type: 'text', text: REACH.canvas(canvas, looks) }] : []),
   ...(infuse ? [{ type: 'text', text: INFUSE(infuse, !!design) }] : []),
