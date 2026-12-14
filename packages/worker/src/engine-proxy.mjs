@@ -31,6 +31,10 @@ export const sharedStore = (kv, storage) => ({
       await storage.delete(at(k)); }
     return kv.put(k, v, o); },
 });
-// the store a Worker's request uses: a thread through the object (stateGet, statePut: the same copy its runs read), the rest in KV
+// the store a Worker's request uses: a thread through the object (stateGet, statePut: the same copy its runs read), the rest in KV. Right
+// after a deploy the object can still run the code from before, without those methods: then KV, as before, until it runs the new code.
+const older = (e) => /does not implement the method/i.test(String(e?.message || e));
 export const requestStore = (env, kv) => { const stub = engineStub(env); if (!stub) return kv;
-  return { get: (k) => (SHARED_KEY.test(k) ? stub.stateGet(k) : kv.get(k)), put: (k, v, o) => (SHARED_KEY.test(k) ? stub.statePut(k, v, o ?? null) : kv.put(k, v, o)) }; };
+  const via = (call, before) => Promise.resolve().then(call).catch((e) => { if (older(e)) return before(); throw e; });
+  return { get: (k) => (SHARED_KEY.test(k) ? via(() => stub.stateGet(k), () => kv.get(k)) : kv.get(k)),
+    put: (k, v, o) => (SHARED_KEY.test(k) ? via(() => stub.statePut(k, v, o ?? null), () => kv.put(k, v, o)) : kv.put(k, v, o)) }; };

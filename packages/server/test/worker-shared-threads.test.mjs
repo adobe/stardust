@@ -63,3 +63,9 @@ test('without the engine object (or with it off) a request uses KV as before', a
   const req = requestStore(envWith(obj), kv); await req.get('threads:a'); await req.put('threads:a', []); await req.put('session:a', { u: 1 }, { ttl: 60 });
   assert.deepEqual(calls, [['get', 'threads:a'], ['put', 'threads:a']]); assert.deepEqual(kv.puts, [['session:a', { ttl: 60 }]]);
 });
+
+test('right after a deploy, an object still on the older code: KV as before, and any other error is not hidden', async () => {
+  const kv = kvAt(); const older = { stateGet: async () => { throw new TypeError('The RPC receiver does not implement the method "stateGet".'); }, statePut: async () => { throw new TypeError('The RPC receiver does not implement the method "statePut".'); } };
+  const req = requestStore(envWith(older), kv); await req.put('threads:a', [{ id: 't' }]); assert.deepEqual(await req.get('threads:a'), [{ id: 't' }]); assert.deepEqual(kv.puts, [['threads:a', undefined]]);
+  const broken = requestStore(envWith({ stateGet: async () => { throw new Error('storage down'); } }), kv); await assert.rejects(broken.get('threads:a'), /storage down/);
+});
