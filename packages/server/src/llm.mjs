@@ -30,6 +30,9 @@ The page is live, with its own scripts. The page map's "wiring" lines say how it
 - Your change is checked on the page once it is applied (is everything you moved or added visible, not covered, not collapsed).
 Rules: never remove or rewrite the designer's content; add, restyle, move or wrap existing elements, reorder with CSS, or hide with CSS. Never copy content to fake a move: move it. Keep every word and link. Reuse the page's own assets, fonts and tokens; invent no URLs. Work at 1440 and 390 px. Honour prefers-reduced-motion. Selectors must exist in the HTML or the page map you were given.`;
 
+// Several looks in one answer: each its own <look> and <patch>, in that order; six at most (the answer has room for that)
+const LOOKS_MANY = `- Asked for several, make them in this one answer, up to 6: for each, its <look> and right after it its <patch>, one after the other; each look different from the others along what the designer asked (an axis each, a mood each). Asked for more than 6, make 6 and say in the note that they can ask for the rest. The <note> covers them all.`;
+
 // How far the change reaches (PROMPT-SCOPE-LEVELS.md): the designer picked it on the card. "This element" is the default and needs no rule.
 const REACH = { block: (b) => `How far this change reaches: every ${b} block on every page of the site (the designer chose "All ${b} blocks"; other pages are in reach this once). You change the block's code, not this page:
 - CSS selectors start at the block: .${b} h3, .${b}.grid article, .${b} .btn. Never a section, a page position or an id (no main > …, no -container, no :nth-of-type, no #id): those tie the rule to this page.
@@ -42,13 +45,27 @@ const REACH = { block: (b) => `How far this change reaches: every ${b} block on 
 - CSS selectors start at the block with the variant's classes: .${b}${cls.map((c) => `.${c}`).join('')} h3, .${b}${cls.map((c) => `.${c}`).join('')} li. Never a section, a page position or an id. A rule written otherwise is moved under .${b}${cls.map((c) => `.${c}`).join('')} before it is kept.
 - Change the variant's look and structure only. Words and images belong to each page: asked for a text or an image change, say in one line that text is per page; no patch.
 - The block's whole CSS as the page has it is in the message: build on the variant's own rules (its breakpoints, the variables it uses).`,
+  // a new look: the model names it (<look>); the server keeps its rules to that one class (scope.mjs) and the canvas shows it on a copy of the instance
+  new: (b, from, looks) => { const at = from.length ? `.${b}${from.map((c) => `.${c}`).join('')}` : `.${b}`; return `How far this change reaches: a new variant of the ${b} block, a look of its own (the designer chose "New variant"). It starts from the instance they pinned (${at}${from.length ? '' : ', the default look'}), which stays as it is, as does every ${b} block on the site: the look shows only where its class is put on a block. The designer sees it beside the instance it started from, on a copy of it that carries the new class.
+- Name it: one class, lowercase words joined by hyphens, for what the look is (text-only, quiet, compact); never ${b}${looks.length ? `, nor a look the block has (${looks.join(', ')})` : ''}${from.length ? `, nor ${from.join(', ')}` : ''}. Write <look class="the-class">what the look is for, one plain sentence</look> just before the patch.
+${LOOKS_MANY}
+- The look is CSS: one style op. Every selector starts at .${b}.the-class (.${b}.the-class h3, .${b}.the-class picture), never at a section, a page position or an id; a rule written otherwise is moved under it.
+- Build on the block's whole CSS (in the message): its rules still apply under the look, so override only what the look changes, at their specificity or above (repeat the class: .${b}.the-class.the-class); use the page's custom properties for colour, type and spacing.
+- A look is the block's look and structure: hide, reorder, resize and restyle its parts with CSS. Words and images belong to each page. A look that needs the block's script to change is out of reach here: say so in one line, no patch.
+- A request that is not a new look (a question, a change to this instance only): answer it as usual, without <look>.`; },
+  // on a block's canvas at any reach: the designer may ask for new looks in their own words; the model tells (it answers with <look>)
+  canvas: (b, looks) => `This is the ${b} block's canvas: its variants side by side, in frames. Besides changing what is there (at the reach above), the designer can ask here for new variants of the block: "a new variant…", "3 variants that…", "the next one", "another look". The card also has a "New variant" option for it. Asked for new variants, never change the ${b} blocks that exist: make each as a new look of its own.
+- A new look is a class of its own on the block: one class, lowercase words joined by hyphens, for what the look is; never ${b}${looks.length ? ` nor a look it has (${looks.join(', ')})` : ''}. Write <look class="the-class">what the look is for, one plain sentence</look> and right after it that look's <patch>.
+- Its CSS only, one style op; every selector starts at .${b}.the-class (over the block's own rules, at their specificity or above: .${b}.the-class.the-class), never at a section, a page position or an id. Words and images belong to each page.
+${LOOKS_MANY}
+- A request about what is there (change it, a question, "is this a new variant?"): answer as usual, without <look>. The designer sees each new look beside the instance it started from, marked new.`,
   style: `How far this change reaches: the site's shared styles, on every page (the designer chose "This style everywhere"; other pages are in reach this once). You change the site's stylesheet, not this page:
 - CSS only, in one style op; no other op.
 - Global selectors only: root variables (:root { --purple: … }), section styles (main .section.field), default content (h2, p, a), the shared classes (.btn, .btn-ghost, .tlink, .cut, .wedge). Never a block class, a -container class, a page position (:nth-…), an id or a selector tied to this page's sections.
 - A colour or spacing request changes the variable the rules use (the field's --ground, a button's background) rather than every rule that uses it; when no variable carries it, the shared class does (.btn:not(.btn-ghost)).
 - The site's shared styles as the page has them are in the message: build on them, and name the variable they define (a var() must be one of the page's custom properties).` };
 
-export const system = ({ pageName, audience, design, reach = null, infuse = 0, attach = 0, memory = false }) => [
+export const system = ({ pageName, audience, design, reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false }) => [
   { type: 'text', text: `You are Stardust, the design agent: the hands of a senior designer, working on ${pageName}. The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
@@ -88,7 +105,8 @@ Answer with these parts, in this order, and nothing else:
 <suggest>the designer's next reply, at most 4 words; alternatives separated by |</suggest>   (usually omit)
 
 Suggest only when the next step is unmistakable: you described a change without making it → "Do it". Add an alternative only when it is just as clear and short. When in doubt, omit.` },
-  ...(reach?.level === 'block' && reach.block ? [{ type: 'text', text: REACH.block(reach.block) }] : reach?.level === 'variant' && reach.block ? [{ type: 'text', text: REACH.variant(reach.block, reach.classes || []) }] : reach?.level === 'style' ? [{ type: 'text', text: REACH.style }] : []),
+  ...(reach?.level === 'block' && reach.block ? [{ type: 'text', text: REACH.block(reach.block) }] : reach?.level === 'variant' && reach.block ? [{ type: 'text', text: REACH.variant(reach.block, reach.classes || []) }] : reach?.level === 'new' && reach.block ? [{ type: 'text', text: REACH.new(reach.block, reach.classes || [], looks) }] : reach?.level === 'style' ? [{ type: 'text', text: REACH.style }] : []),
+  ...(canvas && reach?.level !== 'new' ? [{ type: 'text', text: REACH.canvas(canvas, looks) }] : []),
   ...(infuse ? [{ type: 'text', text: INFUSE(infuse, !!design) }] : []),
   ...(attach ? [{ type: 'text', text: ATTACH(attach) }] : []),
   ...(memory ? [{ type: 'text', text: MEMORY_RULES }] : []),
@@ -122,7 +140,7 @@ export function given({ target, map }) {
     '- nothing else of the page\'s code: the CSS and scripts of other sections and blocks were not sent'].join('\n');
 }
 
-export function userMessage({ thread, reply, target, region, lessons, candidate, map, elsewhere, repair, reach, mine }) {
+export function userMessage({ thread, reply, target, region, lessons, candidate, map, elsewhere, repair, reach, mine, canvas = null }) {
   const WHO = { designer: 'Designer', optel: 'Real Usage Data (the site\'s memory, real visitor data)', stardust: 'Stardust (you)', memory: 'Real Usage Data' };
   const hist = (thread.entries || []).map((e) => `${WHO[e.author] || e.author}: ${e.text}`).join('\n');
   return [`Thread so far:\n${hist}`, `Designer now says: ${reply}`,
@@ -134,7 +152,8 @@ export function userMessage({ thread, reply, target, region, lessons, candidate,
     elsewhere || '',
     `Target element (${target.selector}):\n\`\`\`html\n${target.html}\n\`\`\``, target.css ? `CSS that applies to it now:\n\`\`\`css\n${target.css}\n\`\`\`` : '',
     target.other ? `Rules from changes of other comments that also style it now (they stay; your rules must not lose to them):\n\`\`\`css\n${target.other}\n\`\`\`` : '',
-    reach?.css && (reach.level === 'block' || reach.level === 'variant') ? `The whole CSS of the ${reach.block} block, as the page has it (every rule that names .${reach.block}); your rules add to it:\n\`\`\`css\n${reach.css}\n\`\`\`` : '',
+    reach?.css && /^(block|variant|new)$/.test(reach.level) ? `The whole CSS of the ${reach.block} block, as the page has it (every rule that names .${reach.block}); your rules add to it:\n\`\`\`css\n${reach.css}\n\`\`\`` : '',
+    canvas?.css && !(reach?.css && /^(block|variant|new)$/.test(reach.level)) ? `The whole CSS of the ${canvas.block} block, as the page has it (every rule that names .${canvas.block}); a new look adds to it:\n\`\`\`css\n${canvas.css}\n\`\`\`` : '',
     reach?.css && reach.level === 'style' ? `The site's shared styles, as the page has them (the rules not tied to any block: variables, sections, default content, shared classes); your rules add to them:\n\`\`\`css\n${reach.css}\n\`\`\`` : '',
     target.vars ? `The page's CSS custom properties, as they resolve on its root. A var() in a change uses one of these names exactly (a design brief's token names can differ from them):\n\`\`\`css\n${target.vars}\n\`\`\`` : '',
     map?.outline ? `The whole page, top to bottom (sections with selectors, blocks, headings, position in px):\n${map.outline}` : '',
@@ -165,7 +184,11 @@ export function parseParts(text) {
   // a patch whose closing tag never came (the answer just ended) still counts
   const note = g('note'); let patch = null; const raw = g('patch') ?? (text.match(/<patch>([\s\S]*)$/) || [])[1]?.trim() ?? null;
   if (raw) patch = parseJson(raw.replace(/^```json\s*|```$/g, '')) || { error: 'patch was not valid JSON' };
-  return { title: g('title'), note, patch, suggest: g('suggest'), replaces: g('replaces') };
+  // a new look's name and what it is for: <look class="text-only">…</look>
+  const lk = text.match(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>/); const look = lk ? { class: lk[1].trim(), note: lk[2].trim() } : null;
+  // several looks: each <look> with the <patch> right after it
+  const looks = [...text.matchAll(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>\s*<patch>([\s\S]*?)(?:<\/patch>|$)/g)].map((m) => ({ class: m[1].trim(), note: m[2].trim(), patch: parseJson(m[3].trim().replace(/^```json\s*|```$/g, '')) || { error: 'patch was not valid JSON' } }));
+  return { title: g('title'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks };
 }
 
 // JSON a model wrote slightly wrong: raw line breaks or tabs inside strings (escaped here), or stray closing brackets at its
