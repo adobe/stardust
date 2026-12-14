@@ -11,5 +11,26 @@
  */
 // The engine as a Worker's request sees it (engine-do.mjs holds it): the Durable Object's RPC methods, plain data in and out. Apart from
 // the object's class, so the Worker's module loads where cloudflare:workers does not (Node tests).
-export const engineProxy = (env) => { if (!env.SL_ENGINE_DO || env.SL_ENGINE === 'off') return null; const stub = env.SL_ENGINE_DO.getByName('stardust');
+const engineStub = (env) => (!env.SL_ENGINE_DO || env.SL_ENGINE === 'off' ? null : env.SL_ENGINE_DO.getByName('stardust'));
+export const engineProxy = (env) => { const stub = engineStub(env); if (!stub) return null;
   return { start: (o) => stub.start(o), tools: (id) => stub.tools(id), partial: (id) => stub.partial(id), wait: (id) => stub.wait(id), answer: (c, id) => stub.answer(c, id), progress: (key, since) => stub.progress(key, since) }; };
+
+// Threads are written on both sides: by the Worker's requests (a new request, the creator's entries) and by the runs in the Durable Object
+// (their plans, variants, answers). KV can take a minute to show a write made elsewhere: a run started right after another one read the
+// thread list without its own new thread ("The thread is gone": nothing it made was kept), and a request wrote back a list without the
+// last run's answer. So threads live in the object's own storage (strongly consistent, one copy for both sides), copied to KV as well;
+// every other key stays in KV only. A value too large for the object's storage (or one that expires) stays in KV only, as before.
+export const SHARED_KEY = /^threads:/;
+const SHARED_MAX = 2000000 - 4096; // bytes: the object's storage holds 2 MB a value
+const at = (k) => `kv:${k}`;
+export const sharedStore = (kv, storage) => ({
+  get: async (k) => { if (SHARED_KEY.test(k)) { const v = await storage.get(at(k)); if (typeof v === 'string') return JSON.parse(v); } return kv.get(k); },
+  put: async (k, v, o) => {
+    if (SHARED_KEY.test(k) && !o?.ttl) { const s = JSON.stringify(v);
+      if (new TextEncoder().encode(s).length <= SHARED_MAX) { await storage.put(at(k), s); await Promise.resolve(kv.put(k, v, o)).catch((e) => console.warn('[stardust] the KV copy of', k, 'was not written:', e?.message || e)); return; }
+      await storage.delete(at(k)); }
+    return kv.put(k, v, o); },
+});
+// the store a Worker's request uses: a thread through the object (stateGet, statePut: the same copy its runs read), the rest in KV
+export const requestStore = (env, kv) => { const stub = engineStub(env); if (!stub) return kv;
+  return { get: (k) => (SHARED_KEY.test(k) ? stub.stateGet(k) : kv.get(k)), put: (k, v, o) => (SHARED_KEY.test(k) ? stub.statePut(k, v, o ?? null) : kv.put(k, v, o)) }; };
