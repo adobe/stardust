@@ -940,12 +940,21 @@
       clearInterval(tick); go.disabled = false; const k = set.variants.length;
       log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} variant${k === 1 ? '' : 's'} written and previewed, never published, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
-  async function pvReview(setId, base, folder, branch, say) { if (!BR) return; const st = PV.sets.find((x) => x.id === setId); if (!st || forwardedOut) return;
+  const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
+  const pvMeasured = (key, label) => { const w = pvWin(key); return w ? measureArea(w.document.querySelector('main') || w.document.body, label) : []; };
+  // what is measured on a variant and not on the original (what the original shows too is the site's own, not the variant's)
+  const pvNew = (findings, slug) => { const own = new Set(pvMeasured('original', slug)); return findings.filter((f) => !own.has(f)); };
+  async function pvReview(setId, base, folder, branch, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || forwardedOut) return '';
     // on a branch of their own (new blocks), the variants are right only once its code reaches its preview: looked at then, not before
     if (branch) { const first = st.variants.find((x) => x.url)?.url; const t0 = Date.now(); let ready = false; say('Waiting for the new blocks\' code to reach the preview before looking…');
       while (!ready && Date.now() - t0 < 6 * 60e3 && !forwardedOut) { ready = !!(await api('site/ready', { page: first }).catch(() => null))?.ready; if (!ready) await pause(10000); }
       if (!ready) return say('The new blocks\' code has not reached the preview yet: the variants were not looked at. Open this canvas again in a few minutes to see them styled.');
       PV.bust = Date.now(); pvFrames(); await pause(4000); }
+    // without the extension (the overlay installed on the site itself) no picture can be taken: the variants are measured as drawn, and only
+    // what the measuring finds goes to Stardust
+    if (!BR) { say('Measuring the variants as drawn…'); const findings = []; await pause(3000);
+      for (const v of st.variants.filter((x) => x.url)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
+      if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvReviewRun(setId, base, folder, branch, say, { images: [], findings }); }
     // the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)
     if (document.hidden) { say('<b>Come back to this tab</b>: Stardust looks at the variants as they are drawn on screen.'); await new Promise((ok) => { const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); ok(); } }; document.addEventListener('visibilitychange', go); setTimeout(() => { document.removeEventListener('visibilitychange', go); ok(); }, 10 * 60e3); }); if (document.hidden) return say('The tab stayed in the background: the variants were not looked at.'); await pause(800); }
     say('Looking at the variants as written… keep this tab in front.'); const images = []; const findings = [];
@@ -959,9 +968,12 @@
       const hz = box.offsetHeight, view = frs.clientHeight - PV_PAD; const slices = el.dataset.top ? 1 : Math.max(1, Math.min(per, Math.ceil(hz / view))); frs.scrollLeft = Math.max(0, el.offsetLeft - PV_PAD);
       for (let i = 0; i < slices; i += 1) { frs.scrollTop = el.offsetTop + box.offsetTop - PV_PAD / 2 + (slices > 1 ? Math.round((i * Math.max(0, hz - view)) / (slices - 1)) : 0); await pause(700);
         const data = await shotOf(box, 1000, { stay: true, clip: frs }); if (data) images.push({ data, label: `${label}: ${el.dataset.top ? 'its first screen (the rest cannot be seen from here)' : slices === 1 ? 'the whole page' : i === 0 ? 'the top' : i === slices - 1 ? 'the bottom' : 'further down'}` }); }
-      if (win) findings.push(...measureArea(win.document.querySelector('main') || win.document.body, v.slug)); } }
+      if (win) findings.push(...pvNew(measureArea(win.document.querySelector('main') || win.document.body, v.slug), v.slug)); } }
     finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
     if (!images.length) return say(`No picture could be taken of them${document.hidden ? ' (the tab went to the background)' : ''}: they were not looked at.`);
+    return pvReviewRun(setId, base, folder, branch, say, { images, findings }); }
+  // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
+  async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
     let revised = null; await stream('variants/review', { setId, review: { images, findings: findings.slice(0, 20) } }, (ev) => { if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result' && ev.entry.variant) say(`Fixed <b>${esc(ev.entry.variant.slug)}</b>: ${esc(ev.entry.variant.intent)}`); else if (ev.type === 'result' && !ev.entry.review && ev.entry.author === 'stardust' && !ev.entry.plans) say(esc(ev.entry.text)); else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') say(`The look stopped: ${esc(ev.message)}`); });
     if (forwardedOut || !revised?.pages?.length) { if (revised) { say('Nothing changed after looking.'); return 'looked at, nothing to change'; } return ''; }
     const w = await api('pages/write', { path: base, set: folder, pages: revised.pages.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
@@ -4095,12 +4107,13 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     const b0 = el.getBoundingClientRect(); const cl = opts.clip?.getBoundingClientRect(); const b = cl ? { left: Math.max(b0.left, cl.left), top: Math.max(b0.top, cl.top), right: Math.min(b0.right, cl.right), bottom: Math.min(b0.bottom, cl.bottom) } : b0; const kx = img.naturalWidth / innerWidth, ky = img.naturalHeight / innerHeight; const x = Math.max(0, b.left), y = Math.max(0, b.top), w = Math.min(innerWidth, b.right) - x, h = Math.min(innerHeight, b.bottom) - y; if (w < 40 || h < 40) return null;
     const k = Math.min(1, max / Math.max(w * kx, h * ky)); const c = document.createElement('canvas'); c.width = Math.round(w * kx * k); c.height = Math.round(h * ky * k); c.getContext('2d').drawImage(img, x * kx, y * ky, w * kx, h * ky, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.82).split(',')[1]; }
   // what can be measured on a drawn frame: blocks the site's code left undecorated, what spills out sideways, text hard to read on its ground
-  function measureArea(area, label) { const cs$ = (el) => (el.ownerDocument?.defaultView || window).getComputedStyle(el); const out = []; const ground = (el) => { for (let n = el; n && n !== document.documentElement; n = n.parentElement) { const c = cs$(n).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+  function measureArea(area, label) { const cs$ = (el) => (el.ownerDocument?.defaultView || window).getComputedStyle(el); const out = []; const ground = (el) => { const blk = el.closest('[data-block-name]'); for (let n = el; n && n !== document.documentElement; n = n.parentElement) { const st = cs$(n); if (st.backgroundImage && st.backgroundImage !== 'none') return null; const c = st.backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) return c;
+      if (n === blk && blk.querySelector('img, video, picture')) return null; } return 'rgb(255, 255, 255)'; }; // over a picture or a video: not judged here
     const rgb = (c) => (/rgba?\(([^)]+)\)/.exec(c)?.[1] || '255,255,255').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number); const lum = (c) => { const v = rgb(c).map((x) => { const s2 = x / 255; return s2 <= 0.03928 ? s2 / 12.92 : ((s2 + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     for (const b of area.querySelectorAll('[data-block-name]')) if (b.dataset.blockStatus !== 'loaded' || b.dataset.failed) out.push(`${label}: the ${b.dataset.blockName} block was not decorated by the site's code`);
     for (const el of area.querySelectorAll('*')) { if (el.scrollWidth > el.clientWidth + 4 && cs$(el).overflowX === 'visible' && el.clientWidth > 40) { out.push(`${label}: ${el.className ? `.${String(el.className).split(' ')[0]}` : el.localName} spills ${el.scrollWidth - el.clientWidth}px out sideways`); break; } }
     let n = 0; for (const el of area.querySelectorAll('h1,h2,h3,h4,p,a,li,span,button')) { if (n >= 3 || !el.textContent.trim() || el.closest('[aria-hidden="true"]')) continue; const cs = cs$(el); if (cs.visibility === 'hidden' || cs.display === 'none' || el.offsetParent === null) continue;
-      const a = lum(cs.color), g = lum(ground(el)); const ratio = (Math.max(a, g) + 0.05) / (Math.min(a, g) + 0.05); const big = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.6 && Number(cs.fontWeight) >= 700);
+      const gr = ground(el); if (!gr) continue; const a = lum(cs.color), g = lum(gr); const ratio = (Math.max(a, g) + 0.05) / (Math.min(a, g) + 0.05); const big = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.6 && Number(cs.fontWeight) >= 700);
       if (ratio < (big ? 3 : 4.5)) { n += 1; out.push(`${label}: "${el.textContent.trim().slice(0, 40)}" reads at ${ratio.toFixed(1)}:1 on its ground (${big ? 3 : 4.5}:1 needed)`); } }
     return out; }
   async function cvReview(t, made) { if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const want = made.includes('*') ? CV.shown.slice(0, 2) : CV.shown.filter((f) => made.includes(I[f.i]?.look || (CV.b.made ? I[f.i]?.values.variant : '')));
