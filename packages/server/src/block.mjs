@@ -44,7 +44,8 @@ function contractOf(raw, name, title) {
     if (p.type === 'list') { const of = (Array.isArray(p.of) ? p.of : []).map(prop).filter(Boolean); if (!of.length) { dropped.push(`the list field "${p.name}" without item fields`); return null; } o.of = of; }
     return o; };
   const properties = (Array.isArray(c.properties) ? c.properties : []).map(prop).filter(Boolean);
-  const looks = (Array.isArray(c.looks) ? c.looks : []).filter((l) => nameOk(l?.name)).map((l) => ({ name: l.name, ...(nameOk(l.class) ? { class: l.class } : {}), ...(l.description ? { description: clip(l.description, 300) } : {}) }));
+  // a look other than the default has a class (its name, when it gave none): the canvas draws it, the save declares it
+  const looks = (Array.isArray(c.looks) ? c.looks : []).filter((l) => nameOk(l?.name)).map((l) => ({ name: l.name, ...(nameOk(l.class) ? { class: l.class } : l.name !== 'default' ? { class: l.name } : {}), ...(l.description ? { description: clip(l.description, 300) } : {}) }));
   const uses = (Array.isArray(c.related?.uses) ? c.related.uses : []).filter(nameOk);
   return { contract: { $schema: 'https://stardust/schema/component/1', name, title: clip(c.title || title || name, 120), ...(anatomy.length ? { anatomy } : {}), ...(properties.length ? { properties } : {}), looks: looks.length ? looks : [{ name: 'default' }], ...(uses.length ? { related: { uses } } : {}) }, dropped };
 }

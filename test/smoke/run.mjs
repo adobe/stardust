@@ -83,6 +83,25 @@ async function demo(browser) {
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.hero h1')).color === 'rgb(4, 5, 6)', null, { timeout: 5000 }).catch(async () => { throw new Error(`told by another tab: the heading is ${await colour()}`); });
       await post('thread/delete', { threadId: t.id }); });
     await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
+    // the block canvas (?sl-component=<block>) on a page of blocks: its two panels over the frames (the navigator on the left, the block's
+    // properties on the right) folded at first; another block switched in place, without loading the page again; a variant picked from the
+    // properties; Fit sets the frames beside the open panels, 100% back to real size under them
+    const canvas = async (q) => { await page.goto(`${API}/blocks${q}`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await page.locator('.sl-cv-nav').waitFor({ timeout: 15000 }); await page.evaluate(() => window.__slTour?.end()); };
+    const frame = () => page.evaluate(() => { const b = document.querySelector('.sl-cv-grid .sl-cv-box'); const r = b?.getBoundingClientRect(); return r && { x: Math.round(r.x), right: Math.round(r.right), w: Math.round(r.width), cls: b.querySelector('[data-block-name]')?.className || '' }; });
+    await step('the canvas: its panels folded at first; the navigator lists the page\'s blocks', async () => { await canvas('?sl-component=teaser'); await page.waitForSelector('.sl-cv-grid [data-block-name="teaser"]', { timeout: 15000 });
+      const shut = await page.evaluate(() => ['.sl-cv-nav', '.sl-cv-props'].map((q) => document.querySelector(q).classList.contains('shut'))); if (shut.join() !== 'true,true') throw new Error(`folded: ${shut}`);
+      await page.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click(); await page.waitForFunction(() => !document.querySelector('.sl-cv-nav').classList.contains('shut'));
+      const items = await page.locator('.sl-cv-nav .it').allInnerTexts(); if (items.join() !== 'Quote,Teaser') throw new Error(`the navigator lists ${items}`); if ((await page.locator('.sl-cv-nav .it.cur').innerText()) !== 'Teaser') throw new Error('the block on the canvas is not marked'); });
+    await step('another block from the navigator, in place', async () => { await page.evaluate(() => { window.__slSamePage = 1; }); await page.locator('.sl-cv-nav .it', { hasText: 'Quote' }).click();
+      await page.waitForSelector('.sl-cv-grid [data-block-name="quote"]', { timeout: 10000 }); const same = await page.evaluate(() => [window.__slSamePage, location.search]); if (same[0] !== 1 || same[1] !== '?sl-component=quote') throw new Error(`after the switch: ${same}`);
+      await page.goBack(); await page.waitForSelector('.sl-cv-grid [data-block-name="teaser"]', { timeout: 10000 }); if (await page.evaluate(() => window.__slSamePage) !== 1) throw new Error('back loaded the page again'); });
+    await step('the properties panel: the block\'s variants, one picked from it', async () => { await page.locator('.sl-cv-bar .sl-cv-proptg').click(); await page.waitForFunction(() => !document.querySelector('.sl-cv-props').classList.contains('shut'));
+      const rows = await page.locator('.sl-cv-props button.row').allInnerTexts(); if (rows.length !== 2) throw new Error(`variants: ${rows}`);
+      await page.locator('.sl-cv-props button.row', { hasText: 'Wide' }).click(); await page.waitForFunction(() => document.querySelector('.sl-cv-grid [data-block-name="teaser"]')?.classList.contains('wide'), null, { timeout: 10000 }); });
+    await step('Fit: the frame whole beside the open panels; 100%: real size, the panels over it', async () => { await page.locator('.sl-cv-zoom [data-zoom="fit"]').click(); await page.waitForTimeout(400);
+      const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').offsetWidth, r: document.querySelector('.sl-cv-props').offsetWidth, vw: innerWidth }));
+      if (f.x < l || f.right > vw - r) throw new Error(`fitted at ${f.x}–${f.right}, the panels ${l} and ${vw - r}`);
+      await page.locator('.sl-cv-zoom [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame(); if (g.w !== vw) throw new Error(`at 100% the frame is ${g.w} wide, the window ${vw}`); });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
     await step('a direct-flow page: ready() once its comments are loaded, then the direction card', async () => { const url = `${API}/demo?direct`;

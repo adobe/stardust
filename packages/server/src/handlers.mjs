@@ -131,7 +131,23 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
-    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    // what it is about to make, said at once: its name, what it changes, its colours (each with its value from the tokens), the rule it bends
+    if (kind === 'plan') { const p = await pack(doc); const toks = new Map((p?.tokens || []).flatMap((tk) => [[tk.css, tk.value], [tk.path, tk.value], [String(tk.css || '').replace(/^--/, ''), tk.value]]));
+      const resolve = (v, n = 0) => { const x = String(v || '').trim(); const ref = /^var\((--[a-z0-9-]+)\)$/i.exec(x)?.[1]; if (ref && n < 5) return resolve(toks.get(ref), n + 1); return x; };
+      const swatches = String(args.colors || '').split(/[,;]+/).map((c) => c.trim()).filter(Boolean).slice(0, 8).map((c) => { const key = c.startsWith('--') || /^[a-z]/i.test(c) && !/^(#|rgb|hsl|oklch|color-mix)/i.test(c) ? c : null; const v = key ? resolve(toks.get(key) ?? toks.get(`--${key.replace(/^--/, '')}`)) : c;
+        return { name: c.replace(/^--(color-)?/, ''), value: /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\(|color-mix\()/i.test(v || '') ? v : null }; }).filter((x) => x.value);
+      const name = String(args.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${clip(args.title, 60) || name}: ${clip(args.what, 300)}`, 40), at: now(), plan: { name, title: clip(args.title, 60), what: clip(args.what, 300), swatches, ...(args.bends ? { bends: clip(args.bends, 300) } : {}), callId } };
+      t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t); return { text: 'Shown to the designer; a frame is set for it. Now make it.' }; }
+    // a look of a block made in Stardust: added to that block (its CSS after the block's, marked with the look's name so a later layer takes its
+    // place; the look declared in the block's contract), the rest of the block as it is: the model writes only the look
+    let asLook = null; if (kind === 'look' && doc.newBlock) { const cur = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).at(-1)?.proposal || (doc.made ? { block: doc.made, ops: [{ op: 'style', css: doc.made.css || '' }] } : null);
+      if (!cur) return { text: 'There is no block here yet: make it first with make_block.' }; const b = cur.block; const cls = String(args.class || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+      if (!/^[a-z]/.test(cls) || cls === b.name || cls === 'default') return { text: `The look needs a class of its own: lowercase words joined by hyphens, not ${b.name} or default.` };
+      const esc = (x) => x.replace(/[-.]/g, (m) => `\\${m}`); const base = (cur.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n').replace(new RegExp(`\\n?/\\* look: ${esc(cls)} \\*/[\\s\\S]*?(?=\\n?/\\* look: |$)`), '');
+      const c = typeof b.contract === 'object' && b.contract ? b.contract : {}; const looks = [...(c.looks || []).filter((l) => (l.class || l.name) !== cls), { name: cls, class: cls, ...(args.note ? { description: clip(args.note, 300) } : {}) }];
+      asLook = { class: cls, note: clip(args.note, 240) }; kind = 'block'; args = { name: b.name, title: b.title, note: b.note, css: `${base.trimEnd()}\n/* look: ${cls} */\n${String(args.css || '')}`, js: b.js, contract: JSON.stringify({ ...c, looks }), sample: b.sample }; }
     const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [], made = null, more = [], elsewhere = null;
     // a new block: one per thread, every call after the first a revision of it (block.mjs checks it; its CSS is a change at the block's reach)
     // the whole new page (use case 1): its document, checked in code (newpage.mjs); called again it takes the place of the one before
@@ -189,7 +205,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
     const ck = checkOps(ops, await pack(doc), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
-    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
+    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
       proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
     // a block made in another thread of this page: that change is replaced there too (one version of a block is on at a time)
     if (elsewhere) for (const x of threads.flatMap((th) => th.entries)) if (x.proposal?.id === elsewhere && !same.includes(x)) same.push(x);
@@ -197,6 +213,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
     if (reach && /^(block|variant|style)$/.test(reach.level)) { const off = new Set([...same.map((x) => x.proposal.id), ...(elsewhere ? [elsewhere] : [])]);
       await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(made ? { block: made } : {}), note: e.proposal.note, shown: true, at: now() }]); }
+    if (asLook) return { text: `Look "${asLook.class}" ${same.some((x) => (x.proposal.block?.contract?.looks || []).some((l) => (l.class || l.name) === asLook.class)) ? 'revised' : 'added'} to ${made.name}, drawn beside its other looks.${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` };
     if (made) return { text: `Block "${made.name}" ${same.length ? 'revised' : 'made'} and drawn on the canvas.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...more].length ? ` Check: ${[...ck.findings, ...more].join('; ')}.` : ''}` };
     const what = kind === 'look' ? `Look "${reach.look.class}" ${same.length ? 'revised' : 'made'}, scoped to .${doc.block}.${reach.look.class}` : `Change made${same.length ? `, taking the place of ${same.length} earlier change${same.length === 1 ? '' : 's'}` : ''}`;
     return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` }; });
@@ -237,7 +254,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant' };
+const TOOL_LABEL = { read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -261,7 +278,11 @@ async function* engineStream(ctx, pid, t, text, { kind, doc, input, target, fall
     if (p) { since = p.seq; if (p.doneSub === r.subId) done = true; for (const { entry } of p.items) if (!seen.has(entry.id)) { seen.add(entry.id); if (entry.proposal) last = entry; yield { type: 'result', entry, thread: p.thread }; } if (n % 6) return; }
     const ft = (await loadThreads(ctx, pid)).find((x) => x.id === t.id); if (ft?.engine?.done && ft.engine.sub === r.subId) done = true;
     for (const e of ft?.entries || []) if (!seen.has(e.id)) { seen.add(e.id); if (e.proposal) last = e; yield { type: 'result', entry: e, thread: ft }; } };
-  while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await poll(); while (queue.length) yield queue.shift(); yield* fresh(); }
+  // what a make tool is writing right now (its CSS so far), for the canvas to draw while it is written; every 80 characters or more
+  const drafted = new Map(); const draft = async () => { const pc = await Promise.resolve(ctx.engine.partial?.(r.convId)).catch(() => null);
+    for (const c of pc || []) { if (!/^(make_look|make_block)$/.test(c.name) || typeof c.args?.css !== 'string') continue; const n = c.args.css.length; if (n - (drafted.get(c.callId) || 0) < 80) continue; drafted.set(c.callId, n);
+      queue.push({ type: 'draft', tool: c.name, callId: c.callId, ...(typeof c.args.class === 'string' ? { class: c.args.class } : {}), ...(typeof c.args.name === 'string' ? { name: c.args.name } : {}), css: c.args.css.slice(0, 40000) }); } };
+  while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await Promise.all([poll(), draft()]); while (queue.length) yield queue.shift(); yield* fresh(); }
   while (queue.length) yield queue.shift();
   console.log(`[engine] ${pid} ${t.id} ${kind} settled in ${Math.round((Date.now() - t0) / 1000)} s · ${calls.size} tool calls`);
   if (last && !last.proposal?.block) { const threads = await loadThreads(ctx, pid); let tt = threads.find((x) => x.id === t.id); if (!tt?.entries.some((e) => e.id === last.id)) { const p = await Promise.resolve(ctx.engine.progress?.(key, 0)).catch(() => null); if (p?.thread) { const i = threads.findIndex((x) => x.id === t.id); if (i >= 0) threads[i] = p.thread; tt = p.thread; } } const le = tt?.entries.find((e) => e.id === last.id);
@@ -274,7 +295,8 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
     const r0 = o.reach && o.reach.level !== 'new' ? o.reach : null;
     const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', block: o.canvas, html: clip(body.target?.html, 20000), css: clip(body.reach?.blockCss || body.reach?.css, 12000), vars: clip(body.target?.vars, 6000),
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null };
-    const input = o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text;
+    const given = [ds.pack ? `The site's design system and this block's contract (already read for you):\n${designFor(ds.pack, { block: o.canvas, task: 'generate' })}` : '', doc.html ? `The ${o.canvas} block as rendered (instance classes: ${(o.own || []).join(' ') || 'default'}; looks it has: ${(o.looks || []).join(', ') || 'none besides the default'}):\n${clip(doc.html, 6000)}\nIts CSS:\n${clip(doc.css, 6000)}` : ''].filter(Boolean).join('\n\n');
+    const input = `${o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text}${given ? `\n\n${given}` : ''}`;
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input, target: { selector: t.selector, html: doc.html, css: '' } });
   })() };
 }
@@ -290,7 +312,9 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const made = cur ? { ...cur.block, id: cur.id, css: (cur.ops || []).filter((x) => x.op === 'style').map((x) => x.css).join('\n') } : null;
     const forT = typeof body.reach.newBlock.for === 'string' && /^t_[a-z0-9]{1,40}$/.test(body.reach.newBlock.for) ? body.reach.newBlock.for : (made?.for || null); // the page thread it was asked from
     const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, ...(forT ? { for: forT } : {}) };
-    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made in this thread is ${made.name}; revise it with make_block` : ': make it with make_block'}.)`;
+    // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
+    const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
+    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block` : ': make it with make_block'}.)${given ? `\n\n${given}` : ''}`;
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input, target: { selector: t.selector, html: '', css: '' } });
   })() };
 }
@@ -528,6 +552,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the site's blocks in its design system (C6, the block list): each contract's name and title, read with the designer's token as replies are
   if (route === 'design/blocks') { if (!url) return err('no page'); const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
     const comps = ds.pack?.components || {}; return ok({ state: ds.state, blocks: Object.keys(comps).sort().map((name) => ({ name, title: clip(comps[name].contract?.title || '', 120) })) }); }
+  // one block's contract in the site's design system (the canvas's properties panel)
+  if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
+    const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); const c = ds.pack?.components?.[block];
+    return ok({ state: ds.state, contract: c?.contract || null }); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
   if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;

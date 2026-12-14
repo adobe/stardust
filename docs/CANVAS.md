@@ -1,0 +1,29 @@
+# The block canvas
+
+A block's canvas shows its instances side by side as frames, drawn by the site's own code, on any page of an Edge Delivery site:
+
+- `?sl-component=<block>`: the block's canvas on this page (its instances here, or its library document's).
+- `?sl-component` with no block: the block list, which is the navigator, open, beside an empty canvas.
+- `?sl-new-block`: a new block's canvas, where Stardust makes one from a request ([ENGINE.md](ENGINE.md)).
+- `/system/components/<block>`: a prepared component page, where the site has them.
+
+## Panels
+
+Two panels sit over the canvas, full height, like a design tool's: they never resize it. Both start folded; each stays as the creator
+left it, from canvas to canvas.
+
+- **Blocks**, on the left (its button at the left of the bar, or ⌘\\): the site's blocks, one name each, kept apart by a hairline by
+  where they come from: on this page, in the site's library, made in Stardust, and in its design system only (greyed: a canvas needs a
+  page that has the block). Hover says which. Its header finds a block and starts a new one. Choosing a block draws its canvas in place:
+  the bar, the panels and the comments stay, the address follows, back and forward switch too; a modified click opens a new tab. On a
+  prepared component page each block is its own page.
+- **Properties**, on the right (its button at the right of the bar, or ⌘.): what the block is, how to use it, its variants (one
+  picked from here) and, from the block's contract in the site's design system (route `design/contract`), its fields, parts and looks.
+  Comments move to its left while it is open.
+
+## Zoom
+
+- **Fit** fits the frames whole in the space the open panels leave, centred there, and fits again when a panel folds or opens. It
+  never zooms past 100 %.
+- **100%** is the real size: one frame takes the page's full width, the panels over it.
+- **−**, **+** or a typed value set the zoom and leave Fit.

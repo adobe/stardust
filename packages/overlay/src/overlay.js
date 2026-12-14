@@ -908,7 +908,11 @@
     const what = cvBlockInView() ? `this ${CV.b.name.toLowerCase()} block` : CV.on && CV.fresh ? 'the new block: what it is for, what it shows' : 'this page'; const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = `Ask for a change to ${what}…`; inp.setAttribute('aria-label', `Ask for a change to ${what}`);
     const k = document.createElement('kbd'); k.textContent = '↵'; f.append(ic, inp, k); b.append(f);
     inp.addEventListener('keydown', async (e) => { e.stopPropagation(); if (e.key === 'Escape') return xrAskBarClose(); if (e.key !== 'Enter' || e.isComposing) return; const v = inp.value.trim(); if (!v) return;
-      xrAskBarClose(); track('ask-bar', { sent: true }); const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; await newThread(n, { x: 0.5, y: 0 }); const t = S.threads[S.threads.length - 1]; if (t) await reply(t, v); });
+      xrAskBarClose(); track('ask-bar', { sent: true }); const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null;
+      // whatever stops the request before it is under way, the words are never lost: they wait in the card's box, with what went wrong
+      try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) await reply(t, v); }
+      catch (er) { console.warn('[stardust live] ask', er); track('ask-bar', { failed: String(er?.message || er).slice(0, 120) }); toast(`The request did not go: ${String(er?.message || er).slice(0, 120)}. Your words are in the card: send them again.`, 7000); }
+      if (t && !t.entries?.some((e) => e.author !== 'stardust')) { const box = cardNodes.get(t.id)?.el.querySelector('.reply textarea'); if (box && !box.value) { box.value = v; box.focus({ preventScroll: true }); } } });
     xl.append(b); XR.bar = b; $('.ask')?.classList.add('on'); xrAskBarPlace(); track('ask-bar', {}); inp.focus({ preventScroll: true }); }
   // centred over the toolbar, wherever the toolbar was dragged
   function xrAskBarPlace() { const b = XR.bar; if (!b) return; const r = bar.getBoundingClientRect(); const w = b.offsetWidth, h = b.offsetHeight;
@@ -1085,7 +1089,7 @@
     // a stretch of edits on the page (EDIT.md): the net change, one line per part (live while the panel is open)
     if (e.edit) { const f = e.edit; const ls = f.lines || []; const more = ls.length > 6 ? `<li class="more">+${ls.length - 6} more</li>` : '';
       return `<div class="en">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><span class="src">${f.live ? 'Editing on the page' : 'Edited on the page'}</span><time>${ago(e.updatedAt || e.at)}</time></div>${ls.length ? `<ul class="fgl">${ls.slice(0, 6).map((l) => `<li>${esc(l)}</li>`).join('')}${more}</ul>` : `<p>${esc(e.text)}</p>`}<div class="fgm">${f.edits} edit${f.edits === 1 ? '' : 's'}</div>${acts}</div></div>`; }
-    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${handoffLink(e, t)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
+    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${planHtml(e)}${handoffLink(e, t)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
   // the next step the agent offers, under the thread's last answer only: a click sends it as the designer's reply
   const sugHtml = (t, e) => (e.suggest?.length && t.entries[t.entries.length - 1] === e && !S.working[t.id] && !t.resolved ? `<div class="sug">${e.suggest.map((s) => `<button data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '');
 
@@ -1285,7 +1289,7 @@
   /* ---------- actions ---------- */
   async function deleteThread(t) { if (!t.draft) { const r = await api('thread/delete', { threadId: t.id }); if (forwardedOut) return; if (r.error) return toast(r.error, 4000); S.views = r.views || S.views; }
     for (const e of t.entries) if (e.proposal) removePatch(e.proposal.id); S.threads = S.threads.filter((x) => x !== t); S.site = S.site.filter((c) => c.threadId !== t.id); S.exp.delete(t.id); if (S.open === t.id) S.open = null; if (S.hoverT === t.id) S.hoverT = null; render(); }
-  async function saveDraft(t) { if (!t.draft) return true; const r = await api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label }); if (forwardedOut) return false; if (!r.thread) { toast(r.error || 'Could not save the comment'); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
+  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { toast(r.error || 'Could not save the comment'); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
   async function reply(t, text, refs = [], opts = {}) { try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
@@ -1317,7 +1321,10 @@
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
-      else if (ev.type === 'tool') { line(`${ev.label}…`, true); S.working[t.id].step = true; }
+      else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
+        // how long it has been, on the step's line, every second while it runs
+        if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
+      else if (ev.type === 'draft') { if (CV.on) cvDraft(t, ev); }
       else if (ev.type === 'progress') { line(`Reading the whole site… ${Math.round((ev.done / ev.total) * 100)}%`); S.working[t.id].step = true; }
       else if (ev.type === 'thinking') { const w = S.working[t.id]; line(((w.step ? '' : w.thinking) + ev.text).slice(-160), w.step); w.step = false; }
       else if (ev.type === 'error') { toast(ev.message, 6000); }
@@ -1325,10 +1332,11 @@
       else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
       else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops });
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
-          const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } }
+          const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
+        if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
         // the answer shows now; what follows in the stream (the tuners, then the check) is a line under it, not a new entry
-        if (S.working[t.id] && ev.entry.author === 'stardust') { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
-      else if (ev.type === 'tuners') tnOffered(t, ev); }).catch((e) => { broke = true; console.warn('[stardust live] the answer stream stopped', e?.message || e); }); if (forwardedOut) { delete S.working[t.id]; return; } // a run on the engine goes on: followed below
+        if (S.working[t.id] && ev.entry.author === 'stardust' && !ev.entry.plan) { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
+      else if (ev.type === 'tuners') tnOffered(t, ev); }).catch((e) => { broke = true; console.warn('[stardust live] the answer stream stopped', e?.message || e); }); if (!broke && CV.on) cvDraftsEnd(t); if (forwardedOut) { delete S.working[t.id]; return; } // a run on the engine goes on: followed below
     if (got) track('apply', { result: P[got.proposal.id] ? 'applied' : waiting[got.proposal.id] ? 'waiting' : 'failed', ops: got.proposal.ops?.length || 0 }, { thread: t.id, proposal: got.proposal.id });
     // the changes the new one took over from: kept off once the stream is over (a save inside the stream would write them back on)
     if (got && took.length) { const off = took.filter((id) => id !== got.proposal.id); await setShown(Object.fromEntries(off.map((id) => [id, false]))); if (forwardedOut) { delete S.working[t.id]; return; }
@@ -1345,8 +1353,8 @@
   async function followRun(t) { if ((S.following ||= new Set()).has(t.id)) return; S.following.add(t.id); const t0 = Date.now();
     try { while (Date.now() - t0 < 15 * 60000) { await pause(2500); if (forwardedOut) return; const r = await api('threads', {}, 'GET').catch(() => null); if (!Array.isArray(r?.threads)) continue; /* the server away (a restart): ask again */ const nt = r.threads.find((x) => x.id === t.id); if (!nt) return;
         const known = new Set(t.entries.map((e) => e.id)); const add = (nt.entries || []).filter((e) => !known.has(e.id));
-        if (add.length) { tnAdopt(t, nt); for (const e of add) { fresh(e.id); if (e.proposal && shownOf(e.proposal) && !P[e.proposal.id]) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); const lk = e.proposal?.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (e.proposal?.block) { cvMadeTakeOver(e.proposal); if (CV.on) cvMadeShow(e.proposal.block.name); } } S.scroll[t.id] = 1e6; render(); }
-        if (!nt.engine || nt.engine.done) { tnAdopt(t, nt); render(); return; } } } finally { S.following.delete(t.id); } }
+        if (add.length) { tnAdopt(t, nt); for (const e of add) { fresh(e.id); if (e.proposal && shownOf(e.proposal) && !P[e.proposal.id]) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); const lk = e.proposal?.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (e.proposal?.block) { cvMadeTakeOver(e.proposal); if (CV.on) cvMadeShow(e.proposal.block.name); } if (CV.on && e.proposal) cvDraftDone(t, e.proposal); if (CV.on && e.plan) cvPlan(t, e.plan); } S.scroll[t.id] = 1e6; render(); }
+        if (!nt.engine || nt.engine.done) { tnAdopt(t, nt); if (CV.on) cvDraftsEnd(t); render(); return; } } } finally { S.following.delete(t.id); } }
   // The reach switched on a card that already has a change: the change is made again at the new reach. The last request
   // is re-asked in the thread as the designer's words ("Same change, for all tile-grid blocks: …"); the thread's changes stay on the page until
   // the new one lands, then go off in the same frame (the first card never loses the change); Stardust answers in the card with the change at
@@ -2382,6 +2390,7 @@
   const handoffLink = (e, t) => { if (!e.handoff?.request || CV.on) return ''; const placed = t.entries.some((x) => x.proposal?.ops?.some((o) => o.op === 'block') && x.at > e.at);
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-for', t.id); u.searchParams.set('sl-ask', e.handoff.request);
     return placed ? '' : `<a class="cmpl" data-cmpl href="${esc(`${u.pathname}${u.search}`)}" title="Opens a new block's canvas in a new tab, with this request; the block is placed here once made"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${[[8, 4], [12, 8], [8, 12], [4, 8]].map(([x, y]) => `M${x} ${y - 2.2}l2.2 2.2-2.2 2.2-2.2-2.2z`).join('')}"/></svg>Make it on its canvas</a>`; };
+  const planHtml = (e) => (e.plan ? `<div class="plan">${(e.plan.swatches || []).length ? `<div class="sw">${e.plan.swatches.map((x) => `<span title="${esc(x.name)}"><i style="background:${esc(x.value)}"></i>${esc(x.name)}</span>`).join('')}</div>` : ''}${e.plan.bends ? `<p class="bends">Bends: ${esc(e.plan.bends)}</p>` : ''}</div>` : '');
   const dsChecks = (e) => { const c = e.checks; if (!c || (!c.fixed?.length && !c.findings?.length)) return '';
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
@@ -3452,6 +3461,27 @@ body.sl-cv > main > .sl-cv-stage{display:block!important;margin:0!important;padd
 body.sl-cv{--cv-top:44px;--cv-bar:rgba(21,30,66,.8);--cv-line:rgba(130,150,230,.22);--cv-fg:#f5f5f7;--cv-muted:#ccd0e1;--cv-soft:rgba(255,255,255,.14);--cv-field:rgba(255,255,255,.07);--cv-field-hi:rgba(255,255,255,.13);--cv-accent:#b4c4ff;--cv-canvas:#eceef3;--cv-sel:#3d5fd0;
   background-color:var(--cv-canvas)!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
 body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;background:none!important}
+.sl-cv-navtg{all:unset;box-sizing:border-box;display:inline-grid;place-items:center;width:30px;height:30px;margin:0 6px 0 -4px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-navtg svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3}.sl-cv-navtg:hover,.sl-cv-navtg.on{background:var(--cv-soft)}
+.sl-cv-nav{position:fixed;z-index:2147482990;top:var(--cv-top);left:0;bottom:0;width:240px;box-sizing:border-box;display:flex;flex-direction:column;border-right:1px solid var(--cv-line);background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);font:13px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
+.sl-cv-nav.shut{transform:translateX(-100%);opacity:0;pointer-events:none}
+.sl-cv-nav .hd{display:flex;align-items:center;gap:2px;padding:10px 8px 8px 16px}.sl-cv-nav .hd b{flex:1;font-size:13px;font-weight:600}
+.sl-cv-nav .ib{all:unset;display:grid;place-items:center;width:28px;height:28px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-nav .ib:hover{background:var(--cv-field-hi)}.sl-cv-nav .ib svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.sl-cv-nav input{all:unset;box-sizing:border-box;margin:0 10px 8px;padding:6px 10px;border-radius:7px;background:var(--cv-field);box-shadow:inset 0 0 0 1px var(--cv-line);font-size:12.5px;color:var(--cv-fg)}.sl-cv-nav input[hidden]{display:none}.sl-cv-nav input::placeholder{color:var(--cv-muted)}
+.sl-cv-nav .ls{flex:1;overflow:auto;padding:0 8px 10px}.sl-cv-nav .gr{padding:6px 0}.sl-cv-nav .gr+.gr{border-top:1px solid var(--cv-line)}
+.sl-cv-nav .it{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-cv-nav .it:hover{background:var(--cv-field)}.sl-cv-nav .it.cur{background:var(--cv-field-hi);font-weight:600}
+.sl-cv-nav .it.off{color:var(--cv-muted);opacity:.6;cursor:default}.sl-cv-nav .it.off:hover{background:none}.sl-cv-nav .muted{margin:8px;color:var(--cv-muted);font-size:12px}
+.sl-cv-props{position:fixed;z-index:2147482990;top:var(--cv-top);right:0;bottom:0;width:272px;box-sizing:border-box;overflow:auto;padding:0 8px 12px;border-left:1px solid var(--cv-line);background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);font:12.5px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
+.sl-cv-props.shut{transform:translateX(100%);opacity:0;pointer-events:none}
+.sl-cv-props .hd{display:flex;align-items:baseline;gap:8px;padding:12px 8px 2px}.sl-cv-props .hd b{font-size:13px;font-weight:600}.sl-cv-props .hd code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted)}
+.sl-cv-props .meta{margin:0 8px 8px;color:var(--cv-muted);font-size:11.5px}.sl-cv-props p{margin:0 8px}.sl-cv-props .muted{margin:8px;color:var(--cv-muted)}
+.sl-cv-props section{padding:10px 0;border-top:1px solid var(--cv-line)}.sl-cv-props h4{all:unset;display:block;margin:0 8px 6px;font-size:11px;font-weight:600;color:var(--cv-muted)}.sl-cv-props h4 span{font-weight:400;opacity:.8}
+.sl-cv-props .row{all:unset;box-sizing:border-box;display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;padding:6px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg)}.sl-cv-props .row:hover{background:var(--cv-field)}.sl-cv-props .row.on{background:var(--cv-field-hi);font-weight:600}
+.sl-cv-props .row small{font:10.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}.sl-cv-props .row small.prose{font:11.5px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}.sl-cv-props .row.off{color:var(--cv-muted);cursor:default}.sl-cv-props .row.off:hover,.sl-cv-props .row.plain:hover{background:none}.sl-cv-props .row.plain{cursor:default}
+.sl-cv-pick{display:flex;flex-direction:column;align-items:center;gap:6px;padding:160px 24px;text-align:center;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#5d6382}.sl-cv-pick b{font-size:15px;color:#151e42}
+.sl-cv-cell.drafting .sl-cv-box,.sl-cv-cell.building .sl-cv-box{outline:2px dashed var(--cv-sel);outline-offset:4px}
+.sl-cv-cell.drafting .sl-cv-box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%) 0 0/250% 100%;animation:sl-cv-shimmer 1.4s linear infinite;pointer-events:none}
+@keyframes sl-cv-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+.sl-cv-cell.drafting .sl-cv-clabel::after,.sl-cv-cell.building .sl-cv-clabel::after{content:" · being made";color:var(--cv-sel);font-weight:600}
 html.sl-cv{background-color:#eceef3!important;background-image:radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px)!important;background-size:16px 16px!important;background-attachment:fixed!important}
 body.sl-cv{min-height:100vh!important}
 body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
@@ -3494,6 +3524,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-zoom button:focus-visible{box-shadow:inset 0 0 0 2px var(--cv-accent)}
 .sl-cv-zoom .sl-cv-zval{box-sizing:border-box;width:52px;height:24px;padding:0 4px;border:0;border-radius:5px;background:none;color:inherit;font:inherit;font-size:12px;text-align:center;font-variant-numeric:tabular-nums;cursor:text}
 .sl-cv-zoom .sl-cv-zval:hover{background:var(--cv-field-hi)}
+.sl-cv-zoom button.tx{min-width:0;padding:0 9px}.sl-cv-zoom button.tx.on{color:var(--cv-fg);background:var(--cv-field-hi)}.sl-cv-zoom .sep{width:1px;height:16px;margin:0 3px;background:var(--cv-line)}
 .sl-cv-zoom .sl-cv-zval:focus{background:rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px var(--cv-accent);outline:none}
 .sl-cv-sheet{position:fixed;z-index:2147483001;top:calc(var(--cv-top) + 6px);max-height:calc(100vh - var(--cv-top) - 100px);overflow:auto;box-sizing:border-box;padding:5px 6px 6px;border-radius:10px;background:var(--cv-bar);border:1px solid var(--cv-line);box-shadow:0 8px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}
 .sl-cv-sheet[hidden]{display:none}
@@ -3545,52 +3576,19 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-area{display:flow-root;box-sizing:border-box;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;background:none}
 .sl-cv-area > .section{margin-top:0;margin-bottom:0}
 .sl-cv-area [data-sl-context],.sl-cv-area .default-content-wrapper:not(:has(> :not([data-sl-context]))){display:none!important}
-.sl-cv-index{display:block;max-width:1180px;margin:0 auto;padding:28px 72px 120px}
-.sl-cv-group h2{margin:28px 0 10px;color:#151e42;font:600 13px/1.3 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;letter-spacing:normal;text-transform:none}
-.sl-cv-group h2 span{color:#5d6382;font-weight:400}
-.sl-cv-group ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:0;padding:0;list-style:none}
-.sl-cv-group li{margin:0;padding:0}
-.sl-cv-tile{display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:8px;background:#fff;box-shadow:0 0 0 1px rgba(21,30,66,.1),0 2px 8px rgba(21,30,66,.06);color:#151e42!important;text-decoration:none!important;font:12px/1.35 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}
-.sl-cv-tile b{font-size:13px;font-weight:600}
-.sl-cv-tile span{color:#5d6382}
-.sl-cv-tile:hover,.sl-cv-tile:focus-visible{box-shadow:0 0 0 2px var(--cv-sel),0 4px 14px rgba(21,30,66,.12);outline:none}
-.sl-cv-tile.off{opacity:.55;box-shadow:0 0 0 1px rgba(21,30,66,.08)}
-.sl-cv-tile.sl-cv-new{background:#f4f6fe;box-shadow:0 0 0 1px var(--cv-sel)}
-.sl-cv-tile code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
 .sl-cv-fresh .sl-cv-box{width:min(960px,calc(100vw - 200px));margin:0 auto}
 .sl-cv-fresh .sl-cv-area{min-height:280px;display:grid;place-items:center;background:repeating-linear-gradient(45deg,#fafbff 0 12px,#f3f5fc 12px 24px);border-radius:8px}
 .sl-cv-newblock{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:460px;text-align:center;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#5d6382}
 .sl-cv-newblock b{font-size:16px;color:#151e42}
 .sl-cv-newblock button{font:600 13px/1 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;padding:9px 14px;border-radius:999px;border:0;background:var(--cv-sel,#3b63fb);color:#fff;cursor:pointer}
-.sl-cv-docs{box-sizing:border-box;max-width:1040px;margin:0 auto;padding:8px 72px 160px;color:#1c2140;font:400 14px/1.55 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;letter-spacing:normal;text-transform:none;text-align:left}
-.sl-cv-docs *{letter-spacing:normal;text-transform:none}
-.sl-cv-docs h2{margin:0!important;font:650 22px/1.3 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif!important;color:#1c2140!important}
-.sl-cv-docs h3{margin:0 0 6px!important;font:600 12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif!important;letter-spacing:.04em!important;text-transform:uppercase!important;color:#5d6382!important}
-.sl-cv-docs p,.sl-cv-docs td,.sl-cv-docs th,.sl-cv-docs li,.sl-cv-docs span,.sl-cv-docs a{font-family:-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif!important}
-.sl-cv-docs-props code{white-space:nowrap}
-.sl-cv-docs p{margin:0;font:inherit;color:inherit}
-.sl-cv-docs ul{margin:0;padding-left:18px}.sl-cv-docs li{margin:2px 0}
-.sl-cv-docs code{font:500 12.5px/1.4 ui-monospace,Menlo,monospace;color:#2b3160}
-.sl-cv-docs a{color:#2f54eb}
-.sl-cv-docs-head{padding-bottom:16px;border-bottom:1px solid #d5d8e6}
-.sl-cv-docs-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:6px!important;color:#5d6382!important;font-size:12.5px!important}
-.sl-cv-docs-prose{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px;padding:20px 0}
-.sl-cv-docs-where{padding:0 0 20px;color:#5d6382!important;font-size:12.5px!important}
-.sl-cv-docs-block{padding:20px 0;border-top:1px solid #d5d8e6}
-.sl-cv-docs-props{width:100%;border-collapse:collapse;font-size:13px}
-.sl-cv-docs-props th,.sl-cv-docs-props td{padding:8px 12px 8px 0;border-bottom:1px solid #e3e5ef;text-align:left;vertical-align:top;font:inherit;font-size:13px;color:#1c2140;background:none}
-.sl-cv-docs-props thead th{font-size:11.5px;font-weight:600;color:#5d6382}
-.sl-cv-docs-props tbody th{font-weight:600}
-.sl-cv-docs-props small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:#5d6382}
-.sl-cv-docs-note{color:#5d6382;font-size:12px}
-@media (width < 768px){.sl-cv-docs{padding-inline:20px}.sl-cv-docs-prose{grid-template-columns:minmax(0,1fr)}}
 .sl-cv-gbox.one{padding:0;border:0;background:none;border-radius:0}
 .sl-cv-gbox.one > i,.sl-cv-gbox.one .sl-cv-clabel{display:none}
 .sl-cv-gbox.one .sl-cv-box{box-shadow:0 0 0 1px var(--cv-sel),0 8px 28px rgba(21,30,66,.12)}
 .sl-cv-gbox.one .sl-cv-box > i{display:block}
 .sl-cv-canvas.real .sl-cv-gbox.one .sl-cv-box{box-shadow:0 0 0 1px var(--cv-sel)}
 `;
-  const CV_UI_CSS = `:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}
+  const CV_UI_CSS = `.card .plan{margin:6px 0 2px}.card .plan .sw{display:flex;flex-wrap:wrap;gap:6px 10px}.card .plan .sw span{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--sl-muted,#ccd0e1)}.card .plan .sw i{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}.card .plan .bends{margin:6px 0 0;font-size:11.5px;color:var(--sl-muted,#ccd0e1)}
+:host([data-cv]) .cards{top:52px;max-height:calc(var(--vh,100vh) / var(--uz,1) - 60px)}:host([data-cv][data-props]) .cards{right:280px}
 .card .rk{margin-left:6px;font-size:11px;color:#9fe3b0}.card .rk.leak{color:#ffb27a}
 .card .cmpl{display:flex;align-items:center;gap:7px;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;margin:8px 12px 2px;padding:5px 10px 5px 8px;border:1px solid rgba(180,196,255,.55);border-radius:7px;background:rgba(180,196,255,.12);color:#dfe5ff;font:500 12px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-decoration:none}
 .card .cmpl svg{width:14px;height:14px;flex:none;fill:none;stroke:#b4c4ff;stroke-width:1.3;stroke-linejoin:round}.card .cmpl:hover{background:rgba(180,196,255,.24);border-color:#b4c4ff;color:#fff}.card.min .cmpl{display:none}`;
@@ -3683,8 +3681,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     new ResizeObserver(() => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); }).observe(area); return f; }
   const cvW = () => document.documentElement.clientWidth;
   // the room: the window less the canvas's margins (72 px each side) and, while comments are open, their column
-  const cvRoom = () => cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0);
-  const cvRoomH = () => innerHeight - 44 - 56 - 150;
+  // Fit: the frames fit the space the open panels leave (beside them, centred, whole); 100 %: real size, the panels over the frames
+  const cvPanelW = () => ({ l: CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth : 0, r: CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth : 0 });
+  const cvRoom = () => (CV.fit ? (({ l, r }) => cvW() - l - r - 64 - (CV.shown?.length > 1 ? 40 : 0))(cvPanelW()) : cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0));
+  const cvRoomH = () => (CV.fit ? innerHeight - 44 - 56 - 48 : innerHeight - 44 - 56 - 150);
   const cvHs = () => (CV.shown || []).map((f) => f.area.offsetHeight || cvW() * 0.35);
   function cvFitK(k) { const n = CV.shown.length, W = cvW(), hs = cvHs(); const zw = (cvRoom() - (k - 1) * 28) / (k * W); let sum = 0, rows = 0;
     for (let i = 0; i < n; i += k) { sum += Math.max(...hs.slice(i, i + k)); rows += 1; } const zh = (cvRoomH() - rows * 36) / sum; return Math.max(0.05, Math.min(1, zw, zh)); }
@@ -3692,9 +3692,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // that shows them all, or, under a readable size (22 %), as many as fit the width and the canvas scrolls
   const CV_MINZ = 0.22;
   const cvCols = (n) => { if (n <= 1) return 1; const byWidth = (z) => Math.max(1, Math.min(n, Math.floor((cvRoom() + 28) / (cvW() * z + 28))));
-    if (CV.zoom != null) return byWidth(CV.zoom); let best = 1, bz = 0; for (let k = 1; k <= n; k += 1) { const z = cvFitK(k); if (z > bz * 1.02) { bz = z; best = k; } } return bz >= CV_MINZ ? best : byWidth(CV_MINZ); };
-  const cvZoom = (n) => { if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
-  function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
+    if (CV.zoom != null && !CV.fit) return byWidth(CV.zoom); let best = 1, bz = 0; for (let k = 1; k <= n; k += 1) { const z = cvFitK(k); if (z > bz * 1.02) { bz = z; best = k; } } return bz >= CV_MINZ ? best : byWidth(CV_MINZ); };
+  const cvZoom = (n) => { if (CV.fit) { let bz = 0; for (let k = 1; k <= Math.max(1, n); k += 1) bz = Math.max(bz, cvFitK(k)); return bz; } if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
+  function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = !CV.fit && n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
+    { const { l, r } = CV.fit ? cvPanelW() : { l: 0, r: 0 }; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = CV.fit ? `${l + 32}px` : ''; st.style.paddingRight = CV.fit ? `${r + 32}px` : ''; }
     st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); grid.style.gridTemplateColumns = `repeat(${n === 1 ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
     for (const f of CV.shown) { const sc = f.cell.querySelector('.sl-cv-scaler'), bx = f.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`;
       const h = cvExtent(f); bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(h * z)}px`; f.h = h; }
@@ -3725,27 +3726,29 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     // a look with behaviour: its scripts ran when its change was applied, before its frame existed; they run again now that it is drawn
     for (const f of list) { const lk = I[f.i]?.look; if (lk && !f.scripted) { f.scripted = true; cvLookScripts(lk); } }
     for (const f of list) { const b = f.area.querySelector(`.${CSS.escape(CV.id)}`); if (f.failed || !b || b.dataset.failed) f.cell.querySelector('.sl-cv-clabel').insertAdjacentHTML('beforeend', ` <span style="color:#b3261e">· the block did not load${f.failed ? `: ${esc(f.failed.slice(0, 80))}` : ''}</span>`); }
-    cvLayout(); render(); }
+    cvLayout(); cvDraftMarks(); render(); }
   // The app bar: the way back to the page this one was opened from, or the component mark; the name; the variants chip; one pill per option
   // ("Name · Value ▾"; several values: their count; an option the frames do not have: dashed "—"), then Content (the page an instance is from); zoom
-  function cvBar() { const bar = CV.bar; if (!bar) return; let from = null; try { from = JSON.parse(sessionStorage.getItem('sl:cv-from') || 'null'); } catch {}
+  function cvBar() { cvBar0(); cvNavToggle(); cvPropsToggle(); }
+  function cvBar0() { const bar = CV.bar; if (!bar) return; let from = null; try { from = JSON.parse(sessionStorage.getItem('sl:cv-from') || 'null'); } catch {}
     let tab = false; try { tab = sessionStorage.getItem('sl:cv-tab') === '1'; } catch {}
     const back = from?.path && !from.path.startsWith('/system/') ? `<a class="sl-cv-back" href="${esc(from.path)}" title="${tab ? `Back to ${esc(from.title)}: its tab (this one closes)` : `Back to ${esc(from.title)}`}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 3.6 5.4 8l4.4 4.4"/></svg><span>${esc(from.title)}</span></a>` : '';
     if (!CV.b && CV.fresh) { bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">New block</strong></nav><span class="sl-cv-chip">not made yet</span><span class="sl-cv-sp"></span>`; return; }
     if (!CV.b && CV.id) { bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">${esc(cvWords(CV.id))}</strong></nav><span class="sl-cv-chip">reading this page…</span><span class="sl-cv-sp"></span>`; return; }
-    if (!CV.b) { bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb">${CV.data?.site ? `<span>${esc(CV.data.site)}</span><span class="sep" aria-hidden="true">›</span>` : ''}<strong aria-current="page">Components</strong></nav>${CV.data ? `<span class="sl-cv-chip">${Object.keys(CV.data.blocks).length} components</span>` : ''}<span class="sl-cv-sp"></span>`; return; }
+    if (!CV.b) { bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb">${CV.data?.site ? `<span>${esc(CV.data.site)}</span><span class="sep" aria-hidden="true">›</span>` : ''}<strong aria-current="page">${CV.data ? 'Components' : 'Blocks'}</strong></nav>${CV.data ? `<span class="sl-cv-chip">${Object.keys(CV.data.blocks).length} components</span>` : ''}<span class="sl-cv-sp"></span>`; return; }
     const P = CV.picked.map((i) => CV.b.instances[i].values); const I = CV.b.instances;
     const pill = (key, name, ids, label) => { const open = CV.open === key; if (!ids.length) return `<button type="button" class="sl-cv-pill off${open ? ' open' : ''}" data-dim="${esc(key)}" aria-haspopup="dialog" aria-expanded="${open}" title="${esc(`${name}: not an option of ${CV.picked.length > 1 ? 'these variants' : 'this variant'}`)}"><span>${esc(name)}</span> · <b>—</b></button>`;
       const multi = ids.length > 1; return `<button type="button" class="sl-cv-pill${multi ? ' multi' : ''}${open ? ' open' : ''}" data-dim="${esc(key)}" aria-haspopup="dialog" aria-expanded="${open}" title="${esc(`${name}: ${ids.map(label).join(', ')}`)}"><span>${esc(name)}</span> · <b>${esc(multi ? String(ids.length) : label(ids[0]))}</b><span class="car" aria-hidden="true">▾</span></button>`; };
     const pills = CV.b.dims.map((d) => pill(d.key, d.name, [...new Set(P.map((v) => v[d.key]).filter(Boolean))], (id) => cvVal(d, id)?.label || id)).join('')
-      + (I.length > 1 ? `<span class="sl-cv-pdiv" aria-hidden="true"></span>${pill('@all', 'Content', CV.picked, (i) => cvPage(i))}` : '');
+      + (I.length > 1 && !CV.b.made ? `<span class="sl-cv-pdiv" aria-hidden="true"></span>${pill('@all', 'Content', CV.picked, (i) => cvPage(i))}` : ''); // a made block has one content, its sample
     bar.innerHTML = `${back || `<span class="sl-cv-mark" aria-hidden="true">${CV_MARK}</span>`}<nav class="sl-cv-crumb" aria-label="Breadcrumb"><strong aria-current="page">${esc(CV.b.name)}</strong></nav><span class="sl-cv-chip">${cvNVar(I.filter((x) => !x.gone))} variant${cvNVar(I.filter((x) => !x.gone)) === 1 ? '' : 's'}</span>
       ${pills ? `<span class="sl-cv-vdiv" aria-hidden="true"></span><div class="sl-cv-pills" role="toolbar" aria-label="Variants">${pills}</div>` : '<span class="sl-cv-sp"></span>'}
-      <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
+      <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="tx${CV.fit ? ' on' : ''}" aria-pressed="${!!CV.fit}" title="Fit the frames in the space the panels leave">Fit</button><button type="button" data-zoom="real" class="tx${!CV.fit && CV.zoom === 1 ? ' on' : ''}" title="Real size: the panels go over the frames">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
     bar.querySelectorAll('.sl-cv-pill').forEach((b) => { b.onclick = () => (CV.open === b.dataset.dim ? cvSheetClose() : cvSheetOpen(b.dataset.dim)); });
-    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const cur = cvZoom(CV.shown?.length || 1); CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (b.dataset.zoom === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvLayout(); }; });
+    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { CV.fit = k === 'fit'; CV.zoom = k === 'real' ? 1 : null; cvSave(); cvBar(); cvLayout(); return; }
+      const cur = cvZoom(CV.shown?.length || 1); CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvBar(); cvLayout(); }; });
     const zv = bar.querySelector('.sl-cv-zval'); zv.onfocus = () => zv.select();
-    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
+    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
   // The sheet: every option as a row of values under the pills (the one opened from, highlighted), "Click to pick · ⌘-click to add", Reset.
   // A value shows the instance that has it, as on its page; ⌘-click adds it beside, or takes it away; All; a value no page uses is greyed
   function cvSheetOpen(key) { CV.open = key; cvBar(); cvSheet(); }
@@ -3753,7 +3756,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     const chip = (attrs, label, on, off, tip) => `<button type="button" class="sl-cv-opt${on ? ' on' : ''}" ${attrs} aria-pressed="${on}"${off ? ` aria-disabled="true" title="${esc(tip)}"` : tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</button>`;
     const rows = CV.b.dims.map((d) => { const on = new Set(CV.picked.map((i) => I[i].values[d.key]).filter(Boolean)); const any = I.some((x) => d.key in x.values); const all = I.filter((x) => d.key in x.values).every((x, _, arr) => CV.picked.some((i) => I[i] === x)) && on.size > 1;
       return `<div class="sl-cv-srow${on.size ? '' : ' off'}${CV.open === d.key ? ' focus' : ''}" data-k="${esc(d.key)}"><span class="lab" title="${esc(d.name)}">${esc(d.name)}</span><div class="opts" role="group" aria-label="${esc(d.name)}">${d.values.filter((v) => !v.gone).map((v) => { const has = cvWith(d.key, v.id); return chip(`data-k="${esc(d.key)}" data-v="${esc(v.id)}"`, v.label, on.has(v.id), !has.length, has.length ? `${v.doc ? `${v.doc} — ` : ''}as on ${[...new Set(has.map((i) => I[i].page))].join(', ')}` : 'No MAX page uses it: its content would have to be written first'); }).join('')}${any && d.values.filter((v) => cvWith(d.key, v.id).length).length > 1 ? chip(`data-act="all" data-k="${esc(d.key)}"`, 'All', all, false, '') : ''}</div></div>`; }).join('');
-    const content = I.length > 1 ? `<div class="sl-cv-srow${CV.open === '@all' ? ' focus' : ''}" data-k="@all"><span class="lab">Content</span><div class="opts" role="group" aria-label="Content">${I.map((x, i) => (x.gone ? '' : chip(`data-i="${i}"`, cvPage(i), CV.picked.includes(i), false, `${cvLabel(x.values)} · ${x.from}${x.rendered ? ' · as this page renders it (the site\'s code builds it)' : ''}${x.other.length ? ` · also ${x.other.join(' ')}` : ''}`))).join('')}${chip('data-act="all" data-k="@all"', 'All', CV.picked.length === I.filter((x) => !x.gone).length, false, '')}</div></div>` : '';
+    const content = I.length > 1 && !CV.b.made ? `<div class="sl-cv-srow${CV.open === '@all' ? ' focus' : ''}" data-k="@all"><span class="lab">Content</span><div class="opts" role="group" aria-label="Content">${I.map((x, i) => (x.gone ? '' : chip(`data-i="${i}"`, cvPage(i), CV.picked.includes(i), false, `${cvLabel(x.values)} · ${x.from}${x.rendered ? ' · as this page renders it (the site\'s code builds it)' : ''}${x.other.length ? ` · also ${x.other.join(' ')}` : ''}`))).join('')}${chip('data-act="all" data-k="@all"', 'All', CV.picked.length === I.filter((x) => !x.gone).length, false, '')}</div></div>` : '';
     sh.style.setProperty('--lab', `${Math.round(Math.max(86, Math.min(150, Math.max(...CV.b.dims.map((d) => d.name.length), 7) * 6.4 + 6)))}px`);
     sh.innerHTML = `<div class="sl-cv-shint"><span>Click to pick · ${CV_MAC ? '⌘' : 'Ctrl'}-click to add</span><button type="button" data-act="reset">Reset</button></div>${rows}${content}`;
     const show = (ids) => { CV.picked = ids.length ? [...new Set(ids)].sort((a, b) => a - b) : [CV.picked[0] ?? 0]; cvSave(); cvBar(); cvSheet(); cvShow(); };
@@ -3771,22 +3774,16 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   window.addEventListener('keydown', (e) => { if (CV.open && e.key === 'Escape') cvSheetClose(); }, true);
   // The docs under the canvas: the name and its facts; Description, Usage, Voice; the content it takes; Options (every value, what it does,
   // which pages use it); Parts; Motion; Alternatives. From the block's manifest, and only what it has
-  function cvDocs() { const w = CV.stage?.querySelector('.sl-cv-docs'); if (!w || !CV.b) return; const B = CV.b, D = B.doc || {}; const I = B.instances;
-    const txt = (v) => esc(typeof v === 'string' ? v : JSON.stringify(v)); const list = (a) => (Array.isArray(a) ? a.map((x) => txt(x)).join('; ') : txt(a || ''));
-    const pages = B.usedOn.map((p) => `<a href="${esc(p)}">${esc(CV_PAGES[p] || p)}</a>`).join(', ');
-    const prose = [['Description', D.role], ['Usage', [D.choose_when ? `Use it when ${list(D.choose_when)}.` : '', D.avoid_when ? `Avoid: ${list(D.avoid_when)}.` : ''].filter(Boolean).join(' ')], ['Voice', D.tone]].filter(([, t]) => t);
-    const when = (d) => Object.entries(d.when || {}).map(([k, ids]) => { const p = B.dims.find((x) => x.key === k); return `${p?.name}: ${ids.map((id) => cvVal(p, id)?.label).join(' or ')}`; }).join(', ');
-    const opts = B.dims.length ? `<div class="sl-cv-docs-block"><h3>Options</h3><table class="sl-cv-docs-props"><thead><tr><th>Option</th><th>Value</th><th>What it does</th><th>On the pages</th></tr></thead><tbody>${B.dims.map((d) => d.values.map((v, j) => { const has = cvWith(d.key, v.id);
-      return `<tr>${j ? '<th></th>' : `<th rowspan="1">${esc(d.name)}${d.when ? `<small>with ${esc(when(d))}</small>` : ''}</th>`}<td>${esc(v.label)}${v.id === d.default ? '<small>default</small>' : ''}${v.classes.length ? `<small><code>${esc(v.classes.join(' '))}</code></small>` : ''}</td><td>${esc(v.doc || '')}</td><td>${has.length ? esc([...new Set(has.map((i) => I[i].page))].join(', ')) : '<span class="sl-cv-docs-note">no MAX page uses it</span>'}</td></tr>`; }).join('')).join('')}</tbody></table></div>` : '';
-    const parts = Array.isArray(D.anatomy) ? `<div class="sl-cv-docs-block"><h3>Parts</h3><table class="sl-cv-docs-props"><tbody>${D.anatomy.map((a) => (typeof a === 'string' ? `<tr><th>${esc(a)}</th><td></td></tr>` : `<tr><th>${esc(a.part)}${a.optional ? '<small>optional</small>' : ''}</th><td>${esc(a.note || '')}</td></tr>`)).join('')}</tbody></table></div>` : '';
-    const content = D.content ? `<p class="sl-cv-docs-where">${Object.entries(D.content).map(([k, v]) => `${esc(k[0].toUpperCase() + k.slice(1))}: ${txt(v)}`).join(' · ')}</p>` : '';
-    w.innerHTML = `<header class="sl-cv-docs-head"><h2>${esc(B.name)}</h2><p class="sl-cv-docs-meta"><code>${esc(CV.id)}</code>${D.kind ? `<span>${esc(D.kind)}</span>` : ''}<span>${cvNVar(I)} variant${cvNVar(I) === 1 ? '' : 's'}, on ${pages}</span>${B.virtual ? '<span>drawn by the overlay from this page: no component page</span>' : ''}</p></header>
-      ${prose.length ? `<div class="sl-cv-docs-prose">${prose.map(([t, x]) => `<div><h3>${esc(t)}</h3><p>${esc(x)}</p></div>`).join('')}</div>` : ''}${content}${opts}${parts}
-      ${D.motion ? `<div class="sl-cv-docs-block"><h3>Motion</h3><p>${txt(D.motion)}</p></div>` : ''}${D.alternatives ? `<div class="sl-cv-docs-block"><h3>Alternatives</h3><p>${list(D.alternatives)}</p></div>` : ''}`; }
-  // The list: the components by kind, one tile each with its count of variants
-  function cvList() { const groups = new Map(); for (const [id, b] of Object.entries(CV.data.blocks)) { const k = b.doc?.kind ? b.doc.kind[0].toUpperCase() + b.doc.kind.slice(1) : 'Other'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push([id, b]); }
-    const html = [...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([k, bs]) => `<section class="sl-cv-group"><h2>${esc(k)} <span>${bs.length}</span></h2><ul>${bs.map(([, b]) => `<li><a class="sl-cv-tile" href="${esc(b.path)}"><b>${esc(b.name)}</b><span>${cvNVar(b.instances)} variant${cvNVar(b.instances) === 1 ? '' : 's'} · on ${esc(b.usedOn.map((p) => CV_PAGES[p] || p).join(', '))}</span></a></li>`).join('')}</ul></section>`).join('');
-    const ix = document.createElement('div'); ix.className = 'sl-cv-index'; ix.dataset.slChrome = ''; ix.innerHTML = html; CV.stage.replaceChildren(ix); }
+  // The block's properties in a panel over the right of the canvas (prototype, 2026-12-13), the navigator's mirror: what the block is, how
+  // to use it, its variants (one picked from here), its parts; the canvas holds only the frames. It folds away (its button in the bar, ⌘.).
+  const cvPropsOpen = () => { try { return localStorage.getItem('sl:cv-props') === '1'; } catch { return false; } }; // folded until opened
+  function cvPropsSet(open) { try { localStorage.setItem('sl:cv-props', open ? '1' : '0'); } catch {} CV.props?.classList.toggle('shut', !open); if (open) host.setAttribute('data-props', ''); else host.removeAttribute('data-props');
+    const t = CV.bar?.querySelector('.sl-cv-proptg'); t?.classList.toggle('on', open); t?.setAttribute('aria-expanded', String(open)); if (CV.fit) cvLayout(); }
+  function cvPropsToggle() { const bar = CV.bar; if (!bar || bar.querySelector('.sl-cv-proptg')) return; const b = document.createElement('button'); b.type = 'button'; b.className = `sl-cv-navtg sl-cv-proptg${cvPropsOpen() ? ' on' : ''}`; b.title = 'Properties (⌘.)'; b.setAttribute('aria-label', 'Properties'); b.setAttribute('aria-expanded', String(cvPropsOpen()));
+    b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>'; b.onclick = () => cvPropsSet(CV.props?.classList.contains('shut')); bar.append(b); }
+  function cvProps() { if (CV.props || forwardedOut) return; const p = document.createElement('aside'); p.className = `sl-cv-props${cvPropsOpen() ? '' : ' shut'}`; p.dataset.slChrome = ''; p.setAttribute('aria-label', 'Properties'); CV.props = p; document.body.append(p); cvPropsSet(cvPropsOpen()); cvDocs(); }
+  addEventListener('keydown', (e) => { if (CV.on && CV.props && (e.metaKey || e.ctrlKey) && e.key === '.') { e.preventDefault(); cvPropsSet(CV.props.classList.contains('shut')); } }, true);
+  function cvDocs() { const pp = CV.props; if (pp) { pp.innerHTML = cvPropsHtml(); pp.querySelectorAll('[data-pick]').forEach((el) => { el.onclick = () => { const i = Number(el.dataset.pick); if (!CV.b?.instances[i]) return; CV.picked = [i]; cvBar(); cvShow(); cvDocs(); }; }); } }
   // The virtual component view: ?sl-component=<block> on any page of any EDS site, with no component page prepared. Only this page
   // (no scan of the site: reading every page is a burst a production CDN may refuse): the block's instances in this page's
   // authored markup (.plain.html, one request), one per combination of its classes, each decorated by the site's own code in its frame; a block
@@ -3863,11 +3860,13 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // it started from (look.from, that one's classes) with the look's class added, listed with the block's variants as new, for as long as a change
   // of it is on (this page's or the site's). Its frame is sl-cv-look-<class>, so a comment on it keeps its name whatever order the looks come in;
   // a look switched off leaves the picker and the view (its index stays, so the others keep theirs) and comes back with its change.
-  const cvAreaId = (i) => (CV.b.made ? 'sl-cv-new' : CV.b.instances[i]?.look ? `sl-cv-look-${CV.b.instances[i].look}` : `sl-cv-${i}`);
+  const cvAreaId = (i) => (CV.b.made ? (i ? `sl-cv-new-${CV.b.instances[i].values.variant}` : 'sl-cv-new') : CV.b.instances[i]?.look ? `sl-cv-look-${CV.b.instances[i].look}` : `sl-cv-${i}`);
   // the block's looks as the canvas knows them (its variants' classes, the new looks too): a new one must be none of them
   const cvKnownLooks = (block) => (CV.on && CV.id === block && CV.b ? [...new Set(CV.b.dims.flatMap((d) => d.values.flatMap((v) => v.classes || [])))] : []);
   function cvLookList() { const out = new Map(); const add = (r, id) => { if (!P[id] || r?.level !== 'variant' || r.block !== CV.id || !r.look?.class || out.has(r.look.class)) return; out.set(r.look.class, r.look); };
-    for (const pr of proposals()) add(pr.reach, pr.id); for (const c of S.site) add(c, c.proposalId); return out; }
+    for (const pr of proposals()) add(pr.reach, pr.id); for (const c of S.site) add(c, c.proposalId);
+    for (const [cls, d] of CV.drafts || []) if (!out.has(cls) && !CV.b?.made) out.set(cls, { class: cls, note: d.what, from: [], draft: true }); // planned, being made
+    return out; }
   function cvLooks() { if (!CV.on || !CV.b || !CV.src || CV.b.dims?.[0]?.key !== 'variant') return; const looks = cvLookList(); const key = [...looks.keys()].join(); if (key === (CV.lookKey ?? '')) return; CV.lookKey = key;
     const I = CV.b.instances, d = CV.b.dims[0]; const sig = (x) => [...(cvVal(d, x.values.variant)?.classes || [])].sort().join(' ');
     for (const [cls, lk] of looks) { if (I.some((x) => x.look === cls)) continue; const from = [...(lk.from || [])].sort().join(' ');
@@ -3929,12 +3928,37 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   function cvMadeOf(name) { if (!name) return null; const own = proposals().filter((p) => p.block?.name === name && shownOf(p)).at(-1); if (own) return { id: own.id, block: own.block, ops: own.ops };
     const c = (S.site || []).filter((x) => x.block?.name === name && x.shown !== false).at(-1); return c ? { id: c.proposalId, block: c.block, ops: c.ops } : null; }
   // the canvas of a made block: its sample content, one frame
+  // the canvas of a made block: its sample content once per look its contract declares (Default, then each look's class on it), side by side
   function cvMadeCanvas(name) { const m = cvMadeOf(name); if (!m) return { b: null }; const here = location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/';
     const sec = new DOMParser().parseFromString(`<main><div>${m.block.sample || `<div class="${name}"></div>`}</div></main>`, 'text/html').querySelector('main > div');
-    // its frame has the page's ground (a dark site's blocks are written for it)
-    const ground = CV.ground;
-    return { b: { name: m.block.title || cvWords(name), path: location.pathname, virtual: true, made: true, ...(ground ? { frame: { background: ground } } : {}), dims: [{ key: 'variant', name: 'Variant', values: [{ id: '(none)', label: 'Default', classes: [] }], default: '' }],
-      instances: [{ from: here, page: 'its sample content', values: { variant: '(none)' }, other: [] }], used: [{ variant: '(none)' }], usedOn: [here], doc: { role: m.block.note || '', kind: 'made in Stardust, not saved yet' } }, src: [sec] }; }
+    const declared = (m.block.contract?.looks || []).map((l) => [l.class || l.name, l]); const planned = [...(CV.drafts || [])].filter(([cls]) => !declared.some(([k]) => k === cls)).map(([cls, d]) => [cls, { name: d.title || cls, class: cls, description: d.what }]);
+    const looks = [...new Map([...declared, ...planned]).values()].filter((l) => (l.class || l.name) && (l.class || l.name) !== 'default' && (l.class || l.name) !== name).slice(0, 8);
+    const lookCls = new Set(looks.map((l) => l.class || l.name)); const root = sec.querySelector(`:scope > .${CSS.escape(name)}`);
+    // the sample's own classes stay on every frame, but a look's class only on that look's frame
+    const other = root ? [...root.classList].filter((c) => c !== name && !lookCls.has(c)) : [];
+    const values = [{ id: '(none)', label: 'Default', classes: [] }, ...looks.map((l) => ({ id: l.class || l.name, label: cvWords(l.name || l.class), classes: [l.class || l.name], ...(l.description ? { doc: l.description } : {}) }))];
+    const ground = CV.ground; // its frame has the page's ground (a dark site's blocks are written for it)
+    return { b: { name: m.block.title || cvWords(name), path: location.pathname, virtual: true, made: true, ...(ground ? { frame: { background: ground } } : {}), dims: [{ key: 'variant', name: 'Variant', values, default: '' }],
+      instances: values.map((v) => ({ from: here, page: 'its sample content', values: { variant: v.id }, other })), used: values.map((v) => ({ variant: v.id })), usedOn: [here], doc: { role: m.block.note || '', kind: 'made in Stardust, not saved yet' } }, src: values.map(() => sec) }; }
+  // While a look is being made (GENERATION.md, 2026-12-13): its plan sets a frame for it at once (marked as being made); the CSS the agent is
+  // writing is drawn on it as it comes (each rule once complete); the change that lands takes the draft's place.
+  CV.drafts = new Map(); const draftCss = new Map();
+  const cssDone = (css) => { let d = 0, last = 0, q = null; for (let i = 0; i < css.length; i += 1) { const ch = css[i]; if (q) { if (ch === '\\') i += 1; else if (ch === q) q = null; continue; } if (ch === '"' || ch === "'") q = ch; else if (ch === '{') d += 1; else if (ch === '}') { d -= 1; if (d === 0) last = i + 1; } } return css.slice(0, last); };
+  function draftStyle() { let st = document.getElementById('sl-draft-css'); if (!st) { st = document.createElement('style'); st.id = 'sl-draft-css'; document.head.append(st); } st.textContent = [...draftCss.values()].join('\n'); }
+  function cvDraftMarks() { for (const f of CV.shown || []) { const x = CV.b?.instances[f.i]; const cls = x?.look || (CV.b?.made ? x?.values.variant : null); f.cell.classList.toggle('drafting', !!cls && CV.drafts.has(cls) && !CV.drafts.get(cls).css); f.cell.classList.toggle('building', !!cls && CV.drafts.has(cls) && !!CV.drafts.get(cls).css); } }
+  function cvPlan(t, plan) { if (!CV.on || !CV.b || !plan?.name) return; if (CV.b.made ? plan.name === CV.id : plan.name === CV.id) return; CV.drafts.set(plan.name, { title: plan.title, what: plan.what, thread: t.id });
+    if (CV.b.made) cvMadeShow(CV.id); else { cvLooks(); cvLookShow(plan.name); } setTimeout(cvDraftMarks, 50); }
+  function cvDraft(t, ev) { const scope = ev.class ? `.${CSS.escape(ev.class)}` : null; const css = cssDone(String(ev.css || '')); if (!css) return;
+    // a look being written before its plan arrived (the plan comes with it in the same answer): its frame is set from the draft itself
+    if (ev.tool === 'make_look' && ev.class && CV.b && !CV.drafts.has(ev.class) && !CV.b.instances.some((x) => x.look === ev.class || (CV.b.made && x.values.variant === ev.class))) cvPlan(t, { name: ev.class, title: cvWords(ev.class) });
+    // a look's rules only (they name its class); a revision of the block on this canvas, all of it
+    if (ev.tool === 'make_look' && scope) { draftCss.set(ev.callId, css); const d = CV.drafts.get(ev.class); if (d) d.css = true; } else if (ev.tool === 'make_block' && ev.name && ev.name === CV.id) draftCss.set(ev.callId, css); else return;
+    (S.draftOf ||= new Map()).set(ev.callId, t.id); draftStyle(); cvDraftMarks(); }
+  function cvDraftDone(t, pr) { if (pr?.callId && draftCss.delete(pr.callId)) draftStyle(); const cls = pr?.reach?.look?.class || null; if (cls) CV.drafts.delete(cls);
+    if (pr?.block) for (const l of pr.block.contract?.looks || []) CV.drafts.delete(l.class || l.name); cvDraftMarks(); }
+  function cvDraftsEnd(t) { let n = 0; for (const [k, tid] of S.draftOf || []) if (tid === t.id) { draftCss.delete(k); S.draftOf.delete(k); n += 1; } for (const [cls, d] of CV.drafts) if (d.thread === t.id) CV.drafts.delete(cls); if (n) draftStyle(); if (CV.on && CV.b) { if (CV.b.made) cvMadeShow(CV.id); else { CV.lookKey = undefined; cvLooks(); } } }
+  // a made block's canvas opens on all its looks at once
+  const cvMadePicked = () => (CV.b?.made ? CV.b.instances.map((_, k) => k) : [0]);
   // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)
   const cvMods = new Map();
   function cvMadeModule(m) { if (cvMods.has(m.id)) return cvMods.get(m.id); const base = new URL(`${window.hlx?.codeBasePath || ''}/blocks/${m.block.name}/${m.block.name}.js`, location.origin).href;
@@ -3964,26 +3988,74 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     for (const c of S.site || []) if (c.block?.name === name && c.proposalId !== pr.id && c.shown !== false) { c.shown = false; removePatch(c.proposalId); } }
   // a block made (or revised) in a request on this canvas: the canvas becomes the block's
   async function cvMadeShow(name) { if (!CV.on || !CV.fresh || (CV.id && CV.id !== name)) return; const v = cvMadeCanvas(name); if (!v.b) return;
-    CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = [0]; CV.frames.clear(); CV.lookKey = undefined; CV.stage.querySelector('.sl-cv-gbox')?.classList.remove('fresh');
+    CV.id = name; CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); CV.frames.clear(); CV.lookKey = undefined; CV.stage.querySelector('.sl-cv-gbox')?.classList.remove('fresh');
     try { const u = new URL(location.href); u.searchParams.delete('sl-new-block'); u.searchParams.set('sl-component', name); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); } catch {}
-    cvBar(); cvDocs(); await cvShow(); }
+    cvBar(); cvDocs(); CV.navReload?.(); await cvShow(); }
   // the site's blocks a new one must not be named after: this page's, the library's, the design system's (the one this canvas made is its own)
   function cvSiteBlocks() { const out = new Set(); for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage')) out.add(el.dataset.blockName);
     for (const k of S.lib?.blocks?.keys() || []) out.add(k); for (const b of CV.dsBlocks || []) out.add(b.name); if (CV.b?.made) out.delete(CV.id); return [...out].filter((n) => /^[a-z0-9-]{1,60}$/.test(n)); }
   // The block list (C6), on a virtual canvas: "New block" first, then the site's blocks: this page's, its library's, its design system's (with
   // the designer's token) and the ones made here; a block this page does not show opens where it can be drawn, or says why it cannot
-  async function cvBlockList() { const ds = await api('design/blocks', {}).catch(() => null); if (forwardedOut) return; CV.dsBlocks = ds?.blocks || []; await libDetect().catch(() => null); await cvKnown(); if (forwardedOut) return;
-    const all = new Map(); const add = (name, from, title = '') => { if (!/^[a-z][a-z0-9-]{0,59}$/.test(name)) return; const x = all.get(name) || { name, title: '', from: new Set() }; x.from.add(from); if (title && !x.title) x.title = title; all.set(name, x); };
-    for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage') && !el.parentElement.closest('[data-block-name]')) add(el.dataset.blockName, 'on this page');
-    for (const k of S.lib?.blocks?.keys() || []) add(k, 'in the library'); for (const b of CV.dsBlocks) add(b.name, 'in the design system', b.title);
-    for (const p of [...proposals(), ...(S.site || []).map((c) => ({ block: c.block, shown: c.shown }))]) if (p.block?.name && shownOf(p)) add(p.block.name, 'made in Stardust, not saved', p.block.title);
-    const u = (name) => { const x = new URL(location.href); x.hash = ''; x.searchParams.delete('sl-at'); x.searchParams.set('sl-component', name); return `${x.pathname}${x.search}`; };
-    const nu = (() => { const x = new URL(location.href); x.hash = ''; x.searchParams.delete('sl-component'); x.searchParams.set('sl-new-block', ''); return `${x.pathname}${x.search.replace(/=(?=&|$)/, '')}`; })();
-    const drawable = (x) => x.from.has('on this page') || x.from.has('in the library') || x.from.has('made in Stardust, not saved');
-    const tiles = [...all.values()].sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<li>${drawable(x) ? `<a class="sl-cv-tile" href="${esc(u(x.name))}">` : '<span class="sl-cv-tile off" title="Not on this page nor in the library: open its canvas from a page that has it">'}<b>${esc(x.title || cvWords(x.name))}</b><span><code>${esc(x.name)}</code> · ${esc([...x.from].join(', '))}</span>${drawable(x) ? '</a>' : '</span>'}</li>`).join('');
-    const ix = document.createElement('div'); ix.className = 'sl-cv-index'; ix.dataset.slChrome = '';
-    ix.innerHTML = `<section class="sl-cv-group"><h2>Make</h2><ul><li><a class="sl-cv-tile sl-cv-new" href="${esc(nu)}"><b>New block</b><span>describe it; Stardust makes it in the site's design system</span></a></li></ul></section><section class="sl-cv-group"><h2>This site's blocks <span>${all.size}</span></h2><ul>${tiles}</ul>${ds?.state && ds.state !== 'ok' && !CV.dsBlocks.length ? `<p class="sl-cv-docs-note">The design system was not read (${esc(ds.state)}): its blocks that are not on this page are not listed.</p>` : ''}</section>`;
-    CV.stage.replaceChildren(ix); }
+  // The block navigator (prototype, 2026-12-13): the site's blocks in a panel over the left of any canvas, as a design tool lists its assets;
+  // it floats over the canvas, which keeps the whole width, and folds away (its button in the bar, or ⌘\), remembered across canvases.
+  // "New block" heads it; the block on the canvas is marked; a filter narrows it. The list view (?sl-component) is the navigator, open.
+  function cvPropsHtml() { const hd = (t, sub = '') => `<div class="hd"><b>${esc(t)}</b>${sub}</div>`;
+    if (!CV.b) return CV.fresh ? `${hd('New block')}<p class="muted">Its properties show here once Stardust has made it: what it is for, its variants, its parts.</p>` : `${hd('Properties')}<p class="muted">Pick a block on the left.</p>`;
+    const B = CV.b, D = B.doc || {}; const txt = (v) => (Array.isArray(v) ? v.join('; ') : typeof v === 'string' ? v : JSON.stringify(v)); const sec = (t, body, n = null) => (body ? `<section><h4>${esc(t)}${n != null ? ` <span>${n}</span>` : ''}</h4>${body}</section>` : '');
+    const usage = [D.choose_when ? `Use it when ${txt(D.choose_when)}.` : '', D.avoid_when ? `Avoid: ${txt(D.avoid_when)}.` : ''].filter(Boolean).join(' ');
+    const cur = CV.b.instances[CV.picked[0]]?.values || {};
+    const variants = B.dims.map((d) => d.values.map((v) => { const has = cvWith(d.key, v.id); const on = cur[d.key] === v.id; const pages = [...new Set(has.map((i) => B.instances[i].page))].join(', ');
+      return `<${has.length ? `button type="button" data-pick="${has[0]}"` : 'div'} class="row${on ? ' on' : ''}${has.length ? '' : ' off'}" title="${esc(v.doc || pages || 'no page uses it')}"><span>${esc(v.label)}</span><small>${esc(v.classes.length ? v.classes.join(' ') : 'default')}</small></${has.length ? 'button' : 'div'}>`; }).join('')).join('');
+    const parts = Array.isArray(D.anatomy) ? D.anatomy.map((a) => (typeof a === 'string' ? `<div class="row plain"><span>${esc(a)}</span></div>` : `<div class="row plain" title="${esc(a.note || a.selector || '')}"><span>${esc(a.part)}</span><small${a.note ? ' class="prose"' : ''}>${esc(a.note || a.selector || '')}</small></div>`)).join('') : '';
+    return `${hd(B.name, `<code>${esc(CV.id)}</code>`)}<p class="meta">${esc([D.kind, `on ${B.usedOn.map((p) => CV_PAGES[p] || p).join(', ')}`, B.made ? '' : B.virtual ? 'drawn from this page' : ''].filter(Boolean).join(' · '))}</p>
+      ${sec('Description', D.role ? `<p>${esc(D.role)}</p>` : '')}${sec('Usage', usage ? `<p>${esc(usage)}</p>` : '')}${sec('Voice', D.tone ? `<p>${esc(D.tone)}</p>` : '')}
+      ${sec('Variants', variants, cvNVar(B.instances))}${cvContractHtml(sec)}${parts && !CV.contracts?.[CV.id] ? sec('Parts', parts) : ''}${sec('Content', D.content ? `<p>${esc(Object.entries(D.content).map(([k, v]) => `${k}: ${txt(v)}`).join(' · '))}</p>` : '')}${sec('Motion', D.motion ? `<p>${esc(txt(D.motion))}</p>` : '')}${sec('Alternatives', D.alternatives ? `<p>${esc(txt(D.alternatives))}</p>` : '')}`; }
+  // the block's contract in the site's design system, when it has one: its fields, its parts, its looks (read once per block, then drawn)
+  function cvContractHtml(sec) { const id = CV.id; CV.contracts ||= {}; if (!(id in CV.contracts)) { CV.contracts[id] = null; api('design/contract', { block: id }).then((r) => { CV.contracts[id] = r?.contract || false; if (CV.id === id) cvDocs(); }).catch(() => { CV.contracts[id] = false; }); return ''; }
+    const c = CV.contracts[id]; if (!c) return ''; const row = (a, b) => `<div class="row plain" title="${esc(b || '')}"><span>${esc(a)}</span>${b ? `<small${/^[.#[]|^[a-z-]+(, required)?$/.test(b) ? '' : ' class="prose"'}>${esc(b)}</small>` : ''}</div>`;
+    return `${sec('Fields', (c.properties || []).map((f) => row(f.name, `${f.type}${f.required ? ', required' : ''}`)).join(''), (c.properties || []).length || null)}${sec('Parts', (c.anatomy || []).map((a) => row(a.part, a.description || a.selector)).join(''), (c.anatomy || []).length || null)}${sec('Looks in the design system', (c.looks || []).map((l) => row(l.name, l.class || '')).join(''), (c.looks || []).length || null)}`; }
+  async function cvBlockItems() { if (!cvBlockItems.p) cvBlockItems.p = (async () => { const ds = await api('design/blocks', {}).catch(() => null); CV.dsBlocks = ds?.blocks || []; await libDetect().catch(() => null); await cvKnown(); return ds; })();
+    const ds = await cvBlockItems.p; const all = new Map(); const add = (name, from, title = '') => { if (!/^[a-z][a-z0-9-]{0,59}$/.test(name)) return; const x = all.get(name) || { name, title: '', from: new Set() }; x.from.add(from); if (title && !x.title) x.title = title; all.set(name, x); };
+    for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage') && !el.parentElement.closest('[data-block-name]')) add(el.dataset.blockName, 'page');
+    for (const k of S.lib?.blocks?.keys() || []) add(k, 'library'); for (const k of CV.links || []) add(k, 'library'); for (const [k, b] of Object.entries(CV.data?.blocks || {})) add(k, 'library', b.name); for (const b of CV.dsBlocks || []) add(b.name, 'design', b.title);
+    for (const p of [...proposals(), ...(S.site || []).map((c) => ({ block: c.block, shown: c.shown }))]) if (p.block?.name && shownOf(p)) add(p.block.name, 'made', p.block.title);
+    return { ds, items: [...all.values()].sort((a, b) => a.name.localeCompare(b.name)) }; }
+  const cvNavOpen = () => { try { return localStorage.getItem('sl:cv-nav') === '1'; } catch { return false; } }; // folded until opened
+  function cvNavSet(open, keep = true) { if (keep) try { localStorage.setItem('sl:cv-nav', open ? '1' : '0'); } catch {} CV.nav?.classList.toggle('shut', !open); CV.bar?.querySelector('.sl-cv-navtg')?.setAttribute('aria-expanded', String(open)); CV.bar?.querySelector('.sl-cv-navtg')?.classList.toggle('on', open); if (CV.fit) cvLayout(); }
+  function cvNavToggle() { const bar = CV.bar; if (!bar || bar.querySelector('.sl-cv-navtg')) return; const b = document.createElement('button'); b.type = 'button'; b.className = `sl-cv-navtg${cvNavOpen() ? ' on' : ''}`; b.title = 'Blocks (⌘\\)'; b.setAttribute('aria-label', 'Blocks'); b.setAttribute('aria-expanded', String(cvNavOpen()));
+    b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>'; b.onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.prepend(b); }
+  const cvNavHref = (name) => { if (CV.data?.blocks?.[name]?.path) return CV.data.blocks[name].path; const x = new URL(location.href); x.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask']) x.searchParams.delete(k); x.searchParams.set('sl-component', name); return `${x.pathname}${x.search}`; };
+  const cvNavNew = () => { const x = new URL(location.href); x.hash = ''; for (const k of ['sl-component', 'sl-at']) x.searchParams.delete(k); x.searchParams.set('sl-new-block', ''); return `${x.pathname}${x.search.replace(/=(?=&|$)/g, '')}`; };
+  async function cvNav() { if (CV.nav || forwardedOut) return; const nav = document.createElement('aside'); nav.className = `sl-cv-nav${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Blocks'); CV.nav = nav;
+    const ICON = { lens: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.6 3.6"/></svg>', plus: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>' };
+    nav.innerHTML = `<div class="hd"><b>Blocks</b><button type="button" class="ib" data-nav="find" aria-label="Find a block" title="Find a block">${ICON.lens}</button><a class="ib" href="${esc(cvNavNew())}" aria-label="New block" title="New block: describe it, Stardust makes it">${ICON.plus}</a></div><input type="text" placeholder="Find a block" aria-label="Find a block" spellcheck="false" autocomplete="off" hidden><div class="ls"></div>`;
+    document.body.append(nav); const q = nav.querySelector('input'); q.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { q.value = ''; q.hidden = true; draw(); } });
+    nav.querySelector('[data-nav=find]').onclick = () => { q.hidden = !q.hidden; if (q.hidden) { q.value = ''; draw(); } else q.focus(); };
+    let { ds, items } = await cvBlockItems(); if (forwardedOut) return; const GROUPS = [['page', 'On this page'], ['library', 'In the library'], ['made', 'Made in Stardust, not saved'], ['design', 'In the design system only: open its canvas from a page that has it']];
+    // one label per block (its name); the kinds of blocks apart by a hairline, what each is said on hover
+    const draw = () => { const f = q.value.trim().toLowerCase(); const hit = (x) => !f || x.name.includes(f) || x.title.toLowerCase().includes(f); const seen = new Set();
+      const groups = GROUPS.map(([k, why]) => [why, items.filter((x) => hit(x) && !seen.has(x.name) && x.from.has(k) && (seen.add(x.name), true)), k === 'design']).filter(([, xs]) => xs.length);
+      nav.querySelector('.ls').innerHTML = `${groups.map(([why, xs, off]) => `<div class="gr">${xs.map((x) => { const label = esc((x.title || cvWords(x.name)).split(/\s+[—–-]\s+/)[0]);
+        return off ? `<span class="it off" title="${esc(why)}">${label}</span>` : `<a class="it${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: add your GitHub token in the extension\'s options.</p>' : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
+    q.oninput = draw; draw(); CV.navDraw = draw; CV.navReload = async () => { ({ ds, items } = await cvBlockItems()); if (!forwardedOut) draw(); }; // the list again: a component page's data arrived, a block was made
+    // a block or a new block: switched in place (a modified click is the browser's: a new tab)
+    nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
+      const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null) return; e.preventDefault(); if (name !== '' && name === CV.id && CV.b) return; cvSwitch(name); }); }
+  addEventListener('keydown', (e) => { if (CV.on && CV.nav && (e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); cvNavSet(CV.nav.classList.contains('shut')); } }, true);
+  async function cvBlockList() { cvNavSet(true, false); /* the list is the navigator: open here, folded again elsewhere unless opened */ const ix = document.createElement('div'); ix.className = 'sl-cv-pick'; ix.dataset.slChrome = ''; ix.innerHTML = '<b>Pick a block</b><span>Every block of the site is in the panel on the left, with “New block” at the top.</span>'; CV.stage.replaceChildren(ix); }
+  const CV_STAGE = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div>';
+  // Another block from the navigator, in place: the bar, the navigator and the comments stay; the canvas is drawn again for that block (its
+  // instances on this page, its library document, or the block made in Stardust). name: a block; '' a new block's canvas; null the list. The
+  // address follows (back and forward too). A prepared component page (its components' data) still goes to the block's own page.
+  async function cvSwitch(name, { push = true } = {}) { if (!CV.on || !CV.stage || CV.data || forwardedOut) return false; const my = (CV.sw = (CV.sw || 0) + 1);
+    if (push) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-component']) u.searchParams.delete(k); if (name === '') u.searchParams.set('sl-new-block', ''); else u.searchParams.set('sl-component', name || '');
+      history.pushState({ slCv: name }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`); }
+    CV.stage.innerHTML = CV_STAGE; cvSheetClose(); xrAskBarClose(); CV.frames.clear(); CV.shown = null; CV.b = null; CV.src = []; CV.picked = [0]; CV.lookKey = undefined; CV.fresh = false; CV.forT = null; CV.id = name || '';
+    if (name === '') { CV.fresh = true; cvBar(); cvFresh(); CV.navDraw?.(); cvDocs(); track('canvas', { fresh: true, inPlace: true }); return true; }
+    if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); cvDocs(); return true; }
+    cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
+    if (!v.b) { cvBar(); toast(`No “${name}” on this page.`, 6000); return true; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
+  addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search); cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
   async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || '';
     // the site's own ground, before the canvas covers it (a block made here is drawn on it): the body's, else the page's
     CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
@@ -3991,11 +4063,11 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
     CV.sheet = document.createElement('div'); CV.sheet.className = 'sl-cv-sheet'; CV.sheet.hidden = true; CV.sheet.dataset.slChrome = ''; CV.sheet.setAttribute('role', 'dialog'); CV.sheet.setAttribute('aria-label', 'Variants');
-    document.body.append(CV.bar, CV.sheet); cvBar();
+    document.body.append(CV.bar, CV.sheet); cvBar(); cvNav(); cvProps();
     const [r] = await Promise.all([page.virtual ? null : api('components', {}, 'GET').catch(() => null), cvPageReady()]);
     if (forwardedOut) return;
     CV.stage = document.createElement('div'); CV.stage.className = 'sl-cv-stage-wrap sl-cv-stage';
-    CV.stage.innerHTML = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div><section class="sl-cv-docs" data-sl-chrome></section>';
+    CV.stage.innerHTML = CV_STAGE;
     (document.querySelector('main') || document.body).append(CV.stage);
     if (page.virtual && page.fresh) { CV.fresh = true; const q = new URLSearchParams(location.search); CV.forT = /^t_[a-z0-9]{1,40}$/.test(q.get('sl-for') || '') ? q.get('sl-for') : null; const ask = (q.get('sl-ask') || '').trim().slice(0, 800);
       cvBar(); cvFresh(!!ask); track('canvas', { fresh: true, handed: !!ask });
@@ -4005,13 +4077,13 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       return; }
     if (page.virtual && !CV.id) { cvBar(); await cvBlockList(); track('canvas', { list: true, virtual: true }); return; }
     if (page.virtual) { let v = await cvVirtual(CV.id); if (forwardedOut) return; if (!v.b) { await cvKnown(); if (forwardedOut) return; v = cvMadeCanvas(CV.id); if (v.b) CV.fresh = true; }
-      if (!v.b) { cvBar(); toast(`No “${CV.id}” on this page.`, 6000); return; } CV.b = v.b; CV.src = v.src; CV.picked = [0];
+      if (!v.b) { cvBar(); toast(`No “${CV.id}” on this page.`, 6000); return; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked();
       // opened from a part of the page: on that instance (its variant, its content)
       { const at = Number.parseInt(new URLSearchParams(location.search).get('sl-at') ?? '', 10); const el = Number.isInteger(at) ? cvRendered(CV.id)[at] : null; const k = el ? v.b.instances.findIndex((x) => x.live === el) : -1; if (k >= 0) CV.picked = [k]; }
       cvBar(); cvDocs(); addEventListener('resize', () => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); if (CV.open) cvSheet(); });
       track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); return; }
-    if (!r?.blocks) { toast('The components did not load.', 5000); return; } CV.data = r;
-    if (!CV.id) { cvBar(); cvList(); track('canvas', { list: true }); return; }
+    if (!r?.blocks) { toast('The components did not load.', 5000); return; } CV.data = r; CV.navReload?.();
+    if (!CV.id) { cvBar(); cvBlockList(); cvDocs(); CV.navDraw?.(); track('canvas', { list: true }); return; }
     CV.b = r.blocks[CV.id]; if (!CV.b) { cvBar(); toast(`No component “${CV.id}”.`, 5000); return; }
     let st = null; try { st = JSON.parse(sessionStorage.getItem(`sl:cv:${CV.id}`) || 'null'); } catch {}
     CV.picked = [0]; if (Array.isArray(st?.picked)) { const ok = st.picked.filter((i) => Number.isInteger(i) && CV.b.instances[i]); if (ok.length) CV.picked = ok; }
