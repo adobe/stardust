@@ -118,3 +118,24 @@ describe('page replies on the engine (phase 2b)', () => {
     const events = await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'x', agent: 'stardust', target: { html: '<h1></h1>' } }); const ev = []; for await (const e of r.stream) ev.push(e); await r.job; return ev; });
     assert.equal(events.find((e) => e.type === 'result')?.entry.text, 'One call.'); assert.ok(!events.some((e) => e.type === 'error')); });
 });
+
+describe('looks with behaviour (phase 3)', () => {
+  const JS = "(() => { document.querySelectorAll('.cards.latest').forEach(async (b) => { const r = await fetch('/query-index.json'); b.dataset.n = (await r.json()).total; }); })()";
+  test('a look\'s script runs with it: a script op after its CSS', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    await host.made(DOC, 'look', { class: 'latest', note: 'The latest articles.', css: '.cards { gap: 0; }', js: JS }, 'c1');
+    const ops = (await stored(ctx))[0].entries.at(-1).proposal.ops; assert.deepEqual(ops.map((o) => o.op), ['style', 'script']); assert.equal(ops[1].js, JS); });
+  test('a script that breaks the rules, or does not find its blocks by the look\'s class, makes nothing', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    assert.match((await host.made(DOC, 'look', { class: 'latest', note: 'x', css: '.cards { gap: 0; }', js: "fetch('https://elsewhere.example/feed')" }, 'c1')).text, /reaches beyond the site's own origin/);
+    assert.match((await host.made(DOC, 'look', { class: 'latest', note: 'x', css: '.cards { gap: 0; }', js: "document.querySelectorAll('.cards').forEach(() => {})" }, 'c2')).text, /must find its blocks by \.cards\.latest/);
+    assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal).length, 0); });
+  test('a look renamed on a clash is renamed in its script too', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    await host.made(DOC, 'look', { class: 'four', note: 'x', css: '.cards { gap: 0; }', js: "document.querySelectorAll('.cards.four').forEach((b) => b.classList.toggle('open'))" }, 'c1');
+    const p = (await stored(ctx))[0].entries.at(-1).proposal; assert.equal(p.reach.look.class, 'four-2'); assert.match(p.ops[1].js, /\.cards\.four-2'/); });
+  test('a page patch with a script that breaks the rules changes nothing', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    const r = await host.made({ threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', reach: null, mine: [] }, 'page', { note: 'x', patch: JSON.stringify({ ops: [{ op: 'script', js: 'localStorage.clear()' }] }) }, 'k1');
+    assert.match(r.text, /storage or cookies/); });
+});

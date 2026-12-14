@@ -66,3 +66,15 @@ export function checkOps(ops, pack, reach = null) {
     const miss = (reach.classes || []).filter((k) => !declared.has(k)); if (c && miss.length) res.findings.push(`${miss.map((k) => `.${k}`).join(' ')} is not a look the ${reach.block} contract declares`); }
   return res;
 }
+
+// Generated JavaScript (GENERATION.md C9): it runs in the designer's browser while previewing and goes to the block's module on Save, so it
+// may reach only the site's own origin, never evaluates strings, never reaches the page's storage or cookies and loads no other script.
+// Answers the reasons it is refused (none: it may run).
+const SCRIPT_RULES = [
+  [/\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*['"`]|set(?:Timeout|Interval)\s*\(\s*['"`]/, 'it evaluates a string as code'],
+  [/document\s*\.\s*cookie|\b(?:local|session)Storage\b|\bindexedDB\b|\bcaches\s*\./, "it reaches the page's storage or cookies"],
+  [/<\s*script\b|\bimport\s*\(|\bimportScripts\s*\(|createElement\s*\(\s*['"`]script/i, 'it loads another script'],
+  [/\b(?:fetch|EventSource|WebSocket)\s*\(\s*['"`](?:https?:|wss?:)?\/\/|\.open\s*\(\s*['"`][A-Z]+['"`]\s*,\s*['"`](?:https?:)?\/\/|sendBeacon\s*\(/i, "it reaches beyond the site's own origin"],
+  [/\b(?:window|document)\s*\.\s*location\s*(?:=|\.(?:href|assign|replace)\b)|\blocation\s*=\s*/, 'it navigates the page away'],
+];
+export function scriptFindings(js) { const s = String(js || ''); if (s.length > 20000) return ['it is longer than a behaviour should be (20,000 characters)']; return SCRIPT_RULES.filter(([re]) => re.test(s)).map(([, why]) => why); }

@@ -28,7 +28,7 @@ import { edsOf } from './eds-url.mjs';
 import { loadDecisions, remember, ledger, notePage, siteLedger, siteChangesText } from './memory.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText } from './design.mjs';
-import { checkOps } from './checks.mjs';
+import { checkOps, scriptFindings } from './checks.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 
@@ -134,10 +134,17 @@ export function engineHost(store, env = {}, { runs = store } = {}) {
       same = mine.filter((e) => e.proposal.reach.look.class === args.class && !e.proposal.replacedBy); // a revision of a look made in this thread keeps its class
       const taken = [...(doc.looks || []), ...mine.map((e) => e.proposal.reach.look.class)].filter((c) => !(same.length && c === args.class));
       const p = newLook({ level: 'new', block: doc.block, classes: doc.own || [] }, { ops: [{ op: 'style', css }] }, { class: args.class, note }, note, taken); if (p.error) return { text: p.error };
-      reach = p.look.reach; ops = scopeOps(p.ops, reach); }
+      reach = p.look.reach; ops = scopeOps(p.ops, reach);
+      // its behaviour: a script that finds its blocks by the look's class (renamed with it), within the rules for generated scripts
+      if (args.js) { const esc = (x) => String(x).replace(/[-.]/g, (c) => `\\${c}`); let js = String(args.js);
+        if (p.look.class !== args.class) js = js.replace(new RegExp(`(['"\`.])${esc(args.class)}(?![\\w-])`, 'g'), `$1${p.look.class}`);
+        const why = scriptFindings(js); if (why.length) return { text: `The look's script cannot run: ${why.join('; ')}. Nothing was made.` };
+        if (!new RegExp(`(['"\`.])${esc(p.look.class)}(?![\\w-])`).test(js)) return { text: `The look's script must find its blocks by .${doc.block}.${p.look.class}. Nothing was made.` };
+        ops = [...ops, { op: 'script', js }]; } }
     else if (kind === 'page') { let patch = null; try { patch = typeof args.patch === 'string' ? JSON.parse(args.patch) : args.patch; } catch { return { text: 'The patch is not valid JSON: nothing changed.' }; }
       if (!Array.isArray(patch?.ops) || !patch.ops.length) return { text: 'The patch has no ops: nothing changed.' };
       reach = doc.reach || null; ops = scopeOps(patch.ops, reach);
+      const why = [...new Set(ops.filter((o) => o?.op === 'script').flatMap((o) => scriptFindings(o.js)))]; if (why.length) return { text: `The patch's script cannot run: ${why.join('; ')}. Nothing changed.` };
       // the earlier changes it takes the place of, by the labels the request gave them (c1, c2…): switched off, pointing at the new one
       const ids = [...new Set(String(args.replaces || '').match(/\bc\d+\b/g) || [])].map((l) => (doc.mine || []).find((m) => m.label === l)?.id).filter(Boolean);
       same = t.entries.filter((e) => e.proposal && ids.includes(e.proposal.id) && !e.proposal.replacedBy);

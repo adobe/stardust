@@ -70,6 +70,8 @@
   // It carries how far the change reaches (PROMPT-SCOPE-LEVELS.md) and the page it was made on: the extension sends an element-level change to the frames showing
   // the same page only (a selector by position would hit an unrelated section elsewhere), a block or style change to every frame
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
+  // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
+  const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
   function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level };
@@ -77,7 +79,7 @@
     // click changes the DOM indirectly: for the other ops nothing is recorded, else a patch applied while the page still decorates its blocks
     // would count the page's own work as its (and take it away when switched off; seen with a style patch applied at load)
     const indirect = (patch.ops || []).some((o) => o.op === 'script' || o.op === 'click');
-    const seen = new Set(); const mo = new MutationObserver((list) => { if (!indirect) return; for (const m of list) { if (m.type === 'attributes') { const k = m.attributeName; if (ours(m.target) || m.target.closest?.('[data-sl-patch]')) continue; const key = `${k}|${rec.mut.length}`; if (![...rec.mut].some((x) => x.el === m.target && x.name === k)) rec.mut.push({ el: m.target, name: k, old: m.oldValue }); } else if (m.type === 'childList') for (const n of m.addedNodes) if (n.nodeType === 1 && !ours(n) && !n.hasAttribute('data-sl-patch') && !rec.nodes.includes(n) && !rec.moved?.has(n)) rec.added.push(n); } });
+    const seen = new Set(); const mo = new MutationObserver((list) => { if (!indirect) return; for (const m of list) { if (m.type === 'attributes') { const k = m.attributeName; if (ours(m.target) || m.target.closest?.('[data-sl-patch]')) continue; const key = `${k}|${rec.mut.length}`; if (![...rec.mut].some((x) => x.el === m.target && x.name === k)) rec.mut.push({ el: m.target, name: k, old: m.oldValue }); } else if (m.type === 'childList') for (const n of m.addedNodes) if (n.nodeType === 1 && !ours(n) && !n.hasAttribute('data-sl-patch') && !rec.nodes.includes(n) && !rec.moved?.has(n) && !cvBuilding(n)) rec.added.push(n); } });
     if (indirect) mo.observe(document.documentElement, { attributes: true, attributeOldValue: true, subtree: true, childList: true }); rec.stopObserving = () => { try { mo.takeRecords().length && mo.callback; } catch {} mo.disconnect(); }; setTimeout(() => mo.disconnect(), 1500);
     for (const o of patch.ops || []) { try {
       if (o.op === 'insert') { const parent = document.querySelector(o.parent); if (!parent) continue; const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '').trim(); const nodes = [...tpl.content.childNodes]; nodes.forEach((n) => n.nodeType === 1 && n.setAttribute('data-sl-patch', patch.id)); const frag = document.createDocumentFragment(); nodes.forEach((n) => frag.appendChild(n));
@@ -3488,7 +3490,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
   async function cvSource() { const html = await fetch(`${location.pathname.replace(/\/$/, '')}.plain.html`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => ''); if (forwardedOut) return [];
     const d = new DOMParser().parseFromString(`<main>${html}</main>`, 'text/html'); return [...d.querySelectorAll('main > div')].filter((s) => s.querySelector(`:scope > .${CSS.escape(CV.id)}`)); }
   function cvFrame(i, vals) { const cls = cvClasses(i, vals), key = `${i}|${cls}`; let f = CV.frames.get(key); if (f) return f;
-    const cell = document.createElement('div'); cell.className = 'sl-cv-cell';
+    const cell = document.createElement('div'); cell.className = 'sl-cv-cell'; cell.dataset.slBuilding = '';
     cell.innerHTML = '<div class="sl-cv-clabel" data-sl-chrome></div><div class="sl-cv-box"><div class="sl-cv-clip"><div class="sl-cv-scaler"><main class="sl-cv-area"></main></div></div><i></i><i></i><i></i><i></i></div>';
     // the section as on its page, the block alone in view: the section's own text stays, hidden (a site's code and CSS read a section's headings
     // and structure: aem.live's title section makes its first heading the eyebrow); its other blocks go
@@ -3542,7 +3544,9 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
     st.querySelector('.sl-cv-grid').replaceChildren(...list.map((f) => f.cell)); CV.shown = list;
     for (const f of list) if (!f.ready) f.ready = cvLoadArea(f.area).catch((e) => { f.failed = String(e?.message || e); }).then(() => { f.done = true; });
     cvLayout(); await Promise.all(list.map((f) => f.ready)); if (forwardedOut || gen !== CV.gen) return;
-    for (const f of list) if (!f.revealed) { f.revealed = true; cvReveal(f); }
+    for (const f of list) if (!f.revealed) { f.revealed = true; cvReveal(f); } for (const f of list) delete f.cell.dataset.slBuilding;
+    // a look with behaviour: its scripts ran when its change was applied, before its frame existed; they run again now that it is drawn
+    for (const f of list) { const lk = I[f.i]?.look; if (lk && !f.scripted) { f.scripted = true; cvLookScripts(lk); } }
     for (const f of list) { const b = f.area.querySelector(`.${CSS.escape(CV.id)}`); if (f.failed || !b || b.dataset.failed) f.cell.querySelector('.sl-cv-clabel').insertAdjacentHTML('beforeend', ` <span style="color:#b3261e">· the block did not load${f.failed ? `: ${esc(f.failed.slice(0, 80))}` : ''}</span>`); }
     cvLayout(); render(); }
   // The app bar: the way back to the page this one was opened from, or the component mark; the name; the variants chip; one pill per option
@@ -3694,6 +3698,10 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
       const x = { from: b.from, page: `${b.page} · new look`, values: { ...b.values, variant: id }, other: b.other, rendered: b.rendered, look: cls }; I.push(x); CV.src.push(CV.src[bi]); }
     for (const x of I) if (x.look) x.gone = !looks.has(x.look); for (const v of d.values) if (v.look) v.gone = !looks.has(v.look);
     const keep = CV.picked.filter((i) => !I[i]?.gone); if (keep.length !== CV.picked.length) { CV.picked = keep.length ? keep : [0]; cvSave(); if (CV.stage) cvShow(); } cvBar(); if (CV.open) cvSheet(); cvDocs(); }
+  // the changes of a look that carry a script, applied again (taken off and put back, so the script runs on the frames there now)
+  function cvLookScripts(cls) { const all = [...proposals().map((pr) => ({ id: pr.id, ops: pr.ops, reach: pr.reach })), ...S.site.map((c) => ({ id: c.proposalId, ops: c.ops, reach: c }))]; const done = new Set();
+    for (const x of all) { if (done.has(x.id) || !P[x.id] || x.reach?.look?.class !== cls) continue; done.add(x.id);
+      for (const o of x.ops || []) if (o.op === 'script') { const el = document.createElement('script'); el.setAttribute('data-sl-patch', x.id); el.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(x.id)})`; document.body.appendChild(el); P[x.id].nodes?.push(el); } } }
   // a look just made: added to what is in view (the instance it came from, and the looks made with it)
   function cvLookShow(cls) { cvLooks(); const k = CV.b?.instances.findIndex((x) => x.look === cls); if (k == null || k < 0) return; if (!CV.picked.includes(k)) { CV.picked = [...CV.picked, k]; cvSave(); } cvBar(); cvShow(); }
   // the frame of the look a thread works on: its block there
