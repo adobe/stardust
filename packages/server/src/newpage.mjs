@@ -14,6 +14,7 @@
 // same request, written the way the site writes it (usage.mjs); images only the ones the creator attached; no script, no handler; the page's
 // title and description as its metadata.
 import { offPattern } from './usage.mjs';
+import { previewOrigin } from './eds-url.mjs';
 
 export const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -43,7 +44,9 @@ export function pageDocOf({ title, description, html }, { known = new Set(), ima
     // images: an attached one by its number (attachment:N), never another
     const out = inner.replace(/<img\b[^>]*>/gi, (tag) => { const src = /\ssrc\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; const n = /^attachment:(\d+)$/.exec(src)?.[1];
       // a variant may show the site's own images (its media, on its own origin), written with the page's address
-      if (site && !n) { let u = null; try { u = new URL(src.replace(/^\.\//, '/'), site); } catch {} if (u && u.origin === new URL(site).origin && /^\/media_[0-9a-f]+\./.test(u.pathname)) { const alt = /\salt\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; return `<img src="${esc(u.href)}" alt="${esc(alt)}">`; } }
+      // (named by the site's preview address: a page seen through a login proxy is written with the address the pipeline can read)
+      if (site && !n) { let u = null; try { u = new URL(src.replace(/^\.\//, '/'), site); } catch {} const canon = previewOrigin(site);
+        if (u && (u.origin === new URL(site).origin || u.origin === canon) && /^\/media_[0-9a-f]+\./.test(u.pathname)) { const alt = /\salt\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; return `<img src="${esc(`${canon || u.origin}${u.pathname}${u.search}`)}" alt="${esc(alt)}">`; } }
       const im = n && images.find((x) => String(x.n) === n); if (!im) { left.push(site ? 'an image that is not the site\'s own was left out' : 'an image that was not attached was left out'); return ''; } att.add(im.n); const alt = /\salt\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; return `<img src="attachment:${im.n}" alt="${esc(alt)}">`; });
     return `<div>${out}</div>`; });
   if (unknown.size) return { error: `The page uses blocks the site does not have: ${[...unknown].join(', ')}. Use one of the site's blocks, or make it first with make_block.` };

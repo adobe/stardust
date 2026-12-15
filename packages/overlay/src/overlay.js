@@ -234,7 +234,12 @@
     forwardedImageCheck = forwardedCheckAuth().finally(() => { forwardedImageCheck = null; }); };
   const setImageSrc = (im, src) => { if (FORWARDED && apiAddress(src) && !im.hasAttribute('data-sl-image-watched')) { im.setAttribute('data-sl-image-watched', ''); im.addEventListener('error', forwardedImageFailed); } im.src = src; };
   if (FORWARDED) document.addEventListener('error', (e) => { if (e.target?.localName === 'img' && !e.target.hasAttribute('data-sl-image-watched') && apiAddress(e.target.currentSrc || e.target.src)) forwardedImageFailed(e); }, true);
-  async function stream(route, body, onEvent) { const url = `${API}/api/${route}`; const init = { method: 'POST', headers: { 'content-type': 'application/json', ...authHdr() }, body: JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...body }) };
+  // A run's read of a site behind a login (the server cannot read it; this page, with the site's login, can): the path fetched here, on this
+  // page's own site only, and the answer sent back to the run (engine/relay). An answer from somewhere else (a login page) is a 401.
+  function slRelay(ev) { const path = String(ev?.path || ''); if (!/^\/(?!\/)/.test(path)) return;
+    fetch(new URL(path, location.origin).href, { credentials: 'include' }).then(async (r) => (r.redirected && new URL(r.url).origin !== location.origin ? { status: 401, body: '' } : { status: r.status, type: r.headers.get('content-type') || '', body: (await r.text()).slice(0, 800000) }))
+      .catch(() => ({ status: 502, body: '' })).then((a) => api('engine/relay', { id: ev.id, ...a }).catch(() => {})); }
+  async function stream(route, body, onEvent0) { const onEvent = (ev) => (ev?.type === 'relay' ? slRelay(ev) : onEvent0(ev)); const url = `${API}/api/${route}`; const init = { method: 'POST', headers: { 'content-type': 'application/json', ...authHdr() }, body: JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...body }) };
     if (BR) { const r = await viaBridge(url, init, true, onEvent); if (r.error) return onEvent({ type: 'error', message: r.error }); if (r.text) { let j = {}; try { j = JSON.parse(r.text); } catch {} if (j.error) { if (isSignIn(j.error)) signedOut(); onEvent({ type: 'error', message: j.error === 'passcode' ? 'Live changes need the passcode.' : j.error }); } } return; }
     const r = await apiFetch(url, init); if (await forwardedRefused(r)) return onEvent({ type: 'error', message: FORWARDED_ENDED }); if (forwardedOut) { await r.body?.cancel().catch(() => {}); return; }
     if (!r.headers.get('content-type')?.includes('event-stream')) { const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (isSignIn(j.error)) signedOut(); onEvent({ type: 'error', message: j.error === 'passcode' ? 'Live changes need the passcode.' : j.error || `HTTP ${r.status}` }); return; }
@@ -872,12 +877,26 @@
       const z1 = Math.max(0.05, Math.min(2, z0 * Math.exp(-e.deltaY * 0.004))); const px = fr.scrollLeft + e.clientX - r.left, py = fr.scrollTop + e.clientY - r.top; PV.fit = false; PV.zoom = z1; pvLayout();
       fr.scrollLeft = px * (z1 / z0) - (e.clientX - r.left); fr.scrollTop = py * (z1 / z0) - (e.clientY - r.top); }, { passive: false });
     addEventListener('resize', pvLayout);
-    track('variants', { open: true }); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; pvFrames(); pvData(); }
+    track('variants', { open: true }); PV.siteRead = pvSiteRead().catch(() => {}); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; pvFrames(); pvData(); }
   // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
   // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
   function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
     if (u.origin === location.origin) u.searchParams.set('sl', API); window.open(u.href, '_blank', 'noopener'); }
+  // The site's map (how it writes its blocks, what each page offers) for the variants: read by the server; a site behind a login it cannot read
+  // is read here, in the browser that has the login, with the server's own order (its index, else its sitemap, else its links), and sent
+  const pvPlain = (p) => `${p === '/' || p === '' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
+  const pvGet = async (p) => { try { const r = await fetch(new URL(p, location.origin).href, { credentials: 'include' }); if (!r.ok || (r.redirected && new URL(r.url).origin !== location.origin)) return null; return await r.text(); } catch { return null; } };
+  async function pvSiteRead() { const st = await api('site/read', {}).catch(() => null); if (!st?.need || forwardedOut) return;
+    let paths = []; const qi = await pvGet('/query-index.json?limit=500'); if (qi) { try { paths = (JSON.parse(qi).data || []).map((r) => r.path).filter((p) => typeof p === 'string'); } catch {} }
+    if (!paths.length) { const sm = await pvGet('/sitemap.xml'); if (sm) paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => { try { return new URL(m[1]).pathname; } catch { return null; } }).filter(Boolean); }
+    const pages = [];
+    if (paths.length) { const pick = [...new Set(paths)].filter((p) => !/^\/(nav|footer|fragments)\b/.test(p)).slice(0, 60); for (let i = 0; i < pick.length; i += 6) { const b = pick.slice(i, i + 6); (await Promise.all(b.map((p) => pvGet(pvPlain(p))))).forEach((h, k) => { if (h) pages.push({ path: b[k], html: h }); }); } }
+    else { const seen = new Set(); const queue = [location.pathname, '/nav', '/footer'];
+      while (queue.length && pages.length < 60) { const b = queue.splice(0, 6).filter((p) => !seen.has(p)); b.forEach((p) => seen.add(p)); if (!b.length) continue;
+        (await Promise.all(b.map((p) => pvGet(pvPlain(p))))).forEach((h, k) => { if (!h) return; pages.push({ path: b[k], html: h });
+          for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], location.origin); if (u.origin !== location.origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; } if (!/\.[a-z0-9]{2,5}$/i.test(p) && !seen.has(p) && !queue.includes(p)) queue.push(p); } }); } }
+    if (pages.length && !forwardedOut) await api('site/read', { pages }).catch(() => {}); }
   // the original and the newest run's variants; earlier runs on request ("Earlier runs"); "Start over" sets every run so far aside (only on this
   // computer: nothing is deleted)
   const pvFromKey = () => `sl:pv-from:${location.pathname}`; const pvFrom = () => { try { return localStorage.getItem(pvFromKey()) || ''; } catch { return ''; } };
@@ -1112,7 +1131,8 @@
       const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
       const t0 = Date.now(); const first = log.firstElementChild; const tick = setInterval(() => { if (!PV.on) return clearInterval(tick); const li = log.querySelector('li.tick') || (() => { const x = document.createElement('li'); x.className = 'tick'; log.prepend(x); return x; })(); li.textContent = `${Math.round((Date.now() - t0) / 1000)} s`; }, 1000); void first;
       const outline = pvOutline(); const pictures = await pvSeeOriginal(say).catch(() => []);
-      PV.planned = []; PV.made = { looks: new Map(), blocks: new Map() }; await stream('variants/make', { followUp: (brief.value.trim() || autoBrief()), context: [know.value.trim(), keep.value.trim() ? `Keep or avoid: ${keep.value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], ...(count() ? { n: count() } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures }, (ev) => { if (ev.type === 'thread') { S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); }
+      await Promise.race([PV.siteRead, pause(20000)]); const plain = (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
+      PV.planned = []; PV.made = { looks: new Map(), blocks: new Map() }; await stream('variants/make', { followUp: (brief.value.trim() || autoBrief()), context: [know.value.trim(), keep.value.trim() ? `Keep or avoid: ${keep.value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], ...(count() ? { n: count() } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => { if (ev.type === 'thread') { S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
           for (const v of ev.entry.plans.items) for (const m of v.moments || []) say(`<b>${esc(v.slug)}</b> ✦ ${esc(pvMoment(m))}${m.why ? ` <span class="muted">${esc(m.why)}</span>` : ''}`); pvFrames(); PV.fold?.(true, true); }

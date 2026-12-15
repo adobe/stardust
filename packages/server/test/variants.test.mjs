@@ -279,3 +279,34 @@ describe('a variants run keeps its pieces to its set', () => {
     await host.made(DOC, 'look', { block: 'hero', class: 'member-welcome', note: 'n', css: '.hero.member-welcome { padding: 1rem; }' }, 'l1');
     const changes = await post(ctx, 'site/changes', {}); assert.deepEqual(changes.body.changes, []); });
 });
+
+describe('a site behind a login: read by the creator\'s browser', () => {
+  test('a login proxy\'s address is the site; its pictures are written with the site\'s preview address', async () => {
+    const { edsOf, previewOrigin } = await import('../src/eds-url.mjs');
+    assert.deepEqual(edsOf('https://main--8e77c0a5--acme.preview.aem.new/about'), { ref: 'main', site: '8e77c0a5', org: 'acme', doc: '/about', proxy: 'https://main--8e77c0a5--acme.preview.aem.new' });
+    assert.equal(edsOf('https://main--x--acme.aem.page/').proxy, undefined); assert.equal(previewOrigin('https://main--x--acme.preview.aem.new/a'), 'https://main--x--acme.aem.page');
+    const d = pageDocOf({ title: 'T', html: '<div><p><img src="./media_1a2b.jpg?width=750" alt="a"></p></div>' }, { site: 'https://main--x--acme.preview.aem.new/attend' });
+    assert.match(d.html, /<img src="https:\/\/main--x--acme\.aem\.page\/media_1a2b\.jpg\?width=750" alt="a">/); });
+  test('a read the server cannot make (a 401, or a redirect to a login) is asked of the browser through the run, and its answer is the page', async () => {
+    const login = async (u) => { const r = new Response('<html>login</html>', { status: 200 }); Object.defineProperty(r, 'redirected', { value: true }); Object.defineProperty(r, 'url', { value: 'https://login.example/x' }); return String(u).includes('/other') ? r : new Response('', { status: 401 }); };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: login, relayMs: 2000 });
+    const doc = { ...DOC, url: 'https://main--demo--example.preview.aem.new/attend' };
+    const asked = host.sections(doc, '/other'); for (let i = 0; i < 40 && !host.progress(doc); i += 1) await new Promise((r) => setTimeout(r, 25));
+    const p = host.progress(doc); assert.deepEqual(p.relays.map((x) => x.path), ['/other.plain.html']);
+    assert.equal(host.relayAnswer(p.relays[0].id, { status: 200, body: PLAIN['/other'], type: 'text/html' }), true);
+    assert.match(await asked, /The sections of \/other[\s\S]*Our partners/); assert.deepEqual(host.progress(doc)?.relays || [], [], 'answered: no longer asked');
+    // no answer in time: the run goes on without the page
+    const host2 = engineHost(ctx.store, {}, { fetch: login, relayMs: 50 }); assert.match(await host2.sections(doc, '/third'), /Nothing could be read at \/third/);
+    // another origin is never asked of the browser
+    assert.equal(host.relayAnswer('nope', { body: 'x' }), false); });
+  test('the page\'s own content as the browser sent it is what the run builds from; the site\'s map read in the browser is kept', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const calls = []; const host = engineHost(ctx.store, {}, { fetch: async () => new Response('', { status: 401 }) });
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host.progress(k, s), relay: (id, a) => host.relayAnswer(id, a) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], plain: PLAIN['/attend'] }); for await (const _ of r.stream); });
+    assert.match(calls[0].input, /Section 0: hero[\s\S]*Join us for the day/); assert.equal(calls[0].doc.ownPlain, PLAIN['/attend']);
+    const v = await host.made({ ...calls[0].doc }, 'variant', { slug: 'a', title: 'A', intent: 'i', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'v1'); assert.match(v.text, /Variant "a" written/);
+    const pages = [{ path: '/attend', html: PLAIN['/attend'] }, { path: '/other', html: PLAIN['/other'] }];
+    const r = await post(ctx, 'site/read', { pages }); assert.deepEqual(r.body, { have: true, pages: 2 }); assert.equal((await post(ctx, 'site/read', {})).body.have, true);
+    assert.equal((await post(ctx, 'engine/relay', { id: 'nope', status: 200, body: 'x' })).body.ok, false); });
+});
