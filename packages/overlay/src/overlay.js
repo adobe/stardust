@@ -1076,12 +1076,46 @@
     d.querySelector('button').onclick = () => d.remove(); document.body.append(d); track('variants', { why: true }); }
   // the data view, then the request: the default follow-up, the creator's context, how many
   async function pvData() { const el = PV.root?.querySelector('.sl-pv-data'); if (!el) return; let data = null, failed = null;
+    // an audiences skill plugged into this site sizes the page's audiences in this browser; else (or when it cannot) the server's data view
+    const sk = ((await api('skills', {}).catch(() => null))?.skills || []).find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts');
+    if (sk) { const r = await pvAudiences(sk, el).catch((e) => { console.warn('[stardust live] audiences skill', e); return { error: String(e?.message || e) }; }); if (forwardedOut || !PV.on) return;
+      if (r?.data) { PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvAsk(r.data); return; }
+      if (r?.nokey) { el.innerHTML = ''; PV.failed = { code: 'nokey', domain: r.domain }; PV.asking = true; pvAsk(null, PV.failed); return; }
+      if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`; }
     await stream('variants/data', { blocks: pvOrder() }, (ev) => { if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; });
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = ''; pvAsk(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
       <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}</td>${data.sections.some((y) => y.saw) ? `<td><i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table></details>`;
     pvAsk(data); }
+  // An audiences skill (kind optel-cohorts: an Optel client, a sizing function and the site's rules, from the skill's repository at a pinned
+  // commit): a month of the mapped production page's hourly Optel read in this browser, sized into cohorts by the skill's own code, kept on
+  // the server as the page's data for the variants (their brief and their facts), drawn as the data view
+  async function pvAudiences(sk, el) { const acc = await api('optel/access', {}); if (acc?.error === 'nokey' || !acc?.key) return { nokey: true, domain: acc?.domain };
+    const base = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/`; el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}…</p>`;
+    const [o, sz, rm] = await Promise.all([import(base + sk.files.client), import(base + sk.files.size), import(base + sk.files.rules)]); const rules = rm.default || rm.rules;
+    const same = (p) => o.normalizePath(p).replace(/\.html$/, '');
+    const res = await o.loadBundles({ domain: acc.domain, domainKey: acc.key, last: '30d', granularity: 'hour', filter: (b) => same(o.pathOf(b)) === acc.path,
+      onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} hours</p>`; } });
+    const views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last 30 days` };
+    const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
+    const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
+    const goalText = (g) => (g ? [g.label, g.click && `clicks ${g.click}`, g.path && `goes to ${g.path}`].filter(Boolean)[0] : '');
+    const audiences = cj.rules.filter((r) => r.share > 0).sort((a, b) => b.share - a.share).map((r) => ({ id: r.id, label: r.id === 'none' ? 'Everyone else (no rule matched)' : r.label, experience: r.experience ? expLabel(r.experience) : '',
+      share: r.share, views: r.views, sampled: r.bundles, lowSample: r.lowSample, modelled: r.modelled, firstVisitAssumed: r.firstVisitAssumed, didNothing: r.today?.didNothing ?? null, goalRate: r.today?.goalRate ?? null, supportRate: r.today?.supportRate ?? null,
+      goal: goalText(ruleById.get(r.id)?.goal) || rules.experiences?.[r.experience]?.goalLabel || '', support: goalText(ruleById.get(r.id)?.support), topClicks: (r.today?.topClicks || []).map((c) => ({ label: c.click, share: c.share })) }));
+    // the flow: device → cohort → the experience it is for (the skill's own per-stage links, as shares of the page's views)
+    const label = new Map(cj.columns.flatMap((c) => c.nodes.map((n) => [n.id, n.label]))); const tot = cj.meta.views || 1; const agg = new Map(); // (one link per pair: the skill splits them by signal)
+    for (const l of cj.links) { const s0 = l.s[0], t0 = l.t[0]; const pair = s0 === 'd' && t0 === 'r' ? [`from ${label.get(l.s)}`, label.get(l.t)] : s0 === 'r' && t0 === 'x' ? [label.get(l.s), `to ${label.get(l.t)}`] : null;
+      if (pair) agg.set(pair.join('\u0000'), (agg.get(pair.join('\u0000')) || 0) + l.views); }
+    const links = [...agg].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / tot).toFixed(4) }; }).filter((l) => l.value >= 0.005);
+    const data = { kind: 'audiences', skill: { id: sk.id, repo: sk.repo, ref: sk.ref }, source: { domain: acc.domain, path: cj.meta.path, start: cj.meta.start, end: cj.meta.end, weeks: cj.meta.weeks },
+      facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days: 30 }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
+    await api('variants/audiences', { data }).catch(() => {}); return { data }; }
+  function pvAudiencesView(data, el, sk) { const f = data.facts;
+    el.innerHTML = `<details class="sl-pv-usage" open><summary>Who visits <span class="muted">${esc(`${(f.views || 0).toLocaleString()} views in 30 days`)}</span></summary>
+      <p class="muted">${esc(`${f.sampled} sampled visits of ${data.source.domain}${data.source.path}, sized by ${sk.label}`)}${f.didNothing != null ? `; ${pvPct(f.didNothing)} did nothing on the page` : ''}.</p>
+      ${data.flow.links.length ? `<h3>The flow</h3>${pvSankey(data.flow)}` : ''}<h3>Its audiences</h3><table class="sl-pv-blocks"><tbody>${data.audiences.map((a) => `<tr><td>${esc(a.label)}${a.lowSample ? ' <span class="muted">(few)</span>' : ''}</td><td><i style="width:${Math.round(a.share * 90)}px"></i> ${pvPct(a.share)}</td><td>${a.didNothing != null ? `${pvPct(a.didNothing)} did nothing` : ''}</td></tr>`).join('')}</tbody></table></details>`; }
   // each of the page's blocks as the site draws it (its first instance: markup trimmed, the CSS rules naming it): a look made for a variant is
   // written against what the site's code makes of the block, not its authored rows
   const pvRendered = () => { const out = []; const seen = new Set();
@@ -1093,7 +1127,9 @@
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
-    const fromData = data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
+    const worth = (data?.audiences || []).filter((a) => a.id !== 'none' && !a.lowSample && a.share >= 0.03).slice(0, 6);
+    const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in 30 days, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => `- ${a.label}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${a.topClicks?.length ? `; top clicks: ${a.topClicks.slice(0, 3).map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`).join('\n')}`
+      : data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
     const T = { id: `pv_${Date.now()}` };
     w.innerHTML = `<div class="sl-pv-card" hidden></div><div class="sl-pv-ask"><h2>Who are the variants for?</h2>
       <p class="muted">Describe your audiences in your own words, or paste or attach what you have: a list, a table, a report, a brief. Stardust finds the audiences in it and makes a variant for each, citing only what you give.</p>

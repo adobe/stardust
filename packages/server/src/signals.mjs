@@ -68,7 +68,11 @@ export function followUpOf(groups, facts) {
 }
 
 // the facts a variant may cite, as plain lines for the agent
-export const signalsText = (d) => [`${d.facts.views} views${d.facts.days ? ` in ${d.facts.days} days` : ''} (${d.facts.sampled} sampled); ${pct(d.facts.bounce)}% of visits leave without a click; ${d.facts.devices.map((x) => `${x.device} ${x.share == null ? '?' : pct(x.share)}%`).join(', ')}.`,
+// the audiences an audiences skill sized in the creator's browser (skills.mjs): what the run cites as its facts
+export const audiencesText = (d) => { const a = d.audiences || []; const f = d.facts || {}; const src = d.source || {};
+  return [`Audiences of ${src.domain || 'the page'}${src.path ? src.path : ''} from its real traffic (${d.skill?.id || 'an audiences skill'}${src.start ? `, ${String(src.start).slice(0, 10)} to ${String(src.end || '').slice(0, 10)}` : ''}): ${f.views || '?'} views (${f.sampled || '?'} sampled)${f.didNothing != null ? `; ${pct(f.didNothing)}% did nothing on the page` : ''}.`,
+    ...a.map((x) => `- ${x.label}: ${pct(x.share)}% of views (${x.sampled} sampled${x.lowSample ? ', too few to judge' : ''}${x.modelled ? ', estimated' : ''}${x.firstVisitAssumed ? ', an upper bound' : ''})${x.didNothing != null ? `; ${pct(x.didNothing)}% did nothing` : ''}${x.goalRate != null ? `; ${pct(x.goalRate)}% reach its goal${x.goal ? ` (${x.goal})` : ''}` : ''}${x.topClicks?.length ? `; top clicks: ${x.topClicks.slice(0, 4).map((c) => `${c.label} ${pct(c.share)}%`).join(', ')}` : ''}${x.experience ? `; the experience it is for: ${x.experience}` : ''}.`)].join('\n'); };
+export const signalsText = (d) => (d?.audiences ? audiencesText(d) : [`${d.facts.views} views${d.facts.days ? ` in ${d.facts.days} days` : ''} (${d.facts.sampled} sampled); ${pct(d.facts.bounce)}% of visits leave without a click; ${d.facts.devices.map((x) => `${x.device} ${x.share == null ? '?' : pct(x.share)}%`).join(', ')}.`,
   `Blocks (share of views that saw it / clicked in it): ${d.sections.map((s) => `${s.block} ${pct(s.saw)}%/${pct(s.clicked)}%`).join(', ')}.`,
   `Groups worth a variant: ${d.groups.map((g) => `${g.label}: ${pct(g.share)}% of visits, ${pct(g.bounce)}% leave without a click${g.topBlock ? `, most clicks in ${g.topBlock}` : ''}`).join('; ') || 'none stands out'}.`,
-  `Flow of visits: ${d.flow.links.slice(0, 14).map((l) => `${l.source} → ${l.target} ${pct(l.value)}%`).join('; ')}.`].join('\n');
+  `Flow of visits: ${d.flow.links.slice(0, 14).map((l) => `${l.source} → ${l.target} ${pct(l.value)}%`).join('; ')}.`].join('\n'));

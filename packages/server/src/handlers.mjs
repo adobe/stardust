@@ -34,6 +34,7 @@ import { pageDocOf, PAGE_PATH } from './newpage.mjs';
 import { dataView, signalsText } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant } from './variant.mjs';
+import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 
@@ -785,6 +786,18 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'reply') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return remembered(ctx, page, url, body.threadId, await busy(ctx, pid, body.threadId, body.refs?.length ? 'stardust' : body.agent, await reply(ctx, page, { ...body, board }))); }
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
+  // skills plugged into this page's site (skills.mjs): listed, installed (pinned to a commit), removed
+  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [] }); }
+  if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
+    const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== k.id); list.push({ ...k, by: clip(ctx.user?.email || '', 120), at: now() }); await ctx.store.put(skillsKey(e), list.slice(-20)); return ok({ skills: list }); }
+  if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== String(body.id || '')); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
+  // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
+  // (read-only telemetry, given to a signed-in creator of this site so an audiences skill can size the page's audiences in their browser)
+  if (route === 'optel/access') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
+    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+  // the audiences an audiences skill sized in the creator's browser: kept as the page's data for the variants (their brief and facts)
+  if (route === 'variants/audiences') { const bad = needPage(); if (bad) return bad; const d = audiencesOf(body.data); if (!d) return err('No audiences to keep.');
+    await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); return ok({ ok: true, audiences: d.audiences.length }); }
   // the creator's browser answers a run's read of a site behind a login (the relay, engineHost)
   if (route === 'engine/relay') { if (!ctx.engine?.relay) return err('Stardust\'s engine is off on this server.', 409); const a = { status: body.status, body: typeof body.body === 'string' ? body.body : null, type: body.type };
     const got = await Promise.resolve(ctx.engine.relay(String(body.id || ''), a)).catch(() => false); return ok({ ok: !!got }); }
