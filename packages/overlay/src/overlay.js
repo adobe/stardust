@@ -860,7 +860,9 @@
       toast(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.', 5000); };
     root.querySelector('[data-pv=over]').onclick = () => { if (PV.running) { toast('Variants are being made: start over once they are done.', 3500); return; } try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} PV.earlier = false; PV.sel = null; PV.planned = []; PV.asked = [];
       const side = root.querySelector('.sl-pv-side'); side.querySelector('.sl-pv-form')?.remove(); side.scrollTop = 0; pvFrames(); if (PV.asking) pvAsk(PV.data || null, PV.failed || null); track('variants', { startOver: true }); };
-    root.querySelector('[data-pv=open]').onclick = () => { const f = PV.sel && pvAll().find((x) => x.key === PV.sel); if (f?.url) window.open(f.url, '_blank', 'noopener'); };
+    root.querySelector('[data-pv=open]').onclick = () => { const f = PV.sel && pvAll().find((x) => x.key === PV.sel); if (f?.url) pvOpen(f.url); };
+    // a frame's Open ↗: the variant in a new tab with Stardust on it (pvOpen)
+    root.addEventListener('click', (e) => { const a = e.target.closest?.('.sl-pv-frame .hd a[target=_blank]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); pvOpen(a.href); });
     // zoom, as on the components canvas: Fit (every page side by side), 100%, − and +, a typed value; a pinch (⌘ or ctrl and the wheel) too
     root.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { PV.fit = k === 'fit'; PV.zoom = k === 'real' ? 1 : null; }
       else { const cur = pvZoom(); PV.fit = false; PV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.05 : -0.05)) * 100) / 100)); } pvLayout(); }; });
@@ -871,6 +873,11 @@
       fr.scrollLeft = px * (z1 / z0) - (e.clientX - r.left); fr.scrollTop = py * (z1 / z0) - (e.clientY - r.top); }, { passive: false });
     addEventListener('resize', pvLayout);
     track('variants', { open: true }); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; pvFrames(); pvData(); }
+  // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
+  // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
+  function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
+    if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
+    if (u.origin === location.origin) u.searchParams.set('sl', API); window.open(u.href, '_blank', 'noopener'); }
   // the original and the newest run's variants; earlier runs on request ("Earlier runs"); "Start over" sets every run so far aside (only on this
   // computer: nothing is deleted)
   const pvFromKey = () => `sl:pv-from:${location.pathname}`; const pvFrom = () => { try { return localStorage.getItem(pvFromKey()) || ''; } catch { return ''; } };

@@ -223,6 +223,13 @@ async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { 
     await chrome.storage.session.set({ [onKey(t.id)]: true, [canvasKey(t.id)]: { opener: from.id, base } });
     await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
+// A variant of a page, opened from the page's variants canvas: in a new tab right after the canvas's, the overlay on it when it has loaded
+// (as the on:<tab> flag does for a reload), so its new looks and blocks are drawn there at once. Only a variant page of the sender's own site.
+async function openVariant(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
+  if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !/\/variants\/[a-z0-9-]+(\/[a-z0-9-]+)?\/?$/.test(u.pathname)) throw new Error('Not a variant of this site.');
+  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
+  try { await chrome.storage.session.set({ [onKey(t.id)]: true }); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
+  return { tabId: t.id }; }
 async function canvasBack(me) { const k = canvasKey(me?.id); const { [k]: cv } = await chrome.storage.session.get(k); const opener = cv?.opener; if (opener == null) return { ok: false };
   const o = await chrome.tabs.get(opener).catch(() => null); if (!o) return { ok: false };
   await chrome.tabs.update(o.id, { active: true }); await chrome.windows.update(o.windowId, { focused: true }).catch(() => {}); chrome.tabs.remove(me.id).catch(() => {}); return { ok: true }; }
@@ -271,6 +278,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     // the first-run tour, seen once for every site
     if (m.canvas) { try { port.postMessage({ id, done: true, ...(await openCanvas(me, String(m.canvas))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.canvasBack) { port.postMessage({ id, done: true, ...(await canvasBack(me)) }); return; }
+    if (m.openVariant) { try { port.postMessage({ id, done: true, ...(await openVariant(me, String(m.openVariant))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
     if (m.auth) { if (m.auth === 'signin') await signIn(me?.id); else if (m.auth === 'signout') await signOut(); port.postMessage({ id, done: true, me: pub(await signedIn()) }); return; }
     try {
