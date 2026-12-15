@@ -34,8 +34,10 @@ export function usageOf(pages) {
   return u;
 }
 
-// a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null
-export function offPattern(usage, name, looks) {
+// a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null.
+// fresh: looks made in the same run ({ block, class }): new design, on top of a way the site does write the block
+export function offPattern(usage, name, looks, { fresh = [] } = {}) {
+  const mine = new Set(fresh.filter((f) => f?.block === name).map((f) => f.class)); looks = looks.filter((l) => !mine.has(l));
   const x = usage?.[name]; if (!x || x.total < 3) return null; const k = [...looks].sort().join(' '); if (x.combos[k]) return null;
   const known = new Set(Object.keys(x.combos).flatMap((c) => c.split(' ')).filter(Boolean)); const odd = looks.filter((l) => !known.has(l));
   const used = Object.entries(x.combos).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, n]) => `${c || '(no look)'} ${n}`).join(', ');

@@ -815,6 +815,7 @@
 .sl-pv-side button.attach{flex:none;white-space:nowrap}.sl-pv-side .sl-pv-files button{border:0;padding:0 6px;background:none;color:var(--pv-muted);font-size:14px;line-height:1}.sl-pv-side select{font:inherit;font-size:12.5px;padding:5px 8px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:var(--pv-field);color:var(--pv-fg)}
 .sl-pv-side button.go{width:100%;padding:12px 14px;font-size:13.5px}.sl-pv-connect{margin:0;font-size:12px;display:flex;flex-direction:column;gap:6px}.sl-pv-side .sl-pv-connect button.link{border:0;background:none;padding:0;color:var(--pv-accent);font-weight:600}
 .sl-pv-card{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.sl-pv-card b{font-size:14px}.sl-pv-card span{color:var(--pv-muted);font-size:12.5px;line-height:1.45}.sl-pv-side .sl-pv-card button{align-self:flex-start;margin-top:4px}
+.sl-pv-moments{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.sl-pv-moments li{display:flex;flex-direction:column;gap:2px}.sl-pv-moments li b{font-size:12.5px}.sl-pv-moments span{color:var(--pv-fg,#f5f5f7)!important}.sl-pv-moments i{display:block;font-style:normal;color:var(--pv-muted)}
 .sl-pv-frames{position:absolute;top:var(--pv-top);left:var(--pv-side);right:0;bottom:0;overflow:auto}.sl-pv-world{position:relative}
 .sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600}.sl-pv-frame .hd .sp{flex:1}
 .sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
@@ -934,9 +935,11 @@
       if (Number.isInteger(e.from) && b.secs[e.from] && !b.placed.includes(b.secs[e.from])) { node = b.secs[e.from]; const name = pvSecName(node, e.from); let missed = 0;
         for (const ed of [].concat(e.edits || [])) if (!pvEdit(b.doc, node, ed)) missed += 1;
         const rows = [].concat(e.rows || []); for (const r of rows) { const cls = String(r?.block || '').trim().split(/\s+/).filter(Boolean); const blk = cls.length ? node.querySelector(cls.map((c) => `.${CSS.escape(c)}`).join('')) : null; if (blk) { blk.classList.add('sl-wait'); pvSweep(blk); } }
+        const looked = pvLook(b.doc, node, e); if (looked.length) pvDress(el);
         node.classList.add('sl-on'); if (missed) { node.classList.remove('sl-on'); pvSweep(node); } const up = e.from < b.top; b.top = Math.max(b.top, e.from);
-        what = `${name} ${up ? 'moved up' : 'kept'}${(e.edits || []).length ? ', its words rewritten' : ''}${rows.length ? ', its items being replaced' : ''}`; }
-      else if (typeof e.page === 'string' || typeof e.html === 'string') { node = b.doc.createElement('div'); node.className = 'section sl-slot sl-on'; node.textContent = e.page ? `From ${e.page}` : 'A new block'; pvSweep(node); what = e.page ? `a section from ${e.page}` : 'a new block'; }
+        what = `${name} ${up ? 'moved up' : 'kept'}${(e.edits || []).length ? ', its words rewritten' : ''}${rows.length ? ', its items being replaced' : ''}${looked.length ? `, in its new look ${looked.join(', ')}` : ''}`; }
+      else if (typeof e.page === 'string' || typeof e.html === 'string') { node = b.doc.createElement('div'); node.className = 'section sl-slot sl-on'; node.textContent = e.page ? `From ${e.page}` : 'A new block'; pvSweep(node); what = e.page ? `a section from ${e.page}` : `the new block ${pvBlocksIn(e.html).join(', ') || ''}`.trim();
+        if (typeof e.html === 'string') { const slot = node; pvMadeSection(el, b, e.html).then((sec) => { if (!sec || !slot.isConnected) return; const k = b.placed.indexOf(slot); if (k >= 0) b.placed[k] = sec; slot.replaceWith(sec); pvHl(sec); setTimeout(() => el._measure?.(), 300); }).catch((x) => console.warn('[stardust live] new block in a frame', x)); } }
       b.n = k + 1; if (!node) continue; b.placed.push(node); if (!pvEmpty(node)) PV.say?.(`<b>${esc(slug)}</b>: ${esc(what)}`); }
     for (const nd of b.placed) b.main.append(nd); for (const nd of b.secs) if (!b.placed.includes(nd)) b.main.append(nd);
     // the section being written now: a moving light on it, while it is grey
@@ -946,6 +949,46 @@
     if (el._final && !b.cut) { b.cut = true; for (const nd of b.secs) if (!b.placed.includes(nd) && !pvEmpty(nd)) { PV.say?.(`<b>${esc(slug)}</b>: ${esc(pvSecName(nd, b.secs.indexOf(nd)))} cut`); pvSweep(nd, false); nd.style.maxHeight = `${nd.offsetHeight}px`; nd.classList.add('sl-cut'); requestAnimationFrame(() => { nd.style.maxHeight = '0px'; }); } }
     const hd = el.querySelector('.hd .st'); const pg = el.querySelector('.hd .pg b'); const n = b.placed.length; if (pg) pg.style.width = `${Math.min(100, Math.round((n / Math.max(n, b.secs.length)) * 100))}%`;
     if (hd && el.dataset.state === 'making') hd.textContent = `Building · ${n} section${n === 1 ? '' : 's'}`; setTimeout(() => el._measure?.(), 900); }
+  // The looks and blocks a run made, drawn in the frames before any code is on the site (the frames are on the page's own address: same
+  // origin): their CSS in the frame's page, after the site's own; a made block decorated by its module where the site's code could not load
+  // it (as madeOnPage does on a page); a look's behaviour run once in the frame. The written variant keeps its address, so measuring it, the
+  // phone view and the review see it as drawn. A set's pieces come with it (set.made); a run's as they stream (PV.made).
+  // a written variant's pieces are its set's; a frame being built takes the run's as they come; the original page has none
+  const pvMadeOf = (el) => { const it = el?._it; if (!it || it.original) return { looks: [], blocks: [] }; if (it.set) return it.set.made || { looks: [], blocks: [] };
+    return { looks: [...(PV.made?.looks || new Map()).values()], blocks: [...(PV.made?.blocks || new Map()).values()] }; };
+  const pvBlocksIn = (html) => [...String(html || '').matchAll(/<div class="([a-z0-9-]+)[^"]*"/g)].map((m) => m[1]).filter((n) => n !== 'section-metadata');
+  const pvDoc = (el) => { const fr = el?.querySelector('iframe:last-of-type'); try { return fr?.contentDocument?.documentElement ? fr.contentDocument : null; } catch { return null; } };
+  // a plan step's look on the section's block: its class added (the frame's CSS draws it); the looks put on, by name
+  function pvLook(doc, node, e) { const out = []; for (const lk of [].concat(e.look || [], e.looks || [])) { const block = String(lk?.block || '').trim(), cls = String(lk?.class || '').trim(); if (!BLOCK_RE.test(block) || !BLOCK_RE.test(cls)) continue;
+    const blk = [...node.querySelectorAll(`.${CSS.escape(block)}`)].find((x) => x.dataset.blockName === block || x.classList[0] === block); if (!blk) continue; blk.classList.add(cls); pvHl(blk); out.push(cls); } void doc; return out; }
+  function pvDress(el) { const doc = pvDoc(el); if (doc) pvDressDoc(doc, pvMadeOf(el), () => setTimeout(() => el._measure?.(), 300)); }
+  function pvDressDoc(doc, made, after = () => {}) { if (!doc?.head || (!made.looks.length && !made.blocks.length)) return;
+    let st = doc.getElementById('sl-pv-made'); if (!st) { st = doc.createElement('style'); st.id = 'sl-pv-made'; } const css = [...made.blocks.map((x) => x.css || ''), ...made.looks.map((x) => x.css || '')].join('\n');
+    if (st.textContent !== css) st.textContent = css; if (doc.head.lastElementChild !== st) doc.head.append(st); // after the site's stylesheets, as they load
+    // a look's behaviour, once per frame's page (a classic script in the frame, finding its blocks there)
+    for (const lk of made.looks) { if (!lk.js || !doc.querySelector(`.${CSS.escape(lk.block)}.${CSS.escape(lk.class)}`)) continue; const key = `${lk.block}.${lk.class}`; doc.__slLooks ||= new Set(); if (doc.__slLooks.has(key)) continue; doc.__slLooks.add(key);
+      const sc = doc.createElement('script'); sc.textContent = lk.js; doc.body.append(sc); }
+    pvMadeBlocks(doc, made).then(after).catch((x) => console.warn('[stardust live] new block in a frame', x)); }
+  // a made block in a frame's page: once the site's code is done with it (it has no code for it yet), decorated by its module
+  async function pvMadeBlocks(doc, made) { for (const bk of made.blocks) { if (!BLOCK_RE.test(bk.name)) continue;
+    const els = [...doc.querySelectorAll(`main [data-block-name="${bk.name}"]`)].filter((x) => !x.dataset.slMade); if (!els.length) continue;
+    PV.hasCode ||= new Map(); if (!PV.hasCode.has(bk.name)) PV.hasCode.set(bk.name, fetch(`${window.hlx?.codeBasePath || ''}/blocks/${bk.name}/${bk.name}.js`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok).catch(() => false));
+    if (await PV.hasCode.get(bk.name)) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
+    for (const x of els) { for (let i = 0; i < 20 && x.dataset.blockStatus && x.dataset.blockStatus !== 'loaded'; i += 1) await pause(250); if (x.dataset.slMade) continue; x.dataset.slMade = '1';
+      try { await mod.default?.(x); x.dataset.blockStatus = 'loaded'; delete x.dataset.failed; } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } } }
+  // a section of a block made in the run, built in a building frame as the site builds its sections (its wrappers, its buttons), then decorated
+  let pvAemP = null; const pvAem = () => (pvAemP ||= import(new URL(`${window.hlx?.codeBasePath || ''}/scripts/aem.js`, location.origin).href).catch(() => null));
+  async function pvMadeSection(el, b, html) { const doc = b.doc; const aem = await pvAem(); const sec = doc.createElement('div'); sec.className = 'section'; const tmp = doc.createElement('div'); tmp.innerHTML = html; let dc = null;
+    for (const n of [...tmp.childNodes]) { if (n.nodeType === 1 && n.localName === 'div' && n.classList.length) { const name = n.classList[0];
+        if (name === 'section-metadata') { for (const row of n.children) { const k = (row.children[0]?.textContent || '').trim().toLowerCase(); const v = (row.children[1]?.textContent || '').trim(); if (k === 'style' && v) sec.classList.add(...v.split(',').map((x) => x.trim().toLowerCase().replace(/[^0-9a-z]+/g, '-')).filter(Boolean)); } continue; }
+        dc = null; const w = doc.createElement('div'); w.className = `${name}-wrapper`; n.classList.add('block'); n.dataset.blockName = name; n.dataset.blockStatus = 'initialized'; w.append(n); sec.append(w); sec.classList.add(`${name}-container`); }
+      else if (n.nodeType === 1 || n.textContent.trim()) { if (!dc) { dc = doc.createElement('div'); dc.className = 'default-content-wrapper'; sec.append(dc); } dc.append(n); } }
+    try { aem?.decorateButtons?.(sec); aem?.decorateIcons?.(sec); } catch {} sec.dataset.sectionStatus = 'loaded'; sec.classList.add('sl-on');
+    b.main.append(sec); sec.style.display = 'none'; pvDress(el); // its CSS in the frame, then its module, as on a written page
+    const made = pvMadeOf(el); for (const bk of made.blocks) for (const x of sec.querySelectorAll(`[data-block-name="${bk.name}"]`)) { x.dataset.blockStatus = 'loaded'; }
+    for (const bk of made.blocks) { const els = [...sec.querySelectorAll(`[data-block-name="${bk.name}"]`)]; if (!els.length) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
+      for (const x of els) { x.dataset.slMade = '1'; try { await mod.default?.(x); } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } }
+    sec.style.display = ''; return sec; }
   // a frame's page swapped for another (the written variant, a revision): the new one loads under the old, then takes its place with one pulse
   // a variant's plan, drawn in the frame set for it: the frame planned under its name, else the first planned frame not yet taken
   function pvDraft(callId, slug, plan, final) { PV.drafts ||= new Map(); const P = PV.planned || []; // by its name first (a call's id can change while it is written)
@@ -953,10 +996,12 @@
     if (final && slug) pl.slug = slug; const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === `plan:${pl.key || pl.slug}`); if (!el) return; if (slug) el._slug = slug; pvBuild(el, plan, final); }
   // the frames settled: no page still taking another's place
   const pvSettled = async () => { for (let i = 0; i < 40 && [...(PV.root?.querySelectorAll('.sl-pv-frame .box') || [])].some((bx) => bx.querySelectorAll('iframe').length > 1); i += 1) await pause(500); };
+  const pvDressSoon = (el) => { if (el._it?.original) return; for (const ms of [0, 800, 2000, 4500]) setTimeout(() => pvDress(el), ms); };
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW()}px;height:${old[0]?.style.height || `${pvVh()}px`};opacity:0`; box.append(nx); pvLayout();
-    nx.addEventListener('load', () => { pvMeasure(el, nx); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
-  const pvHead = (it) => (it.kind === 'plan' ? `<b>${esc(it.v.slug)}</b><span class="aud">${esc(it.v.for || '')}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
+    nx.addEventListener('load', () => { pvMeasure(el, nx); pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
+  const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
+  const pvHead = (it) => (it.kind === 'plan' ? `<b>${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
     : `<b>${esc(it.original ? 'Original' : it.v.slug)}</b><span class="aud">${esc(it.original ? 'as it is today' : it.v.audience || it.v.intent || '')}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
   function pvFrames() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world) return; const all = pvAll(); const items = pvItems(); PV.items = items; const W = pvW(), vh = pvVh();
     PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
@@ -973,7 +1018,7 @@
       const id = pvSrc(it); el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
       if (!fresh && el.querySelector('iframe')) { el.dataset.id = id; el.querySelector('.hd').innerHTML = pvHead(it); delete el.dataset.state; pvSwap(el, pvSrc(it), it.title); }
       else { el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.id = id; delete PV.h[it.key]; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
-        el.querySelector('iframe').addEventListener('load', () => pvMeasure(el), { once: true }); }
+        el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); pvDressSoon(el); }, { once: true }); }
       el.querySelector('.box').onclick = () => { PV.sel = el._it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
       el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); }
     pvLayout(); }
@@ -993,7 +1038,7 @@
   // the explain card (C8): what a variant is for, who it is for, the facts it rests on with their numbers, the rules it bends
   function pvWhy(v) { if (!v) return; document.querySelector('.sl-pv-why')?.remove(); const d = document.createElement('div'); d.className = 'sl-pv-why'; d.dataset.slChrome = ''; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Why this variant');
     const lines = String(v.signals || '').split(/\n+/).map((x) => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
-    d.innerHTML = `<button aria-label="Close">×</button><h3>${esc(v.title || v.slug)}</h3><p>${esc(v.intent || '')}</p>${v.audience ? `<h4>For</h4><p>${esc(v.audience)}</p>` : ''}${lines.length ? `<h4>What the data says</h4><ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${v.bends ? `<h4>Rules it bends</h4><p>${esc(v.bends)}</p>` : ''}${v.blocks?.length ? `<h4>Blocks made for it</h4><p>${esc(v.blocks.join(', '))}</p>` : ''}${v.page ? `<h4>A variant of</h4><p><a href="${esc(v.page)}">${esc(new URL(v.page).pathname)}</a></p>` : ''}`;
+    d.innerHTML = `<button aria-label="Close">×</button><h3>${esc(v.title || v.slug)}</h3><p>${esc(v.intent || '')}</p>${v.audience ? `<h4>For</h4><p>${esc(v.audience)}</p>` : ''}${lines.length ? `<h4>What the data says</h4><ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${v.bends ? `<h4>Rules it bends</h4><p>${esc(v.bends)}</p>` : ''}${v.looks?.length ? `<h4>New looks for it</h4><p>${esc(v.looks.map((x) => `${x.class} (${x.block})`).join(', '))}</p>` : ''}${v.blocks?.length ? `<h4>Blocks made for it</h4><p>${esc(v.blocks.join(', '))}</p>` : ''}${v.page ? `<h4>A variant of</h4><p><a href="${esc(v.page)}">${esc(new URL(v.page).pathname)}</a></p>` : ''}`;
     d.querySelector('button').onclick = () => d.remove(); document.body.append(d); track('variants', { why: true }); }
   // the data view, then the request: the default follow-up, the creator's context, how many
   async function pvData() { const el = PV.root?.querySelector('.sl-pv-data'); if (!el) return; let data = null, failed = null;
@@ -1003,6 +1048,14 @@
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
       <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}</td>${data.sections.some((y) => y.saw) ? `<td><i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table></details>`;
     pvAsk(data); }
+  // each of the page's blocks as the site draws it (its first instance: markup trimmed, the CSS rules naming it): a look made for a variant is
+  // written against what the site's code makes of the block, not its authored rows
+  const pvRendered = () => { const out = []; const seen = new Set();
+    for (const el of document.querySelectorAll('main [data-block-name]')) { const n = el.dataset.blockName; if (seen.has(n) || !BLOCK_RE.test(n) || el.closest('.sl-pv, [data-sl-chrome]')) continue; seen.add(n);
+      const c = el.cloneNode(true); c.querySelectorAll('svg, script, style, source, noscript, iframe, video').forEach((x) => x.replaceWith(document.createComment(x.localName)));
+      const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
+      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 6000), css: String(cssOfBlock(n) || '').slice(0, 6000) }); if (out.length >= 14) break; }
+    return out; };
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
@@ -1036,16 +1089,21 @@
     // while a run goes and after it: the request as a card above the chat; "Edit and run again" opens the form again
     const folded = (on, running = false) => { ask.hidden = on; card.hidden = !on; if (!on) return; const plan = (PV.planned?.length ? PV.planned : PV.asked || []).map((v) => v.title || v.slug); const k = plan.length || count();
       const said = know.value.trim().replace(/\s+/g, ' '); const files = attached().map((f) => f.label);
-      card.innerHTML = `<b>${k ? `${k} variant${k === 1 ? '' : 's'}` : 'Variants'}</b><span>${esc(plan.length ? plan.join(' · ') : `${said.length > 140 ? `${said.slice(0, 139)}…` : said}${files.length ? `${said ? ' · ' : ''}${files.join(', ')}` : ''}`)}</span><button type="button"${running ? ' disabled' : ''}>Edit and run again</button>`; card.querySelector('button').onclick = () => folded(false); };
+      const withM = (PV.planned?.length ? PV.planned : PV.asked || []).filter((v) => v.moments?.length);
+      card.innerHTML = `<b>${k ? `${k} variant${k === 1 ? '' : 's'}` : 'Variants'}</b><span>${esc(plan.length ? plan.join(' · ') : `${said.length > 140 ? `${said.slice(0, 139)}…` : said}${files.length ? `${said ? ' · ' : ''}${files.join(', ')}` : ''}`)}</span>${withM.length ? `<ul class="sl-pv-moments">${withM.map((v) => `<li><b>${esc(v.title || v.slug)}</b>${v.moments.map((m) => `<span>✦ ${esc(pvMoment(m))}${m.why ? ` <i>${esc(m.why)}</i>` : ''}</span>`).join('')}</li>`).join('')}</ul>` : ''}<button type="button"${running ? ' disabled' : ''}>Edit and run again</button>`; card.querySelector('button').onclick = () => folded(false); };
     PV.fold = folded; const idle = () => { PV.running = false; sync(); folded(true, false); };
     go.onclick = async () => { if (go.disabled) return; if (attached().some((f) => f.pending)) { toast('The files are still being read.', 3000); return; } go.disabled = true; PV.running = true; PV.planned = []; PV.asked = []; folded(true, true); log.innerHTML = ''; const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
       const entries = []; let set = null, failed = '';
       const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
       const t0 = Date.now(); const first = log.firstElementChild; const tick = setInterval(() => { if (!PV.on) return clearInterval(tick); const li = log.querySelector('li.tick') || (() => { const x = document.createElement('li'); x.className = 'tick'; log.prepend(x); return x; })(); li.textContent = `${Math.round((Date.now() - t0) / 1000)} s`; }, 1000); void first;
-      PV.planned = []; await stream('variants/make', { followUp: (brief.value.trim() || autoBrief()), context: [know.value.trim(), keep.value.trim() ? `Keep or avoid: ${keep.value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], ...(count() ? { n: count() } : {}), blocks: cvSiteBlocks(), made, pageMeta }, (ev) => { if (ev.type === 'thread') { S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); }
+      PV.planned = []; PV.made = { looks: new Map(), blocks: new Map() }; await stream('variants/make', { followUp: (brief.value.trim() || autoBrief()), context: [know.value.trim(), keep.value.trim() ? `Keep or avoid: ${keep.value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], ...(count() ? { n: count() } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered() }, (ev) => { if (ev.type === 'thread') { S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
-        else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`); pvFrames(); PV.fold?.(true, true); }
-        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>`); else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
+        else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
+          for (const v of ev.entry.plans.items) for (const m of v.moments || []) say(`<b>${esc(v.slug)}</b> ✦ ${esc(pvMoment(m))}${m.why ? ` <span class="muted">${esc(m.why)}</span>` : ''}`); pvFrames(); PV.fold?.(true, true); }
+        else if (ev.type === 'result' && ev.entry.proposal?.reach?.look?.class && ev.entry.proposal.reach.block) { const pr = ev.entry.proposal; entries.push(ev.entry);
+          PV.made.looks.set(`${pr.reach.block} ${pr.reach.look.class}`, { block: pr.reach.block, class: pr.reach.look.class, note: pr.reach.look.note || pr.note || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), js: (pr.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n') });
+          say(`New look <b>${esc(pr.reach.look.class)}</b> of ${esc(pr.reach.block)}: ${esc(pr.reach.look.note || pr.note || '')}`); PV.root?.querySelectorAll('.sl-pv-frame.building').forEach((x) => pvDress(x)); }
+        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); } else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       clearInterval(tick); if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; pvFrames(); say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); idle(); return; }
       for (const pl of PV.planned) pl.state = 'writing'; pvFrames();
@@ -1068,7 +1126,9 @@
   const pvNew = (findings, slug) => { const own = new Set(pvMeasured('original', slug)); return findings.filter((f) => !own.has(f)); };
   async function pvReview(setId, base, folder, branch, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || forwardedOut) return '';
     // on a branch of their own (new blocks), the variants are right only once its code reaches its preview: looked at then, not before
-    if (branch) { const first = st.variants.find((x) => x.url)?.url; const t0 = Date.now(); let ready = false; say('Waiting for the new blocks\' code to reach the preview before looking…');
+    // (a set kept on the page's own address draws its new pieces live: nothing to wait for)
+    const away = (() => { try { return new URL(st.variants.find((x) => x.url)?.url || location.href).origin !== location.origin; } catch { return false; } })();
+    if (branch && away) { const first = st.variants.find((x) => x.url)?.url; const t0 = Date.now(); let ready = false; say('Waiting for the new blocks\' code to reach the preview before looking…');
       while (!ready && Date.now() - t0 < 6 * 60e3 && !forwardedOut) { ready = !!(await api('site/ready', { page: first }).catch(() => null))?.ready; if (!ready) await pause(10000); }
       if (!ready) return say('The new blocks\' code has not reached the preview yet: the variants were not looked at. Open this canvas again in a few minutes to see them styled.');
       PV.bust = Date.now(); pvFrames(); await pause(4000); }
@@ -1097,6 +1157,11 @@
   // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
   async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
     let revised = null; await stream('variants/review', { setId, review: { images, findings: findings.slice(0, 20) } }, (ev) => { if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result' && ev.entry.variant) say(`Fixed <b>${esc(ev.entry.variant.slug)}</b>: ${esc(ev.entry.variant.intent)}`); else if (ev.type === 'result' && !ev.entry.review && ev.entry.author === 'stardust' && !ev.entry.plans) say(esc(ev.entry.text)); else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') say(`The look stopped: ${esc(ev.message)}`); });
+    // a look or a block revised after looking (no page changed): the set's pieces as revised, its record written again (each variant's own
+    // page draws them from it) and every frame drawn again with them
+    const was = PV.sets.find((x) => x.id === setId)?.made; const lookFix = !!revised?.made && JSON.stringify(revised.made) !== JSON.stringify(was || null);
+    if (!forwardedOut && lookFix && !revised.pages?.length) { const r = await api('variants/written', { setId, urls: {}, ...(branch ? { branch } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets.map((x) => (x.id === setId ? { ...x, made: revised.made } : x));
+      pvFrames(); PV.root?.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el)); say('Fixed after looking: the new looks drawn again in every frame.'); track('review', { variants: true, looks: true }); return 'looked at, its new looks fixed'; }
     if (forwardedOut || !revised?.pages?.length) { if (revised) { say('Nothing changed after looking.'); return 'looked at, nothing to change'; } return ''; }
     const w = await api('pages/write', { path: base, set: folder, pages: revised.pages.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
     if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.bust = Date.now(); pvFrames();
@@ -4465,7 +4530,9 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     S.site = await api('site/changes', {}).then((x) => (Array.isArray(x.changes) ? x.changes : [])).catch(() => []); if (forwardedOut) return; for (const c of S.site) if (c.shown !== false && Array.isArray(c.ops)) applyPatch({ id: c.proposalId, ops: c.ops });
     cvKnown().then(() => setTimeout(placeMade, 1500)); // a block made in another tab while this one was away
     setTimeout(() => madeOnPage().catch(() => {}), 1200); // this page's blocks made in Stardust, not on the site yet
-    if (/\/variants\/[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (x?.variant) PV.explain = x.variant; }).catch(() => {}); // a variant's own page: why it is there
+    // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
+    if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
+      if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});
     if (!r.page) { startCard('<p>Stardust works on web pages (http and https) only.</p>'); wireStart(); return; }
     if (r.page.flow === 'direct') { $('.op').classList.add('hidden'); const b = $('.rdz'); b.classList.toggle('hidden', S.off.has('direct')); b.disabled = false; b.title = r.page.draft ? 'Stardust: how this redesign was made' : 'Stardust: redesign this page from a direction';
       let info = null; if (/sl-reveal=/.test(location.hash) && firstStart) { try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || 'null'); } catch {} history.replaceState(null, '', location.pathname + location.search); }
