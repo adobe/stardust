@@ -310,3 +310,20 @@ describe('a site behind a login: read by the creator\'s browser', () => {
     const r = await post(ctx, 'site/read', { pages }); assert.deepEqual(r.body, { have: true, pages: 2 }); assert.equal((await post(ctx, 'site/read', {})).body.have, true);
     assert.equal((await post(ctx, 'engine/relay', { id: 'nope', status: 200, body: 'x' })).body.ok, false); });
 });
+
+describe('variants are drafts until saved', () => {
+  test('a run\'s set holds drafts; a draft\'s document is read from its thread (shared too); saving it makes it a written variant', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const engine = { async start(o) { await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'i', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
+      tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'One.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const set = ev.at(-1).set; assert.deepEqual(set.variants.map((v) => [v.slug, v.draft, v.url]), [['for-search', true, undefined]]);
+    const d = await post(ctx, 'variants/doc', { setId: set.id, slug: 'for-search' }); assert.match(d.body.html, /Our partners|C talk|Join us/); assert.equal(d.body.variant.slug, 'for-search');
+    assert.equal((await post(ctx, 'variants/doc', { setId: set.id, slug: 'nope' })).status, 404);
+    const origin = new URL(URL_ATTEND).origin; const path = set.variants[0].path;
+    const w = await post(ctx, 'variants/written', { setId: set.id, urls: { [path]: `${origin}${path}` } }); const v = w.body.sets.at(-1).variants[0]; assert.equal(v.draft, undefined); assert.equal(v.url, `${origin}${path}`);
+    // another space, once the set is shared, reads the draft's document from the creator's thread
+    await post(ctx, 'variants/written', { setId: set.id, urls: {} }); await post(ctx, 'variants/share', { setId: set.id, shared: true });
+    assert.match((await post(ctx, 'variants/doc', { space: 'sp_other', setId: set.id, slug: 'for-search' })).body.html, /<main>/); });
+});

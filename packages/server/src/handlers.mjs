@@ -473,7 +473,8 @@ async function variantsMake(ctx, page, body) {
     const input = (Array.isArray(files) && files.length) || pics.length ? [{ type: 'text', text }, ...(Array.isArray(files) ? files : []), ...pics] : text;
     const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
     // the set as made: each variant's last version (a later one of the same name takes its place), kept for the page canvas and the explain card
-    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, (({ html, callId, plan, ...v }) => v)(e.variant));
+    // (each a draft: nothing is written to DA until the creator saves it, variants/written)
+    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
     // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
     const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     yield { type: 'set', set: sets.at(-1) }; })() };
@@ -487,8 +488,9 @@ async function variantsReview(ctx, page, body) {
     // the set again: each variant's last version (a revision takes the earlier one's place); the revised ones named, to be written again
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const list = withStreamed(ft?.entries, streamed); const since = list.findLastIndex((e) => e.review);
     for (const [i, e] of list.entries()) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { v: (({ html, callId, plan, ...v }) => v)(e.variant), html: e.variant.html, fresh: i > since || streamed.has(e.id) });
-    const all = (await ctx.store.get(varKey(ctx, page.id))) || []; const cur = all.find((x) => x.id === set.id); if (cur) { const urls = Object.fromEntries((cur.variants || []).map((v) => [v.path, v.url])); cur.variants = [...vs.values()].map(({ v }) => ({ ...v, ...(urls[v.path] ? { url: urls[v.path] } : {}) })); cur.made = usedMade(variantsMade(list), cur.variants); await ctx.store.put(varKey(ctx, page.id), all); }
-    yield { type: 'revised', setId: set.id, made: cur?.made || null, pages: [...vs.values()].filter((x) => x.fresh).map(({ v, html }) => ({ path: v.path, html, slug: v.slug })) }; })() };
+    const all = (await ctx.store.get(varKey(ctx, page.id))) || []; const cur = all.find((x) => x.id === set.id); if (cur) { const urls = Object.fromEntries((cur.variants || []).map((v) => [v.path, v.url])); cur.variants = [...vs.values()].map(({ v }) => ({ ...v, ...(urls[v.path] ? { url: urls[v.path] } : { draft: true }) })); cur.made = usedMade(variantsMade(list), cur.variants); await ctx.store.put(varKey(ctx, page.id), all); }
+    const savedAt = Object.fromEntries((cur?.variants || []).filter((v) => v.url).map((v) => [v.path, true]));
+    yield { type: 'revised', setId: set.id, made: cur?.made || null, pages: [...vs.values()].filter((x) => x.fresh).map(({ v, html }) => ({ path: v.path, html, slug: v.slug, draft: !savedAt[v.path] })) }; })() };
 }
 // A new page: a thread of the page it was started from holds the request (its words, its attachments) and the engine's run, which makes the
 // blocks it needs and the document; writing the document (DA, its images, the branch of its new blocks) is the save module's (pages/write)
@@ -820,8 +822,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a look at the variants as written (the overlay's pictures of each frame): the same conversation fixes what is off, once
   if (route === 'variants/review') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsReview(ctx, page, body); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
-    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) v.url = urls[v.path]; if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
+    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { v.url = urls[v.path]; delete v.draft; } // saved: no longer a draft if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set); return ok({ sets }); }
+  // a variant's document as made (its last version), with what it is and the pieces made for it: a draft is drawn from it, and saved from it.
+  // This space's sets, or one shared from another space (read from that space's thread)
+  if (route === 'variants/doc') { const bad = needPage(); if (bad) return bad; const own = (await ctx.store.get(varKey(ctx, pid))) || []; let set = own.find((x) => x.id === body.setId); let space = ctx.space || '';
+    if (!set) { set = ((await ctx.store.get(sharedKey(pid))) || []).find((x) => x?.id === body.setId); space = set?.space || ''; } if (!set) return err('no such set of variants', 404);
+    const v = (set.variants || []).find((x) => x.slug === String(body.slug || '')); if (!v) return err('no such variant', 404);
+    const th = (await loadThreads({ ...ctx, space }, pid)).find((x) => x.id === set.threadId); const e = [...(th?.entries || [])].reverse().find((x) => x.variant?.slug === v.slug && !x.variant.replacedBy);
+    if (!e?.variant?.html) return err('That variant\'s document is not there any more.', 404);
+    return ok({ variant: v, html: e.variant.html, made: usedMade(set.made || { looks: [], blocks: [] }, [v]) }); }
   // a variant's own page: why it is there (its intent, the facts it rests on, the rules it bends)
   // (this space's record, else the one of a set shared from another space)
   if (route === 'variants/explain') { const site = edsOf(url); if (!site) return ok({ variant: null }); let path = ''; try { path = new URL(url).pathname.replace(/\/$/, ''); } catch {}

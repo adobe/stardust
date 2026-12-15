@@ -823,7 +823,7 @@
 .sl-pv-moments{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.sl-pv-moments li{display:flex;flex-direction:column;gap:2px}.sl-pv-moments li b{font-size:12.5px}.sl-pv-moments span{color:var(--pv-fg,#f5f5f7)!important}.sl-pv-moments i{display:block;font-style:normal;color:var(--pv-muted)}
 .sl-pv-frames{position:absolute;top:var(--pv-top);left:var(--pv-side);right:0;bottom:0;overflow:auto}.sl-pv-world{position:relative}
 .sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600}.sl-pv-frame .hd .sp{flex:1}
-.sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
+.sl-pv-frame .hd .sl-pv-draft{flex:none;padding:1px 7px;border-radius:9px;background:#fff3cd;color:#7a5b00;font-size:11px;font-weight:600;letter-spacing:.02em}.sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
 .sl-pv-frame .box{position:relative;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(20,30,70,.14),0 8px 28px rgba(21,30,66,.08);cursor:pointer}.sl-pv-frame.sel .box{box-shadow:0 0 0 2px var(--pv-sel),0 8px 28px rgba(21,30,66,.12)}
 .sl-pv-frame.building .box{animation:sl-pv-glow 1.8s ease-in-out infinite}@keyframes sl-pv-glow{0%,100%{box-shadow:0 0 0 2px rgba(61,95,208,.35),0 8px 28px rgba(21,30,66,.08)}50%{box-shadow:0 0 0 4px rgba(61,95,208,.95),0 8px 28px rgba(61,95,208,.28)}}
 .sl-pv-frame.fresh .box{animation:sl-pv-pulse 1.4s ease 1}@keyframes sl-pv-pulse{0%{box-shadow:0 0 0 0 rgba(63,191,127,.95)}60%{box-shadow:0 0 0 18px rgba(63,191,127,0)}100%{box-shadow:0 1px 3px rgba(20,30,70,.14)}}
@@ -850,7 +850,7 @@
     PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.fit = true; PV.zoom = null; PV.h = {};
     const root = document.createElement('div'); root.className = 'sl-pv'; root.dataset.slChrome = ''; PV.root = root; document.body.classList.add('sl-pv');
     const name = /^\/?(index)?$/.test(location.pathname.replace(/\/$/, '')) ? 'Home' : (document.querySelector('main h1')?.textContent || '').trim().slice(0, 60) || location.pathname;
-    root.innerHTML = `<div class="sl-pv-bar"><span class="sl-pv-mark" aria-hidden="true">${CV_MARK}</span><nav class="sl-pv-crumb" aria-label="Breadcrumb"><span>${esc(name)}</span><span class="sep" aria-hidden="true">›</span><strong aria-current="page">Variants</strong></nav><span class="sl-pv-chip sl-pv-count"></span><button type="button" data-pv="earlier" hidden>Earlier runs</button><button type="button" data-pv="over" hidden>Start over</button><button type="button" data-pv="share" hidden title="Let everyone with Stardust on these pages see these variants and their new looks, before their code is on GitHub">Share</button><span class="sp"></span>
+    root.innerHTML = `<div class="sl-pv-bar"><span class="sl-pv-mark" aria-hidden="true">${CV_MARK}</span><nav class="sl-pv-crumb" aria-label="Breadcrumb"><span>${esc(name)}</span><span class="sep" aria-hidden="true">›</span><strong aria-current="page">Variants</strong></nav><span class="sl-pv-chip sl-pv-count"></span><button type="button" data-pv="earlier" hidden>Earlier runs</button><button type="button" data-pv="over" hidden>Start over</button><button type="button" data-pv="save" hidden title="Write these variants to DA and preview them (never published)">Save to DA</button><button type="button" data-pv="code" hidden title="Their new looks and blocks on a branch, with a pull request for the code owner">Save code</button><button type="button" data-pv="share" hidden title="Let everyone with Stardust on these pages see these variants and their new looks, before their code is on GitHub">Share</button><span class="sp"></span>
       <div class="sl-pv-seg" role="group" aria-label="Device"><button type="button" data-dev="desktop" class="on">Desktop</button><button type="button" data-dev="phone">Phone</button></div>
       <div class="sl-pv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="on" title="Every page side by side in the window">Fit</button><button type="button" data-zoom="real" title="Real size">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>
       <button type="button" data-pv="open" disabled>Open ↗</button><button type="button" data-pv="close">Close</button></div>
@@ -859,6 +859,8 @@
     root.querySelector('[data-pv=close]').onclick = () => { root.remove(); document.body.classList.remove('sl-pv'); PV.on = false; removeEventListener('resize', pvLayout); const u = new URL(location.href); u.searchParams.delete('sl-variants'); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); };
     root.querySelector('[data-pv=earlier]').onclick = () => { PV.earlier = !PV.earlier; pvFrames(); };
     // sharing the newest set of this space (its unfinished looks and blocks, before their code is on GitHub), or no longer
+    root.querySelector('[data-pv=save]').onclick = () => { const st = pvMine(); if (st) pvSave(st, st.variants.filter((v) => v.draft)); };
+    root.querySelector('[data-pv=code]').onclick = () => { const st = pvMine(); if (st) pvSaveCode(st); };
     root.querySelector('[data-pv=share]').onclick = async () => { const st = pvMine(); if (!st) return; const on = !st.shared;
       const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return toast(r.error, 5000);
       PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, b) => String(a.at).localeCompare(String(b.at))); pvFrames(); track('variants', { share: on });
@@ -881,6 +883,7 @@
   // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
   // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
   function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
+    if (u.searchParams.has('sl-df')) { u.searchParams.set('sl-draft', u.searchParams.get('sl-df')); u.searchParams.delete('sl-df'); } // a draft: the original page, drawing it
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
     if (u.origin === location.origin) u.searchParams.set('sl', API); window.open(u.href, '_blank', 'noopener'); }
   // The site's map (how it writes its blocks, what each page offers) for the variants: read by the server; a site behind a login it cannot read
@@ -900,11 +903,14 @@
   // the original and the newest run's variants; earlier runs on request ("Earlier runs"); "Start over" sets every run so far aside (only on this
   // computer: nothing is deleted)
   const pvFromKey = () => `sl:pv-from:${location.pathname}`; const pvFrom = () => { try { return localStorage.getItem(pvFromKey()) || ''; } catch { return ''; } };
-  const pvRuns = () => PV.sets.filter((st) => st.variants.some((v) => v.url) && st.at > pvFrom());
+  // a variant is on the canvas once written to DA (its url), or as a draft (drawn from its document on the original page, nothing written)
+  const pvShown = (v) => !!(v.url || v.draft);
+  const pvDraftSrc = (st, v) => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; u.searchParams.set('sl-df', `${st.id}:${v.slug}`); return u.href; }; // (a frame's: the canvas draws it; sl-draft in a tab of its own draws itself)
+  const pvRuns = () => PV.sets.filter((st) => st.variants.some(pvShown) && st.at > pvFrom());
   const pvMine = () => pvRuns().filter((st) => !st.fromOthers).at(-1) || null; // the newest set of this space, the one Share shares
   const pvAll = () => { const runs = pvRuns(); const shown = PV.earlier ? [...runs].reverse() : runs.slice(-1);
     return [{ key: 'original', title: 'The page as it is', url: (() => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; return u.href; })(), original: true },
-      ...shown.flatMap((st) => st.variants.filter((v) => v.url).map((v) => ({ key: v.path, title: v.title, url: v.url, v, set: st })))]; };
+      ...shown.flatMap((st) => st.variants.filter(pvShown).map((v) => ({ key: v.path, title: v.title, url: v.url || pvDraftSrc(st, v), draft: !v.url, v, set: st })))]; };
   // The frames: each page whole, at the page's width, side by side to the right (the original first), on the canvas's ground. A frame is kept
   // while its page is the same (zooming moves and scales it, never loads it again). A page on this site's own address is measured to its full
   // height, its screen-height units held at this screen's (a hero "as tall as the screen" stays so, not as tall as the whole frame); a page
@@ -1029,14 +1035,41 @@
   // the frames settled: no page still taking another's place
   const pvSettled = async () => { for (let i = 0; i < 40 && [...(PV.root?.querySelectorAll('.sl-pv-frame .box') || [])].some((bx) => bx.querySelectorAll('iframe').length > 1); i += 1) await pause(500); };
   const pvDressSoon = (el) => { if (el._it?.original) return; for (const ms of [0, 800, 2000, 4500]) setTimeout(() => pvDress(el), ms); };
+  // A draft: the variant's document (variants/doc), drawn on the original page: once the site has decorated the page, its main is replaced by
+  // the variant's sections and decorated again by the site's own code (imported in that page's own realm, so its blocks load there), then the
+  // run's new looks and blocks are drawn on it as on a written page. Pictures named by the site's preview address are taken from the page's own.
+  const pvDrafts = new Map(); const pvDraftDoc = (setId, slug) => { const k = `${setId}:${slug}:${PV.bust || 0}`; if (!pvDrafts.has(k)) pvDrafts.set(k, api('variants/doc', { setId, slug }).catch(() => null)); return pvDrafts.get(k); };
+  const pvReady = async (doc) => { for (let i = 0; i < 60; i += 1) { const m = doc.querySelector('main'); if (m?.querySelector(':scope > .section') && ![...m.querySelectorAll(':scope > .section')].some((x) => x.dataset.sectionStatus && x.dataset.sectionStatus !== 'loaded')) return true; await pause(250); } return false; };
+  async function pvDecorate(win, main) { const imp = new win.Function('u', 'return import(u)'); const tag = [...win.document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
+    const src = tag?.src || new URL('/scripts/scripts.js', win.location.origin).href; let site = null; try { site = await imp(src); } catch {}
+    let aem = null; for (const f of ['aem.js', 'lib-franklin.js']) { try { aem = await imp(new URL(f, src).href); if (aem?.decorateBlock || aem?.decorateBlocks) break; } catch {} aem = null; } if (!aem) return false;
+    if (typeof site?.decorateMain === 'function') { try { await site.decorateMain(main); } catch { aem.decorateSections?.(main); aem.decorateBlocks?.(main); } } else { aem.decorateButtons?.(main); aem.decorateIcons?.(main); aem.decorateSections?.(main); aem.decorateBlocks?.(main); }
+    if (typeof aem.loadSections === 'function') await aem.loadSections(main); else { aem.updateSectionsStatus?.(main); for (const b of main.querySelectorAll('.block')) await aem.loadBlock(b); aem.updateSectionsStatus?.(main); } return true; }
+  async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
+    src.querySelectorAll('.metadata').forEach((m) => m.remove()); main.innerHTML = src.innerHTML.replace(/https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/g, '$2');
+    return pvDecorate(doc.defaultView, main); }
+  async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
+    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); pvDressSoon(el); el._measure?.(); }
+  // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
+  // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
+  async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
+    const base = drafts[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
+    const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
+    const w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved }).catch(() => null); PV.sets = r?.sets || PV.sets; pvFrames();
+    say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
+  async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
+    const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW()}px;height:${old[0]?.style.height || `${pvVh()}px`};opacity:0`; box.append(nx); pvLayout();
-    nx.addEventListener('load', () => { pvMeasure(el, nx); pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
+    nx.addEventListener('load', () => { pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
   const pvHead = (it) => (it.kind === 'plan' ? `<b>${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
-    : `<b>${esc(it.original ? 'Original' : it.v.slug)}</b><span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
+    : `<b>${esc(it.original ? 'Original' : it.v.slug)}</b>${it.draft ? '<span class="sl-pv-draft" title="Drawn by Stardust, not written to DA yet">draft</span>' : ''}<span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}${it.draft && !it.set?.fromOthers ? '<button type="button" data-save>Save to DA</button>' : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
   function pvFrames() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world) return; const all = pvAll(); const items = pvItems(); PV.items = items; const W = pvW(), vh = pvVh();
     PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
+    { const mine = pvMine(); const sv = PV.root.querySelector('[data-pv=save]'); const drafts = (mine?.variants || []).filter((v) => v.draft).length; sv.hidden = !drafts || !!PV.running; sv.textContent = drafts > 1 ? `Save ${drafts} to DA` : 'Save to DA';
+      const cd = PV.root.querySelector('[data-pv=code]'); cd.hidden = !mine || !!PV.running || !(mine.made?.looks?.length || mine.made?.blocks?.length); }
     { const mine = pvMine(); const sh = PV.root.querySelector('[data-pv=share]'); sh.hidden = !mine || !!PV.running; sh.textContent = mine?.shared ? 'Shared ✓' : 'Share'; sh.classList.toggle('on', !!mine?.shared); }
     { const runs = pvRuns().length; const e = PV.root.querySelector('[data-pv=earlier]'); e.hidden = runs < 2; e.classList.toggle('on', !!PV.earlier); e.textContent = PV.earlier ? `All ${runs} runs` : `Earlier runs (${runs - 1})`; PV.root.querySelector('[data-pv=over]').hidden = !runs; }
     const STATE = { made: 'made · being written', writing: 'being written and previewed' }; const byKey = (k) => [...world.children].find((x) => x.dataset.key === k);
@@ -1051,9 +1084,9 @@
       const id = pvSrc(it); el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
       if (!fresh && el.querySelector('iframe')) { el.dataset.id = id; el.querySelector('.hd').innerHTML = pvHead(it); delete el.dataset.state; pvSwap(el, pvSrc(it), it.title); }
       else { el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.id = id; delete PV.h[it.key]; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
-        el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); pvDressSoon(el); }, { once: true }); }
+        el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }, { once: true }); }
       el.querySelector('.box').onclick = () => { PV.sel = el._it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
-      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); }
+      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); el.querySelector('[data-save]')?.addEventListener('click', () => pvSave(el._it.set, [el._it.v])); }
     pvLayout(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
   // would), then is measured again; a page this canvas cannot measure (another address) shows the device's first screen
@@ -1178,28 +1211,18 @@
         else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); } else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       clearInterval(tick); if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; pvFrames(); say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); idle(); return; }
-      for (const pl of PV.planned) pl.state = 'writing'; pvFrames();
-      // written together: each its own document, their new blocks on one branch
+      // drafts: nothing is written to DA; each is drawn on the original page in its frame, from its document. Saved on request (Save to DA), and
+      // their code on its own (Save code)
+      const base = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
-      const names = new Set([...last.values()].flatMap((v) => v.blocks || [])); const blocks = [...names].map((name) => entries.filter((e) => e.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean).map((pr) => ({ name: pr.block.name, js: pr.block.js, css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
-      const base = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null; say('Writing them…');
-      window.__slVariants = { path: base, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), blocks, setId: set.id };
-      // with their new code: the blocks made in the run and its new looks (each look's CSS added to its block's own, declared in its contract), on
-      // the set's branch, a pull request for the site's code owner; without a GitHub token they stay drawn live
-      const looks = (set.made?.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note }));
-      const w2 = await api('pages/write', { path: base, set: folder, pages: window.__slVariants.pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
-      if (w2?.error) { PV.planned = []; pvFrames(); say(`Made, but not written: ${esc(w2.error)}`); idle(); return; } for (const l of w2.left || []) say(esc(l));
-      // pages the site did not preview are not at their address yet (it answers 404): never looked at; said once, with why (w2.left). Their
-      // addresses are kept: once previewed (from DA, or a later run), the frames show them
-      const unpreviewed = new Set(w2.unpreviewed || []);
-      const r = await api('variants/written', { setId: set.id, urls: w2.urls || {}, branch: w2.branch || null, ...(w2.pr ? { pr: w2.pr } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.planned = [];
-      PV.after = unpreviewed.size === Object.keys(w2.urls || {}).length && unpreviewed.size ? null : () => pvReview(set.id, base, folder, w2.branch || null, say);
-      if (unpreviewed.size) say(`<b>${unpreviewed.size === 1 ? 'One variant is' : `${unpreviewed.size} variants are`} written but not previewed</b>, so ${unpreviewed.size === 1 ? 'it is' : 'they are'} not on the site yet and not looked at. ${PV.after ? '' : 'Once previewed, open this canvas again to see them.'}`);
-      say(`Written: previewed, never published.${w2.branch ? ` Their new code (${[blocks.length ? `${blocks.length} block${blocks.length === 1 ? '' : 's'}` : '', looks.length ? `${looks.length} look${looks.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ')}) is on ${esc(w2.branch)}${w2.pr ? `, in <a href="${esc(w2.pr)}" target="_blank" rel="noopener">a pull request</a> for the site's code owner` : ''}; until it is merged, Stardust draws it live.` : ''}`); pvFrames(); track('variants', { made: set.variants.length, blocks: blocks.length, looks: looks.length, pr: !!w2.pr });
+      window.__slVariants = { path: base, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
+      PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.planned = []; pvFrames();
+      say('Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> when you are happy with them; their new code has its own <b>Save code</b>.');
+      PV.after = () => pvReview(set.id, base, folder, null, say); track('variants', { made: set.variants.length, drafts: true });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures)
       let looked = ''; if (PV.after) { const after = PV.after; PV.after = null; looked = await after().catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || ''; }
       clearInterval(tick); idle(); const k = set.variants.length;
-      log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} variant${k === 1 ? '' : 's'} written and previewed, never published, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
+      log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
   const pvMeasured = (key, label) => { const w = pvWin(key); return w ? measureArea(w.document.querySelector('main') || w.document.body, label) : []; };
@@ -1289,13 +1312,13 @@
     // without the extension (the overlay installed on the site itself) no picture can be taken: the variants are measured as drawn, and only
     // what the measuring finds goes to Stardust
     await pvSettled(); const frs0 = PV.root.querySelector('.sl-pv-frames'); if (!BR) { say('Measuring the variants as drawn, their new looks and blocks first…'); const findings = []; await pause(3000);
-      for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, st.variants.filter((x) => x.url), st.made, frs0, { images: [], findings, pictures: false });
-      for (const v of st.variants.filter((x) => x.url)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
+      for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, st.variants.filter(pvShown), st.made, frs0, { images: [], findings, pictures: false });
+      for (const v of st.variants.filter(pvShown)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
       if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images: [], findings })); }
     // the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)
     if (document.hidden) { say('<b>Come back to this tab</b>: Stardust looks at the variants as they are drawn on screen.'); await new Promise((ok) => { const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); ok(); } }; document.addEventListener('visibilitychange', go); setTimeout(() => { document.removeEventListener('visibilitychange', go); ok(); }, 10 * 60e3); }); if (document.hidden) return say('The tab stayed in the background: the variants were not looked at.'); await pause(800); }
     say('Looking at the variants as written… keep this tab in front.'); const images = []; const findings = [];
-    const frs = PV.root.querySelector('.sl-pv-frames'); const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop }; const vs = st.variants.filter((x) => x.url);
+    const frs = PV.root.querySelector('.sl-pv-frames'); const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop }; const vs = st.variants.filter(pvShown);
     PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400);
     // the new looks and blocks first, close up: on a desktop, then on a phone
     for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: true });
@@ -1313,7 +1336,7 @@
   // After a fix, the new pieces are measured again (and pictured, with the extension), on a desktop and on a phone: what is still off goes
   // back to the same conversation once more. Two rounds at most.
   async function pvAgain(setId, base, folder, branch, say, first) { if (!/fixed/.test(first || '') || forwardedOut) return first; const st = PV.sets.find((x) => x.id === setId); const frs = PV.root?.querySelector('.sl-pv-frames'); if (!st || !frs) return first;
-    await pvSettled(); await pause(4000); const vs = st.variants.filter((x) => x.url); const images = [], findings = []; const pics = !!BR && !document.hidden; const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop };
+    await pvSettled(); await pause(4000); const vs = st.variants.filter(pvShown); const images = [], findings = []; const pics = !!BR && !document.hidden; const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop };
     if (pics) { PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400); }
     try { for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: pics }); } finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
     if (!findings.length) { say('Looked again after the fix: the new looks hold.'); return `${first}; looked again, they hold`; }
@@ -1333,7 +1356,9 @@
     if (!forwardedOut && lookFix && !revised.pages?.length) { const r = await api('variants/written', { setId, urls: {}, ...(branch ? { branch } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets.map((x) => (x.id === setId ? { ...x, made: revised.made } : x));
       pvFrames(); PV.root?.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el)); say('Fixed after looking: the new looks drawn again in every frame.'); track('review', { variants: true, looks: true }); return 'looked at, its new looks fixed'; }
     if (forwardedOut || !revised?.pages?.length) { if (revised) { say('Nothing changed after looking.'); return 'looked at, nothing to change'; } return ''; }
-    const w = await api('pages/write', { path: base, set: folder, pages: revised.pages.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
+    // a revised draft is drawn again from its new document; only a variant already saved to DA is written again
+    const toWrite = revised.pages.filter((x) => !x.draft); if (!toWrite.length) { const r = await api('variants', {}, 'GET').catch(() => null); PV.sets = r?.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); say(`Fixed after looking: ${revised.pages.length} draft${revised.pages.length === 1 ? '' : 's'} drawn again.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
+    const w = await api('pages/write', { path: base, set: folder, pages: toWrite.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
     if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.bust = Date.now(); pvFrames();
     say(`Written again: ${revised.pages.length} fixed after looking.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
   // The site's design system (menu, Design system): what Stardust follows here (read from the site's repository, or uploaded for the site), and
@@ -4704,6 +4729,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     S.site = await api('site/changes', {}).then((x) => (Array.isArray(x.changes) ? x.changes : [])).catch(() => []); if (forwardedOut) return; for (const c of S.site) if (c.shown !== false && Array.isArray(c.ops)) applyPatch({ id: c.proposalId, ops: c.ops });
     cvKnown().then(() => setTimeout(placeMade, 1500)); // a block made in another tab while this one was away
     setTimeout(() => madeOnPage().catch(() => {}), 1200); // this page's blocks made in Stardust, not on the site yet
+    // a draft opened in a tab of its own (?sl-draft=<set>:<slug>): this page drawn as the draft, its looks and blocks too, and why it is there
+    { const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(new URL(location.href).searchParams.get('sl-draft') || '');
+      if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return toast('That draft is not there any more.', 4000); PV.explain = x.variant; await pvReady(document); await pvDrawDoc(document, x.html);
+        if (x.made?.looks?.length || x.made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, x.made), ms); toast(`Draft “${x.variant.title || x.variant.slug}”: drawn by Stardust, not written to DA yet.`, 5000); }).catch(() => {}); }
     // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
     if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
       if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});
