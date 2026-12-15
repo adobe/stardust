@@ -12,7 +12,9 @@
 // A variant of a page, made from the page itself: its sections, numbered, kept whole, in the order the intent needs; sections copied whole
 // from the site's other pages; inside a section, exact words replaced (a heading, a line, a button, a link, a picture) and a block's items
 // swapped for items of the same shape. The page then only changes in ways the site already draws: nothing is dropped by accident, no block is
-// written in a way the site never writes it. The server builds the document from the plan and checks every step.
+// written in a way the site never writes it. The server builds the document from the plan and checks every step. Where the intent shows
+// (a variant's signature moments), new design made in the same run: a new look of one of the section's blocks (its class added to it), or a
+// block made in the run as a section of its own.
 import { topDivs } from './newpage.mjs';
 
 const attr = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`, 'i').exec(tag)?.[1] ?? '';
@@ -60,7 +62,7 @@ function blockAt(inner, which) { const want = String(which || '').trim().toLower
 const rowShape = (row) => { const cells = topDivs(row.replace(/^<div\b[^>]*>/i, '').replace(/<\/div>$/i, '')); return { cells: cells.length, picture: /<img\b/i.test(row) }; };
 
 // one section of the plan, built: { html } or { error }
-async function sectionOf(entry, i, { original, read, made, used }) {
+async function sectionOf(entry, i, { original, read, made, looks, used }) {
   const where = `Section ${i} of the plan`; let html;
   if (Number.isInteger(entry.from)) { if (entry.from < 0 || entry.from >= original.length) return { error: `${where}: the page has no section ${entry.from} (0 to ${original.length - 1}).` };
     if (used.has(`:${entry.from}`)) return { error: `${where}: section ${entry.from} is in the plan twice.` }; used.add(`:${entry.from}`); html = original[entry.from]; }
@@ -72,6 +74,13 @@ async function sectionOf(entry, i, { original, read, made, used }) {
     if (!blocks.length || blocks.some((n) => !made.includes(n))) return { error: `${where}: a new section holds a block made in this run (${made.join(', ') || 'none yet'}). Every other section is the page's own (from) or copied whole from another of the site's pages (page, section).` };
     html = entry.html.trim(); }
   else return { error: `${where}: each section is {"from": n} (the page's own), {"page": "/path", "section": n} (another page's, whole) or {"html": "…"} (a block made in this run).` };
+  // a new look made in this run (make_look), on one of the section's blocks: its class added to that block
+  const looked = [];
+  for (const lk of [].concat(entry.look || [], entry.looks || [])) { const block = String(lk?.block || '').trim().toLowerCase(), cls = String(lk?.class || '').trim().toLowerCase();
+    if (!looks.some((x) => x.block === block && x.class === cls)) return { error: `${where}: "${cls || '?'}" is no look of ${block || '?'} made in this run (${looks.map((x) => `${x.block} ${x.class}`).join(', ') || 'none yet'}): make it first with make_look.` };
+    const b = blockAt(html, block); if (!b) return { error: `${where}: no block "${block}" in it for the look ${cls} (it has ${blocksOfSection(html).join(', ') || 'none'}).` };
+    const open = /^<div\b[^>]*>/i.exec(b.html)[0]; const have = attr(open, 'class').split(/\s+/).filter(Boolean); if (have.includes(cls)) continue;
+    html = `${html.slice(0, b.start)}${open.replace(/\sclass\s*=\s*"[^"]*"/i, ` class="${[...have, cls].join(' ')}"`)}${html.slice(b.start + open.length)}`; looked.push({ block, class: cls }); }
   const before = blocksOfSection(html).join('|');
   // a block's items swapped for items of the same shape (the site's own content)
   for (const r of [].concat(entry.rows || [])) { const b = blockAt(html, r.block); if (!b) return { error: `${where}: no block "${r.block}" in it (it has ${blocksOfSection(html).join(', ') || 'none'}).` };
@@ -91,17 +100,19 @@ async function sectionOf(entry, i, { original, read, made, used }) {
     const n = count(html, hit); if (n > 1) return { error: `${where}: "${find.slice(0, 80)}" is in it ${n} times; give more of the words around it.` };
     html = html.replace(hit, () => rep); }
   if (blocksOfSection(html).join('|') !== before) return { error: `${where}: its blocks changed (${before.replace(/\|/g, ', ')}). Edits change words, links and pictures; a block's items change with rows.` };
-  return { html };
+  return { html, looked };
 }
 
 // the plan (JSON: an array of sections, or { sections }) → { html: the page's sections, each a <div>, sections, kept, copied } or { error }.
-// original: the page's sections (sectionsOf); read(path): another page's sections, or null; made: the blocks made in this run
-export async function composeVariant(plan, { original = [], read = async () => null, made = [] } = {}) {
+// original: the page's sections (sectionsOf); read(path): another page's sections, or null; made: the blocks made in this run; looks: the
+// looks made in this run ({ block, class })
+export async function composeVariant(plan, { original = [], read = async () => null, made = [], looks = [] } = {}) {
   let p = plan; if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return { error: 'The sections are JSON: an array, one entry per section of the variant, in order.' }; } }
   const list = Array.isArray(p) ? p : p?.sections; if (!Array.isArray(list) || !list.length) return { error: 'The variant has no sections: list them in order, the page\'s own by number ({"from": n}).' };
   if (list.length > 30) return { error: 'At most 30 sections.' };
-  const used = new Set(); const out = [];
-  for (const [i, entry] of list.entries()) { const s = await sectionOf(entry || {}, i, { original, read, made, used }); if (s.error) return s; out.push(`<div>\n${s.html}\n</div>`); }
+  const used = new Set(); const out = []; const looked = [];
+  for (const [i, entry] of list.entries()) { const s = await sectionOf(entry || {}, i, { original, read, made, looks, used }); if (s.error) return s; out.push(`<div>\n${s.html}\n</div>`); looked.push(...s.looked.map((x) => ({ ...x, section: i }))); }
   const kept = list.filter((e) => Number.isInteger(e?.from)).map((e) => e.from); const cut = original.map((_, k) => k).filter((k) => !kept.includes(k));
-  return { html: out.join('\n'), sections: out.length, kept, cut, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`) };
+  return { html: out.join('\n'), sections: out.length, kept, cut, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
+    looked, newBlocks: [...new Set(list.filter((e) => typeof e?.html === 'string').flatMap((e) => blocksOfSection(e.html).map((c) => c.split(/\s+/)[0])).filter((n) => made.includes(n)))] };
 }

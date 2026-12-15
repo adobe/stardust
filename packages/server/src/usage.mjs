@@ -34,8 +34,10 @@ export function usageOf(pages) {
   return u;
 }
 
-// a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null
-export function offPattern(usage, name, looks) {
+// a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null.
+// fresh: looks made in the same run ({ block, class }): new design, on top of a way the site does write the block
+export function offPattern(usage, name, looks, { fresh = [] } = {}) {
+  const mine = new Set(fresh.filter((f) => f?.block === name).map((f) => f.class)); looks = looks.filter((l) => !mine.has(l));
   const x = usage?.[name]; if (!x || x.total < 3) return null; const k = [...looks].sort().join(' '); if (x.combos[k]) return null;
   const known = new Set(Object.keys(x.combos).flatMap((c) => c.split(' ')).filter(Boolean)); const odd = looks.filter((l) => !known.has(l));
   const used = Object.entries(x.combos).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, n]) => `${c || '(no look)'} ${n}`).join(', ');
@@ -45,7 +47,8 @@ export function offPattern(usage, name, looks) {
 // the site's pages, found and read (60 at most, four at a time)
 export async function readUsage({ origin, path = '/', fetch: get = globalThis.fetch }) {
   const plain = (p) => `${origin}${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
-  const text = async (u) => { try { const r = await get(u, { signal: AbortSignal.timeout(8000) }); return r.ok ? r.text() : null; } catch { return null; } };
+  // (an answer from somewhere else, a login page the site redirected to, is no page of the site)
+  const text = async (u) => { try { const r = await get(u, { signal: AbortSignal.timeout(8000) }); if (!r.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; return r.text(); } catch { return null; } };
   let paths = [];
   const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { paths = (JSON.parse(qi).data || []).map((r) => r.path).filter((p) => typeof p === 'string'); } catch {} }
   if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin ? u.pathname : null; } catch { return null; } }).filter(Boolean); }
@@ -58,9 +61,11 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
       const got = await Promise.all(batch.map((p) => text(plain(p))));
       for (const [k, h] of got.entries()) { if (!h) continue; pages.push({ path: batch[k], html: h }); for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], origin); if (u.origin !== origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; }
         if (/\.[a-z0-9]{2,5}$/i.test(p) || seen.has(p) || queue.includes(p)) continue; queue.push(p); } } } }
-  const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path));
-  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), at: new Date().toISOString() };
+  return usageRecordOf(pages);
 }
+// the site's record from its pages' authored markup ({ path, html }), read by the server or, for a site behind a login, by the creator's browser
+export function usageRecordOf(pages) { const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path));
+  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), at: new Date().toISOString() }; }
 
 // the usage of a page's site, from the store when read in the last day
 export async function siteUsage(ctx, site, origin, path, { fetch: get } = {}) {

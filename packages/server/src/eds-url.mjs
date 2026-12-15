@@ -9,8 +9,11 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-// An Edge Delivery Services page's site from its preview or live host: <ref>--<site>--<org>.aem.page|live → { ref, site, org, doc }.
+// An Edge Delivery Services page's site from its preview or live host: <ref>--<site>--<org>.aem.page|live → { ref, site, org, doc }. A site
+// behind a login, previewed through its login proxy (<ref>--<site>--<org>.preview.aem.new), is the same site: { …, proxy: its origin }.
 export function edsOf(url) { let u; try { u = new URL(url); } catch { return null; }
-  const m = /^([a-z0-9-]+)--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/.exec(u.hostname); if (!m) return null;
+  const m = /^([a-z0-9-]+)--([a-z0-9-]+)--([a-z0-9-]+)\.(aem\.page|aem\.live|preview\.aem\.new)$/.exec(u.hostname); if (!m) return null;
   const doc = u.pathname.endsWith('/') ? `${u.pathname}index` : u.pathname.replace(/\.html$/, '');
-  return { ref: m[1], site: m[2], org: m[3], doc }; }
+  return { ref: m[1], site: m[2], org: m[3], doc, ...(m[4] === 'preview.aem.new' ? { proxy: u.origin } : {}) }; }
+// the site's preview address, as its documents name its pictures (never a proxy's, which the pipeline cannot read)
+export const previewOrigin = (url) => { const e = edsOf(url); return e ? `https://${e.ref}--${e.site}--${e.org}.aem.page` : null; };

@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { sectionsOf, composeVariant } from '../src/variant.mjs';
-import { contentOf, findContent, contentText } from '../src/usage.mjs';
+import { contentOf, findContent, contentText, offPattern } from '../src/usage.mjs';
+import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
 
 // a pack as optel.mjs makes it: per device, a dictionary and one record per view (w weight, v visit, a source, b blocks seen, c clicks)
@@ -103,7 +104,8 @@ describe('variants made from what the creator knows', () => {
   test('the plan of every variant, at once; the request says when there is no usage data', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
     const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'Young Families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.' }, { slug: '', title: 'nameless' }]) }, 'p1');
-    assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.' }]);
+    assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.', moments: [] }]);
+    assert.match(r.text, /young-families has no signature moment/);
     assert.match((await host.made(DOC, 'plans', { variants: 'not json' }, 'p2')).text, /not a JSON array/);
     const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host2 = engineHost(ctx2.store); const calls = [];
     const engine = { async start(o) { calls.push(o); host2.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host2.progress(k, s) };
@@ -112,4 +114,199 @@ describe('variants made from what the creator knows', () => {
     assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); assert.equal(calls[0].doc.n, 2);
     // no count given: Stardust makes one for each audience it finds in what the creator gave
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
+});
+
+// Creative variants: each shows its intent through new design at one or two signature moments (a new look of a site's block, or a new block),
+// made in the run and checked as the canvas checks them; the rest of the page stays the page's own.
+describe('variant.mjs: a signature moment, a look made in the run', () => {
+  const original = sectionsOf(PLAIN['/attend']); const looks = [{ block: 'hero', class: 'member-welcome' }];
+  test('a plan step puts the look on that block of the section: its class added, nothing else changed', async () => {
+    const v = await composeVariant([{ from: 0, look: { block: 'hero', class: 'member-welcome' }, edits: [{ find: 'Join us for the day.', replace: 'Welcome back.' }] }, { from: 1 }], { original, looks });
+    assert.ok(v.html, v.error); assert.match(v.html, /<div class="hero member-welcome">/); assert.match(v.html, /Welcome back\./); assert.deepEqual(v.looked, [{ block: 'hero', class: 'member-welcome', section: 0 }]);
+    assert.equal((v.html.match(/class="hero/g) || []).length, 1); });
+  test('only a look made in this run, only on a block the section has', async () => {
+    assert.match((await composeVariant([{ from: 0, look: { block: 'hero', class: 'bold' } }], { original, looks })).error, /"bold" is no look of hero made in this run \(hero member-welcome\): make it first with make_look/);
+    assert.match((await composeVariant([{ from: 1, look: { block: 'hero', class: 'member-welcome' } }], { original, looks })).error, /no block "hero" in it for the look member-welcome \(it has cards/);
+    assert.match((await composeVariant([{ from: 0, look: { block: 'hero', class: 'member-welcome' } }], { original })).error, /none yet/); });
+  test('a block made in the run, as a section of its own; the variant says which', async () => {
+    const v = await composeVariant([{ html: '<div class="member-strip"><div><div><p>Your benefits</p></div></div></div>' }, { from: 0 }], { original, made: ['member-strip'] });
+    assert.deepEqual(v.newBlocks, ['member-strip']); assert.deepEqual(v.cut, [1]); });
+});
+
+describe('the usage check: a look made in the run is new design, not a way the site never writes the block', () => {
+  const usage = { hero: { total: 5, combos: { '': 3, dark: 2 }, examples: {} } };
+  test('offPattern lets a fresh look through on top of a way the site writes the block, and only for its block', () => {
+    assert.match(offPattern(usage, 'hero', ['member-welcome']), /never writes it so/);
+    assert.equal(offPattern(usage, 'hero', ['member-welcome'], { fresh: [{ block: 'hero', class: 'member-welcome' }] }), null);
+    assert.equal(offPattern(usage, 'hero', ['dark', 'member-welcome'], { fresh: [{ block: 'hero', class: 'member-welcome' }] }), null);
+    assert.match(offPattern(usage, 'hero', ['member-welcome'], { fresh: [{ block: 'cards', class: 'member-welcome' }] }), /never writes it so/);
+    assert.match(offPattern(usage, 'hero', ['wide', 'member-welcome'], { fresh: [{ block: 'hero', class: 'member-welcome' }] }), /wide is no look of it/); });
+  test('pageDocOf passes it to the check', () => {
+    const page = { title: 'T', html: '<div><div class="hero member-welcome"><div><div><h1>Hi</h1></div></div></div></div>' };
+    assert.match(pageDocOf(page, { known: new Set(['hero']), usage }).error, /never writes them/);
+    assert.ok(pageDocOf(page, { known: new Set(['hero']), usage, fresh: [{ block: 'hero', class: 'member-welcome' }] }).html); });
+});
+
+describe('the host: a variants run makes its signature moments', () => {
+  const setup = () => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    return { ctx, host: engineHost(ctx.store, {}, { fetch: plainFetch }) }; };
+  test('plan_variants keeps each variant\'s moments, shown in the plan\'s words', async () => {
+    const { ctx, host } = setup();
+    const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'members', title: 'Members', for: 'existing members', what: 'Leads with member benefits.', moments: [{ section: 0, kind: 'look', block: 'hero', name: 'Member Welcome', what: 'A welcome-back hero with a member card', why: 'members see themselves first' }, { kind: 'block', name: 'member-strip', what: 'Shortcuts to benefits' }, { what: 'a third' }, { what: 'a fourth' }] }]) }, 'p1');
+    assert.match(r.text, /^Shown/); assert.doesNotMatch(r.text, /no signature moment/); const e = (await stored(ctx))[0].entries.at(-1);
+    assert.deepEqual(e.plans.items[0].moments[0], { section: 0, kind: 'look', block: 'hero', name: 'member-welcome', what: 'A welcome-back hero with a member card', why: 'members see themselves first' }); assert.equal(e.plans.items[0].moments.length, 3);
+    assert.match(e.text, /member-welcome look of hero: A welcome-back hero/); assert.match(e.text, /new block member-strip/); });
+  test('make_look in a variants run: a look of the block named, scoped to it and checked; then a variant puts it on that block and passes the usage check', async () => {
+    const { ctx, host } = setup();
+    const r = await host.made(DOC, 'look', { block: 'hero', class: 'member-welcome', note: 'A welcome for members.', css: '.member-welcome h1 { color: red; } .hero.member-welcome { padding: 2rem; }' }, 'l1');
+    assert.match(r.text, /Look "member-welcome" made, scoped to \.hero\.member-welcome: put it on the hero of a variant's section with "look": \{"block": "hero", "class": "member-welcome"\}/);
+    const pr = (await stored(ctx))[0].entries.at(-1).proposal; assert.equal(pr.reach.block, 'hero'); assert.equal(pr.reach.look.class, 'member-welcome');
+    assert.ok(pr.ops.every((o) => o.op !== 'style' || o.css.split('}').filter((x) => x.includes('{')).every((rule) => /\.hero\.member-welcome/.test(rule))), 'every rule scoped to the look');
+    const v = await host.made(DOC, 'variant', { slug: 'members', title: 'Attend', intent: 'For members.', signals: 'Given: members', sections: JSON.stringify([{ from: 0, look: { block: 'hero', class: 'member-welcome' } }, { from: 1 }]) }, 'v1');
+    assert.match(v.text, /Variant "members" written/); assert.match(v.text, /Its signature moments: the look member-welcome on hero \(section 0\)/);
+    const ve = (await stored(ctx))[0].entries.at(-1).variant; assert.match(ve.html, /class="hero member-welcome"/); assert.deepEqual(ve.looks, [{ block: 'hero', class: 'member-welcome', section: 0 }]);
+    // a variant with no moment is written, and told it has none
+    assert.match((await host.made(DOC, 'variant', { slug: 'plain', title: 'Attend', intent: 'x', signals: 'y', sections: '[{"from": 1}, {"from": 0}]' }, 'v2')).text, /It has no signature moment/); });
+  test('a look is of one of the site\'s blocks, never of one made in the run, never a look the block has; its script finds it by its class', async () => {
+    const { ctx, host } = setup();
+    assert.match((await host.made(DOC, 'look', { block: 'carousel', class: 'x', note: 'n', css: '.carousel.x{}' }, 'l1')).text, /"carousel" is not one of the site's blocks/);
+    const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), entries: [...thread().entries, { id: 'e_b', author: 'stardust', text: 'b', at: 'x', proposal: { id: 'p_b', ops: [], block: { name: 'member-strip' } } }] }] } });
+    assert.match((await engineHost(ctx2.store, {}, { fetch: plainFetch }).made(DOC, 'look', { block: 'member-strip', class: 'x', note: 'n', css: '.member-strip.x{}' }, 'l2')).text, /was made in this run/);
+    assert.match((await host.made(DOC, 'look', { block: 'hero', class: 'glow', note: 'n', css: '.hero.glow{color:red}', js: 'fetch("https://evil.example/x")' }, 'l3')).text, /script cannot run|must find its blocks/);
+    // a class the block already has on the site takes another name
+    const ctx3 = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { dark: 4 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const r = await engineHost(ctx3.store, {}, { fetch: plainFetch }).made(DOC, 'look', { block: 'hero', class: 'dark', note: 'n', css: '.hero.dark{color:red}' }, 'l4'); assert.match(r.text, /Look "dark-2" made/); void ctx; });
+  test('the set keeps the looks and blocks its variants use, for the canvas to draw them', async () => {
+    const entries = [{ proposal: { reach: { level: 'variant', block: 'hero', classes: ['member-welcome'], look: { class: 'member-welcome', note: 'n' } }, ops: [{ op: 'style', css: '.hero.member-welcome{padding:1rem}' }] } },
+      { proposal: { reach: { level: 'variant', block: 'cards', classes: ['unused'], look: { class: 'unused' } }, ops: [{ op: 'style', css: '.cards.unused{}' }] } },
+      { proposal: { block: { name: 'member-strip', js: 'export default function decorate(){}' }, ops: [{ op: 'style', css: '.member-strip{display:grid}' }] } }];
+    const { variantsMade } = await import('../src/handlers.mjs'); const m = variantsMade(entries);
+    assert.deepEqual(m.looks.map((x) => [x.block, x.class, x.css]), [['hero', 'member-welcome', '.hero.member-welcome{padding:1rem}'], ['cards', 'unused', '.cards.unused{}']]);
+    assert.deepEqual(m.blocks.map((b) => [b.name, b.css]), [['member-strip', '.member-strip{display:grid}']]); });
+});
+
+describe('a written variant\'s own page draws what was made for it', () => {
+  test('variants/written keeps, per variant, the looks and blocks it uses; variants/explain gives them to its page', async () => {
+    const look = { block: 'hero', class: 'member-welcome', note: 'n', css: '.hero.member-welcome{padding:1rem}', js: '' }; const other = { block: 'cards', class: 'retirement-path', note: 'n', css: '.cards.retirement-path{}', js: '' };
+    const set = { id: 'vs_1', folder: '/attend/variants/set-1', at: 'x', variants: [{ path: '/attend/variants/set-1/members', slug: 'members', looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] }, { path: '/attend/variants/set-1/planners', slug: 'planners', looks: [{ block: 'cards', class: 'retirement-path', section: 2 }], blocks: [] }], made: { looks: [look, other], blocks: [] } };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [], [`variants:${PID}`]: [set] } });
+    const origin = new URL(URL_ATTEND).origin; const w = await post(ctx, 'variants/written', { setId: 'vs_1', urls: { '/attend/variants/set-1/members': `${origin}/attend/variants/set-1/members` } }); assert.equal(w.status, 200);
+    const ex = await post(ctx, 'variants/explain', { url: `${origin}/attend/variants/set-1/members` }); assert.deepEqual(ex.body.variant.made, { looks: [look], blocks: [] });
+    const ex2 = await post(ctx, 'variants/explain', { url: `${origin}/attend/variants/set-1/planners` }); assert.deepEqual(ex2.body.variant.made.looks.map((x) => x.class), ['retirement-path']); });
+});
+
+describe('a look for a variant is written on the block as the site draws it', () => {
+  const rendered = [{ block: 'hero', classes: ['dark'], html: '<div class="hero dark block" data-block-name="hero"><div class="hero-inner"><h1>Hi</h1><p class="button-container"><a class="button">Go</a></p></div></div>', css: '.hero .hero-inner { display: grid; }' }];
+  test('unmatched names the classes of a look that are nowhere in the drawn markup, never its own, its state classes or values', async () => {
+    const { unmatched } = await import('../src/handlers.mjs');
+    assert.equal(unmatched('.hero.member-welcome .hero-inner { padding: .5rem } .hero.member-welcome .button:hover { color: red } .hero.member-welcome.is-open {}', rendered, 'hero', 'member-welcome'), '');
+    assert.match(unmatched('.hero.member-welcome .hero-content h1 { margin: 0 } .hero.member-welcome .cta-list a {}', rendered, 'hero', 'member-welcome'), /nowhere in the hero block as the site draws it: \.hero-content, \.cta-list \(read_block/);
+    assert.equal(unmatched('.cards.x .nope {}', rendered, 'cards', 'x'), '', 'no drawn markup for it: nothing to say'); });
+  test('make_look in a variants run says so in its check; the request keeps the page\'s blocks as drawn', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const r = await host.made({ ...DOC, rendered }, 'look', { block: 'hero', class: 'member-welcome', note: 'n', css: '.hero.member-welcome .hero-copy { color: red; }' }, 'l1');
+    assert.match(r.text, /Look "member-welcome" made[\s\S]*Check: [\s\S]*\.hero-copy/); });
+});
+
+describe('a review that fixes a look', () => {
+  test('a look revised after looking (no page changed) comes back with the set\'s pieces, and the stored set keeps the revision', async () => {
+    const lookEntry = (css, id, callId) => ({ id, author: 'stardust', text: 'l', at: `2026-01-01T10:0${id.slice(-1)}:00Z`, proposal: { id: `p${id}`, callId, ops: [{ op: 'style', css }], reach: { level: 'variant', block: 'hero', classes: ['member-welcome'], look: { class: 'member-welcome', note: 'n' } } } });
+    const variant = { id: 'e_v', author: 'stardust', text: 'v', at: '2026-01-01T10:02:00Z', variant: { setId: 'vs_1', path: '/attend/variants/set-1/members', slug: 'members', title: 'A', html: '<body></body>', looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] } };
+    const t = { ...thread(), engine: { conv: 7, sub: 1, done: true }, entries: [...thread().entries, lookEntry('.hero.member-welcome{display:grid}', 'e_1', 'c1'), variant] };
+    const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC, rendered: [] }, at: 'x', variants: [{ path: variant.variant.path, slug: 'members', looks: variant.variant.looks, blocks: [] }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{display:grid}' }], blocks: [] } };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const engine = { async start(o) { await host.made(o.doc, 'look', { block: 'hero', class: 'member-welcome', note: 'fixed', css: '.hero.member-welcome .x{color:red}' }, 'c9'); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; },
+      tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Fixed the look.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members: the hero spills'] } }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const rv = ev.find((x) => x.type === 'revised'); assert.deepEqual(rv.pages, [], 'no page changed'); assert.match(rv.made.looks[0].css, /\.hero\.member-welcome \.x/);
+    assert.match((await ctx.store.get(`variants:${PID}`))[0].made.looks[0].css, /\.hero\.member-welcome \.x/); });
+});
+
+describe('Stardust sees the page before it designs its variants', () => {
+  test('the request carries the page as it is drawn: its measured outline, and pictures of it when the extension took them', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const pic = { data: 'iVBORw0KGgo'.padEnd(400, 'A'), label: 'The page as it is drawn today (desktop): the top' };
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'two', context: 'Group A', n: 2, outline: ['At 1440px wide (a desktop), 4000px tall in all:', 'Section 0 (hero): 900px tall; ground a video filling it; heading "Pioneers" 64px rgb(255, 255, 255)'], pictures: [pic, { data: '<svg>', label: 'bad' }] }); for await (const _ of r.stream); });
+    const input = calls[0].input; assert.ok(Array.isArray(input)); assert.match(input[0].text, /The page as it is drawn, measured \(its sections numbered as above\):\nAt 1440px wide[\s\S]*Section 0 \(hero\): 900px tall; ground a video filling it/);
+    assert.match(input[0].text, /1 picture of the page as it is drawn comes with this request/); assert.deepEqual(input.slice(1).map((x) => x.type), ['text', 'image']); assert.equal(input[1].text, pic.label); });
+  test('the review asks for the new looks and blocks first', async () => {
+    const t = { ...thread(), engine: { conv: 7, sub: 1, done: true } }; const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC }, at: 'x', variants: [], made: { looks: [], blocks: [] } };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Right.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members, the new look member-welcome of hero (phone): 3 pictures draw as one flat colour'] } }); for await (const _ of r.stream); });
+    assert.match(calls[0].input[0].text, /its new looks and blocks first \(on a desktop and on a phone\)[\s\S]*make_look \(the same block and class/); assert.match(calls[0].input[0].text, /draw as one flat colour/); });
+});
+
+describe('sharing a set of variants before its code is on GitHub', () => {
+  const origin = new URL(URL_ATTEND).origin; const vpath = '/attend/variants/set-1/members';
+  const set = () => ({ id: 'vs_1', folder: '/attend/variants/set-1', at: '2026-01-01', variants: [{ path: vpath, slug: 'members', url: `${origin}${vpath}`, looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{}' }], blocks: [] } });
+  test('a set is its space\'s until shared; shared, every space sees it on the canvas and its variant pages draw its pieces; unshared, it is its space\'s again', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [], [`variants:${PID}:sp_mine`]: [set()] } });
+    await post(ctx, 'variants/written', { space: 'sp_mine', setId: 'vs_1', urls: {} });
+    const seeOthers = async () => (await post(ctx, 'variants', { space: 'sp_other' })).body.sets; const explainOther = async () => (await post(ctx, 'variants/explain', { space: 'sp_other', url: `${origin}${vpath}` })).body.variant;
+    assert.deepEqual(await seeOthers(), []); assert.equal(await explainOther(), null);
+    assert.ok((await post(ctx, 'variants/explain', { space: 'sp_mine', url: `${origin}${vpath}` })).body.variant.made.looks.length, 'its own space sees it');
+    const r = await post(ctx, 'variants/share', { space: 'sp_mine', setId: 'vs_1', shared: true }); assert.equal(r.body.sets[0].shared, true);
+    const others = await seeOthers(); assert.deepEqual(others.map((x) => [x.id, x.fromOthers, x.shared]), [['vs_1', true, true]]); assert.equal(others[0].made.looks[0].class, 'member-welcome'); assert.equal(others[0].space, undefined);
+    assert.equal((await explainOther()).made.looks[0].class, 'member-welcome');
+    assert.equal((await post(ctx, 'variants', { space: 'sp_mine' })).body.sets.filter((x) => x.id === 'vs_1').length, 1, 'its own space lists it once');
+    // a revision after sharing reaches the others too
+    const sets = await ctx.store.get(`variants:${PID}:sp_mine`); sets[0].made.looks[0].css = '.hero.member-welcome{color:red}'; await ctx.store.put(`variants:${PID}:sp_mine`, sets);
+    await post(ctx, 'variants/written', { space: 'sp_mine', setId: 'vs_1', urls: {} }); assert.match((await explainOther()).made.looks[0].css, /color:red/); assert.match((await seeOthers())[0].made.looks[0].css, /color:red/);
+    await post(ctx, 'variants/share', { space: 'sp_mine', setId: 'vs_1', shared: false }); assert.deepEqual(await seeOthers(), []); assert.equal(await explainOther(), null);
+    assert.equal((await post(ctx, 'variants/share', { space: 'sp_other', setId: 'vs_1', shared: true })).status, 404, 'only its own space shares it'); });
+});
+
+describe('a look written on the block\'s classes, not on positions', () => {
+  test('positional names a look that finds the markup by position; one such selector, or classes alone, says nothing', async () => {
+    const { positional } = await import('../src/handlers.mjs');
+    assert.match(positional('.hero.x.x > :has(h1) > div { padding: 0 } .hero.x.x p:last-child a { color: red } .hero.x.x .button { color: red }'), /^2 of its selectors find the markup by position \(:has\(, > div, :last-child\)/);
+    assert.equal(positional('.hero.x.x .button { color: red } .hero.x.x li:nth-child(2) { margin: 0 }'), '');
+    assert.equal(positional('.cards.x.x .cards-card-body h3 { font-size: 2rem } @media (width > 600px) { .cards.x.x .cards-card-image { width: 40% } }'), ''); });
+  test('make_look in a variants run says so in its check', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const r = await host.made(DOC, 'look', { block: 'hero', class: 'plan', note: 'n', css: '.hero.plan p:last-child a { color: red; } .hero.plan > div > div { padding: 0; }' }, 'l1');
+    assert.match(r.text, /Check: [\s\S]*find the markup by position/); });
+});
+
+describe('a variants run keeps its pieces to its set', () => {
+  test('its looks and blocks never go in the site\'s list of changes (they would show on every page and fight a later run\'s look of the same name)', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    await host.made(DOC, 'look', { block: 'hero', class: 'member-welcome', note: 'n', css: '.hero.member-welcome { padding: 1rem; }' }, 'l1');
+    const changes = await post(ctx, 'site/changes', {}); assert.deepEqual(changes.body.changes, []); });
+});
+
+describe('a site behind a login: read by the creator\'s browser', () => {
+  test('a login proxy\'s address is the site; its pictures are written with the site\'s preview address', async () => {
+    const { edsOf, previewOrigin } = await import('../src/eds-url.mjs');
+    assert.deepEqual(edsOf('https://main--web--acme.preview.aem.new/about'), { ref: 'main', site: 'web', org: 'acme', doc: '/about', proxy: 'https://main--web--acme.preview.aem.new' });
+    assert.equal(edsOf('https://main--x--acme.aem.page/').proxy, undefined); assert.equal(previewOrigin('https://main--x--acme.preview.aem.new/a'), 'https://main--x--acme.aem.page');
+    const d = pageDocOf({ title: 'T', html: '<div><p><img src="./media_1a2b.jpg?width=750" alt="a"></p></div>' }, { site: 'https://main--x--acme.preview.aem.new/attend' });
+    assert.match(d.html, /<img src="https:\/\/main--x--acme\.aem\.page\/media_1a2b\.jpg\?width=750" alt="a">/); });
+  test('a read the server cannot make (a 401, or a redirect to a login) is asked of the browser through the run, and its answer is the page', async () => {
+    const login = async (u) => { const r = new Response('<html>login</html>', { status: 200 }); Object.defineProperty(r, 'redirected', { value: true }); Object.defineProperty(r, 'url', { value: 'https://login.example/x' }); return String(u).includes('/other') ? r : new Response('', { status: 401 }); };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: login, relayMs: 2000 });
+    const doc = { ...DOC, url: 'https://main--demo--example.preview.aem.new/attend' };
+    const asked = host.sections(doc, '/other'); for (let i = 0; i < 40 && !host.progress(doc); i += 1) await new Promise((r) => setTimeout(r, 25));
+    const p = host.progress(doc); assert.deepEqual(p.relays.map((x) => x.path), ['/other.plain.html']);
+    assert.equal(host.relayAnswer(p.relays[0].id, { status: 200, body: PLAIN['/other'], type: 'text/html' }), true);
+    assert.match(await asked, /The sections of \/other[\s\S]*Our partners/); assert.deepEqual(host.progress(doc)?.relays || [], [], 'answered: no longer asked');
+    // no answer in time: the run goes on without the page
+    const host2 = engineHost(ctx.store, {}, { fetch: login, relayMs: 50 }); assert.match(await host2.sections(doc, '/third'), /Nothing could be read at \/third/);
+    // another origin is never asked of the browser
+    assert.equal(host.relayAnswer('nope', { body: 'x' }), false); });
+  test('the page\'s own content as the browser sent it is what the run builds from; the site\'s map read in the browser is kept', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const calls = []; const host = engineHost(ctx.store, {}, { fetch: async () => new Response('', { status: 401 }) });
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host.progress(k, s), relay: (id, a) => host.relayAnswer(id, a) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], plain: PLAIN['/attend'] }); for await (const _ of r.stream); });
+    assert.match(calls[0].input, /Section 0: hero[\s\S]*Join us for the day/); assert.equal(calls[0].doc.ownPlain, PLAIN['/attend']);
+    const v = await host.made({ ...calls[0].doc }, 'variant', { slug: 'a', title: 'A', intent: 'i', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'v1'); assert.match(v.text, /Variant "a" written/);
+    const pages = [{ path: '/attend', html: PLAIN['/attend'] }, { path: '/other', html: PLAIN['/other'] }];
+    const r = await post(ctx, 'site/read', { pages }); assert.deepEqual(r.body, { have: true, pages: 2 }); assert.equal((await post(ctx, 'site/read', {})).body.have, true);
+    assert.equal((await post(ctx, 'engine/relay', { id: 'nope', status: 200, body: 'x' })).body.ok, false); });
 });

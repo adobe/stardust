@@ -13,7 +13,9 @@
 // the object's class, so the Worker's module loads where cloudflare:workers does not (Node tests).
 const engineStub = (env) => (!env.SL_ENGINE_DO || env.SL_ENGINE === 'off' ? null : env.SL_ENGINE_DO.getByName('stardust'));
 export const engineProxy = (env) => { const stub = engineStub(env); if (!stub) return null;
-  return { start: (o) => stub.start(o), tools: (id) => stub.tools(id), partial: (id) => stub.partial(id), wait: (id) => stub.wait(id), answer: (c, id) => stub.answer(c, id), progress: (key, since) => stub.progress(key, since) }; };
+  return { start: (o) => stub.start(o), tools: (id) => stub.tools(id), partial: (id) => stub.partial(id), wait: (id) => stub.wait(id), answer: (c, id) => stub.answer(c, id), progress: (key, since) => stub.progress(key, since),
+    // (an object still on older code, for minutes after a deploy, has no relay: the read goes without the page)
+    relay: (id, a) => Promise.resolve().then(() => stub.relay(id, a)).catch(() => false) }; };
 
 // Threads are written on both sides: by the Worker's requests (a new request, the creator's entries) and by the runs in the Durable Object
 // (their plans, variants, answers). KV can take a minute to show a write made elsewhere: a run started right after another one read the
