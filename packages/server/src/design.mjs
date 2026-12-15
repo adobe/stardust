@@ -156,6 +156,8 @@ const ROLE_OF = [['link', /arrow[- ]link|\blinks?\b/i], ['button', /\bbuttons?\b
 const rolesIn = (s) => ROLE_OF.filter(([, re]) => re.test(s)).map(([r]) => r);
 const pxIn = (s) => [...String(s).matchAll(/(\d+(?:\.\d+)?)px(?!\s*(?:tall|wide|high|width|height|padding|gap|margin|font|type|text|line))/gi)].map((m) => Number(m[1]));
 // a text's clauses (by sentence, comma, semicolon), each with the roles it names, else its sentence's
+// the radii a clause gives: its parts (by comma) not about padding, type or borders ("16px 40px padding", "600 16px", "14px/700", "1px border")
+const cornerPx = (c) => c.split(/,\s*/).filter((x) => !/padding|margin|gap|font|border|weight|line-height|tall|wide|\b[1-9]00\s+\d+px|\d+px\s*\/\s*\d/i.test(x)).flatMap(pxIn);
 // (a clause that names none is its heading's: "small controls 5px" after "Cards: 25px;" is not a card's)
 const clausesOf = (text, head = []) => String(text).split(/\n|(?<=\.)\s+|;\s*/).map((c) => ({ c, roles: rolesIn(c).length ? rolesIn(c) : head }));
 // the design system's corners by role, from DESIGN.md: its front matter's components (rounded, a reference resolved through its rounded group
@@ -169,9 +171,9 @@ export function shapesOf(pack) {
     add(role, ref ? tokenPx(ref[1]) : (pxIn(c.rounded)[0] ?? (c.rounded.trim() === '0' ? 0 : undefined))); }
   const secs = pack?.design?.sections || {}; const named = (n) => Object.entries(secs).filter(([k]) => k.toLowerCase().startsWith(n)).map(([, v]) => v).join('\n');
   // the Shapes text: every sentence is about corners; the Components text: the lines that say so, under the heading that names the part
-  for (const { c, roles: r } of clausesOf(named('shape'))) if (!/border|outline|hairline|offset|shadow/i.test(c) || /corner|round|radius/i.test(c)) for (const n of pxIn(c)) { if (r.length === 1) add(r[0], n); else allowed.add(n); }
+  for (const { c, roles: r } of clausesOf(named('shape'))) if (!/border|outline|hairline|offset|shadow/i.test(c) || /corner|round|radius/i.test(c)) for (const n of cornerPx(c)) { if (r.length === 1) add(r[0], n); else allowed.add(n); }
   let head = []; for (const line of named('component').split('\n')) { const h = /^#{3,}\s+(.+)$/.exec(line); if (h) { head = rolesIn(h[1]); continue; }
-    for (const { c, roles: r } of clausesOf(line, head)) { if (!/corner|round|radius|shape/i.test(c)) continue; for (const n of pxIn(c)) { if (r.length === 1) add(r[0], n); else allowed.add(n); } } }
+    for (const { c, roles: r } of clausesOf(line, head)) { if (!/corner|round|radius|shape/i.test(c)) continue; for (const n of cornerPx(c)) { if (r.length === 1) add(r[0], n); else allowed.add(n); } } }
   const elev = `${named('elevation')}\n${named('component')}`; const lifts = /card[^.\n]*(shadow|lift)|(shadow|lift)[^.\n]*card/i.test(elev) ? 'card' : null;
   return { roles: Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, [...v].sort((a, b) => a - b)])), allowed: [...allowed].sort((a, b) => a - b), pill: /\bpills?\b/i.test(named('shape')), lifts };
 }
