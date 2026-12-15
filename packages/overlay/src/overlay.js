@@ -1062,7 +1062,7 @@
     for (const el of document.querySelectorAll('main [data-block-name]')) { const n = el.dataset.blockName; if (seen.has(n) || !BLOCK_RE.test(n) || el.closest('.sl-pv, [data-sl-chrome]')) continue; seen.add(n);
       const c = el.cloneNode(true); c.querySelectorAll('svg, script, style, source, noscript, iframe, video').forEach((x) => x.replaceWith(document.createComment(x.localName)));
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
-      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 6000), css: String(cssOfBlock(n) || '').slice(0, 6000) }); if (out.length >= 14) break; }
+      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 14) break; }
     return out; };
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
@@ -1145,18 +1145,31 @@
     for (const l of made.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) out.push({ el, what: `the new look ${l.class} of ${l.block}` });
     for (const b of made.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) out.push({ el, what: `the new block ${b.name}` });
     return out.slice(0, 4); };
+  // an element named as its markup has it, for a finding the agent can act on: tag, classes, label, words
+  const pvName = (k) => `${k.localName}${[...k.classList].filter((c) => !/^sl-/.test(c)).slice(0, 3).map((c) => `.${c}`).join('')}${k.getAttribute('aria-label') ? `[aria-label="${k.getAttribute('aria-label').slice(0, 30)}"]` : ''}${k.textContent.trim() ? ` "${k.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)}"` : ''}`;
   function pvPieceFindings({ el, what }, label, dev) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
-    let flat = 0; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
+    let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
         const d = x.getImageData(0, 0, 24, 24).data; let lo = 255, hi = 0, n = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; n += 1; const y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; lo = Math.min(lo, y); hi = Math.max(hi, y); }
-        if (n > 120 && hi - lo < 6) flat += 1; } catch {} }
-    if (flat) out.push(`${at}: ${flat} picture${flat === 1 ? '' : 's'} draw${flat === 1 ? 's' : ''} as one flat colour (a filter or a ground over it hides what it shows)`);
+        if (n > 120 && hi - lo < 6) { flat += 1; flats.push(`img${img.alt ? `[alt="${img.alt.slice(0, 30)}"]` : ''} in ${pvName(img.parentElement)}`); } } catch {} }
+    if (flat) out.push(`${at}: ${flat} picture${flat === 1 ? '' : 's'} draw${flat === 1 ? 's' : ''} as one flat colour (a filter or a ground over it hides what it shows): ${flats.slice(0, 3).join('; ')}`);
     const r = el.getBoundingClientRect(); if (dev === 'desktop' && r.width > 600) { let l = Infinity, rt = -Infinity; for (const k of el.querySelectorAll('*')) { const b = k.getBoundingClientRect(); if (b.width < 4 || b.height < 4 || b.width > r.width * 0.97) continue; l = Math.min(l, b.left); rt = Math.max(rt, b.right); }
       const used = rt > l ? (rt - l) / r.width : 1; if (used < 0.5) out.push(`${at}: its content sits in ${Math.round(used * 100)}% of its ${Math.round(r.width)}px width, the rest empty (right only if meant)`); }
-    let empty = 0; for (const k of [el, ...el.querySelectorAll('*')]) { if (k.textContent.trim() || k.matches('img, svg, video, picture, canvas, iframe, input') || k.querySelector('img, svg, video, picture, canvas, iframe, input')) continue;
+    // a control drawn with an icon only (a scroll arrow, a carousel's arrows): not empty, but its icon must show on its ground (an icon drawn
+    // by a mask takes its background colour; a picture icon is the flat-picture measure's)
+    const glyph = (k) => { for (const n of [k, ...k.querySelectorAll('*')]) for (const ps of ['::before', '::after']) { const st = win.getComputedStyle(n, ps); if (st.content && st.content !== 'none' && st.content !== 'normal') return { color: st.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(st.backgroundColor) ? st.backgroundColor : st.color, img: /url\(/.test(st.backgroundImage) || /url\(/.test(st.content) }; } return null; };
+    const groundOf = (k) => { for (let n = k; n && n !== el.ownerDocument.documentElement; n = n.parentElement) { const c = win.getComputedStyle(n).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+    const lumOf = (c) => { const v = (/rgba?\(([^)]+)\)/.exec(c)?.[1] || '255,255,255').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number).map((x) => { const t = x / 255; return t <= 0.03928 ? t / 12.92 : ((t + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    let lost = 0; const losts = []; const controls = new Set([...(el.matches('a, button') ? [el] : []), ...el.querySelectorAll('a, button, [role="button"]')].filter((k) => !k.textContent.trim() && k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && !k.querySelector('img, svg, picture, video')));
+    for (const k of controls) { const g = glyph(k); if (!g || g.img) continue; const a = lumOf(g.color), b = lumOf(groundOf(k)); if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < 1.6) { lost += 1; losts.push(pvName(k)); } }
+    if (lost) out.push(`${at}: ${lost} control${lost === 1 ? '' : 's'} drawn with an icon only, the icon in about its ground's colour so it cannot be seen: ${losts.slice(0, 3).join('; ')} (give its icon a colour that shows, or hide the control by its class when the look does not need it)`);
+    let empty = 0; const empties = []; for (const k of [el, ...el.querySelectorAll('*')]) { if (k.textContent.trim() || controls.has(k) || k.closest('a, button, [role="button"]') && [...controls].some((c) => c.contains(k)) || k.matches('img, svg, video, picture, canvas, iframe, input') || k.querySelector('img, svg, video, picture, canvas, iframe, input') || glyph(k)) continue;
       if (k.offsetWidth * k.offsetHeight < 900 || k.offsetParent === null) continue; const st = win.getComputedStyle(k); if (st.visibility === 'hidden') continue;
-      if (!/rgba\(0, 0, 0, 0\)|transparent/.test(st.backgroundColor) || (parseFloat(st.borderTopWidth) > 0 && st.borderTopStyle !== 'none')) empty += 1; }
-    if (empty) out.push(`${at}: ${empty} empty box${empty === 1 ? '' : 'es'} with a ground or a border and nothing in ${empty === 1 ? 'it' : 'them'}`);
+      if (!/rgba\(0, 0, 0, 0\)|transparent/.test(st.backgroundColor) || (parseFloat(st.borderTopWidth) > 0 && st.borderTopStyle !== 'none')) { empty += 1; empties.push(`${pvName(k)} ${k.offsetWidth}×${k.offsetHeight}`); } }
+    if (empty) out.push(`${at}: ${empty} empty box${empty === 1 ? '' : 'es'} with a ground or a border and nothing in ${empty === 1 ? 'it' : 'them'}: ${empties.slice(0, 3).join('; ')}`);
+    // words set too small to read (a look that shrank the block's type)
+    const small = []; { const tw = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let n = tw.nextNode(); n; n = tw.nextNode()) { const k = n.parentElement; if (!k || n.textContent.trim().length <= 20 || small.includes(k) || k.offsetParent === null) continue; if (parseFloat(win.getComputedStyle(k).fontSize) < 13) small.push(k); } }
+    if (small.length) out.push(`${at}: ${small.length} text${small.length === 1 ? '' : 's'} set below 13px, too small to read: ${small.slice(0, 2).map((k) => `${pvName(k)} at ${Math.round(parseFloat(win.getComputedStyle(k).fontSize))}px`).join('; ')}`);
     // text drawn over other text (a layout the look broke): two texts, neither inside the other, a third of the smaller over the other
     const texts = [...el.querySelectorAll('h1, h2, h3, h4, h5, h6, p, a, li, span, button')].filter((k) => k.offsetParent !== null && [...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && win.getComputedStyle(k).opacity !== '0' && win.getComputedStyle(k).visibility !== 'hidden')
       .slice(0, 80).map((k) => ({ k, b: k.getBoundingClientRect() })).filter((x) => x.b.width > 4 && x.b.height > 4);

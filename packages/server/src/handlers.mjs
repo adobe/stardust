@@ -413,7 +413,7 @@ function variantsData(ctx, page, url, body) { const src = dataSource(url, ctx.pr
 async function* tapEntries(gen, into) { let r; while (!(r = await gen.next()).done) { const ev = r.value; if (ev?.type === 'result' && ev.entry?.id) into.set(ev.entry.id, ev.entry); yield ev; } return r.value; }
 // the page's blocks as the site draws them (the overlay's first instance of each): for the looks a variant needs, written on that markup
 const renderedOf = (list) => (Array.isArray(list) ? list : []).filter((r) => typeof r?.block === 'string' && BLOCK_NAME.test(r.block)).slice(0, 16)
-  .map((r) => ({ block: r.block, classes: (Array.isArray(r.classes) ? r.classes : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8), html: clip(r.html, 6000), css: clip(r.css, 6000) }));
+  .map((r) => ({ block: r.block, classes: (Array.isArray(r.classes) ? r.classes : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8), html: clip(r.html, 9000), css: clip(r.css, 7000) }));
 // a look's classes that match nothing in its block as the site draws it (a selector written on a guess at the markup): what to say, else ''
 export function unmatched(css, rendered, block, cls) { const r = (rendered || []).find((x) => x.block === block); if (!r?.html) return '';
   const have = new Set([...r.html.matchAll(/\sclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean)); const said = new Set([block, cls, 'block', ...r.classes]);
