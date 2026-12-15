@@ -272,3 +272,10 @@ describe('a look written on the block\'s classes, not on positions', () => {
     const r = await host.made(DOC, 'look', { block: 'hero', class: 'plan', note: 'n', css: '.hero.plan p:last-child a { color: red; } .hero.plan > div > div { padding: 0; }' }, 'l1');
     assert.match(r.text, /Check: [\s\S]*find the markup by position/); });
 });
+
+describe('a variants run keeps its pieces to its set', () => {
+  test('its looks and blocks never go in the site\'s list of changes (they would show on every page and fight a later run\'s look of the same name)', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    await host.made(DOC, 'look', { block: 'hero', class: 'member-welcome', note: 'n', css: '.hero.member-welcome { padding: 1rem; }' }, 'l1');
+    const changes = await post(ctx, 'site/changes', {}); assert.deepEqual(changes.body.changes, []); });
+});

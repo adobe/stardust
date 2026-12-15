@@ -271,7 +271,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (elsewhere) for (const x of threads.flatMap((th) => th.entries)) if (x.proposal?.id === elsewhere && !same.includes(x)) same.push(x);
     if (same.length) { e.proposal.replaces = same.map((x) => x.proposal.id); for (const x of same) { x.proposal.replacedBy = e.proposal.id; x.proposal.shown = false; } }
     t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
-    if (reach && /^(block|variant|style)$/.test(reach.level)) { const off = new Set([...same.map((x) => x.proposal.id), ...(elsewhere ? [elsewhere] : [])]);
+    // (a variants run's looks and blocks are its set's: drawn in its frames and on its own pages from the set, never in the site's list, where
+    // they would show on every page of the space and a later run's look of the same name would fight them)
+    if (reach && /^(block|variant|style)$/.test(reach.level) && doc.kind !== 'variants') { const off = new Set([...same.map((x) => x.proposal.id), ...(elsewhere ? [elsewhere] : [])]);
       await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(made ? { block: made } : {}), note: e.proposal.note, shown: true, at: now() }]); }
     if (asLook) return { text: `Look "${asLook.class}" ${same.some((x) => (x.proposal.block?.contract?.looks || []).some((l) => (l.class || l.name) === asLook.class)) ? 'revised' : 'added'} to ${made.name}, drawn beside its other looks.${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` };
     if (made) return { text: `Block "${made.name}" ${same.length ? 'revised' : 'made'} and drawn on the canvas.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...more].length ? ` Check: ${[...ck.findings, ...more].join('; ')}.` : ''}` };
