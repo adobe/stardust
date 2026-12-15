@@ -42,6 +42,21 @@ or attachments, and the repair round after the page check, still take the one-ca
   on and the rules it bends. A save module writes the set (`pages/write` with `pages`: every document, their new blocks on one branch);
   the canvas then shows the original and the variants as frames, desktop or phone, to select and open, each with its card (why it is
   there), which the variant's own page shows too (`variants/explain`).
+- **Variants show their intent through design.** `plan_variants` gives each variant one or two signature moments: where its intent becomes
+  visible, as a new look of one of the site's blocks or a new block when none fits, and why (shown in the plan card, the chat and the
+  frame). The run makes them: `make_look` names the block it is a look of (with the canvas's checks: the look's class, its scope, the
+  tokens, its script), `read_block` reads each block as the page draws it (the overlay sends its first instance's markup and CSS; a look's
+  class that matches nothing in it is named in the check), and a plan step puts a look on a section's block (`"look": {"block", "class"}`);
+  a block made in the run is a section of its own (`{"html"}`). The usage check accepts looks made in the same run, for their block only;
+  everywhere else the page's own sections and their looks stay the rule. Before designing, the run sees the page as it is drawn: its
+  outline measured on the canvas (each section's height, ground, type, pictures, columns) and, with the extension, pictures of it.
+- **New pieces are drawn at once, before any code is on the site.** A set keeps the looks and blocks its variants use (`made`); the canvas
+  adds their CSS and runs their modules in the frames (same origin), while a variant is built and once it is written, and a variant's own
+  page draws its pieces from `variants/explain`. Variants stay on the page's own address, so measuring, the phone view and the review see
+  them whole. Written with the set, their code (each look's CSS added to its block's stylesheet and declared in its contract, the new
+  blocks whole) goes on the set's branch and becomes a pull request for the code owner (`pages/write`, and `pages/code` when a review
+  revises a look); without a GitHub token they stay drawn live. The review looks at the new pieces first, close up on a desktop and on a
+  phone, measured for a picture turned into one flat colour, a block that uses only part of its width and an empty box with a ground.
 - **While a look or a block is being made** the designer sees it come: the agent first calls `plan` on its own (the look's name, what it
   changes, its colours as swatches from the tokens, the rule it bends), which sets a frame for it on the canvas, marked as being made;
   it builds a look in layers (colours and grounds, then layout and type, then hover and motion), each drawn as it lands; and while a make

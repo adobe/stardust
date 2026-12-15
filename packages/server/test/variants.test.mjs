@@ -222,3 +222,21 @@ describe('a review that fixes a look', () => {
     const rv = ev.find((x) => x.type === 'revised'); assert.deepEqual(rv.pages, [], 'no page changed'); assert.match(rv.made.looks[0].css, /\.hero\.member-welcome \.x/);
     assert.match((await ctx.store.get(`variants:${PID}`))[0].made.looks[0].css, /\.hero\.member-welcome \.x/); });
 });
+
+describe('Stardust sees the page before it designs its variants', () => {
+  test('the request carries the page as it is drawn: its measured outline, and pictures of it when the extension took them', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const pic = { data: 'iVBORw0KGgo'.padEnd(400, 'A'), label: 'The page as it is drawn today (desktop): the top' };
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'two', context: 'Group A', n: 2, outline: ['At 1440px wide (a desktop), 4000px tall in all:', 'Section 0 (hero): 900px tall; ground a video filling it; heading "Pioneers" 64px rgb(255, 255, 255)'], pictures: [pic, { data: '<svg>', label: 'bad' }] }); for await (const _ of r.stream); });
+    const input = calls[0].input; assert.ok(Array.isArray(input)); assert.match(input[0].text, /The page as it is drawn, measured \(its sections numbered as above\):\nAt 1440px wide[\s\S]*Section 0 \(hero\): 900px tall; ground a video filling it/);
+    assert.match(input[0].text, /1 picture of the page as it is drawn comes with this request/); assert.deepEqual(input.slice(1).map((x) => x.type), ['text', 'image']); assert.equal(input[1].text, pic.label); });
+  test('the review asks for the new looks and blocks first', async () => {
+    const t = { ...thread(), engine: { conv: 7, sub: 1, done: true } }; const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC }, at: 'x', variants: [], made: { looks: [], blocks: [] } };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Right.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members, the new look member-welcome of hero (phone): 3 pictures draw as one flat colour'] } }); for await (const _ of r.stream); });
+    assert.match(calls[0].input[0].text, /its new looks and blocks first \(on a desktop and on a phone\)[\s\S]*make_look \(the same block and class/); assert.match(calls[0].input[0].text, /draw as one flat colour/); });
+});
