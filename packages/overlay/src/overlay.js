@@ -2163,7 +2163,7 @@
   const needSignIn = () => AUTH.on && MODE === 'viewer' && !imsSigned && !API_LOCAL;
   const signInHint = () => (FORWARDED ? 'Who is signed in could not be checked' : imsOn ? `${AUTH.label} to save versions` : 'Saving versions needs a sign-in this host does not offer');
   const authSignIn = () => { if (FORWARDED || !AUTH.url) return; const st = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); sessionStorage.setItem('sl:auth:state', st); track('signin'); flushTrack();
-    location.href = `${AUTH.url}/?back=${encodeURIComponent(location.href)}&state=${st}`; };
+    location.href = `${AUTH.url}/?back=${encodeURIComponent(location.href)}&state=${st}&api=${encodeURIComponent(API)}`; }; // the server the session is for (a sign-in website may serve more than one)
   function forwardedProblem(message) { if (!FORWARDED || forwardedOut) return; forwardedProblemText = String(message || 'Could not check the sign-in.').slice(0, 200); imsSigned = false; imsProfile = null; const b = $('.ims');
     if (b) { b.classList.remove('on'); b.classList.toggle('hidden', forwardedPersonMissing); b.title = 'Who is signed in could not be checked'; b.innerHTML = I.user; } if (S.page) toast(forwardedProblemText, 6000); }
   function forwardedProblemShow() { if (forwardedProblemText && S.page) toast(forwardedProblemText, 6000); }
