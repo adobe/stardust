@@ -1005,7 +1005,9 @@
     if (st.textContent !== css) st.textContent = css; if (doc.head.lastElementChild !== st) doc.head.append(st); // after the site's stylesheets, as they load
     // a look's behaviour, once per frame's page (a classic script in the frame, finding its blocks there)
     for (const lk of made.looks) { if (!lk.js || !doc.querySelector(`.${CSS.escape(lk.block)}.${CSS.escape(lk.class)}`)) continue; const key = `${lk.block}.${lk.class}`; doc.__slLooks ||= new Set(); if (doc.__slLooks.has(key)) continue; doc.__slLooks.add(key);
-      const sc = doc.createElement('script'); sc.textContent = lk.js; doc.body.append(sc); }
+      // (under the page's own policy: its nonce, and Trusted Types where it requires them)
+      const sc = doc.createElement('script'); const nonce = doc.querySelector('script[nonce]')?.nonce || doc.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(doc.defaultView);
+      try { sc.textContent = tp ? tp.createScript(lk.js) : lk.js; doc.body.append(sc); } catch (e) { console.warn('[stardust live] a look\'s script', e); } }
     pvMadeBlocks(doc, made).then(after).catch((x) => console.warn('[stardust live] new block in a frame', x)); }
   // a made block in a frame's page: once the site's code is done with it (it has no code for it yet), decorated by its module
   async function pvMadeBlocks(doc, made) { for (const bk of made.blocks) { if (!BLOCK_RE.test(bk.name)) continue;
@@ -1039,14 +1041,33 @@
   // the variant's sections and decorated again by the site's own code (imported in that page's own realm, so its blocks load there), then the
   // run's new looks and blocks are drawn on it as on a written page. Pictures named by the site's preview address are taken from the page's own.
   const pvDrafts = new Map(); const pvDraftDoc = (setId, slug) => { const k = `${setId}:${slug}:${PV.bust || 0}`; if (!pvDrafts.has(k)) pvDrafts.set(k, api('variants/doc', { setId, slug }).catch(() => null)); return pvDrafts.get(k); };
-  const pvReady = async (doc) => { for (let i = 0; i < 60; i += 1) { const m = doc.querySelector('main'); if (m?.querySelector(':scope > .section') && ![...m.querySelectorAll(':scope > .section')].some((x) => x.dataset.sectionStatus && x.dataset.sectionStatus !== 'loaded')) return true; await pause(250); } return false; };
-  async function pvDecorate(win, main) { const imp = new win.Function('u', 'return import(u)'); const tag = [...win.document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
-    const src = tag?.src || new URL('/scripts/scripts.js', win.location.origin).href; let site = null; try { site = await imp(src); } catch {}
-    let aem = null; for (const f of ['aem.js', 'lib-franklin.js']) { try { aem = await imp(new URL(f, src).href); if (aem?.decorateBlock || aem?.decorateBlocks) break; } catch {} aem = null; } if (!aem) return false;
+  // the site has decorated the page's sections (its first pass): the main can be replaced then; a section that never finishes loading (a
+  // fragment the site fails to fetch) does not hold it up
+  const pvReady = async (doc) => { for (let i = 0; i < 60; i += 1) { if (doc.querySelector('main > .section')) { await pause(400); return true; } await pause(250); } return false; };
+  // The site's code, run on a draft's sections in the page's own realm, as the site runs it, under the page's own policy: no eval (a strict
+  // Content Security Policy forbids it), a module script carrying the page's nonce (allowed by nonce-… and strict-dynamic) that imports the
+  // site's modules there and hands them back, and Trusted Types where the page requires them. If the page refuses even that, the site's
+  // modules run from this window on the frame's elements, and the blocks' stylesheets are copied into the frame.
+  const pvTT = new WeakMap(); const pvPolicy = (win) => { if (pvTT.has(win)) return pvTT.get(win); let p = null;
+    try { if (win.trustedTypes?.createPolicy) p = win.trustedTypes.createPolicy(`sl-draft-${Math.random().toString(36).slice(2, 8)}`, { createHTML: (x) => x, createScript: (x) => x, createScriptURL: (x) => x }); } catch { p = null; } pvTT.set(win, p); return p; };
+  const pvHtml = (win, el, html) => { const p = pvPolicy(win); el.innerHTML = p ? p.createHTML(html) : html; };
+  function pvImportIn(win, urls) { return new Promise((resolve, reject) => { const d = win.document; const id = `__slImport${Math.random().toString(36).slice(2, 10)}`; const p = pvPolicy(win);
+    const t = setTimeout(() => { delete win[id]; reject(new Error('the page did not run the import')); }, 8000); win[id] = (mods) => { clearTimeout(t); delete win[id]; resolve(mods); };
+    const sc = d.createElement('script'); sc.type = 'module'; const nonce = d.querySelector('script[nonce]')?.nonce || d.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce;
+    const code = `Promise.all(${JSON.stringify(urls)}.map((u) => import(u).catch(() => null))).then((m) => window[${JSON.stringify(id)}]?.(m));`;
+    try { sc.textContent = p ? p.createScript(code) : code; d.head.append(sc); } catch (e) { clearTimeout(t); delete win[id]; reject(e); } }); }
+  async function pvDecorate(win, main) { const tag = [...win.document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
+    const src = tag?.src || new URL('/scripts/scripts.js', win.location.origin).href; const urls = [src, new URL('aem.js', src).href, new URL('lib-franklin.js', src).href];
+    let mods = null, here = false; if (win === window) mods = await Promise.all(urls.map((u) => import(u).catch(() => null)));
+    else { mods = await pvImportIn(win, urls).catch(() => null); if (!mods || !mods.some(Boolean)) { here = true; mods = await Promise.all(urls.map((u) => import(u).catch(() => null))); } }
+    const [site, a1, a2] = mods || []; const aem = [a1, a2].find((m) => m?.decorateBlock || m?.decorateBlocks); if (!aem) return false;
     if (typeof site?.decorateMain === 'function') { try { await site.decorateMain(main); } catch { aem.decorateSections?.(main); aem.decorateBlocks?.(main); } } else { aem.decorateButtons?.(main); aem.decorateIcons?.(main); aem.decorateSections?.(main); aem.decorateBlocks?.(main); }
-    if (typeof aem.loadSections === 'function') await aem.loadSections(main); else { aem.updateSectionsStatus?.(main); for (const b of main.querySelectorAll('.block')) await aem.loadBlock(b); aem.updateSectionsStatus?.(main); } return true; }
+    if (typeof aem.loadSections === 'function') await aem.loadSections(main); else { aem.updateSectionsStatus?.(main); for (const b of main.querySelectorAll('.block')) await aem.loadBlock(b); aem.updateSectionsStatus?.(main); }
+    if (here) { const head = win.document.head; const base = window.hlx?.codeBasePath || ''; for (const n of new Set([...main.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName))) { const href = new URL(`${base}/blocks/${n}/${n}.css`, win.location.origin).href;
+      if (!head.querySelector(`link[href="${href}"]`)) { const l = win.document.createElement('link'); l.rel = 'stylesheet'; l.href = href; head.append(l); } } }
+    return true; }
   async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
-    src.querySelectorAll('.metadata').forEach((m) => m.remove()); main.innerHTML = src.innerHTML.replace(/https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/g, '$2');
+    src.querySelectorAll('.metadata').forEach((m) => m.remove()); pvHtml(doc.defaultView, main, src.innerHTML.replace(/https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/g, '$2'));
     return pvDecorate(doc.defaultView, main); }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
     await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); pvDressSoon(el); el._measure?.(); }
