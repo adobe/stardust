@@ -12,6 +12,7 @@
 // Builds the Chrome extension into a folder Chrome can load (chrome://extensions → Developer mode → Load unpacked).
 //   node packages/extension/build.mjs                          → packages/extension/dist
 //   node packages/extension/build.mjs --api <url>              with a default server (otherwise the options must set one)
+//   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
 //                                                              and its manifest.patch.json is merged over the manifest
@@ -22,8 +23,9 @@ import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
-let API = '';
-for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); }
+let API = ''; let VERSION = '';
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); }
+if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
 
 const OWN = ['background.js', 'before-api.js', 'bridge.js', 'options.html', 'options.js', 'plugins.js', 'icons'];
@@ -39,6 +41,7 @@ for (const dir of ADD) {
   const patch = JSON.parse(await readFile(path.join(dir, 'manifest.patch.json'), 'utf8').catch(() => '{}')); delete patch._comment;
   manifest = { ...manifest, ...patch };
 }
+if (VERSION) manifest.version = VERSION;
 if (API) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ api: API })}\n`); // the server it talks to until the options say another
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Stardust extension → ${path.relative(ROOT, OUT)} (${(await readdir(OUT)).length} entries)`);
