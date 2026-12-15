@@ -1189,7 +1189,12 @@
       const looks = (set.made?.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note }));
       const w2 = await api('pages/write', { path: base, set: folder, pages: window.__slVariants.pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
       if (w2?.error) { PV.planned = []; pvFrames(); say(`Made, but not written: ${esc(w2.error)}`); idle(); return; } for (const l of w2.left || []) say(esc(l));
-      const r = await api('variants/written', { setId: set.id, urls: w2.urls || {}, branch: w2.branch || null, ...(w2.pr ? { pr: w2.pr } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.planned = []; PV.after = () => pvReview(set.id, base, folder, w2.branch || null, say);
+      // pages the site did not preview are not at their address yet (it answers 404): never looked at; said once, with why (w2.left). Their
+      // addresses are kept: once previewed (from DA, or a later run), the frames show them
+      const unpreviewed = new Set(w2.unpreviewed || []);
+      const r = await api('variants/written', { setId: set.id, urls: w2.urls || {}, branch: w2.branch || null, ...(w2.pr ? { pr: w2.pr } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.planned = [];
+      PV.after = unpreviewed.size === Object.keys(w2.urls || {}).length && unpreviewed.size ? null : () => pvReview(set.id, base, folder, w2.branch || null, say);
+      if (unpreviewed.size) say(`<b>${unpreviewed.size === 1 ? 'One variant is' : `${unpreviewed.size} variants are`} written but not previewed</b>, so ${unpreviewed.size === 1 ? 'it is' : 'they are'} not on the site yet and not looked at. ${PV.after ? '' : 'Once previewed, open this canvas again to see them.'}`);
       say(`Written: previewed, never published.${w2.branch ? ` Their new code (${[blocks.length ? `${blocks.length} block${blocks.length === 1 ? '' : 's'}` : '', looks.length ? `${looks.length} look${looks.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ')}) is on ${esc(w2.branch)}${w2.pr ? `, in <a href="${esc(w2.pr)}" target="_blank" rel="noopener">a pull request</a> for the site's code owner` : ''}; until it is merged, Stardust draws it live.` : ''}`); pvFrames(); track('variants', { made: set.variants.length, blocks: blocks.length, looks: looks.length, pr: !!w2.pr });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures)
       let looked = ''; if (PV.after) { const after = PV.after; PV.after = null; looked = await after().catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || ''; }
