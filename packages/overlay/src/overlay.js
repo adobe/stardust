@@ -1069,7 +1069,8 @@
   // A draft is a document as DA keeps it; a page is what the delivery pipeline makes of one. Before the site's code decorates a draft it gets
   // the pipeline's shape: each picture a <picture> with its sizes (a block that builds from its pictures finds them), and each section's
   // settings (section-metadata) applied to the section (its style as classes, the rest as data-), not left as a block the site has not.
-  function pvDelivered(main) { const d = main.ownerDocument; [...main.children].filter((x) => x.localName === 'div').forEach((x, i) => { x.dataset.slSec = String(i); }); // (the draft's section, by its place in the document) const cls = (v) => String(v).toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  // (each of the draft's sections numbered by its place in the document, data-sl-sec, for the gate to name it)
+  function pvDelivered(main) { const d = main.ownerDocument; [...main.children].filter((x) => x.localName === 'div').forEach((x, i) => { x.dataset.slSec = String(i); }); const cls = (v) => String(v).toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
     for (const img of [...main.querySelectorAll('img')]) { if (img.closest('picture')) continue; const raw = img.getAttribute('src') || ''; const pic = d.createElement('picture');
       if (/^\/media_[0-9a-f]+\.(jpe?g|png|webp|gif)/i.test(raw)) { const path = raw.split('?')[0]; const ext = /\.png$/i.test(path) ? 'png' : 'jpg'; const at = (w, f) => `${path}?width=${w}&format=${f}&optimize=medium`;
         for (const [set, media, type] of [[at(2000, 'webply'), '(min-width: 600px)', 'image/webp'], [at(750, 'webply'), '', 'image/webp'], [at(2000, ext), '(min-width: 600px)', '']]) { const so = d.createElement('source'); if (type) so.type = type; so.srcset = set; if (media) so.media = media; pic.append(so); }
@@ -1192,7 +1193,7 @@
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
       out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
-  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); // for tests
+  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
@@ -1393,7 +1394,8 @@
   const pvOrigFindings = (dev) => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return new Set(); const out = new Set(measureArea(main, 'x'));
     for (const b of main.querySelectorAll('[data-block-name]')) for (const f of measureArea(b, 'x')) out.add(f); return out; };
   function pvGateAt(dev, vs, made, bad, shows) { const own = pvOrigFindings(dev);
-    for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} if (!doc) continue; const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [] }; const mine = pvMadeFor(v, made); const inPiece = [];
+    for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
+      if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; } // (a draft that did not draw is not checked: it is said, never passed)
       for (const l of mine.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) { inPiece.push(el); const k = `${l.block} ${l.class}`;
         const scoped = /^\s*@media\s*\(max-width/.test(l.css || '') ? 'phone' : /^\s*@media\s*\(min-width/.test(l.css || '') ? 'desktop' : null;
         if (!scoped || scoped === dev) shows.set(`${v.slug} ${k}`, (shows.get(`${v.slug} ${k}`) || false) || pvLookShows(el, l.class));
@@ -1413,8 +1415,9 @@
     for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, () => pvGateAt(dev, vs, st.made, bad, shows));
     for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
     const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
-    window.__slGate = { reverts }; // for tests
-    if (!reverts.length) { say('Checked on a desktop and a phone: nothing broken.'); return 'checked, nothing broken'; }
+    const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); window.__slGate = { reverts, undrawn }; // for tests
+    if (undrawn.length) say(`<b>${undrawn.map(esc).join(', ')}</b> could not be drawn here, so ${undrawn.length === 1 ? 'it was' : 'they were'} not checked: open ${undrawn.length === 1 ? 'it' : 'them'} on ${undrawn.length === 1 ? 'its' : 'their'} own before saving.`);
+    if (!reverts.length) { if (undrawn.length) return `not checked: ${undrawn.length} draft${undrawn.length === 1 ? '' : 's'} could not be drawn`; say('Checked on a desktop and a phone: nothing broken.'); return 'checked, nothing broken'; }
     const r = await api('variants/revert', { setId, reverts }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) { say(`Something is still broken, and could not be taken back: ${esc(r.error)}`); return 'checked, something still broken'; }
     PV.sets = r.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); PV.root.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el));
     say(`Still broken after looking, so taken back (the site's own instead): ${reverts.flatMap((x) => x.why.slice(0, 2).map((w) => `<b>${esc(x.slug)}</b>, ${esc(w)}`)).join('; ')}.`); track('variants', { gate: reverts.length });

@@ -108,6 +108,10 @@ async function demo(browser) {
       await page.waitForFunction(() => document.body.classList.contains('sl-pv') && typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
       const got = await page.evaluate(() => ({ drawn: window.__slPvRendered().map((r) => r.block), order: window.__slPvOrder() }));
       if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the canvas read ${JSON.stringify(got)}`);
+      // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
+      const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
+        window.__slPvDelivered(m); const [a, b] = m.children; return { pic: !!a.querySelector('picture > img[src^="/media_0a1b2c.jpg?width=750"]'), sources: a.querySelectorAll('picture > source').length, cls: b.className, meta: !!b.querySelector('.section-metadata'), secs: [a.dataset.slSec, b.dataset.slSec] }; });
+      if (!shaped.pic || shaped.sources !== 3 || shaped.cls !== 'dark wide' || shaped.meta || shaped.secs.join() !== '0,1') throw new Error(`a draft shaped as ${JSON.stringify(shaped)}`);
       // (it asks for the page's usage data as it opens: this site has no key for it, which the canvas says, and is no error)
       await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1); });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
