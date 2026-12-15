@@ -240,3 +240,23 @@ describe('Stardust sees the page before it designs its variants', () => {
     await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members, the new look member-welcome of hero (phone): 3 pictures draw as one flat colour'] } }); for await (const _ of r.stream); });
     assert.match(calls[0].input[0].text, /its new looks and blocks first \(on a desktop and on a phone\)[\s\S]*make_look \(the same block and class/); assert.match(calls[0].input[0].text, /draw as one flat colour/); });
 });
+
+describe('sharing a set of variants before its code is on GitHub', () => {
+  const origin = new URL(URL_ATTEND).origin; const vpath = '/attend/variants/set-1/members';
+  const set = () => ({ id: 'vs_1', folder: '/attend/variants/set-1', at: '2026-01-01', variants: [{ path: vpath, slug: 'members', url: `${origin}${vpath}`, looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{}' }], blocks: [] } });
+  test('a set is its space\'s until shared; shared, every space sees it on the canvas and its variant pages draw its pieces; unshared, it is its space\'s again', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [], [`variants:${PID}:sp_mine`]: [set()] } });
+    await post(ctx, 'variants/written', { space: 'sp_mine', setId: 'vs_1', urls: {} });
+    const seeOthers = async () => (await post(ctx, 'variants', { space: 'sp_other' })).body.sets; const explainOther = async () => (await post(ctx, 'variants/explain', { space: 'sp_other', url: `${origin}${vpath}` })).body.variant;
+    assert.deepEqual(await seeOthers(), []); assert.equal(await explainOther(), null);
+    assert.ok((await post(ctx, 'variants/explain', { space: 'sp_mine', url: `${origin}${vpath}` })).body.variant.made.looks.length, 'its own space sees it');
+    const r = await post(ctx, 'variants/share', { space: 'sp_mine', setId: 'vs_1', shared: true }); assert.equal(r.body.sets[0].shared, true);
+    const others = await seeOthers(); assert.deepEqual(others.map((x) => [x.id, x.fromOthers, x.shared]), [['vs_1', true, true]]); assert.equal(others[0].made.looks[0].class, 'member-welcome'); assert.equal(others[0].space, undefined);
+    assert.equal((await explainOther()).made.looks[0].class, 'member-welcome');
+    assert.equal((await post(ctx, 'variants', { space: 'sp_mine' })).body.sets.filter((x) => x.id === 'vs_1').length, 1, 'its own space lists it once');
+    // a revision after sharing reaches the others too
+    const sets = await ctx.store.get(`variants:${PID}:sp_mine`); sets[0].made.looks[0].css = '.hero.member-welcome{color:red}'; await ctx.store.put(`variants:${PID}:sp_mine`, sets);
+    await post(ctx, 'variants/written', { space: 'sp_mine', setId: 'vs_1', urls: {} }); assert.match((await explainOther()).made.looks[0].css, /color:red/); assert.match((await seeOthers())[0].made.looks[0].css, /color:red/);
+    await post(ctx, 'variants/share', { space: 'sp_mine', setId: 'vs_1', shared: false }); assert.deepEqual(await seeOthers(), []); assert.equal(await explainOther(), null);
+    assert.equal((await post(ctx, 'variants/share', { space: 'sp_other', setId: 'vs_1', shared: true })).status, 404, 'only its own space shares it'); });
+});

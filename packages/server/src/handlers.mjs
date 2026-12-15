@@ -391,6 +391,15 @@ const pageMetaOf = (m) => Object.fromEntries(Object.entries(m && typeof m === 'o
 // overwrites an earlier one's pages or code
 const setPath = (setId) => `set-${String(setId).toLowerCase().replace(/[^a-z0-9]/g, '').slice(-6)}`;
 const varKey = (ctx, pid) => `variants:${pid}${ctx.space ? `:${ctx.space}` : ''}`;
+// a variant's record, for its own page (why it is there, and the looks and blocks made for it, drawn there until their code is on the site)
+const ofKey = (site, path, space) => `variantof:${site.org}/${site.site}${path}${space ? `:${space}` : ''}`;
+const variantRecord = (url, set, v) => ({ page: url.split(/[?#]/)[0], ...v, html: undefined, made: usedMade(set.made || { looks: [], blocks: [] }, [v]) });
+// Sharing a set before its code is on GitHub: a copy of it in the page's shared list, which every space's canvas reads, and each variant's
+// record under a key of no space ("::shared", which no space name can make), which every space's variant page reads; unshared, both go
+const sharedKey = (pid) => `variants-shared:${pid}`;
+async function shareSync(ctx, pid, url, set) { const on = !!set.shared; const list = (await ctx.store.get(sharedKey(pid))) || []; const { doc, ...copy } = set;
+  await ctx.store.put(sharedKey(pid), [...list.filter((x) => x?.id !== set.id), ...(on ? [{ ...copy, space: ctx.space || '' }] : [])].slice(-20));
+  const site = edsOf(url); if (site) for (const v of set.variants || []) await ctx.store.put(`${ofKey(site, v.path, '')}::shared`, on ? variantRecord(url, set, v) : null); }
 const varsBase = (url) => { const p = new URL(url).pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, ''); return `${p}/variants`; };
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
 // the default follow-up; kept for the generation that follows
@@ -751,14 +760,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
-  if (route === 'variants') { const bad = needPage(); if (bad) return bad; return ok({ sets: ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st) }); }
+  // the page's sets of variants: this space's, then the ones shared from other spaces (their unfinished looks and blocks, before any code)
+  if (route === 'variants') { const bad = needPage(); if (bad) return bad; const own = ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st);
+    const others = ((await ctx.store.get(sharedKey(pid))) || []).filter((x) => x && !own.some((o) => o.id === x.id) && (x.space || '') !== (ctx.space || '')).map(({ space, ...st }) => ({ ...st, fromOthers: true }));
+    return ok({ sets: [...own, ...others].sort((a, b) => String(a.at).localeCompare(String(b.at))) }); }
+  // a set shared (or no longer): anyone with Stardust on its pages, in any space, sees it on this canvas and its new pieces drawn on its pages
+  if (route === 'variants/share') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
+    set.shared = !!body.shared; if (set.shared) { set.sharedBy = clip(ctx.user?.name || ctx.user?.email || '', 80); set.sharedAt = now(); } await ctx.store.put(varKey(ctx, pid), sets); await shareSync(ctx, pid, url, set);
+    return ok({ sets: sets.map(({ doc, ...st }) => st) }); }
   // a look at the variants as written (the overlay's pictures of each frame): the same conversation fixes what is off, once
   if (route === 'variants/review') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsReview(ctx, page, body); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
     const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) v.url = urls[v.path]; if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
-    await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(`variantof:${site.org}/${site.site}${v.path}${ctx.space ? `:${ctx.space}` : ''}`, { page: url.split(/[?#]/)[0], ...v, html: undefined, made: usedMade(set.made || { looks: [], blocks: [] }, [v]) }); return ok({ sets }); }
+    await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set); return ok({ sets }); }
   // a variant's own page: why it is there (its intent, the facts it rests on, the rules it bends)
-  if (route === 'variants/explain') { const site = edsOf(url); if (!site) return ok({ variant: null }); let path = ''; try { path = new URL(url).pathname.replace(/\/$/, ''); } catch {} return ok({ variant: (await ctx.store.get(`variantof:${site.org}/${site.site}${path}${ctx.space ? `:${ctx.space}` : ''}`)) || null }); }
+  // (this space's record, else the one of a set shared from another space)
+  if (route === 'variants/explain') { const site = edsOf(url); if (!site) return ok({ variant: null }); let path = ''; try { path = new URL(url).pathname.replace(/\/$/, ''); } catch {}
+    return ok({ variant: (await ctx.store.get(ofKey(site, path, ctx.space))) || (await ctx.store.get(`${ofKey(site, path, '')}::shared`)) || null }); }
   if (route === 'page/new') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return newPage(ctx, page, { ...body, board }); }
   if (route === 'impact') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return busy(ctx, pid, body.threadId, 'optel', await impact(ctx, page, body)); }
   if (route === 'fix') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401);
