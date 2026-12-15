@@ -156,13 +156,15 @@ const ROLE_OF = [['link', /arrow[- ]link|\blinks?\b/i], ['button', /\bbuttons?\b
 const rolesIn = (s) => ROLE_OF.filter(([, re]) => re.test(s)).map(([r]) => r);
 const pxIn = (s) => [...String(s).matchAll(/(\d+(?:\.\d+)?)px(?!\s*(?:tall|wide|high|width|height|padding|gap|margin|font|type|text|line))/gi)].map((m) => Number(m[1]));
 // a text's clauses (by sentence, comma, semicolon), each with the roles it names, else its sentence's
-const clausesOf = (text, head = []) => String(text).split(/\n|(?<=\.)\s+/).flatMap((sent) => { const sr = rolesIn(sent); return sent.split(/[,;]\s*/).map((c) => ({ c, roles: rolesIn(c).length ? rolesIn(c) : sr.length ? sr : head })); });
+// (a clause that names none is its heading's: "small controls 5px" after "Cards: 25px;" is not a card's)
+const clausesOf = (text, head = []) => String(text).split(/\n|(?<=\.)\s+|;\s*/).map((c) => ({ c, roles: rolesIn(c).length ? rolesIn(c) : head }));
 // the design system's corners by role, from DESIGN.md: its front matter's components (rounded, a reference resolved through its rounded group
 // or the tokens) and its Shapes and Components text. { roles: { button: [4], card: [8], link: [0] }, allowed: [0, 4, 8], pill, lifts: 'card' | null }
 export function shapesOf(pack) {
   const fm = frontMatterOf(pack?.design?.frontMatter); const roles = {}; const allowed = new Set([0]); const add = (role, n) => { if (!Number.isFinite(n)) return; allowed.add(n); if (role && n < 100) (roles[role] ||= new Set()).add(n); }; // a pill's radius is no role's corner
   const tokenPx = (ref) => { const k = ref.split('.').pop(); const g = fm.rounded || fm.radius || {}; if (typeof g[k] === 'string') return pxIn(g[k])[0] ?? (g[k].trim() === '0' ? 0 : undefined);
     const t = (pack?.tokens || []).find((x) => new RegExp(`(^|\\.)(rounded|radius)[.-]${k}$`).test(x.path)); return t ? pxIn(t.value)[0] : undefined; };
+  for (const v of Object.values(fm.rounded || fm.radius || {})) if (typeof v === 'string') for (const n of pxIn(v)) allowed.add(n); // every radius the system names
   for (const [name, c] of Object.entries(fm.components || {})) { if (typeof c?.rounded !== 'string') continue; const role = rolesIn(name.replace(/-/g, ' '))[0] || null; const ref = /^\{([^}]+)\}$/.exec(c.rounded.trim());
     add(role, ref ? tokenPx(ref[1]) : (pxIn(c.rounded)[0] ?? (c.rounded.trim() === '0' ? 0 : undefined))); }
   const secs = pack?.design?.sections || {}; const named = (n) => Object.entries(secs).filter(([k]) => k.toLowerCase().startsWith(n)).map(([, v]) => v).join('\n');
