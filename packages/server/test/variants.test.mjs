@@ -283,7 +283,7 @@ describe('a variants run keeps its pieces to its set', () => {
 describe('a site behind a login: read by the creator\'s browser', () => {
   test('a login proxy\'s address is the site; its pictures are written with the site\'s preview address', async () => {
     const { edsOf, previewOrigin } = await import('../src/eds-url.mjs');
-    assert.deepEqual(edsOf('https://main--8e77c0a5--acme.preview.aem.new/about'), { ref: 'main', site: '8e77c0a5', org: 'acme', doc: '/about', proxy: 'https://main--8e77c0a5--acme.preview.aem.new' });
+    assert.deepEqual(edsOf('https://main--web--acme.preview.aem.new/about'), { ref: 'main', site: 'web', org: 'acme', doc: '/about', proxy: 'https://main--web--acme.preview.aem.new' });
     assert.equal(edsOf('https://main--x--acme.aem.page/').proxy, undefined); assert.equal(previewOrigin('https://main--x--acme.preview.aem.new/a'), 'https://main--x--acme.aem.page');
     const d = pageDocOf({ title: 'T', html: '<div><p><img src="./media_1a2b.jpg?width=750" alt="a"></p></div>' }, { site: 'https://main--x--acme.preview.aem.new/attend' });
     assert.match(d.html, /<img src="https:\/\/main--x--acme\.aem\.page\/media_1a2b\.jpg\?width=750" alt="a">/); });
