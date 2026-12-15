@@ -260,3 +260,15 @@ describe('sharing a set of variants before its code is on GitHub', () => {
     await post(ctx, 'variants/share', { space: 'sp_mine', setId: 'vs_1', shared: false }); assert.deepEqual(await seeOthers(), []); assert.equal(await explainOther(), null);
     assert.equal((await post(ctx, 'variants/share', { space: 'sp_other', setId: 'vs_1', shared: true })).status, 404, 'only its own space shares it'); });
 });
+
+describe('a look written on the block\'s classes, not on positions', () => {
+  test('positional names a look that finds the markup by position; one such selector, or classes alone, says nothing', async () => {
+    const { positional } = await import('../src/handlers.mjs');
+    assert.match(positional('.hero.x.x > :has(h1) > div { padding: 0 } .hero.x.x p:last-child a { color: red } .hero.x.x .button { color: red }'), /^2 of its selectors find the markup by position \(:has\(, > div, :last-child\)/);
+    assert.equal(positional('.hero.x.x .button { color: red } .hero.x.x li:nth-child(2) { margin: 0 }'), '');
+    assert.equal(positional('.cards.x.x .cards-card-body h3 { font-size: 2rem } @media (width > 600px) { .cards.x.x .cards-card-image { width: 40% } }'), ''); });
+  test('make_look in a variants run says so in its check', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
+    const r = await host.made(DOC, 'look', { block: 'hero', class: 'plan', note: 'n', css: '.hero.plan p:last-child a { color: red; } .hero.plan > div > div { padding: 0; }' }, 'l1');
+    assert.match(r.text, /Check: [\s\S]*find the markup by position/); });
+});

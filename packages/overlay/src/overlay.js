@@ -1041,6 +1041,7 @@
     world.style.width = `${Math.round(x - PV_GAP + PV_PAD)}px`; world.style.height = `${Math.round(PV_PAD * 2 + PV_HD + maxH)}px`;
     const zv = PV.root.querySelector('.sl-pv-zoom input'); if (zv && document.activeElement !== zv) zv.value = `${Math.round(z * 100)}%`;
     PV.root.querySelector('[data-zoom=fit]')?.classList.toggle('on', !!PV.fit); PV.root.querySelector('[data-zoom=real]')?.classList.toggle('on', !PV.fit && PV.zoom === 1); }
+  window.__slPieceFindings = (made) => pvPieces(document, made || PV.explain?.made || { looks: [], blocks: [] }).flatMap((pc) => pvPieceFindings(pc, 'this page', innerWidth < 700 ? 'phone' : 'desktop')); // for tests
   window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; pvFrames(); return PV.sets.length; }; // for tests
   // the explain card (C8): what a variant is for, who it is for, the facts it rests on with their numbers, the rules it bends
   function pvWhy(v) { if (!v) return; document.querySelector('.sl-pv-why')?.remove(); const d = document.createElement('div'); d.className = 'sl-pv-why'; d.dataset.slChrome = ''; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Why this variant');
@@ -1156,6 +1157,12 @@
       if (k.offsetWidth * k.offsetHeight < 900 || k.offsetParent === null) continue; const st = win.getComputedStyle(k); if (st.visibility === 'hidden') continue;
       if (!/rgba\(0, 0, 0, 0\)|transparent/.test(st.backgroundColor) || (parseFloat(st.borderTopWidth) > 0 && st.borderTopStyle !== 'none')) empty += 1; }
     if (empty) out.push(`${at}: ${empty} empty box${empty === 1 ? '' : 'es'} with a ground or a border and nothing in ${empty === 1 ? 'it' : 'them'}`);
+    // text drawn over other text (a layout the look broke): two texts, neither inside the other, a third of the smaller over the other
+    const texts = [...el.querySelectorAll('h1, h2, h3, h4, h5, h6, p, a, li, span, button')].filter((k) => k.offsetParent !== null && [...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && win.getComputedStyle(k).opacity !== '0' && win.getComputedStyle(k).visibility !== 'hidden')
+      .slice(0, 80).map((k) => ({ k, b: k.getBoundingClientRect() })).filter((x) => x.b.width > 4 && x.b.height > 4);
+    let over = null; for (let i = 0; i < texts.length && !over; i += 1) for (let j = i + 1; j < texts.length; j += 1) { const a = texts[i], c = texts[j]; if (a.k.contains(c.k) || c.k.contains(a.k)) continue;
+      const w = Math.min(a.b.right, c.b.right) - Math.max(a.b.left, c.b.left), h = Math.min(a.b.bottom, c.b.bottom) - Math.max(a.b.top, c.b.top); if (w > 4 && h > 4 && w * h > 0.3 * Math.min(a.b.width * a.b.height, c.b.width * c.b.height)) { over = [a.k, c.k]; break; } }
+    if (over) out.push(`${at}: text drawn over other text ("${over[0].textContent.trim().slice(0, 40)}" and "${over[1].textContent.trim().slice(0, 40)}")`);
     return [...out, ...measureArea(el, at)]; }
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
   async function pvPieceShot(el, frameEl, frs) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvZoom(); const r = el.getBoundingClientRect(); frs.scrollLeft = Math.max(0, frameEl.offsetLeft - PV_PAD);
@@ -1203,7 +1210,7 @@
     await pvSettled(); const frs0 = PV.root.querySelector('.sl-pv-frames'); if (!BR) { say('Measuring the variants as drawn, their new looks and blocks first…'); const findings = []; await pause(3000);
       for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, st.variants.filter((x) => x.url), st.made, frs0, { images: [], findings, pictures: false });
       for (const v of st.variants.filter((x) => x.url)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
-      if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvReviewRun(setId, base, folder, branch, say, { images: [], findings }); }
+      if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images: [], findings })); }
     // the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)
     if (document.hidden) { say('<b>Come back to this tab</b>: Stardust looks at the variants as they are drawn on screen.'); await new Promise((ok) => { const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); ok(); } }; document.addEventListener('visibilitychange', go); setTimeout(() => { document.removeEventListener('visibilitychange', go); ok(); }, 10 * 60e3); }); if (document.hidden) return say('The tab stayed in the background: the variants were not looked at.'); await pause(800); }
     say('Looking at the variants as written… keep this tab in front.'); const images = []; const findings = [];
@@ -1221,7 +1228,16 @@
       if (win) findings.push(...pvNew(measureArea(win.document.querySelector('main') || win.document.body, v.slug), v.slug)); } }
     finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
     if (!images.length) return say(`No picture could be taken of them${document.hidden ? ' (the tab went to the background)' : ''}: they were not looked at.`);
-    return pvReviewRun(setId, base, folder, branch, say, { images, findings }); }
+    return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images, findings })); }
+  // After a fix, the new pieces are measured again (and pictured, with the extension), on a desktop and on a phone: what is still off goes
+  // back to the same conversation once more. Two rounds at most.
+  async function pvAgain(setId, base, folder, branch, say, first) { if (!/fixed/.test(first || '') || forwardedOut) return first; const st = PV.sets.find((x) => x.id === setId); const frs = PV.root?.querySelector('.sl-pv-frames'); if (!st || !frs) return first;
+    await pvSettled(); await pause(4000); const vs = st.variants.filter((x) => x.url); const images = [], findings = []; const pics = !!BR && !document.hidden; const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop };
+    if (pics) { PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400); }
+    try { for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: pics }); } finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
+    if (!findings.length) { say('Looked again after the fix: the new looks hold.'); return `${first}; looked again, they hold`; }
+    say('Looked again after the fix: the new looks still have something off, one more round…'); const second = await pvReviewRun(setId, base, folder, branch, say, { images, findings: findings.slice(0, 20) });
+    return `${first}; looked again, ${String(second || 'stopped').replace(/^looked at, /, '')}`; }
   // a set's new code written again (its looks or blocks revised): the set's branch, from the page's ref, and its pull request
   async function pvCode(setId, base, folder, made, say) { const st = PV.sets.find((x) => x.id === setId);
     const w = await api('pages/code', { path: base, set: folder, pages: (st?.variants || []).map((v) => v.path), blocks: made.blocks || [], looks: (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })) }).catch((e) => ({ error: String(e?.message || e) }));

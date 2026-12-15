@@ -236,7 +236,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const has = Object.keys(usage?.[block]?.combos || {}).flatMap((c) => c.split(' ')).filter(Boolean);
       const taken = [...has, ...(p?.components?.[block]?.looks || []).map((l) => l?.class || l?.name).filter((c) => typeof c === 'string'), ...mine.filter((e) => !same.includes(e)).map((e) => e.proposal.reach.look.class)];
       const nl = newLook({ level: 'new', block, classes: [] }, { ops: [{ op: 'style', css }] }, { class: args.class, note }, note, taken); if (nl.error) return { text: nl.error };
-      reach = nl.look.reach; ops = scopeOps(nl.ops, reach); { const why = unmatched(css, doc.rendered, block, nl.look.class); if (why) more = [why]; }
+      reach = nl.look.reach; ops = scopeOps(nl.ops, reach); more = [unmatched(css, doc.rendered, block, nl.look.class), positional(css)].filter(Boolean);
       if (args.js) { const esc = (x) => String(x).replace(/[-.]/g, (c) => `\\${c}`); let js = String(args.js);
         if (nl.look.class !== args.class) js = js.replace(new RegExp(`(['"\`.])${esc(args.class)}(?![\\w-])`, 'g'), `$1${nl.look.class}`);
         const why = scriptFindings(js); if (why.length) return { text: `The look's script cannot run: ${why.join('; ')}. Nothing was made.` };
@@ -419,6 +419,12 @@ export function unmatched(css, rendered, block, cls) { const r = (rendered || []
   const have = new Set([...r.html.matchAll(/\sclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean)); const said = new Set([block, cls, 'block', ...r.classes]);
   const miss = [...new Set([...String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map((m) => m[1]))].filter((c) => !said.has(c) && !have.has(c) && !/^(is-|has-|in-view|active|open|selected|visible|hidden)/.test(c));
   return miss.length ? `these classes are nowhere in the ${block} block as the site draws it: ${miss.slice(0, 8).map((c) => `.${c}`).join(', ')} (read_block shows its markup)` : ''; }
+// a look that addresses the block's markup by position, not by its classes (the same position holds different things in different instances):
+// what to say, else ''
+export function positional(css) { const sels = String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').split(/[{},]/).map((x) => x.trim()).filter((x) => x && !x.startsWith('@'));
+  const hits = [...new Set(sels.flatMap((x) => x.match(/:(first|last|nth|only)-(child|of-type)(\([^)]*\))?|:has\(|>\s*div\b|(^|\s)\*(\s|$)/g) || []).map((m) => m.trim()))];
+  const n = sels.filter((x) => /:(first|last|nth|only)-(child|of-type)|:has\(|>\s*div\b|(^|\s)\*(\s|$)/.test(x)).length;
+  return n >= 2 ? `${n} of its selectors find the markup by position (${hits.slice(0, 5).join(', ')}), not by the classes the site gives it: in another instance that position holds something else (a scroll arrow for a button); write them on the block's classes as read_block shows them` : ''; }
 // what a set's variants use of what the run made
 const usedMade = (made, variants) => { const lk = new Set(variants.flatMap((v) => (v.looks || []).map((x) => `${x.block} ${x.class}`))); const bl = new Set(variants.flatMap((v) => v.blocks || []));
   return { looks: made.looks.filter((x) => lk.has(`${x.block} ${x.class}`)), blocks: made.blocks.filter((b) => bl.has(b.name)) }; };
