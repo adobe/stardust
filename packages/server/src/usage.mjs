@@ -34,6 +34,13 @@ export function usageOf(pages) {
   return u;
 }
 
+// the usage with a page's own blocks counted in (a variant is made from its page: its own ways of writing a block are the site's, whether or
+// not the site's map read it); a copy, the usage itself unchanged
+export function withPage(usage, html) { if (!html) return usage; const u = JSON.parse(JSON.stringify(usage || {})); const own = usageOf([html]);
+  for (const [name, x] of Object.entries(own)) { const y = u[name] ||= { total: 0, combos: {}, examples: {} }; y.total += x.total;
+    for (const [k, n] of Object.entries(x.combos)) { y.combos[k] = (y.combos[k] || 0) + n; if (!y.examples[k]?.length) y.examples[k] = x.examples[k]; } }
+  return u; }
+
 // a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null.
 // fresh: looks made in the same run ({ block, class }): new design, on top of a way the site does write the block
 export function offPattern(usage, name, looks, { fresh = [] } = {}) {

@@ -32,8 +32,8 @@ import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH } from './newpage.mjs';
 import { dataView, signalsText } from './signals.mjs';
-import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf } from './usage.mjs';
-import { sectionsOf, sectionsText, composeVariant } from './variant.mjs';
+import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, withPage } from './usage.mjs';
+import { sectionsOf, sectionsText, composeVariant, revertVariant } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
@@ -168,7 +168,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     return f || rl.length ? { items: (f?.items || []).filter((i) => i.seq > since), seq: f?.seq || 0, thread: f?.thread || null, doneSub: f?.doneSub ?? null, relays: rl } : null; };
   const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
   // how the doc's site writes its blocks (usage.mjs), read when first asked and kept a day
-  const usageFor = (doc) => usageForUrl(store, doc.url, get);
+  // (in a variants run, with the page's own blocks counted in: its sections are the site's, whether or not the site's map read the page)
+  const usageFor = async (doc) => { const u = await usageForUrl(store, doc.url, get); if (doc.kind !== 'variants') return u;
+    const own = doc.ownPlain || (await sectionsFor(doc, doc.path).catch(() => null))?.join('\n'); return own ? withPage(u, own) : u; };
   const examples = async (doc, block) => examplesText(await usageFor(doc), String(block || '').toLowerCase());
   // the site's own content for some words (usage.mjs, read with the site's pages), and another page's sections (variant.mjs)
   const content = async (doc, query) => { const r = await siteRecord(store, doc.url, get); if (!r?.content?.length) return 'The site\'s pages could not be read: use the page\'s own content.'; return contentText(findContent(r.content, String(query || '')), clip(query, 120)); };
@@ -247,6 +249,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       if (madeHere.includes(block)) return { text: `${block} was made in this run: make it as the variant needs it (make_block again), not a look of it. Nothing was made.` };
       const known = new Set([...(doc.blocks || []), ...Object.keys(p?.components || {})]); const usage = await usageFor(doc);
       if (!BLOCK_NAME.test(block) || !(known.has(block) || usage?.[block])) return { text: `"${clip(block, 40)}" is not one of the site's blocks (${[...known].slice(0, 30).join(', ') || 'none known'}): a look is of one of them. Nothing was made.` };
+      if (Array.isArray(doc.rendered) && !doc.rendered.some((r) => r.block === block)) return { text: `There is no drawn markup of the ${block} block on this page (read_block has none of it): a look written without it breaks. Make this moment on a block read_block shows (${doc.rendered.map((r) => r.block).join(', ') || 'none'}), or as a new block. Nothing was made.` };
       const mine = t.entries.filter((e) => e.proposal?.reach?.look?.class && !e.proposal.replacedBy);
       same = mine.filter((e) => e.proposal.reach.block === block && e.proposal.reach.look.class === args.class);
       const has = Object.keys(usage?.[block]?.combos || {}).flatMap((c) => c.split(' ')).filter(Boolean);
@@ -435,7 +438,7 @@ function variantsData(ctx, page, url, body) { const src = dataSource(url, ctx.pr
 // serves a stale copy for up to a minute), so what the run streamed is added to what the store reads: nothing it made goes missing.
 async function* tapEntries(gen, into) { let r; while (!(r = await gen.next()).done) { const ev = r.value; if (ev?.type === 'result' && ev.entry?.id) into.set(ev.entry.id, ev.entry); yield ev; } return r.value; }
 // the page's blocks as the site draws them (the overlay's first instance of each): for the looks a variant needs, written on that markup
-const renderedOf = (list) => (Array.isArray(list) ? list : []).filter((r) => typeof r?.block === 'string' && BLOCK_NAME.test(r.block)).slice(0, 16)
+const renderedOf = (list) => (Array.isArray(list) ? list : []).filter((r) => typeof r?.block === 'string' && BLOCK_NAME.test(r.block)).slice(0, 24)
   .map((r) => ({ block: r.block, classes: (Array.isArray(r.classes) ? r.classes : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8), html: clip(r.html, 9000), css: clip(r.css, 7000) }));
 // a look's classes that match nothing in its block as the site draws it (a selector written on a guess at the markup): what to say, else ''
 export function unmatched(css, rendered, block, cls) { const r = (rendered || []).find((x) => x.block === block); if (!r?.html) return '';
@@ -470,7 +473,13 @@ async function variantsMake(ctx, page, body) {
     const usage = await usageForUrl(ctx.store, doc.url); const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often):\n${usageText(usage)}` : '';
     // the page's own content as the creator's browser read it (it has the site's login, when there is one), else read here
     const ownPlain = typeof body.plain === 'string' && body.plain.length > 20 ? body.plain.slice(0, 400000) : ''; if (ownPlain) doc.ownPlain = ownPlain;
-    const own = ownPlain ? sectionsOf(ownPlain) : await pageSections(doc.url, doc.path); const secs = own?.length ? `\n\nThe page's sections, numbered (a variant keeps them by number: {"from": n}):\n${sectionsText(own)}` : '';
+    const own = ownPlain ? sectionsOf(ownPlain) : await pageSections(doc.url, doc.path);
+    // what the run needs before it starts: missing, it stops and says what, rather than designing on a guess
+    const lack = preflight({ own, rendered: doc.rendered, blocks: doc.blocks, design: ds });
+    if (lack.length) { const message = `Stardust stopped before making the variants: ${lack.join('; ')}. Nothing was made; open the page again and retry, and tell us if it stays so.`;
+      const all = await loadThreads(ctx, page.id); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push({ id: mkId('e'), author: 'stardust', text: message, at: now(), stopped: lack }); await saveThreads(ctx, page.id, all); }
+      yield { type: 'error', message }; return; }
+    const secs = own?.length ? `\n\nThe page's sections, numbered (a variant keeps them by number: {"from": n}):\n${sectionsText(own)}` : '';
     const files = piInput((pk?.content || []).filter((b) => b.type === 'image' || b.type === 'text'));
     // the page as it is drawn (step 5): its outline as measured on the canvas, and with the extension pictures of it
     const outline = (Array.isArray(body.outline) ? body.outline : []).map((x) => clip(x, 400)).filter(Boolean).slice(0, 26); const seen = reviewOf({ images: (Array.isArray(body.pictures) ? body.pictures : []).slice(0, 3) })?.images || [];
@@ -525,6 +534,15 @@ async function newPage(ctx, page, body) {
     yield* engineStream(ctx, page.id, t, intent, { kind: 'newpage', doc, input, target: { selector: 'main', html: '', css: '' } }); })() };
 }
 // the site's blocks the overlay knows, and the ones made in Stardust (their sample content), for a page request that may place one
+// Before a variants run: what it cannot do without (each missing thing, said plainly; none: []). The page's own sections; its blocks as the
+// page draws them (a look is written on that markup: with none of them, every look would be written blind); the site's design system when it
+// has one that could not be read (state error; a site with none is no stop).
+const NOT_DRAWN = new Set(['header', 'footer', 'metadata', 'section-metadata', 'fragment', 'modal']);
+export function preflight({ own, rendered, blocks, design }) { const out = [];
+  if (!own?.length) out.push("the page's own content could not be read");
+  const page = (blocks || []).filter((b) => !NOT_DRAWN.has(b)); if (page.length && !(rendered || []).some((r) => page.includes(r.block))) out.push(`the page's blocks as it draws them did not reach Stardust (none of ${page.slice(0, 6).join(', ')})`);
+  if (design?.state === 'error') out.push(`the site's design system could not be read (${clip(design.error || 'an error', 160)})`);
+  return out; }
 const pageBlocks = (body) => { const names = [...new Set((Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 200);
   const made = (Array.isArray(body.made) ? body.made : []).filter((m) => typeof m?.name === 'string' && BLOCK_NAME.test(m.name)).slice(0, 12).map((m) => ({ name: m.name, title: clip(m.title || m.name, 80), sample: clip(m.sample, 6000) }));
   return { blocks: names, made }; };
@@ -831,6 +849,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ sets: sets.map(({ doc, ...st }) => st) }); }
   // a look at the variants as written (the overlay's pictures of each frame): the same conversation fixes what is off, once
   if (route === 'variants/review') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsReview(ctx, page, body); }
+  // The canvas's gate: what a draft drew still broken after its review is taken back (revertVariant), each with why; the set's pieces follow
+  // what its variants still use. Drafts only (a variant saved to DA is the creator's).
+  if (route === 'variants/revert') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
+    const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === set.threadId); if (!t) return err('That set has no thread.', 404); const done = [];
+    let original = null; const own = async () => (original ??= ((set.doc?.ownPlain ? sectionsOf(set.doc.ownPlain) : await pageSections(set.doc?.url || url, set.doc?.path || new URL(url).pathname)) || []));
+    for (const r of (Array.isArray(body.reverts) ? body.reverts : []).slice(0, 12)) { const v = set.variants.find((x) => x.slug === r?.slug); if (!v || !v.draft) continue;
+      const e = [...t.entries].reverse().find((x) => x.variant?.slug === v.slug && !x.variant.replacedBy); if (!e) continue;
+      const looks = (Array.isArray(r.looks) ? r.looks : []).filter((l) => BLOCK_NAME.test(l?.block || '') && /^[a-z0-9-]{1,60}$/.test(l?.class || '')); const blocks = (Array.isArray(r.blocks) ? r.blocks : []).filter((b) => BLOCK_NAME.test(b || ''));
+      const sections = (Array.isArray(r.sections) ? r.sections : []).filter(Number.isInteger); if (!looks.length && !blocks.length && !sections.length) continue;
+      const rv = revertVariant(e.variant.html, { looks, blocks, sections, plan: e.variant.plan, original: sections.length ? await own() : [] }); if (!rv.done.length) continue;
+      const why = (Array.isArray(r.why) ? r.why : []).map((x) => clip(x, 300)).filter(Boolean).slice(0, 6);
+      e.variant.html = rv.html; e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
+      e.variant.reverted = [...(e.variant.reverted || []), ...rv.done.map((d, i) => `${d}${why[i] || why[0] ? `: ${why[i] || why[0]}` : ''}`)].slice(-12);
+      v.looks = e.variant.looks; v.blocks = e.variant.blocks; v.reverted = e.variant.reverted; done.push(...rv.done.map((d) => `${v.slug}: ${d}`)); }
+    if (done.length) { t.entries.push({ id: mkId('e'), author: 'stardust', text: `Taken back, as still broken after looking: ${done.join('; ')}.`, at: now(), reverted: done }); await saveThreads(ctx, pid, threads);
+      set.made = usedMade(variantsMade(t.entries), set.variants); await ctx.store.put(varKey(ctx, pid), sets); }
+    return ok({ sets: sets.map(({ doc, ...st }) => st), done }); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
     const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { v.url = urls[v.path]; delete v.draft; } // saved: no longer a draft if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set); return ok({ sets }); }

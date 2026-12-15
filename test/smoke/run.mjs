@@ -102,6 +102,14 @@ async function demo(browser) {
       const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').offsetWidth, r: document.querySelector('.sl-cv-props').offsetWidth, vw: innerWidth }));
       if (f.x < l || f.right > vw - r) throw new Error(`fitted at ${f.x}–${f.right}, the panels ${l} and ${vw - r}`);
       await page.locator('.sl-cv-zoom [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame(); if (g.w !== vw) throw new Error(`at 100% the frame is ${g.w} wide, the window ${vw}`); });
+    // the page variants canvas reads the page as drawn: its blocks with their markup, what a run's looks are written on (the canvas marks the
+    // page's body while it is open: the page's blocks are still the page's)
+    await step('the page variants canvas finds the page\'s blocks as drawn', async () => { await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => document.body.classList.contains('sl-pv') && typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
+      const got = await page.evaluate(() => ({ drawn: window.__slPvRendered().map((r) => r.block), order: window.__slPvOrder() }));
+      if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the canvas read ${JSON.stringify(got)}`);
+      // (it asks for the page's usage data as it opens: this site has no key for it, which the canvas says, and is no error)
+      await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1); });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
     await step('a direct-flow page: ready() once its comments are loaded, then the direction card', async () => { const url = `${API}/demo?direct`;

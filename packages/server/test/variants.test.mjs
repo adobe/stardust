@@ -28,7 +28,7 @@ const PACK = { days: 30, byDevice: {
 describe('signals.mjs: the data view', () => {
   test('blocks by their first class; the site\'s chrome is none', () => { assert.equal(blockOfSource('#main .cards .card-body'), 'cards'); assert.equal(blockOfSource('.hero-wrapper'), 'hero'); assert.equal(blockOfSource('.footer a'), null); assert.equal(blockOfSource('div'), null); });
   test('the flow, the blocks seen and clicked, the groups worth a variant and the follow-up they suggest', () => {
-    const d = dataView(PACK, { blocks: ['hero', 'cards'] }); assert.equal(d.facts.sampled, 13); assert.equal(d.facts.views, 1300);
+    const d = dataView(PACK, { blocks: ['hero', 'cards'], rendered: DRAWN }); assert.equal(d.facts.sampled, 13); assert.equal(d.facts.views, 1300);
     assert.deepEqual(d.sections.map((x) => x.block), ['hero', 'cards']); assert.equal(d.sections[0].saw, 1); assert.equal(d.sections[1].clicked, 0.38);
     const l = (s, t) => d.flow.links.find((x) => x.source === s && x.target === t)?.value; assert.equal(l('from Google search', 'left without a click'), +(600 / 1300).toFixed(4)); assert.equal(l('clicked in cards', 'to /blog'), +(500 / 1300).toFixed(4));
     assert.deepEqual(d.groups.map((g) => [g.label, g.share, g.bounce, g.topBlock]), [['Phone visitors from Google search', 0.538, 0.857, 'hero'], ['Desktop visitors from direct visits', 0.462, 0.167, 'cards']]);
@@ -41,6 +41,8 @@ const DOC = { kind: 'variants', threadId: 't_v', pageId: PID, url: URL_ATTEND, s
 // the page as authored (.plain.html): a hero with a picture and a button, then cards; another page with a section of its own
 const PLAIN = { '/attend': `<div>\n<div class="hero">\n<div>\n<div>\n<picture>\n<source srcset="./media_1a2b3c.jpg?width=2000">\n<img loading="lazy" alt="x" src="./media_1a2b3c.jpg?width=750&#x26;format=jpg" width="1600" height="900">\n</picture>\n</div>\n</div>\n<div>\n<div>\n<h1 id="come">Come along</h1>\n<p>Join us for the day.</p>\n<p><strong><a href="/tickets">Get tickets</a></strong></p>\n</div>\n</div>\n</div>\n</div>\n<div class="dark" data-anchor="talks">\n<div class="cards">\n<div><div><p>Talks</p></div></div>\n<div><div><img src="./media_aa.jpg" alt="" width="550" height="300"></div><div><p>A talk</p><p><a href="/a">Read</a></p></div></div>\n<div><div><img src="./media_bb.jpg" alt="" width="550" height="300"></div><div><p>B talk</p><p><a href="/b">Read</a></p></div></div>\n</div>\n</div>`,
   '/other': '<div>\n<h2>Our partners</h2>\n<p>They make it happen.</p>\n</div>' };
+// the page's blocks as the canvas sends them, drawn (a run stops without them)
+const DRAWN = [{ block: 'hero', classes: [], html: '<div class="hero block"><div><div><h1>Attend</h1></div></div></div>', css: '.hero { padding: 1rem; }' }, { block: 'cards', classes: [], html: '<div class="cards block"><ul><li><div class="cards-card-body"><p>A</p></div></li></ul></div>', css: '' }];
 const plainFetch = async (u) => { const p = new URL(u).pathname.replace(/\.plain\.html$/, ''); return PLAIN[p] ? new Response(PLAIN[p]) : new Response('', { status: 404 }); };
 const PLAN = JSON.stringify([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg" alt=""></div><div><p>C talk</p><p><a href="/c">Read</a></p></div></div>' }] },
   { from: 0, edits: [{ find: "Join us for the day.", replace: 'Your day starts here.' }, { find: 'Get tickets', replace: 'Book a seat' }] }, { page: '/other', section: 0 }]);
@@ -96,7 +98,7 @@ describe('a store that reads stale right after a run', () => {
     const engine = { async start(o) { before = await real(THREADS_KEY); await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'Leads with the offer.', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
       tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => { stale = true; return 'One variant.'; }, progress: (k, s) => host.progress(k, s) };
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
-    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one for search visitors', n: 1, blocks: ['hero', 'cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one for search visitors', n: 1, blocks: ['hero', 'cards'], rendered: DRAWN }); const out = []; for await (const x of r.stream) out.push(x); return out; });
     assert.ok(ev.some((x) => x.type === 'result' && x.entry.variant), 'the run streamed its variant'); assert.deepEqual(ev.at(-1).set.variants.map((v) => v.slug), ['for-search']); });
 });
 
@@ -213,7 +215,7 @@ describe('a review that fixes a look', () => {
     const lookEntry = (css, id, callId) => ({ id, author: 'stardust', text: 'l', at: `2026-01-01T10:0${id.slice(-1)}:00Z`, proposal: { id: `p${id}`, callId, ops: [{ op: 'style', css }], reach: { level: 'variant', block: 'hero', classes: ['member-welcome'], look: { class: 'member-welcome', note: 'n' } } } });
     const variant = { id: 'e_v', author: 'stardust', text: 'v', at: '2026-01-01T10:02:00Z', variant: { setId: 'vs_1', path: '/attend/variants/set-1/members', slug: 'members', title: 'A', html: '<body></body>', looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] } };
     const t = { ...thread(), engine: { conv: 7, sub: 1, done: true }, entries: [...thread().entries, lookEntry('.hero.member-welcome{display:grid}', 'e_1', 'c1'), variant] };
-    const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC, rendered: [] }, at: 'x', variants: [{ path: variant.variant.path, slug: 'members', looks: variant.variant.looks, blocks: [] }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{display:grid}' }], blocks: [] } };
+    const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC, rendered: DRAWN }, at: 'x', variants: [{ path: variant.variant.path, slug: 'members', looks: variant.variant.looks, blocks: [] }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{display:grid}' }], blocks: [] } };
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
     const engine = { async start(o) { await host.made(o.doc, 'look', { block: 'hero', class: 'member-welcome', note: 'fixed', css: '.hero.member-welcome .x{color:red}' }, 'c9'); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; },
       tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Fixed the look.', progress: (k, s) => host.progress(k, s) };
@@ -303,7 +305,7 @@ describe('a site behind a login: read by the creator\'s browser', () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const calls = []; const host = engineHost(ctx.store, {}, { fetch: async () => new Response('', { status: 401 }) });
     const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host.progress(k, s), relay: (id, a) => host.relayAnswer(id, a) };
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
-    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], plain: PLAIN['/attend'] }); for await (const _ of r.stream); });
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], rendered: DRAWN, plain: PLAIN['/attend'] }); for await (const _ of r.stream); });
     assert.match(calls[0].input, /Section 0: hero[\s\S]*Join us for the day/); assert.equal(calls[0].doc.ownPlain, PLAIN['/attend']);
     const v = await host.made({ ...calls[0].doc }, 'variant', { slug: 'a', title: 'A', intent: 'i', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'v1'); assert.match(v.text, /Variant "a" written/);
     const pages = [{ path: '/attend', html: PLAIN['/attend'] }, { path: '/other', html: PLAIN['/other'] }];
@@ -317,7 +319,7 @@ describe('variants are drafts until saved', () => {
     const engine = { async start(o) { await host.made(o.doc, 'variant', { slug: 'for-search', title: 'A', intent: 'i', signals: 's', sections: '[{"from": 1}, {"from": 0}]' }, 'c1'); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
       tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'One.', progress: (k, s) => host.progress(k, s) };
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
-    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], rendered: DRAWN }); const out = []; for await (const x of r.stream) out.push(x); return out; });
     const set = ev.at(-1).set; assert.deepEqual(set.variants.map((v) => [v.slug, v.draft, v.url]), [['for-search', true, undefined]]);
     const d = await post(ctx, 'variants/doc', { setId: set.id, slug: 'for-search' }); assert.match(d.body.html, /Our partners|C talk|Join us/); assert.equal(d.body.variant.slug, 'for-search');
     assert.equal((await post(ctx, 'variants/doc', { setId: set.id, slug: 'nope' })).status, 404);
@@ -400,4 +402,49 @@ Do keep corners at 4px for buttons and 8px for cards.`;
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
     await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members, the tap look (phone): 1 lifted box inside a lifted box'] } }); for await (const _ of r.stream); });
     assert.match(calls[0].input[0].text, /lifted box inside a lifted box/); assert.match(calls[0].input[0].text, /the tap look of tiles \(its CSS, against the design system\): .*yet has 4px corners/); });
+});
+
+// Not broken by default: a run stops when it lacks what it needs; a look is never written blind; the page's own sections always pass the
+// usage check; what the canvas finds still broken is taken back
+describe('not broken by default', async () => {
+  const { preflight } = await import('../src/handlers.mjs'); const { withPage, offPattern: off } = await import('../src/usage.mjs'); const { revertVariant } = await import('../src/variant.mjs');
+  test('preflight names what is missing: the page\'s content, its drawn blocks, a design system that could not be read; a site with none is no stop', () => {
+    assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero', 'cards', 'header'], design: { state: 'read' } }), []);
+    assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: [], blocks: ['header', 'footer'], design: { state: 'none' } }), [], 'no blocks of its own to draw');
+    const lack = preflight({ own: [], rendered: [], blocks: ['hero', 'cards'], design: { state: 'error', error: 'HTTP 500' } });
+    assert.equal(lack.length, 3); assert.match(lack[0], /own content could not be read/); assert.match(lack[1], /did not reach Stardust \(none of hero, cards\)/); assert.match(lack[2], /design system could not be read \(HTTP 500\)/); });
+  test('a run with none of the page\'s blocks drawn stops before starting, and says why in its thread', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); let started = 0; ctx.engine = { async start() { started += 1; return { convId: 1, subId: 1 }; } }; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], rendered: [], plain: PLAIN['/attend'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    assert.equal(started, 0); const e = ev.find((x) => x.type === 'error'); assert.match(e.message, /stopped before making the variants: the page's blocks as it draws them did not reach Stardust/);
+    assert.match((await stored(ctx)).at(-1).entries.at(-1).text, /stopped before making the variants/); });
+  test('make_look refuses a block it has no drawn markup of', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const doc = { ...DOC, rendered: [DRAWN[0]] };
+    assert.match((await host.made(doc, 'look', { block: 'cards', class: 'tiles', note: 'n', css: '.cards.tiles{gap:1rem}' }, 'l1')).text, /no drawn markup of the cards block[\s\S]*\(hero\)[\s\S]*Nothing was made/);
+    assert.match((await host.made(doc, 'look', { block: 'hero', class: 'big', note: 'n', css: '.hero.big{padding:2rem}' }, 'l2')).text, /Look "big" made/); });
+  test('withPage counts the page\'s own blocks in: its own ways of writing a block pass the check, the usage itself unchanged', () => {
+    const usage = { cards: { total: 5, combos: { partner: 3, awards: 2 }, examples: {} } }; const page = '<div><div class="cards"><div><div>A</div></div></div><div class="spotlight"><div><div>B</div></div></div></div>';
+    assert.match(off(usage, 'cards', []), /never writes it so/); const u = withPage(usage, page);
+    assert.equal(off(u, 'cards', []), null); assert.equal(u.cards.total, 6); assert.equal(u.spotlight.total, 1); assert.equal(usage.cards.total, 5, 'a copy'); assert.equal(withPage(usage, ''), usage); });
+  const DOCV = '<body><header></header><main><div><div class="hero member-welcome"><div><div>Hi</div></div></div></div><div><div class="cards"><div><div>X</div></div></div></div><div><div class="strip"><div><div>new</div></div></div></div><div><p>end</p><div class="metadata"><div><div>Title</div><div>T</div></div></div></div></main><footer></footer></body>';
+  test('revertVariant takes a look off its block, a new block out, a section back as the page has it, a copied one out; the metadata stays', () => {
+    const plan = JSON.stringify([{ from: 0, look: { block: 'hero', class: 'member-welcome' } }, { from: 1, edits: [{ find: 'A', replace: 'X' }] }, { html: '<div class="strip"></div>' }, { page: '/other', section: 2 }]);
+    const r = revertVariant(DOCV, { looks: [{ block: 'hero', class: 'member-welcome' }], sections: [1, 3], blocks: ['strip'], plan, original: ['<div class="hero"><div><div>Hi</div></div></div>', '<div class="cards"><div><div>A</div></div></div>'] });
+    assert.match(r.html, /<div class="hero"><div>/); assert.doesNotMatch(r.html, /member-welcome/); assert.match(r.html, /<div class="cards"><div><div>A<\/div>/); assert.doesNotMatch(r.html, /class="strip"/);
+    assert.doesNotMatch(r.html, /<p>end<\/p>/, 'the copied section is out'); assert.match(r.html, /<div class="metadata">[\s\S]*<\/main>/, 'the metadata kept, in the last section');
+    assert.deepEqual(r.done, ['section 2 given back as the page has it', 'section 4 (copied from /other) removed', 'the new block strip removed', 'the member-welcome look of hero removed']); });
+  test('variants/revert takes a draft back, says why in the thread, and keeps the set\'s pieces to what its variants still use', async () => {
+    const v = { setId: 'vs_1', path: '/attend/variants/set-1/members', slug: 'members', title: 'A', html: DOCV, plan: JSON.stringify([{ from: 0, look: { block: 'hero', class: 'member-welcome' } }, { from: 1 }]), looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] };
+    const look = { id: 'e_l', author: 'stardust', text: 'l', at: 'x', proposal: { id: 'p1', callId: 'c1', ops: [{ op: 'style', css: '.hero.member-welcome{display:grid}' }], reach: { level: 'variant', block: 'hero', classes: ['member-welcome'], look: { class: 'member-welcome', note: 'n' } } } };
+    const t = { ...thread(), entries: [...thread().entries, look, { id: 'e_v', author: 'stardust', text: 'v', at: 'x', variant: v }] };
+    const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC }, at: 'x', variants: [{ path: v.path, slug: 'members', looks: v.looks, blocks: [], draft: true }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{display:grid}' }], blocks: [] } };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } });
+    const r = await post(ctx, 'variants/revert', { setId: 'vs_1', reverts: [{ slug: 'members', looks: [{ block: 'hero', class: 'member-welcome' }], why: ['text drawn over other text'] }] });
+    assert.deepEqual(r.body.done, ['members: the member-welcome look of hero removed']); assert.equal(r.body.sets[0].doc, undefined);
+    const st = (await ctx.store.get(`variants:${PID}`))[0]; assert.deepEqual(st.variants[0].looks, []); assert.deepEqual(st.made.looks, []); assert.match(st.variants[0].reverted[0], /member-welcome look of hero removed: text drawn over other text/);
+    const th = (await stored(ctx))[0]; assert.doesNotMatch(th.entries.find((e) => e.variant).variant.html, /member-welcome/); assert.match(th.entries.at(-1).text, /Taken back, as still broken after looking/);
+    // a saved variant (not a draft) is the creator's: never taken back
+    set.variants[0].draft = false; const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } });
+    assert.deepEqual((await post(ctx2, 'variants/revert', { setId: 'vs_1', reverts: [{ slug: 'members', looks: [{ block: 'hero', class: 'member-welcome' }] }] })).body.done, []); });
 });

@@ -843,7 +843,7 @@
       return `<path d="M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}" stroke="${/left without/.test(l.target) ? '#e27b6b' : '#8fa6ff'}" stroke-opacity=".42" stroke-width="${w}" fill="none"><title>${esc(`${l.source} → ${l.target}: ${pvPct(l.value)} of visits`)}</title></path>`; }).join('');
     const nodes = [...pos].map(([n, p]) => { const right = p.x > W / 2 + 10; const label = `${n} ${pvPct(val(n))}`; return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${p.y + Math.min(p.h / 2, 10) + 3}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke">${esc(label.length > 34 ? `${label.slice(0, 33)}…` : label)}</text>`; }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Where visits come from, where they click, where they go">${paths}${nodes}</svg>`; }
-  const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('.sl-pv')).map((el) => el.dataset.blockName))];
+  const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('[data-sl-chrome]')).map((el) => el.dataset.blockName))];
   async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); // the page editor's first-use line is not for a canvas try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
     if (!document.getElementById('sl-pv-css')) { const st = document.createElement('style'); st.id = 'sl-pv-css'; st.textContent = PV_CSS; document.head.append(st); }
     // the page's width and screen height as it is drawn now: each frame shows the page at that width, its screen-height units as on this screen
@@ -1066,9 +1066,23 @@
     if (here) { const head = win.document.head; const base = window.hlx?.codeBasePath || ''; for (const n of new Set([...main.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName))) { const href = new URL(`${base}/blocks/${n}/${n}.css`, win.location.origin).href;
       if (!head.querySelector(`link[href="${href}"]`)) { const l = win.document.createElement('link'); l.rel = 'stylesheet'; l.href = href; head.append(l); } } }
     return true; }
+  // A draft is a document as DA keeps it; a page is what the delivery pipeline makes of one. Before the site's code decorates a draft it gets
+  // the pipeline's shape: each picture a <picture> with its sizes (a block that builds from its pictures finds them), and each section's
+  // settings (section-metadata) applied to the section (its style as classes, the rest as data-), not left as a block the site has not.
+  function pvDelivered(main) { const d = main.ownerDocument; [...main.children].filter((x) => x.localName === 'div').forEach((x, i) => { x.dataset.slSec = String(i); }); // (the draft's section, by its place in the document) const cls = (v) => String(v).toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    for (const img of [...main.querySelectorAll('img')]) { if (img.closest('picture')) continue; const raw = img.getAttribute('src') || ''; const pic = d.createElement('picture');
+      if (/^\/media_[0-9a-f]+\.(jpe?g|png|webp|gif)/i.test(raw)) { const path = raw.split('?')[0]; const ext = /\.png$/i.test(path) ? 'png' : 'jpg'; const at = (w, f) => `${path}?width=${w}&format=${f}&optimize=medium`;
+        for (const [set, media, type] of [[at(2000, 'webply'), '(min-width: 600px)', 'image/webp'], [at(750, 'webply'), '', 'image/webp'], [at(2000, ext), '(min-width: 600px)', '']]) { const so = d.createElement('source'); if (type) so.type = type; so.srcset = set; if (media) so.media = media; pic.append(so); }
+        img.setAttribute('src', at(750, ext)); }
+      img.loading = img.loading || 'lazy'; img.replaceWith(pic); pic.append(img); }
+    for (const sec of main.querySelectorAll(':scope > div')) for (const meta of [...sec.querySelectorAll(':scope > .section-metadata')]) {
+      for (const row of meta.querySelectorAll(':scope > div')) { const [k, v] = [...row.children].map((x) => x.textContent.trim()); if (!k) continue;
+        if (/^style$/i.test(k)) String(v || '').split(',').map(cls).filter(Boolean).forEach((c) => sec.classList.add(c)); else sec.dataset[cls(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v || ''; }
+      meta.remove(); } }
   async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
-    src.querySelectorAll('.metadata').forEach((m) => m.remove()); pvHtml(doc.defaultView, main, src.innerHTML.replace(/https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/g, '$2'));
-    return pvDecorate(doc.defaultView, main); }
+    src.querySelectorAll('.metadata').forEach((m) => m.remove());
+    src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2'))); pvDelivered(src);
+    pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
     await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); pvDressSoon(el); el._measure?.(); }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
@@ -1173,11 +1187,12 @@
   // each of the page's blocks as the site draws it (its first instance: markup trimmed, the CSS rules naming it): a look made for a variant is
   // written against what the site's code makes of the block, not its authored rows
   const pvRendered = () => { const out = []; const seen = new Set();
-    for (const el of document.querySelectorAll('main [data-block-name]')) { const n = el.dataset.blockName; if (seen.has(n) || !BLOCK_RE.test(n) || el.closest('.sl-pv, [data-sl-chrome]')) continue; seen.add(n);
+    for (const el of document.querySelectorAll('main [data-block-name]')) { const n = el.dataset.blockName; if (seen.has(n) || !BLOCK_RE.test(n) || el.closest('[data-sl-chrome]')) continue; seen.add(n); // (the canvas's own, not the page's body, which carries .sl-pv while it is open)
       const c = el.cloneNode(true); c.querySelectorAll('svg, script, style, source, noscript, iframe, video').forEach((x) => x.replaceWith(document.createComment(x.localName)));
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
-      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 14) break; }
+      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
+  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
@@ -1242,6 +1257,8 @@
       PV.after = () => pvReview(set.id, base, folder, null, say); track('variants', { made: set.variants.length, drafts: true });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures)
       let looked = ''; if (PV.after) { const after = PV.after; PV.after = null; looked = await after().catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || ''; }
+      // then the gate: whatever is still broken is taken back, so no draft is left broken
+      const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
       clearInterval(tick); idle(); const k = set.variants.length;
       log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
@@ -1359,6 +1376,49 @@
     finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
     if (!images.length) return say(`No picture could be taken of them${document.hidden ? ' (the tab went to the background)' : ''}: they were not looked at.`);
     return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images, findings })); }
+  // The gate: what makes a draft broken, measured on each as drawn on a desktop and on a phone, and only where the original is not so
+  // already. In a new look or block: something spilling sideways, a block the site's code did not draw, text over text, a control that
+  // cannot be seen, a look that changes nothing on screen. Elsewhere, by section: a picture that did not load, a block not drawn, a
+  // section's settings shown as text, a section spilling sideways. What fails is taken back (variants/revert): the look removed (the block as
+  // the site draws it), a new block removed, a section given back as the page has it. The worst a creator sees is a milder variant.
+  const PV_HARD = /text drawn over other text|cannot be seen|spills \d+px out sideways|was not decorated/;
+  async function pvAtDevice(dev, fn) { const was = PV.dev, wz = { fit: PV.fit, zoom: PV.zoom };
+    if (PV.dev !== dev) { PV.dev = dev; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === dev)); pvDevice(); await pause(3500); }
+    if (dev === 'phone') { PV.fit = false; PV.zoom = 1; pvLayout(); await pause(500); }
+    try { return await fn(); } finally { if (PV.dev !== was) { PV.dev = was; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === was)); pvDevice(); await pause(3000); } PV.fit = wz.fit; PV.zoom = wz.zoom; pvLayout(); } }
+  // does a look change what is on screen? its class taken off and put back, the block's elements compared (on the device it is for)
+  function pvLookShows(el, cls) { const win = el.ownerDocument.defaultView; const els = [el, ...el.querySelectorAll('*')].slice(0, 80);
+    const P = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontSize', 'fontWeight', 'paddingTop', 'paddingLeft', 'marginTop', 'gridTemplateColumns', 'flexDirection', 'borderTopWidth', 'borderTopLeftRadius', 'boxShadow', 'width', 'height', 'order', 'textTransform', 'letterSpacing', 'gap'];
+    const snap = () => els.map((x) => { const c = win.getComputedStyle(x); return P.map((k) => c[k]).join('|'); }).join('\n'); const on = snap(); el.classList.remove(cls); const off = snap(); el.classList.add(cls); return on !== off; }
+  const pvOrigFindings = (dev) => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return new Set(); const out = new Set(measureArea(main, 'x'));
+    for (const b of main.querySelectorAll('[data-block-name]')) for (const f of measureArea(b, 'x')) out.add(f); return out; };
+  function pvGateAt(dev, vs, made, bad, shows) { const own = pvOrigFindings(dev);
+    for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} if (!doc) continue; const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [] }; const mine = pvMadeFor(v, made); const inPiece = [];
+      for (const l of mine.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) { inPiece.push(el); const k = `${l.block} ${l.class}`;
+        const scoped = /^\s*@media\s*\(max-width/.test(l.css || '') ? 'phone' : /^\s*@media\s*\(min-width/.test(l.css || '') ? 'desktop' : null;
+        if (!scoped || scoped === dev) shows.set(`${v.slug} ${k}`, (shows.get(`${v.slug} ${k}`) || false) || pvLookShows(el, l.class));
+        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].filter((f) => PV_HARD.test(f) && !own.has(f));
+        if (hard.length) { it.looks.set(k, l); it.why.push(`the ${l.class} look of ${l.block} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
+      for (const b of mine.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) { inPiece.push(el);
+        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].filter((f) => PV_HARD.test(f));
+        if (hard.length) { it.blocks.add(b.name); it.why.push(`the new block ${b.name} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
+      if (v.draft) for (const sec of doc.querySelectorAll('main > [data-sl-sec]')) { if (inPiece.some((p) => sec.contains(p) && !p.contains(sec) && sec.querySelectorAll('[data-block-name]').length <= 1)) continue; const i = Number(sec.dataset.slSec); const why = [];
+        const dead = [...sec.querySelectorAll('img')].filter((im) => im.complete && !im.naturalWidth && im.offsetParent !== null && !inPiece.some((p) => p.contains(im))); if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
+        if ([...sec.querySelectorAll('.section-metadata, .metadata')].some((x) => x.offsetParent !== null)) why.push("its settings shown as text");
+        for (const f of measureArea(sec, 'x')) if (/was not decorated|spills \d+px out sideways/.test(f) && !own.has(f) && !inPiece.some((p) => sec.contains(p) && f.includes(p.dataset.blockName || '~'))) why.push(f.replace(/^x: /, ''));
+        if (why.length) { it.sections.add(i); it.why.push(`section ${i + 1} on a ${dev}: ${why[0]}`); } }
+      bad.set(v.slug, it); } }
+  async function pvGate(setId, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || !PV.root || forwardedOut) return ''; const vs = st.variants.filter((v) => pvShown(v) && v.draft); if (!vs.length) return '';
+    await pvSettled(); await pause(2500); const bad = new Map(), shows = new Map();
+    for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, () => pvGateAt(dev, vs, st.made, bad, shows));
+    for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
+    const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
+    window.__slGate = { reverts }; // for tests
+    if (!reverts.length) { say('Checked on a desktop and a phone: nothing broken.'); return 'checked, nothing broken'; }
+    const r = await api('variants/revert', { setId, reverts }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) { say(`Something is still broken, and could not be taken back: ${esc(r.error)}`); return 'checked, something still broken'; }
+    PV.sets = r.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); PV.root.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el));
+    say(`Still broken after looking, so taken back (the site's own instead): ${reverts.flatMap((x) => x.why.slice(0, 2).map((w) => `<b>${esc(x.slug)}</b>, ${esc(w)}`)).join('; ')}.`); track('variants', { gate: reverts.length });
+    return `checked; ${(r.done || []).length || reverts.length} broken piece${((r.done || []).length || reverts.length) === 1 ? '' : 's'} taken back`; }
   // After a fix, the new pieces are measured again (and pictured, with the extension), on a desktop and on a phone: what is still off goes
   // back to the same conversation once more. Two rounds at most.
   async function pvAgain(setId, base, folder, branch, say, first) { if (!/fixed/.test(first || '') || forwardedOut) return first; const st = PV.sets.find((x) => x.id === setId); const frs = PV.root?.querySelector('.sl-pv-frames'); if (!st || !frs) return first;
