@@ -50,6 +50,14 @@ or attachments, and the repair round after the page check, still take the one-ca
   a block made in the run is a section of its own (`{"html"}`). The usage check accepts looks made in the same run, for their block only;
   everywhere else the page's own sections and their looks stay the rule. Before designing, the run sees the page as it is drawn: its
   outline measured on the canvas (each section's height, ground, type, pictures, columns) and, with the extension, pictures of it.
+- **A look stays in the design system, by role.** A moment amplifies what the block already is (each part in its contract's pattern: an
+  arrow link list stays arrow links, a card a card) and invents a new form only when that pattern cannot carry the intent. `read_block`
+  gives the block's contract and DESIGN.md's Shapes, Elevation & Depth, Components and Do's and Don'ts, with the corners by role read from
+  them (`shapesOf` in `design.mjs`: the front matter's components and the Shapes and Components text). `make_look`'s check names corners the
+  system has not, corners or a lift a part's role does not take (the part's role from its contract's anatomy, `partRolesOf`), and a link
+  given a card's skin (`roleFindings`); the review gets the same findings for each look, beside what the canvas measures on the drawn
+  pieces (a lifted box inside a lifted box among them). A look for visitors on one device (`make_look`'s `device`: `phone` or `desktop`)
+  is scoped to the block's own breakpoint (its CSS's first `min-width`, else 768px), and the block stays as it is on the other.
 - **New pieces are drawn at once, before any code is on the site.** A set keeps the looks and blocks its variants use (`made`); the canvas
   adds their CSS and runs their modules in the frames (same origin), while a variant is built and once it is written, and a variant's own
   page draws its pieces from `variants/explain`. Variants stay on the page's own address, so measuring, the phone view and the review see

@@ -1288,6 +1288,11 @@
     let over = null; for (let i = 0; i < texts.length && !over; i += 1) for (let j = i + 1; j < texts.length; j += 1) { const a = texts[i], c = texts[j]; if (a.k.contains(c.k) || c.k.contains(a.k)) continue;
       const w = Math.min(a.b.right, c.b.right) - Math.max(a.b.left, c.b.left), h = Math.min(a.b.bottom, c.b.bottom) - Math.max(a.b.top, c.b.top); if (w > 4 && h > 4 && w * h > 0.3 * Math.min(a.b.width * a.b.height, c.b.width * c.b.height)) { over = [a.k, c.k]; break; } }
     if (over) out.push(`${at}: text drawn over other text ("${over[0].textContent.trim().slice(0, 40)}" and "${over[1].textContent.trim().slice(0, 40)}")`);
+    // a lifted box inside a lifted box (a shadow that blurs, not inset: a lift, not a hairline drawn with a shadow): a system lifts one level
+    const lifts = (k) => (win.getComputedStyle(k).boxShadow || 'none').split(/,(?![^(]*\))/).some((x) => !/inset/.test(x) && Number((x.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[2]?.replace('px', '')) > 0);
+    const lifted = [el, ...el.querySelectorAll('*')].filter((k) => k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && lifts(k));
+    const nested = lifted.filter((k) => lifted.some((o) => o !== k && o.contains(k)));
+    if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
     return [...out, ...measureArea(el, at)]; }
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
   async function pvPieceShot(el, frameEl, frs) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvZoom(); const r = el.getBoundingClientRect(); frs.scrollLeft = Math.max(0, frameEl.offsetLeft - PV_PAD);

@@ -327,3 +327,77 @@ describe('variants are drafts until saved', () => {
     await post(ctx, 'variants/written', { setId: set.id, urls: {} }); await post(ctx, 'variants/share', { setId: set.id, shared: true });
     assert.match((await post(ctx, 'variants/doc', { space: 'sp_other', setId: set.id, slug: 'for-search' })).body.html, /<main>/); });
 });
+
+// A look keeps each part's role in the design system: its corners and lifts as DESIGN.md gives them, the block's parts as its contract names them
+describe('the design system by role: shapes, parts, the role check, a look for one device', async () => {
+  const { shapesOf, partRolesOf, roleFindings, blockSystemText, parsePack } = await import('../src/design.mjs');
+  const { deviceCss } = await import('../src/handlers.mjs');
+  const DESIGN = `---
+name: "Demo"
+rounded:
+  primary: "4px"
+  secondary: "8px"
+components:
+  button-primary:
+    rounded: "{rounded.primary}"
+  button-arrow-link:
+    rounded: "0px"
+  card:
+    rounded: "{rounded.secondary}"
+---
+## Overview
+A calm site.
+## Elevation & Depth
+The site is flat, with one quiet card lift: Card rest shadow.
+## Shapes
+Buttons have gently rounded 4px corners. Cards use 8px. Borders are 1px hairlines. Two rare shapes exist: 200px pill toggles.
+## Components
+### Buttons
+- **Shape:** gently rounded (4px), at least 48px tall and 192px wide.
+- **Arrow link:** borderless black text link with an arrow.
+### Cards
+- **Corner Style:** 8px.
+## Do's and Don'ts
+Do keep corners at 4px for buttons and 8px for cards.`;
+  const CONTRACT = { name: 'tiles', looks: [{ name: 'default' }], anatomy: [{ part: 'heading', selector: '.tiles-head', description: 'Section heading container' }, { part: 'card', selector: '.tile', description: 'Card; light or dark ground' },
+    { part: 'links', selector: '.tile-list', description: 'Arrow link list (quick links)' }, { part: 'cta', selector: '.tile-btn', description: 'Outline CTA' }] };
+  const pack = parsePack(new Map([['DESIGN.md', DESIGN], ['components/tiles.json', JSON.stringify(CONTRACT)]]), 'abc1234');
+  test('shapesOf reads the corners by role from the front matter and the text, never a size or a border, a pill only as allowed', () => {
+    const sh = shapesOf(pack);
+    assert.deepEqual(sh.roles, { button: [4], link: [0], card: [8] }); assert.deepEqual(sh.allowed, [0, 4, 8, 200]); assert.equal(sh.pill, true); assert.equal(sh.lifts, 'card'); });
+  test('partRolesOf names a part by its contract, never a heading or copy as a card', () => {
+    assert.deepEqual(Object.fromEntries(Object.entries(partRolesOf(pack, 'tiles')).map(([k, v]) => [k, v.role])), { tile: 'card', 'tile-list': 'link', 'tile-btn': 'button' }); });
+  test('roleFindings: a link turned into a lifted tile, corners the system has not, a button with a card\'s corners; a look within the system passes', () => {
+    const opts = { shapes: shapesOf(pack), parts: partRolesOf(pack, 'tiles') };
+    const f = roleFindings('.tiles.tap .tile-list li a { background: var(--white); border-radius: 4px; box-shadow: var(--shadow-card) } .tiles.tap .tile { border-radius: 12px } .tiles.tap .tile-btn { border-radius: 8px }', opts);
+    assert.ok(f.some((x) => /tile-list li a is the block's "Arrow link list", yet has 4px corners: the design system gives arrow links 0px/.test(x)));
+    assert.ok(f.some((x) => /yet lifts \(box-shadow\): in the design system only cards lift/.test(x)));
+    assert.ok(f.some((x) => /a card's skin/.test(x)));
+    assert.ok(f.some((x) => /\.tile has 12px corners, which the design system does not use/.test(x)));
+    assert.ok(f.some((x) => /tile-btn is the block's "Outline CTA", yet has 8px corners: the design system gives buttons 4px/.test(x)));
+    assert.deepEqual(roleFindings('@media (max-width: 767px) { .tiles.tap .tile-list a { font-size: 1.25rem; font-weight: 700; padding: 12px 0 } .tiles.tap .tile { border-radius: 8px; box-shadow: var(--shadow-card) } .tiles.tap .tile-btn { border-radius: var(--r) } }', opts), []);
+    assert.deepEqual(roleFindings('.x { border-radius: 3px }', { shapes: null }), [], 'no design system: nothing to say'); });
+  test('blockSystemText gives a look its contract, the shapes, depth, components and rules, and the corners by role', () => {
+    const t = blockSystemText(pack, 'tiles');
+    assert.match(t, /The tiles block's contract/); assert.match(t, /### Shapes/); assert.match(t, /### Elevation & Depth/); assert.match(t, /### Components/); assert.match(t, /### Do's and Don'ts/); assert.doesNotMatch(t, /### Overview/);
+    assert.match(t, /Corners by role: 4px for buttons, 0px for arrow links, 8px for cards\. Only cards lift\./); assert.equal(blockSystemText(null, 'tiles'), ''); });
+  test('deviceCss scopes a look to the block\'s own breakpoint, else 768px; for every device it is as written', () => {
+    assert.equal(deviceCss('.a.b{color:red}', 'phone', '.a{} @media (width >= 900px) { .a{} }'), '@media (max-width: 899px) {\n.a.b{color:red}\n}');
+    assert.equal(deviceCss('.a.b{color:red}', 'desktop', ''), '@media (min-width: 768px) {\n.a.b{color:red}\n}');
+    assert.equal(deviceCss('.a.b{color:red}', null, ''), '.a.b{color:red}'); });
+  test('make_look: device scopes its CSS; its answer checks it against the design system; read_block carries the system', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'pack:demo': pack, 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, tiles: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const doc = { ...DOC, blocks: ['hero', 'tiles'], packKey: 'pack:demo', rendered: [{ block: 'tiles', classes: [], html: '<div class="tiles"><ul class="tile-list"><li><a href="/x">X</a></li></ul></div>', css: '@media (min-width: 900px) { .tiles {} }' }] };
+    const r = await host.made(doc, 'look', { block: 'tiles', class: 'tap', note: 'Big taps.', device: 'phone', css: '.tiles.tap .tile-list li a { background: var(--white); border-radius: 4px; box-shadow: var(--shadow-card) }' }, 'l1');
+    assert.match(r.text, /Look "tap" made/); assert.match(r.text, /Check: .*Arrow link list", yet has 4px corners/);
+    const pr = (await stored(ctx))[0].entries.at(-1).proposal; assert.equal(pr.reach.look.device, 'phone'); assert.match(pr.ops.find((o) => o.op === 'style').css, /^@media \(max-width: 899px\)/);
+    assert.match(await host.blockSystem(doc, 'tiles'), /Corners by role/); });
+  test('the review gets each look\'s role findings with what was measured', async () => {
+    const t = { ...thread(), engine: { conv: 7, sub: 1, done: true } };
+    const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC, packKey: 'pack:demo' }, at: 'x', variants: [], made: { looks: [{ block: 'tiles', class: 'tap', css: '.tiles.tap .tile-list a { border-radius: 4px; box-shadow: 0 2px 4px #0002 }' }], blocks: [] } };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set], 'pack:demo': pack } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Right.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members, the tap look (phone): 1 lifted box inside a lifted box'] } }); for await (const _ of r.stream); });
+    assert.match(calls[0].input[0].text, /lifted box inside a lifted box/); assert.match(calls[0].input[0].text, /the tap look of tiles \(its CSS, against the design system\): .*yet has 4px corners/); });
+});

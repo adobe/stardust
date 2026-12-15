@@ -27,7 +27,7 @@ import { list as boardList, save as boardSave, remove as boardRemove, pack as bo
 import { edsOf } from './eds-url.mjs';
 import { loadDecisions, remember, ledger, notePage, siteLedger, siteChangesText } from './memory.mjs';
 import { scopeOps } from './scope.mjs';
-import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey } from './design.mjs';
+import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH } from './newpage.mjs';
@@ -251,8 +251,10 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       same = mine.filter((e) => e.proposal.reach.block === block && e.proposal.reach.look.class === args.class);
       const has = Object.keys(usage?.[block]?.combos || {}).flatMap((c) => c.split(' ')).filter(Boolean);
       const taken = [...has, ...(p?.components?.[block]?.looks || []).map((l) => l?.class || l?.name).filter((c) => typeof c === 'string'), ...mine.filter((e) => !same.includes(e)).map((e) => e.proposal.reach.look.class)];
-      const nl = newLook({ level: 'new', block, classes: [] }, { ops: [{ op: 'style', css }] }, { class: args.class, note }, note, taken); if (nl.error) return { text: nl.error };
-      reach = nl.look.reach; ops = scopeOps(nl.ops, reach); more = [unmatched(css, doc.rendered, block, nl.look.class), positional(css)].filter(Boolean);
+      const device = /^(phone|mobile)$/i.test(args.device || '') ? 'phone' : /^desktop$/i.test(args.device || '') ? 'desktop' : null;
+      const nl = newLook({ level: 'new', block, classes: [] }, { ops: [{ op: 'style', css: deviceCss(css, device, doc.rendered?.find?.((x) => x.block === block)?.css) }] }, { class: args.class, note }, note, taken); if (nl.error) return { text: nl.error };
+      reach = nl.look.reach; ops = scopeOps(nl.ops, reach); if (device) reach.look.device = device;
+      more = [unmatched(css, doc.rendered, block, nl.look.class), positional(css), ...roleFindings(css, { shapes: p ? shapesOf(p) : null, parts: partRolesOf(p, block) })].filter(Boolean);
       if (args.js) { const esc = (x) => String(x).replace(/[-.]/g, (c) => `\\${c}`); let js = String(args.js);
         if (nl.look.class !== args.class) js = js.replace(new RegExp(`(['"\`.])${esc(args.class)}(?![\\w-])`, 'g'), `$1${nl.look.class}`);
         const why = scriptFindings(js); if (why.length) return { text: `The look's script cannot run: ${why.join('; ')}. Nothing was made.` };
@@ -310,7 +312,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     let j; try { j = await r.json(); } catch { return `${p} is not JSON.`; } const sheets = j[':names'] ? j[':names'].map((n) => [n, j[n]]) : [['data', j]];
     return sheets.map(([n, sh]) => { const rows = Array.isArray(sh?.data) ? sh.data : []; const cols = sh?.columns || Object.keys(rows[0] || {});
       return `${sheets.length > 1 ? `Sheet "${n}": ` : ''}${sh?.total ?? rows.length} rows; columns: ${cols.join(', ')}.\nFirst rows:\n${rows.slice(0, 12).map((x) => JSON.stringify(Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clip(v, 120)])))).join('\n')}`; }).join('\n\n'); };
-  return { pack, made, site, examples, content, sections, contractText, designFor, attach: (e) => { engine = e; }, started, progress, relayAnswer };
+  const blockSystem = async (doc, block) => blockSystemText(await pack(doc), block);
+  return { pack, made, site, examples, content, sections, contractText, designFor, blockSystem, attach: (e) => { engine = e; }, started, progress, relayAnswer };
 }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
@@ -439,6 +442,10 @@ export function unmatched(css, rendered, block, cls) { const r = (rendered || []
   const have = new Set([...r.html.matchAll(/\sclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean)); const said = new Set([block, cls, 'block', ...r.classes]);
   const miss = [...new Set([...String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map((m) => m[1]))].filter((c) => !said.has(c) && !have.has(c) && !/^(is-|has-|in-view|active|open|selected|visible|hidden)/.test(c));
   return miss.length ? `these classes are nowhere in the ${block} block as the site draws it: ${miss.slice(0, 8).map((c) => `.${c}`).join(', ')} (read_block shows its markup)` : ''; }
+// a look for one device: its CSS within the block's own breakpoint (its CSS's first min-width, else 768px); for every device, as written
+export function deviceCss(css, device, blockCss = '') { if (!device || !String(css || '').trim()) return css;
+  const bp = Number(/@media[^{]*?(?:min-width:\s*|width\s*>=\s*)(\d+)px/i.exec(String(blockCss || ''))?.[1]) || 768;
+  return `@media ${device === 'phone' ? `(max-width: ${bp - 1}px)` : `(min-width: ${bp}px)`} {\n${css}\n}`; }
 // a look that addresses the block's markup by position, not by its classes (the same position holds different things in different instances):
 // what to say, else ''
 export function positional(css) { const sels = String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').split(/[{},]/).map((x) => x.trim()).filter((x) => x && !x.startsWith('@'));
@@ -483,6 +490,9 @@ async function variantsReview(ctx, page, body) {
   if (!ctx.engine) return err('Page variants need Stardust\'s engine, which is off on this server.', 409); const rv = reviewOf(body.review); if (!rv) return err('Nothing to look at.');
   const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; const set = sets.find((x) => x.id === body.setId); if (!set?.doc) return err('no such set of variants', 404);
   const threads = await loadThreads(ctx, page.id); const t = threads.find((x) => x.id === set.threadId); if (!t?.engine?.conv) return err('That set has no conversation to go on with.', 409);
+  // the looks against the design system's shapes and the block's parts (what a part's role takes), with what the drawn result measured
+  const pk = set.doc.packKey ? await ctx.store.get(set.doc.packKey).catch(() => null) : null;
+  if (pk) { const shapes = shapesOf(pk); for (const l of set.made?.looks || []) for (const f of roleFindings(l.css, { shapes, parts: partRolesOf(pk, l.block) })) rv.findings.push(`the ${l.class} look of ${l.block} (its CSS, against the design system): ${f}`); }
   t.entries.push({ id: mkId('e'), author: 'designer', text: 'Look at the variants as written, and fix what is off.', at: now(), review: true }); await saveThreads(ctx, page.id, threads);
   return { stream: (async function* () { const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, 'review', { kind: 'variants', doc: set.doc, input: reviewInput(rv.images.length ? 'These are the variants as written: first their new looks and blocks, each close up on a desktop and on a phone, then each page whole (desktop). Look at the new pieces first: that is where a variant is most likely to be off (a layout that breaks the block, a picture turned into a flat colour, an empty box, text hard to read); fix a look with make_look (the same block and class, its whole CSS), a block with make_block.' : 'The variants as written: no pictures this time, only what was measured on each as drawn in its frame, its new looks and blocks first (on a desktop and on a phone). Fix only what a measure shows is wrong: a look with make_look (the same block and class, its whole CSS), a block with make_block.', rv), target: { selector: 'main', html: '', css: '' } }), streamed);
     // the set again: each variant's last version (a revision takes the earlier one's place); the revised ones named, to be written again
