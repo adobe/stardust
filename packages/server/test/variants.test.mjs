@@ -448,3 +448,15 @@ describe('not broken by default', async () => {
     set.variants[0].draft = false; const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } });
     assert.deepEqual((await post(ctx2, 'variants/revert', { setId: 'vs_1', reverts: [{ slug: 'members', looks: [{ block: 'hero', class: 'member-welcome' }] }] })).body.done, []); });
 });
+
+describe('a look for phones reaches every phone', async () => {
+  const { narrowMedia } = await import('../src/handlers.mjs');
+  test('narrowMedia finds a media query of a look\'s own that only the narrowest phones meet', () => {
+    assert.equal(narrowMedia('@media (max-width: 390px) { .a.b { color: red } }'), 390); assert.equal(narrowMedia('@media (width <= 480px) { .a.b {} }'), 480);
+    assert.equal(narrowMedia('@media (max-width: 767px) { .a.b {} } @media (min-width: 900px) { .a.b {} }'), null); assert.equal(narrowMedia('.a.b { width: 300px }'), null); });
+  test('make_look refuses it and says to give device "phone"', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const doc = { ...DOC, rendered: [DRAWN[0]] };
+    assert.match((await host.made(doc, 'look', { block: 'hero', class: 'phone-first', note: 'n', css: '@media (max-width: 390px) { .hero.phone-first { padding: 0 } }' }, 'l1')).text, /leaves out most phones[\s\S]*device "phone"[\s\S]*Nothing was made/);
+    assert.match((await host.made(doc, 'look', { block: 'hero', class: 'phone-first', note: 'n', device: 'phone', css: '.hero.phone-first { padding: 0 }' }, 'l2')).text, /Look "phone-first" made/); });
+});

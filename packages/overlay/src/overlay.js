@@ -822,7 +822,7 @@
 .sl-pv-card{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.sl-pv-card b{font-size:14px}.sl-pv-card span{color:var(--pv-muted);font-size:12.5px;line-height:1.45}.sl-pv-side .sl-pv-card button{align-self:flex-start;margin-top:4px}
 .sl-pv-moments{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.sl-pv-moments li{display:flex;flex-direction:column;gap:2px}.sl-pv-moments li b{font-size:12.5px}.sl-pv-moments span{color:var(--pv-fg,#f5f5f7)!important}.sl-pv-moments i{display:block;font-style:normal;color:var(--pv-muted)}
 .sl-pv-frames{position:absolute;top:var(--pv-top);left:var(--pv-side);right:0;bottom:0;overflow:auto}.sl-pv-world{position:relative}
-.sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600}.sl-pv-frame .hd .sp{flex:1}
+.sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600;min-width:2.5em;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}.sl-pv-frame .hd{overflow:hidden}.sl-pv-frame .hd .sp{min-width:4px}.sl-pv-frame .hd a,.sl-pv-frame .hd button,.sl-pv-frame .hd .sl-pv-draft{flex:none}.sl-pv-frame.narrow .hd .aud{display:none}.sl-pv-frame.tiny .hd .sl-pv-draft,.sl-pv-frame.tiny .hd [data-save]{display:none}.sl-pv-frame.tiny .hd{gap:8px}.sl-pv-frame .hd .sp{flex:1}
 .sl-pv-frame .hd .sl-pv-draft{flex:none;padding:1px 7px;border-radius:9px;background:#fff3cd;color:#7a5b00;font-size:11px;font-weight:600;letter-spacing:.02em}.sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
 .sl-pv-frame .box{position:relative;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(20,30,70,.14),0 8px 28px rgba(21,30,66,.08);cursor:pointer}.sl-pv-frame.sel .box{box-shadow:0 0 0 2px var(--pv-sel),0 8px 28px rgba(21,30,66,.12)}
 .sl-pv-frame.building .box{animation:sl-pv-glow 1.8s ease-in-out infinite}@keyframes sl-pv-glow{0%,100%{box-shadow:0 0 0 2px rgba(61,95,208,.35),0 8px 28px rgba(21,30,66,.08)}50%{box-shadow:0 0 0 4px rgba(61,95,208,.95),0 8px 28px rgba(61,95,208,.28)}}
@@ -841,10 +841,17 @@
     cols.forEach((c, i) => { const tot = c.reduce((a, n) => a + val(n), 0) || 1; const k = (H - gap * Math.max(0, c.length - 1)) / tot; let y = 0; for (const n of c.sort((a, b) => val(b) - val(a))) { const h = Math.max(2, val(n) * k); pos.set(n, { x: xs[i], y, h, k, out: 0, in: 0 }); y += h + gap; } });
     const paths = flow.links.map((l) => { const a = pos.get(l.source), b = pos.get(l.target); if (!a || !b) return ''; const w = Math.max(1, l.value * a.k); const y0 = a.y + a.out + w / 2, y1 = b.y + b.in + w / 2; a.out += w; b.in += w; const x0 = a.x + nw, x1 = b.x, m = (x0 + x1) / 2;
       return `<path d="M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}" stroke="${/left without/.test(l.target) ? '#e27b6b' : '#8fa6ff'}" stroke-opacity=".42" stroke-width="${w}" fill="none"><title>${esc(`${l.source} → ${l.target}: ${pvPct(l.value)} of visits`)}</title></path>`; }).join('');
-    const nodes = [...pos].map(([n, p]) => { const right = p.x > W / 2 + 10; const label = `${n} ${pvPct(val(n))}`; return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${p.y + Math.min(p.h / 2, 10) + 3}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke">${esc(label.length > 34 ? `${label.slice(0, 33)}…` : label)}</text>`; }).join('');
+    // labels: the first column's run right of its bars, the last column's left of theirs, the middle's right of its own; a middle label and a
+    // last-column label at about the same height share the space between those bars, each cut to its half (the whole label on hover)
+    const CH = 5.4; const ly = (p) => p.y + Math.min(p.h / 2, 10) + 3; const span = xs[2] - (xs[1] + nw) - 8;
+    const lastYs = [...pos].filter(([, p]) => p.x === xs[2]).map(([, p]) => ly(p)); const midYs = [...pos].filter(([, p]) => p.x === xs[1] && cols[1].length).map(([, p]) => ly(p));
+    const nodes = [...pos].map(([n, p]) => { const right = p.x > W / 2 + 10; const label = `${n} ${pvPct(val(n))}`; const mid = p.x === xs[1] && !right;
+      const shared = (mid ? lastYs : right && p.x === xs[2] ? midYs : []).some((y) => Math.abs(y - ly(p)) < 12); const max = shared ? Math.max(6, Math.floor((span / 2 - 4) / CH)) : mid || right ? Math.floor(span / CH) : 34;
+      const shown = label.length > max ? `${label.slice(0, max - 1)}…` : label;
+      return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${ly(p)}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke"><title>${esc(label)}</title>${esc(shown)}</text>`; }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Where visits come from, where they click, where they go">${paths}${nodes}</svg>`; }
   const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('[data-sl-chrome]')).map((el) => el.dataset.blockName))];
-  async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); // the page editor's first-use line is not for a canvas try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
+  async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); /* the page editor's first-use line is not for a canvas */ try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
     if (!document.getElementById('sl-pv-css')) { const st = document.createElement('style'); st.id = 'sl-pv-css'; st.textContent = PV_CSS; document.head.append(st); }
     // the page's width and screen height as it is drawn now: each frame shows the page at that width, its screen-height units as on this screen
     PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.fit = true; PV.zoom = null; PV.h = {};
@@ -1100,8 +1107,8 @@
     nx.style.cssText = `width:${pvW()}px;height:${old[0]?.style.height || `${pvVh()}px`};opacity:0`; box.append(nx); pvLayout();
     nx.addEventListener('load', () => { pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
-  const pvHead = (it) => (it.kind === 'plan' ? `<b>${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
-    : `<b>${esc(it.original ? 'Original' : it.v.slug)}</b>${it.draft ? '<span class="sl-pv-draft" title="Drawn by Stardust, not written to DA yet">draft</span>' : ''}<span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}${it.draft && !it.set?.fromOthers ? '<button type="button" data-save>Save to DA</button>' : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
+  const pvHead = (it) => (it.kind === 'plan' ? `<b title="${esc(it.v.slug)}">${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
+    : `<b title="${esc(it.original ? 'Original' : it.v.slug)}">${esc(it.original ? 'Original' : it.v.slug)}</b>${it.draft ? '<span class="sl-pv-draft" title="Drawn by Stardust, not written to DA yet">draft</span>' : ''}<span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}${it.draft && !it.set?.fromOthers ? '<button type="button" data-save>Save to DA</button>' : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
   function pvFrames() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world) return; const all = pvAll(); const items = pvItems(); PV.items = items; const W = pvW(), vh = pvVh();
     PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
     { const mine = pvMine(); const sv = PV.root.querySelector('[data-pv=save]'); const drafts = (mine?.variants || []).filter((v) => v.draft).length; sv.hidden = !drafts || !!PV.running; sv.textContent = drafts > 1 ? `Save ${drafts} to DA` : 'Save to DA';
@@ -1130,8 +1137,9 @@
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
   function pvLayout() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world || !PV.items) return; const z = pvZoom(), W = pvW(), vh = pvVh();
     const tallest = Math.max(vh, ...Object.values(PV.h || {})); let x = PV_PAD, maxH = 0;
+    // (a narrow frame's head keeps its name and actions: narrow drops its audience, tiny its draft mark and Save to DA, which the bar has)
     for (const it of PV.items) { const el = [...world.children].find((c) => c.dataset.key === it.key); if (!el) continue; const h = it.kind === 'plan' ? (PV.h[it.key] || PV.h.original || tallest) : el.dataset.top ? vh : (PV.h[it.key] || vh);
-      el.style.left = `${x}px`; el.style.top = `${PV_PAD}px`; el.style.width = `${Math.round(W * z)}px`; const box = el.querySelector('.box'); box.style.width = `${Math.round(W * z)}px`; box.style.height = `${Math.round(h * z)}px`;
+      el.style.left = `${x}px`; el.style.top = `${PV_PAD}px`; el.style.width = `${Math.round(W * z)}px`; el.classList.toggle('narrow', W * z < 480); el.classList.toggle('tiny', W * z < 320); const box = el.querySelector('.box'); box.style.width = `${Math.round(W * z)}px`; box.style.height = `${Math.round(h * z)}px`;
       el.querySelectorAll('iframe').forEach((fr) => { fr.style.transform = `scale(${z})`; }); x += W * z + PV_GAP; maxH = Math.max(maxH, h * z); }
     world.style.width = `${Math.round(x - PV_GAP + PV_PAD)}px`; world.style.height = `${Math.round(PV_PAD * 2 + PV_HD + maxH)}px`;
     const zv = PV.root.querySelector('.sl-pv-zoom input'); if (zv && document.activeElement !== zv) zv.value = `${Math.round(z * 100)}%`;
@@ -1193,7 +1201,7 @@
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
       out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
-  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); // for tests
+  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
@@ -1277,6 +1285,15 @@
     return out.slice(0, 4); };
   // an element named as its markup has it, for a finding the agent can act on: tag, classes, label, words
   const pvName = (k) => `${k.localName}${[...k.classList].filter((c) => !/^sl-/.test(c)).slice(0, 3).map((c) => `.${c}`).join('')}${k.getAttribute('aria-label') ? `[aria-label="${k.getAttribute('aria-label').slice(0, 30)}"]` : ''}${k.textContent.trim() ? ` "${k.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)}"` : ''}`;
+  // words covered by something else drawn over them (a picture, a panel): at three points across each text, what the page shows there is
+  // neither the text nor its own parent's (an icon beside it in the same button is not over it), nor something holding the text
+  function pvCovered(area, at) { const d = area.ownerDocument, win = d.defaultView, vh = win.innerHeight, vw = win.innerWidth; const out = [];
+    for (const k of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, p, li, span, label')) { if (out.length >= 2) break;
+      if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
+      const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) continue;
+      const hit = [0.5, 0.2, 0.8].map((f) => d.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)).find((h) => h && !(k.parentElement || k).contains(h) && !h.contains(k) && !h.closest('[data-sl-chrome]'));
+      if (hit) out.push(`${at}: "${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`); }
+    return out; }
   function pvPieceFindings({ el, what }, label, dev) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
     let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
@@ -1311,7 +1328,7 @@
     const lifted = [el, ...el.querySelectorAll('*')].filter((k) => k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && lifts(k));
     const nested = lifted.filter((k) => lifted.some((o) => o !== k && o.contains(k)));
     if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
-    return [...out, ...measureArea(el, at)]; }
+    return [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
   async function pvPieceShot(el, frameEl, frs) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvZoom(); const r = el.getBoundingClientRect(); frs.scrollLeft = Math.max(0, frameEl.offsetLeft - PV_PAD);
     frs.scrollTop = Math.max(0, frameEl.offsetTop + frameEl.querySelector('.box').offsetTop + r.top * z - PV_PAD); await pause(700); const fb = fr.getBoundingClientRect();
@@ -1382,7 +1399,7 @@
   // cannot be seen, a look that changes nothing on screen. Elsewhere, by section: a picture that did not load, a block not drawn, a
   // section's settings shown as text, a section spilling sideways. What fails is taken back (variants/revert): the look removed (the block as
   // the site draws it), a new block removed, a section given back as the page has it. The worst a creator sees is a milder variant.
-  const PV_HARD = /text drawn over other text|cannot be seen|spills \d+px out sideways|was not decorated/;
+  const PV_HARD = /text drawn over other text|is covered by .* drawn over it|cannot be seen|spills \d+px out sideways|was not decorated/;
   async function pvAtDevice(dev, fn) { const was = PV.dev, wz = { fit: PV.fit, zoom: PV.zoom };
     if (PV.dev !== dev) { PV.dev = dev; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === dev)); pvDevice(); await pause(3500); }
     if (dev === 'phone') { PV.fit = false; PV.zoom = 1; pvLayout(); await pause(500); }
@@ -1392,14 +1409,14 @@
     const P = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontSize', 'fontWeight', 'paddingTop', 'paddingLeft', 'marginTop', 'gridTemplateColumns', 'flexDirection', 'borderTopWidth', 'borderTopLeftRadius', 'boxShadow', 'width', 'height', 'order', 'textTransform', 'letterSpacing', 'gap'];
     const snap = () => els.map((x) => { const c = win.getComputedStyle(x); return P.map((k) => c[k]).join('|'); }).join('\n'); const on = snap(); el.classList.remove(cls); const off = snap(); el.classList.add(cls); return on !== off; }
   const pvOrigFindings = (dev) => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return new Set(); const out = new Set(measureArea(main, 'x'));
-    for (const b of main.querySelectorAll('[data-block-name]')) for (const f of measureArea(b, 'x')) out.add(f); return out; };
+    for (const b of main.querySelectorAll('[data-block-name]')) for (const f of [...measureArea(b, 'x'), ...pvCovered(b, 'x')]) out.add(f); return out; };
   function pvGateAt(dev, vs, made, bad, shows) { const own = pvOrigFindings(dev);
     for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
       if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; } // (a draft that did not draw is not checked: it is said, never passed)
       for (const l of mine.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) { inPiece.push(el); const k = `${l.block} ${l.class}`;
         const scoped = /^\s*@media\s*\(max-width/.test(l.css || '') ? 'phone' : /^\s*@media\s*\(min-width/.test(l.css || '') ? 'desktop' : null;
         if (!scoped || scoped === dev) shows.set(`${v.slug} ${k}`, (shows.get(`${v.slug} ${k}`) || false) || pvLookShows(el, l.class));
-        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].filter((f) => PV_HARD.test(f) && !own.has(f));
+        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].map((f) => f.replace(/^x, x \([a-z]+\): /, 'x: ')).filter((f) => PV_HARD.test(f) && !own.has(f));
         if (hard.length) { it.looks.set(k, l); it.why.push(`the ${l.class} look of ${l.block} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
       for (const b of mine.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) { inPiece.push(el);
         const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].filter((f) => PV_HARD.test(f));
@@ -1407,6 +1424,7 @@
       if (v.draft) for (const sec of doc.querySelectorAll('main > [data-sl-sec]')) { if (inPiece.some((p) => sec.contains(p) && !p.contains(sec) && sec.querySelectorAll('[data-block-name]').length <= 1)) continue; const i = Number(sec.dataset.slSec); const why = [];
         const dead = [...sec.querySelectorAll('img')].filter((im) => im.complete && !im.naturalWidth && im.offsetParent !== null && !inPiece.some((p) => p.contains(im))); if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
         if ([...sec.querySelectorAll('.section-metadata, .metadata')].some((x) => x.offsetParent !== null)) why.push("its settings shown as text");
+        for (const f of pvCovered(sec, 'x')) if (!own.has(f) && !inPiece.some((p) => sec.contains(p))) why.push(f.replace(/^x: /, ''));
         for (const f of measureArea(sec, 'x')) if (/was not decorated|spills \d+px out sideways/.test(f) && !own.has(f) && !inPiece.some((p) => sec.contains(p) && f.includes(p.dataset.blockName || '~'))) why.push(f.replace(/^x: /, ''));
         if (why.length) { it.sections.add(i); it.why.push(`section ${i + 1} on a ${dev}: ${why[0]}`); } }
       bad.set(v.slug, it); } }

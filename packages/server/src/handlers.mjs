@@ -254,6 +254,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       same = mine.filter((e) => e.proposal.reach.block === block && e.proposal.reach.look.class === args.class);
       const has = Object.keys(usage?.[block]?.combos || {}).flatMap((c) => c.split(' ')).filter(Boolean);
       const taken = [...has, ...(p?.components?.[block]?.looks || []).map((l) => l?.class || l?.name).filter((c) => typeof c === 'string'), ...mine.filter((e) => !same.includes(e)).map((e) => e.proposal.reach.look.class)];
+      { const narrow = narrowMedia(css); if (narrow) return { text: `The look's own @media (max-width: ${narrow}px) leaves out most phones (they are 360 to 430px wide, and more): for a look on phones give device "phone" (the server scopes it to the site's own breakpoint) and write its CSS without a media query of its own. Nothing was made.` }; }
       const device = /^(phone|mobile)$/i.test(args.device || '') ? 'phone' : /^desktop$/i.test(args.device || '') ? 'desktop' : null;
       const nl = newLook({ level: 'new', block, classes: [] }, { ops: [{ op: 'style', css: deviceCss(css, device, doc.rendered?.find?.((x) => x.block === block)?.css) }] }, { class: args.class, note }, note, taken); if (nl.error) return { text: nl.error };
       reach = nl.look.reach; ops = scopeOps(nl.ops, reach); if (device) reach.look.device = device;
@@ -445,6 +446,8 @@ export function unmatched(css, rendered, block, cls) { const r = (rendered || []
   const have = new Set([...r.html.matchAll(/\sclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean)); const said = new Set([block, cls, 'block', ...r.classes]);
   const miss = [...new Set([...String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map((m) => m[1]))].filter((c) => !said.has(c) && !have.has(c) && !/^(is-|has-|in-view|active|open|selected|visible|hidden)/.test(c));
   return miss.length ? `these classes are nowhere in the ${block} block as the site draws it: ${miss.slice(0, 8).map((c) => `.${c}`).join(', ')} (read_block shows its markup)` : ''; }
+// a media query of a look's own that only the narrowest phones meet (max-width under 600px): its width, else null
+export function narrowMedia(css) { const w = [...String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@media[^{]*?(?:max-width\s*:\s*|width\s*<=?\s*)(\d+(?:\.\d+)?)px/gi)].map((m) => Number(m[1])).filter((n) => n < 600); return w.length ? Math.min(...w) : null; }
 // a look for one device: its CSS within the block's own breakpoint (its CSS's first min-width, else 768px); for every device, as written
 export function deviceCss(css, device, blockCss = '') { if (!device || !String(css || '').trim()) return css;
   const bp = Number(/@media[^{]*?(?:min-width:\s*|width\s*>=\s*)(\d+)px/i.exec(String(blockCss || ''))?.[1]) || 768;
