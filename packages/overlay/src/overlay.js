@@ -4231,6 +4231,9 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   const CV_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const cvApplies = (d, v) => Object.entries(d.when || {}).every(([k, ids]) => ids.includes(v[k]));
   const cvVal = (d, id) => d.values.find((v) => v.id === id);
+  // the zoom the designer chose last (Fit, 100% or a size), kept for every canvas until they choose another; Fit until they do
+  const cvZoomPref = () => { try { const z = JSON.parse(localStorage.getItem('sl:cv-zoom') || 'null'); if (z && z.fit === false) return { fit: false, zoom: typeof z.zoom === 'number' && z.zoom > 0 ? z.zoom : 1 }; } catch {} return { fit: true, zoom: null }; };
+  const cvZoomKeep = () => { try { localStorage.setItem('sl:cv-zoom', JSON.stringify(CV.fit ? { fit: true } : { fit: false, zoom: CV.zoom ?? 1 })); } catch {} };
   const cvSave = () => { try { sessionStorage.setItem(`sl:cv:${CV.id}`, JSON.stringify({ picked: CV.picked, zoom: CV.zoom, docs: CV.docs })); } catch {} };
   // Only what the pages use: a block's variants may come with content of their own (one variant reads a category, another an icon,
   // a number and a caption), so a value is a way to the instance that has it, never a class put on another instance's content. A frame is an
@@ -4383,10 +4386,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       ${pills ? `<span class="sl-cv-vdiv" aria-hidden="true"></span><div class="sl-cv-pills" role="toolbar" aria-label="Variants">${pills}</div>` : '<span class="sl-cv-sp"></span>'}
       <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="tx${CV.fit ? ' on' : ''}" aria-pressed="${!!CV.fit}" title="Fit the frames in the space the panels leave">Fit</button><button type="button" data-zoom="real" class="tx${!CV.fit && CV.zoom === 1 ? ' on' : ''}" title="Real size: the panels go over the frames">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
     bar.querySelectorAll('.sl-cv-pill').forEach((b) => { b.onclick = () => (CV.open === b.dataset.dim ? cvSheetClose() : cvSheetOpen(b.dataset.dim)); });
-    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { CV.fit = k === 'fit'; CV.zoom = k === 'real' ? 1 : null; cvSave(); cvBar(); cvLayout(); return; }
-      const cur = cvZoom(CV.shown?.length || 1); CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvBar(); cvLayout(); }; });
+    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { CV.fit = k === 'fit'; CV.zoom = k === 'real' ? 1 : null; cvSave(); cvZoomKeep(); cvBar(); cvLayout(); return; }
+      const cur = cvZoom(CV.shown?.length || 1); CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvZoomKeep(); cvBar(); cvLayout(); }; });
     const zv = bar.querySelector('.sl-cv-zval'); zv.onfocus = () => zv.select();
-    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
+    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); cvZoomKeep(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
   // The sheet: every option as a row of values under the pills (the one opened from, highlighted), "Click to pick · ⌘-click to add", Reset.
   // A value shows the instance that has it, as on its page; ⌘-click adds it beside, or takes it away; All; a value no page uses is greyed
   function cvSheetOpen(key) { CV.open = key; cvBar(); cvSheet(); }
@@ -4735,7 +4738,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
     if (!v.b) { cvBar(); toast(CV.where?.[name]?.length ? `“${name}” could not be read from the pages that have it.` : `No page of the site Stardust read has “${name}”${(CV.dsBlocks || []).some((x) => x.name === name && x.design) ? ': it is in the design system only' : ''}.`, 7000); return true; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
   addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search); cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
-  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || '';
+  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; ({ fit: CV.fit, zoom: CV.zoom } = cvZoomPref());
     // the site's own ground, before the canvas covers it (a block made here is drawn on it): the body's, else the page's
     CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
     document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
@@ -4766,7 +4769,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     CV.b = r.blocks[CV.id]; if (!CV.b) { cvBar(); toast(`No component “${CV.id}”.`, 5000); return; }
     let st = null; try { st = JSON.parse(sessionStorage.getItem(`sl:cv:${CV.id}`) || 'null'); } catch {}
     CV.picked = [0]; if (Array.isArray(st?.picked)) { const ok = st.picked.filter((i) => Number.isInteger(i) && CV.b.instances[i]); if (ok.length) CV.picked = ok; }
-    if (st) CV.zoom = typeof st.zoom === 'number' ? st.zoom : null;
+
     CV.src = await cvSource(); if (forwardedOut) return; if (CV.src.length !== CV.b.instances.length) toast(`This page holds ${CV.src.length} instance${CV.src.length === 1 ? '' : 's'}; the component data says ${CV.b.instances.length}.`, 6000);
     if (!CV.src.length) return; CV.b = { ...CV.b, instances: CV.b.instances.slice(0, CV.src.length) }; CV.picked = CV.picked.filter((i) => i < CV.src.length); if (!CV.picked.length) CV.picked = [0];
     cvBar(); cvDocs(); addEventListener('resize', () => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); if (CV.open) cvSheet(); });
