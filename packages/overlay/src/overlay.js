@@ -1169,12 +1169,18 @@
   // commit): a month of the mapped production page's hourly Optel read in this browser, sized into cohorts by the skill's own code, kept on
   // the server as the page's data for the variants (their brief and their facts), drawn as the data view
   async function pvAudiences(sk, el) { const acc = await api('optel/access', {}); if (acc?.error === 'nokey' || !acc?.key) return { nokey: true, domain: acc?.domain };
+    // a page's month, sized, is kept in this browser for a day: a second run starts at once
+    const kept = `sl:audiences:${acc.domain}${acc.path}:${sk.id}@${sk.ref}`; try { const k = JSON.parse(localStorage.getItem(kept) || 'null'); if (k?.data && Date.now() - k.at < 86400e3) { await api('variants/audiences', { data: k.data }).catch(() => {}); return { data: k.data }; } } catch {}
     const base = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/`; el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}…</p>`;
     const [o, sz, rm] = await Promise.all([import(base + sk.files.client), import(base + sk.files.size), import(base + sk.files.rules)]); const rules = rm.default || rm.rules;
     const same = (p) => o.normalizePath(p).replace(/\.html$/, '');
-    const res = await o.loadBundles({ domain: acc.domain, domainKey: acc.key, last: '30d', granularity: 'hour', filter: (b) => same(o.pathOf(b)) === acc.path,
-      onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} hours</p>`; } });
-    const views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last 30 days` };
+    // daily files first: a month in 30 files (on a large site they are subsampled, and still hold hundreds of this page's views); hourly
+    // files (720 of them) only when the daily ones give too few views to size
+    const load = (granularity) => o.loadBundles({ domain: acc.domain, domainKey: acc.key, last: '30d', granularity, filter: (b) => same(o.pathOf(b)) === acc.path,
+      onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} ${granularity === 'day' ? 'days' : 'hours'}</p>`; } });
+    let res = await load('day'); let views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path);
+    if (views.length < 300) { res = await load('hour'); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); }
+    if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last 30 days` };
     const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
     const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
     const goalText = (g) => (g ? [g.label, g.click && `clicks ${g.click}`, g.path && `goes to ${g.path}`].filter(Boolean)[0] : '');
@@ -1188,7 +1194,12 @@
     const links = [...agg].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / tot).toFixed(4) }; }).filter((l) => l.value >= 0.005);
     const data = { kind: 'audiences', skill: { id: sk.id, repo: sk.repo, ref: sk.ref }, source: { domain: acc.domain, path: cj.meta.path, start: cj.meta.start, end: cj.meta.end, weeks: cj.meta.weeks },
       facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days: 30 }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
+    try { localStorage.setItem(kept, JSON.stringify({ at: Date.now(), data })); } catch {}
     await api('variants/audiences', { data }).catch(() => {}); return { data }; }
+  // a click as a brief can use it: named by its words, its label or the page it leads to; consent, cookie and dialog clicks, undefined,
+  // a picture's path and generated class names left out
+  const pvClickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
+    && !/\.(png|jpe?g|svg|gif|webp|ico)(\?|$)/i.test(s) && !/\.(sc|css|jsx|emotion)-[a-z0-9]+|[#.][a-z]*-?[0-9a-f]{6,}\b/.test(s); };
   function pvAudiencesView(data, el, sk) { const f = data.facts;
     el.innerHTML = `<details class="sl-pv-usage" open><summary>Who visits <span class="muted">${esc(`${(f.views || 0).toLocaleString()} views in 30 days`)}</span></summary>
       <p class="muted">${esc(`${f.sampled} sampled visits of ${data.source.domain}${data.source.path}, sized by ${sk.label}`)}${f.didNothing != null ? `; ${pvPct(f.didNothing)} did nothing on the page` : ''}.</p>
@@ -1201,12 +1212,16 @@
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
       out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
-  window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return [...m.querySelectorAll('img')].map((im) => (im.naturalWidth ? 'loaded' : im.complete ? 'failed' : 'waiting')); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); // for tests
+  window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return [...m.querySelectorAll('img')].map((im) => (im.naturalWidth ? 'loaded' : im.complete ? 'failed' : 'waiting')); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); window.__slPvClickOk = (l) => pvClickOk(l); window.__slPvBrief = (d) => { pvAsk(d); return PV.root?.querySelector('.sl-pv-form .know')?.value ?? null; }; // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
     const worth = (data?.audiences || []).filter((a) => a.id !== 'none' && !a.lowSample && a.share >= 0.03).slice(0, 6);
-    const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in 30 days, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => `- ${a.label}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${a.topClicks?.length ? `; top clicks: ${a.topClicks.slice(0, 3).map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`).join('\n')}`
+    const line = (a, few) => { const clicks = (a.topClicks || []).filter((c) => pvClickOk(c.label)).slice(0, 3); return `- ${a.label}${few && a.lowSample ? ' (few)' : ''}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${clicks.length ? `; top clicks: ${clicks.map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`; };
+    // no audience large and certain enough: said, with the few there are as a start, marked as few
+    const few = !worth.length ? (data?.audiences || []).filter((a) => a.id !== 'none' && a.share > 0).slice(0, 6) : [];
+    const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in 30 days, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => line(a)).join('\n')}`
+      : data?.audiences?.length ? `Too few visits to size audiences here (${data.facts.sampled} sampled in 30 days): describe them${few.length ? ', or use the cohorts below as a start' : ''}.${few.length ? `\n${few.map((a) => line(a, true)).join('\n')}` : ''}`
       : data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
     const T = { id: `pv_${Date.now()}` };
     w.innerHTML = `<div class="sl-pv-card" hidden></div><div class="sl-pv-ask"><h2>Who are the variants for?</h2>

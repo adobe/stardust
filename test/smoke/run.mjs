@@ -167,6 +167,10 @@ async function demo(browser) {
       const rel = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="./media_0a1b2c.jpg" alt="a"></p></div><div><p><img src="media_0d0e0f.png" alt="b"></p></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); return [...m.querySelectorAll('picture > img')].map((i) => i.getAttribute('src')); });
       if (rel.length !== 2 || !rel[0].startsWith('/media_0a1b2c.jpg?width=750') || !rel[1].startsWith('/media_0d0e0f.png?width=750')) throw new Error(`relative pictures drawn as ${JSON.stringify(rel)}`); });
+      // a thin page: no audience large and certain enough is said, the few listed as few; a brief's clicks are only readable ones
+      const brief = await page.evaluate(() => window.__slPvBrief({ source: { domain: 'www.example.com', path: '/sg' }, facts: { sampled: 100, views: 1000 }, skill: { id: 'cohorts' },
+        audiences: [{ id: 'first', label: 'First visit on a phone', share: 0.6, lowSample: true, topClicks: [{ label: '#ensAcceptAll', share: 0.3 }, { label: 'Find a station', share: 0.2 }] }, { id: 'none', label: 'Everyone else', share: 0.4 }] }));
+      if (!/^Too few visits to size audiences here \(100 sampled in 30 days\)/.test(brief || '') || !/First visit on a phone \(few\)/.test(brief) || /ensAcceptAll/.test(brief) || !/Find a station/.test(brief)) throw new Error(`the brief on a thin page: ${brief}`);
     await step('a direct-flow page: ready() once its comments are loaded, then the direction card', async () => { const url = `${API}/demo?direct`;
       const space = await page.evaluate(() => localStorage.getItem('sl:space')); // the comment is made in the space this browser reads
       const made = await page.request.post(`${API}/api/threads`, { data: { url, space, selector: '.hero h1', label: 'Heading', text: 'A comment from before' } }); if (!made.ok()) throw new Error(`the comment was not made (${made.status()})`);
