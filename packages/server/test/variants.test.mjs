@@ -14,7 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
-import { sectionsOf, composeVariant } from '../src/variant.mjs';
+import { sectionsOf, composeVariant, siteLinks } from '../src/variant.mjs';
 import { contentOf, findContent, contentText, offPattern } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -44,7 +44,7 @@ const PLAIN = { '/attend': `<div>\n<div class="hero">\n<div>\n<div>\n<picture>\n
 // the page's blocks as the canvas sends them, drawn (a run stops without them)
 const DRAWN = [{ block: 'hero', classes: [], html: '<div class="hero block"><div><div><h1>Attend</h1></div></div></div>', css: '.hero { padding: 1rem; }' }, { block: 'cards', classes: [], html: '<div class="cards block"><ul><li><div class="cards-card-body"><p>A</p></div></li></ul></div>', css: '' }];
 const plainFetch = async (u) => { const p = new URL(u).pathname.replace(/\.plain\.html$/, ''); return PLAIN[p] ? new Response(PLAIN[p]) : new Response('', { status: 404 }); };
-const PLAN = JSON.stringify([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg" alt=""></div><div><p>C talk</p><p><a href="/c">Read</a></p></div></div>' }] },
+const PLAN = JSON.stringify([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg" alt=""></div><div><p>C talk</p><p><a href="/a">Read</a></p></div></div>' }] },
   { from: 0, edits: [{ find: "Join us for the day.", replace: 'Your day starts here.' }, { find: 'Get tickets', replace: 'Book a seat' }] }, { page: '/other', section: 0 }]);
 describe('the host: a variant', () => {
   test('made from the page: its sections reordered, words and items replaced, another page\'s section copied; never indexed, pointing at the page; the same slug replaces it', async () => {
@@ -67,6 +67,7 @@ describe('variant.mjs: a variant made from the page', () => {
     assert.match(original[1], /<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>id<\/div>|<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>anchor/); });
   test('every step checked: words found once, as written (a curly apostrophe for a straight one); structure never changed by an edit; items of the same shape', async () => {
     const ok = await composeVariant([{ from: 0, edits: [{ find: 'Join us for the day.', replace: "It's on." }] }], { original, read }); assert.equal(ok.sections, 1); assert.deepEqual(ok.cut, [1]);
+    assert.deepEqual((await composeVariant([{ from: 1 }, { from: 0 }, { page: '/other', section: 0 }], { original, read })).from, [1, 0, null], 'each section\'s source on the page, null for one copied or made new');
     const curly = sectionsOf('<div><p>We’re here.</p></div>'); assert.ok((await composeVariant([{ from: 0, edits: [{ find: "We're here.", replace: 'Here.' }] }], { original: curly })).html);
     assert.match((await composeVariant([{ from: 0, edits: [{ find: 'nowhere', replace: 'x' }] }], { original, read })).error, /is not in it, written exactly so/);
     assert.match((await composeVariant([{ from: 1, edits: [{ find: 'Read', replace: 'x' }] }], { original, read })).error, /is in it 2 times/);
@@ -411,6 +412,8 @@ describe('not broken by default', async () => {
   test('preflight names what is missing: the page\'s content, its drawn blocks, a design system that could not be read; a site with none is no stop', () => {
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero', 'cards', 'header'], design: { state: 'read' } }), []);
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: [], blocks: ['header', 'footer'], design: { state: 'none' } }), [], 'no blocks of its own to draw');
+    assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' } }), [], 'a design system unread for want of a token: said, no stop');
+    assert.match(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' }, requireDesign: true })[0], /without your GitHub token/, 'a stop when the creator asked for it');
     const lack = preflight({ own: [], rendered: [], blocks: ['hero', 'cards'], design: { state: 'error', error: 'HTTP 500' } });
     assert.equal(lack.length, 3); assert.match(lack[0], /own content could not be read/); assert.match(lack[1], /did not reach Stardust \(none of hero, cards\)/); assert.match(lack[2], /design system could not be read \(HTTP 500\)/); });
   test('a run with none of the page\'s blocks drawn stops before starting, and says why in its thread', async () => {
@@ -434,6 +437,21 @@ describe('not broken by default', async () => {
     assert.match(r.html, /<div class="hero"><div>/); assert.doesNotMatch(r.html, /member-welcome/); assert.match(r.html, /<div class="cards"><div><div>A<\/div>/); assert.doesNotMatch(r.html, /class="strip"/);
     assert.doesNotMatch(r.html, /<p>end<\/p>/, 'the copied section is out'); assert.match(r.html, /<div class="metadata">[\s\S]*<\/main>/, 'the metadata kept, in the last section');
     assert.deepEqual(r.done, ['section 2 given back as the page has it', 'section 4 (copied from /other) removed', 'the new block strip removed', 'the member-welcome look of hero removed']); });
+  test('a variant links only where the site does: the page\'s links, the site\'s pages and items; a production path the copy lacks is refused', async () => {
+    const site = 'https://main--copy--org.aem.page/';
+    const original = ['<div><h1>Hi</h1><p><a href="/apply">Apply</a></p></div>', '<div><p><a href="https://main--copy--org.aem.live/rates.html">Rates</a> and <a href="https://partner.example/x">x</a></p></div>'];
+    const ok = siteLinks(site, { original, content: [{ path: '/savings', items: [{ href: '/savings/cd' }] }] });
+    assert.ok(ok('/apply') && ok('/rates') && ok('https://main--copy--org.aem.page/savings/') && ok('/savings/cd') && ok('https://partner.example/x') && ok('#top'));
+    assert.ok(!ok('/login/login.xhtml') && !ok('https://elsewhere.example/'));
+    const refused = await composeVariant([{ from: 0, edits: [{ find: '<a href="/apply">Apply</a>', replace: '<a href="/login/login.xhtml">Log in</a>' }] }, { from: 1 }], { original, linkOk: ok });
+    assert.match(refused.error, /a link the site does not have: \/login\/login\.xhtml/);
+    assert.ok((await composeVariant([{ from: 0, edits: [{ find: '<a href="/apply">Apply</a>', replace: '<a href="/savings">Save</a>' }] }, { from: 1 }], { original, linkOk: ok })).html, 'a page the site has passes');
+    assert.ok((await composeVariant([{ from: 0, edits: [{ find: 'Apply', replace: 'Apply now' }] }], { original, linkOk: () => false })).html, 'a link already there stays'); });
+  test('revertVariant follows the variant\'s from: a section given back from its own source, the sources left in step with the sections', () => {
+    const original = ['<div class="hero"><div><div>Hi</div></div></div>', '<div class="cards"><div><div>A</div></div></div>'];
+    const r = revertVariant(DOCV, { sections: [1], blocks: ['strip'], from: [0, 1, null, null], original });
+    assert.match(r.html, /<div class="cards"><div><div>A<\/div>/); assert.doesNotMatch(r.html, /class="strip"/); assert.deepEqual(r.from, [0, 1, null], 'the strip\'s section out, its source with it');
+    assert.equal(revertVariant(DOCV, { sections: [1], original }).from, null, 'an older variant without from: none made up'); });
   test('variants/revert takes a draft back, says why in the thread, and keeps the set\'s pieces to what its variants still use', async () => {
     const v = { setId: 'vs_1', path: '/attend/variants/set-1/members', slug: 'members', title: 'A', html: DOCV, plan: JSON.stringify([{ from: 0, look: { block: 'hero', class: 'member-welcome' } }, { from: 1 }]), looks: [{ block: 'hero', class: 'member-welcome', section: 0 }], blocks: [] };
     const look = { id: 'e_l', author: 'stardust', text: 'l', at: 'x', proposal: { id: 'p1', callId: 'c1', ops: [{ op: 'style', css: '.hero.member-welcome{display:grid}' }], reach: { level: 'variant', block: 'hero', classes: ['member-welcome'], look: { class: 'member-welcome', note: 'n' } } } };

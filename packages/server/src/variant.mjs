@@ -62,7 +62,10 @@ function blockAt(inner, which) { const want = String(which || '').trim().toLower
 const rowShape = (row) => { const cells = topDivs(row.replace(/^<div\b[^>]*>/i, '').replace(/<\/div>$/i, '')); return { cells: cells.length, picture: /<img\b/i.test(row) }; };
 
 // one section of the plan, built: { html } or { error }
-async function sectionOf(entry, i, { original, read, made, looks, used }) {
+// the links a section's new words or items add (not already in the section)
+export const hrefsOf = (h) => [...String(h || '').matchAll(/\shref\s*=\s*["']([^"']*)["']/gi)].map((m) => m[1].trim()).filter(Boolean);
+export const LINK_RULE = 'Link only where the page or the site already does: the page\'s own links, the site\'s pages, what find_content gave.';
+async function sectionOf(entry, i, { original, read, made, looks, used, linkOk }) {
   const where = `Section ${i} of the plan`; let html;
   if (Number.isInteger(entry.from)) { if (entry.from < 0 || entry.from >= original.length) return { error: `${where}: the page has no section ${entry.from} (0 to ${original.length - 1}).` };
     if (used.has(`:${entry.from}`)) return { error: `${where}: section ${entry.from} is in the plan twice.` }; used.add(`:${entry.from}`); html = original[entry.from]; }
@@ -86,6 +89,7 @@ async function sectionOf(entry, i, { original, read, made, looks, used }) {
   for (const r of [].concat(entry.rows || [])) { const b = blockAt(html, r.block); if (!b) return { error: `${where}: no block "${r.block}" in it (it has ${blocksOfSection(html).join(', ') || 'none'}).` };
     const open = /^<div\b[^>]*>/i.exec(b.html)[0]; const rows = topDivs(b.html.slice(open.length, -'</div>'.length)); const first = Number(r.first), last = Number(r.last ?? r.first);
     if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < first || last >= rows.length) return { error: `${where}: "${r.block}" has rows 0 to ${rows.length - 1}; first and last name the rows replaced.` };
+    if (linkOk) { const had = new Set(hrefsOf(b.html)); const bad = hrefsOf(r.html).find((h) => !had.has(h) && !linkOk(h)); if (bad) return { error: `${where}: a link the site does not have: ${bad}. ${LINK_RULE}` }; }
     const fresh = topDivs(String(r.html || '')); if (!fresh.length) return { error: `${where}: the new rows of "${r.block}" are each <div><div>…</div></div>, as the block's rows are.` };
     const shapes = rows.slice(first, last + 1).map(rowShape); const cells = new Set(shapes.map((s) => s.cells)); const pictured = shapes.every((s) => s.picture);
     for (const [k, row] of fresh.entries()) { const s = rowShape(row); if (!cells.has(s.cells)) return { error: `${where}: new row ${k} of "${r.block}" has ${s.cells} cell(s); the rows it replaces have ${[...cells].join(' or ')}.` };
@@ -97,6 +101,7 @@ async function sectionOf(entry, i, { original, read, made, looks, used }) {
     if (!find.trim()) return { error: `${where}: an edit needs the exact words (or markup) to find.` };
     if (/<\/?(div|main|section|body)\b/i.test(rep)) return { error: `${where}: an edit changes words, links and pictures, never a section's or a block's structure (no <div> in it).` };
     const hit = spellings(find).find((s) => html.includes(s)); if (!hit) return { error: `${where}: "${find.slice(0, 80)}" is not in it, written exactly so (copy it from the section's markup).` };
+    if (linkOk) { const had = new Set(hrefsOf(hit)); const bad = hrefsOf(rep).find((h) => !had.has(h) && !linkOk(h)); if (bad) return { error: `${where}: a link the site does not have: ${bad}. ${LINK_RULE}` }; }
     const n = count(html, hit); if (n > 1) return { error: `${where}: "${find.slice(0, 80)}" is in it ${n} times; give more of the words around it.` };
     html = html.replace(hit, () => rep); }
   if (blocksOfSection(html).join('|') !== before) return { error: `${where}: its blocks changed (${before.replace(/\|/g, ', ')}). Edits change words, links and pictures; a block's items change with rows.` };
@@ -106,14 +111,17 @@ async function sectionOf(entry, i, { original, read, made, looks, used }) {
 // the plan (JSON: an array of sections, or { sections }) → { html: the page's sections, each a <div>, sections, kept, copied } or { error }.
 // original: the page's sections (sectionsOf); read(path): another page's sections, or null; made: the blocks made in this run; looks: the
 // looks made in this run ({ block, class })
-export async function composeVariant(plan, { original = [], read = async () => null, made = [], looks = [] } = {}) {
+// linkOk(href): may a new word or item link there (the site has it); without it, links are not checked
+export async function composeVariant(plan, { original = [], read = async () => null, made = [], looks = [], linkOk = null } = {}) {
   let p = plan; if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return { error: 'The sections are JSON: an array, one entry per section of the variant, in order.' }; } }
   const list = Array.isArray(p) ? p : p?.sections; if (!Array.isArray(list) || !list.length) return { error: 'The variant has no sections: list them in order, the page\'s own by number ({"from": n}).' };
   if (list.length > 30) return { error: 'At most 30 sections.' };
   const used = new Set(); const out = []; const looked = [];
-  for (const [i, entry] of list.entries()) { const s = await sectionOf(entry || {}, i, { original, read, made, looks, used }); if (s.error) return s; out.push(`<div>\n${s.html}\n</div>`); looked.push(...s.looked.map((x) => ({ ...x, section: i }))); }
+  for (const [i, entry] of list.entries()) { const s = await sectionOf(entry || {}, i, { original, read, made, looks, used, linkOk }); if (s.error) return s; out.push(`<div>\n${s.html}\n</div>`); looked.push(...s.looked.map((x) => ({ ...x, section: i }))); }
   const kept = list.filter((e) => Number.isInteger(e?.from)).map((e) => e.from); const cut = original.map((_, k) => k).filter((k) => !kept.includes(k));
-  return { html: out.join('\n'), sections: out.length, kept, cut, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
+  // each section's source on the page (its index), or null for a section made new or copied from another page: the gate compares like with like
+  const from = list.map((e) => (Number.isInteger(e?.from) ? e.from : null));
+  return { html: out.join('\n'), sections: out.length, kept, cut, from, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
     looked, newBlocks: [...new Set(list.filter((e) => typeof e?.html === 'string').flatMap((e) => blocksOfSection(e.html).map((c) => c.split(/\s+/)[0])).filter((n) => made.includes(n)))] };
 }
 
@@ -121,19 +129,31 @@ export async function composeVariant(plan, { original = [], read = async () => n
 // block as the site draws it), a block made in the run removed with its section, a section given back as the original page has it (a section
 // copied from another page, or a made block's, removed). html: the variant's document; plan: its plan (make_variant's sections); original:
 // the page's own sections. The page's metadata, kept in its last section, stays. { html, looks, blocks, done: [what was taken back] }
-export function revertVariant(html, { looks = [], blocks = [], sections = [], plan = [], original = [] } = {}) {
+// where the site links: the page's own links, its pages and the items they list (the site's record, usage.mjs), keyed by path on the
+// site's own addresses (its preview, live and the copy's), the whole address elsewhere; an anchor on the page always
+export function siteLinks(site, { original = [], content = [] } = {}) { let base; try { base = new URL(site); } catch { return () => true; } const e = /^([a-z0-9-]+)--([a-z0-9-]+)--([a-z0-9-]+)\./.exec(base.hostname);
+  const own = (u) => u.origin === base.origin || (e && new RegExp(`^[a-z0-9-]+--${e[2]}--${e[3]}\\.`).test(u.hostname));
+  const key = (h) => { let u; try { u = new URL(h, base); } catch { return null; } return own(u) ? u.pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') : `${u.origin}${u.pathname}`; };
+  const known = new Set(); const add = (h) => { const k = h && key(h); if (k) known.add(k); };
+  for (const sec of original) for (const h of hrefsOf(sec)) add(h); for (const c of content || []) { add(c.path); for (const it of c.items || []) add(it.href); }
+  return (h) => /^#/.test(h) || known.has(key(h)); }
+
+export function revertVariant(html, { looks = [], blocks = [], sections = [], plan = [], original = [], from = null } = {}) {
   const m = /<main>([\s\S]*)<\/main>/i.exec(String(html || '')); if (!m) return { html, done: [] }; const done = [];
   let secs = topDivs(m[1]); const metaOf = (sec) => /<div class="metadata">[\s\S]*$/.exec(sec.replace(/<\/div>\s*$/, ''))?.[0] || '';
   const meta = metaOf(secs.at(-1) || ''); if (meta) secs[secs.length - 1] = secs.at(-1).replace(meta, '');
   let steps = []; try { steps = typeof plan === 'string' ? JSON.parse(plan) : plan; } catch {} if (!Array.isArray(steps)) steps = [];
   const drop = new Set();
-  for (const i of new Set(sections)) { if (!Number.isInteger(i) || i < 0 || i >= secs.length) continue; const st = steps[i] || {};
+  // a section's source: the variant's from (kept as sections are taken back), else its plan's step (older variants)
+  const src = (i) => (Array.isArray(from) ? { ...(steps[i] || {}), from: from[i] } : steps[i] || {});
+  for (const i of new Set(sections)) { if (!Number.isInteger(i) || i < 0 || i >= secs.length) continue; const st = src(i);
     if (Number.isInteger(st.from) && typeof original[st.from] === 'string') { secs[i] = `<div>${original[st.from]}</div>`; done.push(`section ${i + 1} given back as the page has it`); }
     else { drop.add(i); done.push(`section ${i + 1} (${st.page ? `copied from ${st.page}` : 'a new block'}) removed`); } }
   for (const name of new Set(blocks)) secs.forEach((sec, i) => { if (new RegExp(`<div class="${name}(\\s[^"]*)?"`).test(sec)) { drop.add(i); done.push(`the new block ${name} removed`); } });
   for (const { block, class: cls } of looks) { let hit = false;
     secs = secs.map((sec) => sec.replace(new RegExp(`<div class="${block}((?:\\s[a-z0-9-]+)*)"`, 'g'), (all, rest) => { const keep = rest.split(/\s+/).filter((c) => c && c !== cls); if (keep.length === rest.split(/\s+/).filter(Boolean).length) return all; hit = true; return `<div class="${[block, ...keep].join(' ')}"`; }));
     if (hit) done.push(`the ${cls} look of ${block} removed`); }
+  const left = Array.isArray(from) ? from.filter((_, i) => !drop.has(i)) : null;
   secs = secs.filter((_, i) => !drop.has(i)); if (meta && secs.length) secs[secs.length - 1] = secs.at(-1).replace(/<\/div>\s*$/, `${meta}</div>`);
   const gone = new Set(looks.map((l) => `${l.block} ${l.class}`));
-  return { html: String(html).replace(m[0], `<main>${secs.join('')}</main>`), gone, blocks: [...new Set(blocks)], done }; }
+  return { html: String(html).replace(m[0], `<main>${secs.join('')}</main>`), gone, blocks: [...new Set(blocks)], done, from: left }; }

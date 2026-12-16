@@ -12,7 +12,7 @@
 // Skills plugged into Stardust Live (skills.mjs): the audiences slot, a skill pinned to a commit, what a browser sized kept as the page's data.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { skillOf, audiencesOf } from '../src/skills.mjs';
+import { skillOf, audiencesOf, clickOk } from '../src/skills.mjs';
 import { signalsText } from '../src/signals.mjs';
 import { makeCtx, post, PID } from './helpers.mjs';
 
@@ -46,4 +46,9 @@ describe('skills: an audiences skill plugged into a site', () => {
     assert.match(t, /- Clicked an ad or campaign link: 78% of views \(1271 sampled\); 84% did nothing; 2% reach its goal \(ask for a quote\); top clicks: \/loans\/refinance\.html 1%; the experience it is for: Prospect: answer & act\./);
     assert.match(t, /- Has signed in before: 1% of views \(19 sampled, too few to judge\)/);
     assert.equal(audiencesOf({ audiences: [] }), null); assert.equal((await post(ctx, 'variants/audiences', { data: { audiences: [] } })).status, 400); });
+  test('the clicks a brief gets: consent, cookie and dialog clicks, undefined, a picture\'s path and generated classes left out; words, labels and pages kept', () => {
+    const top = ['#ensAcceptAll', 'undefined', 'button', 'nav button', '/content/dam/site/icons/close_16px.png', 'button.sc-fbNZEX', '#container-9fae63 a', '/en/sign-in.html', 'header button.arrow', 'Get a quote'];
+    assert.deepEqual(top.filter(clickOk), ['/en/sign-in.html', 'header button.arrow', 'Get a quote']);
+    const d = audiencesOf({ audiences: [{ id: 'a', label: 'A', share: 0.5, topClicks: top.map((label) => ({ label, share: 0.1 })) }] });
+    assert.deepEqual(d.audiences[0].topClicks.map((c) => c.label), ['/en/sign-in.html', 'header button.arrow', 'Get a quote']); });
 });

@@ -40,6 +40,9 @@ export const BLOCKS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><ti
 <div class="section"><div class="teaser-wrapper"><div class="teaser wide block" data-block-name="teaser" data-block-status="loaded"><h2>A wide teaser</h2><p>Its words.</p></div></div></div>
 <div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
 </main><footer></footer></body></html>`;
-const routes = async (req, res, url) => { if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
+// /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
+  if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 await startServer({ llm: fake, profiles: { pages: [DIRECT] }, routes });

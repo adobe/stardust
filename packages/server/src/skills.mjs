@@ -18,6 +18,10 @@ export const SLOTS = ['audiences'];
 export const KINDS = ['optel-cohorts'];
 const REPO = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,80}$/; const REF = /^[0-9a-f]{7,40}$/; const FILE = /^[A-Za-z0-9_./-]{1,160}\.m?js$/; const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const clip = (s, n) => String(s ?? '').slice(0, n);
+// a click a brief can use: consent, cookie and dialog clicks, undefined, a picture's path and generated class names are left out (the same rule as the canvas)
+const BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select)(\s+(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select))*$/i;
+export const clickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
+  && !/\.(png|jpe?g|svg|gif|webp|ico)(\?|$)/i.test(s) && !/\.(sc|css|jsx|emotion)-[a-z0-9]+|[#.][a-z]*-?[0-9a-f]{6,}\b/.test(s); };
 export const skillsKey = (site) => `skills:${site.org}/${site.site}`;
 // a skill as installed for a site, checked: { id, slot, kind, repo, ref, label, files: { client, size, rules } }, else { error }
 export function skillOf(x) {
@@ -36,7 +40,7 @@ export function audiencesOf(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.audiences)) return null;
   const aud = d.audiences.slice(0, 16).map((x) => ({ id: clip(x?.id, 60), label: clip(x?.label, 120), experience: clip(x?.experience, 120), share: share(x?.share), views: num(x?.views), sampled: num(x?.sampled),
     lowSample: !!x?.lowSample, modelled: !!x?.modelled, firstVisitAssumed: !!x?.firstVisitAssumed, didNothing: share(x?.didNothing), goalRate: share(x?.goalRate), supportRate: share(x?.supportRate), goal: clip(x?.goal, 120), support: clip(x?.support, 120),
-    topClicks: (Array.isArray(x?.topClicks) ? x.topClicks : []).slice(0, 6).map((c) => ({ label: clip(c?.label, 120), share: share(c?.share) })).filter((c) => c.label) })).filter((x) => x.id && x.label && x.share != null);
+    topClicks: (Array.isArray(x?.topClicks) ? x.topClicks : []).slice(0, 24).map((c) => ({ label: clip(c?.label, 120), share: share(c?.share) })).filter((c) => clickOk(c.label)).slice(0, 6) })).filter((x) => x.id && x.label && x.share != null);
   if (!aud.length) return null;
   const f = d.facts || {}; const s = d.source || {}; const k = d.skill || {};
   const flow = { nodes: (Array.isArray(d.flow?.nodes) ? d.flow.nodes : []).slice(0, 40).map((n) => clip(n, 120)), links: (Array.isArray(d.flow?.links) ? d.flow.links : []).slice(0, 80).map((l) => ({ source: clip(l?.source, 120), target: clip(l?.target, 120), value: share(l?.value) })).filter((l) => l.value) };
