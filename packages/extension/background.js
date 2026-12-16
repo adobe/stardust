@@ -29,6 +29,7 @@ import { applyBeforeApi } from './before-api.js';
 // ./shared by build.mjs from packages/server/src: the same code the server runs, for the work the browser does itself (the named operations
 // of the background, a check before something is shown or sent). Also on the worker's global, where a test checks they loaded.
 import * as shared from './shared/shared.mjs';
+import { createOps } from './ops.js';
 globalThis.stardustShared = shared;
 // the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -58,6 +59,11 @@ chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type
     const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.local.set({ auth: a }); reply({ name: r.name, email: r.email }); tellAll(a);
     if (sender.tab?.id) setTimeout(() => chrome.tabs.remove(sender.tab.id).catch(() => {}), 1200); if (signin.tab != null) chrome.tabs.update(signin.tab, { active: true }).catch(() => {}); })();
   return true; });
+// the named operations (ops.js: skills in the sandbox, friction, the site's map, the design system), their listeners registered now too; also on
+// the worker's global, for the extension's tests
+const ops = createOps({ apiBase, session: signedIn, config: () => built }); globalThis.stardustOps = ops;
+// routes the background asks itself and never forwards for a page: the Optel key stays here
+const OWN_ROUTES = new Set(['/api/optel/access']);
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
 for (const pl of plugins) pl.setup?.({ apiBase, hex });
 const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
@@ -286,10 +292,13 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.canvasBack) { port.postMessage({ id, done: true, ...(await canvasBack(me)) }); return; }
     if (m.openVariant) { try { port.postMessage({ id, done: true, ...(await openVariant(me, String(m.openVariant))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
+    // a named operation (ops.js), for this tab's own site
+    if (m.op) { ops.handle(port, m, me); return; }
     if (m.auth) { if (m.auth === 'signin') await signIn(me?.id); else if (m.auth === 'signout') await signOut(); port.postMessage({ id, done: true, me: pub(await signedIn()) }); return; }
     try {
       const api = await apiBase(); let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); }
       const toApi = u.origin === new URL(api).origin; let req;
+      if (toApi && OWN_ROUTES.has(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length))) throw new Error('That is the extension\'s own to ask.');
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
         req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' };
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
