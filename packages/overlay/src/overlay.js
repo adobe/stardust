@@ -1215,7 +1215,7 @@
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
       out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
-  window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return [...m.querySelectorAll('img')].map((im) => (im.naturalWidth ? 'loaded' : im.complete ? 'failed' : 'waiting')); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); window.__slPvClickOk = (l) => pvClickOk(l); window.__slPvBrief = (d) => { pvAsk(d); return PV.root?.querySelector('.sl-pv-form .know')?.value ?? null; }; // for tests
+  window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return Promise.all([...m.querySelectorAll('img')].map(async (im) => (im.naturalWidth ? 'loaded' : im.complete ? ((await pvPicBroken(im)) ? 'broken' : 'timing') : 'waiting'))); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); window.__slPvClickOk = (l) => pvClickOk(l); window.__slPvBrief = (d) => { pvAsk(d); return PV.root?.querySelector('.sl-pv-form .know')?.value ?? null; }; // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
@@ -1464,9 +1464,13 @@
   // a piece's hard findings (a look, a new block): the gate's own, and the piece checks that make a draft broken
   const pvPieceHard = (el, dev) => { const m = new Map(pvGateFound(el)); for (const f of pvPieceFindings({ el, what: 'x' }, 'x', dev, true)) if (PV_HARD.test(f)) m.set(`piece ${pvNorm(f)}`, { text: f.replace(/^x, x \([a-z]+\): /, ''), el }); return m; };
   const pvOrigSections = () => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return []; return [...main.children].filter((x) => x.localName === 'div').map((sec) => new Set(pvGateFound(sec).keys())); };
-  // a page's pictures given their time: each asked for now (not lazily), then decoded, 8 s at most for all of them
-  async function pvPicturesSettled(main) { if (!main) return; const imgs = [...main.querySelectorAll('img')]; for (const im of imgs) if (im.loading === 'lazy') im.loading = 'eager';
-    await Promise.race([Promise.allSettled(imgs.filter((im) => !im.complete).map((im) => im.decode())), pause(8000)]); }
+  // a page's pictures given their time: those on their way are waited for, 8 s at most for all of them (a lazy one not yet asked for is
+  // left alone: asking for every picture at once is what a site's proxy refuses, 429)
+  async function pvPicturesSettled(main) { if (!main) return; const imgs = [...main.querySelectorAll('img')].filter((im) => !im.complete && im.loading !== 'lazy');
+    await Promise.race([Promise.allSettled(imgs.map((im) => im.decode())), pause(8000)]); }
+  // a picture that drew nothing is broken only if its address is: asked for again (with the frame's sign-in), it fails as a missing file
+  // would (4xx but 429, 5xx); one that answers, or is refused for being asked too often, is the frame's timing
+  async function pvPicBroken(im) { const u = im.currentSrc || im.src; if (!u) return false; try { const r = await fetch(u, { credentials: 'include', cache: 'no-store' }); return !r.ok && r.status !== 429; } catch { return false; } }
   // a frame as tall as its page once its pictures are in (its height follows the page, measured again)
   async function pvGrown(key) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key); if (el?._measure) { el._measure(); await pause(300); } }
   const pvPicPath = (im) => { try { return new URL(im.currentSrc || im.src, im.ownerDocument.baseURI).pathname; } catch { return ''; } };
@@ -1488,7 +1492,8 @@
       if (v.draft) for (const sec of doc.querySelectorAll('main > [data-sl-sec]')) { if (inPiece.some((p) => sec.contains(p) && !p.contains(sec) && sec.querySelectorAll('[data-block-name]').length <= 1)) continue; const i = Number(sec.dataset.slSec); const why = [];
         const from = Array.isArray(v.from) ? v.from[i] : undefined; const base = from === undefined ? all : Number.isInteger(from) ? (orig[from] || new Set()) : new Set();
         // a picture that failed (not one still on its way); one the original loads at the same address is the frame's timing, not the draft's
-        const dead = [...sec.querySelectorAll('img')].filter((im) => im.complete && !im.naturalWidth && im.offsetParent !== null && !inPiece.some((p) => p.contains(im)) && !loads.has(pvPicPath(im))); if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
+        const dead = []; for (const im of [...sec.querySelectorAll('img')].filter((x) => x.complete && !x.naturalWidth && x.offsetParent !== null && !inPiece.some((p) => p.contains(x)) && !loads.has(pvPicPath(x))).slice(0, 12)) if (await pvPicBroken(im)) dead.push(im);
+        if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
         if ([...sec.querySelectorAll('.section-metadata, .metadata')].some((x) => x.offsetParent !== null)) why.push("its settings shown as text");
         for (const [key, f] of pvGateFound(sec)) if (!base.has(key) && !inPiece.some((p) => p.contains(f.el))) why.push(f.text);
         if (why.length) { it.sections.add(i); it.why.push(`section ${i + 1} on a ${dev}: ${why[0]}`); } }

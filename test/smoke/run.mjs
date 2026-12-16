@@ -158,11 +158,11 @@ async function demo(browser) {
       if (got.slides.some((l) => /^covered/.test(l))) throw new Error(`a hidden slide found covering one shown: ${JSON.stringify(got.slides)}`);
       if (got.dot.some((l) => /cannot be seen/.test(l))) throw new Error(`a slideshow's dot over its picture judged lost: ${JSON.stringify(got.dot)}`);
       if (!got.lost.some((l) => /cannot be seen/.test(l))) throw new Error(`an icon in its ground's colour not found: ${JSON.stringify(got.lost)}`);
-      // pictures are given their time: one 3 s late loads, one with a broken address fails (and only that one counts)
+      // pictures are given their time: one 3 s late loads, one with a broken address is broken (only that one counts), a lazy one off screen is left alone
       const pics = await page.evaluate(async (api) => { const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;border:0';
-        fr.srcdoc = `<body style="margin:0"><main><div><img loading="lazy" style="margin-top:2000px" src="${api}/late.gif?${Date.now()}"><img src="${api}/missing-${Date.now()}.gif"></div></main></body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; });
+        fr.srcdoc = `<body style="margin:0"><main><div><img src="${api}/late.gif?${Date.now()}"><img src="${api}/missing-${Date.now()}.gif"><img loading="lazy" style="margin-top:2000px" src="${api}/late.gif?lazy"></div></main></body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; });
         const r = await window.__slPvPicsSettled(fr.contentDocument.querySelector('main')); fr.remove(); return r; }, API);
-      if (pics.join() !== 'loaded,failed') throw new Error(`pictures after the wait: ${pics.join()}`);
+      if (pics.join() !== 'loaded,broken,waiting') throw new Error(`pictures after the wait: ${pics.join()}`);
       // a draft's picture written relative (./media_…) is drawn in the delivery shape too
       const rel = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="./media_0a1b2c.jpg" alt="a"></p></div><div><p><img src="media_0d0e0f.png" alt="b"></p></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); return [...m.querySelectorAll('picture > img')].map((i) => i.getAttribute('src')); });
