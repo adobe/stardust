@@ -412,6 +412,8 @@ describe('not broken by default', async () => {
   test('preflight names what is missing: the page\'s content, its drawn blocks, a design system that could not be read; a site with none is no stop', () => {
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero', 'cards', 'header'], design: { state: 'read' } }), []);
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: [], blocks: ['header', 'footer'], design: { state: 'none' } }), [], 'no blocks of its own to draw');
+    assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' } }), [], 'a design system unread for want of a token: said, no stop');
+    assert.match(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' }, requireDesign: true })[0], /without your GitHub token/, 'a stop when the creator asked for it');
     const lack = preflight({ own: [], rendered: [], blocks: ['hero', 'cards'], design: { state: 'error', error: 'HTTP 500' } });
     assert.equal(lack.length, 3); assert.match(lack[0], /own content could not be read/); assert.match(lack[1], /did not reach Stardust \(none of hero, cards\)/); assert.match(lack[2], /design system could not be read \(HTTP 500\)/); });
   test('a run with none of the page\'s blocks drawn stops before starting, and says why in its thread', async () => {

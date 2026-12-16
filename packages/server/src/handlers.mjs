@@ -482,7 +482,8 @@ async function variantsMake(ctx, page, body) {
     const ownPlain = typeof body.plain === 'string' && body.plain.length > 20 ? body.plain.slice(0, 400000) : ''; if (ownPlain) doc.ownPlain = ownPlain;
     const own = ownPlain ? sectionsOf(ownPlain) : await pageSections(doc.url, doc.path);
     // what the run needs before it starts: missing, it stops and says what, rather than designing on a guess
-    const lack = preflight({ own, rendered: doc.rendered, blocks: doc.blocks, design: ds });
+    const lack = preflight({ own, rendered: doc.rendered, blocks: doc.blocks, design: ds, requireDesign: body.requireDesign === true });
+    if (!lack.length && ds.state === 'no-source') { const all = await loadThreads(ctx, page.id); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push({ id: mkId('e'), author: 'stardust', text: DESIGN_UNREAD, at: now(), designUnread: true }); await saveThreads(ctx, page.id, all); } }
     if (lack.length) { const message = `Stardust stopped before making the variants: ${lack.join('; ')}. Nothing was made; open the page again and retry, and tell us if it stays so.`;
       const all = await loadThreads(ctx, page.id); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push({ id: mkId('e'), author: 'stardust', text: message, at: now(), stopped: lack }); await saveThreads(ctx, page.id, all); }
       yield { type: 'error', message }; return; }
@@ -552,10 +553,14 @@ async function newPage(ctx, page, body) {
 // page draws them (a look is written on that markup: with none of them, every look would be written blind); the site's design system when it
 // has one that could not be read (state error; a site with none is no stop).
 const NOT_DRAWN = new Set(['header', 'footer', 'metadata', 'section-metadata', 'fragment', 'modal']);
-export function preflight({ own, rendered, blocks, design }) { const out = [];
+// a design system that could not be read for want of the creator's GitHub token (no-source) is said at the run's start and is no stop,
+// unless the creator asked for it to be required
+export const DESIGN_UNREAD = "The site's design system could not be read: add your GitHub token in the extension's options, or upload design/. These variants are made without it.";
+export function preflight({ own, rendered, blocks, design, requireDesign = false }) { const out = [];
   if (!own?.length) out.push("the page's own content could not be read");
   const page = (blocks || []).filter((b) => !NOT_DRAWN.has(b)); if (page.length && !(rendered || []).some((r) => page.includes(r.block))) out.push(`the page's blocks as it draws them did not reach Stardust (none of ${page.slice(0, 6).join(', ')})`);
   if (design?.state === 'error') out.push(`the site's design system could not be read (${clip(design.error || 'an error', 160)})`);
+  if (design?.state === 'no-source' && requireDesign) out.push("the site's design system could not be read without your GitHub token (the extension's options), and you asked for it");
   return out; }
 const pageBlocks = (body) => { const names = [...new Set((Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 200);
   const made = (Array.isArray(body.made) ? body.made : []).filter((m) => typeof m?.name === 'string' && BLOCK_NAME.test(m.name)).slice(0, 12).map((m) => ({ name: m.name, title: clip(m.title || m.name, 80), sample: clip(m.sample, 6000) }));
