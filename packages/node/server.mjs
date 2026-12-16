@@ -15,6 +15,8 @@
 //   ANTHROPIC_API_KEY (or the Foundry / OpenAI keys: packages/server/src/client.mjs)   the model; without one the overlay works, nobody answers
 //   SL_MODELS     which model does which task (packages/server/src/models.mjs)
 //   SL_STATE      where threads and versions are kept (default packages/node/state)
+//   SL_MEMORY     the memory's database (packages/server/src/memorydb.mjs): a SQLite file, default memory.sqlite in the state folder; off: none
+//                 (the memory then stays under each browser's space in the state, as before)
 //   SL_CODE       a passcode the overlay must send for every model call
 //   SL_PROXY=on   serve any page at /s/<host>/<path> with the overlay added (its CSP dropped): for your own use, never on a public host
 //   SL_FORWARD_SECRET       the forwarding service's secret (32 to 256 characters in the documented grammar; read only with forwarded: true)
@@ -63,6 +65,8 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   const PORT = Number(shownEnv.PORT || 4330); const HOST = shownEnv.HOST || '127.0.0.1';
   const STATE = path.resolve(shownEnv.SL_STATE || path.join(HERE, 'state')); await mkdir(STATE, { recursive: true });
   const disk = fileStore(STATE); const store = { get: disk.get, put: disk.put };
+  // the memory's database: records, pages, findings and intents per person (SQLite here; D1 on a Worker)
+  const db = shownEnv.SL_MEMORY === 'off' || typeof process.getBuiltinModule !== 'function' ? null : (await import('../server/src/db-node.mjs')).nodeDb(shownEnv.SL_MEMORY || path.join(STATE, 'memory.sqlite'));
   // JSON the registry names (site profiles), from the host's asset folders
   const assets = { json: async (p) => { const rel = p.replace(/^\//, ''); for (const base of assetDirs) { try { return JSON.parse(await readFile(path.join(base, rel), 'utf8')); } catch {} } throw new Error(`asset ${p} not found`); } };
   const llm = given !== undefined ? given : await client(shownEnv);
@@ -110,7 +114,7 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
       let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), ...(await requestExtras(req)) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         r = await handle(handed,
-        { store, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine }); }
+        { store, db, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine }); }
       catch (e) { console.error('[api]', p, e); return json(res, 500, { error: String(e?.message || e).slice(0, 300) }); }
       if (r.job) keep(r.job);
       // a page gone (reloaded) does not stop the answer: it is written to the end and kept

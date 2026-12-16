@@ -25,7 +25,8 @@ import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
-import { loadDecisions, remember, ledger, notePage, siteLedger, siteChangesText } from './memory.mjs';
+import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
+import { memoryFor } from './memorydb.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
@@ -66,12 +67,14 @@ const loadThreads = (ctx, p) => ctx.store.get(`threads:${sp(ctx, p)}`).then((v) 
 const loadViews = (ctx, p) => ctx.store.get(`views:${sp(ctx, p)}`).then((v) => v || []);
 const saveThreads = (ctx, p, t) => ctx.store.put(`threads:${sp(ctx, p)}`, t);
 const saveViews = (ctx, p, v) => ctx.store.put(`views:${sp(ctx, p)}`, v);
-const decisionsKey = (ctx, p) => `decisions:${sp(ctx, p)}`; // the page's memory across comments (memory.mjs)
-const siteKey = (ctx, domain) => `sitepages:${ctx.space ? `${domain}:${ctx.space}` : domain}`; // the site's pages the memory has seen
-// the other pages of the site, for a thread on this one: their records, threads and views, read now (so a change's status is current)
-async function siteMemory(ctx, page, url, block) { const site = siteOf(url, ctx.profiles); if (!site) return '';
-  const others = ((await ctx.store.get(siteKey(ctx, site))) || []).filter((p) => p.pid !== page.id).slice(-8);
-  const pages = await Promise.all(others.map(async (p) => { const [threads, views, decisions] = await Promise.all([loadThreads(ctx, p.pid), loadViews(ctx, p.pid), loadDecisions(ctx, decisionsKey(ctx, p.pid))]); return { name: p.name, threads, views, decisions }; }));
+// the page's memory across comments (memory.mjs): the records of the person signed in (memorydb.mjs), else of this browser's space
+const loadDecisions = (ctx, p) => memoryFor(ctx).decisions(p);
+// the other pages of the site, for a thread on this one: their records, threads and views, read now (so a change's status is current); the
+// pages are the person's, from any browser they worked in: each page's threads and versions are read from the space they were made in
+async function siteMemory(ctx, page, url, block) { const site = siteOf(url, ctx.profiles); if (!site) return ''; const mem = memoryFor(ctx);
+  const others = (await mem.sitePages(site)).filter((p) => p.pid !== page.id).slice(-8); const decided = new Map();
+  const pages = await Promise.all(others.map(async (p) => { const at = { ...ctx, space: p.space ?? ctx.space }; if (!decided.has(p.pid)) decided.set(p.pid, mem.decisions(p.pid));
+    const [threads, views, decisions] = await Promise.all([loadThreads(at, p.pid), loadViews(at, p.pid), decided.get(p.pid)]); return { name: p.name, threads, views, decisions }; }));
   return siteLedger({ pages, block, site }); }
 // How far a comment's change reaches (PROMPT-SCOPE-LEVELS.md): this element (as always), every block of the selection's name on every page of
 // the site (the block's code), or the site's shared styles on every page. Changes at the last two levels are kept for the site, not the page,
@@ -636,6 +639,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (!user && !opened) return err(auth.message || 'Sign in to use Stardust.', 401);
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
+  // the memory is this request's person's (memorydb.mjs): a browser's space goes to the first person who signs in on it, as soon as they do
+  ctx.memory = null; if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));
   const needPage = () => (page ? null : err('Stardust does not know this page yet.', 404));
   // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
   const on = new Set(String(ctx.env?.SL_ON || '').split(',').map((x) => x.trim()).filter(Boolean));
@@ -746,7 +751,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'thread/fix') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404); t.fix = !!body.fix; await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
   // the fixes "Fix the page" offers: one per open issue, from its comment thread or OpTel's suggestion (fix.mjs)
   if (route === 'fix/list') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401);
-    const [threads, views, decisions, cache] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid), loadDecisions(ctx, decisionsKey(ctx, pid)), ctx.store.get(`fixes:${sp(ctx, pid)}`)]);
+    const [threads, views, decisions, cache] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid), loadDecisions(ctx, pid), ctx.store.get(`fixes:${sp(ctx, pid)}`)]);
     const r = await fixList(ctx, { threads, views, decisions, cache: cache || {} }); await ctx.store.put(`fixes:${sp(ctx, pid)}`, r.cache); return ok({ fixes: r.fixes }); }
   // the changes made for the whole site that reach this URL (any page, known or not): the overlay applies the shown ones before the page's own
   // the component canvas: the blocks, their variant picker and docs, for a component page (and a normal page's link to it)
@@ -795,16 +800,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a comment deleted: the thread goes, and its changes leave every view
   if (route === 'thread/delete') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404);
     const ids = new Set(t.entries.map((e) => e.proposal?.id).filter(Boolean)); const views = await loadViews(ctx, pid); for (const v of views) v.patches = (v.patches || []).filter((x) => !ids.has(x.id));
-    const dec = await loadDecisions(ctx, decisionsKey(ctx, pid)); if (dec[t.id]) { delete dec[t.id]; await ctx.store.put(decisionsKey(ctx, pid), dec); }
+    await memoryFor(ctx).dropDecision(pid, t.id);
     if (ids.size) await siteEdit(ctx, url, (l) => l.filter((c) => !ids.has(c.proposalId)));
     await saveThreads(ctx, pid, threads.filter((x) => x !== t)); await saveViews(ctx, pid, views); return ok({ views }); }
   // what one thread knows of the others (memory.mjs): the records and, for a thread, the ledger its next reply gets
-  if (route === 'memory') { const bad = needPage(); if (bad) return bad; const [threads, views, decisions] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid), loadDecisions(ctx, decisionsKey(ctx, pid))]);
+  if (route === 'memory') { const bad = needPage(); if (bad) return bad; const [threads, views, decisions] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid), loadDecisions(ctx, pid)]);
     const current = body.threadId || query.threadId || null; const block = threads.find((x) => x.id === current)?.block || body.block || query.block || null;
     return ok({ decisions, ledger: ledger({ threads, decisions, views, current }), site: await siteMemory(ctx, page, url, block), siteChanges: siteChangesText(await siteChanges(ctx, url), pid) }); }
+  // everything the memory keeps of the person signed in (else of this browser), to see and export, and to delete (memorydb.mjs mine, forget):
+  // memory/mine → { owner, person, spaces, pages, records, findings, intents }; memory/forget { all: true } | { page } | { kind, id }
+  if (route === 'memory/mine' || route === 'memory/forget') { const mem = memoryFor(ctx);
+    if (!mem.db) return err('This server keeps no memory database: its memory stays under each browser\'s space.', 409);
+    if (route === 'memory/mine') return ok(await mem.mine()); if (method !== 'POST') return err('Forget with a POST.', 405);
+    const r = await mem.forget({ all: body.all === true, page: typeof body.page === 'string' ? clip(body.page, 200) : null, kind: body.kind, id: typeof body.id === 'string' ? body.id : null });
+    return r.error ? err(r.error) : ok(r); }
   if (route === 'views' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ views: await loadViews(ctx, pid) }); }
   // reset = this page from scratch: threads, views, the kept OpTel reads, and the cached pull (the next read pulls the visits again)
-  if (route === 'reset') { const bad = needPage(); if (bad) return bad; await saveThreads(ctx, pid, []); await saveViews(ctx, pid, []); await ctx.store.put(decisionsKey(ctx, pid), null); await ctx.store.put(`fixes:${sp(ctx, pid)}`, null);
+  if (route === 'reset') { const bad = needPage(); if (bad) return bad; await saveThreads(ctx, pid, []); await saveViews(ctx, pid, []); await memoryFor(ctx).clearDecisions(pid); await ctx.store.put(`fixes:${sp(ctx, pid)}`, null);
     for (const m of modules) if (m.reset) await m.reset(ctx, { url, pid, space: ctx.space }); await siteEdit(ctx, url, (l) => l.filter((c) => c.page !== pid));
     for (const d of ['mobile', 'desktop']) await ctx.store.put(`optelread:${sp(ctx, pid)}:${d}`, null);
     // an hourly pull (a very large site) takes a minute and is the same for everyone: a reset keeps it (Read again pulls anew)
@@ -916,7 +928,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'fix') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401);
     if (!page.data?.catalog) return ok({ needsAgent: true });
     if (!ctx.llm) return err('Redesign needs the model (no model key on this server).', 503); if (!body.read?.issues) return err('Read the page\'s real usage data first.');
-    const [threads, decisions] = await Promise.all([loadThreads(ctx, pid), loadDecisions(ctx, decisionsKey(ctx, pid))]);
+    const [threads, decisions] = await Promise.all([loadThreads(ctx, pid), loadDecisions(ctx, pid)]);
     return fixRun(ctx, page, { read: body.read, id: mkId('rd'), threads, decisions }); }
   // a redesign kept as a view: Original ↔ Redesign N, switched in place
   // versions (the overlay's Versions menu): named snapshots of which changes are on (and the redesign under them), saved as new or over the one
@@ -967,9 +979,10 @@ async function busy(ctx, pid, threadId, agent, r) { if (!r?.stream) return r;
 // once the answer is in, the thread's record is rewritten (memory.mjs), after the stream: the designer never waits for it.
 // The job is the response's: both hosts keep it until it has ended, and Node logs its failure.
 function remembered(ctx, page, url, threadId, r) { if (!r?.stream) return r; let done; const job = new Promise((res) => { done = res; }); const pid = page.id; const site = siteOf(url, ctx.profiles);
+  const mem = memoryFor(ctx); // this request's: the person and space the reply was asked in, whatever requests arrive meanwhile
   const write = async () => { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]);
-    const rec = await remember(ctx, { key: decisionsKey(ctx, pid), thread: threads.find((x) => x.id === threadId), views });
-    if (rec && site) await notePage(ctx, siteKey(ctx, site), { pid, url: clip(url, 400), name: clip(page.name, 120) }); };
+    const rec = await remember(ctx, { keep: (x) => mem.saveDecision(pid, { site, rec: x }), thread: threads.find((x) => x.id === threadId), views });
+    if (rec && site) await mem.notePage(site, { pid, url: clip(url, 400), name: clip(page.name, 120) }); };
   return { ...r, job, stream: (async function* () { try { yield* r.stream; } finally { done(write().catch((e) => console.error('[memory]', threadId, e?.message || e))); } })() }; }
 
 async function reply(ctx, page, body) {
@@ -1088,7 +1101,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   // this thread's changes that are on the page (the overlay says which): shown to the model with ids it can name in <replaces>
   const active = list(body.active).slice(0, 20).map(String);
   const mine = t.entries.filter((e) => e.proposal && e !== repair?.entry && active.includes(e.proposal.id)).slice(-6).map((e, i) => ({ label: `c${i + 1}`, id: e.proposal.id, note: clip(e.proposal.note || e.text, 200), ops: e.proposal.ops }));
-  const [views, decisions] = await Promise.all([loadViews(ctx, pid), loadDecisions(ctx, decisionsKey(ctx, pid))]); const elsewhere = [ledger({ threads, decisions, views, current: t.id }), await siteMemory(ctx, page, body.url, t.block), siteChangesText(await siteChanges(ctx, body.url), pid)].filter(Boolean).join('\n\n');
+  const [views, decisions] = await Promise.all([loadViews(ctx, pid), loadDecisions(ctx, pid)]); const elsewhere = [ledger({ threads, decisions, views, current: t.id }), await siteMemory(ctx, page, body.url, t.block), siteChangesText(await siteChanges(ctx, body.url), pid)].filter(Boolean).join('\n\n');
   const before = repair ? t.entries.slice(0, t.entries.indexOf(repair.request)) : t.entries.slice(0, -1);
   const asked = withScreen(userMessage({ thread: { entries: before }, reply: text, target, region, lessons, candidate, map, elsewhere, mine, reach: reach && { ...reach, css: reachCss }, canvas: canvas && { block: canvas, css: clip(body.reach?.blockCss, 12000) }, repair: repair && { findings: repair.findings, note: repair.entry.proposal?.note || repair.entry.text, ops: repair.entry.proposal?.ops || [] } }), body.screen);
   // infusion: the references come first (pictures + what makes them), then the designer's screen and request
