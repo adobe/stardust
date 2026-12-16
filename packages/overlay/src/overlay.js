@@ -120,7 +120,7 @@
   // site: the changes made for every page of the site (block code, shared styles), from the API; reach: the level picked on each comment's card
   const S = { rdOpt: {}, page: null, threads: [], views: [], viewId: null, pending: {}, scroll: {}, open: null, exp: new Set(), select: false, comments: false, round: new Set(), visible: true, working: {}, menu: null, save: false, board: [], attach: {}, strip: {}, incoming: {}, site: [], reach: {}, edit: null };
   // the component canvas's state (the code is under "the component canvas")
-  const CV = { on: false, id: '', data: null, b: null, picked: [0], zoom: null, docs: false, src: [], frames: new Map(), shown: null, stage: null, gen: 0, links: null, open: null };
+  const CV = { on: false, id: '', data: null, b: null, picked: [0], zoom: null, docs: false, src: [], frames: new Map(), shown: null, stage: null, gen: 0, links: null, open: null, asm: [] };
   let touchAt = 0; const touched = () => Date.now() - touchAt < 900; // the last press was a finger (its emulated mouse events follow it)
   // a hosted copy (/s/<host>/<path>, lib/proxy.mjs) keeps the page's real identity: the API gets it, and pages this one opens or frames go through the same copy
   // the page's identity (window.__SL_PAGE_URL when the page is served elsewhere: a hosted copy on the API's origin, or a dev site's page served by the
@@ -4196,7 +4196,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-box > i:nth-of-type(3),.sl-cv-gbox > i:nth-of-type(3){left:-4px;bottom:-4px}
 .sl-cv-box > i:nth-of-type(4),.sl-cv-gbox > i:nth-of-type(4){right:-4px;bottom:-4px}
 .sl-cv-gbox{position:relative;padding:18px;border:1.5px dashed rgba(61,95,208,.45);border-radius:6px;background:rgba(61,95,208,.025)}
-.sl-cv-grid{display:grid;gap:18px 28px;align-items:start}
+.sl-cv-grid{display:grid;gap:18px 28px;align-items:start}.sl-cv-grid.asm{gap:0}.sl-cv-grid.asm .sl-cv-clabel{display:none}.sl-cv-grid.asm .sl-cv-box>i{display:none}.sl-cv-asmclear{all:unset;cursor:pointer;margin-left:10px;color:var(--cv-sel,#3b63fb);font-weight:600}
 .sl-cv-cell{display:flex;flex-direction:column;min-width:0;cursor:default}
 .sl-cv-clabel{height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis}
 .sl-cv-clabel span{color:#5d6382;font-weight:400}
@@ -4329,7 +4329,8 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   const cvZoom = (n) => { if (CV.fit) { let bz = 0; for (let k = 1; k <= Math.max(1, n); k += 1) bz = Math.max(bz, cvFitK(k)); return bz; } if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
   function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = !CV.fit && n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
     { const { l, r } = CV.fit ? cvPanelW() : { l: 0, r: 0 }; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = CV.fit ? `${l + 32}px` : ''; st.style.paddingRight = CV.fit ? `${r + 32}px` : ''; }
-    st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); grid.style.gridTemplateColumns = `repeat(${n === 1 ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
+    st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); const asm = CV.asm || []; grid.style.gridTemplateColumns = `repeat(${n === 1 || asm.length ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
+    for (const x of asm) { const sc = x.cell.querySelector('.sl-cv-scaler'), bx = x.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`; bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(x.h * z)}px`; }
     for (const f of CV.shown) { const sc = f.cell.querySelector('.sl-cv-scaler'), bx = f.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`;
       const h = cvExtent(f); bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(h * z)}px`; f.h = h; }
     const one = CV.shown[0]; const dim = st.querySelector('.sl-cv-flabel .sl-cv-dim'); if (dim) dim.textContent = n === 1 && one ? `${W} × ${one.h || 0}` : `${n} frames · ${W} wide`;
@@ -4352,7 +4353,11 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     st.querySelector('.sl-cv-flabel').innerHTML = `${CV_HASH}<span>${esc(one ? name(list[0]) : CV.b.name)}</span><span class="sl-cv-why">${esc(one ? `as on ${I[list[0].i].page}` : `${list.length} variants side by side`)}</span><span class="sl-cv-dim"></span>`;
     st.querySelector('.sl-cv-gbox').classList.toggle('one', one); st.querySelector('.sl-cv-wrap').classList.toggle('one', one);
     for (const f of list) f.cell.querySelector('.sl-cv-clabel').innerHTML = one ? '' : `# ${esc(name(f))} <span>· as on ${esc(I[f.i].page)}</span>`;
-    st.querySelector('.sl-cv-grid').replaceChildren(...list.map((f) => f.cell)); CV.shown = list;
+    // an assembly: the kept frames above, then this block's, in one column with no gap between them; the label says what it is made of
+    const asm = CV.asm || []; st.querySelector('.sl-cv-grid').classList.toggle('asm', asm.length > 0); st.querySelector('.sl-cv-gbox').classList.toggle('one', one || asm.length > 0);
+    if (asm.length) { st.querySelector('.sl-cv-flabel').innerHTML = `${CV_HASH}<span>Assembled</span><span class="sl-cv-why">${esc([...asm.map((x) => x.name), CV.b.name].join(' · '))}</span><button type="button" class="sl-cv-asmclear" title="Show ${esc(CV.b.name)} alone">Clear</button><span class="sl-cv-dim"></span>`;
+      st.querySelector('.sl-cv-asmclear').onclick = () => { CV.asm = []; cvShow(); }; for (const f of list) f.cell.querySelector('.sl-cv-clabel').innerHTML = ''; }
+    st.querySelector('.sl-cv-grid').replaceChildren(...asm.map((x) => x.cell), ...list.map((f) => f.cell)); CV.shown = list;
     for (const f of list) if (!f.ready) f.ready = cvLoadArea(f.area).catch((e) => { f.failed = String(e?.message || e); }).then(() => { f.done = true; });
     cvLayout(); await Promise.all(list.map((f) => f.ready)); if (forwardedOut || gen !== CV.gen) return;
     for (const f of list) if (!f.revealed) { f.revealed = true; cvReveal(f); } for (const f of list) delete f.cell.dataset.slBuilding;
@@ -4707,15 +4712,21 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
         return `<a class="it${kind === 'page' ? ' here' : ''}${kind === 'design' ? ' dim' : ''}${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}${kind === 'site' && on ? ` (${on})` : ''}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: add your GitHub token in the extension\'s options.</p>' : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
     q.oninput = draw; draw(); CV.navDraw = draw; CV.navReload = async () => { ({ ds, items } = await cvBlockItems()); if (!forwardedOut) draw(); }; // the list again: a component page's data arrived, a block was made
     // a block or a new block: switched in place (a modified click is the browser's: a new tab)
-    nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
-      const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null) return; e.preventDefault(); if (name !== '' && name === CV.id && CV.b) return; cvSwitch(name); }); }
+    // with Command (Ctrl off a Mac) a block goes below the ones shown, assembled (the same block again, another copy); a plain click shows it alone
+    nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); const mac = /Mac/.test(navigator.platform || navigator.userAgent); const stack = mac ? e.metaKey : e.ctrlKey;
+      if (!a || e.button || (!stack && (e.metaKey || e.ctrlKey)) || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
+      const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null || (stack && name === '')) return; e.preventDefault();
+      if (stack && CV.b && CV.shown?.length) { cvAsmKeep(); cvSwitch(name, { stack: true }); return; }
+      if (!stack) CV.asm = []; if (name !== '' && name === CV.id && CV.b) { cvShow(); return; } cvSwitch(name); }); }
+  // the frames shown, kept for an assembly: each its cell as drawn, its height and its block's name (its area renamed: ids stay unique)
+  function cvAsmKeep() { for (const f of CV.shown || []) { const k = CV.asm.length; f.area.id = `sl-cv-asm-${k}`; f.cell.querySelector('.sl-cv-clabel').innerHTML = ''; CV.asm.push({ cell: f.cell, h: f.h || f.area.offsetHeight, name: CV.b.name, id: CV.id }); } }
   addEventListener('keydown', (e) => { if (CV.on && CV.nav && (e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); cvNavSet(CV.nav.classList.contains('shut')); } }, true);
   async function cvBlockList() { cvNavSet(true, false); /* the list is the navigator: open here, folded again elsewhere unless opened */ const ix = document.createElement('div'); ix.className = 'sl-cv-pick'; ix.dataset.slChrome = ''; ix.innerHTML = '<b>Pick a block</b><span>Every block of the site is in the panel on the left, with “New block” at the top.</span>'; CV.stage.replaceChildren(ix); }
   const CV_STAGE = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div>';
   // Another block from the navigator, in place: the bar, the navigator and the comments stay; the canvas is drawn again for that block (its
   // instances on this page, its library document, or the block made in Stardust). name: a block; '' a new block's canvas; null the list. The
   // address follows (back and forward too). A prepared component page (its components' data) still goes to the block's own page.
-  async function cvSwitch(name, { push = true } = {}) { if (!CV.on || !CV.stage || CV.data || forwardedOut) return false; const my = (CV.sw = (CV.sw || 0) + 1);
+  async function cvSwitch(name, { push = true, stack = false } = {}) { if (!CV.on || !CV.stage || CV.data || forwardedOut) return false; const my = (CV.sw = (CV.sw || 0) + 1); if (!stack) CV.asm = [];
     if (push) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-component']) u.searchParams.delete(k); if (name === '') u.searchParams.set('sl-new-block', ''); else u.searchParams.set('sl-component', name || '');
       history.pushState({ slCv: name }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`); }
     CV.stage.innerHTML = CV_STAGE; cvSheetClose(); xrAskBarClose(); CV.frames.clear(); CV.shown = null; CV.b = null; CV.src = []; CV.picked = [0]; CV.lookKey = undefined; CV.fresh = false; CV.forT = null; CV.id = name || '';
