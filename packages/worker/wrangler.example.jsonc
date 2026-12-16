@@ -7,6 +7,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/s/*"] },
   "kv_namespaces": [{ "binding": "SL_STATE", "id": "<your KV namespace id>" }],
+  // the memory's database (optional; without it the memory stays in KV, per browser): npx wrangler d1 create stardust-memory, then paste its id
+  // "d1_databases": [{ "binding": "SL_MEMORY", "database_name": "stardust-memory", "database_id": "<your D1 database id>" }],
   "vars": {
     // which model does which task (packages/server/src/models.mjs), e.g. {"*":"claude-opus-5-5-fast"}
     // "SL_MODELS": "",

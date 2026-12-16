@@ -11,12 +11,13 @@
  */
 // The page's memory across comments (docs/MEMORY.md). Each comment thread is its own conversation; this is what one thread
 // knows of the others: what the designer asked there, what changed and why, what they ruled out, what they said they prefer.
-//   decisions  one record per thread, written by a short model call after each reply (remember), kept under decisions:<page>
+//   decisions  one record per thread, written by a short model call after each reply (remember), kept by the memory's store
+//              (memorydb.mjs: the signed-in person's, in the database; without one, under decisions:<page>)
 //   ledger     the page as the designer has shaped it so far, built at reply time from every other thread and its record,
 //              with each change's status as it is now (on the page, hidden, in a version); without a record the thread's own
 //              words and the changes' notes stand in
-//   site       the other pages of the same site (OpTel's domain, so copies of a page count as the site), listed under
-//              sitepages:<domain>: their preferences, and what was decided on the same block, with its CSS (siteLedger)
+//   site       the other pages of the same site (OpTel's domain, so copies of a page count as the site) the memory has seen for
+//              this person (memorydb.mjs sitePages): their preferences, and what was decided on the same block, with its CSS (siteLedger)
 import { params } from './models.mjs';
 import { words } from './text.mjs';
 
@@ -24,8 +25,6 @@ const clip = (s, n = 400) => String(s ?? '').slice(0, n);
 export const shownOf = (pr) => pr.shown ?? !pr.discarded; // as the overlay reads it
 // a change made for every page of the site (PROMPT-SCOPE-LEVELS.md): the block's code, or the site's shared styles
 const reachText = (pr) => (pr.reach?.level === 'block' ? `for every page: the ${pr.reach.block} block's code` : pr.reach?.level === 'variant' ? `for every page: the ${pr.reach.block} block's code, variant ${(pr.reach.classes || []).join(' ')}` : pr.reach?.level === 'style' ? 'for every page: the site\'s shared styles' : '');
-
-export const loadDecisions = (ctx, key) => ctx.store.get(key).then((v) => v || {});
 
 const SYSTEM = `You keep a design tool's memory of one comment thread on a web page. A designer pins a comment to part of the page and talks there with Stardust (a design agent that changes the page) and Real Usage Data (visitor data). Read the thread and record what it decided, in plain words a designer would use.
 
@@ -51,9 +50,9 @@ const statusOf = (views) => { const used = usedIds(views); const versionOf = (id
   return (pr) => (!shownOf(pr) ? 'tried, then hidden' : used.has(pr.id) ? `kept${versionOf(pr.id) ? ` in "${versionOf(pr.id)}"` : ''}` : 'on the page'); };
 const cssOf = (pr) => (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
 
-// After a reply: the thread's record, rewritten from the whole thread (so a record is never older than its thread's last reply).
-// Never throws: the ledger works without a record.
-export async function remember(ctx, { key, thread: t, views }) {
+// After a reply: the thread's record, rewritten from the whole thread (so a record is never older than its thread's last reply),
+// handed to keep(rec) to be stored (the memory's saveDecision). The ledger works without a record.
+export async function remember(ctx, { keep, thread: t, views }) {
   if (!ctx.llm || !t?.entries?.some((e) => e.author === 'designer')) return;
   const head = `Comment pinned to ${t.label || t.title || t.selector || 'the page'}${t.kind === 'issue' ? ` (Real Usage Data issue: ${t.title})` : ''}.`;
   const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.memory'), system: SYSTEM, messages: [{ role: 'user', content: `${head}\n\n${threadText(t, usedIds(views))}` }] });
@@ -63,9 +62,7 @@ export async function remember(ctx, { key, thread: t, views }) {
   const rec = { threadId: t.id, at: new Date().toISOString(), entries: t.entries.length, target: words(j.target, 10), block: t.block || null,
     changes: (Array.isArray(j.changes) ? j.changes : []).filter((c) => c?.proposal).slice(0, 12).map((c) => ({ proposal: clip(c.proposal, 60), what: words(c.what, 18), intent: words(c.intent, 14) })),
     ruledOut: list(j.ruledOut, 18), prefs: list(j.prefs, 14), open: words(j.open, 18) };
-  // read again just before writing: another thread's record may have landed meanwhile
-  const all = await loadDecisions(ctx, key); all[t.id] = rec; await ctx.store.put(key, all);
-  return rec;
+  await keep(rec); return rec;
 }
 
 // The other comments on the page, newest last, as the reply's context. Empty when the designer has done nothing elsewhere.
@@ -89,10 +86,6 @@ export function ledger({ threads, decisions = {}, views, current }) {
   return [lines.length ? `Elsewhere on this page, the designer's other comments (oldest first):\n${lines.join('\n')}` : '',
     prefs.size ? `Preferences the designer has stated on this page:\n${[...prefs].map((p) => `- ${p}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
 }
-
-// the site's pages, as far as the memory has seen them (a page joins when a record is first written there)
-export async function notePage(ctx, key, entry) { const list = (await ctx.store.get(key)) || []; const i = list.findIndex((p) => p.pid === entry.pid);
-  if (i >= 0 && list[i].url === entry.url) return; if (i >= 0) list[i] = entry; else list.push(entry); await ctx.store.put(key, list.slice(-40)); }
 
 // The other pages of the site, for this thread: what was decided on the same block (with its CSS: the way to bring it here exactly),
 // then a few other changes kept there, newest first, then every preference stated there. pages: [{ name, threads, decisions, views }].

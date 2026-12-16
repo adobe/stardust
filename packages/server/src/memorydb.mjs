@@ -1,0 +1,154 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Where the memory lives (docs/MEMORY.md, "Storage"): what each thread decided (records), the pages of a site the memory has seen, the
+// findings a page's evidence gave (findings.mjs) and the intents a run answered, each owned by the person signed in, in a database a host
+// gives as ctx.db (a Worker's D1 binding, SL_MEMORY; on a Node host a SQLite file beside the state, db-node.mjs). Rows per site and per
+// person, written one at a time (two replies at once never lose one), queried across pages.
+//   owner   whose a row is: 'p:<person>' (the IMS user id, else the email) when someone is signed in, else 's:<space>' (the browser's space,
+//           as before sign-in existed). A space's rows, and its records kept under the old keys, go to the first person who signs in on
+//           that browser (spaces: the claim), never to anyone after.
+//   space   on every row, the browser it was written in: the threads and versions stay there (the store), and a record is read with them.
+// Without a database (ctx.db absent) the same calls read and write the keys of before (decisions:<page>, sitepages:<site>, one value
+// each, per space), so a host without one works as it always did. With one, a key of before is read once, copied in (imported), and
+// never read again; the keys are left as they were.
+// memoryFor(ctx) → { owner, ready, decisions, saveDecision, dropDecision, clearDecisions, notePage, sitePages, findings, saveFindings,
+// intents, saveIntent, mine, forget }; mine and forget only with a database (null without).
+
+const now = () => new Date().toISOString();
+const clip = (s, n = 400) => String(s ?? '').slice(0, n);
+export const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS people (person TEXT PRIMARY KEY, email TEXT, name TEXT, first_at TEXT, last_at TEXT)',
+  'CREATE TABLE IF NOT EXISTS spaces (space TEXT PRIMARY KEY, owner TEXT NOT NULL, at TEXT)',
+  'CREATE TABLE IF NOT EXISTS imported (key TEXT PRIMARY KEY, owner TEXT NOT NULL, at TEXT)',
+  'CREATE TABLE IF NOT EXISTS records (owner TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL DEFAULT \'\', site TEXT, page TEXT, thread TEXT, block TEXT, action TEXT NOT NULL, at TEXT, data TEXT NOT NULL, PRIMARY KEY (owner, id))',
+  'CREATE INDEX IF NOT EXISTS records_page ON records(owner, page, action)',
+  'CREATE INDEX IF NOT EXISTS records_site ON records(site, block)',
+  'CREATE TABLE IF NOT EXISTS pages (owner TEXT NOT NULL, site TEXT NOT NULL, page TEXT NOT NULL, space TEXT NOT NULL DEFAULT \'\', url TEXT, name TEXT, at TEXT, PRIMARY KEY (owner, site, page, space))',
+  'CREATE TABLE IF NOT EXISTS findings (owner TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL DEFAULT \'\', site TEXT, page TEXT, block TEXT, kind TEXT, source TEXT, strength TEXT, share REAL, ord INTEGER, at TEXT, data TEXT NOT NULL, PRIMARY KEY (owner, id))',
+  'CREATE INDEX IF NOT EXISTS findings_page ON findings(owner, page, source)',
+  'CREATE INDEX IF NOT EXISTS findings_site ON findings(site, block, kind)',
+  'CREATE TABLE IF NOT EXISTS intents (owner TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL DEFAULT \'\', site TEXT, page TEXT, block TEXT, status TEXT, source TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (owner, id))',
+  'CREATE INDEX IF NOT EXISTS intents_page ON intents(owner, page)',
+];
+// the tables a person's rows are in (what they see, export and delete)
+const OWNED = ['records', 'pages', 'findings', 'intents'];
+
+// who a request's memory belongs to: the signed-in person (their IMS id, else their email), else nobody ('')
+export const personOf = (user) => (!user || user.via === 'anonymous' ? '' : clip(user.userId || user.email || '', 120));
+export const ownerOf = (person, space) => (person ? `p:${person}` : `s:${space || ''}`);
+// the keys of before (one value per page, per space)
+const sp = (p, space) => (space ? `${p}:${space}` : p);
+export const decisionsKey = (pid, space) => `decisions:${sp(pid, space)}`;
+export const sitePagesKey = (site, space) => `sitepages:${space ? `${site}:${space}` : site}`;
+const findingsKey = (pid, space) => `findings:${sp(pid, space)}`;
+const intentsKey = (pid, space) => `intents:${sp(pid, space)}`;
+
+// the memory of this request (one per ctx): the database's when the host gives one, else the store's
+export function memoryFor(ctx) {
+  if (ctx.memory) return ctx.memory;
+  const person = personOf(ctx.user); const space = ctx.space || '';
+  ctx.memory = ctx.db ? sqlMemory(ctx.db, ctx.store, { person, space, user: ctx.user }) : kvMemory(ctx.store, { person, space });
+  return ctx.memory;
+}
+
+// ---------- without a database: the keys of before ----------
+export function kvMemory(store, { person = '', space = '' } = {}) {
+  const get = async (k, empty) => (await store.get(k)) || empty;
+  return { owner: ownerOf(person, space), space, db: false, ready: Promise.resolve(),
+    decisions: (pid) => get(decisionsKey(pid, space), {}),
+    // read again just before writing: another thread's record may have landed meanwhile
+    async saveDecision(pid, { rec }) { const k = decisionsKey(pid, space); const all = await get(k, {}); all[rec.threadId] = rec; await store.put(k, all); },
+    async dropDecision(pid, threadId) { const k = decisionsKey(pid, space); const all = await get(k, {}); if (all[threadId]) { delete all[threadId]; await store.put(k, all); } },
+    clearDecisions: (pid) => store.put(decisionsKey(pid, space), null),
+    // the site's pages, as far as the memory has seen them (a page joins when a record is first written there)
+    async notePage(site, entry) { const k = sitePagesKey(site, space); const list = await get(k, []); const i = list.findIndex((p) => p.pid === entry.pid);
+      if (i >= 0 && list[i].url === entry.url) return; if (i >= 0) list[i] = entry; else list.push(entry); await store.put(k, list.slice(-40)); },
+    sitePages: async (site) => (await get(sitePagesKey(site, space), [])).map((p) => ({ ...p, space })),
+    findings: (pid) => get(findingsKey(pid, space), []),
+    async saveFindings(pid, { replace = [], list = [] }) { const k = findingsKey(pid, space); const kept = (await get(k, [])).filter((f) => !replace.includes(f.source?.kind)); await store.put(k, [...kept, ...list].slice(-120)); },
+    intents: (pid) => get(intentsKey(pid, space), []),
+    async saveIntent(pid, intent) { const k = intentsKey(pid, space); const list = (await get(k, [])).filter((x) => x.id !== intent.id); list.push(intent); await store.put(k, list.slice(-40)); },
+    mine: async () => null, forget: async () => null };
+}
+
+// ---------- with a database ----------
+const schemas = new WeakMap(); // a database's tables, made once per process (or Worker isolate)
+const ensure = (db) => { if (!schemas.has(db)) schemas.set(db, db.batch(SCHEMA.map((s) => db.prepare(s))).catch((e) => { schemas.delete(db); throw e; })); return schemas.get(db); };
+const claims = new WeakMap(); // per database: space → owner, once the claim is known, and the people already noted (this process)
+const cacheOf = (db) => { if (!claims.has(db)) claims.set(db, { spaces: new Map(), people: new Set() }); return claims.get(db); };
+const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+const rows = async (q) => ((await q.all())?.results || []);
+
+export function sqlMemory(db, store, { person = '', space = '', user = null } = {}) {
+  const owner = ownerOf(person, space); const q = (sql, ...a) => db.prepare(sql).bind(...a); const cache = cacheOf(db);
+  // the person, noted once; a space is claimed by the first person signed in on it, and its rows of before sign-in become theirs
+  const ready = (async () => { await ensure(db); const at = now();
+    if (person && !cache.people.has(person)) { await q('INSERT INTO people (person, email, name, first_at, last_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(person) DO UPDATE SET email = excluded.email, name = excluded.name, last_at = excluded.last_at',
+      person, clip(user?.email, 200), clip(user?.name, 120), at, at).run(); cache.people.add(person); }
+    if (!person || !space || cache.spaces.get(space) === owner) return; const was = ownerOf('', space);
+    await q('INSERT INTO spaces (space, owner, at) VALUES (?, ?, ?) ON CONFLICT(space) DO NOTHING', space, owner, at).run();
+    const got = (await q('SELECT owner FROM spaces WHERE space = ?', space).first())?.owner; if (got) cache.spaces.set(space, got); if (got !== owner) return;
+    await db.batch([...OWNED.flatMap((t) => [q(`UPDATE OR IGNORE ${t} SET owner = ? WHERE owner = ?`, owner, was), q(`DELETE FROM ${t} WHERE owner = ?`, was)]),
+      q('UPDATE imported SET owner = ? WHERE owner = ?', owner, was)]); })();
+  // a key of before, copied in once: only by the person who claimed its space (or, signed out, while nobody has)
+  const mayImport = async () => { if (person && !space) return false; const c = cache.spaces.get(space) ?? (await q('SELECT owner FROM spaces WHERE space = ?', space).first())?.owner;
+    return person ? c === owner : !c; };
+  const imported = new Set();
+  async function importKey(key, toRows) { await ready; if (imported.has(key)) return; imported.add(key);
+    if (await q('SELECT 1 AS x FROM imported WHERE key = ?', key).first()) return; if (!(await mayImport())) return;
+    const v = await store.get(key).catch(() => null);
+    await db.batch([...(v ? toRows(v) : []), q('INSERT INTO imported (key, owner, at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING', key, owner, now())]); }
+  const recordRow = (pid, site, rec, conflict) => q(`INSERT INTO records (owner, id, space, site, page, thread, block, action, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, 'comment', ?, ?)
+    ON CONFLICT(owner, id) DO ${conflict ? 'UPDATE SET space = excluded.space, site = COALESCE(excluded.site, records.site), block = excluded.block, at = excluded.at, data = excluded.data' : 'NOTHING'}`,
+  owner, `r_${clip(rec.threadId, 80)}`, space, site || null, pid, clip(rec.threadId, 80), rec.block || null, rec.at || now(), JSON.stringify(rec));
+  const decisionsIn = (pid) => importKey(decisionsKey(pid, space), (all) => Object.values(all).filter((r) => r?.threadId).map((r) => recordRow(pid, null, r, false)));
+  const pageRow = (site, e, at) => q(`INSERT INTO pages (owner, site, page, space, url, name, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(owner, site, page, space) DO UPDATE SET url = excluded.url, name = excluded.name WHERE pages.url IS NOT excluded.url`, owner, site, clip(e.pid, 200), space, clip(e.url, 400), clip(e.name, 120), at);
+  const pagesIn = (site) => importKey(sitePagesKey(site, space), (list) => (Array.isArray(list) ? list : []).filter((p) => p?.pid)
+    .map((p, i) => pageRow(site, p, new Date(Date.parse('2000-01-01T00:00:00Z') + i * 1000).toISOString()))); // the order they were seen in, before any seen from now
+  const findingRow = (pid, site, f, ord, at) => q('INSERT INTO findings (owner, id, space, site, page, block, kind, source, strength, share, ord, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET space = excluded.space, ord = excluded.ord, at = excluded.at, data = excluded.data',
+    owner, f.id, space, site || null, pid || null, f.where?.block || null, f.kind, f.source?.kind || null, f.strength || null, f.who?.share ?? null, ord, at, JSON.stringify(f));
+  const dataOf = (list) => list.map((r) => parse(r.data)).filter(Boolean);
+
+  return { owner, space, db: true, ready,
+    async decisions(pid) { await decisionsIn(pid); const out = {}; for (const r of dataOf(await rows(q('SELECT data FROM records WHERE owner = ? AND page = ? AND action = \'comment\' ORDER BY at', owner, pid)))) out[r.threadId] = r; return out; },
+    async saveDecision(pid, { site, rec }) { await decisionsIn(pid); await recordRow(pid, site, rec, true).run(); },
+    async dropDecision(pid, threadId) { await decisionsIn(pid); await q('DELETE FROM records WHERE owner = ? AND id = ?', owner, `r_${clip(threadId, 80)}`).run(); },
+    async clearDecisions(pid) { await decisionsIn(pid); await q('DELETE FROM records WHERE owner = ? AND page = ? AND action = \'comment\'', owner, pid).run(); },
+    async notePage(site, entry) { await pagesIn(site); await pageRow(site, entry, now()).run(); },
+    async sitePages(site) { await pagesIn(site); return (await rows(q('SELECT page, url, name, space FROM pages WHERE owner = ? AND site = ? ORDER BY at DESC LIMIT 40', owner, site))).reverse().map((r) => ({ pid: r.page, url: r.url, name: r.name, space: r.space })); },
+    async findings(pid) { await ready; return dataOf(await rows(q('SELECT data FROM findings WHERE owner = ? AND page = ? ORDER BY at, ord', owner, pid))); },
+    // a source's findings for the page take the place of the ones it gave before (replace: the source kinds they replace)
+    async saveFindings(pid, { site, replace = [], list = [] }) { await ready; const at = now();
+      await db.batch([...replace.map((k) => q('DELETE FROM findings WHERE owner = ? AND page = ? AND source = ?', owner, pid, k)), ...list.map((f, i) => findingRow(pid, site, f, i, at))]); },
+    async intents(pid) { await ready; return dataOf(await rows(q('SELECT data FROM intents WHERE owner = ? AND page = ? ORDER BY at', owner, pid))); },
+    async saveIntent(pid, intent, { site } = {}) { await ready;
+      await q('INSERT INTO intents (owner, id, space, site, page, block, status, source, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET status = excluded.status, at = excluded.at, data = excluded.data',
+        owner, intent.id, space, site || null, pid || null, intent.where?.block || null, intent.status, intent.source, now(), JSON.stringify(intent)).run(); },
+    // everything of theirs (see and export): the person, the browsers they claimed, and every row they own, its data as kept
+    async mine() { await ready; const [who, spaces, pages, records, findings, intents] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
+      rows(q('SELECT space, at FROM spaces WHERE owner = ?', owner)), rows(q('SELECT site, page, url, name, space, at FROM pages WHERE owner = ? ORDER BY at', owner)),
+      rows(q('SELECT id, site, page, thread, block, action, at, data FROM records WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT id, site, page, at, data FROM findings WHERE owner = ? ORDER BY at, ord', owner)),
+      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner))]);
+      const withData = (list) => list.map(({ data, ...r }) => ({ ...r, data: parse(data) }));
+      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents) }; },
+    // delete: everything (all: true), one page's, or one row (kind: record | finding | intent, id); the keys of before they came from are
+    // emptied too, and stay marked as copied, so nothing comes back
+    async forget({ all = false, page = null, kind = null, id = null } = {}) { await ready; const TABLE = { record: 'records', finding: 'findings', intent: 'intents' };
+      let stmts = []; let keys = [];
+      if (all) { stmts = OWNED.map((t) => q(`DELETE FROM ${t} WHERE owner = ?`, owner)); keys = (await rows(q('SELECT key FROM imported WHERE owner = ?', owner))).map((r) => r.key); }
+      else if (page) { stmts = OWNED.map((t) => q(`DELETE FROM ${t} WHERE owner = ? AND page = ?`, owner, page)); keys = (await rows(q('SELECT key FROM imported WHERE owner = ? AND key LIKE ?', owner, `decisions:${page}%`))).map((r) => r.key).filter((k) => k === `decisions:${page}` || k.startsWith(`decisions:${page}:`)); }
+      else if (TABLE[kind] && id) stmts = [q(`DELETE FROM ${TABLE[kind]} WHERE owner = ? AND id = ?`, owner, clip(id, 120))];
+      else return { error: 'Say what to forget: all, a page, or a record, finding or intent by its id.' };
+      const out = await db.batch(stmts); for (const k of keys) await store.put(k, null);
+      return { deleted: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), keys: keys.length }; } };
+}

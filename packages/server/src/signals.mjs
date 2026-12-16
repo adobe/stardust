@@ -13,6 +13,7 @@
 // From an Optel pack (optel.mjs read): where visits come from, what they click and where they go (the flow, for a Sankey), what each
 // block of the page gets (seen, clicked), the groups of visitors that behave differently enough to be worth a variant, and the default
 // follow-up those groups suggest. Every number is a share of the page's sampled views, weighted as Optel weighs them.
+// The data view is kept as the page's findings (findings.mjs dataViewFindings), which a run's brief reads; signalsText is how they are written.
 
 const CHROME = /(^|-)(header|footer|nav|navigation|menu|breadcrumbs?|cookie|consent|flags?|lang|language|locale|skip)(-|$)/;
 // a block by the first class of an Optel source selector (".cards .card-body" → cards); the site's chrome is no block of the page

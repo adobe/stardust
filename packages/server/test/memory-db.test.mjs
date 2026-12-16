@@ -1,0 +1,164 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The memory's store (memorydb.mjs): records and pages per signed-in person in a database (node:sqlite here, D1 on a Worker), the keys of
+// before read once and copied in, a browser's space claimed by the first person who signs in on it, and everything of a person's to see,
+// export and delete. Without a database, the keys of before, as always.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHandler } from '../src/handlers.mjs';
+import { memoryFor, kvMemory, personOf, ownerOf } from '../src/memorydb.mjs';
+import { nodeDb } from '../src/db-node.mjs';
+import { makeCtx, post, URL_ATTEND, PID, seedThread } from './helpers.mjs';
+
+const OTHER = 'https://main--demo--example.aem.page/other'; const OTHER_PID = 'u_main_demo_example_aem_page_other'; const SITE = 'main--demo--example.aem.page';
+const REC = (threadId, extra = {}) => ({ threadId, at: '2026-12-01T10:00:00.000Z', entries: 2, target: 'the title', block: 'hero', changes: [{ proposal: 'p_seed1', what: 'the title bigger, 48 to 64px', intent: 'more presence' }], ruledOut: [], prefs: ['no sticky bars on phones'], open: '', ...extra });
+// a host with a sign-in: the test names who is asking (body.who), nobody when it does not
+const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' } };
+const signedIn = createHandler({ auth: { config: { required: true, signIn: null }, user: async (ctx, req) => PEOPLE[req.body?.who] || { email: '', name: '', first: '', via: 'anonymous' } } });
+const as = (ctx, who, route, body = {}) => signedIn({ method: 'POST', route, body: { url: URL_ATTEND, who, ...body }, query: {} }, ctx);
+const withDb = (seed = {}) => ({ ...makeCtx({ seed }), db: nodeDb(':memory:') });
+const count = async (db, table, where = '1 = 1', ...a) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).bind(...a).first()).n;
+
+describe('memory store: who owns the memory', () => {
+  test('the signed-in person by their IMS id, else their email; signed out, the browser\'s space', () => {
+    assert.equal(personOf({ userId: 'U1', email: 'a@example.com', via: 'session' }), 'U1');
+    assert.equal(personOf({ email: 'a@example.com', via: 'forwarded' }), 'a@example.com');
+    assert.equal(personOf({ email: '', via: 'anonymous' }), ''); assert.equal(personOf(null), '');
+    assert.equal(ownerOf('U1', 'space1'), 'p:U1'); assert.equal(ownerOf('', 'space1'), 's:space1');
+  });
+});
+
+describe('memory store: without a database, the keys of before', () => {
+  test('a record goes under decisions:<page>:<space>, the site\'s pages under sitepages:<site>:<space>', async () => {
+    const ctx = makeCtx({}); const mem = kvMemory(ctx.store, { space: 'sp_one' });
+    await mem.saveDecision(PID, { site: SITE, rec: REC('t_a') }); await mem.saveDecision(PID, { site: SITE, rec: REC('t_b') });
+    assert.deepEqual(Object.keys(await ctx.store.get(`decisions:${PID}:sp_one`)), ['t_a', 't_b']);
+    await mem.notePage(SITE, { pid: PID, url: URL_ATTEND, name: 'Attend' }); await mem.notePage(SITE, { pid: PID, url: URL_ATTEND, name: 'Attend' });
+    assert.equal((await ctx.store.get(`sitepages:${SITE}:sp_one`)).length, 1);
+    assert.deepEqual(await mem.sitePages(SITE), [{ pid: PID, url: URL_ATTEND, name: 'Attend', space: 'sp_one' }]);
+    await mem.dropDecision(PID, 't_a'); assert.deepEqual(Object.keys(await mem.decisions(PID)), ['t_b']);
+    assert.equal(await mem.mine(), null);
+  });
+  test('the routes work as before, and a person\'s memory routes say there is no database', async () => {
+    const ctx = makeCtx({ seed: { [`decisions:${PID}`]: { t_seed1: REC('t_seed1') }, [`threads:${PID}`]: [seedThread()] } });
+    assert.deepEqual(Object.keys((await post(ctx, 'memory', {})).body.decisions), ['t_seed1']);
+    assert.equal((await post(ctx, 'memory/mine', {})).status, 409);
+    await post(ctx, 'thread/delete', { threadId: 't_seed1' }); assert.deepEqual(await ctx.store.get(`decisions:${PID}`), {});
+  });
+});
+
+describe('memory store: in the database', () => {
+  test('records are rows per person: two written at once are both kept', async () => {
+    const ctx = withDb(); ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; const mem = memoryFor(ctx);
+    await Promise.all([mem.saveDecision(PID, { site: SITE, rec: REC('t_a') }), mem.saveDecision(PID, { site: SITE, rec: REC('t_b') })]);
+    assert.deepEqual(Object.keys(await mem.decisions(PID)).sort(), ['t_a', 't_b']);
+    assert.equal(await count(ctx.db, 'records', 'owner = ?', 'p:U_ANA'), 2);
+    await mem.saveDecision(PID, { site: SITE, rec: REC('t_a', { open: 'a bigger subtitle too' }) });
+    assert.equal((await mem.decisions(PID)).t_a.open, 'a bigger subtitle too'); assert.equal(await count(ctx.db, 'records'), 2);
+    // nothing written under the keys of before
+    assert.equal(ctx.store.puts.filter((k) => k.startsWith('decisions:')).length, 0);
+  });
+
+  test('a key of before is read once, copied in, and left as it was; reads fall back to it until then', async () => {
+    const seed = { [`decisions:${PID}:sp_ana1`]: { t_seed1: REC('t_seed1') }, [`threads:${PID}:sp_ana1`]: [seedThread()] };
+    const ctx = withDb(seed);
+    const r = await as(ctx, 'ana', 'memory', { space: 'sp_ana1' }); assert.deepEqual(Object.keys(r.body.decisions), ['t_seed1']);
+    assert.equal(await count(ctx.db, 'records', 'owner = ?', 'p:U_ANA'), 1); assert.equal(await count(ctx.db, 'imported', 'key = ?', `decisions:${PID}:sp_ana1`), 1);
+    assert.deepEqual(await ctx.store.get(`decisions:${PID}:sp_ana1`), { t_seed1: REC('t_seed1') });
+    // a later change to the old key is never read again: the database is the memory now
+    await ctx.store.put(`decisions:${PID}:sp_ana1`, { t_other: REC('t_other') });
+    assert.deepEqual(Object.keys((await as(ctx, 'ana', 'memory', { space: 'sp_ana1' })).body.decisions), ['t_seed1']);
+  });
+
+  test('a browser\'s records go to the first person who signs in on it, never to the next', async () => {
+    const ctx = withDb({ [`decisions:${PID}:sp_shared`]: { t_old: REC('t_old') } });
+    // signed out on that browser: a record written in the database for the space
+    ctx.user = { via: 'anonymous' }; ctx.space = 'sp_shared'; ctx.memory = null; await memoryFor(ctx).saveDecision(PID, { site: SITE, rec: REC('t_anon') });
+    assert.equal(await count(ctx.db, 'records', 'owner = ?', 's:sp_shared'), 2); // the old key's, copied, and the new one
+    const ana = await as(ctx, 'ana', 'memory', { space: 'sp_shared' }); assert.deepEqual(Object.keys(ana.body.decisions).sort(), ['t_anon', 't_old']);
+    assert.equal(await count(ctx.db, 'records', 'owner = ?', 's:sp_shared'), 0); assert.equal(await count(ctx.db, 'records', 'owner = ?', 'p:U_ANA'), 2);
+    assert.equal((await ctx.db.prepare('SELECT owner FROM spaces WHERE space = ?').bind('sp_shared').first()).owner, 'p:U_ANA');
+    const ben = await as(ctx, 'ben', 'memory', { space: 'sp_shared' }); assert.deepEqual(ben.body.decisions, {});
+  });
+
+  test('the memory follows the person across browsers: another page\'s records and threads, from the browser they were made in', async () => {
+    const t = seedThread({ id: 't_other1' }); t.block = 'hero';
+    const ctx = withDb({ [`threads:${OTHER_PID}:sp_ana1`]: [t] });
+    ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; const mem = memoryFor(ctx);
+    await mem.saveDecision(OTHER_PID, { site: SITE, rec: REC('t_other1') }); await mem.notePage(SITE, { pid: OTHER_PID, url: OTHER, name: 'Other' });
+    // Ana on another browser, on another page of the site
+    const r = await as(ctx, 'ana', 'memory', { space: 'sp_ana2', block: 'hero' });
+    assert.match(r.body.site, /Other, the title \(block hero\): on the page: the title bigger, 48 to 64px/); assert.match(r.body.site, /no sticky bars on phones/);
+    // Ben sees none of it
+    assert.equal((await as(ctx, 'ben', 'memory', { space: 'sp_ben1', block: 'hero' })).body.site, '');
+  });
+
+  test('the site\'s pages of before are copied in, in the order they were seen', async () => {
+    const ctx = withDb({ [`sitepages:${SITE}:sp_ana1`]: [{ pid: OTHER_PID, url: OTHER, name: 'Other' }, { pid: 'u_x', url: 'https://main--demo--example.aem.page/x', name: 'X' }] });
+    ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; const mem = memoryFor(ctx);
+    await mem.notePage(SITE, { pid: 'u_y', url: 'https://main--demo--example.aem.page/y', name: 'Y' });
+    assert.deepEqual((await mem.sitePages(SITE)).map((p) => p.pid), [OTHER_PID, 'u_x', 'u_y']);
+  });
+
+  test('a deleted comment takes its record with it; a reset, the page\'s', async () => {
+    const ctx = withDb({ [`threads:${PID}:sp_ana1`]: [seedThread(), seedThread({ id: 't_seed2' })] }); ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1';
+    const mem = memoryFor(ctx); await mem.saveDecision(PID, { site: SITE, rec: REC('t_seed1') }); await mem.saveDecision(PID, { site: SITE, rec: REC('t_seed2') });
+    await as(ctx, 'ana', 'thread/delete', { space: 'sp_ana1', threadId: 't_seed1' }); assert.deepEqual(Object.keys((await as(ctx, 'ana', 'memory', { space: 'sp_ana1' })).body.decisions), ['t_seed2']);
+    await as(ctx, 'ana', 'reset', { space: 'sp_ana1' }); assert.deepEqual((await as(ctx, 'ana', 'memory', { space: 'sp_ana1' })).body.decisions, {});
+  });
+});
+
+describe('memory store: everything of a person\'s, to see, export and delete', () => {
+  const setup = async () => { const ctx = withDb({ [`decisions:${PID}:sp_ana1`]: { t_old: REC('t_old') } });
+    await as(ctx, 'ana', 'memory', { space: 'sp_ana1' }); // copies the old key in
+    ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; ctx.memory = null; const mem = memoryFor(ctx);
+    await mem.saveDecision(OTHER_PID, { site: SITE, rec: REC('t_x') }); await mem.notePage(SITE, { pid: OTHER_PID, url: OTHER, name: 'Other' });
+    ctx.user = PEOPLE.ben; ctx.space = 'sp_ben1'; ctx.memory = null; await memoryFor(ctx).saveDecision(PID, { site: SITE, rec: REC('t_ben') }); return ctx; };
+
+  test('memory/mine: the person, their browsers, pages and records, and nobody else\'s', async () => {
+    const ctx = await setup(); const r = await as(ctx, 'ana', 'memory/mine', { space: 'sp_ana1' });
+    assert.equal(r.status, 200); assert.equal(r.body.owner, 'p:U_ANA'); assert.equal(r.body.person.email, 'ana@example.com');
+    assert.deepEqual(r.body.spaces.map((x) => x.space), ['sp_ana1']); assert.deepEqual(r.body.records.map((x) => x.thread).sort(), ['t_old', 't_x']);
+    assert.equal(r.body.records.find((x) => x.thread === 't_x').data.prefs[0], 'no sticky bars on phones'); assert.equal(r.body.pages.length, 1);
+    assert.ok(!JSON.stringify(r.body).includes('t_ben'));
+  });
+
+  test('memory/forget: one record, one page, or everything; the keys of before emptied, so nothing comes back', async () => {
+    const ctx = await setup();
+    assert.equal((await as(ctx, 'ana', 'memory/forget', { space: 'sp_ana1' })).status, 400);
+    assert.equal((await as(ctx, 'ana', 'memory/forget', { space: 'sp_ana1', kind: 'record', id: 'r_t_x' })).body.deleted, 1);
+    assert.equal((await as(ctx, 'ana', 'memory/forget', { space: 'sp_ana1', page: PID })).body.keys, 1);
+    assert.equal(await ctx.store.get(`decisions:${PID}:sp_ana1`), null);
+    assert.deepEqual((await as(ctx, 'ana', 'memory', { space: 'sp_ana1' })).body.decisions, {});
+    const all = await as(ctx, 'ana', 'memory/forget', { space: 'sp_ana1', all: true }); assert.equal(all.status, 200);
+    const mine = (await as(ctx, 'ana', 'memory/mine', { space: 'sp_ana1' })).body; assert.equal(mine.records.length + mine.pages.length + mine.findings.length + mine.intents.length, 0);
+    // Ben's are still there
+    assert.equal((await as(ctx, 'ben', 'memory/mine', { space: 'sp_ben1' })).body.records.length, 1);
+  });
+});
+
+describe('memory store: a reply remembers in the database', () => {
+  const text = (s) => ({ content: [{ type: 'text', text: s }], model: 'stub', usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn' });
+  const ANSWER = `<note>Made the title bigger.</note>\n<patch>${JSON.stringify({ ops: [{ op: 'style', css: '.ev-hero h1 { font-size: 72px; }' }] })}</patch>`;
+  const llm = { providers: { claude: { via: 'stub' } }, messages: {
+    stream() { return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: ANSWER } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; },
+    async create(p) { const sys = typeof p.system === 'string' ? p.system : ''; if (/"changes"|ruledOut/.test(sys)) return text('{"target":"the title","changes":[],"ruledOut":[],"prefs":["no sticky bars on phones"],"open":""}'); return text('{"tuners":[]}'); } } };
+  test('the thread\'s record and the page land as the signed-in person\'s rows', async () => {
+    const ctx = { ...withDb({ [`threads:${PID}:sp_ana1`]: [{ ...seedThread(), entries: [] }] }), llm }; const { log, error } = console; console.log = () => {}; console.error = () => {};
+    try { const r = await as(ctx, 'ana', 'reply', { space: 'sp_ana1', threadId: 't_seed1', text: 'Make the title bigger', target: { html: '<h1>Attend</h1>', css: '' } });
+      assert.ok(r.stream, JSON.stringify(r.body)); for await (const ev of r.stream) void ev; await r.job; } finally { console.log = log; console.error = error; }
+    const row = await ctx.db.prepare('SELECT owner, space, site, page, thread, action, data FROM records').first();
+    assert.deepEqual({ ...row, data: JSON.parse(row.data).prefs }, { owner: 'p:U_ANA', space: 'sp_ana1', site: SITE, page: PID, thread: 't_seed1', action: 'comment', data: ['no sticky bars on phones'] });
+    assert.equal(await count(ctx.db, 'pages', 'owner = ? AND page = ?', 'p:U_ANA', PID), 1);
+    assert.equal(ctx.store.puts.filter((k) => /^(decisions|sitepages):/.test(k)).length, 0);
+  });
+});

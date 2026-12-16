@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 // Stardust on Cloudflare Workers: the API (packages/server) with its state in KV, and the overlay's scripts as static assets.
+// The memory (packages/server/src/memorydb.mjs) in a D1 database when the Worker has one bound as SL_MEMORY, else under each browser's space in KV.
 // Deploy your own (README): copy wrangler.example.jsonc to wrangler.jsonc, create the KV namespace, set the model key as a secret
 // (npx wrangler secret put ANTHROPIC_API_KEY), then npm run deploy. With no sign-in (the default auth) a Worker answers nobody: it is never
 // "this computer". Open it on purpose: a passcode (SL_CODE, asked for every model call), or SL_OPEN=1 (anyone may use it and spend the key),
@@ -56,7 +57,7 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
         const handed = { method: request.method, route, body, query, ...(trusted ? { bearer } : { sessionId: request.headers.get('x-sl-session') }), local: false, ...(await requestExtras(shownRequest, shownEnv)) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         // A forwarded module uses ctx.user.token. It does not get the raw request, which also carries the page's session header and sls.
-        const r = await handle(handed, { store, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil, engine: engineProxy(shownEnv) });
+        const r = await handle(handed, { store, db: shownEnv.SL_MEMORY || null, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil, engine: engineProxy(shownEnv) });
         if (r.job) ctx.waitUntil(r.job);
         if (r.stream) { const { readable, writable } = new TransformStream(); const w = writable.getWriter(); const enc = new TextEncoder();
           // a page gone (reloaded) does not stop the answer: writes to it fail quietly, and the Worker stays up until the answer is kept
