@@ -16,7 +16,7 @@
 //   --headed                           watch it
 // A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
@@ -182,10 +182,33 @@ async function demo(browser) {
   await ctx.close();
 }
 
+// The extension, built as a person loads it: its background (a module service worker) loads the server's plain-JavaScript modules
+// (packages/server/src/shared.mjs, copied into its shared/ by build.mjs), and they answer there as they do here in Node. Chrome's own check
+// that the code both paths run loads in the extension: an import it cannot load stops the whole service worker.
+const SHARED_PROBE = (S) => ({ modules: Object.keys(S).sort().map((k) => `${k}:${Object.keys(S[k]).length}`),
+  sections: S.newpage.topDivs('<div><h1>A</h1></div><div><div class="cards"><div><div>x</div></div></div></div>').length,
+  usage: S.usage.usageOf(['<div><div class="cards"><div><div>x</div></div></div></div>']), script: S.checks.scriptFindings('eval("x")'),
+  css: S.scope.scopeCss('h1 { color: red; }', 'hero'), tokens: S.designPack.tokensOf({ color: { ink: { $value: '#000' } } }), optel: typeof S.optel.loadBundles });
+async function extension() { const s0 = Date.now(); const label = "the extension's background loads the shared modules, which answer as the server's";
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-ext-')); const ext = path.join(dir, 'ext'); let ctx = null;
+  try {
+    await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
+      p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.trim().split('\n')[0]}`)))); });
+    ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
+    let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }).catch(() => { throw new Error('the background did not start (an import it could not load?)'); });
+    const there = await sw.evaluate(`globalThis.stardustShared ? (${SHARED_PROBE})(globalThis.stardustShared) : null`); if (!there) throw new Error('the background has no shared modules');
+    const here = SHARED_PROBE(await import(pathToFileURL(path.resolve(HERE, '../../packages/server/src/shared.mjs')).href));
+    if (JSON.stringify(there) !== JSON.stringify(here)) throw new Error(`in the extension ${JSON.stringify(there).slice(0, 160)}, in Node ${JSON.stringify(here).slice(0, 160)}`);
+    if (there.optel !== 'function' || there.sections !== 2) throw new Error(`unexpected answers: ${JSON.stringify(there).slice(0, 160)}`);
+    steps.push({ label, ok: true, ms: Date.now() - s0 });
+  } catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); }
+  finally { await ctx?.close().catch(() => {}); await rm(dir, { recursive: true, force: true }); } }
+
 const api = await startApi();
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
 const t0 = Date.now();
-try { await demo(browser); } finally { await browser.close(); await api.stop(); }
+try { await demo(browser); } finally { await browser.close(); }
+try { await extension(); } finally { await api.stop(); }
 const ok = steps.every((s) => s.ok);
 console.log(`${ok ? '✓' : '✗'} demo (${Math.round((Date.now() - t0) / 1000)} s)`);
 for (const s of steps) console.log(`   ${s.skipped ? '–' : s.ok ? '✓' : '✗'} ${s.label}  ${(s.ms / 1000).toFixed(1)} s${s.error ? `\n     ${s.error}` : ''}`);
