@@ -25,6 +25,11 @@
 //    later plugins may only add headers or reply. They may also offer scripts the overlay loads from the extension (scripts).
 import { plugins } from './plugins.js';
 import { applyBeforeApi } from './before-api.js';
+// The server's plain-JavaScript modules (the checks, the composition, the design pack's parser, the Optel client), copied as they are into
+// ./shared by build.mjs from packages/server/src: the same code the server runs, for the work the browser does itself (the named operations
+// of the background, a check before something is shown or sent). Also on the worker's global, where a test checks they loaded.
+import * as shared from './shared/shared.mjs';
+globalThis.stardustShared = shared;
 // the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 const apiBase = async () => String((await chrome.storage.sync.get('api')).api || (await built).api || '').replace(/\/$/, '');

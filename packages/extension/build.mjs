@@ -16,9 +16,11 @@
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
 //                                                              and its manifest.patch.json is merged over the manifest
-// No bundler: the overlay is one classic script, the background a module service worker.
+// No bundler: the overlay is one classic script, the background a module service worker. The server's plain-JavaScript modules (the
+// checks, the composition: packages/server/src/shared.mjs and what it imports) are copied as they are into shared/, for the background.
 import { cp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -35,6 +37,7 @@ await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
 for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
+for (const f of await sharedFiles()) await cp(path.join(SERVER_SRC, f), path.join(OUT, SHARED_DIR, f));
 let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
 for (const dir of ADD) {
   for (const f of await readdir(dir)) if (f !== 'manifest.patch.json') await cp(path.join(dir, f), path.join(OUT, f), { recursive: true, dereference: true });
