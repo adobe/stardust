@@ -737,7 +737,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'components') { const p = page?.data?.components; if (!p) return err('no component data for this page', 404); try { return ok(await ctx.assets.json(p)); } catch (e) { return err(String(e.message || e), 404); } }
   // the site's blocks in its design system (C6, the block list): each contract's name and title, read with the designer's token as replies are
   if (route === 'design/blocks') { if (!url) return err('no page'); const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
-    const comps = ds.pack?.components || {}; return ok({ state: ds.state, blocks: Object.keys(comps).sort().map((name) => ({ name, title: clip(comps[name].contract?.title || '', 120) })) }); }
+    // every block of the site: the design system's (its contracts) and those its pages use (the site's map), each with the pages it is on
+    const comps = ds.pack?.components || {}; const e = edsOf(url); const rec = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`) : null; const where = rec?.where || {};
+    const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
+    return ok({ state: ds.state, site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 4) })) }); }
   // the site's design system as Stardust reads it here, and the one uploaded for the site, if any (the menu's Design system)
   if (route === 'design/state') { if (!url) return err('no page'); const e = edsOf(url); const site = e ? `${e.org}/${e.site}` : null;
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); const up = site ? await ctx.store.get(uploadKey(site)) : null;
@@ -838,8 +841,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'site/read') { const e = edsOf(url); if (!e) return err('This page is not on a site Stardust knows.'); const key = `blockusage2:${e.org}/${e.site}`;
     if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
       if (!pages.length) return err('No pages to read.'); const rec = usageRecordOf(pages); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
-    const had = await ctx.store.get(key); if (had?.usage && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
-    const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages ? { have: true, pages: fresh.pages } : { need: true }); }
+    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
+    const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
   // the page's sets of variants: this space's, then the ones shared from other spaces (their unfinished looks and blocks, before any code)

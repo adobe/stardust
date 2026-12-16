@@ -150,7 +150,7 @@ describe('the usage check: a look made in the run is new design, not a way the s
 });
 
 describe('the host: a variants run makes its signature moments', () => {
-  const setup = () => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+  const setup = () => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, where: {}, at: new Date().toISOString() } } });
     return { ctx, host: engineHost(ctx.store, {}, { fetch: plainFetch }) }; };
   test('plan_variants keeps each variant\'s moments, shown in the plan\'s words', async () => {
     const { ctx, host } = setup();
@@ -176,7 +176,7 @@ describe('the host: a variants run makes its signature moments', () => {
     assert.match((await engineHost(ctx2.store, {}, { fetch: plainFetch }).made(DOC, 'look', { block: 'member-strip', class: 'x', note: 'n', css: '.member-strip.x{}' }, 'l2')).text, /was made in this run/);
     assert.match((await host.made(DOC, 'look', { block: 'hero', class: 'glow', note: 'n', css: '.hero.glow{color:red}', js: 'fetch("https://evil.example/x")' }, 'l3')).text, /script cannot run|must find its blocks/);
     // a class the block already has on the site takes another name
-    const ctx3 = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { dark: 4 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const ctx3 = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { dark: 4 }, examples: {} } }, content: [], pages: 3, where: {}, at: new Date().toISOString() } } });
     const r = await engineHost(ctx3.store, {}, { fetch: plainFetch }).made(DOC, 'look', { block: 'hero', class: 'dark', note: 'n', css: '.hero.dark{color:red}' }, 'l4'); assert.match(r.text, /Look "dark-2" made/); void ctx; });
   test('the set keeps the looks and blocks its variants use, for the canvas to draw them', async () => {
     const entries = [{ proposal: { reach: { level: 'variant', block: 'hero', classes: ['member-welcome'], look: { class: 'member-welcome', note: 'n' } }, ops: [{ op: 'style', css: '.hero.member-welcome{padding:1rem}' }] } },
@@ -388,7 +388,7 @@ Do keep corners at 4px for buttons and 8px for cards.`;
     assert.equal(deviceCss('.a.b{color:red}', 'desktop', ''), '@media (min-width: 768px) {\n.a.b{color:red}\n}');
     assert.equal(deviceCss('.a.b{color:red}', null, ''), '.a.b{color:red}'); });
   test('make_look: device scopes its CSS; its answer checks it against the design system; read_block carries the system', async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'pack:demo': pack, 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, tiles: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'pack:demo': pack, 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, tiles: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, where: {}, at: new Date().toISOString() } } });
     const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const doc = { ...DOC, blocks: ['hero', 'tiles'], packKey: 'pack:demo', rendered: [{ block: 'tiles', classes: [], html: '<div class="tiles"><ul class="tile-list"><li><a href="/x">X</a></li></ul></div>', css: '@media (min-width: 900px) { .tiles {} }' }] };
     const r = await host.made(doc, 'look', { block: 'tiles', class: 'tap', note: 'Big taps.', device: 'phone', css: '.tiles.tap .tile-list li a { background: var(--white); border-radius: 4px; box-shadow: var(--shadow-card) }' }, 'l1');
     assert.match(r.text, /Look "tap" made/); assert.match(r.text, /Check: .*Arrow link list", yet has 4px corners/);
@@ -419,7 +419,7 @@ describe('not broken by default', async () => {
     assert.equal(started, 0); const e = ev.find((x) => x.type === 'error'); assert.match(e.message, /stopped before making the variants: the page's blocks as it draws them did not reach Stardust/);
     assert.match((await stored(ctx)).at(-1).entries.at(-1).text, /stopped before making the variants/); });
   test('make_look refuses a block it has no drawn markup of', async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, where: {}, at: new Date().toISOString() } } });
     const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const doc = { ...DOC, rendered: [DRAWN[0]] };
     assert.match((await host.made(doc, 'look', { block: 'cards', class: 'tiles', note: 'n', css: '.cards.tiles{gap:1rem}' }, 'l1')).text, /no drawn markup of the cards block[\s\S]*\(hero\)[\s\S]*Nothing was made/);
     assert.match((await host.made(doc, 'look', { block: 'hero', class: 'big', note: 'n', css: '.hero.big{padding:2rem}' }, 'l2')).text, /Look "big" made/); });
@@ -455,7 +455,7 @@ describe('a look for phones reaches every phone', async () => {
     assert.equal(narrowMedia('@media (max-width: 390px) { .a.b { color: red } }'), 390); assert.equal(narrowMedia('@media (width <= 480px) { .a.b {} }'), 480);
     assert.equal(narrowMedia('@media (max-width: 767px) { .a.b {} } @media (min-width: 900px) { .a.b {} }'), null); assert.equal(narrowMedia('.a.b { width: 300px }'), null); });
   test('make_look refuses it and says to give device "phone"', async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} } }, content: [], pages: 3, at: new Date().toISOString() } } });
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} } }, content: [], pages: 3, where: {}, at: new Date().toISOString() } } });
     const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const doc = { ...DOC, rendered: [DRAWN[0]] };
     assert.match((await host.made(doc, 'look', { block: 'hero', class: 'phone-first', note: 'n', css: '@media (max-width: 390px) { .hero.phone-first { padding: 0 } }' }, 'l1')).text, /leaves out most phones[\s\S]*device "phone"[\s\S]*Nothing was made/);
     assert.match((await host.made(doc, 'look', { block: 'hero', class: 'phone-first', note: 'n', device: 'phone', css: '.hero.phone-first { padding: 0 }' }, 'l2')).text, /Look "phone-first" made/); });
