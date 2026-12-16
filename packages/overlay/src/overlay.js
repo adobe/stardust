@@ -648,7 +648,7 @@
 .xaskbar .xaf>span{display:inline-flex;color:var(--sl-accent)}
 .xaskbar input{all:unset;flex:1;min-width:0;height:30px;color:var(--sl-fg);font-size:14px}
 .xaskbar input::placeholder{color:var(--sl-muted)}
-.npdlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
+.npdlg{position:fixed;left:50%;top:calc(50% - 44px);transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 136px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
 .npdlg h2{margin:0;font-size:15px;font-weight:600}
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
@@ -658,7 +658,7 @@
 .npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
 .npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
 .npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
-.npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
+.npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px;max-height:min(240px,30vh);overflow-y:auto;flex:none}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
 .npdlg .np-done a{color:var(--sl-accent);font-weight:600}
 .xaskbar kbd{font:11px/1 -apple-system,BlinkMacSystemFont,sans-serif;padding:3px 5px;border-radius:4px;background:rgba(255,255,255,.1);color:var(--sl-muted)}
 .xbox{position:fixed;pointer-events:none;border:1.5px solid #0d99ff;border-radius:2px;box-sizing:border-box}
@@ -1521,7 +1521,7 @@
     for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
     const close = () => { d.remove(); XR.np = null; delete S.attach[t.id]; }; d.querySelector('[data-np=cancel]').onclick = close;
-    const say = (html) => { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${html}</li>`); };
+    const say = (html) => { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${html}</li>`); log.scrollTop = log.scrollHeight; };
     go.onclick = async () => { const intent = ta.value.trim(); if (!intent) return ta.focus(); let p = path.value.trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) { toast('The path: lowercase words joined by hyphens, starting with /.', 5000); return path.focus(); }
       if ((S.attach[t.id] || []).some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
       go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
