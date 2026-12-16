@@ -1176,11 +1176,11 @@
     const same = (p) => o.normalizePath(p).replace(/\.html$/, '');
     // daily files first: a month in 30 files (on a large site they are subsampled, and still hold hundreds of this page's views); hourly
     // files (720 of them) only when the daily ones give too few views to size
-    const load = (granularity) => o.loadBundles({ domain: acc.domain, domainKey: acc.key, last: '30d', granularity, filter: (b) => same(o.pathOf(b)) === acc.path,
+    const load = (last, granularity) => o.loadBundles({ domain: acc.domain, domainKey: acc.key, last, granularity, filter: (b) => same(o.pathOf(b)) === acc.path,
       onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} ${granularity === 'day' ? 'days' : 'hours'}</p>`; } });
-    let res = await load('day'); let views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path);
-    if (views.length < 300) { res = await load('hour'); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); }
-    if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last 30 days` };
+    // a large site's week of daily files is enough (and quick); a smaller site's month, then its hourly files, until there are enough views
+    let res = null, views = [], days = 30; for (const [last, g, n] of [['7d', 'day', 7], ['30d', 'day', 30], ['30d', 'hour', 30]]) { res = await load(last, g); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); days = n; if (views.length >= 300) break; }
+    if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last ${days} days` };
     const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
     const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
     const goalText = (g) => (g ? [g.label, g.click && `clicks ${g.click}`, g.path && `goes to ${g.path}`].filter(Boolean)[0] : '');
@@ -1193,13 +1193,15 @@
       if (pair) agg.set(pair.join('\u0000'), (agg.get(pair.join('\u0000')) || 0) + l.views); }
     const links = [...agg].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / tot).toFixed(4) }; }).filter((l) => l.value >= 0.005);
     const data = { kind: 'audiences', skill: { id: sk.id, repo: sk.repo, ref: sk.ref }, source: { domain: acc.domain, path: cj.meta.path, start: cj.meta.start, end: cj.meta.end, weeks: cj.meta.weeks },
-      facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days: 30 }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
+      facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
     try { localStorage.setItem(kept, JSON.stringify({ at: Date.now(), data })); } catch {}
     await api('variants/audiences', { data }).catch(() => {}); return { data }; }
   // a click as a brief can use it: named by its words, its label or the page it leads to; consent, cookie and dialog clicks, undefined,
   // a picture's path and generated class names left out
-  const pvClickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
+  const pvClickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !PV_BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
     && !/\.(png|jpe?g|svg|gif|webp|ico)(\?|$)/i.test(s) && !/\.(sc|css|jsx|emotion)-[a-z0-9]+|[#.][a-z]*-?[0-9a-f]{6,}\b/.test(s); };
+  // a selector of tag names only ("button", "nav button") names nothing a person would recognise
+  const PV_BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select)(\s+(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select))*$/i;
   function pvAudiencesView(data, el, sk) { const f = data.facts;
     el.innerHTML = `<details class="sl-pv-usage" open><summary>Who visits <span class="muted">${esc(`${(f.views || 0).toLocaleString()} views in 30 days`)}</span></summary>
       <p class="muted">${esc(`${f.sampled} sampled visits of ${data.source.domain}${data.source.path}, sized by ${sk.label}`)}${f.didNothing != null ? `; ${pvPct(f.didNothing)} did nothing on the page` : ''}.</p>
@@ -1455,7 +1457,8 @@
       if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || k.closest('[aria-hidden="true"], [inert]')) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
       const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > W) continue;
       const hit = [0.5, 0.2, 0.8].map((f) => d.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)).find((h) => h && !(k.parentElement || k).contains(h) && !h.contains(k) && !h.closest('[data-sl-chrome]'));
-      if (hit && !pvSlides(k, hit)) add(`covered ${pvPart(k)}`, `"${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`, k); }
+      // (the site's footer is the same on every draft, and never drawn over the page's content but while the frame still grows)
+      if (hit && !pvSlides(k, hit) && !(hit.closest('footer') && !k.closest('footer'))) add(`covered ${pvPart(k)}`, `"${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`, k); }
     return out; }
   // a piece's hard findings (a look, a new block): the gate's own, and the piece checks that make a draft broken
   const pvPieceHard = (el, dev) => { const m = new Map(pvGateFound(el)); for (const f of pvPieceFindings({ el, what: 'x' }, 'x', dev, true)) if (PV_HARD.test(f)) m.set(`piece ${pvNorm(f)}`, { text: f.replace(/^x, x \([a-z]+\): /, ''), el }); return m; };
@@ -1463,12 +1466,14 @@
   // a page's pictures given their time: each asked for now (not lazily), then decoded, 8 s at most for all of them
   async function pvPicturesSettled(main) { if (!main) return; const imgs = [...main.querySelectorAll('img')]; for (const im of imgs) if (im.loading === 'lazy') im.loading = 'eager';
     await Promise.race([Promise.allSettled(imgs.filter((im) => !im.complete).map((im) => im.decode())), pause(8000)]); }
+  // a frame as tall as its page once its pictures are in (its height follows the page, measured again)
+  async function pvGrown(key) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key); if (el?._measure) { el._measure(); await pause(300); } }
   const pvPicPath = (im) => { try { return new URL(im.currentSrc || im.src, im.ownerDocument.baseURI).pathname; } catch { return ''; } };
   async function pvGateAt(dev, vs, made, bad, shows) { const orig = pvOrigSections(); const all = new Set(orig.flatMap((x) => [...x]));
-    const om = pvWin('original')?.document.querySelector('main'); await pvPicturesSettled(om); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
+    const om = pvWin('original')?.document.querySelector('main'); await pvPicturesSettled(om); await pvGrown('original'); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
     for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
       if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; }
-      await pvPicturesSettled(doc.querySelector('main'));
+      await pvPicturesSettled(doc.querySelector('main')); await pvGrown(v.path);
       // a look: only what its class adds (measured with the class on, then off), on the device it is for
       for (const l of mine.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) { inPiece.push(el); const k = `${l.block} ${l.class}`;
         const scoped = /^\s*@media\s*\(max-width/.test(l.css || '') ? 'phone' : /^\s*@media\s*\(min-width/.test(l.css || '') ? 'desktop' : null;

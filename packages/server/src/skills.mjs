@@ -19,7 +19,8 @@ export const KINDS = ['optel-cohorts'];
 const REPO = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,80}$/; const REF = /^[0-9a-f]{7,40}$/; const FILE = /^[A-Za-z0-9_./-]{1,160}\.m?js$/; const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const clip = (s, n) => String(s ?? '').slice(0, n);
 // a click a brief can use: consent, cookie and dialog clicks, undefined, a picture's path and generated class names are left out (the same rule as the canvas)
-export const clickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
+const BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select)(\s+(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select))*$/i;
+export const clickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
   && !/\.(png|jpe?g|svg|gif|webp|ico)(\?|$)/i.test(s) && !/\.(sc|css|jsx|emotion)-[a-z0-9]+|[#.][a-z]*-?[0-9a-f]{6,}\b/.test(s); };
 export const skillsKey = (site) => `skills:${site.org}/${site.site}`;
 // a skill as installed for a site, checked: { id, slot, kind, repo, ref, label, files: { client, size, rules } }, else { error }
