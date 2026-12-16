@@ -85,7 +85,7 @@ async function demo(browser) {
     await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
     // the board (?sl-component=<block>) on a page of blocks: the block is its root, drawn by the site's own code at a fifth of the page's width;
     // its two panels over the board (the navigator on the left, the block's properties on the right) folded at first; another block switched
-    // in place, without loading the page again; a variant picked from the properties; Fit sets the board beside the open panels, 100% back
+    // in place, without loading the page again; a variant picked from the properties; Fit sets the board beside the open panels, 100% the block at its real size
     const canvas = async (q) => { await page.goto(`${API}/blocks${q}`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await page.locator('.sl-cv-nav').waitFor({ timeout: 15000 }); await page.evaluate(() => window.__slTour?.end()); };
     const frame = () => page.evaluate(() => { const b = document.querySelector('.sl-bd-node[data-id^="block:"] .sl-cv-box'); const r = b?.getBoundingClientRect(); return r && { x: Math.round(r.x), right: Math.round(r.right), w: Math.round(r.width), cls: b.querySelector('[data-block-name]')?.className || '' }; });
     const nodes = () => page.evaluate(() => window.__slBoard.nodes());
@@ -103,7 +103,12 @@ async function demo(browser) {
     await step('Fit: the board whole beside the open panels; 100%: real size, the panels over it', async () => { await page.locator('.sl-cv-bar [data-zoom="fit"]').click(); await page.waitForTimeout(400);
       const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').getBoundingClientRect().right, r: document.querySelector('.sl-cv-props').getBoundingClientRect().left, vw: innerWidth }));
       if (f.x < l || f.right > r) throw new Error(`fitted at ${f.x}–${f.right}, the panels end at ${l} and start at ${r} (${vw} wide)`);
-      await page.locator('.sl-cv-bar [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame(); if (g.w !== 288) throw new Error(`at 100% the block is ${g.w} wide, not 288`); });
+      // 100%: the block at its real size (as wide as the site draws it), and the zoom says so; the board's own layout says a fraction of it
+      const before = await page.locator('.sl-cv-bar [data-zoom="real"]').innerText();
+      await page.locator('.sl-cv-bar [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame();
+      const W = await page.evaluate(() => parseFloat(document.querySelector('.sl-bd-node[data-id="block:teaser"] .sl-cv-scaler')?.style.width || '0'));
+      const said = await page.locator('.sl-cv-bar [data-zoom="real"]').innerText();
+      if (Math.abs(g.w - W) > 2 || said !== '100%' || before === '100%') throw new Error(`at 100% the block is ${g.w} wide (it is drawn ${W} wide), the zoom says ${said} (before: ${before})`); });
     // asked from the selected node, a new variant is a node connected to it (a variant of that variant, to its; each records what it came from);
     // the selection's toolbar holds its actions; a node dragged stays where it was put when the board opens again
     await step('the board: variants asked from a node are connected to it; a node dragged stays where it was put', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape');
