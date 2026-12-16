@@ -1528,7 +1528,9 @@
       const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
       let th = null; const entries = []; let failed = '';
       await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
-        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
+        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry);
+          { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) { tt.entries.push(ev.entry); render(); } } // its card shows the run as it goes (the draft's actions with the page)
+          if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
         else if (ev.type === 'error') failed = ev.message; });
       if (forwardedOut) return; const np = [...entries].reverse().find((e) => e.newPage)?.newPage; if (!np) { say(failed ? `It stopped: ${esc(failed)}` : 'No page was made.'); go.disabled = false; ta.readOnly = false; path.readOnly = false; return; }
       // a draft: nothing is written until the creator saves it (its thread keeps it: it can be opened and saved from there later)
