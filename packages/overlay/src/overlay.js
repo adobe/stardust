@@ -4319,7 +4319,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // the room: the window less the canvas's margins (72 px each side) and, while comments are open, their column
   // Fit: the frames fit the space the open panels leave (beside them, centred, whole); 100 %: real size, the panels over the frames
   const cvPanelW = () => ({ l: CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth : 0, r: CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth : 0 });
-  const cvRoom = () => (CV.fit ? (({ l, r }) => cvW() - l - r - 64 - (CV.shown?.length > 1 ? 40 : 0))(cvPanelW()) : cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0));
+  // where the canvas is: inside the site's main, which can have margins of its own (Fit measures from there, not from the window's edges)
+  const cvStageBox = () => { const b = CV.stage?.getBoundingClientRect(); return b?.width ? { left: Math.max(0, b.left), right: Math.min(cvW(), b.right) } : { left: 0, right: cvW() }; };
+  const cvFitPad = () => { const { l, r } = cvPanelW(), sb = cvStageBox(); return { left: Math.max(0, l + 32 - sb.left), right: Math.max(0, r + 32 - (cvW() - sb.right)), room: Math.min(sb.right, cvW() - r - 32) - Math.max(sb.left, l + 32) }; };
+  const cvRoom = () => (CV.fit ? cvFitPad().room - (CV.shown?.length > 1 && !CV.asm?.length ? 40 : 0) : cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0));
   const cvRoomH = () => (CV.fit ? innerHeight - 44 - 56 - 48 : innerHeight - 44 - 56 - 150);
   const cvHs = () => (CV.shown || []).map((f) => f.area.offsetHeight || cvW() * 0.35);
   function cvFitK(k) { const n = CV.shown.length, W = cvW(), hs = cvHs(); const zw = (cvRoom() - (k - 1) * 28) / (k * W); let sum = 0, rows = 0;
@@ -4331,7 +4334,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     if (CV.zoom != null && !CV.fit) return byWidth(CV.zoom); let best = 1, bz = 0; for (let k = 1; k <= n; k += 1) { const z = cvFitK(k); if (z > bz * 1.02) { bz = z; best = k; } } return bz >= CV_MINZ ? best : byWidth(CV_MINZ); };
   const cvZoom = (n) => { if (CV.fit) { let bz = 0; for (let k = 1; k <= Math.max(1, n); k += 1) bz = Math.max(bz, cvFitK(k)); return bz; } if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
   function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = !CV.fit && n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
-    { const { l, r } = CV.fit ? cvPanelW() : { l: 0, r: 0 }; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = CV.fit ? `${l + 32}px` : ''; st.style.paddingRight = CV.fit ? `${r + 32}px` : ''; }
+    { const p = CV.fit ? cvFitPad() : null; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = p ? `${p.left}px` : ''; st.style.paddingRight = p ? `${p.right}px` : ''; }
     st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); const asm = CV.asm || []; grid.style.gridTemplateColumns = `repeat(${n === 1 || asm.length ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
     for (const x of asm) { const sc = x.cell.querySelector('.sl-cv-scaler'), bx = x.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`; bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(x.h * z)}px`; }
     for (const f of CV.shown) { const sc = f.cell.querySelector('.sl-cv-scaler'), bx = f.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`;
