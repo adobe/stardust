@@ -241,7 +241,7 @@ async function demo(browser) {
       if (!got.lost.some((l) => /cannot be seen/.test(l))) throw new Error(`an icon in its ground's colour not found: ${JSON.stringify(got.lost)}`);
       // pictures are given their time: one 3 s late loads, one with a broken address is broken (only that one counts), a lazy one off screen is left alone
       const pics = await page.evaluate(async (api) => { const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;border:0';
-        fr.srcdoc = `<body style="margin:0"><main><div><img src="${api}/late.gif?${Date.now()}"><img src="${api}/missing-${Date.now()}.gif"><img loading="lazy" style="margin-top:2000px" src="${api}/late.gif?lazy"></div></main></body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; });
+        fr.srcdoc = `<body style="margin:0"><main><div><img src="${api}/late.gif?${Date.now()}"><img src="${api}/missing-${Date.now()}.gif"><img loading="lazy" style="margin-top:6000px" src="${api}/late.gif?lazy"></div></main></body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; });
         const r = await window.__slPvPicsSettled(fr.contentDocument.querySelector('main')); fr.remove(); return r; }, API);
       if (pics.join() !== 'loaded,broken,waiting') throw new Error(`pictures after the wait: ${pics.join()}`);
       // a draft's picture written relative (./media_…) is drawn in the delivery shape too
