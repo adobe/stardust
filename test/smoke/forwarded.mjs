@@ -623,7 +623,7 @@ try {
     const h = state.hold; await h.here; await focusFail(x); await gate(x); const before = state.resources.length; h.release(); await h.done; await turn(x);
     if (state.resources.slice(before).some((u) => /page\.plain\.html/.test(u))) fail('the canvas requested page.plain.html behind the gate');
     if (await x.page.locator('.sl-cv-stage').count()) fail('the held component call built its stage behind the gate');
-    for (const selector of ['.sl-cv-bar', '.sl-cv-sheet']) if (await x.page.locator(selector).count() && !(await x.page.locator(selector).evaluate((el) => !!el.closest('[inert]')))) fail(`${selector} is reachable`);
+    for (const selector of ['.sl-cv-bar', '.sl-cv-nav', '.sl-cv-props', '.sl-bd-tools']) if (await x.page.locator(selector).count() && !(await x.page.locator(selector).evaluate((el) => !!el.closest('[inert]')))) fail(`${selector} is reachable`);
   });
 
   const directHold = holding('direct/run');
@@ -859,11 +859,12 @@ try {
     if (stateAfter.save || stateAfter.gal || await x.$('.galwrap .gal').count()) fail(`gallery or Save stayed open: ${JSON.stringify(stateAfter)}`);
   });
 
-  await step('the component canvas sheet closes and its stage is out of reach', { kind: 'tag', component: true }, async (x) => {
-    await settle(x); await waitFor(x.page, () => x.page.locator('.sl-cv-stage').count().then(Boolean), `the canvas stage (${state.resources.join(', ')})`, 8000);
-    await x.page.evaluate(() => { const cv = window.__slCanvas.state; cv.open = 'smoke'; cv.sheet.hidden = false; }); if (!(await x.page.locator('.sl-cv-sheet').isVisible())) fail('the canvas sheet did not open');
-    await focusFail(x); await gate(x); if (await x.page.locator('.sl-cv-sheet').isVisible()) fail('the canvas sheet stayed open');
-    for (const selector of ['.sl-cv-bar', '.sl-cv-sheet', '.sl-cv-stage']) if (!(await x.page.locator(selector).evaluate((el) => !!el.closest('[inert]')))) fail(`${selector} is reachable behind the gate`);
+  await step('the board\'s menu closes and its stage and panels are out of reach', { kind: 'tag', component: true }, async (x) => {
+    await settle(x); await waitFor(x.page, () => x.page.locator('.sl-cv-stage').count().then(Boolean), `the board's stage (${state.resources.join(', ')})`, 8000);
+    // a menu of the selection's toolbar, open as the sign-in ends (a node selected when the board has one)
+    const menu = await x.page.evaluate(() => { const n = window.__slBoard.state.model[0]; if (!n) return false; window.__slBoard.select(n.id); document.querySelector('.sl-bd-tools [data-t="more"]')?.click(); return !!document.querySelector('.sl-bd-menu'); });
+    await focusFail(x); await gate(x); if (menu && await x.page.locator('.sl-bd-menu').count()) fail('the board\'s menu stayed open');
+    for (const selector of ['.sl-cv-bar', '.sl-cv-stage', '.sl-cv-nav', '.sl-cv-props', ...(menu ? ['.sl-bd-tools'] : [])]) if (!(await x.page.locator(selector).evaluate((el) => !!el.closest('[inert]')))) fail(`${selector} is reachable behind the gate`);
   });
 
   await step('kit load is refused behind the gate', { kind: 'addon' }, async (x) => {

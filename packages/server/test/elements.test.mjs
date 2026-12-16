@@ -1,0 +1,80 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The board (elements.mjs): every made element records what it was made from (`from`, a node id) and names itself (`node`); the board's
+// arrangement (positions per root, connections, reviews, names) is kept per site, shared, and changed only where a request says.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { nodeId, lineage, save, load } from '../src/elements.mjs';
+import { engineHost } from '../src/handlers.mjs';
+import { makeCtx, post, stored, THREADS_KEY, PID, URL_ATTEND, SITE_KEY } from './helpers.mjs';
+
+const ARGS = { name: 'compare-table', title: 'Compare table', note: 'Plans side by side.', css: '.compare-table table { width: 100%; }', js: 'export default function decorate(block) { block.dataset.x = "1"; }',
+  contract: JSON.stringify({ title: 'Compare table', anatomy: [], properties: [], looks: [{ name: 'default' }] }), sample: '<div class="compare-table"><div><div>Plan</div></div></div>' };
+const thread = (id = 't_1') => ({ id, kind: 'designer', selector: '#sl-cv-new', label: 'New block', createdAt: '2026-12-16T10:00:00.000Z', entries: [{ id: `e_${id}`, author: 'designer', text: 'a comparison table, three directions', at: '2026-12-16T10:00:00.000Z' }] });
+const DOC = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', newBlock: true, block: '', blocks: ['cards'], made: null, reach: null, packKey: null };
+
+describe('elements.mjs', () => {
+  test('a node id names an element: block, look, page or variant, nothing else', () => {
+    for (const ok of ['block:teaser', 'look:teaser:dark-band', 'page:/attend', 'variant:/attend/variants/set-1/a']) assert.equal(nodeId(ok), ok);
+    for (const bad of ['teaser', 'block:', 'look:Teaser', 'page:/a/../b', 'thread:t_1', 'block:a b', 42, null]) assert.equal(nodeId(bad), null);
+  });
+  test('lineage: what the board sent, else the block a look is of, else the page', () => {
+    assert.equal(lineage('look:teaser:dark', { look: { block: 'teaser' } }), 'look:teaser:dark');
+    assert.equal(lineage('nonsense', { look: { block: 'teaser' } }), 'block:teaser');
+    assert.equal(lineage(null, { page: 'https://main--demo--example.aem.page/Attend' }), 'page:/attend');
+  });
+  test('the arrangement: positions per root, connections, reviews and names; only what is sent changes; null takes it away', async () => {
+    const ctx = makeCtx(); const k = 'elements:example/demo';
+    await save(ctx.store, k, { root: 'block:teaser', at: { 'block:teaser': [0, 120], 'look:teaser:dark': [480.04, 40] }, from: { 'look:teaser:dark': 'block:teaser' } });
+    await save(ctx.store, k, { root: 'look:teaser:dark', at: { 'look:teaser:dark': [0, 0] }, review: { 'look:teaser:dark': 'approved', 'look:teaser:x': 'great' }, names: { 'look:teaser:dark': '  Dark   band ' } });
+    let b = await load(ctx.store, k);
+    assert.deepEqual(b.at['block:teaser'], { 'block:teaser': [0, 120], 'look:teaser:dark': [480, 40] }); assert.deepEqual(b.at['look:teaser:dark'], { 'look:teaser:dark': [0, 0] });
+    assert.deepEqual(b.from, { 'look:teaser:dark': 'block:teaser' }); assert.deepEqual(b.review, { 'look:teaser:dark': 'approved' }); assert.deepEqual(b.names, { 'look:teaser:dark': 'Dark band' });
+    await save(ctx.store, k, { root: 'block:teaser', at: { 'look:teaser:dark': null, 'bad id': [1, 2] }, review: { 'look:teaser:dark': null }, from: { 'block:teaser': 'block:teaser' } });
+    b = await load(ctx.store, k); assert.deepEqual(b.at['block:teaser'], { 'block:teaser': [0, 120] }); assert.deepEqual(b.review, {}); assert.equal(b.from['block:teaser'], undefined, 'a node is not made from itself');
+  });
+  test('the routes: elements reads the site\'s arrangement, elements/save changes it; one per site, whatever the page', async () => {
+    const ctx = makeCtx();
+    const r = await post(ctx, 'elements/save', { root: 'block:teaser', at: { 'look:teaser:dark': [300, 0] } }); assert.equal(r.status, 200);
+    const other = await post(ctx, 'elements', { url: 'https://main--demo--example.aem.page/other' }); assert.deepEqual(other.body.board.at['block:teaser'], { 'look:teaser:dark': [300, 0] });
+    assert.ok(ctx.store.map.has('elements:example/demo'));
+  });
+});
+
+describe('lineage on what is made', () => {
+  test('a new block, a direction of it asked with the block selected, a variant of that direction asked with the direction selected', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    await host.made(DOC, 'block', ARGS, 'c1');
+    let e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.node, 'block:compare-table'); assert.equal(e.from, null, 'a new block made on its own board comes from nothing');
+    const made = { ...e.proposal.block, id: e.proposal.id, css: e.proposal.ops[0].css };
+    await host.made({ ...DOC, made, from: 'block:compare-table' }, 'look', { class: 'dense', note: 'Dense rows.', css: '.compare-table.dense td { padding: 4px; }' }, 'c2');
+    e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.node, 'look:compare-table:dense'); assert.equal(e.from, 'block:compare-table');
+    const made2 = { ...e.proposal.block, id: e.proposal.id, css: e.proposal.ops[0].css };
+    await host.made({ ...DOC, made: made2, from: 'look:compare-table:dense', lookFrom: ['dense'] }, 'look', { class: 'dense-bold-head', note: 'A bold header.', css: '.compare-table.dense-bold-head th { font-weight: 800; }' }, 'c3');
+    e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.node, 'look:compare-table:dense-bold-head'); assert.equal(e.from, 'look:compare-table:dense');
+    const looks = e.proposal.block.contract.looks; assert.deepEqual(looks.find((l) => l.class === 'dense-bold-head').from, ['dense'], 'the variant is drawn with its direction\'s classes');
+    assert.equal(looks.find((l) => l.class === 'dense').from, undefined);
+    // the block keeps its own lineage through the looks added to it; the site's list says which element each change is
+    assert.equal(e.proposal.block.from, null); const site = (await ctx.store.get(SITE_KEY)).filter((c) => c.shown !== false); assert.equal(site.length, 1); assert.equal(site[0].node, 'block:compare-table');
+    // revised with itself selected, a look keeps where it came from
+    await host.made({ ...DOC, made: { ...e.proposal.block, id: e.proposal.id, css: e.proposal.ops[0].css }, from: 'look:compare-table:dense-bold-head', lookFrom: ['dense-bold-head'] }, 'look', { class: 'dense-bold-head', note: 'Bolder.', css: '.compare-table.dense-bold-head th { font-weight: 900; }' }, 'c4');
+    e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.from, 'look:compare-table:dense'); assert.deepEqual(e.proposal.block.contract.looks.find((l) => l.class === 'dense-bold-head').from, ['dense']);
+  });
+  test('a look of a site\'s block: from the node the board sent, else from the block; in the site\'s list too', async () => {
+    const t = { ...thread(), selector: '#sl-cv-0 .teaser' }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const host = engineHost(ctx.store);
+    const doc = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: 'teaser', own: ['dark'], looks: ['dark'], reach: null, packKey: null, kind: 'canvas' };
+    await host.made({ ...doc, from: 'look:teaser:dark' }, 'look', { class: 'dark-tight', note: 'Tighter.', css: '.teaser.dark-tight h2 { margin: 0; }' }, 'c1');
+    await host.made(doc, 'look', { class: 'airy', note: 'Airy.', css: '.teaser.airy { padding: 64px; }' }, 'c2');
+    const [a, b] = (await stored(ctx))[0].entries.filter((x) => x.proposal); assert.deepEqual([a.node, a.from], ['look:teaser:dark-tight', 'look:teaser:dark']); assert.deepEqual([b.node, b.from], ['look:teaser:airy', 'block:teaser']);
+    assert.deepEqual((await ctx.store.get(SITE_KEY)).map((c) => [c.node, c.from]), [['look:teaser:dark-tight', 'look:teaser:dark'], ['look:teaser:airy', 'block:teaser']]);
+  });
+});
