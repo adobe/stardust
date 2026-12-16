@@ -98,7 +98,7 @@ describe('today\'s page data as findings', () => {
   });
   test('findings of other sources are written as what each says, how strongly, its quote', () => {
     const fs = [findingOf(F({ source: { kind: 'attachment', id: 'survey.csv' }, strength: 'reported', quote: '"I kept tapping the picture" (3 of 40 answers)' }))];
-    assert.equal(findingsText(fs), '- Visitors on phones tap the card\'s picture, not its link. (reported) "I kept tapping the picture" (3 of 40 answers)');
+    assert.equal(findingsText(fs), 'From a file the creator attached (survey.csv):\n- Visitors on phones tap the card\'s picture, not its link. (reported) "I kept tapping the picture" (3 of 40 answers)');
     assert.deepEqual(findingsCard(fs), [{ id: 'f_abc123', kind: 'friction', says: 'Visitors on phones tap the card\'s picture, not its link.', strength: 'reported', who: 'First visit on a phone' }]);
   });
 });

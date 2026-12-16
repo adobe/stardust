@@ -76,6 +76,25 @@ export function usageRecordOf(pages) { const own = pages.filter((x) => !/^\/(nav
   for (const x of own) for (const b of new Set(blocksIn(x.html).map((y) => y.name))) { const w = where[b] ||= []; if (w.length < 4) w.push(x.path); }
   return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), where, at: new Date().toISOString() }; }
 
+// A site's record as a browser sends it (BROWSER.md, "The site's map": crawled in one person's browser, kept a day for everyone on the site):
+// checked and trimmed to the shape usageRecordOf makes, every string clipped, every list capped; null when it is no record
+const BLOCK = /^[a-z0-9][a-z0-9-]{0,60}$/; const PATH = /^\/[^\s<>"']{0,200}$/; const LOOKS = /^[a-z0-9 -]{0,200}$/;
+const str = (v, n) => String(v ?? '').slice(0, n); const int = (v, max = 1e6) => (Number.isInteger(+v) && +v >= 0 && +v <= max ? +v : 0);
+const imgIn = (x) => (x && typeof x === 'object' && /^\/media_[0-9a-f]+\.[a-z0-9]+$/i.test(x.src || '') ? { src: x.src, w: int(x.w, 1e5), h: int(x.h, 1e5), alt: str(x.alt, 200) } : null);
+export function usageRecordCheck(r) {
+  if (!r || typeof r !== 'object' || !r.usage || typeof r.usage !== 'object') return null;
+  const usage = {}; for (const [name, x] of Object.entries(r.usage).slice(0, 200)) { if (!BLOCK.test(name) || SKIP.has(name) || !x || typeof x !== 'object') continue;
+    const combos = {}; const examples = {}; for (const [k, n] of Object.entries(x.combos || {}).slice(0, 40)) { if (!LOOKS.test(k)) continue; combos[k] = int(n);
+      const ex = Array.isArray(x.examples?.[k]) ? x.examples[k] : []; examples[k] = ex.filter((e) => typeof e === 'string').slice(0, 2).map((e) => e.slice(0, 2500)); }
+    usage[name] = { total: int(x.total), combos, examples }; }
+  const content = (Array.isArray(r.content) ? r.content : []).filter((c) => PATH.test(c?.path || '')).slice(0, MAX_PAGES).map((c) => ({ path: c.path, title: str(c.title, 200),
+    heads: (Array.isArray(c.heads) ? c.heads : []).slice(0, 10).map((h) => str(h, 200)),
+    items: (Array.isArray(c.items) ? c.items : []).slice(0, 24).map((it) => ({ block: str(it?.block, 120), title: str(it?.title, 140), label: str(it?.label, 60), text: str(it?.text, 220), href: str(it?.href, 400), img: imgIn(it?.img) })).filter((it) => it.img && it.href),
+    pictures: (Array.isArray(c.pictures) ? c.pictures : []).map(imgIn).filter(Boolean).slice(0, 8) }));
+  const where = {}; for (const [name, ps] of Object.entries(r.where || {}).slice(0, 200)) if (BLOCK.test(name) && Array.isArray(ps)) where[name] = ps.filter((p) => PATH.test(p || '')).slice(0, 4);
+  return { pages: int(r.pages, MAX_PAGES * 2), usage, content, where, at: new Date().toISOString(), by: 'browser' };
+}
+
 // the usage of a page's site, from the store when read in the last day
 export async function siteUsage(ctx, site, origin, path, { fetch: get } = {}) {
   // (a record from before where was kept is read again; one that cannot be read again, a site behind a login, stays as it was)

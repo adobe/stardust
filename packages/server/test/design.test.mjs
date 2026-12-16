@@ -119,3 +119,26 @@ describe('a design system uploaded for a site', () => {
     await post(ctx, 'design/remove', { url }); const st2 = await post(ctx, 'design/state', { url }); assert.equal(st2.body.state, 'no-source'); assert.equal(st2.body.upload, null);
     assert.equal((await post(ctx, 'design/upload', { url: 'https://example.com/', files: FILES })).status, 400); });
 });
+
+// The site's design/ read by the creator's browser from its repository, with the extension's own GitHub token (design/read): where to read
+// it, whether its files are needed, then kept; a run without a token on the server reads it from there (BROWSER.md, "The design system")
+describe('a design system read by the browser', () => {
+  const FILES = { 'DESIGN.md': '---\nname: "Acme"\n---\n## 1. Overview\nPlain.\n', 'tokens/tokens.json': JSON.stringify({ color: { $type: 'color', ink: { $value: '#111111' } } }), 'components/cards.json': JSON.stringify({ name: 'cards', title: 'Cards' }), 'components/broken.json': '{', 'checks/cards.spec.js': 'x' };
+  const TREE = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  test('asked where, then whether, then given: kept for the site\'s ref; every reader without a token gets it, a token\'s own read comes first', async () => {
+    const { makeCtx, post } = await import('./helpers.mjs'); const ctx = makeCtx({ env: { SL_DESIGN_REPOS: JSON.stringify({ 'acme/web': 'acme/web-code' }) } }); const url = 'https://main--web--acme.aem.page/about';
+    assert.deepEqual((await post(ctx, 'design/read', { url })).body, { repo: 'acme/web-code', ref: 'main', tree: null });
+    assert.deepEqual((await post(ctx, 'design/read', { url, tree: TREE })).body, { need: true });
+    const r = await post(ctx, 'design/read', { url, tree: TREE, files: FILES }); assert.equal(r.status, 200); assert.equal(r.body.have, true); assert.deepEqual(r.body.counts, { files: 3, tokens: 1, contracts: 1 }, 'a file that does not parse is left out, not the read');
+    assert.equal((await post(ctx, 'design/read', { url })).body.tree, TREE); assert.equal((await post(ctx, 'design/read', { url, tree: TREE })).body.have, true, 'the same tree: nothing to send');
+    const st = await post(ctx, 'design/state', { url: 'https://main--web--acme.aem.live/' }); assert.equal(st.body.state, 'read'); assert.equal(st.body.from, 'browser'); assert.equal(st.body.tokens, 1); assert.equal(st.body.name, 'Acme');
+    assert.equal((await post(ctx, 'design/state', { url: 'https://other--web--acme.aem.page/' })).body.state, 'no-source', 'another branch reads its own');
+    // what the browser read comes before what was uploaded; a token on the server reads the repository itself
+    await post(ctx, 'design/upload', { url, files: { 'DESIGN.md': '---\nname: "Uploaded"\n---\n' } }); assert.equal((await post(ctx, 'design/state', { url })).body.name, 'Acme');
+    const src = sourceFor(ctx, url, 'ghp_abcdefghijklmnopqrstuvwxyz0123'); assert.equal(src.id, 'gh:acme/web-code');
+    assert.equal((await post(ctx, 'design/read', { url: 'https://example.com/' })).status, 400); });
+  test('kept a week: an older read is not used', async () => {
+    const { makeCtx } = await import('./helpers.mjs'); const { browserKey } = await import('../src/design.mjs'); const ctx = makeCtx();
+    await ctx.store.put(browserKey('acme/web', 'main'), { tree: TREE, sha: 'f'.repeat(40), at: new Date(Date.now() - 8 * 864e5).toISOString() });
+    assert.equal((await designOf(ctx, sourceFor(ctx, 'https://main--web--acme.aem.page/', null))).state, 'no-source'); });
+});

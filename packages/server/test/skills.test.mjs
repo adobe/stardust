@@ -12,7 +12,7 @@
 // Skills plugged into Stardust Live (skills.mjs): the audiences slot, a skill pinned to a commit, what a browser sized kept as the page's data.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { skillOf, audiencesOf, clickOk } from '../src/skills.mjs';
+import { skillOf, audiencesOf, clickOk, evidenceOf, skillBase } from '../src/skills.mjs';
 import { signalsText } from '../src/signals.mjs';
 import { makeCtx, post, PID } from './helpers.mjs';
 
@@ -27,7 +27,7 @@ const SIZED = { skill: { id: 'homepage-cohorts', repo: 'owner/optel-skills', ref
 describe('skills: an audiences skill plugged into a site', () => {
   test('a skill is checked: a known slot and kind, a GitHub repository pinned to a commit, its files as paths in it', () => {
     assert.deepEqual(skillOf(SKILL).files.size, SKILL.files.size);
-    assert.match(skillOf({ ...SKILL, slot: 'magic' }).error, /plugs into one of: audiences/);
+    assert.match(skillOf({ ...SKILL, slot: 'magic' }).error, /plugs into one of: audiences, evidence/);
     assert.match(skillOf({ ...SKILL, ref: 'main' }).error, /pinned to a commit/);
     assert.match(skillOf({ ...SKILL, files: { ...SKILL.files, client: '../../etc/x.js' } }).error, /client file is a path/);
     assert.match(skillOf({ ...SKILL, files: { ...SKILL.files, client: 'https://evil.example/x.js' } }).error, /client file is a path/); });
@@ -51,4 +51,28 @@ describe('skills: an audiences skill plugged into a site', () => {
     assert.deepEqual(top.filter(clickOk), ['/en/sign-in.html', 'header button.arrow', 'Get a quote']);
     const d = audiencesOf({ audiences: [{ id: 'a', label: 'A', share: 0.5, topClicks: top.map((label) => ({ label, share: 0.1 })) }] });
     assert.deepEqual(d.audiences[0].topClicks.map((c) => c.label), ['/en/sign-in.html', 'header button.arrow', 'Get a quote']); });
+});
+
+// The evidence slot and the browser-module kind (DESIGNER.md, "Evidence skills"): a module of the skill's, run in the extension's sandbox,
+// returning findings, each checked and given the skill as its source
+const MOD = { id: 'survey-reader', slot: 'evidence', kind: 'browser-module', repo: 'owner/evidence-skills', ref: 'abcdef1', label: 'Survey reader', files: { module: 'skills/survey/run.js' } };
+const FOUND = (extra = {}) => ({ id: 'f_survey01', kind: 'sentiment', says: 'Members find the rates table hard to read.', strength: 'reported', quote: '"I could not find the rate" (4 of 30 answers)', where: { page: '/', block: 'table' }, ...extra });
+describe('skills: the evidence slot and the browser-module kind', () => {
+  test('a browser module is checked: its module a path in its repository; the cohorts kind stays an audiences skill', () => {
+    assert.deepEqual(skillOf(MOD).files, { module: 'skills/survey/run.js' }); assert.equal(skillOf(MOD).slot, 'evidence');
+    assert.match(skillOf({ ...MOD, files: { module: '../x.js' } }).error, /module file is a path/);
+    assert.match(skillOf({ ...SKILL, slot: 'evidence' }).error, /optel-cohorts skill plugs into the audiences slot/);
+    assert.deepEqual(skillOf(SKILL).files, SKILL.files, 'the cohorts skill as installed, unchanged');
+    assert.equal(skillBase(MOD), 'https://cdn.jsdelivr.net/gh/owner/evidence-skills@abcdef1/'); });
+  test('what a module returns becomes findings: the skill their source whatever they claim, the figures rule applied, the rest left out with why', () => {
+    const r = evidenceOf({ findings: [FOUND({ source: { kind: 'optel', id: 'forged' } }), FOUND({ id: 'f_survey02', strength: 'measured', numbers: [{ name: 'answers', value: 4, of: 'answers' }] }), { id: 'nope' }, FOUND()] }, MOD, { at: '2026-12-16T10:00:00Z' });
+    assert.deepEqual(r.findings.map((f) => f.id), ['f_survey01']); assert.deepEqual(r.findings[0].source, { kind: 'skill', id: 'survey-reader@abcdef1', at: '2026-12-16', label: 'Survey reader' });
+    assert.equal(r.left.length, 3); assert.ok(r.left.some((x) => /sample/.test(x))); assert.ok(r.left.some((x) => /same id twice/.test(x)));
+    assert.deepEqual(evidenceOf(null, MOD), { findings: [], left: [] }); });
+  test('kept for the page as the person\'s findings, only from an evidence skill installed on the site; a re-run takes the place of its own', async () => {
+    const ctx = makeCtx({}); assert.equal((await post(ctx, 'findings/keep', { from: 'skill', skill: 'survey-reader', findings: [FOUND()] })).status, 404);
+    assert.equal((await post(ctx, 'skills/install', { skill: MOD })).status, 200);
+    const r = await post(ctx, 'findings/keep', { from: 'skill', skill: 'survey-reader', findings: [FOUND(), FOUND({ id: 'f_survey03', says: 'Rates are found.' })] }); assert.equal(r.body.kept, 2);
+    await post(ctx, 'variants/audiences', { data: SIZED }); await post(ctx, 'findings/keep', { from: 'skill', skill: 'survey-reader', findings: [FOUND()] });
+    const fs = (await post(ctx, 'findings', {})).body.findings; assert.deepEqual(fs.filter((f) => f.kind === 'sentiment').map((f) => f.id), ['f_survey01']); assert.ok(fs.some((f) => f.kind === 'audience'), 'the audiences stay'); });
 });

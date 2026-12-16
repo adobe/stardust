@@ -60,6 +60,10 @@ export function memoryFor(ctx) {
   return ctx.memory;
 }
 
+// a source's findings for a page take the place of the ones it gave before: those of the source kinds it replaces, only of the finding kinds
+// it gives (kinds) and of its own source ids (sourceIds) when it says them, so friction or an evidence skill never wipes the data view's
+const replaced = (f, { replace = [], kinds = null, sourceIds = null }) => replace.includes(f.source?.kind) && (!kinds?.length || kinds.includes(f.kind)) && (!sourceIds?.length || sourceIds.includes(f.source?.id));
+
 // ---------- without a database: the keys of before ----------
 export function kvMemory(store, { person = '', space = '' } = {}) {
   const get = async (k, empty) => (await store.get(k)) || empty;
@@ -74,7 +78,7 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
       if (i >= 0 && list[i].url === entry.url) return; if (i >= 0) list[i] = entry; else list.push(entry); await store.put(k, list.slice(-40)); },
     sitePages: async (site) => (await get(sitePagesKey(site, space), [])).map((p) => ({ ...p, space })),
     findings: (pid) => get(findingsKey(pid, space), []),
-    async saveFindings(pid, { replace = [], list = [] }) { const k = findingsKey(pid, space); const kept = (await get(k, [])).filter((f) => !replace.includes(f.source?.kind)); await store.put(k, [...kept, ...list].slice(-120)); },
+    async saveFindings(pid, { replace = [], kinds = null, sourceIds = null, list = [] }) { const k = findingsKey(pid, space); const kept = (await get(k, [])).filter((f) => !replaced(f, { replace, kinds, sourceIds })); await store.put(k, [...kept, ...list].slice(-120)); },
     intents: (pid) => get(intentsKey(pid, space), []),
     async saveIntent(pid, intent) { const k = intentsKey(pid, space); const list = (await get(k, [])).filter((x) => x.id !== intent.id); list.push(intent); await store.put(k, list.slice(-40)); },
     mine: async () => null, forget: async () => null };
@@ -128,8 +132,9 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     async sitePages(site) { await pagesIn(site); return (await rows(q('SELECT page, url, name, space FROM pages WHERE owner = ? AND site = ? ORDER BY at DESC LIMIT 40', owner, site))).reverse().map((r) => ({ pid: r.page, url: r.url, name: r.name, space: r.space })); },
     async findings(pid) { await ready; return dataOf(await rows(q('SELECT data FROM findings WHERE owner = ? AND page = ? ORDER BY at, ord', owner, pid))); },
     // a source's findings for the page take the place of the ones it gave before (replace: the source kinds they replace)
-    async saveFindings(pid, { site, replace = [], list = [] }) { await ready; const at = now();
-      await db.batch([...replace.map((k) => q('DELETE FROM findings WHERE owner = ? AND page = ? AND source = ?', owner, pid, k)), ...list.map((f, i) => findingRow(pid, site, f, i, at))]); },
+    async saveFindings(pid, { site, replace = [], kinds = null, sourceIds = null, list = [] }) { await ready; const at = now();
+      const only = `${kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(', ')})` : ''}${sourceIds?.length ? ` AND json_extract(data, '$.source.id') IN (${sourceIds.map(() => '?').join(', ')})` : ''}`;
+      await db.batch([...replace.map((k) => q(`DELETE FROM findings WHERE owner = ? AND page = ? AND source = ?${only}`, owner, pid, k, ...(kinds?.length ? kinds : []), ...(sourceIds?.length ? sourceIds : []))), ...list.map((f, i) => findingRow(pid, site, f, i, at))]); },
     async intents(pid) { await ready; return dataOf(await rows(q('SELECT data FROM intents WHERE owner = ? AND page = ? ORDER BY at', owner, pid))); },
     async saveIntent(pid, intent, { site } = {}) { await ready;
       await q('INSERT INTO intents (owner, id, space, site, page, block, status, source, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET status = excluded.status, at = excluded.at, data = excluded.data',
