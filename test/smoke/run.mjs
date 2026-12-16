@@ -18,14 +18,15 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { seedPages, SEEDED } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
-const PORT = 4394; const API = `http://127.0.0.1:${PORT}`;
+const PORT = 4394; const API = `http://127.0.0.1:${PORT}`; const PAGES_SPACE = 'sp_smokepages';
 const T = (s) => s * 1000;
 
 async function startApi() {
-  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-'));
+  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-')); await seedPages(state, { port: PORT, space: PAGES_SPACE });
   const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', SL_STATE: state };
   const proc = spawn(process.execPath, [path.join(HERE, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
   proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
@@ -158,12 +159,47 @@ async function demo(browser) {
       for (const b of ['quote', 'quote']) { await page.locator(`.sl-cv-nav a.it[href*="sl-component=${b}"]`).click({ modifiers: [mod] }); await page.waitForTimeout(1200); }
       const got = await cells(); if (got.join() !== 'teaser,quote,quote') throw new Error(`assembled ${JSON.stringify(got)}`);
       await page.locator('.sl-cv-nav a.it[href*="sl-component=teaser"]').click(); await page.waitForTimeout(1200); const one = await cells(); if (!one.length || one.some((x) => x !== 'teaser')) throw new Error(`a plain click shows ${JSON.stringify(one)}`); });
-    // the page variants canvas reads the page as drawn: its blocks with their markup, what a run's looks are written on (the canvas marks the
-    // page's body while it is open: the page's blocks are still the page's)
-    await step('the page variants canvas finds the page\'s blocks as drawn', async () => { await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
-      await page.waitForFunction(() => document.body.classList.contains('sl-pv') && typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
+    // the page's board (?sl-variants): the page and its variants as whole pages, top-aligned so their sections compare, a mark beside each
+    // variant where it changed, a variant's variants after it; First screen cuts every page at the fold; the selection's tools on a page (its
+    // view on a phone, Compare, Duplicate, Delete); the gate measures the drafts as drawn on the board; opened on a variant, that is the root.
+    // It reads the page as drawn too: its blocks with their markup, what a run's looks are written on
+    await step('the page\'s board: whole pages top-aligned, change marks, a variant\'s variants, First screen, its tools, the gate', async () => {
+      await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => (window.__slBoard?.nodes() || []).length === 5 && [...document.querySelectorAll('.sl-pv-frame .box iframe')].every((f) => f.contentDocument?.querySelector('main > div')), null, { timeout: 20000 }); await page.waitForTimeout(1500);
+      const ns = await nodes(); const by = (path) => ns.find((x) => x.id === `variant:${path}`); const qf = by(SEEDED.quoteFirst), bold = by(SEEDED.bolder);
+      if (ns[0].id !== 'page:/blocks' || ns[0].kind !== 'page' || !qf || bold?.parent !== qf.id || ns.some((x) => x.y !== 0) || ns.some((x) => x.w !== 288)) throw new Error(`the board holds ${JSON.stringify(ns)}`);
+      const kids = ns.filter((x) => x.parent === 'page:/blocks').sort((a, b) => a.x - b.x); if (kids.at(-1).id !== qf.id || bold.x <= qf.x || kids.some((x) => x.x <= ns[0].x)) throw new Error(`not in a row, the variant with variants last: ${JSON.stringify(ns.map((x) => [x.id, x.x]))}`);
+      const marks = await page.evaluate((id) => document.querySelectorAll(`.sl-bd-node[data-id="${id}"] .sl-pg-marks .mark-ch`).length, qf.id); if (marks !== 2) throw new Error(`${marks} change marks beside Quote first`);
+      const port = await page.evaluate((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return { port: el.querySelector('.sl-bd-port.in').offsetTop, fold: el._fold, box: el.querySelector('.box').offsetHeight }; }, qf.id);
+      if (!(port.box > port.fold && port.port < port.fold)) throw new Error(`its in-port is not level with its first screen: ${JSON.stringify(port)}`);
+      await page.locator('.sl-cv-bar [data-first="1"]').click(); await page.waitForTimeout(400);
+      const first = await page.evaluate((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return { h: el.querySelector('.box').offsetHeight, fold: el._fold, below: el.querySelector('.sl-pg-below:not([hidden])')?.textContent }; }, qf.id);
+      if (first.h > first.fold || first.below !== '1 more change further down') throw new Error(`First screen: ${JSON.stringify(first)}`); await page.locator('.sl-cv-bar [data-first="0"]').click();
+      await page.evaluate((id) => window.__slBoard.select(id), qf.id); const tools = await page.locator('.sl-bd-tools button[data-tip]:not(.chev)').evaluateAll((b) => b.map((x) => x.dataset.tip));
+      if (['Ask', 'Desktop view', 'Compare with what it came from', 'Open in a tab', 'Review', 'Save to DA', 'Delete', 'More'].join() !== tools.join()) throw new Error(`a variant's tools: ${tools}`);
+      await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="phone"]').click();
+      await page.waitForFunction((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return el.offsetWidth === 150 && el.querySelector('.box iframe').contentDocument?.documentElement.clientWidth === 390; }, qf.id, { timeout: 10000 });
+      await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="desktop"]').click(); await page.waitForFunction((id) => document.querySelector(`.sl-bd-node[data-id="${id}"]`).offsetWidth === 288, qf.id);
+      await page.locator('.sl-bd-tools [data-t="compare"]').click(); await page.waitForFunction(() => [...document.querySelectorAll('.sl-bd-cmp .side iframe')].filter((f) => f.contentDocument?.querySelector('main')).length === 2, null, { timeout: 10000 }); await page.keyboard.press('Escape');
+      await page.evaluate((id) => window.__slBoard.select(id), qf.id); await page.locator('.sl-bd-tools [data-t="more"]').click(); await page.locator('.sl-bd-menu [data-m="dup"]').click();
+      await page.waitForFunction((p) => (window.__slBoard?.nodes() || []).some((x) => x.id === `variant:${p}-copy`), SEEDED.quoteFirst, { timeout: 10000 }); const cp = (await nodes()).find((x) => x.id === `variant:${SEEDED.quoteFirst}-copy`);
+      if (cp.parent !== 'page:/blocks' || cp.name !== 'Quote first (copy)') throw new Error(`the copy: ${JSON.stringify(cp)}`);
+      await page.evaluate((id) => window.__slBoard.select(id), cp.id); await page.locator('.sl-bd-tools [data-t="del"]').click(); await page.waitForFunction((id) => !(window.__slBoard?.nodes() || []).some((x) => x.id === id), cp.id, { timeout: 10000 });
+      // the gate measures the drafts as drawn on the board, on a desktop and on a phone, against what they were made from
+      const gate = await page.evaluate(() => window.__slBoard.pages.gate('vs_bbbbb2')); if (!gate.gate || gate.gate.undrawn.length || !/checked/.test(gate.r || '')) throw new Error(`the gate on the board: ${JSON.stringify(gate).slice(0, 300)}`);
+      if ((await nodes()).some((x) => x.w !== 288)) throw new Error('the gate left a page at a phone\'s width');
+      // while variants are made: the bar says so, a node is there at once under what they are made from
+      await page.evaluate((id) => { const pv = window.__slBoard.pages.state; Object.assign(pv, { running: true, tid: 't_smoke', runText: 'Two takes on it', runFrom: id }); window.__slBoard.render(); window.__slBoard.select(id); }, qf.id);
+      await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar.making .send.stop').waitFor({ timeout: 5000 }); const sc = await $('.xaskbar .scope').innerText(); const pend = (await nodes()).find((x) => x.kind === 'making');
+      if (!/Planning what to make from Quote first/.test(sc) || pend?.parent !== qf.id) throw new Error(`while making: ${sc}, ${JSON.stringify(pend)}`);
+      await page.evaluate(() => { Object.assign(window.__slBoard.pages.state, { running: false, tid: null, runFrom: null }); window.__slBoard.render(); }); await page.keyboard.press('Escape');
+      // opened on a variant: that variant is the root, the page its breadcrumb
+      await page.goto(`${API}/blocks?sl-variants&sl-root=${SEEDED.quoteFirst}`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => (window.__slBoard?.nodes() || []).length === 2, null, { timeout: 20000 }); const rooted = await nodes(); const crumbs = await page.locator('.sl-cv-bar .crumbs').innerText();
+      if (rooted[0].id !== `variant:${SEEDED.quoteFirst}` || rooted[0].parent || !/\/blocks[\s\S]*Quote first/.test(crumbs)) throw new Error(`opened on a variant: ${JSON.stringify(rooted)} ${crumbs}`);
+      await page.waitForFunction(() => typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
       const got = await page.evaluate(() => ({ drawn: window.__slPvRendered().map((r) => r.block), order: window.__slPvOrder() }));
-      if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the canvas read ${JSON.stringify(got)}`);
+      if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the board read ${JSON.stringify(got)}`);
       // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
       const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); const [a, b] = m.children; return { pic: !!a.querySelector('picture > img[src^="/media_0a1b2c.jpg?width=750"]'), sources: a.querySelectorAll('picture > source').length, cls: b.className, meta: !!b.querySelector('.section-metadata'), secs: [a.dataset.slSec, b.dataset.slSec] }; });
@@ -174,10 +210,6 @@ async function demo(browser) {
         fr.srcdoc = '<body style="margin:0"><div id="box" style="position:relative;padding:20px"><p><a href="#">Check details</a></p><div style="position:absolute;left:0;top:0;width:100%;height:60px;background:#246"></div><p><a href="#"><span>Continue</span><img alt="" style="width:16px;height:16px"></a></p></div></body>';
         document.body.append(fr); await new Promise((ok) => { fr.onload = ok; }); const r = window.__slPvCovered(fr.contentDocument.getElementById('box')); fr.remove(); return r; });
       if (covered.length !== 1 || !/"Check details" is covered by div/.test(covered[0])) throw new Error(`covered words found: ${JSON.stringify(covered)}`);
-      // the frames are sized, and a frame's head stays within its frame, its actions too
-      const fr = await page.evaluate(() => [...document.querySelectorAll('.sl-pv-frame')].map((el) => { const f = el.getBoundingClientRect(), hd = el.querySelector('.hd').getBoundingClientRect(), box = el.querySelector('.box');
-        const open = el.querySelector('.hd a[target=_blank]')?.getBoundingClientRect(); return { box: box.style.width, inside: hd.right <= f.right + 1 && (!open || open.right <= f.right + 1) }; }));
-      if (!fr.length || fr.some((x) => !x.box || !x.inside)) throw new Error(`the frames: ${JSON.stringify(fr)}`);
       // the flow's labels never print over each other (a middle node and a last one at the same height share the space between them)
       const over = await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:368px;background:#151e42';
         d.innerHTML = window.__slPvSankey({ nodes: ['from Mobile', 'from Desktop', '7 · First visit on a phone', '5 · Clicked an ad or campaign link', 'to Mobile: quick tasks', 'to Prospect: answer and act'],

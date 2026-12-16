@@ -121,7 +121,9 @@ export async function composeVariant(plan, { original = [], read = async () => n
   const kept = list.filter((e) => Number.isInteger(e?.from)).map((e) => e.from); const cut = original.map((_, k) => k).filter((k) => !kept.includes(k));
   // each section's source on the page (its index), or null for a section made new or copied from another page: the gate compares like with like
   const from = list.map((e) => (Number.isInteger(e?.from) ? e.from : null));
-  return { html: out.join('\n'), sections: out.length, kept, cut, from, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
+  // each section changed or not, for the board's change marks: one with no source, or with words, items or a look of its own, is changed
+  const changed = list.map((e) => !Number.isInteger(e?.from) || [].concat(e?.edits || [], e?.rows || [], e?.look || [], e?.looks || []).length > 0);
+  return { html: out.join('\n'), sections: out.length, kept, cut, from, changed, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
     looked, newBlocks: [...new Set(list.filter((e) => typeof e?.html === 'string').flatMap((e) => blocksOfSection(e.html).map((c) => c.split(/\s+/)[0])).filter((n) => made.includes(n)))] };
 }
 
@@ -138,7 +140,7 @@ export function siteLinks(site, { original = [], content = [] } = {}) { let base
   for (const sec of original) for (const h of hrefsOf(sec)) add(h); for (const c of content || []) { add(c.path); for (const it of c.items || []) add(it.href); }
   return (h) => /^#/.test(h) || known.has(key(h)); }
 
-export function revertVariant(html, { looks = [], blocks = [], sections = [], plan = [], original = [], from = null } = {}) {
+export function revertVariant(html, { looks = [], blocks = [], sections = [], plan = [], original = [], from = null, changed = null } = {}) {
   const m = /<main>([\s\S]*)<\/main>/i.exec(String(html || '')); if (!m) return { html, done: [] }; const done = [];
   let secs = topDivs(m[1]); const metaOf = (sec) => /<div class="metadata">[\s\S]*$/.exec(sec.replace(/<\/div>\s*$/, ''))?.[0] || '';
   const meta = metaOf(secs.at(-1) || ''); if (meta) secs[secs.length - 1] = secs.at(-1).replace(meta, '');
@@ -147,13 +149,13 @@ export function revertVariant(html, { looks = [], blocks = [], sections = [], pl
   // a section's source: the variant's from (kept as sections are taken back), else its plan's step (older variants)
   const src = (i) => (Array.isArray(from) ? { ...(steps[i] || {}), from: from[i] } : steps[i] || {});
   for (const i of new Set(sections)) { if (!Number.isInteger(i) || i < 0 || i >= secs.length) continue; const st = src(i);
-    if (Number.isInteger(st.from) && typeof original[st.from] === 'string') { secs[i] = `<div>${original[st.from]}</div>`; done.push(`section ${i + 1} given back as the page has it`); }
+    if (Number.isInteger(st.from) && typeof original[st.from] === 'string') { secs[i] = `<div>${original[st.from]}</div>`; done.push(`section ${i + 1} given back as the page has it`); if (Array.isArray(changed)) changed[i] = false; }
     else { drop.add(i); done.push(`section ${i + 1} (${st.page ? `copied from ${st.page}` : 'a new block'}) removed`); } }
   for (const name of new Set(blocks)) secs.forEach((sec, i) => { if (new RegExp(`<div class="${name}(\\s[^"]*)?"`).test(sec)) { drop.add(i); done.push(`the new block ${name} removed`); } });
   for (const { block, class: cls } of looks) { let hit = false;
     secs = secs.map((sec) => sec.replace(new RegExp(`<div class="${block}((?:\\s[a-z0-9-]+)*)"`, 'g'), (all, rest) => { const keep = rest.split(/\s+/).filter((c) => c && c !== cls); if (keep.length === rest.split(/\s+/).filter(Boolean).length) return all; hit = true; return `<div class="${[block, ...keep].join(' ')}"`; }));
     if (hit) done.push(`the ${cls} look of ${block} removed`); }
-  const left = Array.isArray(from) ? from.filter((_, i) => !drop.has(i)) : null;
+  const left = Array.isArray(from) ? from.filter((_, i) => !drop.has(i)) : null; const still = Array.isArray(changed) ? changed.filter((_, i) => !drop.has(i)) : null;
   secs = secs.filter((_, i) => !drop.has(i)); if (meta && secs.length) secs[secs.length - 1] = secs.at(-1).replace(/<\/div>\s*$/, `${meta}</div>`);
   const gone = new Set(looks.map((l) => `${l.block} ${l.class}`));
-  return { html: String(html).replace(m[0], `<main>${secs.join('')}</main>`), gone, blocks: [...new Set(blocks)], done, from: left }; }
+  return { html: String(html).replace(m[0], `<main>${secs.join('')}</main>`), gone, blocks: [...new Set(blocks)], done, from: left, changed: still }; }

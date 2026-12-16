@@ -841,60 +841,12 @@
   async function xrGo() { const ta = XR.card?.querySelector('textarea'); const v = ta?.value.trim(); const refs = [...(S.attach[XC.id] || [])]; const lv = XR.level; if ((!v && !refs.length) || !lv?.el) return; const n = lv.el; const r = n.getBoundingClientRect(); const cl = (k) => Math.max(0, Math.min(1, k));
     const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; xrDismiss(); delete S.attach[XC.id];
     await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) S.attach[t.id] = refs; await reply(t, v, refs); } }
-  /* ---------- page variants (GENERATION.md use case 5) ----------
-     The page canvas (?sl-variants, or the menu's "Variants of this page"): what the page's visitors do (C3: the flow as a Sankey, its blocks,
-     the groups worth a variant), the default follow-up the data suggests with the creator's own context, then N variants made by the engine,
-     each a whole page written beside the page (<page>/variants/<slug>, never indexed, pointing at the page; their new blocks on one branch),
-     shown as frames beside the original, as on a design canvas: phone or desktop, select one and open it; each with its card: why it is there. */
-  const PV = { on: false, explain: null, dev: 'desktop', sel: null, sets: [], data: null };
-  const PV_CSS = `body.sl-pv{overflow:hidden!important}body.sl-pv>*:not(.sl-pv):not(.sl-pv-why):not(#stardust-host){visibility:hidden!important}
-.sl-pv h2,.sl-pv h3,.sl-pv p,.sl-pv ul,.sl-pv ol,.sl-pv li,.sl-pv table,.sl-pv td,.sl-pv details,.sl-pv summary{all:revert;font:inherit;color:inherit}
-.sl-pv{--pv-top:44px;--pv-side:380px;--pv-line:rgba(130,150,230,.22);--pv-fg:#f5f5f7;--pv-muted:#ccd0e1;--pv-field:rgba(255,255,255,.07);--pv-field-hi:rgba(255,255,255,.13);--pv-accent:#b4c4ff;--pv-sel:#3d5fd0;position:fixed;inset:0;z-index:2147483000;background:#eceef3 radial-gradient(circle,rgba(21,30,66,.16) 1px,transparent 1.2px) 0 0/16px 16px;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--pv-fg)}
-.sl-pv-bar{position:absolute;z-index:3;inset:0 0 auto;height:var(--pv-top);display:flex;align-items:center;gap:14px;padding-right:14px;background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--pv-line);color:var(--pv-fg)}
-.sl-pv-mark{width:44px;height:100%;display:grid;place-items:center;flex:none;color:var(--pv-accent);border-right:1px solid var(--pv-line)}.sl-pv-mark svg{width:15px;height:15px}
-.sl-pv-crumb{display:flex;align-items:center;gap:6px;flex:none;font-size:13px;color:var(--pv-muted);white-space:nowrap}.sl-pv-crumb .sep{opacity:.7}.sl-pv-crumb strong{color:var(--pv-fg);font-weight:600}
-.sl-pv-chip{flex:none;height:20px;padding:0 8px;border-radius:10px;background:var(--pv-field);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);color:var(--pv-muted);font-size:11px;line-height:20px;white-space:nowrap}
-.sl-pv-bar .sp{flex:1}.sl-pv-bar button{flex:none;height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--pv-field);color:var(--pv-muted);font:12px/1 inherit;cursor:pointer;white-space:nowrap}.sl-pv-bar button:hover,.sl-pv-bar button:focus-visible{color:var(--pv-fg);background:var(--pv-field-hi);outline:none}.sl-pv-bar button.on{color:var(--pv-fg);background:var(--pv-field-hi)}.sl-pv-bar button:disabled{opacity:.45;cursor:default}
-.sl-pv-seg,.sl-pv-zoom{flex:none;display:flex;align-items:center;gap:2px;padding:2px;border-radius:7px;background:var(--pv-field)}.sl-pv-seg button,.sl-pv-zoom button{height:24px;min-width:28px;padding:0 8px;background:none}
-.sl-pv-zoom .sep{width:1px;height:16px;margin:0 3px;background:var(--pv-line)}.sl-pv-zoom input{box-sizing:border-box;width:52px;height:24px;padding:0 4px;border:0;border-radius:5px;background:none;color:inherit;font:inherit;font-size:12px;text-align:center;font-variant-numeric:tabular-nums}.sl-pv-zoom input:focus{background:rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px var(--pv-accent);outline:none}
-.sl-pv-side{position:absolute;z-index:2;top:var(--pv-top);left:0;bottom:0;width:var(--pv-side);box-sizing:border-box;overflow:auto;padding:16px 16px 24px;background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border-right:1px solid var(--pv-line);display:flex;flex-direction:column;gap:12px;color:var(--pv-fg)}
-.sl-pv-side h3{margin:6px 0 0;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pv-muted)}.sl-pv-side p{margin:0}.sl-pv-side .muted{color:var(--pv-muted);font-size:12px}.sl-pv-side b{font-weight:600}
-.sl-pv-side textarea,.sl-pv-side input{box-sizing:border-box;width:100%;font:13px/1.45 inherit;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:var(--pv-field);color:var(--pv-fg)}.sl-pv-side textarea:focus,.sl-pv-side input:focus{outline:none;border-color:var(--pv-accent)}.sl-pv-side ::placeholder{color:rgba(204,208,225,.55)}
-.sl-pv-side textarea{min-height:110px;resize:vertical}.sl-pv-side button{font:600 12px/1 inherit;padding:7px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:var(--pv-fg);cursor:pointer}.sl-pv-side button.go{background:var(--pv-sel);border-color:var(--pv-sel);color:#fff}.sl-pv-side button:disabled{opacity:.5;cursor:default}
-.sl-pv-row{display:flex;gap:8px;align-items:center}.sl-pv-blocks{width:100%;border-collapse:collapse;font-size:12px}.sl-pv-blocks td{padding:3px 4px;border-bottom:1px solid rgba(255,255,255,.08)}.sl-pv-blocks i{display:inline-block;height:6px;border-radius:3px;background:var(--pv-accent);vertical-align:middle}.sl-pv-blocks i.c{background:#f0a32c}
-.sl-pv ul.sl-pv-groups{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}.sl-pv-groups li{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.06)}
-.sl-pv ul.sl-pv-log{margin:0;padding:0;list-style:none;font-size:12px;color:var(--pv-muted);display:flex;flex-direction:column;gap:3px}.sl-pv-log b{color:var(--pv-fg)}
-.sl-pv ul.sl-pv-log li.done{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:12px;border-radius:10px;background:rgba(63,191,127,.16);box-shadow:inset 0 0 0 1px rgba(110,220,150,.4);color:var(--pv-fg);font-size:13px}.sl-pv-log li.done .ck{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#3fbf7f;color:#0b1a12;font-weight:700;font-size:13px}.sl-pv-log li.done span{display:flex;flex-direction:column;gap:2px}.sl-pv-log li.done small{color:var(--pv-muted);font-size:12px}
-.sl-pv-form{display:flex;flex-direction:column;gap:14px}.sl-pv-ask{display:flex;flex-direction:column;gap:12px}.sl-pv-ask[hidden],.sl-pv-card[hidden]{display:none}
-.sl-pv-side h2{margin:2px 0 0;font-size:18px;line-height:1.3;font-weight:600;letter-spacing:-.01em;color:var(--pv-fg)}.sl-pv-ask>p.muted{margin-top:-4px;line-height:1.5}
-.sl-pv ol.sl-pv-auds{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}.sl-pv-auds li{display:flex;gap:10px;align-items:flex-start;padding:10px 8px 10px 10px;border-radius:10px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
-.sl-pv-auds li:focus-within{box-shadow:inset 0 0 0 1px var(--pv-accent)}.sl-pv-auds .num{flex:none;width:22px;height:22px;margin-top:5px;border-radius:50%;display:grid;place-items:center;background:var(--pv-sel);color:#fff;font-size:12px;font-weight:600}
-.sl-pv-auds .f{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}.sl-pv-side .sl-pv-auds input.nm{padding:6px 8px;font-weight:600}.sl-pv-side .sl-pv-auds textarea.tx{min-height:44px;max-height:200px;field-sizing:content;padding:6px 8px;font-size:12.5px;resize:none}
-.sl-pv-auds .tag{font-size:11px;color:var(--pv-accent)}.sl-pv-side .sl-pv-auds button.rm{flex:none;border:0;background:none;padding:4px 6px;color:var(--pv-muted);font-size:17px;line-height:1}.sl-pv-side .sl-pv-auds button.rm:hover{color:var(--pv-fg)}
-.sl-pv-side button.add{border-style:dashed}.sl-pv-side button.add[hidden]{display:none}.sl-pv-side .hint{font-size:12px}
-.sl-pv details.sl-pv-more summary,.sl-pv details.sl-pv-usage summary{cursor:pointer;list-style:none;color:var(--pv-muted);font-size:12.5px}.sl-pv details summary::-webkit-details-marker{display:none}
-.sl-pv details summary::before{content:"▸";display:inline-block;width:14px;transition:transform .15s}.sl-pv details[open]>summary::before{transform:rotate(90deg)}.sl-pv details[open]>summary{color:var(--pv-fg);margin-bottom:8px}
-.sl-pv details.sl-pv-more textarea{min-height:72px}.sl-pv details.sl-pv-more p{margin:0 0 6px}.sl-pv details.sl-pv-usage summary{font-size:13px}.sl-pv details.sl-pv-usage{display:flex;flex-direction:column;gap:10px}
-.sl-pv-know{display:flex;flex-direction:column;gap:8px;border-radius:10px}.sl-pv-know.drop{box-shadow:0 0 0 2px var(--pv-accent);background:rgba(180,196,255,.08)}
-.sl-pv-side textarea.know{min-height:150px;max-height:360px;field-sizing:content;line-height:1.5}.sl-pv-files{display:flex;flex-wrap:wrap;gap:6px}.sl-pv-files:empty{display:none}
-.sl-pv-files span{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 4px 3px 10px;border-radius:999px;background:rgba(255,255,255,.08);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sl-pv-files span.pending{opacity:.55}
-.sl-pv-side button.attach{flex:none;white-space:nowrap}.sl-pv-side .sl-pv-files button{border:0;padding:0 6px;background:none;color:var(--pv-muted);font-size:14px;line-height:1}.sl-pv-side select{font:inherit;font-size:12.5px;padding:5px 8px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:var(--pv-field);color:var(--pv-fg)}
-.sl-pv-side button.go{width:100%;padding:12px 14px;font-size:13.5px}.sl-pv-connect{margin:0;font-size:12px;display:flex;flex-direction:column;gap:6px}.sl-pv-side .sl-pv-connect button.link{border:0;background:none;padding:0;color:var(--pv-accent);font-weight:600}
-.sl-pv-card{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.sl-pv-card b{font-size:14px}.sl-pv-card span{color:var(--pv-muted);font-size:12.5px;line-height:1.45}.sl-pv-side .sl-pv-card button{align-self:flex-start;margin-top:4px}
-.sl-pv-moments{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.sl-pv-moments li{display:flex;flex-direction:column;gap:2px}.sl-pv-moments li b{font-size:12.5px}.sl-pv-moments span{color:var(--pv-fg,#f5f5f7)!important}.sl-pv-moments i{display:block;font-style:normal;color:var(--pv-muted)}
-.sl-pv-frames{position:absolute;top:var(--pv-top);left:var(--pv-side);right:0;bottom:0;overflow:auto}.sl-pv-world{position:relative}
-.sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600;min-width:2.5em;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}.sl-pv-frame .hd{overflow:hidden}.sl-pv-frame .hd .sp{min-width:4px}.sl-pv-frame .hd a,.sl-pv-frame .hd button,.sl-pv-frame .hd .sl-pv-draft{flex:none}.sl-pv-frame.narrow .hd .aud{display:none}.sl-pv-frame.tiny .hd .sl-pv-draft,.sl-pv-frame.tiny .hd [data-save]{display:none}.sl-pv-frame.tiny .hd{gap:8px}.sl-pv-frame .hd .sp{flex:1}
-.sl-pv-frame .hd .sl-pv-draft{flex:none;padding:1px 7px;border-radius:9px;background:#fff3cd;color:#7a5b00;font-size:11px;font-weight:600;letter-spacing:.02em}.sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
-.sl-pv-frame .box{position:relative;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(20,30,70,.14),0 8px 28px rgba(21,30,66,.08);cursor:pointer}.sl-pv-frame.sel .box{box-shadow:0 0 0 2px var(--pv-sel),0 8px 28px rgba(21,30,66,.12)}
-.sl-pv-frame.building .box{animation:sl-pv-glow 1.8s ease-in-out infinite}@keyframes sl-pv-glow{0%,100%{box-shadow:0 0 0 2px rgba(61,95,208,.35),0 8px 28px rgba(21,30,66,.08)}50%{box-shadow:0 0 0 4px rgba(61,95,208,.95),0 8px 28px rgba(61,95,208,.28)}}
-.sl-pv-frame.fresh .box{animation:sl-pv-pulse 1.4s ease 1}@keyframes sl-pv-pulse{0%{box-shadow:0 0 0 0 rgba(63,191,127,.95)}60%{box-shadow:0 0 0 18px rgba(63,191,127,0)}100%{box-shadow:0 1px 3px rgba(20,30,70,.14)}}
-.sl-pv-frame .hd .pg{flex:none;width:64px;height:4px;border-radius:2px;background:rgba(61,95,208,.18);overflow:hidden;align-self:center}.sl-pv-frame .hd .pg b{display:block;width:0;height:100%;background:var(--pv-sel);transition:width .5s ease}.sl-pv-frame:not(.building) .hd .pg{display:none}
-.sl-pv-frame iframe{transition:opacity .5s ease;border:0;transform-origin:0 0;pointer-events:none;position:absolute;left:0;top:0;background:#fff}
-.sl-pv-frame .box.ph{display:grid;place-items:start center;cursor:default;background:#f4f6fe}.sl-pv-frame .box.ph>div{position:sticky;top:0;display:flex;flex-direction:column;gap:6px;max-width:80%;padding-top:40px;text-align:center;color:#5d6382;font-size:13px}.sl-pv-frame .box.ph b{font-size:16px;color:#151e42}.sl-pv-frame .box.ph p{margin:0}
-.sl-pv-frame.planned.making .box.ph::after,.sl-pv-frame.planned.writing .box.ph::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.7) 50%,transparent 70%) 0 0/250% 100%;animation:sl-cv-shimmer 1.4s linear infinite}.sl-pv-frame.planned.made .box.ph{background:#eaf7ee}
-@keyframes sl-cv-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
-.sl-pv-why{position:fixed;z-index:2147483001;right:24px;top:64px;width:min(420px,calc(100vw - 48px));max-height:calc(100vh - 96px);overflow:auto;padding:16px;border-radius:12px;background:#fff;color:#151e42;box-shadow:0 12px 40px rgba(21,30,66,.25);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}
-.sl-pv-why h3{margin:0 0 6px;font-size:15px}.sl-pv-why h4{margin:12px 0 4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:#5d6382}.sl-pv-why p{margin:0}.sl-pv-why ul{margin:0;padding-left:18px}.sl-pv-why button{all:unset;position:absolute;right:12px;top:10px;cursor:pointer;font-size:18px;color:#5d6382}`;
+  /* ---------- page variants (GENERATION.md use case 5), on the board ----------
+     The page's board (?sl-variants, or the menu's "Variants of this page"): the page and its variants as whole pages, what the page's visitors
+     do (C3: the flow as a Sankey, its blocks, the groups worth a variant) in the Usage data panel with what the creator knows, then N variants
+     made by the engine from what the Ask bar asks, each a whole page written beside the page (<page>/variants/<slug>, never indexed, pointing at
+     the page; their new blocks on one branch), drafts until saved; a variant's own variants made from it. Its run is told in The run panel. */
+  const PV = { on: false, explain: null, sets: [], data: null, force: null };
   const pvPct = (x) => `${Math.round((x || 0) * 100)}%`;
   // the flow as a Sankey: where visits come from → where they first click (or not) → where that click goes; columns by the node's kind
   function pvSankey(flow, W = 368, H = 260) { const col = (n) => (n.startsWith('from ') ? 0 : n.startsWith('to ') ? 2 : 1); const cols = [[], [], []]; for (const n of flow.nodes) cols[col(n)].push(n);
@@ -912,42 +864,11 @@
       return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${ly(p)}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke"><title>${esc(label)}</title>${esc(shown)}</text>`; }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Where visits come from, where they click, where they go">${paths}${nodes}</svg>`; }
   const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('[data-sl-chrome]')).map((el) => el.dataset.blockName))];
-  async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); /* the page editor's first-use line is not for a canvas */ try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
-    if (!document.getElementById('sl-pv-css')) { const st = document.createElement('style'); st.id = 'sl-pv-css'; st.textContent = PV_CSS; document.head.append(st); }
-    // the page's width and screen height as it is drawn now: each frame shows the page at that width, its screen-height units as on this screen
-    PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.fit = true; PV.zoom = null; PV.h = {};
-    const root = document.createElement('div'); root.className = 'sl-pv'; root.dataset.slChrome = ''; PV.root = root; document.body.classList.add('sl-pv');
-    const name = /^\/?(index)?$/.test(location.pathname.replace(/\/$/, '')) ? 'Home' : (document.querySelector('main h1')?.textContent || '').trim().slice(0, 60) || location.pathname;
-    root.innerHTML = `<div class="sl-pv-bar"><span class="sl-pv-mark" aria-hidden="true">${CV_MARK}</span><nav class="sl-pv-crumb" aria-label="Breadcrumb"><span>${esc(name)}</span><span class="sep" aria-hidden="true">›</span><strong aria-current="page">Variants</strong></nav><span class="sl-pv-chip sl-pv-count"></span><button type="button" data-pv="earlier" hidden>Earlier runs</button><button type="button" data-pv="over" hidden>Start over</button><button type="button" data-pv="save" hidden title="Write these variants to DA and preview them (never published)">Save to DA</button><button type="button" data-pv="code" hidden title="Their new looks and blocks on a branch, with a pull request for the code owner">Save code</button><button type="button" data-pv="share" hidden title="Let everyone with Stardust on these pages see these variants and their new looks, before their code is on GitHub">Share</button><span class="sp"></span>
-      <div class="sl-pv-seg" role="group" aria-label="Device"><button type="button" data-dev="desktop" class="on">Desktop</button><button type="button" data-dev="phone">Phone</button></div>
-      <div class="sl-pv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="on" title="Every page side by side in the window">Fit</button><button type="button" data-zoom="real" title="Real size">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>
-      <button type="button" data-pv="open" disabled>Open ↗</button><button type="button" data-pv="close">Close</button></div>
-      <aside class="sl-pv-side"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div></aside><div class="sl-pv-frames"><div class="sl-pv-world"></div></div>`;
-    document.body.append(root); root.querySelectorAll('[data-dev]').forEach((b) => { b.onclick = () => { if (PV.dev === b.dataset.dev) return; PV.dev = b.dataset.dev; root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x === b)); pvDevice(); }; });
-    root.querySelector('[data-pv=close]').onclick = () => { root.remove(); document.body.classList.remove('sl-pv'); PV.on = false; removeEventListener('resize', pvLayout); const u = new URL(location.href); u.searchParams.delete('sl-variants'); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); };
-    root.querySelector('[data-pv=earlier]').onclick = () => { PV.earlier = !PV.earlier; pvFrames(); };
-    // sharing the newest set of this space (its unfinished looks and blocks, before their code is on GitHub), or no longer
-    root.querySelector('[data-pv=save]').onclick = () => { const st = pvMine(); if (st) pvSave(st, st.variants.filter((v) => v.draft)); };
-    root.querySelector('[data-pv=code]').onclick = () => { const st = pvMine(); if (st) pvSaveCode(st); };
-    root.querySelector('[data-pv=share]').onclick = async () => { const st = pvMine(); if (!st) return; const on = !st.shared;
-      const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return toast(r.error, 5000);
-      PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, b) => String(a.at).localeCompare(String(b.at))); pvFrames(); track('variants', { share: on });
-      toast(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.', 5000); };
-    root.querySelector('[data-pv=over]').onclick = () => { if (PV.running) { toast('Variants are being made: start over once they are done.', 3500); return; } try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} PV.earlier = false; PV.sel = null; PV.planned = []; PV.asked = [];
-      const side = root.querySelector('.sl-pv-side'); side.querySelector('.sl-pv-form')?.remove(); side.scrollTop = 0; pvFrames(); if (PV.asking) pvAsk(PV.data || null, PV.failed || null); track('variants', { startOver: true }); };
-    root.querySelector('[data-pv=open]').onclick = () => { const f = PV.sel && pvAll().find((x) => x.key === PV.sel); if (f?.url) pvOpen(f.url); };
-    // a frame's Open ↗: the variant in a new tab with Stardust on it (pvOpen)
-    root.addEventListener('click', (e) => { const a = e.target.closest?.('.sl-pv-frame .hd a[target=_blank]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); pvOpen(a.href); });
-    // zoom, as on the components canvas: Fit (every page side by side), 100%, − and +, a typed value; a pinch (⌘ or ctrl and the wheel) too
-    root.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { PV.fit = k === 'fit'; PV.zoom = k === 'real' ? 1 : null; }
-      else { const cur = pvZoom(); PV.fit = false; PV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.05 : -0.05)) * 100) / 100)); } pvLayout(); }; });
-    const zv = root.querySelector('.sl-pv-zoom input'); zv.onfocus = () => zv.select();
-    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const pz = parseFloat(zv.value); if (pz > 0) { PV.fit = false; PV.zoom = Math.max(0.05, Math.min(2, pz / 100)); } zv.blur(); pvLayout(); } if (e.key === 'Escape') { zv.blur(); pvLayout(); } };
-    const fr = root.querySelector('.sl-pv-frames'); fr.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = fr.getBoundingClientRect(); const z0 = pvZoom();
-      const z1 = Math.max(0.05, Math.min(2, z0 * Math.exp(-e.deltaY * 0.004))); const px = fr.scrollLeft + e.clientX - r.left, py = fr.scrollTop + e.clientY - r.top; PV.fit = false; PV.zoom = z1; pvLayout();
-      fr.scrollLeft = px * (z1 / z0) - (e.clientX - r.left); fr.scrollTop = py * (z1 / z0) - (e.clientY - r.top); }, { passive: false });
-    addEventListener('resize', pvLayout);
-    track('variants', { open: true }); PV.siteRead = pvSiteRead().catch(() => {}); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; pvFrames(); pvData(); }
+  async function pvMount() { if (CV.on || forwardedOut) return; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); /* the page editor's first-use line is not for a board */ try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
+    // the page's width and screen height as it is drawn now: each page node shows the page at that width, its screen-height units as on this screen
+    PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.h = {};
+    PV.name = /^\/?(index)?$/.test(location.pathname.replace(/\.html$/, '').replace(/\/$/, '')) ? 'Home' : (document.querySelector('main h1')?.textContent || '').trim().slice(0, 60) || location.pathname;
+    await canvasMount({ page: true }); }
   // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
   // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
   function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
@@ -973,22 +894,17 @@
   const pvFromKey = () => `sl:pv-from:${location.pathname}`; const pvFrom = () => { try { return localStorage.getItem(pvFromKey()) || ''; } catch { return ''; } };
   // a variant is on the canvas once written to DA (its url), or as a draft (drawn from its document on the original page, nothing written)
   const pvShown = (v) => !!(v.url || v.draft);
-  const pvDraftSrc = (st, v) => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; u.searchParams.set('sl-df', `${st.id}:${v.slug}`); return u.href; }; // (a frame's: the canvas draws it; sl-draft in a tab of its own draws itself)
+  const pvDraftSrc = (st, v) => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.searchParams.delete('sl-root'); u.hash = ''; u.searchParams.set('sl-df', `${st.id}:${v.slug}`); return u.href; }; // (a frame's: the canvas draws it; sl-draft in a tab of its own draws itself)
+  const pvPageUrl = () => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.searchParams.delete('sl-root'); u.hash = ''; return u.href; };
   const pvRuns = () => PV.sets.filter((st) => st.variants.some(pvShown) && st.at > pvFrom());
-  const pvMine = () => pvRuns().filter((st) => !st.fromOthers).at(-1) || null; // the newest set of this space, the one Share shares
-  const pvAll = () => { const runs = pvRuns(); const shown = PV.earlier ? [...runs].reverse() : runs.slice(-1);
-    return [{ key: 'original', title: 'The page as it is', url: (() => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; return u.href; })(), original: true },
-      ...shown.flatMap((st) => st.variants.filter(pvShown).map((v) => ({ key: v.path, title: v.title, url: v.url || pvDraftSrc(st, v), draft: !v.url, v, set: st })))]; };
   // The frames: each page whole, at the page's width, side by side to the right (the original first), on the canvas's ground. A frame is kept
   // while its page is the same (zooming moves and scales it, never loads it again). A page on this site's own address is measured to its full
   // height, its screen-height units held at this screen's (a hero "as tall as the screen" stays so, not as tall as the whole frame); a page
   // on another address (a branch of its own) shows its first screen only.
-  const PV_GAP = 56, PV_PAD = 32, PV_HD = 26;
-  const pvW = () => (PV.dev === 'phone' ? 390 : PV.pageW || 1440); const pvVh = () => (PV.dev === 'phone' ? 844 : PV.vh || 900);
-  const pvItems = () => [...pvAll().map((f) => ({ ...f, kind: 'page' })), ...(PV.planned || []).map((v) => ({ key: `plan:${v.key || v.slug}`, kind: 'plan', v }))];
+  const pvW = (dev = PV.force || 'desktop') => (dev === 'phone' ? 390 : PV.pageW || 1440); const pvVh = (dev = PV.force || 'desktop') => (dev === 'phone' ? 844 : PV.vh || 900);
+  const pvDevOf = (el) => PV.force || bdDev(el?.dataset?.node || '');
   const pvSrc = (f) => (PV.bust && !f.original ? `${f.url}${f.url.includes('?') ? '&' : '?'}r=${PV.bust}` : f.url);
-  function pvZoom() { if (!PV.fit && PV.zoom) return PV.zoom; const fr = PV.root?.querySelector('.sl-pv-frames'); const n = Math.max(1, PV.items?.length || 1); const room = (fr?.clientWidth || innerWidth - 380) - PV_PAD * 2 - PV_GAP * (n - 1);
-    return Math.max(0.05, Math.min(1, room / (n * pvW()))); }
+  function pvZoom(el = PV.els?.get('original')) { const box = el?.querySelector('.box'); return box ? (box.getBoundingClientRect().width || 1) / pvW(pvDevOf(el)) : 1; }
   // a page's screen-height units as numbers of pixels of this screen (its stylesheets, as they load), so its height can be measured whole
   const PV_VH = new WeakMap(); // each rule's values as the page wrote them, so they are held again at another device's screen height
   function pvHold(doc, vh) { const fix = (v) => v.replace(/(-?\d*\.?\d+)[sdl]?vh\b/g, (_m, n) => `${((parseFloat(n) * vh) / 100).toFixed(2)}px`);
@@ -998,10 +914,10 @@
     for (const sh of doc.styleSheets) { try { walk(sh.cssRules); } catch {} }
     for (const el of doc.querySelectorAll('[style*="vh"]')) hold(el.style); }
   function pvMeasure(el, fr = el.querySelector('iframe:last-of-type')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.documentElement) { el.dataset.top = '1'; return; } delete el.dataset.top;
-    const once = () => { if (!el.isConnected || !fr.isConnected) return false; const vh = pvVh(); try { pvHold(doc, vh); const h = Math.max(vh, Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; el.querySelectorAll('iframe').forEach((f) => { f.style.height = `${h}px`; }); pvLayout(); } } catch {} return true; };
+    const once = () => { if (!el.isConnected || !fr.isConnected) return false; const vh = pvVh(pvDevOf(el)); try { pvHold(doc, vh); const h = Math.max(vh, Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; el.querySelectorAll('iframe').forEach((f) => { f.style.height = `${h}px`; }); pvLayout(); } } catch {} return true; };
     el._measure = once;
     // to another device: the same page, its frame at the device's width and one screen tall, so it lays out as there and is measured from the start
-    el._fit = () => { el.querySelectorAll('iframe').forEach((f) => { f.style.width = `${pvW()}px`; f.style.height = `${pvVh()}px`; }); delete PV.h[el.dataset.key]; once(); for (const ms of [300, 900, 2000, 4000]) setTimeout(once, ms); };
+    el._fit = () => { const dv = pvDevOf(el); el.querySelectorAll('iframe').forEach((f) => { f.style.width = `${pvW(dv)}px`; f.style.height = `${pvVh(dv)}px`; }); delete PV.h[el.dataset.key]; once(); for (const ms of [300, 900, 2000, 4000]) setTimeout(once, ms); };
     let k = 0; const tick = () => { if (!once() || (k += 1) > 30) return; setTimeout(tick, k < 10 ? 500 : 1500); }; tick(); }
   // A variant being built is drawn on the original page as its plan comes (the engine streams it while it writes it): every section grey at
   // first; in the plan's order as its entries complete, each turning to colour when its change is applied (words replaced, a picture swapped);
@@ -1165,46 +1081,18 @@
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
     const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
-    nx.style.cssText = `width:${pvW()}px;height:${old[0]?.style.height || `${pvVh()}px`};opacity:0`; box.append(nx); pvLayout();
+    nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
     nx.addEventListener('load', () => { pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
-  const pvHead = (it) => (it.kind === 'plan' ? `<b title="${esc(it.v.slug)}">${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
-    : `<b title="${esc(it.original ? 'Original' : it.v.slug)}">${esc(it.original ? 'Original' : it.v.slug)}</b>${it.draft ? '<span class="sl-pv-draft" title="Drawn by Stardust, not written to DA yet">draft</span>' : ''}<span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}${it.draft && !it.set?.fromOthers ? '<button type="button" data-save>Save to DA</button>' : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
-  function pvFrames() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world) return; const all = pvAll(); const items = pvItems(); PV.items = items; const W = pvW(), vh = pvVh();
-    PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
-    { const mine = pvMine(); const sv = PV.root.querySelector('[data-pv=save]'); const drafts = (mine?.variants || []).filter((v) => v.draft).length; sv.hidden = !drafts || !!PV.running; sv.textContent = drafts > 1 ? `Save ${drafts} to DA` : 'Save to DA';
-      const cd = PV.root.querySelector('[data-pv=code]'); cd.hidden = !mine || !!PV.running || !(mine.made?.looks?.length || mine.made?.blocks?.length); }
-    { const mine = pvMine(); const sh = PV.root.querySelector('[data-pv=share]'); sh.hidden = !mine || !!PV.running; sh.textContent = mine?.shared ? 'Shared ✓' : 'Share'; sh.classList.toggle('on', !!mine?.shared); }
-    { const runs = pvRuns().length; const e = PV.root.querySelector('[data-pv=earlier]'); e.hidden = runs < 2; e.classList.toggle('on', !!PV.earlier); e.textContent = PV.earlier ? `All ${runs} runs` : `Earlier runs (${runs - 1})`; PV.root.querySelector('[data-pv=over]').hidden = !runs; }
-    const STATE = { made: 'made · being written', writing: 'being written and previewed' }; const byKey = (k) => [...world.children].find((x) => x.dataset.key === k);
-    // a variant just written takes over the frame it was built in
-    for (const it of items) if (it.kind === 'page' && !it.original && !byKey(it.key)) { const b = byKey(`plan:${it.v.slug}`) || [...world.children].find((x) => x.dataset.key?.startsWith('plan:') && x._slug === it.v.slug); if (b) b.dataset.key = it.key; }
-    const keep = new Set(items.map((it) => it.key)); for (const el of [...world.children]) if (!keep.has(el.dataset.key)) el.remove();
-    for (const it of items) { let el = byKey(it.key); const fresh = !el; if (fresh) { el = document.createElement('div'); el.dataset.key = it.key; world.append(el); }
-      el._it = it;
-      if (it.kind === 'plan') { const v = it.v; if (fresh) { el._slug = v.slug; el.className = 'sl-pv-frame building'; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvAll()[0].url)}" title="${esc(v.title || v.slug)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
-          el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => pvBuild(el), 600); }, { once: true }); }
-        el.dataset.state = v.state; const st = el.querySelector('.hd .st'); if (st && (v.state !== 'making' || !el._b)) st.textContent = v.state === 'making' ? 'Building' : STATE[v.state] || ''; continue; }
-      const id = pvSrc(it); el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
-      if (!fresh && el.querySelector('iframe')) { el.dataset.id = id; el.querySelector('.hd').innerHTML = pvHead(it); delete el.dataset.state; pvSwap(el, pvSrc(it), it.title); }
-      else { el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.id = id; delete PV.h[it.key]; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
-        el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }, { once: true }); }
-      el.querySelector('.box').onclick = () => { PV.sel = el._it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
-      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); el.querySelector('[data-save]')?.addEventListener('click', () => pvSave(el._it.set, [el._it.v])); }
-    pvLayout(); }
+  function pvFrames() { if (CV.on && CV.page && CV.stage) bdRender(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
   // would), then is measured again; a page this canvas cannot measure (another address) shows the device's first screen
-  function pvDevice() { for (const el of PV.root?.querySelectorAll('.sl-pv-frame') || []) { if (el._fit) el._fit(); else el.querySelectorAll('iframe').forEach((f) => { f.style.width = `${pvW()}px`; f.style.height = `${pvVh()}px`; }); } pvLayout(); }
+  // a node's device switched (or the gate's, for all): each frame keeps its page and takes the device's width, then is measured again
+  function pvDevice() { for (const el of PV.root?.querySelectorAll('.sl-pv-frame') || []) { const dv = pvDevOf(el); const fr = el.querySelector('.box iframe'); if (!fr || parseFloat(fr.style.width) === pvW(dv)) continue;
+      if (el._fit) el._fit(); else el.querySelectorAll('iframe').forEach((f) => { f.style.width = `${pvW(dv)}px`; f.style.height = `${pvVh(dv)}px`; }); } pvLayout(); }
+  const pvNodeDevice = () => pvDevice();
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
-  function pvLayout() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world || !PV.items) return; const z = pvZoom(), W = pvW(), vh = pvVh();
-    const tallest = Math.max(vh, ...Object.values(PV.h || {})); let x = PV_PAD, maxH = 0;
-    // (a narrow frame's head keeps its name and actions: narrow drops its audience, tiny its draft mark and Save to DA, which the bar has)
-    for (const it of PV.items) { const el = [...world.children].find((c) => c.dataset.key === it.key); if (!el) continue; const h = it.kind === 'plan' ? (PV.h[it.key] || PV.h.original || tallest) : el.dataset.top ? vh : (PV.h[it.key] || vh);
-      el.style.left = `${x}px`; el.style.top = `${PV_PAD}px`; el.style.width = `${Math.round(W * z)}px`; el.classList.toggle('narrow', W * z < 480); el.classList.toggle('tiny', W * z < 320); const box = el.querySelector('.box'); box.style.width = `${Math.round(W * z)}px`; box.style.height = `${Math.round(h * z)}px`;
-      el.querySelectorAll('iframe').forEach((fr) => { fr.style.transform = `scale(${z})`; }); x += W * z + PV_GAP; maxH = Math.max(maxH, h * z); }
-    world.style.width = `${Math.round(x - PV_GAP + PV_PAD)}px`; world.style.height = `${Math.round(PV_PAD * 2 + PV_HD + maxH)}px`;
-    const zv = PV.root.querySelector('.sl-pv-zoom input'); if (zv && document.activeElement !== zv) zv.value = `${Math.round(z * 100)}%`;
-    PV.root.querySelector('[data-zoom=fit]')?.classList.toggle('on', !!PV.fit); PV.root.querySelector('[data-zoom=real]')?.classList.toggle('on', !PV.fit && PV.zoom === 1); }
+  function pvLayout() { if (CV.on && CV.page && CV.stage) cvLayout(); }
   window.__slPieceFindings = (made) => pvPieces(document, made || PV.explain?.made || { looks: [], blocks: [] }).flatMap((pc) => pvPieceFindings(pc, 'this page', innerWidth < 700 ? 'phone' : 'desktop')); // for tests
   window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; pvFrames(); return PV.sets.length; }; // for tests
   // the explain card (C8): what a variant is for, who it is for, the facts it rests on with their numbers, the rules it bends
@@ -1213,19 +1101,19 @@
     d.innerHTML = `<button aria-label="Close">×</button><h3>${esc(v.title || v.slug)}</h3><p>${esc(v.intent || '')}</p>${v.audience ? `<h4>For</h4><p>${esc(v.audience)}</p>` : ''}${lines.length ? `<h4>What the data says</h4><ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${v.bends ? `<h4>Rules it bends</h4><p>${esc(v.bends)}</p>` : ''}${v.looks?.length ? `<h4>New looks for it</h4><p>${esc(v.looks.map((x) => `${x.class} (${x.block})`).join(', '))}</p>` : ''}${v.blocks?.length ? `<h4>Blocks made for it</h4><p>${esc(v.blocks.join(', '))}</p>` : ''}${v.page ? `<h4>A variant of</h4><p><a href="${esc(v.page)}">${esc(new URL(v.page).pathname)}</a></p>` : ''}`;
     d.querySelector('button').onclick = () => d.remove(); document.body.append(d); track('variants', { why: true }); }
   // the data view, then the request: the default follow-up, the creator's context, how many
-  async function pvData() { const el = PV.root?.querySelector('.sl-pv-data'); if (!el) return; let data = null, failed = null;
+  async function pvData() { const el = PV.dataEl; if (!el) return; let data = null, failed = null;
     // an audiences skill plugged into this site sizes the page's audiences in this browser; else (or when it cannot) the server's data view
     const sk = ((await api('skills', {}).catch(() => null))?.skills || []).find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts');
     if (sk) { const r = await pvAudiences(sk, el).catch((e) => { console.warn('[stardust live] audiences skill', e); return { error: String(e?.message || e) }; }); if (forwardedOut || !PV.on) return;
-      if (r?.data) { PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvAsk(r.data); return; }
-      if (r?.nokey) { el.innerHTML = ''; PV.failed = { code: 'nokey', domain: r.domain }; PV.asking = true; pvAsk(null, PV.failed); return; }
+      if (r?.data) { PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvKnow(r.data); return; }
+      if (r?.nokey) { el.innerHTML = ''; PV.failed = { code: 'nokey', domain: r.domain }; PV.asking = true; pvKnow(null, PV.failed); return; }
       if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`; }
     await stream('variants/data', { blocks: pvOrder() }, (ev) => { if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; });
-    if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = ''; pvAsk(null, failed); return; }
+    if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
       <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}</td>${data.sections.some((y) => y.saw) ? `<td><i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table></details>`;
-    pvAsk(data); }
+    pvKnow(data); }
   // An audiences skill (kind optel-cohorts: an Optel client, a sizing function and the site's rules, from the skill's repository at a pinned
   // commit): a month of the mapped production page's hourly Optel read in this browser, sized into cohorts by the skill's own code, kept on
   // the server as the page's data for the variants (their brief and their facts), drawn as the data view
@@ -1278,8 +1166,9 @@
     return out; };
   window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return Promise.all([...m.querySelectorAll('img')].map(async (im) => (im.naturalWidth ? 'loaded' : im.complete ? ((await pvPicBroken(im)) ? 'broken' : 'timing') : 'waiting'))); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); window.__slPvClickOk = (l) => pvClickOk(l); window.__slPvBrief = (d) => { pvAsk(d); return PV.root?.querySelector('.sl-pv-form .know')?.value ?? null; }; // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
-  function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
-    // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
+  // What the creator knows about the visitors (their words, their files) and what to keep or avoid: in the Usage data panel, under the data,
+  // read with every request for variants made on the board. With usage data its groups (or the audiences skill's) are there to start from.
+  function pvKnow(data, failed = null) { const host = PV.knowEl; if (!host) return;
     const worth = (data?.audiences || []).filter((a) => a.id !== 'none' && !a.lowSample && a.share >= 0.03).slice(0, 6);
     const line = (a, few) => { const clicks = (a.topClicks || []).filter((c) => pvClickOk(c.label)).slice(0, 3); return `- ${a.label}${few && a.lowSample ? ' (few)' : ''}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${clicks.length ? `; top clicks: ${clicks.map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`; };
     // no audience large and certain enough: said, with the few there are as a start, marked as few
@@ -1287,69 +1176,67 @@
     const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in ${data.facts.days || 30} day${data.facts.days === 1 ? '' : 's'}, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => line(a)).join('\n')}`
       : data?.audiences?.length ? `Too few visits to size audiences here (${data.facts.sampled} sampled in ${data.facts.days || 30} days): describe them${few.length ? ', or use the cohorts below as a start' : ''}.${few.length ? `\n${few.map((a) => line(a, true)).join('\n')}` : ''}`
       : data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
-    const T = { id: `pv_${Date.now()}` };
-    w.innerHTML = `<div class="sl-pv-card" hidden></div><div class="sl-pv-ask"><h2>Who are the variants for?</h2>
-      <p class="muted">Describe your audiences in your own words, or paste or attach what you have: a list, a table, a report, a brief. Stardust finds the audiences in it and makes a variant for each, citing only what you give.</p>
-      <div class="sl-pv-know"><textarea class="know" aria-label="What you know about the audiences" placeholder="e.g. Existing members: about a fifth of visits, mostly on phones, looking for My Membership and member benefits. Retirement planners, 55 to 67: read about annuities; 1 in 5 asks for a representative.">${esc(fromData)}</textarea>
-        <div class="sl-pv-files"></div><div class="sl-pv-row"><button type="button" class="attach">Attach files</button><span class="muted hint">text, CSV, PDF or images · or drop them here</span></div><input type="file" multiple hidden></div>
-      <details class="sl-pv-more"><summary>Anything to keep or avoid?</summary><textarea class="keep" aria-label="Anything to keep or avoid" placeholder="A campaign to feature, a message to keep, something that must not change"></textarea></details>
-      <details class="sl-pv-more"><summary>Options</summary><label class="sl-pv-row muted">How many <select class="count" aria-label="How many variants"><option value="">One per audience</option>${[1, 2, 3, 4, 5, 6].map((k) => `<option value="${k}">${k}</option>`).join('')}</select></label>
-        <p class="muted">The brief, what Stardust is asked word for word:</p><textarea class="brief" aria-label="The brief"></textarea></details>
-      <button type="button" class="go">Make the variants</button>${data ? '' : `<p class="sl-pv-connect"><button type="button" class="link">Connect usage data</button> <span class="muted">to start from what visitors actually do</span></p>`}</div><ul class="sl-pv-log"></ul>`;
-    side.prepend(w); const know = w.querySelector('.know'), go = w.querySelector('.go'), brief = w.querySelector('.brief'), keep = w.querySelector('.keep'), sel = w.querySelector('.count'), card = w.querySelector('.sl-pv-card'), ask = w.querySelector('.sl-pv-ask'), log = w.querySelector('.sl-pv-log');
-    const filesEl = w.querySelector('.sl-pv-files'), pick = w.querySelector('input[type=file]'); w.addEventListener('keydown', (e) => e.stopPropagation()); let edited = false;
-    const attached = () => (S.attach[T.id] || []).map((id) => S.files?.[id]).filter(Boolean); const count = () => Number(sel.value) || 0;
-    const autoBrief = () => { const k = count(); return k ? `Make ${k} variant${k === 1 ? '' : 's'} of this page for the audiences in what I know, keeping the page's content and voice.` : 'Make a variant of this page for each audience in what I know, keeping the page\'s content and voice.'; };
-    const sync = () => { const ok = !!know.value.trim() || attached().length > 0; go.disabled = !ok; go.textContent = ok ? (count() ? `Make ${count()} variant${count() === 1 ? '' : 's'}` : 'Make the variants') : 'Say who they are for to start'; if (!edited) brief.value = autoBrief(); };
+    const T = PV.knowT ||= { id: `pv_${Date.now()}` };
+    host.innerHTML = `<section><h4>What you know about the visitors</h4><textarea class="know" aria-label="What you know about the visitors" placeholder="Describe them in your words, or paste or attach what you have: a list, a table, a report, a brief. Stardust finds the audiences in it.">${esc(fromData)}</textarea>
+      <div class="sl-pv-files"></div><button type="button" class="attach">${bdSvg('plus')}Attach files</button><input type="file" multiple hidden></section>
+      <section><h4>Anything to keep or avoid</h4><textarea class="keep" aria-label="Anything to keep or avoid" placeholder="A campaign to feature, a message to keep, something that must not change"></textarea>
+      <p class="muted">Stardust reads both with what you ask for variants of the page, and cites only what is given.</p>${data ? '' : `<p class="sl-pv-connect"><button type="button" class="link">Connect usage data</button> <span class="muted">to start from what visitors actually do</span></p>`}</section>`;
+    const filesEl = host.querySelector('.sl-pv-files'), pick = host.querySelector('input[type=file]'); host.addEventListener('keydown', (e) => e.stopPropagation());
+    const attached = () => (S.attach[T.id] || []).map((id) => S.files?.[id]).filter(Boolean);
     const drawFiles = () => { filesEl.innerHTML = attached().map((f) => `<span class="${f.pending ? 'pending' : ''}" data-id="${esc(f.id)}">${esc(f.label)}<button type="button" aria-label="Remove ${esc(f.label)}">×</button></span>`).join('');
-      filesEl.querySelectorAll('span').forEach((x) => { x.querySelector('button').onclick = () => { S.attach[T.id] = (S.attach[T.id] || []).filter((id) => id !== x.dataset.id); drawFiles(); }; }); sync(); };
+      filesEl.querySelectorAll('span').forEach((x) => { x.querySelector('button').onclick = () => { S.attach[T.id] = (S.attach[T.id] || []).filter((id) => id !== x.dataset.id); drawFiles(); }; }); };
     const addFiles = (list) => { if (list.length) attachFiles(T, list, 20, drawFiles); };
-    w.querySelector('.attach').onclick = () => pick.click(); pick.onchange = () => { addFiles([...pick.files]); pick.value = ''; };
-    const zone = w.querySelector('.sl-pv-know'); zone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); zone.classList.add('drop'); } }); zone.addEventListener('dragleave', () => zone.classList.remove('drop'));
-    zone.addEventListener('drop', (e) => { zone.classList.remove('drop'); const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length) return; e.preventDefault(); addFiles(fl); });
-    know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
-    know.oninput = sync; sel.onchange = sync; brief.oninput = () => { edited = brief.value.trim() !== autoBrief(); };
-    w.querySelector('.sl-pv-connect .link')?.addEventListener('click', (e) => { const p = e.target.closest('p'); p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: its key</span><span class="sl-pv-row"><input type="password" autocomplete="off" aria-label="Usage data key"><button type="button">Connect</button></span>`;
-      const inp = p.querySelector('input'); inp.focus(); p.querySelector('button').onclick = async () => { const r = await api('optel/key', { domain: failed?.domain, key: inp.value.trim() }).catch((x) => ({ error: String(x) })); if (r?.error) return toast(r.error, 5000); w.remove(); pvData(); }; });
-    drawFiles();
-    const say = (h) => { log.insertAdjacentHTML('beforeend', `<li>${h}</li>`); }; PV.say = say; new MutationObserver(() => { side.scrollTop = side.scrollHeight; }).observe(log, { childList: true, subtree: true, characterData: true }); // the latest line stays in sight
-    // while a run goes and after it: the request as a card above the chat; "Edit and run again" opens the form again
-    const folded = (on, running = false) => { ask.hidden = on; card.hidden = !on; if (!on) return; const plan = (PV.planned?.length ? PV.planned : PV.asked || []).map((v) => v.title || v.slug); const k = plan.length || count();
-      const said = know.value.trim().replace(/\s+/g, ' '); const files = attached().map((f) => f.label);
-      const withM = (PV.planned?.length ? PV.planned : PV.asked || []).filter((v) => v.moments?.length);
-      card.innerHTML = `<b>${k ? `${k} variant${k === 1 ? '' : 's'}` : 'Variants'}</b><span>${esc(plan.length ? plan.join(' · ') : `${said.length > 140 ? `${said.slice(0, 139)}…` : said}${files.length ? `${said ? ' · ' : ''}${files.join(', ')}` : ''}`)}</span>${withM.length ? `<ul class="sl-pv-moments">${withM.map((v) => `<li><b>${esc(v.title || v.slug)}</b>${v.moments.map((m) => `<span>✦ ${esc(pvMoment(m))}${m.why ? ` <i>${esc(m.why)}</i>` : ''}</span>`).join('')}</li>`).join('')}</ul>` : ''}<button type="button"${running ? ' disabled' : ''}>Edit and run again</button>`; card.querySelector('button').onclick = () => folded(false); };
-    PV.fold = folded; const idle = () => { PV.running = false; sync(); folded(true, false); pvFrames(); }; // the bar again (Share shows once a run is over)
-    go.onclick = async () => { if (go.disabled) return; if (attached().some((f) => f.pending)) { toast('The files are still being read.', 3000); return; } go.disabled = true; PV.running = true; PV.planned = []; PV.asked = []; folded(true, true); log.innerHTML = ''; const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
-      const entries = []; let set = null, failed = '';
-      const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
-      const t0 = Date.now(); const first = log.firstElementChild; const tick = setInterval(() => { if (!PV.on) return clearInterval(tick); const li = log.querySelector('li.tick') || (() => { const x = document.createElement('li'); x.className = 'tick'; log.prepend(x); return x; })(); li.textContent = `${Math.round((Date.now() - t0) / 1000)} s`; }, 1000); void first;
-      const outline = pvOutline(); const pictures = await pvSeeOriginal(say).catch(() => []);
-      await Promise.race([PV.siteRead, pause(20000)]); const plain = (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
-      PV.planned = []; PV.made = { looks: new Map(), blocks: new Map() }; await stream('variants/make', { followUp: (brief.value.trim() || autoBrief()), context: [know.value.trim(), keep.value.trim() ? `Keep or avoid: ${keep.value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], ...(count() ? { n: count() } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => { if (ev.type === 'thread') { S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); }
+    host.querySelector('.attach').onclick = () => pick.click(); pick.onchange = () => { addFiles([...pick.files]); pick.value = ''; };
+    const know = host.querySelector('.know'); know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
+    know.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); }); know.addEventListener('drop', (e) => { const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length) return; e.preventDefault(); addFiles(fl); });
+    host.querySelector('.sl-pv-connect .link')?.addEventListener('click', (e) => { const p = e.target.closest('p'); p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: its key</span><span class="sl-pv-row"><input type="password" autocomplete="off" aria-label="Usage data key"><button type="button">Connect</button></span>`;
+      const inp = p.querySelector('input'); inp.focus(); p.querySelector('button').onclick = async () => { const r = await api('optel/key', { domain: failed?.domain, key: inp.value.trim() }).catch((x) => ({ error: String(x) })); if (r?.error) return toast(r.error, 5000); pvData(); }; });
+    PV.know = () => ({ context: [know.value.trim(), host.querySelector('.keep').value.trim() ? `Keep or avoid: ${host.querySelector('.keep').value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], pending: attached().some((f) => f.pending) });
+    drawFiles(); }
+  // how many a request asks for ("3 variants", "two takes"); a request for variants with no number: one for each audience; a change: one
+  const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
+  const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
+    return BD_GEN.test(text || '') ? 0 : 1; };
+  // A request on the page's board (the Ask bar, a page or a variant selected): variants of what is selected, made by the engine as drafts. Their
+  // nodes come at once (one while Stardust plans, then one per variant it names, each drawn on the page as its plan comes); The run panel tells
+  // what is done; then Stardust looks at them as written (pictures with the extension, else measures) and fixes; then the gate takes back what
+  // is still broken, measured on a desktop and a phone against what they were made from.
+  async function pvRun({ text, from = null, refs: more = [] }) { if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
+    const kn = PV.know?.() || { context: '', refs: [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
+    const n = pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original';
+    PV.running = true; PV.checking = false; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
+    const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
+    const entries = []; let set = null, failed = ''; const t0 = Date.now();
+    const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
+    try {
+      const outline = base ? [] : pvOutline(); const pictures = await pvSeeOriginal(say, baseKey).catch(() => []);
+      await Promise.race([PV.siteRead, pause(20000)]); const plain = base ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
+      PV.made = { looks: new Map(), blocks: new Map() };
+      await stream('variants/make', { followUp: text, context: kn.context, refs: [...new Set([...(kn.refs || []), ...more])], ...(n ? { n } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
+        if (ev.type === 'thread') { PV.tid = ev.thread.id; S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
-          for (const v of ev.entry.plans.items) for (const m of v.moments || []) say(`<b>${esc(v.slug)}</b> ✦ ${esc(pvMoment(m))}${m.why ? ` <span class="muted">${esc(m.why)}</span>` : ''}`); pvFrames(); PV.fold?.(true, true); }
+          for (const v of ev.entry.plans.items) for (const m of v.moments || []) say(`<b>${esc(v.slug)}</b> ✦ ${esc(pvMoment(m))}${m.why ? ` <span class="muted">${esc(m.why)}</span>` : ''}`); pvFrames(); PV.card?.(); xrAskBarScope(); }
         else if (ev.type === 'result' && ev.entry.proposal?.reach?.look?.class && ev.entry.proposal.reach.block) { const pr = ev.entry.proposal; entries.push(ev.entry);
           PV.made.looks.set(`${pr.reach.block} ${pr.reach.look.class}`, { block: pr.reach.block, class: pr.reach.look.class, note: pr.reach.look.note || pr.note || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), js: (pr.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n') });
           say(`New look <b>${esc(pr.reach.look.class)}</b> of ${esc(pr.reach.block)}: ${esc(pr.reach.look.note || pr.note || '')}`); PV.root?.querySelectorAll('.sl-pv-frame.building').forEach((x) => pvDress(x)); }
-        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); } else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
+        else if (ev.type === 'tool') say(esc(ev.label));
+        else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: vv.slug, title: vv.title, for: vv.audience, what: vv.intent, state: 'made' }); pvFrames(); }
+          else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); } else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
         else if (ev.type === 'design') { if (ev.state === 'no-source') say("<b>The site's design system could not be read</b>: add your GitHub token in the extension's options, or upload design/. These variants are made without it."); else if (ev.state === 'read') say(`Following the site's design system (${esc(ev.sha || 'design/')})`); }
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
-      clearInterval(tick); if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; pvFrames(); say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); idle(); return; }
-      // drafts: nothing is written to DA; each is drawn on the original page in its frame, from its document. Saved on request (Save to DA), and
-      // their code on its own (Save code)
-      const base = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
+      if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); return; }
+      // drafts: nothing is written to DA; each is drawn on the original page in its node, from its document. Saved on request (Save to DA)
+      const pbase = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
-      window.__slVariants = { path: base, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
-      PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.planned = []; pvFrames();
-      say('Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> when you are happy with them; their new code has its own <b>Save code</b>.');
-      PV.after = () => pvReview(set.id, base, folder, null, say); track('variants', { made: set.variants.length, drafts: true });
-      // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures)
-      let looked = ''; if (PV.after) { const after = PV.after; PV.after = null; looked = await after().catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || ''; }
-      // then the gate: whatever is still broken is taken back, so no draft is left broken
+      window.__slVariants = { path: pbase, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
+      PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.planned = []; PV.checking = true; pvFrames(); xrAskBarScope();
+      say('Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page' });
+      // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures); then the gate
+      let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
-      clearInterval(tick); idle(); const k = set.variants.length;
-      log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
+      const k = set.variants.length; say(`<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
+    finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; pvFrames(); xrAskBarScope(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
   const pvMeasured = (key, label) => { const w = pvWin(key); return w ? measureArea(w.document.querySelector('main') || w.document.body, label) : []; };
@@ -1417,21 +1304,24 @@
     if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
     return alone ? out : [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
-  async function pvPieceShot(el, frameEl, frs) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvZoom(); const r = el.getBoundingClientRect(); frs.scrollLeft = Math.max(0, frameEl.offsetLeft - PV_PAD);
-    frs.scrollTop = Math.max(0, frameEl.offsetTop + frameEl.querySelector('.box').offsetTop + r.top * z - PV_PAD); await pause(700); const fb = fr.getBoundingClientRect();
-    const rect = { left: fb.left + r.left * z, top: fb.top + r.top * z, right: fb.left + r.right * z, bottom: fb.top + Math.min(r.bottom, r.top + 1600) * z };
-    return shotOf({ getBoundingClientRect: () => rect }, 1000, { stay: true, clip: frs }); }
+  const pvShotZoom = (el) => Math.min(1, ((CV.stage?.clientWidth || innerWidth) - 64) / pvW(pvDevOf(el)));
+  function pvView(el, y, z) { const box = el.querySelector('.box'); const k = (box.offsetWidth || 1) / pvW(pvDevOf(el)); const s = z / k; BD.touched = true; BD.fit = false;
+    BD.view = { s, x: 32 - (el.offsetLeft + box.offsetLeft) * s, y: 16 - (el.offsetTop + box.offsetTop + y * k) * s }; bdApply(); }
+  // the whole page shows while pictures are taken (not only its first screen), names never stuck over it
+  async function pvShooting(fn) { const was = { view: { ...BD.view }, first: PG.first, fit: BD.fit }; PG.shooting = true; if (PG.first) { PG.first = false; cvLayout(); }
+    try { return await fn(); } finally { PG.shooting = false; PG.first = was.first; BD.view = was.view; BD.fit = was.fit; cvLayout(); bdApply(); } }
+  async function pvPieceShot(el, frameEl) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvShotZoom(frameEl); const r = el.getBoundingClientRect();
+    pvView(frameEl, Math.max(0, r.top - 16), z); await pause(700); const fb = fr.getBoundingClientRect(); const zz = fb.width / pvW(pvDevOf(frameEl));
+    const rect = { left: fb.left + r.left * zz, top: fb.top + r.top * zz, right: fb.left + r.right * zz, bottom: fb.top + Math.min(r.bottom, r.top + 1600) * zz };
+    return shotOf({ getBoundingClientRect: () => rect }, 1000, { stay: true, clip: CV.stage }); }
   // every variant's new pieces, measured (and pictured, with the extension) at a device's width
-  async function pvPiecesAt(dev, vs, made, frs, { images, findings, pictures }) { const was = PV.dev, wz = { fit: PV.fit, zoom: PV.zoom };
-    if (PV.dev !== dev) { PV.dev = dev; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === dev)); pvDevice(); await pause(3500); }
-    if (dev === 'phone') { PV.fit = false; PV.zoom = 1; pvLayout(); await pause(500); }
-    try { for (const v of vs) { const el = [...PV.root.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === v.path); let doc = null; try { doc = el?.querySelector('.box iframe:last-of-type')?.contentDocument; } catch {} if (!doc) continue;
-      for (const pc of pvPieces(doc, pvMadeFor(v, made))) { findings.push(...pvPieceFindings(pc, v.slug, dev)); if (pictures && images.length < 12) { const data = await pvPieceShot(pc.el, el, frs); if (data) images.push({ data, label: `${v.slug}: ${pc.what}, close up, on a ${dev}` }); } } } }
-    finally { if (PV.dev !== was) { PV.dev = was; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === was)); pvDevice(); await pause(3000); } PV.fit = wz.fit; PV.zoom = wz.zoom; pvLayout(); } }
+  async function pvPiecesAt(dev, vs, made, _frs, { images, findings, pictures }) { return pvAtDevice(dev, () => pvShooting(async () => {
+    for (const v of vs) { const el = PV.els?.get(v.path); let doc = null; try { doc = el?.querySelector('.box iframe:last-of-type')?.contentDocument; } catch {} if (!doc) continue;
+      for (const pc of pvPieces(doc, pvMadeFor(v, made))) { findings.push(...pvPieceFindings(pc, v.slug, dev)); if (pictures && images.length < 12) { const data = await pvPieceShot(pc.el, el); if (data) images.push({ data, label: `${v.slug}: ${pc.what}, close up, on a ${dev}` }); } } } })); }
   // a frame's page whole, in up to `max` pictures (only its first screen on another address)
-  async function pvPageShots(el, frs, label, max, images) { const box = el?.querySelector('.box'); if (!box) return; const hz = box.offsetHeight, view = frs.clientHeight - PV_PAD; const slices = el.dataset.top ? 1 : Math.max(1, Math.min(max, Math.ceil(hz / view))); frs.scrollLeft = Math.max(0, el.offsetLeft - PV_PAD);
-    for (let i = 0; i < slices; i += 1) { frs.scrollTop = el.offsetTop + box.offsetTop - PV_PAD / 2 + (slices > 1 ? Math.round((i * Math.max(0, hz - view)) / (slices - 1)) : 0); await pause(700);
-      const data = await shotOf(box, 1000, { stay: true, clip: frs }); if (data) images.push({ data, label: `${label}: ${el.dataset.top ? 'its first screen (the rest cannot be seen from here)' : slices === 1 ? 'the whole page' : i === 0 ? 'the top' : i === slices - 1 ? 'the bottom' : 'further down'}` }); } }
+  async function pvPageShots(el, _frs, label, max, images) { const box = el?.querySelector('.box'); if (!box) return; return pvShooting(async () => { const dv = pvDevOf(el); const z = pvShotZoom(el); const h = el.dataset.top ? pvVh(dv) : (PV.h[el.dataset.key] || pvVh(dv)); const view = ((CV.stage?.clientHeight || innerHeight) - 32) / z; const slices = el.dataset.top ? 1 : Math.max(1, Math.min(max, Math.ceil(h / view)));
+    for (let i = 0; i < slices; i += 1) { pvView(el, slices > 1 ? Math.round((i * Math.max(0, h - view)) / (slices - 1)) : 0, z); await pause(700);
+      const data = await shotOf(box, 1000, { stay: true, clip: CV.stage }); if (data) images.push({ data, label: `${label}: ${el.dataset.top ? 'its first screen (the rest cannot be seen from here)' : slices === 1 ? 'the whole page' : i === 0 ? 'the top' : i === slices - 1 ? 'the bottom' : 'further down'}` }); } }); }
   // Before the variants are made, Stardust sees the page as it is drawn: its outline, measured on the original frame (each section's height,
   // ground, heading and text, pictures, columns, numbered as the request numbers them), and with the extension pictures of it
   function pvOutline() { const w = pvWin('original'); const doc = w?.document; const main = doc?.querySelector('main'); if (!main) return []; const cs = (e) => w.getComputedStyle(e); const W = doc.documentElement.clientWidth; const out = [];
@@ -1445,10 +1335,8 @@
       const blk = sec.querySelector('[data-block-name]'); let cols = 0; if (blk) { const row = blk.children.length === 1 ? blk.firstElementChild.children : blk.children; const kids = [...row].map((k) => k.getBoundingClientRect()).filter((b) => b.width > 20 && b.height > 10); if (kids.length) { const top = Math.min(...kids.map((b) => b.top)); cols = new Set(kids.filter((b) => Math.abs(b.top - top) < 30).map((b) => Math.round(b.left / 10))).size; } }
       out.push(`Section ${i}${blocks.length ? ` (${blocks.join(' + ')})` : ' (default content)'}: ${Math.round(r.height)}px tall; ground ${ground || 'the page\'s'}${h ? `; heading "${h.textContent.trim().slice(0, 50)}" ${Math.round(parseFloat(cs(h).fontSize))}px ${cs(h).color}${cs(h).textAlign === 'center' ? ', centred' : ''}` : ''}${p ? `; text ${Math.round(parseFloat(cs(p).fontSize))}px ${cs(p).color}` : ''}${pics.length ? `; ${pics.length} picture${pics.length === 1 ? '' : 's'}, the largest ${Math.round(largest.width)}×${Math.round(largest.height)}` : ''}${cols > 1 ? `; ${cols} columns` : ''}`); if (out.length >= 24) break; }
     return out.length ? [`At ${W}px wide (a desktop), ${Math.round(doc.documentElement.scrollHeight)}px tall in all:`, ...out] : []; }
-  async function pvSeeOriginal(say) { if (!BR || document.hidden) return []; const frs = PV.root?.querySelector('.sl-pv-frames'); const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === 'original'); if (!frs || !el) return [];
-    say('Looking at the page as it is drawn…'); const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop }; const images = [];
-    PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(500);
-    try { await pvPageShots(el, frs, 'The page as it is drawn today (desktop)', 3, images); } finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; } return images; }
+  async function pvSeeOriginal(say, key = 'original') { if (!BR || document.hidden) return []; const el = PV.els?.get(key); if (!el) return [];
+    say('Looking at the page as it is drawn…'); const images = []; await pvPageShots(el, null, `The page as it is drawn today${key === 'original' ? '' : ' (the variant these are made from)'} (desktop)`, 3, images); return images; }
   async function pvReview(setId, base, folder, branch, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || forwardedOut) return '';
     // on a branch of their own (new blocks), the variants are right only once its code reaches its preview: looked at then, not before
     // (a set kept on the page's own address draws its new pieces live: nothing to wait for)
@@ -1459,26 +1347,25 @@
       PV.bust = Date.now(); pvFrames(); await pause(4000); }
     // without the extension (the overlay installed on the site itself) no picture can be taken: the variants are measured as drawn, and only
     // what the measuring finds goes to Stardust
-    await pvSettled(); const frs0 = PV.root.querySelector('.sl-pv-frames'); if (!BR) { say('Measuring the variants as drawn, their new looks and blocks first…'); const findings = []; await pause(3000);
+    await pvSettled(); const frs0 = null; if (!BR) { say('Measuring the variants as drawn, their new looks and blocks first…'); const findings = []; await pause(3000);
       for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, st.variants.filter(pvShown), st.made, frs0, { images: [], findings, pictures: false });
       for (const v of st.variants.filter(pvShown)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
       if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images: [], findings })); }
     // the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)
     if (document.hidden) { say('<b>Come back to this tab</b>: Stardust looks at the variants as they are drawn on screen.'); await new Promise((ok) => { const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); ok(); } }; document.addEventListener('visibilitychange', go); setTimeout(() => { document.removeEventListener('visibilitychange', go); ok(); }, 10 * 60e3); }); if (document.hidden) return say('The tab stayed in the background: the variants were not looked at.'); await pause(800); }
     say('Looking at the variants as written… keep this tab in front.'); const images = []; const findings = [];
-    const frs = PV.root.querySelector('.sl-pv-frames'); const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop }; const vs = st.variants.filter(pvShown);
-    PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400);
+    const frs = null; const vs = st.variants.filter(pvShown);
     // the new looks and blocks first, close up: on a desktop, then on a phone
     for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: true });
     const per = Math.max(1, Math.min(4, Math.floor((18 - images.length) / Math.max(1, vs.length))));
-    try { for (const v of vs) { const el = [...PV.root.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === v.path); const box = el?.querySelector('.box'); if (!box) continue; const fr = box.querySelector('iframe');
+    try { for (const v of vs) { const el = PV.els?.get(v.path); const box = el?.querySelector('.box'); if (!box) continue; const fr = box.querySelector('iframe');
       let ready = false; try { ready = fr.contentDocument?.readyState === 'complete'; } catch { ready = true; }
       if (!ready) await new Promise((ok) => { let done = false; const end = () => { if (!done) { done = true; ok(); } }; fr.addEventListener('load', end, { once: true }); setTimeout(end, 9000); }); await pause(1500);
       let win = null; try { win = fr.contentWindow?.document ? fr.contentWindow : null; } catch { win = null; } const label = `${v.slug} ("${v.title}"), for ${v.audience || v.intent || 'its intent'}`;
       // the page whole where the frame is on this site's own address; on another address (a branch of its own), only its first screen
       await pvPageShots(el, frs, label, per, images);
       if (win) findings.push(...pvNew(measureArea(win.document.querySelector('main') || win.document.body, v.slug), v.slug)); } }
-    finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
+    finally { bdApply(); }
     if (!images.length) return say(`No picture could be taken of them${document.hidden ? ' (the tab went to the background)' : ''}: they were not looked at.`);
     return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images, findings })); }
   // The gate: what makes a draft broken, measured on each as drawn on a desktop and on a phone, and only where the original is not so
@@ -1487,10 +1374,9 @@
   // section's settings shown as text, a section spilling sideways. What fails is taken back (variants/revert): the look removed (the block as
   // the site draws it), a new block removed, a section given back as the page has it. The worst a creator sees is a milder variant.
   const PV_HARD = /text drawn over other text|is covered by .* drawn over it|cannot be seen|spills \d+px out sideways|was not decorated/;
-  async function pvAtDevice(dev, fn) { const was = PV.dev, wz = { fit: PV.fit, zoom: PV.zoom };
-    if (PV.dev !== dev) { PV.dev = dev; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === dev)); pvDevice(); await pause(3500); }
-    if (dev === 'phone') { PV.fit = false; PV.zoom = 1; pvLayout(); await pause(500); }
-    try { return await fn(); } finally { if (PV.dev !== was) { PV.dev = was; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === was)); pvDevice(); await pause(3000); } PV.fit = wz.fit; PV.zoom = wz.zoom; pvLayout(); } }
+  async function pvAtDevice(dev, fn) { const was = PV.force; const all = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])]; const moves = all.some((el) => (was || bdDev(el.dataset.node || '')) !== dev);
+    if (moves) { PV.force = dev; pvDevice(); await pause(3500); }
+    try { return await fn(); } finally { if (moves) { PV.force = was; pvDevice(); await pause(3000); } } }
   // does a look change what is on screen? its class taken off and put back, the block's elements compared (on the device it is for)
   function pvLookShows(el, cls) { const win = el.ownerDocument.defaultView; const els = [el, ...el.querySelectorAll('*')].slice(0, 80);
     const P = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontSize', 'fontWeight', 'paddingTop', 'paddingLeft', 'marginTop', 'gridTemplateColumns', 'flexDirection', 'borderTopWidth', 'borderTopLeftRadius', 'boxShadow', 'width', 'height', 'order', 'textTransform', 'letterSpacing', 'gap'];
@@ -1524,7 +1410,8 @@
     return out; }
   // a piece's hard findings (a look, a new block): the gate's own, and the piece checks that make a draft broken
   const pvPieceHard = (el, dev) => { const m = new Map(pvGateFound(el)); for (const f of pvPieceFindings({ el, what: 'x' }, 'x', dev, true)) if (PV_HARD.test(f)) m.set(`piece ${pvNorm(f)}`, { text: f.replace(/^x, x \([a-z]+\): /, ''), el }); return m; };
-  const pvOrigSections = () => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return []; return [...main.children].filter((x) => x.localName === 'div').map((sec) => new Set(pvGateFound(sec).keys())); };
+  const pvBaseKey = (st) => (st?.from?.startsWith('variant:') && PV.els?.has(st.from.slice(8)) ? st.from.slice(8) : 'original');
+  const pvOrigSections = (key = 'original') => { const w = pvWin(key); const main = w?.document.querySelector('main'); if (!main) return []; return [...main.children].filter((x) => x.localName === 'div').map((sec) => new Set(pvGateFound(sec).keys())); };
   // a page's pictures given their time: those on their way are waited for, 8 s at most for all of them (a lazy one not yet asked for is
   // left alone: asking for every picture at once is what a site's proxy refuses, 429)
   async function pvPicturesSettled(main) { if (!main) return; const imgs = [...main.querySelectorAll('img')].filter((im) => !im.complete && im.loading !== 'lazy');
@@ -1535,8 +1422,8 @@
   // a frame as tall as its page once its pictures are in (its height follows the page, measured again)
   async function pvGrown(key) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key); if (el?._measure) { el._measure(); await pause(300); } }
   const pvPicPath = (im) => { try { return new URL(im.currentSrc || im.src, im.ownerDocument.baseURI).pathname; } catch { return ''; } };
-  async function pvGateAt(dev, vs, made, bad, shows) { const orig = pvOrigSections(); const all = new Set(orig.flatMap((x) => [...x]));
-    const om = pvWin('original')?.document.querySelector('main'); await pvPicturesSettled(om); await pvGrown('original'); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
+  async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const orig = pvOrigSections(base); const all = new Set(orig.flatMap((x) => [...x]));
+    const om = pvWin(base)?.document.querySelector('main'); await pvPicturesSettled(om); await pvGrown(base); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
     for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
       if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; }
       await pvPicturesSettled(doc.querySelector('main')); await pvGrown(v.path);
@@ -1561,7 +1448,7 @@
       bad.set(v.slug, it); } }
   async function pvGate(setId, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || !PV.root || forwardedOut) return ''; const vs = st.variants.filter((v) => pvShown(v) && v.draft); if (!vs.length) return '';
     await pvSettled(); await pause(2500); const bad = new Map(), shows = new Map();
-    for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, async () => pvGateAt(dev, vs, st.made, bad, shows));
+    for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, async () => pvGateAt(dev, vs, st.made, bad, shows, pvBaseKey(st)));
     for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
     const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
     const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); window.__slGate = { reverts, undrawn }; // for tests
@@ -1573,10 +1460,9 @@
     return `checked; ${(r.done || []).length || reverts.length} broken piece${((r.done || []).length || reverts.length) === 1 ? '' : 's'} taken back`; }
   // After a fix, the new pieces are measured again (and pictured, with the extension), on a desktop and on a phone: what is still off goes
   // back to the same conversation once more. Two rounds at most.
-  async function pvAgain(setId, base, folder, branch, say, first) { if (!/fixed/.test(first || '') || forwardedOut) return first; const st = PV.sets.find((x) => x.id === setId); const frs = PV.root?.querySelector('.sl-pv-frames'); if (!st || !frs) return first;
-    await pvSettled(); await pause(4000); const vs = st.variants.filter(pvShown); const images = [], findings = []; const pics = !!BR && !document.hidden; const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop };
-    if (pics) { PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400); }
-    try { for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: pics }); } finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
+  async function pvAgain(setId, base, folder, branch, say, first) { if (!/fixed/.test(first || '') || forwardedOut) return first; const st = PV.sets.find((x) => x.id === setId); if (!st) return first;
+    await pvSettled(); await pause(4000); const vs = st.variants.filter(pvShown); const images = [], findings = []; const pics = !!BR && !document.hidden;
+    for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, null, { images, findings, pictures: pics });
     if (!findings.length) { say('Looked again after the fix: the new looks hold.'); return `${first}; looked again, they hold`; }
     say('Looked again after the fix: the new looks still have something off, one more round…'); const second = await pvReviewRun(setId, base, folder, branch, say, { images, findings: findings.slice(0, 20) });
     return `${first}; looked again, ${String(second || 'stopped').replace(/^looked at, /, '')}`; }
@@ -1687,14 +1573,14 @@
   // board it stays while what it asked for is made: the request read only, the scope says what is being made, send becomes Stop, a gold line
   // runs along its foot; once made it is an empty prompt again. What stops a request before it is under way is said in it, the words kept.
   const XB = { id: '__askbar' };
-  const xrAskRun = () => { if (!CV.on) return null; for (const [tid, a] of BD.asked) if (S.working[tid]) return { tid, ...a }; return null; };
+  const xrAskRun = () => { if (!CV.on) return null; if (CV.page) return PV.running ? { tid: PV.tid, text: PV.runText, from: PV.runFrom || pvRootId() } : null; for (const [tid, a] of BD.asked) if (S.working[tid]) return { tid, ...a }; return null; };
   function xrAskBarScope() { const b = XR.bar; if (!b) return; const ta = b.querySelector('textarea'), sc = b.querySelector('.scope'), send = b.querySelector('.send'); if (!ta || !sc || !send) return;
     const run = xrAskRun(); b.classList.toggle('making', !!run);
-    if (run) { const made = BD.model.filter((n) => n.state === 'making' && (n.tid === run.tid || CV.drafts?.get(n.cls)?.thread === run.tid) && !n.pending).length; const from = bdNode(run.from)?.name || BD.model[0]?.name || 'it';
+    if (run) { const made = CV.page ? (PV.planned || []).length : BD.model.filter((n) => n.state === 'making' && (n.tid === run.tid || CV.drafts?.get(n.cls)?.thread === run.tid) && !n.pending).length; const from = bdNode(run.from)?.name || BD.model[0]?.name || 'it';
       const kind = CV.page ? 'variant' : CV.b?.made && !bdNode(run.from)?.parent ? 'direction' : 'variant';
-      sc.innerHTML = `${xrAskIcon()}<span>${made ? `Making ${made} ${kind}${made === 1 ? '' : 's'} of <b>${esc(from)}</b>` : `Planning what to make from <b>${esc(from)}</b>`}</span>`;
+      sc.innerHTML = `${xrAskIcon()}<span>${made ? `Making ${made} ${kind}${made === 1 ? '' : 's'} of <b>${esc(from)}</b>` : CV.page && PV.checking ? `Looking at the variants of <b>${esc(from)}</b>` : `Planning what to make from <b>${esc(from)}</b>`}</span>`;
       if (b.dataset.run !== run.tid) { b.dataset.run = run.tid; b.dataset.typed = ta.value; ta.value = run.text || ta.value; } ta.readOnly = true;
-      send.className = 'send stop'; send.disabled = false; send.setAttribute('aria-label', 'Stop making'); send.dataset.tip = 'Stop making'; delete send.dataset.key; send.innerHTML = bdSvg('stop'); return; }
+      send.className = 'send stop'; send.disabled = !run.tid || (CV.page && PV.checking); send.setAttribute('aria-label', 'Stop making'); send.dataset.tip = 'Stop making'; delete send.dataset.key; send.innerHTML = bdSvg('stop'); return; }
     if (b.dataset.run) { delete b.dataset.run; ta.value = ''; b.querySelector('.err')?.remove(); }
     ta.readOnly = false; const what = xrAskWhat(); sc.innerHTML = `${xrAskIcon()}<span>About <b>${esc(what)}</b></span>`; ta.setAttribute('aria-label', `Ask about ${what}`);
     const has = !!(ta.value.trim() || (S.attach[XB.id] || []).length); send.className = 'send'; send.innerHTML = bdSvg('send'); send.disabled = !has; send.setAttribute('aria-label', 'Send');
@@ -1708,8 +1594,10 @@
     const ta = b.querySelector('textarea'), send = b.querySelector('.send'), file = b.querySelector('.file');
     const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, Math.max(48, ta.scrollHeight))}px`; xrAskBarScope(); xrAskBarPlace(); };
     b.querySelector('.at').onclick = () => file.click(); file.onchange = () => { attachFiles(XB, [...file.files], 3, () => xrAskBarScope()); file.value = ''; };
-    const go = async () => { const run = xrAskRun(); if (run) { bdStop(run.tid); return; } const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])]; if (!v && !refs.length) return;
+    const go = async () => { const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; } const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])]; if (!v && !refs.length) return;
       b.querySelector('.err')?.remove(); const stays = CV.on && !!(CV.b || CV.page); if (!stays) xrAskBarClose(); else { ta.value = ''; delete S.attach[XB.id]; grow(); }
+      // on the page's board every request makes variants of what is selected (the page, or a variant): drafts, never the page itself
+      if (CV.page) { const nd = xrAskNode(); track('ask-bar', { sent: true, page: true }); pvRun({ text: v || 'Make a variant of this page', from: nd?.kind === 'variant' ? nd.id : null, refs }); return; }
       track('ask-bar', { sent: true }); const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null;
       // whatever stops the request before it is under way, the words are never lost: in the bar, with what went wrong, or in the card's box
       try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } await reply(t, v, refs); } }
@@ -4323,6 +4211,81 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-fail svg{width:20px;height:20px;color:#a3241a}
 .sl-bd-node button.sl-bd-retry{all:unset;box-sizing:border-box;padding:6px 12px;border-radius:8px;background:#e7ebff;color:#3550d8;font:600 12px/1.2 var(--bd-font);cursor:pointer}
 .sl-bd-node.failed .sl-cv-box{position:absolute!important;visibility:hidden}
+.sl-bd-node.sl-pv-frame .box{position:relative;display:block;overflow:hidden;background:#fff;box-shadow:0 0 0 calc(1px * var(--bdi,1)) rgba(20,26,51,.12);cursor:grab}
+.sl-bd-node.sl-pv-frame .box iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none;background:#fff;transition:opacity .5s ease;color-scheme:normal}
+.sl-bd-node.sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
+.sl-bd-node.dragging.sl-pv-frame .box{cursor:grabbing;box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
+.sl-bd-node.rejected.sl-pv-frame .box{opacity:.55;filter:grayscale(1)}
+.sl-bd-node.sl-pv-frame.building .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
+.sl-bd-node.sl-pv-frame.fresh .box{animation:sl-bd-arrive .5s cubic-bezier(.16,1,.3,1)}
+.sl-pg-marks{position:absolute;left:0;top:0;width:0;height:0}
+.sl-pg-marks .mark-ch{position:absolute;left:calc(-9px * var(--bdi,1));width:calc(3px * var(--bdi,1));border-radius:2px;background:#4f69f2;outline:none;cursor:default}
+.sl-pg-marks .mark-ch:focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
+.sl-cv-stage .sl-pg-marks .mark-ch[data-tip]::after{top:-4px;left:calc(100% + 10px);transform:scale(var(--bdi,1));transform-origin:0 0}
+.sl-cv-stage .sl-pg-marks .mark-ch[data-tip]::before{display:none}
+.sl-cv-stage.hide-changes .sl-pg-marks,.sl-cv-stage.hide-changes .sl-pg-below{display:none}
+.sl-bd-node .sl-pg-below{margin:calc(8px * var(--bdi,1)) 0 0;font:400 12px/1.35 var(--bd-font);color:#5d6584;transform:scale(var(--bdi,1));transform-origin:0 0;white-space:nowrap}
+.sl-bd-node .sl-pg-below[hidden]{display:none}
+.sl-bd-node .sl-bd-lbl.stuck{z-index:3;background:rgba(236,238,244,.94);box-shadow:0 0 0 4px rgba(236,238,244,.94),0 6px 14px rgba(20,26,51,.10);border-radius:4px}
+@media (prefers-reduced-motion:reduce){.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.fresh .box{animation:none}}
+.sl-cv-bar .tog{display:inline-flex;align-items:center;gap:7px;margin-right:14px;color:#aeb7da;font:500 13px/1 var(--bd-font);cursor:pointer;white-space:nowrap}
+.sl-cv-bar .tog input{all:revert;margin:0;width:14px;height:14px;accent-color:#4f69f2;cursor:pointer}
+.sl-cv-bar .seg{display:flex;gap:2px;padding:3px;border-radius:9px;background:rgba(255,255,255,.07);margin-right:10px}
+.sl-cv-bar .seg button{all:unset;box-sizing:border-box;padding:5px 10px;border-radius:7px;color:#aeb7da;font:600 12px/1.3 var(--bd-font);cursor:pointer;white-space:nowrap}
+.sl-cv-bar .seg button:hover{color:#f2f4fb}
+.sl-cv-bar .seg button[aria-pressed=true]{background:#fff;color:#151e42}
+.sl-pg-panel .ls{flex:1;overflow:auto;padding:0 0 12px}
+.sl-cv-props.sl-pg-panel .hd,.sl-cv-nav.sl-pg-panel .hd{display:flex;align-items:center;gap:4px;padding:10px 8px 10px 14px}
+.sl-pg-panel .hd b{flex:1;font:700 14px/1.3 var(--bd-font);letter-spacing:0}
+.sl-pg-panel .hd .ib{all:unset;box-sizing:border-box;position:relative;flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:#aeb7da}
+.sl-pg-panel .hd .ib:hover{background:rgba(180,196,255,.10);color:#f2f4fb}
+.sl-pg-panel .hd .ib svg{width:16px;height:16px}
+.sl-pg-panel section{padding:10px 14px 12px;border-top:1px solid rgba(180,196,255,.16)}
+.sl-pg-panel :is(h2,h3,h4){all:unset;display:block;margin:10px 0 6px;font:400 12px/1.35 var(--bd-font);color:#aeb7da}
+.sl-pg-panel section h4{margin-top:2px}
+.sl-pg-panel p{margin:0;font:400 13px/1.45 var(--bd-font);color:#f2f4fb}
+.sl-pg-panel .muted,.sl-pg-panel p.muted{margin:6px 0 0;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
+.sl-pg-panel .sl-pv-data{padding:8px 14px 12px}
+.sl-pg-panel details{display:block}
+.sl-pg-panel details summary{cursor:pointer;list-style:none;padding:4px 0 6px;font:600 13px/1.35 var(--bd-font);color:#f2f4fb}
+.sl-pg-panel details summary::-webkit-details-marker{display:none}
+.sl-pg-panel details summary .muted{display:inline;margin:0 0 0 4px}
+.sl-pg-panel svg{max-width:100%;height:auto}
+.sl-pg-panel table.sl-pv-blocks{width:100%;border-collapse:collapse;font:400 12px/1.35 var(--bd-font);color:#f2f4fb}
+.sl-pg-panel .sl-pv-blocks td{padding:5px 4px 5px 0;border-bottom:1px solid rgba(180,196,255,.16);vertical-align:middle}
+.sl-pg-panel .sl-pv-blocks i{display:inline-block;height:6px;border-radius:3px;background:#9eacf3;vertical-align:middle}
+.sl-pg-panel .sl-pv-blocks i.c{background:#ffd98a}
+.sl-pg-panel textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:96px;max-height:320px;overflow:auto;padding:2px 0 8px;font:400 13px/1.45 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:break-word;caret-color:#ffd98a;field-sizing:content}
+.sl-pg-panel textarea.keep{min-height:48px}
+.sl-pg-panel textarea::placeholder{color:#737ea9}
+.sl-pg-panel button.attach{all:unset;display:inline-flex;align-items:center;gap:6px;margin-top:6px;color:#c4d0ff;font:600 12px/1.3 var(--bd-font);cursor:pointer}
+.sl-pg-panel button.attach svg{width:14px;height:14px}
+.sl-pg-panel .sl-pv-files{display:flex;flex-wrap:wrap;gap:6px 10px;font:400 12px/1.35 var(--bd-font);color:#aeb7da}
+.sl-pg-panel .sl-pv-files:empty{display:none}
+.sl-pg-panel .sl-pv-files span.pending{opacity:.55}
+.sl-pg-panel .sl-pv-files button{all:unset;margin-left:4px;cursor:pointer;color:#aeb7da}
+.sl-pg-panel .sl-pv-connect{margin:10px 0 0;display:block;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
+.sl-pg-panel .sl-pv-connect button{all:unset;color:#c4d0ff;font-weight:600;cursor:pointer}
+.sl-pg-panel .sl-pv-row{display:flex;gap:8px;align-items:center}
+.sl-pg-panel .sl-pv-row input{all:unset;flex:1;min-width:0;padding:6px 0;border-bottom:1px solid rgba(180,196,255,.3);color:#f2f4fb;font:400 13px/1.3 var(--bd-font)}
+.sl-pg-panel .sl-pv-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-bottom:1px solid rgba(180,196,255,.16)}
+.sl-pg-panel .sl-pv-card[hidden]{display:none}
+.sl-pg-panel .sl-pv-card b{font:600 13px/1.35 var(--bd-font);color:#f2f4fb}
+.sl-pg-panel .sl-pv-card>span{font:400 12px/1.45 var(--bd-font);color:#aeb7da}
+.sl-pg-panel .sl-pv-moments{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;font:400 12px/1.4 var(--bd-font);color:#f2f4fb}
+.sl-pg-panel .sl-pv-moments li{display:flex;flex-direction:column;gap:2px}
+.sl-pg-panel .sl-pv-moments i{display:block;font-style:normal;color:#aeb7da}
+.sl-pg-panel ul.sl-pv-log{list-style:none;margin:0;padding:10px 14px 14px;display:flex;flex-direction:column;gap:6px;font:400 12px/1.45 var(--bd-font);color:#aeb7da}
+.sl-pg-panel .sl-pv-log b{color:#f2f4fb;font-weight:600}
+.sl-pg-panel .sl-pv-log a{color:#c4d0ff}
+.sl-pg-panel .sl-pv-log li.done{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb;font-size:13px}
+.sl-pg-panel .sl-pg-empty{margin:12px 14px}
+.sl-pv-why{position:fixed;z-index:2147482998;right:24px;top:calc(var(--cv-top,46px) + 16px);width:min(360px,calc(100vw - 48px));max-height:calc(100vh - 120px);overflow:auto;box-sizing:border-box;padding:16px;border-radius:12px;background:#1d2a63;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 34px rgba(13,19,48,.26);color:#f2f4fb;font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left}
+.sl-pv-why h3{all:unset;display:block;margin:0 28px 6px 0;font:700 17px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.01em}
+.sl-pv-why h4{all:unset;display:block;margin:12px 0 4px;font:400 12px/1.35 -apple-system,BlinkMacSystemFont,sans-serif;color:#aeb7da}
+.sl-pv-why p{margin:0}.sl-pv-why ul{margin:0;padding-left:18px}.sl-pv-why a{color:#c4d0ff}
+.sl-pv-why button{all:unset;position:absolute;right:12px;top:12px;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:#aeb7da;font-size:17px}
+.sl-pv-why button:hover{background:rgba(180,196,255,.10);color:#f2f4fb}
 .sl-bd-node.phone > .sl-cv-box,.sl-bd-node.phone > .sl-bd-asm{position:absolute!important;visibility:hidden;pointer-events:none}
 .sl-bd-phone{width:150px;overflow:hidden;background:#fff}
 .sl-bd-phone iframe,.sl-bd-cmp iframe{display:block;border:0;transform-origin:0 0;pointer-events:none;background:#fff;color-scheme:normal}
@@ -4456,11 +4419,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-cv-props .row.plain:hover{background:none}
 .sl-cv-props .row small{font:400 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#aeb7da;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
 .sl-cv-props .row small.prose{font:400 12px/1.3 var(--bd-font);white-space:normal}
-:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-bd-cmp) [data-tip]::after{content:attr(data-tip);position:absolute;z-index:30;top:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:6px;background:#fff;color:#141a33;box-shadow:0 0 0 1px rgba(20,26,51,.16),0 6px 18px rgba(13,19,48,.20);font:500 12px/1.3 var(--bd-font);white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .08s linear}
-:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-bd-cmp) [data-tip]::before{content:"";position:absolute;z-index:31;top:calc(100% + 6px);left:calc(50% - 4px);width:8px;height:8px;background:#fff;box-shadow:-1px -1px 0 0 rgba(20,26,51,.16);transform:rotate(45deg);opacity:0;pointer-events:none;transition:opacity .08s linear}
-:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::after,:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::before{opacity:1;transition-delay:.35s}
-:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-bd-cmp) [data-key]::after{content:attr(data-tip) "\\2003" attr(data-key)}
-:is(.sl-cv-bar,.sl-cv-nav) [data-tip-align=end]::after,.sl-bd-cmp .x::after{left:auto;right:-4px;transform:none}
+:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) [data-tip]::after{content:attr(data-tip);position:absolute;z-index:30;top:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:6px;background:#fff;color:#141a33;box-shadow:0 0 0 1px rgba(20,26,51,.16),0 6px 18px rgba(13,19,48,.20);font:500 12px/1.3 var(--bd-font);white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .08s linear}
+:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) [data-tip]::before{content:"";position:absolute;z-index:31;top:calc(100% + 6px);left:calc(50% - 4px);width:8px;height:8px;background:#fff;box-shadow:-1px -1px 0 0 rgba(20,26,51,.16);transform:rotate(45deg);opacity:0;pointer-events:none;transition:opacity .08s linear}
+:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::after,:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::before{opacity:1;transition-delay:.35s}
+:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) [data-tip][data-key]::after{content:attr(data-tip) "\\2003" attr(data-key)}
+:is(.sl-cv-bar,.sl-cv-nav,.sl-cv-props) [data-tip-align=end]::after,.sl-bd-cmp .x::after{left:auto;right:-4px;transform:none}
 .sl-cv-stage .sl-bd-st[data-tip]::after{top:calc(100% + 9px);left:auto;right:-4px;transform:none}
 .sl-cv-stage .sl-bd-st[data-tip]::before{top:calc(100% + 5px);left:auto;right:5px}
 .sl-cv-stage .sl-bd-lbl[data-tip]::after{top:auto;bottom:calc(100% + 8px);left:-4px;transform:none}
@@ -4609,14 +4572,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     log: '<path d="M8.5 7h11M8.5 12h11M8.5 17h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4.8" cy="7" r="1.1" fill="currentColor"/><circle cx="4.8" cy="12" r="1.1" fill="currentColor"/><circle cx="4.8" cy="17" r="1.1" fill="currentColor"/>',
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>' };
   const bdSvg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${BI[k] || ''}</svg>`;
-  const BD_STATE = { live: ['live', 'Live block'], draft: ['draft', 'Draft'], made: ['draft', 'Made in Stardust, not saved'], making: ['making', 'Making'], review: ['eye', 'Needs review'], approved: ['check', 'Approved'], rejected: ['cross', 'Rejected'], saved: ['save', 'Saved'] };
+  const BD_STATE = { live: ['live', 'Live block'], draft: ['draft', 'Draft'], made: ['draft', 'Made in Stardust, not saved'], making: ['making', 'Making'], review: ['eye', 'Needs review'], approved: ['check', 'Approved'], rejected: ['cross', 'Rejected'], saved: ['save', 'Saved to DA'] };
   const bdRootId = () => (CV.b || CV.id ? `block:${CV.id || 'new'}` : 'block:new');
   // where the board came from in the store's terms: the root it is opened for (positions are kept per root)
-  const bdBoardRoot = () => (BD.rootCls ? `look:${CV.id}:${BD.rootCls}` : bdRootId());
+  const bdBoardRoot = () => (CV.page ? (BD.rootPage ? `variant:${BD.rootPage}` : pvRootId()) : BD.rootCls ? `look:${CV.id}:${BD.rootCls}` : bdRootId());
   // the site's lineage as the server recorded it (elements.mjs): each made element's node and the node it was made from
   function bdLineage() { const m = new Map(); for (const t of S.threads) for (const e of t.entries) if (e.node && e.from) m.set(e.node, e.from); for (const c of S.site || []) if (c.node && c.from && !m.has(c.node)) m.set(c.node, c.from); return m; }
   // the nodes: { id, kind (block | look | new | making), name, parent, state, frame, i, cls, what, pending }
-  function bdModel() { const out = []; const B = CV.b; const I = B?.instances || []; const st = BD.store || { from: {}, review: {}, names: {} }; const lin = bdLineage();
+  function bdModel() { if (CV.page) return pvModel(); const out = []; const B = CV.b; const I = B?.instances || []; const st = BD.store || { from: {}, review: {}, names: {} }; const lin = bdLineage();
     const asking = [...BD.asked.entries()].filter(([tid]) => S.working[tid]);
     if (!B) { if (CV.fresh) { const busy = asking.length > 0; out.push({ id: 'block:new', kind: busy ? 'making' : 'new', name: 'New block', parent: null, state: busy ? 'making' : 'draft', what: busy ? asking[0][1].text : '' }); } return out; }
     const root = B.made ? 0 : (CV.picked.find((i) => I[i] && !I[i].look && !I[i].gone) ?? I.findIndex((x) => !x.look && !x.gone));
@@ -4638,6 +4601,54 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (BD.rootCls) { const r = byId.get(`look:${CV.id}:${BD.rootCls}`); if (r) { const keep = new Set([r.id]); let grew = true; while (grew) { grew = false; for (const n of out) if (!keep.has(n.id) && keep.has(n.parent)) { keep.add(n.id); grew = true; } }
       BD.up = []; for (let p = byId.get(r.parent); p; p = byId.get(p.parent)) BD.up.unshift(p); const sub = out.filter((n) => keep.has(n.id)); r.parent = null; return sub; } }
     BD.up = []; return out; }
+  // ---------- the board's pages (ROADMAP phase 1b, step 2) ----------
+  // ?sl-variants opens the board on the page: the page, its variants, their variants, each a node that IS the page, drawn whole by the site's
+  // own code in a frame of the page's width (a fifth of it on the board), top-aligned in a row so their sections compare; a mark beside each
+  // variant where it changed (the sections it records as changed: no source, or words, items or a look of its own); names that stay in view
+  // while scrolling down the pages; Whole page or First screen. The usage data and the run's log are panels; the request is the Ask bar's.
+  const PG = { first: false, changes: true, shooting: false };
+  const pvRootId = () => `page:${(location.pathname.replace(/\.html$/, '') || '/').toLowerCase()}`;
+  function pvModel() { const st = BD.store || { from: {}, review: {}, names: {} }; const rid = pvRootId();
+    const out = [{ id: rid, kind: 'page', page: true, key: 'original', name: st.names[rid] || PV.name || 'This page', parent: null, state: 'live' }];
+    for (const set of pvRuns()) for (const v of set.variants.filter(pvShown)) { const id = `variant:${v.path}`; if (out.some((x) => x.id === id)) continue;
+      out.push({ id, kind: 'variant', page: true, key: v.path, v, set, name: st.names[id] || v.title || v.slug, parent: set.from || rid, state: st.review[id] || (v.url ? 'saved' : 'draft') }); }
+    const from = PV.runFrom || rid;
+    for (const v of PV.planned || []) out.push({ id: `plan:${v.key || v.slug}`, kind: 'making', page: true, key: `plan:${v.key || v.slug}`, plan: v, run: PV.tid, name: v.title || v.slug, parent: from, state: 'making', what: v.what || v.for || '' });
+    if (PV.running && !PV.checking && !(PV.planned || []).length) out.push({ id: 'pending:pv', kind: 'making', pending: true, run: PV.tid, name: 'Planning', parent: from, state: 'making', what: PV.runText || '' });
+    const ids = new Set(out.map((n) => n.id)); const byId = new Map(out.map((n) => [n.id, n]));
+    for (const n of out) { if (n.parent && !ids.has(n.parent)) n.parent = rid; for (let p = byId.get(n.parent), k = 0; p && k < 50; p = byId.get(p.parent), k += 1) if (p === n) { n.parent = rid; break; } }
+    // opened on a variant (?sl-root=<its path>): that variant is the root; the pages above it are its breadcrumb
+    const r = BD.rootPage && byId.get(`variant:${BD.rootPage}`); if (r) { const keep = new Set([r.id]); let grew = true; while (grew) { grew = false; for (const n of out) if (!keep.has(n.id) && keep.has(n.parent)) { keep.add(n.id); grew = true; } }
+      BD.up = []; for (let p = byId.get(r.parent); p; p = byId.get(p.parent)) BD.up.unshift(p); const sub = out.filter((n) => keep.has(n.id)); r.parent = null; return [r, ...sub.filter((n) => n !== r)]; }
+    BD.up = []; return out; }
+  // a page node: the page drawn by the site in a frame (the original, a draft drawn on it, or a variant being built on it as its plan comes)
+  function pvNodeEl(n) { PV.els ||= new Map(); if (n.pending) return bdSkel(n);
+    const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: n.v.url || pvDraftSrc(n.set, n.v), draft: !n.v.url, v: n.v, set: n.set, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
+    let el = PV.els.get(n.key);
+    // a variant just written takes over the node it was built in
+    if (!el && n.kind === 'variant') { const k = PV.els.has(`plan:${n.v.slug}`) ? `plan:${n.v.slug}` : [...PV.els.keys()].find((x) => x.startsWith('plan:') && PV.els.get(x)._slug === n.v.slug); const was = k && PV.els.get(k); if (was) { PV.els.delete(k); PV.els.set(n.key, (el = was)); el.dataset.key = n.key; } }
+    const fresh = !el; if (fresh) { el = document.createElement('div'); el.className = 'sl-bd-node sl-pv-frame'; el.dataset.key = n.key; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span><div class="sl-pg-marks" data-sl-chrome></div><p class="sl-pg-below" data-sl-chrome hidden></p>'; PV.els.set(n.key, el); }
+    el.dataset.node = n.id; el._it = it; el.classList.toggle('building', it.kind === 'plan'); const box = el.querySelector(':scope > .box'); const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv);
+    if (it.kind === 'plan') { el.dataset.state = it.v.state; if (!box.querySelector('iframe')) { el._slug = it.v.slug; box.innerHTML = `<iframe src="${esc(pvPageUrl())}" title="${esc(it.v.title || it.v.slug)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
+      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => pvBuild(el), 600); }, { once: true }); } return el; }
+    const src = pvSrc(it); if (el.dataset.id === src) return el;
+    if (!fresh && box.querySelector('iframe')) { el.dataset.id = src; delete el.dataset.state; pvSwap(el, src, it.title); }
+    else { el.dataset.id = src; delete PV.h[it.key]; box.innerHTML = `<iframe src="${esc(src)}" title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
+      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }, { once: true }); }
+    return el; }
+  // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
+  const pvChanged = (v, k) => { if (Array.isArray(v?.changed)) return !!v.changed[k]; const f = Array.isArray(v?.from) ? v.from[k] : undefined; return f === null || (v?.looks || []).some((l) => l.section === k); };
+  // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
+  // screen; its change marks beside it at the height of what changed
+  function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? BD_W.phone : BD_W.root; const k = w / W;
+    const h = n.kind === 'making' ? (PV.h[n.key] || PV.h.original || vh) : el.dataset.top ? vh : (PV.h[n.key] || vh); const shown = PG.first ? Math.min(h, vh) : h;
+    el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(shown * k))}px`; box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; el._fold = Math.round(vh * k);
+    const marks = el.querySelector(':scope > .sl-pg-marks'), below = el.querySelector(':scope > .sl-pg-below'); if (!marks) return; const v = n.v; let doc = null; try { doc = n.kind === 'variant' ? box.querySelector('iframe:last-of-type')?.contentDocument : null; } catch {}
+    const secs = doc ? [...(doc.querySelector('main')?.children || [])].filter((x) => x.localName === 'div') : []; const out = []; let further = 0;
+    secs.forEach((sec, i) => { const k2 = sec.dataset.slSec != null ? Number(sec.dataset.slSec) : i; if (!pvChanged(v, k2)) return; const a = sec.offsetTop, b = a + sec.offsetHeight; if (b <= a) return;
+      if (PG.first && a >= vh) { further += 1; return; } out.push([a, PG.first ? Math.min(b, vh) : b]); });
+    const key = `${out.map((x) => x.join('-')).join()}|${k}|${box.offsetTop}`; if (marks.dataset.k !== key) { marks.dataset.k = key; marks.innerHTML = out.map(([a, b]) => `<span class="mark-ch" tabindex="0" role="img" aria-label="Changed here" data-tip="Changed here" style="top:${Math.round(box.offsetTop + a * k)}px;height:${Math.max(4, Math.round((b - a) * k))}px"></span>`).join(''); }
+    if (below) { below.hidden = !PG.first || n.kind !== 'variant' || !doc; below.textContent = further ? `${further} more change${further > 1 ? 's' : ''} further down` : 'No other changes'; } }
   const bdKids = (id) => BD.model.filter((n) => n.parent === id);
   const bdNode = (id) => BD.model.find((n) => n.id === id) || null;
   const bdEl = (id) => BD.els.get(id) || null;
@@ -4651,16 +4662,16 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     return el; }
   // the label row: the type icon, the name (in full in a tooltip when cut short), the state icon with its words in its tooltip
   // a node's type: a block, a new block's direction (a block too), a variant (of a block, or of a direction)
-  const bdIcon = (n) => { if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
+  const bdIcon = (n) => { if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
-    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
+    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
     lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span><span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
     requestAnimationFrame(() => { const nm = lbl.querySelector('.name'); if (nm && nm.scrollWidth > nm.clientWidth + 1) lbl.dataset.tip = n.name; else delete lbl.dataset.tip; }); }
   // the out-port's badge: a bare number, its words in the tooltip ("3 directions", "2 variants, 1 being made")
-  const bdNoun = (n, kids) => { const k = kids.filter((x) => !x.pending && x.state !== 'making').length, m = kids.length - k; const what = CV.b?.made && !n.parent ? 'direction' : 'variant';
+  const bdNoun = (n, kids) => { const k = kids.filter((x) => !x.pending && x.state !== 'making').length, m = kids.length - k; const what = CV.b?.made && !n.parent && !CV.page ? 'direction' : 'variant';
     return [k ? `${k} ${what}${k === 1 ? '' : 's'}` : '', m ? `${m} being made` : ''].filter(Boolean).join(', '); };
   function bdPorts(el, n) { const kids = bdKids(n.id); const pin = el.querySelector('.sl-bd-port.in'), pout = el.querySelector('.sl-bd-port.out'); if (!pin || !pout) return;
-    pin.hidden = !n.parent; pout.hidden = !kids.length; const ic = bdSvg('block');
+    pin.hidden = !n.parent; pout.hidden = !kids.length; const ic = bdSvg(CV.page ? 'page' : 'block');
     if (pin.dataset.ic !== ic) { pin.dataset.ic = ic; pin.innerHTML = ic; } const words = bdNoun(n, kids); const key = `${ic}|${kids.length}|${words}`;
     if (pout.dataset.k !== key) { pout.dataset.k = key; pout.innerHTML = `${ic}${kids.length ? `<span class="badge" data-tip="${esc(words)}">${kids.length}</span>` : ''}`; } }
   // ---------- frames at node size ----------
@@ -4711,7 +4722,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       fr.style.transform = `scale(${z})`; ph.replaceChildren(fr); ph.style.height = ph.style.height || '120px'; }
     return ph; }
   function cvLayout() { if (!CV.stage || !BD.model.length) return; const W = cvW();
-    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue;
+    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue;
       if (n.frame) { const f = n.frame; const h = cvExtent(f); f.h = h; bdSizeBox(cvBox(f), W, w, h);
         if (!n.parent) for (const a of CV.asm || []) bdSizeBox(a.box, W, w, a.h); } }
     bdPlace(); bdApply(); }
@@ -4725,7 +4736,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // the root's children: those that have children of their own go last, so their branch grows to the right
     const ch = bdKids(root.id).sort((a, b) => (bdKids(a.id).length ? 1 : 0) - (bdKids(b.id).length ? 1 : 0));
     let lane = null;
-    if (!ch.length) P.set(root.id, { x: 0, y: 0 });
+    if (CV.page) lane = pgRow(P, root, bw);
+    else if (!ch.length) P.set(root.id, { x: 0, y: 0 });
     else { const cellW = Math.max(...ch.map((n) => bdW(n.id))), cellH = Math.max(...ch.map((n) => bdH(n.id)));
       const branchW = (n) => { const k = bdKids(n.id); return k.length ? Math.max(...k.map((x) => bdW(x.id))) : 0; }; const deepest = Math.max(0, ...ch.map(branchW));
       const widthFor = (cols, g, cg) => BD_PAD + bdW(root.id) + g + cols * cellW + (cols - 1) * cg + (deepest ? g + deepest : 0) + BD_PAD;
@@ -4758,19 +4770,29 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const q = pos.get(n.id);
       el.style.left = `${q.x}px`; el.style.top = `${q.y}px`; el.dataset.col = q.col ?? ''; el.dataset.free = freeUp(n) ? '1' : ''; }
     BD.lane = lane; if (!BD.touched) bdHome(); }
+  // the page's board (docs/ux/board-page.js): the page on the left, its variants in a row to its right, their variants after them, all
+  // top-aligned so their sections compare; spare width opens the gaps (150 to 240 px between generations, 80 to 140 between pages)
+  function pgRow(P, root, bw) { const gens = []; const seen = new Set([root.id]); let cur = [root];
+    while (cur.length) { const next = []; for (const n of cur) for (const k of bdKids(n.id).sort((a, b) => (bdKids(a.id).length ? 1 : 0) - (bdKids(b.id).length ? 1 : 0))) if (!seen.has(k.id)) { seen.add(k.id); next.push(k); } if (next.length) gens.push(next); cur = next; }
+    const all = gens.flat(); const need = 2 * BD_PAD + bdW(root.id) + gens.length * 150 + all.reduce((t, n) => t + bdW(n.id), 0) + Math.max(0, all.length - gens.length) * 80; const spare = Math.max(0, bw - need);
+    const g = Math.min(240, 150 + (spare * 0.5) / Math.max(1, gens.length)), cg = Math.min(140, 80 + (spare * 0.5) / Math.max(1, all.length - 1));
+    P.set(root.id, { x: 0, y: 0 }); let x = bdW(root.id); for (const gen of gens) { x += g; gen.forEach((n, i) => { if (i) x += cg; P.set(n.id, { x, y: 0 }); x += bdW(n.id); }); }
+    return { page: true, y: -26 }; }
   // the board's extent, its nodes' boxes
   const bdBox = (ids = BD.model.map((n) => n.id)) => { const els = ids.map(bdEl).filter(Boolean); if (!els.length) return null;
     return { x0: Math.min(...els.map((e) => e.offsetLeft)), y0: Math.min(...els.map((e) => e.offsetTop)), x1: Math.max(...els.map((e) => e.offsetLeft + e.offsetWidth)), y1: Math.max(...els.map((e) => e.offsetTop + e.offsetHeight)) }; };
   // it opens at real size, centred when it fits, from the left when it does not
   // zoom is said against the element itself: 100% is a node drawn at its real size (the selected one, else the root); the board's own
   // layout draws nodes at a fraction of it (a 1440 px block in a 288 px node: 20%)
-  const bdReal = (id) => { const el = id && bdEl(id); if (el?.classList.contains('phone')) { const w = bdCard(el).offsetWidth; return w ? BD_PHONE / w : 1; } const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
+  const bdReal = (id) => { const el = id && bdEl(id); if (el?.classList.contains('sl-pv-frame')) { const w = bdCard(el).offsetWidth; return w ? pvW(pvDevOf(el)) / w : 1; } if (el?.classList.contains('phone')) { const w = bdCard(el).offsetWidth; return w ? BD_PHONE / w : 1; } const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
   const bdRef = () => (BD.sel && bdNode(BD.sel) ? BD.sel : BD.model[0]?.id);
   const bdMaxS = () => 2 * Math.max(1, ...BD.model.map((n) => bdReal(n.id)));
   // a node at its real size, centred in the room beside the panels, its top under the bar
   function bdRealSize(id = bdRef()) { const el = id && bdEl(id); if (!el) return; const room = bdRoom(); const s = bdReal(id); const c = bdCard(el); const w = c.offsetWidth * s;
     const aw = room.w - room.l - room.r; BD.fit = false; BD.view = { s, x: room.l + Math.max(24, (aw - w) / 2) - (el.offsetLeft + c.offsetLeft) * s, y: 32 - el.offsetTop * s }; }
   function bdHome() { const b = bdBox(); if (!b) return; const room = bdRoom(); const usable = room.h - BD_PAD - BD_BELOW; const w = b.x1 - b.x0, h = b.y1 - b.y0;
+    if (CV.page) { const aw = room.w - room.l - room.r; const fold = Math.max(0, ...BD.model.map((n) => bdEl(n.id)?._fold || 0)); BD.fit = false;
+      BD.view = { s: 1, x: room.l + (w + 2 * BD_PAD <= aw ? (aw - w) / 2 : BD_PAD) - b.x0, y: (PG.first ? Math.max(76, (room.h - 210 - 21 - fold) / 2) : 76) - b.y0 }; BD.homeY = BD.view.y; return; }
     const aw = room.w - room.l - room.r; BD.fit = false; BD.view = { s: 1, x: room.l + (w + 2 * BD_PAD + 60 <= aw ? (aw - w) / 2 : BD_PAD + 30) - b.x0, y: (h <= usable ? BD_PAD + (usable - h) / 2 : BD_PAD) - b.y0 }; }
   // Fit: all of it, beside the open panels and above the toolbar, never larger than real size
   function bdFitTo(ids, max = 1) { const b = bdBox(ids); if (!b) return; const room = bdRoom(); const pad = 40, w = room.w - room.l - room.r - 2 * pad, h = room.h - BD_BELOW - 2 * 24;
@@ -4778,13 +4800,15 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     BD.view = { s, x: room.l + pad + (w - bw * s) / 2 - (b.x0 - 30) * s, y: 24 + 21 * s + Math.max(0, (h - bh * s) / 2) - b.y0 * s }; }
   const bdSkelCard = (what) => { const c = document.createElement('div'); c.className = 'sl-bd-card'; c.dataset.slChrome = ''; c.dataset.what = what; c.innerHTML = `<div class="sl-bd-skel" aria-label="Being made"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>`; return c; };
   // a node's element as drawn: its assembly, its skeleton or failure card, else its frame
-  const bdCard = (el) => (el.classList.contains('phone') && el.querySelector(':scope > .sl-bd-phone')) || el.querySelector(':scope > .sl-bd-asm') || ((el.classList.contains('skeleton') || el.classList.contains('failed') || !el.querySelector(':scope > .sl-cv-box')) ? el.querySelector(':scope > .sl-bd-card') : el.querySelector(':scope > .sl-cv-box')) || el;
+  const bdCard = (el) => (el.classList.contains('sl-pv-frame') && el.querySelector(':scope > .box')) || (el.classList.contains('phone') && el.querySelector(':scope > .sl-bd-phone')) || el.querySelector(':scope > .sl-bd-asm') || ((el.classList.contains('skeleton') || el.classList.contains('failed') || !el.querySelector(':scope > .sl-cv-box')) ? el.querySelector(':scope > .sl-bd-card') : el.querySelector(':scope > .sl-cv-box')) || el;
   // ---------- drawing: the world's transform, the lines, the ports, the selection toolbar ----------
   const bdPortXY = (id, side) => { const el = bdEl(id); const pt = el?.querySelector(`.sl-bd-port.${side}`); if (!el || !pt) return null; return { x: el.offsetLeft + pt.offsetLeft + pt.offsetWidth / 2, y: el.offsetTop + pt.offsetTop + pt.offsetHeight / 2 }; };
   const bdCurve = (a, b) => { const dx = Math.max(40, (b.x - a.x) / 2); return `C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`; };
   function bdPath(p, n) { const a = bdPortXY(p.id, 'out'), b = bdPortXY(n.id, 'in'); if (!a || !b) return ''; const ne = bdEl(n.id), pe = bdEl(p.id);
     // a child beyond the first column: the line runs in the gap between rows, so it never passes behind another node
-    if (BD.lane && !ne.dataset.free && !pe.dataset.free && !p.parent && +ne.dataset.col > 0) { const lane = ne.offsetTop - BD_RG / 2, gx = BD.lane.gutter, ex = ne.offsetLeft - BD.lane.cg * 0.6;
+    if (BD.lane?.page && !ne.dataset.free && !pe.dataset.free && BD.model.some((o) => { const oe = o !== p && o !== n && bdEl(o.id); return oe && oe.offsetLeft > pe.offsetLeft && oe.offsetLeft < ne.offsetLeft; })) { const lane = BD.lane.y, gx = a.x + 50, ex = b.x - 50;
+      return `M${a.x} ${a.y} ${bdCurve(a, { x: gx, y: lane })} L ${ex} ${lane} ${bdCurve({ x: ex, y: lane }, b)}`; }
+    if (BD.lane && !BD.lane.page && !ne.dataset.free && !pe.dataset.free && !p.parent && +ne.dataset.col > 0) { const lane = ne.offsetTop - BD_RG / 2, gx = BD.lane.gutter, ex = ne.offsetLeft - BD.lane.cg * 0.6;
       return `M${a.x} ${a.y} ${bdCurve(a, { x: gx, y: lane })} L ${ex} ${lane} ${bdCurve({ x: ex, y: lane }, b)}`; }
     return `M${a.x} ${a.y} ${bdCurve(a, b)}`; }
   function bdApply() { const world = CV.stage?.querySelector('.sl-bd-world'); if (!world) return; const v = BD.view;
@@ -4792,17 +4816,21 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // names, states, ports, lines and edges keep Stardust's own sizes at any zoom: only the elements are drawn larger or smaller
     world.style.setProperty('--bds', String(v.s)); world.style.setProperty('--bdi', String(1 / v.s));
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const c = bdCard(el);
-      for (const pt of el.querySelectorAll(':scope > .sl-bd-port')) pt.style.top = `${(c.offsetTop || 21) + (c.offsetHeight || 40) / 2 - 13}px`; }
+      const ch = el._fold ? Math.min(c.offsetHeight || 40, el._fold) : (c.offsetHeight || 40); for (const pt of el.querySelectorAll(':scope > .sl-bd-port')) pt.style.top = `${(c.offsetTop || 21) + ch / 2 - 13}px`; }
+    if (CV.page) pgStick();
     const sel = BD.sel; CV.stage.querySelector('.sl-bd-wires').innerHTML = BD.model.filter((n) => n.parent && bdEl(n.parent)).map((n) => { const p = bdNode(n.parent);
       const cls = n.state === 'making' ? 'pending' : sel === p.id ? 'sel' : ''; return `<path class="${cls}" d="${bdPath(p, n)}"/>`; }).join('');
     const z = CV.bar?.querySelector('.zoom [data-zoom="real"]'); if (z) { z.textContent = `${Math.round((v.s / bdReal(bdRef())) * 100)}%`; z.title = 'Real size: the selected element as it is drawn on the site'; z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }
     bdToolsPlace(); }
+  // a name whose page runs past the top of the board stays at its top until its page ends (not while pictures are taken)
+  function pgStick() { const bt = CV.stage.getBoundingClientRect().top; const s = BD.view.s; for (const n of BD.model) { const el = bdEl(n.id); const l = el?.querySelector(':scope > .sl-bd-lbl'); if (!l || !n.page) continue;
+    const r = el.getBoundingClientRect(); const over = (bt + 10 - r.top) / s, max = r.height / s - 21 - 40; const dy = PG.shooting ? 0 : Math.max(0, Math.min(over, max)); l.style.translate = dy ? `0 ${dy}px` : ''; l.classList.toggle('stuck', dy > 0); } }
   // after a pan or a zoom settles, what is pinned to the frames (comments, the selection) is placed again
   const bdSettled = () => { clearTimeout(bdSettled.t); bdSettled.t = setTimeout(() => { if (CV.on) remeasure(); }, 140); };
   // ---------- the board's nodes, in place ----------
   function bdRender() { if (!CV.on || !CV.stage) return; const world = CV.stage.querySelector('.sl-bd-world'); if (!world) return;
     const model = bdModel(); const was = new Set(BD.model.map((n) => n.id)); BD.model = model; const keep = new Set();
-    for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : null; n.frame = f; const el = f ? f.cell : bdSkel(n); keep.add(el);
+    for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : null; n.frame = f; const el = n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
       if (f) { el.dataset.id = n.id; f.node = n.id; }
       el.dataset.id = n.id; if (el.parentElement !== world) world.append(el); if (BD.els.get(n.id) !== el) { if (was.has(n.id) && BD.els.get(n.id)) el.classList.add('arrive'); BD.els.set(n.id, el); }
       el.classList.toggle('skeleton', !!n.skeleton); el.classList.toggle('rejected', n.state === 'rejected'); el.classList.toggle('sel', BD.sel === n.id);
@@ -4820,6 +4848,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     for (const [id, el] of BD.els) if (!keep.has(el) || !model.some((n) => n.id === id)) { if (!keep.has(el)) el.remove(); BD.els.delete(id); }
     for (const [id, el] of BD.skels) if (!keep.has(el)) { el.remove(); BD.skels.delete(id); }
     for (const el of [...world.querySelectorAll(':scope > .sl-bd-node')]) if (!keep.has(el)) el.remove();
+    if (PV.els) for (const [k, el] of PV.els) if (!keep.has(el)) { el.remove(); PV.els.delete(k); }
     if (BD.sel && !bdNode(BD.sel)) BD.sel = null;
     cvLayout(); bdBar(); bdKeepFrom();
     // what was just asked for or made comes into view, beside the node it came from (the board moves, never its zoom up)
@@ -4869,51 +4898,56 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     st.addEventListener('wheel', (e) => { if (forwardedOut) return; e.preventDefault(); BD.touched = true; BD.fit = false;
       if (e.ctrlKey || e.metaKey) { const b = st.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; const s = Math.min(bdMaxS(), Math.max(0.05, BD.view.s * Math.exp(-e.deltaY * 0.01)));
         BD.view.x = px - (px - BD.view.x) * s / BD.view.s; BD.view.y = py - (py - BD.view.y) * s / BD.view.s; BD.view.s = s; }
-      else { BD.view.x -= e.deltaX; BD.view.y -= e.deltaY; }
+      else { BD.view.x -= e.deltaX; BD.view.y -= e.deltaY; if (CV.page) { const bottom = Math.max(...BD.model.map((n) => { const el = bdEl(n.id); return el ? el.offsetTop + el.offsetHeight : 0; })) * BD.view.s, room = st.clientHeight - 210;
+        BD.view.y = Math.min(Math.max(BD.view.y, room - bottom), Math.max(BD.homeY ?? 76, 76)); } }
       bdApply(); bdSettled(); }, { passive: false });
     // a link inside a frame does not leave the board
     st.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && a.closest('.sl-cv-area')) e.preventDefault(); }, true); }
   // ---------- the selection toolbar: every action on the selected element, icon-only, each named in a tooltip (docs/ux/seltools.js) ----------
-  const BD_TOOLS = { block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], new: ['ask', '|', 'more'] };
+  const BD_TOOLS = { page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], new: ['ask', '|', 'more'] };
   const bdKind = (n) => (n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
-  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && !n.pending ? 'It goes once made: then delete it' : '');
+  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? 'It is saved to DA' : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && !n.pending ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
       t.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('aria-disabled') === 'true') return; bdAct(b.dataset.t, b); }); }
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
     const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', 'Open in a tab'),
-      review: menu('review', 'eye', 'Review'), code: btn('code', 'code', 'Save code'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
+      review: menu('review', 'eye', 'Review'), da: btn('da', 'save', 'Save to DA'), code: btn('code', 'code', 'Save code'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
   function bdToolsPlace() { const t = BD.tools; if (!t || t.hidden) return; const el = BD.sel && bdEl(BD.sel); if (!el) { t.hidden = true; return; } const c = bdCard(el).getBoundingClientRect(); const top = c.top;
-    t.style.left = `${Math.max(12, Math.min(innerWidth - t.offsetWidth - 12, c.left + c.width / 2 - t.offsetWidth / 2))}px`; t.style.top = `${Math.max(54, top - t.offsetHeight - 34 * BD.view.s - 4)}px`; }
+    if (CV.page) { const sb = CV.stage.getBoundingClientRect(); t.style.visibility = top < sb.top + 21 + 8 ? 'hidden' : ''; }
+    // (beside the open panels, never over them)
+    const room = CV.stage ? bdRoom() : { l: 0, r: 0 }; t.style.left = `${Math.max(12 + room.l, Math.min(innerWidth - t.offsetWidth - 12 - room.r, c.left + c.width / 2 - t.offsetWidth / 2))}px`; t.style.top = `${Math.max(54, top - t.offsetHeight - 34 * BD.view.s - 4)}px`; }
   function bdMenuClose() { BD.menu?.remove(); BD.menu = null; BD.tools?.querySelectorAll('button.open').forEach((b) => b.classList.remove('open')); }
   function bdMenu(from, html, wire) { const was = BD.menu?.dataset.from === from.dataset.t; bdMenuClose(); if (was) return; const m = document.createElement('div'); m.className = 'sl-bd-menu'; m.dataset.slChrome = ''; m.dataset.from = from.dataset.t; m.setAttribute('role', 'menu'); m.innerHTML = html; document.body.append(m); BD.menu = m; from.classList.add('open');
     const r = from.getBoundingClientRect(); m.style.left = `${Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left - 6))}px`; m.style.top = `${r.bottom + 8}px`;
     m.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.getAttribute('aria-disabled') === 'true') return; e.stopPropagation(); wire(b.dataset.m, b, m); }); m.querySelector('button:not([aria-disabled]), input')?.focus(); }
   addEventListener('pointerdown', (e) => { if (BD.menu && !e.composedPath().some((x) => x === BD.menu || x === BD.tools)) bdMenuClose(); }, true);
   addEventListener('keydown', (e) => { if (BD.menu && e.key === 'Escape') { e.stopPropagation(); bdMenuClose(); } }, true);
-  const bdHref = (id) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-component', CV.id);
+  const bdHref = (id) => { if (CV.page) { const u = new URL(location.href); u.hash = ''; u.searchParams.delete('sl-root'); const n = bdNode(id) || BD.up?.find((x) => x.id === id); if (n?.kind === 'variant') u.searchParams.set('sl-root', n.key); return `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
+    const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-component', CV.id);
     const n = bdNode(id); const cls = n?.cls || (id.startsWith('look:') ? id.split(':')[2] : null); if (cls) u.searchParams.set('sl-root', cls); return `${u.pathname}${u.search}`; };
   // the changes that make a look of one of the site's blocks: this page's and the site's
   const bdLookChanges = (cls) => ({ own: proposals().filter((p) => p.reach?.look?.class === cls && p.reach.block === CV.id && shownOf(p)).map((p) => p.id), site: (S.site || []).filter((c) => c.look?.class === cls && c.block === CV.id && c.shown !== false).map((c) => c.proposalId) });
   // the run a node being made comes from (its request's thread)
-  const bdRunOf = (n) => { const tid = n?.tid || (n?.cls && CV.drafts?.get(n.cls)?.thread) || n?.run || null; return tid && S.working[tid] ? tid : null; };
+  const bdRunOf = (n) => { if (CV.page) return n?.state === 'making' && PV.running && PV.tid ? PV.tid : null; const tid = n?.tid || (n?.cls && CV.drafts?.get(n.cls)?.thread) || n?.run || null; return tid && S.working[tid] ? tid : null; };
   // Stop making: the run is stopped where it runs (engine/stop); what it made so far stays, the rest of its skeletons go when it settles
   async function bdStop(tid) { if (!tid || BD.stopping?.has(tid)) return; (BD.stopping ||= new Set()).add(tid); track('board', { stop: true });
     const r = await api('engine/stop', { threadId: tid }).catch((e) => ({ error: String(e?.message || e) })); BD.stopping.delete(tid); if (forwardedOut) return;
     if (r?.error) { toast(`It could not be stopped: ${r.error}`, 5000); return; } toast(r?.done ? 'It was already done.' : 'Stopped: what was made so far stays.', 3500); }
   function bdAct(k, b) { const n = bdNode(BD.sel); if (!n) return; track('board', { tool: k, kind: n.kind });
     if (k === 'stop') { bdStop(bdRunOf(n)); return; }
+    if (CV.page && n.page) { const done = pgAct(k, b, n); if (done !== undefined) return done; }
     if (k === 'ask') { if (!XR.bar) xrAskBar(); else { xrAskBarScope(); XR.bar.querySelector('textarea:not([readonly])')?.focus(); } return; }
     if (k === 'ask:menu') return bdMenu(b, `<button type="button" data-m="change">${bdSvg('ask')}Change it</button><button type="button" data-m="variants">${bdSvg('look')}Make variants of it</button><button type="button" data-m="block">${bdSvg('plus')}A new block</button>`, (m) => { bdMenuClose();
       if (m === 'block') { location.href = cvNavNew(); return; } if (!XR.bar) xrAskBar(); const inp = XR.bar?.querySelector('textarea'); if (inp && !inp.readOnly && m === 'variants') { inp.value = `Make 3 variants of ${n.name}: `; inp.dispatchEvent(new Event('input')); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } });
     if (k === 'view' || k === 'view:menu') { const cur = bdDev(n.id); const w = n.page ? pvW('desktop') : cvW();
       return bdMenu(b, `<button type="button" data-m="desktop"${cur === 'desktop' ? ' class="on"' : ''}>${bdSvg('desktop')}Desktop<small>${w} px wide</small></button><button type="button" data-m="phone"${cur === 'phone' ? ' class="on"' : ''}>${bdSvg('phone')}Phone<small>${BD_PHONE} px wide</small></button>`, (m) => { bdMenuClose(); bdView(n, m); }); }
     if (k === 'compare') { bdCompare(n); return; }
-    if (k === 'open') { const href = bdHref(n.id); if (!window.open(href, '_blank')) location.href = href; return; }
+    if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!window.open(href, '_blank')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
     if (k === 'code') { bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
@@ -4928,6 +4962,46 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
         else if (m === 'alone') { bdMenuClose(); CV.asm = []; cvShow(); }
         else if (m === 'dup') { bdMenuClose(); bdDuplicate(n); } }); }
   }
+  // a page node's own actions: Save to DA, Delete (a draft off the board), More (rename, duplicate, why, its set's code and sharing, runs set aside)
+  function pgAct(k, b, n) { const st = n.set; const say = (h) => toast(h.replace(/<[^>]+>/g, ''), 5000);
+    if (k === 'da') { if (n.v && !n.v.url) pvSave(st, [n.v]); return null; }
+    if (k === 'del') { if (n.kind !== 'variant' || n.v.url) return null; api('variants/remove', { setId: st.id, slug: n.v.slug }).then((r) => { if (r?.error) return toast(r.error, 5000); PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, c) => String(a.at).localeCompare(String(c.at))); bdSelect(null); pvFrames(); toast(`${n.name} is off the board.`, 3500); }).catch(() => {}); return null; }
+    if (k !== 'more') return undefined; const runs = PV.sets.filter((x) => x.variants.some(pvShown)); const aside = runs.length - pvRuns().length;
+    const code = st?.made && (st.made.looks?.length || st.made.blocks?.length) && !st.fromOthers;
+    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button><button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}Save its new code<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside">${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
+      if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
+      else if (m === 'copy') { bdMenuClose(); const href = new URL(bdHref(n.id), location.href).href; navigator.clipboard?.writeText(href).then(() => toast('Its address is copied.', 2500)).catch(() => toast(href, 6000)); }
+      else if (m === 'dup') { bdMenuClose(); pvDuplicate(n); }
+      else if (m === 'why') { bdMenuClose(); pvWhy(n.v); }
+      else if (m === 'code') { bdMenuClose(); pvSaveCode(st); }
+      else if (m === 'share') { bdMenuClose(); const on = !st.shared; const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return toast(r.error, 5000);
+        PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, c) => String(a.at).localeCompare(String(c.at))); pvFrames(); track('variants', { share: on }); say(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.'); }
+      else if (m === 'aside') { bdMenuClose(); if (PV.running) return toast('Variants are being made: set them aside once they are done.', 3500); try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} bdSelect(null); pvFrames(); track('variants', { startOver: true }); }
+      else if (m === 'back') { bdMenuClose(); try { localStorage.removeItem(pvFromKey()); } catch {} pvFrames(); } }); return null; }
+  // a variant duplicated: a draft of its own, beside the one it copies
+  async function pvDuplicate(n) { const r = await api('variants/duplicate', { setId: n.set.id, slug: n.v.slug }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; if (r?.error) { toast(`It was not duplicated: ${r.error}`, 5000); return; }
+    PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, c) => String(a.at).localeCompare(String(c.at))); track('board', { duplicate: 'variant' }); BD.touched = true; pvFrames();
+    const id = `variant:${r.path}`; setTimeout(() => { if (bdNode(id)) { bdSelect(id); bdReveal([id]); bdApply(); } }, 300); }
+  // the page's board, started: the page and its runs' variants as nodes, then its usage data read into its panel
+  async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); try { PG.first = localStorage.getItem('sl:pg-first') === '1'; PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
+    CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
+    PV.siteRead = pvSiteRead().catch(() => {}); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return;
+    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData(); }
+  // its two panels over the board: the usage data (and what the creator knows) on the left, the run's log on the right
+  function pvPanels() { const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
+    nav.innerHTML = `<div class="hd"><b>Usage data</b><button type="button" class="ib" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><div class="sl-pg-know"></div></div>`;
+    document.body.append(nav); CV.nav = nav; PV.dataEl = nav.querySelector('.sl-pv-data'); PV.knowEl = nav.querySelector('.sl-pg-know'); nav.querySelector('.hd .ib').onclick = () => cvNavSet(false);
+    const run = document.createElement('aside'); run.className = `sl-cv-props sl-pg-panel${cvPropsOpen() ? '' : ' shut'}`; run.dataset.slChrome = ''; run.setAttribute('aria-label', 'The run');
+    run.innerHTML = `<div class="hd"><b>The run</b><button type="button" class="ib" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="sl-pv-card" hidden></div><ul class="sl-pv-log" aria-live="polite"></ul><p class="muted sl-pg-empty">Ask for variants of the page, or of a variant you select: what Stardust does shows here.</p>`;
+    document.body.append(run); CV.props = run; run.querySelector('.hd .ib').onclick = () => cvPropsSet(false); if (cvPropsOpen()) host.setAttribute('data-props', ''); }
+  // a run told in its panel: the request on top (what it plans, once it does), then each step; the latest stays in sight
+  function pvRunPanel(text) { const run = CV.props; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); log.innerHTML = ''; run.querySelector('.sl-pg-empty')?.remove();
+    const say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; PV.say = say;
+    PV.card = () => { const plan = PV.planned || []; const withM = plan.filter((v) => v.moments?.length); card.hidden = false;
+      card.innerHTML = `<b>${plan.length ? `${plan.length} variant${plan.length === 1 ? '' : 's'}` : 'Variants'}${PV.runFrom ? ` of ${esc(bdNode(PV.runFrom)?.name || 'a variant')}` : ''}</b><span>${esc(plan.length ? plan.map((v) => v.title || v.slug).join(' · ') : text)}</span>${withM.length ? `<ul class="sl-pv-moments">${withM.map((v) => `<li><b>${esc(v.title || v.slug)}</b>${v.moments.map((m) => `<span>✦ ${esc(pvMoment(m))}${m.why ? ` <i>${esc(m.why)}</i>` : ''}</span>`).join('')}</li>`).join('')}</ul>` : ''}`; };
+    PV.card(); return say; }
+  addEventListener('keydown', (e) => { if (!CV.on || !CV.page || e.metaKey || e.ctrlKey || e.altKey || e.composedPath().some((x) => x?.matches?.('input, textarea, select, [contenteditable]'))) return;
+    const k = e.key.toLowerCase(); if (k === 'd') { e.preventDefault(); cvNavSet(CV.nav?.classList.contains('shut')); } else if (k === 'l') { e.preventDefault(); cvPropsSet(CV.props?.classList.contains('shut')); } }, true);
   // the view of a node: desktop, or its element at a phone's width (DESIGN.md, the selection toolbar's view); kept for this board in this tab
   function bdView(n, dev) { (BD.dev ||= new Map()).set(n.id, dev === 'phone' ? 'phone' : 'desktop'); try { sessionStorage.setItem(`sl:bd-dev:${bdBoardRoot()}`, JSON.stringify([...BD.dev])); } catch {} track('board', { view: dev });
     if (n.page) pvNodeDevice(n); cvLayout(); bdTools(); }
@@ -4945,7 +5019,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const fit = () => { const side = fr.dataset.m === 'side'; const fw = fr.clientWidth; const z = Math.min(1, (side ? (fw - 16) / 2 : fw) / W); for (const [i, s2] of [a, b].entries()) { const f = s2.querySelector('iframe'); if (f) { f.style.transform = `scale(${z})`; } s2.style.width = `${W * z}px`; s2.style.height = `${(hs[i] || 600) * z}px`; }
       pair.style.width = side ? `${2 * W * z + 16}px` : `${W * z}px`; pair.style.height = `${Math.max(hs[0], hs[1], 200) * z}px`; place(); };
     const place = () => { const side = fr.dataset.m === 'side'; b.style.clipPath = fr.dataset.m === 'slider' ? `inset(0 0 0 ${x * 100}%)` : ''; const pw = pair.offsetWidth; L.querySelector('.div').style.left = `${pair.offsetLeft + x * pw}px`; L.querySelector('.div').hidden = side || fr.dataset.m !== 'slider'; };
-    for (const [i, [nd, side]] of [[from, a], [n, b]].entries()) { const html = bdSnapHtml(nd.id); if (!html) { side.textContent = 'Not drawn yet'; continue; } const f = bdStill(html, W, (h) => { hs[i] = h; fit(); }); f.style.transformOrigin = '0 0'; side.append(f); }
+    for (const [i, [nd, side]] of [[from, a], [n, b]].entries()) { const html = bdSnapHtml(nd.id); if (!html) { side.textContent = 'Not drawn yet'; continue; } const f = bdStill(html, W, (h) => { hs[i] = h; fit(); }, n.page ? pvVh(bdDev(n.id)) : 0); f.style.transformOrigin = '0 0'; side.append(f); }
     const drag = (e) => { const r = pair.getBoundingClientRect(); x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); place(); };
     fr.addEventListener('pointerdown', (e) => { if (fr.dataset.m === 'toggle') { fr.classList.toggle('flip'); return; } if (fr.dataset.m !== 'slider') return; fr.setPointerCapture(e.pointerId); drag(e); const mv = (m) => drag(m); const up = () => { fr.removeEventListener('pointermove', mv); fr.removeEventListener('pointerup', up); }; fr.addEventListener('pointermove', mv); fr.addEventListener('pointerup', up); });
     L.querySelectorAll('.modes button').forEach((m) => { m.onclick = () => { fr.dataset.m = m.dataset.m; fr.classList.remove('flip'); L.querySelectorAll('.modes button').forEach((y) => y.setAttribute('aria-pressed', String(y === m))); fit(); track('board', { compare: m.dataset.m }); }; });
@@ -4961,7 +5035,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const back = from?.path && !from.path.startsWith('/system/') ? from : here;
     const crumbs = [`<a class="sl-cv-back" href="${esc(back.path)}" title="${esc(tab && back === from ? `Back to ${back.title}: its tab (this one closes)` : `Back to ${back.title}`)}">${esc(back.title)}</a>`];
     let name = '', count = '';
-    if (!CV.b && CV.fresh) { name = 'New block'; count = 'Not made yet'; }
+    if (CV.page) { crumbs.length = 0; const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site))}</a>`);
+      for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
+      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const made = all.filter((x) => x.kind === 'variant').length, making = all.length - made;
+      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : 'No variants yet', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
+    else if (!CV.b && CV.fresh) { name = 'New block'; count = 'Not made yet'; }
     else if (!CV.b && CV.id) { name = cvWords(CV.id); count = 'Reading this page…'; }
     else if (!CV.b) { name = CV.data ? 'Components' : 'Blocks'; count = CV.data ? `${Object.keys(CV.data.blocks).length} components` : ''; }
     else { const root = BD.model[0]; name = (CV.asm || []).length && !BD.rootCls ? `Assembled: ${[...CV.asm.map((a) => a.name), root?.name || CV.b.name].join(' · ')}` : root?.name || CV.b.name;
@@ -4969,16 +5047,22 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       const all = BD.model.slice(1); const looks = all.filter((x) => !x.pending && x.state !== 'making'), dirs = CV.b.made && !BD.rootCls ? looks.filter((x) => x.parent === root?.id).length : 0, vars = looks.length - dirs, making = all.length - looks.length;
       count = [dirs ? `${dirs} direction${dirs === 1 ? '' : 's'}` : '', vars ? `${vars} variant${vars === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     const navOn = !!CV.nav && !CV.nav.classList.contains('shut'), propsOn = !!CV.props && !CV.props.classList.contains('shut');
-    const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="Blocks panel" data-tip="Blocks panel" data-key="${CV_MAC ? '⌘' : 'Ctrl'}\\" aria-expanded="${navOn}">${bdSvg('panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
+    const navName = CV.page ? 'Usage data' : 'Blocks panel', propName = CV.page ? 'The run' : 'Properties panel';
+    const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
       <nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}<span class="sp"></span>
-      ${CV.b ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'} title="Real size: the selected element as it is drawn on the site">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</button></div>` : ''}
-      <button type="button" class="ib sl-cv-navtg sl-cv-proptg${propsOn ? ' on' : ''}" aria-label="Properties panel" data-tip="Properties panel" data-key="${CV_MAC ? '⌘' : 'Ctrl'}." data-tip-align="end" aria-expanded="${propsOn}">${bdSvg('panelR')}</button>`;
+      ${CV.page ? `<label class="tog"><input type="checkbox" data-changes${PG.changes ? ' checked' : ''}>Changes</label><div class="seg" role="group" aria-label="How much of each page"><button type="button" data-first="0" aria-pressed="${!PG.first}">Whole page</button><button type="button" data-first="1" aria-pressed="${PG.first}">First screen</button></div>` : ''}
+      ${CV.b || CV.page ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'} title="Real size: the selected element as it is drawn on the site">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</button></div>` : ''}
+      <button type="button" class="ib sl-cv-navtg sl-cv-proptg${propsOn ? ' on' : ''}" aria-label="${propName}" data-tip="${propName}" data-key="${CV.page ? 'L' : `${CV_MAC ? '⌘' : 'Ctrl'}.`}" data-tip-align="end" aria-expanded="${propsOn}">${bdSvg(CV.page ? 'log' : 'panelR')}</button>`;
     if (bar.dataset.html === html) return; bar.dataset.html = html; bar.innerHTML = html;
     bar.querySelector('.sl-cv-navtg:not(.sl-cv-proptg)').onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.querySelector('.sl-cv-proptg').onclick = () => cvPropsSet(CV.props?.classList.contains('shut'));
     bar.querySelectorAll('[data-zoom]').forEach((z) => { z.onclick = () => { BD.touched = true; if (z.dataset.zoom === 'fit') { bdFitTo(); BD.fit = true; } else { bdRealSize(); } track('board', { zoom: z.dataset.zoom }); bdApply(); bdSettled(); }; });
-    bar.querySelectorAll('[data-root]').forEach((a) => { a.onclick = (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); bdRoot(a.dataset.root || null); }; }); }
+    bar.querySelectorAll('[data-root]').forEach((a) => { a.onclick = (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); bdRoot(a.dataset.root || null); }; });
+    // the page's board: its change marks shown or not, each page whole or its first screen
+    bar.querySelector('[data-changes]')?.addEventListener('change', (e) => { PG.changes = e.target.checked; try { localStorage.setItem('sl:pg-changes', PG.changes ? '1' : '0'); } catch {} CV.stage?.classList.toggle('hide-changes', !PG.changes); bdBar(); });
+    bar.querySelectorAll('[data-first]').forEach((b) => { b.onclick = () => { PG.first = b.dataset.first === '1'; try { localStorage.setItem('sl:pg-first', PG.first ? '1' : '0'); } catch {} track('board', { first: PG.first }); BD.touched = false; cvLayout(); bdBar(); }; }); }
   // the board opened one level up (a crumb), or on a look: in place, the address following
-  function bdRoot(cls) { BD.rootCls = cls; BD.touched = false; BD.free = new Set(); try { const u = new URL(location.href); if (cls) u.searchParams.set('sl-root', cls); else u.searchParams.delete('sl-root'); history.pushState({ slCv: CV.id, root: cls }, '', `${u.pathname}${u.search}`); } catch {} bdSelect(null); cvShow(); }
+  function bdRoot(cls) { if (CV.page) { BD.rootPage = cls || null; BD.touched = false; BD.free = new Set(); try { const u = new URL(location.href); if (cls) u.searchParams.set('sl-root', cls); else u.searchParams.delete('sl-root'); history.pushState({ slPg: 1, root: cls }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`); } catch {} bdSelect(null); cvShow(); return; }
+    BD.rootCls = cls; BD.touched = false; BD.free = new Set(); try { const u = new URL(location.href); if (cls) u.searchParams.set('sl-root', cls); else u.searchParams.delete('sl-root'); history.pushState({ slCv: CV.id, root: cls }, '', `${u.pathname}${u.search}`); } catch {} bdSelect(null); cvShow(); }
   // the thread's node: the board's node its target is in
   const bdClsOf = (n) => { const x = n && n.i != null ? CV.b?.instances[n.i] : null; const d = CV.b?.dims?.[0]; return x && d ? (cvVal(d, x.values.variant)?.classes || []).filter((c) => c !== CV.id) : []; };
   const bdNodeOf = (t) => targetOf(t)?.closest?.('.sl-bd-node')?.dataset.id || null;
@@ -4989,8 +5073,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // which pages use it); Parts; Motion; Alternatives. From the block's manifest, and only what it has
   // The block's properties in a panel over the right of the canvas (prototype, 2026-12-13), the navigator's mirror: what the block is, how
   // to use it, its variants (one picked from here), its parts; the canvas holds only the frames. It folds away (its button in the bar, ⌘.).
-  const cvPropsOpen = () => { try { return localStorage.getItem('sl:cv-props') === '1'; } catch { return false; } }; // folded until opened
-  function cvPropsSet(open) { try { localStorage.setItem('sl:cv-props', open ? '1' : '0'); } catch {} CV.props?.classList.toggle('shut', !open); if (open) host.setAttribute('data-props', ''); else host.removeAttribute('data-props');
+  const cvPropsKey = () => (CV.page ? 'sl:pg-run' : 'sl:cv-props');
+  const cvPropsOpen = () => { try { return localStorage.getItem(cvPropsKey()) === '1'; } catch { return false; } }; // folded until opened
+  function cvPropsSet(open) { try { localStorage.setItem(cvPropsKey(), open ? '1' : '0'); } catch {} CV.props?.classList.toggle('shut', !open); if (open) host.setAttribute('data-props', ''); else host.removeAttribute('data-props');
     bdBar(); if (BD.fit && CV.stage) { bdFitTo(); bdApply(); } }
   function cvProps() { if (CV.props || forwardedOut) return; const p = document.createElement('aside'); p.className = `sl-cv-props${cvPropsOpen() ? '' : ' shut'}`; p.dataset.slChrome = ''; p.setAttribute('aria-label', 'Properties'); CV.props = p; document.body.append(p); cvPropsSet(cvPropsOpen()); cvDocs(); }
   addEventListener('keydown', (e) => { if (CV.on && CV.props && (e.metaKey || e.ctrlKey) && e.key === '.') { e.preventDefault(); cvPropsSet(CV.props.classList.contains('shut')); } }, true);
@@ -5269,8 +5354,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     for (const k of S.lib?.blocks?.keys() || []) add(k, 'library'); for (const k of CV.links || []) add(k, 'library'); for (const [k, b] of Object.entries(CV.data?.blocks || {})) add(k, 'library', b.name); for (const b of CV.dsBlocks || []) add(b.name, b.where?.length ? 'site' : 'design', b.title);
     for (const p of [...proposals(), ...(S.site || []).map((c) => ({ block: c.block, shown: c.shown }))]) if (p.block?.name && shownOf(p)) add(p.block.name, 'made', p.block.title);
     return { ds, items: [...all.values()].sort((a, b) => a.name.localeCompare(b.name)) }; }
-  const cvNavOpen = () => { try { return localStorage.getItem('sl:cv-nav') === '1'; } catch { return false; } }; // folded until opened
-  function cvNavSet(open, keep = true) { if (keep) try { localStorage.setItem('sl:cv-nav', open ? '1' : '0'); } catch {} CV.nav?.classList.toggle('shut', !open); bdBar(); if (BD.fit && CV.stage) { bdFitTo(); bdApply(); } }
+  const cvNavKey = () => (CV.page ? 'sl:pg-data' : 'sl:cv-nav');
+  const cvNavOpen = () => { try { return localStorage.getItem(cvNavKey()) === '1'; } catch { return false; } }; // folded until opened
+  function cvNavSet(open, keep = true) { if (keep) try { localStorage.setItem(cvNavKey(), open ? '1' : '0'); } catch {} CV.nav?.classList.toggle('shut', !open); bdBar(); if (BD.fit && CV.stage) { bdFitTo(); bdApply(); } }
   const cvNavHref = (name) => { if (CV.data?.blocks?.[name]?.path) return CV.data.blocks[name].path; const x = new URL(location.href); x.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask']) x.searchParams.delete(k); x.searchParams.set('sl-component', name); return `${x.pathname}${x.search}`; };
   const cvNavNew = () => { const x = new URL(location.href); x.hash = ''; for (const k of ['sl-component', 'sl-at']) x.searchParams.delete(k); x.searchParams.set('sl-new-block', ''); return `${x.pathname}${x.search.replace(/=(?=&|$)/g, '')}`; };
   async function cvNav() { if (CV.nav || forwardedOut) return; const nav = document.createElement('aside'); nav.className = `sl-cv-nav${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Blocks'); CV.nav = nav;
@@ -5319,7 +5405,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
   // the board's size follows the window (a resize the overlay dispatches to place its own things again is not one)
   const bdResized = () => { const k = `${innerWidth}x${innerHeight}`; if (k === BD.size) return; BD.size = k; cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(() => { cvLayout(); if (BD.fit) { bdFitTo(); bdApply(); } }); };
-  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; BD.rootCls = /^[a-z][a-z0-9-]{0,40}$/.test(new URLSearchParams(location.search).get('sl-root') || '') ? new URLSearchParams(location.search).get('sl-root') : null;
+  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; CV.page = !!page.page;
+    if (CV.page) { const r0 = new URLSearchParams(location.search).get('sl-root') || ''; BD.rootPage = /^\/[a-z0-9/._-]{1,200}$/i.test(r0) && /\/variants\//.test(r0) ? r0 : null; } BD.rootCls = /^[a-z][a-z0-9-]{0,40}$/.test(new URLSearchParams(location.search).get('sl-root') || '') ? new URLSearchParams(location.search).get('sl-root') : null;
     // what the site keeps of its boards (elements.mjs): where nodes were dragged, the connections, reviews and names
     try { BD.dev = new Map(JSON.parse(sessionStorage.getItem(`sl:bd-dev:${bdBoardRoot()}`) || '[]')); } catch { BD.dev = new Map(); }
     BD.storeP = api('elements', {}).then((x) => { BD.store = { at: {}, from: {}, review: {}, names: {}, ...(x?.board || {}) }; }).catch(() => { BD.store = { at: {}, from: {}, review: {}, names: {} }; });
@@ -5328,12 +5415,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
-    document.body.append(CV.bar); cvBar(); cvNav(); cvProps();
-    const [r] = await Promise.all([page.virtual ? null : api('components', {}, 'GET').catch(() => null), cvPageReady(), BD.storeP]);
+    document.body.append(CV.bar); if (CV.page) pvPanels(); else { cvNav(); cvProps(); } cvBar();
+    const [r] = await Promise.all([page.virtual || CV.page ? null : api('components', {}, 'GET').catch(() => null), cvPageReady(), BD.storeP]);
     if (forwardedOut) return;
     CV.stage = document.createElement('div'); CV.stage.className = 'sl-cv-stage-wrap sl-cv-stage';
     CV.stage.innerHTML = CV_STAGE;
     (document.querySelector('main') || document.body).append(CV.stage); bdWire(); BD.size = `${innerWidth}x${innerHeight}`; addEventListener('resize', bdResized);
+    if (CV.page) { await pvStart(); return; }
     if (page.virtual && page.fresh) { CV.fresh = true; const q = new URLSearchParams(location.search); CV.forT = /^t_[a-z0-9]{1,40}$/.test(q.get('sl-for') || '') ? q.get('sl-for') : null; const ask = (q.get('sl-ask') || '').trim().slice(0, 800);
       cvBar(); cvFresh(!!ask); track('canvas', { fresh: true, handed: !!ask });
       // handed from a page's request: sent at once (once the threads are known), and taken out of the address so a reload does not send it again
@@ -5359,7 +5447,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     track('canvas', { block: CV.id }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); }
   window.__slCanvas = { state: CV, show: async (picked) => { if (Array.isArray(picked)) CV.picked = picked.filter((i) => CV.b.instances[i]); cvBar(); await cvShow(); return CV.shown?.map((f) => ({ i: f.i, vals: f.vals, cls: f.cls, failed: f.failed, h: f.area.offsetHeight })); } };
   // the board, for tests: its nodes as drawn, the view, a node selected
-  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), render: () => bdRender() };
+  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), render: () => bdRender(),
+    // the page's board: its state, and the gate run on a set as drawn on the board (for tests)
+    pages: { state: PV, gate: async (setId) => { const said = []; const r = await pvGate(setId, (h) => said.push(h)); return { r, said, gate: window.__slGate || null }; } } };
   // a normal page of the site: the comment card of a block's part links to the block's component page (the page it came from is the way back)
   // It opens in a new tab, right after this one: this page stays in its tab, the way back is to choose it again. The page it came from
   // travels in the address (#sl-cv-from), since a new tab's session storage starts empty; with the extension, the background opens the tab
