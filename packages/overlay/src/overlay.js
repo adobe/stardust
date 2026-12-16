@@ -4564,7 +4564,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdW = (id) => bdEl(id)?.offsetWidth || BD_W.node, bdH = (id) => bdEl(id)?.offsetHeight || 140;
   const bdRoom = () => { const sb = CV.stage.getBoundingClientRect(); const l = CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth + 12 : 0, r = CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth + 12 : 0;
     return { w: sb.width, h: sb.height, l, r }; };
-  function bdPlace() { const root = BD.model[0]; if (!root || !CV.stage) return; const P = new Map(); const room = bdRoom(); const bw = room.w, usable = Math.max(200, room.h - BD_PAD - BD_BELOW);
+  function bdPlace() { const root = BD.model[0]; if (!root || !CV.stage) return; const P = new Map(); const at = BD.store?.at?.[bdBoardRoot()] || {};
+    // where the creator put a node stays (per root, on the server); its own children follow it
+    const room = bdRoom(); const bw = room.w, usable = Math.max(200, room.h - BD_PAD - BD_BELOW);
     // the root's children: those that have children of their own go last, so their branch grows to the right
     const ch = bdKids(root.id).sort((a, b) => (bdKids(a.id).length ? 1 : 0) - (bdKids(b.id).length ? 1 : 0));
     let lane = null;
@@ -4584,11 +4586,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       // the root level with the middle of what can be seen of its children
       P.set(root.id, { x: 0, y: Math.max(0, Math.min(gridH, usable) / 2 - bdH(root.id) / 2) });
       // a branch's own children: a column to its right, from its row down (and theirs, further right)
-      const branch = (n, cw) => { const at = P.get(n.id); let y = at.y; for (const k of bdKids(n.id)) { P.set(k.id, { x: at.x + cw + g, y }); y += bdH(k.id) + 40; branch(k, bdW(k.id)); } };
+      const branch = (n, cw) => { const kept = at[n.id], o = kept ? { x: kept[0], y: kept[1] } : P.get(n.id); let y = o.y; for (const k of bdKids(n.id)) { P.set(k.id, { x: o.x + cw + g, y }); y += bdH(k.id) + 40; branch(k, bdW(k.id)); } };
       for (const n of ch) branch(n, cellW);
       lane = { gutter: x0 - g * 0.4, cg }; }
-    // where the creator put a node stays (per root, on the server); a node dragged is free: its lines run straight to it
-    const at = BD.store?.at?.[bdBoardRoot()] || {};
+    // a node dragged is free: its lines run straight to it
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const p = P.get(n.id) || { x: 0, y: 0 }; const kept = at[n.id]; const x = kept ? kept[0] : p.x, y = kept ? kept[1] : p.y;
       el.style.left = `${x}px`; el.style.top = `${y}px`; el.dataset.col = p.col ?? ''; el.dataset.free = kept || BD.free?.has(n.id) ? '1' : ''; }
     BD.lane = lane; if (!BD.touched) bdHome(); }
@@ -4682,7 +4683,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
         const move = (m) => { if (!moved && Math.abs(m.clientX - sx) + Math.abs(m.clientY - sy) < 4) return; moved = true; el.classList.add('dragging'); el.dataset.free = '1'; (BD.free ||= new Set()).add(id);
           el.style.left = `${ox + (m.clientX - sx) / BD.view.s}px`; el.style.top = `${oy + (m.clientY - sy) / BD.view.s}px`; bdApply(); };
         const up = () => { st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up); el.classList.remove('dragging');
-          if (moved) { BD.touched = true; bdStore({ at: { [id]: [Math.round(el.offsetLeft), Math.round(el.offsetTop)] } }); track('board', { dragged: true }); bdSettled(); } };
+          if (moved) { BD.touched = true; bdStore({ at: { [id]: [Math.round(el.offsetLeft), Math.round(el.offsetTop)] } }); track('board', { dragged: true }); cvLayout(); bdSettled(); } };
         st.addEventListener('pointermove', move); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); return; }
       if (el) return;
       // the board: it pans; a click on it (no move) clears the selection
