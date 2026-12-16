@@ -1178,9 +1178,9 @@
     // files (720 of them) only when the daily ones give too few views to size
     const load = (last, granularity) => o.loadBundles({ domain: acc.domain, domainKey: acc.key, last, granularity, filter: (b) => same(o.pathOf(b)) === acc.path,
       onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} ${granularity === 'day' ? 'days' : 'hours'}</p>`; } });
-    // a large site's last day of daily files is enough (one file, subsampled, still thousands of this page's views); then a week, a month,
-    // and a month of hourly files, until there are enough views to size
-    let res = null, views = [], days = 30; for (const [last, g, n] of [['1d', 'day', 1], ['7d', 'day', 7], ['30d', 'day', 30], ['30d', 'hour', 30]]) { res = await load(last, g); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); days = n; if (views.length >= 300) break; }
+    // hourly files (daily ones are subsampled: on a large site a week of them held 58 of a page's views, where its last day of hourly
+    // files held 5,000 in 8 s): the last day first, then a week, then the month, until there are enough views to size
+    let res = null, views = [], days = 30; for (const [last, g, n] of [['1d', 'hour', 1], ['7d', 'hour', 7], ['30d', 'hour', 30]]) { res = await load(last, g); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); days = n; if (views.length >= 300) break; }
     if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last ${days} days` };
     const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
     const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
