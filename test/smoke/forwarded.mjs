@@ -542,7 +542,7 @@ try {
   });
 
   await step('later 503s toast each time and keep the shown person', { kind: 'tag' }, async (x) => {
-    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill(`Try ${word}`); await input.press('Enter');
+    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill(`Try ${word}`); await input.press('Enter');
       await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
       if (!(await x.$('.bar .ims.on').count())) fail(`the ${word} later 503 hid the person`); }
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('a later 503 raised the gate');
@@ -554,7 +554,7 @@ try {
 
   const replyHold = holding('reply');
   await step('a reply stream body held across the gate changes neither its thread nor the page', { kind: 'tag', bodyHold: replyHold, replyResult: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
     const before = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
     await focusFail(x); await gate(x); replyHold.release(); await turn(x);
     const after = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
@@ -563,14 +563,14 @@ try {
 
   const lateReplyHeaders = holding('reply'); const lateReplyBody = holding('reply');
   await step('a reply whose headers arrive after the gate closes its open server connection', { kind: 'tag', hold: lateReplyHeaders, bodyHold: lateReplyBody }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
     await focusFail(x); await gate(x); lateReplyHeaders.release(); await lateReplyBody.here;
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the reply connection to close after late headers', 1200); lateReplyBody.release();
   });
 
   const partialReplyBody = holding('reply');
   await step('a reply being read when the gate comes closes its open server connection', { kind: 'tag', bodyHold: partialReplyBody, bodyFirst: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
     await x.$('.card').filter({ hasText: 'first' }).waitFor({ timeout: 5000 });
     await focusFail(x); await gate(x);
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the partly read reply connection to close', 1200); partialReplyBody.release();
@@ -788,7 +788,7 @@ try {
 
   await step('auth me 404 keeps the person hidden after a later 503', { kind: 'tag', me: 404 }, async (x) => {
     await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible after auth/me 404');
-    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill('Try'); await input.press('Enter');
+    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Try'); await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503'); if (!/later unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
     if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the later 503 showed the person hidden by auth/me 404');
   });
@@ -819,14 +819,14 @@ try {
   });
 
   await step('a core reply stream non-passcode 401 raises the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'ended' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the refused core reply'); await gate(x);
   });
 
   await step('a passcode reply stream toasts without raising the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'passcode' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar input'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$('.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
-    state.fail.reply = undefined; const after = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const next = x.$('.xaskbar input'); await next.fill('Try again'); await next.press('Enter');
+    state.fail.reply = undefined; const after = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const next = x.$('.xaskbar textarea'); await next.fill('Try again'); await next.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', after)), 'the reply after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode reply raised the gate');
   });

@@ -810,6 +810,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'elements') { if (!url) return err('no page'); return ok({ board: await elementsLoad(ctx.store, elementsKey(ctx, url)) }); }
   if (route === 'elements/save') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401); const r = await elementsSave(ctx.store, elementsKey(ctx, url), body); return r.error ? err(r.error) : ok(r); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
+  // Duplicate (the board): a look of a block copied as a look of its own, a class of its own on the same block with the same CSS and behaviour,
+  // shown where the look it copies is; the board connects it as that look's sibling
+  if (route === 'elements/duplicate') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401);
+    const m = /^look:([a-z0-9-]{1,60}):([a-z0-9-]{1,60})$/.exec(String(body.node || '')); if (!m) return err('Only a look of a block is duplicated here.');
+    const [, block, cls] = m; const all = await siteChanges(ctx, url); const src = [...all].reverse().find((c) => c.block === block && c.look?.class === cls && c.shown !== false);
+    if (!src) return err('That look is not among the site\'s changes.', 404);
+    const taken = new Set(all.filter((c) => c.look?.class).map((c) => c.look.class)); let nc = `${cls}-copy`; for (let k = 2; taken.has(nc) && k < 100; k += 1) nc = `${cls}-copy-${k}`; if (nc.length > 60) return err('Its name is too long to copy.');
+    const swap = (v) => String(v).replace(new RegExp(`\\.${cls}(?![a-z0-9_-])`, 'g'), `.${nc}`);
+    const ops = (Array.isArray(src.ops) ? src.ops : []).map((o) => ({ ...o, ...(typeof o.css === 'string' ? { css: swap(o.css) } : {}), ...(typeof o.js === 'string' ? { js: swap(o.js) } : {}) }));
+    const node = `look:${block}:${nc}`; const change = { ...src, proposalId: mkId('p'), ops, look: { ...src.look, class: nc }, node, from: src.from ?? null, at: now(), copyOf: src.proposalId, shown: true };
+    await siteEdit(ctx, url, (l) => [...l, change]); return ok({ change, node }); }
   if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
     const threads = await loadThreads(ctx, pid); const t = { id: mkId('t'), sourceId: null, kind: 'designer', regionId: body.regionId || null, tensionId: null, selector: clip(body.selector, 600), offset: body.offset || null, label: clip(body.label, 80), quiet: false, createdAt: now(), resolved: false, entries: [] };
@@ -892,6 +903,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'variants/audiences') { const bad = needPage(); if (bad) return bad; const d = audiencesOf(body.data); if (!d) return err('No audiences to keep.');
     await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); const fs = await keepFindings(ctx, url, page.id, d); return ok({ ok: true, audiences: d.audiences.length, findings: fs.length }); }
   // the creator's browser answers a run's read of a site behind a login (the relay, engineHost)
+  // Stop making: the thread's run, where the engine runs it, aborted; it settles as stopped (engineSettle), keeping what it made so far
+  if (route === 'engine/stop') { const bad = needPage(); if (bad) return bad; if (!ctx.engine?.stop) return err('Stardust\'s engine is off on this server.', 409);
+    const t = (await loadThreads(ctx, pid)).find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404); if (!t.engine?.conv || t.engine.done) return ok({ stopped: false, done: true });
+    const r = await Promise.resolve(ctx.engine.stop(t.engine.conv)).catch((e) => ({ error: clip(e?.message || e, 200) })); if (r?.error) return err(r.error, 500);
+    return r === null ? err('This server cannot stop a run yet: it ends by itself.', 409) : ok({ stopped: !!r }); }
   if (route === 'engine/relay') { if (!ctx.engine?.relay) return err('Stardust\'s engine is off on this server.', 409); const a = { status: body.status, body: typeof body.body === 'string' ? body.body : null, type: body.type };
     const got = await Promise.resolve(ctx.engine.relay(String(body.id || ''), a)).catch(() => false); return ok({ ok: !!got }); }
   // the site's map: read here and kept a day (usage.mjs); for a site behind a login, read by the creator's browser and sent (pages)

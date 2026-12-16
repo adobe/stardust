@@ -312,6 +312,14 @@ describe('a site behind a login: read by the creator\'s browser', () => {
     const pages = [{ path: '/attend', html: PLAIN['/attend'] }, { path: '/other', html: PLAIN['/other'] }];
     const r = await post(ctx, 'site/read', { pages }); assert.deepEqual(r.body, { have: true, pages: 2 }); assert.equal((await post(ctx, 'site/read', {})).body.have, true);
     assert.equal((await post(ctx, 'engine/relay', { id: 'nope', status: 200, body: 'x' })).body.ok, false); });
+  test('Stop making: the thread\'s run aborted where the engine runs it; a run already done, an unknown thread, an engine that cannot stop', async () => {
+    const t = { ...thread(), engine: { conv: 7, sub: 2 } }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [t, { ...thread(), id: 't_done', engine: { conv: 8, sub: 3, done: true } }] } }); const stopped = [];
+    ctx.engine = { stop: async (c) => { stopped.push(c); return true; } };
+    assert.deepEqual((await post(ctx, 'engine/stop', { threadId: 't_v' })).body, { stopped: true }); assert.deepEqual(stopped, [7]);
+    assert.deepEqual((await post(ctx, 'engine/stop', { threadId: 't_done' })).body, { stopped: false, done: true }); assert.deepEqual(stopped, [7]);
+    assert.equal((await post(ctx, 'engine/stop', { threadId: 'nope' })).status, 404);
+    ctx.engine = { stop: async () => null }; assert.equal((await post(ctx, 'engine/stop', { threadId: 't_v' })).status, 409);
+    ctx.engine = {}; assert.equal((await post(ctx, 'engine/stop', { threadId: 't_v' })).status, 409); });
 });
 
 describe('variants are drafts until saved', () => {
