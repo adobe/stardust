@@ -4597,6 +4597,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdBox = (ids = BD.model.map((n) => n.id)) => { const els = ids.map(bdEl).filter(Boolean); if (!els.length) return null;
     return { x0: Math.min(...els.map((e) => e.offsetLeft)), y0: Math.min(...els.map((e) => e.offsetTop)), x1: Math.max(...els.map((e) => e.offsetLeft + e.offsetWidth)), y1: Math.max(...els.map((e) => e.offsetTop + e.offsetHeight)) }; };
   // it opens at real size, centred when it fits, from the left when it does not
+  // zoom is said against the element itself: 100% is a node drawn at its real size (the selected one, else the root); the board's own
+  // layout draws nodes at a fraction of it (a 1440 px block in a 288 px node: 20%)
+  const bdReal = (id) => { const el = id && bdEl(id); const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
+  const bdRef = () => (BD.sel && bdNode(BD.sel) ? BD.sel : BD.model[0]?.id);
+  const bdMaxS = () => 2 * Math.max(1, ...BD.model.map((n) => bdReal(n.id)));
+  // a node at its real size, centred in the room beside the panels, its top under the bar
+  function bdRealSize(id = bdRef()) { const el = id && bdEl(id); if (!el) return; const room = bdRoom(); const s = bdReal(id); const c = bdCard(el); const w = c.offsetWidth * s;
+    const aw = room.w - room.l - room.r; BD.fit = false; BD.view = { s, x: room.l + Math.max(24, (aw - w) / 2) - (el.offsetLeft + c.offsetLeft) * s, y: 32 - el.offsetTop * s }; }
   function bdHome() { const b = bdBox(); if (!b) return; const room = bdRoom(); const usable = room.h - BD_PAD - BD_BELOW; const w = b.x1 - b.x0, h = b.y1 - b.y0;
     const aw = room.w - room.l - room.r; BD.fit = false; BD.view = { s: 1, x: room.l + (w + 2 * BD_PAD + 60 <= aw ? (aw - w) / 2 : BD_PAD + 30) - b.x0, y: (h <= usable ? BD_PAD + (usable - h) / 2 : BD_PAD) - b.y0 }; }
   // Fit: all of it, beside the open panels and above the toolbar, never larger than real size
@@ -4620,7 +4628,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       for (const pt of el.querySelectorAll(':scope > .sl-bd-port')) pt.style.top = `${(c.offsetTop || 21) + (c.offsetHeight || 40) / 2 - 13}px`; }
     const sel = BD.sel; CV.stage.querySelector('.sl-bd-wires').innerHTML = BD.model.filter((n) => n.parent && bdEl(n.parent)).map((n) => { const p = bdNode(n.parent);
       const cls = n.state === 'making' ? 'pending' : sel === p.id ? 'sel' : ''; return `<path class="${cls}" d="${bdPath(p, n)}"/>`; }).join('');
-    const z = CV.bar?.querySelector('.zoom [data-zoom="real"]'); if (z) { z.textContent = `${Math.round(v.s * 100)}%`; z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }
+    const z = CV.bar?.querySelector('.zoom [data-zoom="real"]'); if (z) { z.textContent = `${Math.round((v.s / bdReal(bdRef())) * 100)}%`; z.title = 'Real size: the selected element as it is drawn on the site'; z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }
     bdToolsPlace(); }
   // after a pan or a zoom settles, what is pinned to the frames (comments, the selection) is placed again
   const bdSettled = () => { clearTimeout(bdSettled.t); bdSettled.t = setTimeout(() => { if (CV.on) remeasure(); }, 140); };
@@ -4692,7 +4700,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       const up = () => { st.classList.remove('panning'); if (!moved) bdSelect(null); else bdSettled(); st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up); };
       st.addEventListener('pointermove', move); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); });
     st.addEventListener('wheel', (e) => { if (forwardedOut) return; e.preventDefault(); BD.touched = true; BD.fit = false;
-      if (e.ctrlKey || e.metaKey) { const b = st.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; const s = Math.min(4, Math.max(0.05, BD.view.s * Math.exp(-e.deltaY * 0.01)));
+      if (e.ctrlKey || e.metaKey) { const b = st.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; const s = Math.min(bdMaxS(), Math.max(0.05, BD.view.s * Math.exp(-e.deltaY * 0.01)));
         BD.view.x = px - (px - BD.view.x) * s / BD.view.s; BD.view.y = py - (py - BD.view.y) * s / BD.view.s; BD.view.s = s; }
       else { BD.view.x -= e.deltaX; BD.view.y -= e.deltaY; }
       bdApply(); bdSettled(); }, { passive: false });
@@ -4763,11 +4771,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const navOn = !!CV.nav && !CV.nav.classList.contains('shut'), propsOn = !!CV.props && !CV.props.classList.contains('shut');
     const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="Blocks panel" data-tip="Blocks panel" data-key="${CV_MAC ? '⌘' : 'Ctrl'}\\" aria-expanded="${navOn}">${bdSvg('panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
       <nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}<span class="sp"></span>
-      ${CV.b ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'}>${Math.round(BD.view.s * 100)}%</button></div>` : ''}
+      ${CV.b ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'} title="Real size: the selected element as it is drawn on the site">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</button></div>` : ''}
       <button type="button" class="ib sl-cv-navtg sl-cv-proptg${propsOn ? ' on' : ''}" aria-label="Properties panel" data-tip="Properties panel" data-key="${CV_MAC ? '⌘' : 'Ctrl'}." data-tip-align="end" aria-expanded="${propsOn}">${bdSvg('panelR')}</button>`;
     if (bar.dataset.html === html) return; bar.dataset.html = html; bar.innerHTML = html;
     bar.querySelector('.sl-cv-navtg:not(.sl-cv-proptg)').onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.querySelector('.sl-cv-proptg').onclick = () => cvPropsSet(CV.props?.classList.contains('shut'));
-    bar.querySelectorAll('[data-zoom]').forEach((z) => { z.onclick = () => { BD.touched = true; if (z.dataset.zoom === 'fit') { bdFitTo(); BD.fit = true; } else { bdHome(); } track('board', { zoom: z.dataset.zoom }); bdApply(); bdSettled(); }; });
+    bar.querySelectorAll('[data-zoom]').forEach((z) => { z.onclick = () => { BD.touched = true; if (z.dataset.zoom === 'fit') { bdFitTo(); BD.fit = true; } else { bdRealSize(); } track('board', { zoom: z.dataset.zoom }); bdApply(); bdSettled(); }; });
     bar.querySelectorAll('[data-root]').forEach((a) => { a.onclick = (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); bdRoot(a.dataset.root || null); }; }); }
   // the board opened one level up (a crumb), or on a look: in place, the address following
   function bdRoot(cls) { BD.rootCls = cls; BD.touched = false; BD.free = new Set(); try { const u = new URL(location.href); if (cls) u.searchParams.set('sl-root', cls); else u.searchParams.delete('sl-root'); history.pushState({ slCv: CV.id, root: cls }, '', `${u.pathname}${u.search}`); } catch {} bdSelect(null); cvShow(); }
