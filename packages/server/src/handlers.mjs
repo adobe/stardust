@@ -514,8 +514,15 @@ async function variantsReview(ctx, page, body) {
     const savedAt = Object.fromEntries((cur?.variants || []).filter((v) => v.url).map((v) => [v.path, true]));
     yield { type: 'revised', setId: set.id, made: cur?.made || null, pages: [...vs.values()].filter((x) => x.fresh).map(({ v, html }) => ({ path: v.path, html, slug: v.slug, draft: !savedAt[v.path] })) }; })() };
 }
+// a new page's thread and its page as made last (a later one takes the place of the one before), else null
+const newPageIn = (threads, threadId) => { const t = threads.find((x) => x.id === String(threadId || '') && x.newPage); const e = [...(t?.entries || [])].reverse().find((x) => x.newPage && !x.newPage.replacedBy); return e?.newPage?.html ? { t, e } : null; };
+const newPageOf = async (ctx, pid, threadId) => newPageIn(await loadThreads(ctx, pid), threadId);
+// the blocks a new page uses that its run made, each its last version, with the files a save writes (its module, CSS, contract, reference document)
+const newPageBlocks = (t, e) => (e.newPage.blocks || []).map((name) => t.entries.filter((x) => x.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean)
+  .map((pr) => ({ name: pr.block.name, title: pr.block.title || '', note: pr.block.note || '', js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
 // A new page: a thread of the page it was started from holds the request (its words, its attachments) and the engine's run, which makes the
-// blocks it needs and the document; writing the document (DA, its images, the branch of its new blocks) is the save module's (pages/write)
+// blocks it needs and the document, a draft until the creator saves it; writing the document (DA, its images, the branch of its new
+// blocks) is the save module's (pages/write)
 async function newPage(ctx, page, body) {
   if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('A new page needs Stardust\'s engine, which is off on this server.', 409);
   const intent = clip(body.intent, 8000).trim(); if (!intent) return err('Say what the page is for.');
@@ -888,6 +895,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'variants/explain') { const site = edsOf(url); if (!site) return ok({ variant: null }); let path = ''; try { path = new URL(url).pathname.replace(/\/$/, ''); } catch {}
     return ok({ variant: (await ctx.store.get(ofKey(site, path, ctx.space))) || (await ctx.store.get(`${ofKey(site, path, '')}::shared`)) || null }); }
   if (route === 'page/new') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return newPage(ctx, page, { ...body, board }); }
+  // a new page is a draft until the creator saves it: its thread keeps it (its document, its attached images, its new blocks with their
+  // files), drawn on the page it was started from (?sl-np=<thread>) and written on request (pages/write); its writing is recorded here
+  if (route === 'page/draft') { const bad = needPage(); if (bad) return bad; const np = await newPageOf(ctx, pid, body.threadId); if (!np) return err('That new page is not there any more.', 404);
+    const { html, ...rest } = np.e.newPage; return ok({ threadId: np.t.id, ...rest, html, blocks: newPageBlocks(np.t, np.e) }); }
+  if (route === 'page/written') { const bad = needPage(); if (bad) return bad; if (!/^https:\/\/[^\s"'<>]{4,600}$/.test(String(body.href || ''))) return err('Where the page was written: its address (href).');
+    const threads = await loadThreads(ctx, pid); const np = newPageIn(threads, body.threadId); if (!np) return err('That new page is not there any more.', 404);
+    np.e.newPage.written = { url: String(body.href), ...(typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(body.branch) ? { branch: body.branch } : {}), at: now() }; await saveThreads(ctx, pid, threads);
+    return ok({ threadId: np.t.id, written: np.e.newPage.written }); }
   if (route === 'impact') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return busy(ctx, pid, body.threadId, 'optel', await impact(ctx, page, body)); }
   if (route === 'fix') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401);
     if (!page.data?.catalog) return ok({ needsAgent: true });

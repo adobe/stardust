@@ -648,7 +648,7 @@
 .xaskbar .xaf>span{display:inline-flex;color:var(--sl-accent)}
 .xaskbar input{all:unset;flex:1;min-width:0;height:30px;color:var(--sl-fg);font-size:14px}
 .xaskbar input::placeholder{color:var(--sl-muted)}
-.npdlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
+.npdlg{position:fixed;left:50%;top:calc(50% - 44px);transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 136px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
 .npdlg h2{margin:0;font-size:15px;font-weight:600}
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
@@ -658,7 +658,7 @@
 .npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
 .npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
 .npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
-.npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
+.npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px;max-height:min(240px,30vh);overflow-y:auto;flex:none}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
 .npdlg .np-done a{color:var(--sl-accent);font-weight:600}
 .xaskbar kbd{font:11px/1 -apple-system,BlinkMacSystemFont,sans-serif;padding:3px 5px;border-radius:4px;background:rgba(255,255,255,.1);color:var(--sl-muted)}
 .xbox{position:fixed;pointer-events:none;border:1.5px solid #0d99ff;border-radius:2px;box-sizing:border-box}
@@ -1497,11 +1497,23 @@
   const npBase = () => location.pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, '');
   const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
   async function npFree(path) { for (let k = 1; k < 20; k += 1) { const p = k === 1 ? path : `${path}-${k}`; const r = await fetch(`${p}.plain.html`, { method: 'HEAD', cache: 'no-store' }).catch(() => null); if (!r || r.status === 404) return p; } return `${path}-${Date.now().toString(36)}`; }
+  // A new page's draft (its thread keeps it): opened on the page it was started from (?sl-np=<thread>), drawn as the new page; written to DA on
+  // request (pages/write: the document, its attached images, its new blocks on a branch of their own), and the writing recorded (page/written)
+  const npDraftHref = (threadId) => { const u = new URL(location.href); for (const k of ['sl-variants', 'sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(k); u.hash = ''; u.searchParams.set('sl-np', threadId); return u.href; };
+  async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
+    const w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return w;
+    const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}) }).catch(() => null);
+    const t = S.threads.find((y) => y.id === threadId); const e = t && [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy); if (e && r?.written) { e.newPage.written = r.written; render(); }
+    track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch }); return w; }
+  // in the new page's thread: its draft, opened or saved from there; once written, where
+  const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
+    return np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
+      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`; };
   function npOpen() { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
     const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New page'); let edited = false;
     d.innerHTML = `<h2>New page</h2><textarea placeholder="What the page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are." aria-label="What the page is for"></textarea>
       <div class="np-files"></div><label class="np-path">Path <input type="text" spellcheck="false" aria-label="The new page's path" value="${esc(`${npBase()}/new-page`)}"></label>
-      <p class="np-note">Stardust writes it there and previews it, never publishes it. Blocks the page needs that the site lacks are made too, on a branch of their own.</p>
+      <p class="np-note">Stardust makes it as a draft, drawn on this page for you to look at. Save it to DA when you are happy with it: it is written there and previewed, never published, and blocks the page needs that the site lacks go on a branch of their own.</p>
       <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
     const ta = d.querySelector('textarea'), path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
     const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}</span>`).join(''); };
@@ -1509,22 +1521,27 @@
     for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
     const close = () => { d.remove(); XR.np = null; delete S.attach[t.id]; }; d.querySelector('[data-np=cancel]').onclick = close;
-    const say = (html) => { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${html}</li>`); };
+    const say = (html) => { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${html}</li>`); log.scrollTop = log.scrollHeight; };
     go.onclick = async () => { const intent = ta.value.trim(); if (!intent) return ta.focus(); let p = path.value.trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) { toast('The path: lowercase words joined by hyphens, starting with /.', 5000); return path.focus(); }
       if ((S.attach[t.id] || []).some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
       go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
       const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
       let th = null; const entries = []; let failed = '';
       await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
-        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
+        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry);
+          { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) { tt.entries.push(ev.entry); render(); } } // its card shows the run as it goes (the draft's actions with the page)
+          if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
         else if (ev.type === 'error') failed = ev.message; });
       if (forwardedOut) return; const np = [...entries].reverse().find((e) => e.newPage)?.newPage; if (!np) { say(failed ? `It stopped: ${esc(failed)}` : 'No page was made.'); go.disabled = false; ta.readOnly = false; path.readOnly = false; return; }
-      // its new blocks, made in this request: their files go with the page
-      const blocks = np.blocks.map((name) => entries.filter((e) => e.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean).map((pr) => ({ name: pr.block.name, js: pr.block.js, css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
-      say('Writing it…'); window.__slNewPage = { path: np.path, html: np.html, images: np.images, blocks }; const w = await api('pages/write', window.__slNewPage).catch((e) => ({ error: String(e?.message || e) }));
-      if (forwardedOut) return; if (w?.error) { say(`It was made, but not written: ${esc(w.error)}`); go.disabled = false; return; }
-      d.querySelector('.np-acts').innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
-      for (const l of w.left || []) say(esc(l)); d.querySelector('[data-np=close]').onclick = close; track('newpage', { blocks: blocks.length, images: np.images.length, branch: !!w.branch }); };
+      // a draft: nothing is written until the creator saves it (its thread keeps it: it can be opened and saved from there later)
+      window.__slNewPage = { path: np.path, threadId: th?.id || null }; // for tests
+      const acts = d.querySelector('.np-acts'); const draftActs = () => { acts.innerHTML = `<p class="np-done">A draft, not written to DA yet.</p><span class="sp"></span><button type="button" data-np="open">Open draft ↗</button><button type="button" data-np="close">Close</button><button type="button" class="go" data-np="save">Save to DA</button>`;
+        acts.querySelector('[data-np=open]').onclick = () => window.open(npDraftHref(th.id), '_blank', 'noopener'); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return;
+          if (w?.error) { say(`Not written: ${esc(w.error)}`); ev.target.disabled = false; return; } for (const l of w.left || []) say(esc(l));
+          acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
+          acts.querySelector('[data-np=close]').onclick = close; }; };
+      if (!th?.id) { say('It was made, but its thread is not there to keep it as a draft.'); go.disabled = false; return; }
+      draftActs(); say(`A draft of <b>${esc(np.path)}</b>: open it to look at it, save it to DA when you are happy with it.`); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true }); };
     xl.append(d); XR.np = d; setTimeout(() => ta.focus(), 0); track('newpage', { open: true }); }
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
   // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
@@ -1682,6 +1699,7 @@
       b.onmouseenter = () => { if (touched()) return; S.reachHl = { tid: t.id, level: b.dataset.reach }; render(); }; b.onmouseleave = () => { if (S.reachHl?.tid === t.id) { S.reachHl = null; render(); } }; });
     c.querySelectorAll('[data-use]').forEach((b) => { b.onclick = () => use(t, b.dataset.use); });
     c.querySelectorAll('[data-sug]').forEach((b) => { b.onclick = () => reply(t, b.dataset.sug); });
+    c.querySelectorAll('[data-npsave]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Writing…'; const w = await npSave(b.dataset.npsave); if (w?.error) { b.disabled = false; b.textContent = 'Save to DA'; toast(`Not written: ${w.error}`, 6000); } else toast(`Written and previewed: ${w.url}`, 5000); }; });
     c.querySelectorAll('[data-show]').forEach((b) => { b.onclick = (ev) => { if (c.classList.contains('min') && !ev.target.closest('.tgl')) { openThread(t); return; } setShown({ [b.dataset.show]: !P[b.dataset.show] }); }; });
     c.querySelectorAll('img[data-src]').forEach(async (im) => { const src = await imgUrl(im.dataset.src); if (src && (!forwardedOut || !apiAddress(src))) setImageSrc(im, src); });
     const en = c.querySelector('.entries'); en.addEventListener('scroll', () => { S.scroll[t.id] = en.scrollTop; if (Date.now() - (en._user || 0) < 800) (S.stuck = S.stuck || {})[t.id] = en.scrollHeight - en.scrollTop - en.clientHeight < 48; }, { passive: true });
@@ -1719,7 +1737,7 @@
     if (e.edit) { const f = e.edit; const ls = f.lines || []; const more = ls.length > 6 ? `<li class="more">+${ls.length - 6} more</li>` : '';
       return `<div class="en">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><span class="src">${f.live ? 'Editing on the page' : 'Edited on the page'}</span><time>${ago(e.updatedAt || e.at)}</time></div>${ls.length ? `<ul class="fgl">${ls.slice(0, 6).map((l) => `<li>${esc(l)}</li>`).join('')}${more}</ul>` : `<p>${esc(e.text)}</p>`}<div class="fgm">${f.edits} edit${f.edits === 1 ? '' : 's'}</div>${acts}</div></div>`; }
     if (e.review) return `<div class="en review">${avatar('stardust')}<div class="b"><div class="who"><b>Stardust</b><time>${ago(e.at)}</time></div><p class="rv">Looked at the result as drawn, to fix what is off.</p></div></div>`;
-    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${planHtml(e)}${handoffLink(e, t)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
+    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${planHtml(e)}${handoffLink(e, t)}${npHtml(t, e)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
   // the next step the agent offers, under the thread's last answer only: a click sends it as the designer's reply
   const sugHtml = (t, e) => (e.suggest?.length && t.entries[t.entries.length - 1] === e && !S.working[t.id] && !t.resolved ? `<div class="sug">${e.suggest.map((s) => `<button data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '');
 
@@ -4868,6 +4886,13 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     { const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(new URL(location.href).searchParams.get('sl-draft') || '');
       if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return toast('That draft is not there any more.', 4000); PV.explain = x.variant; await pvReady(document); await pvDrawDoc(document, x.html);
         if (x.made?.looks?.length || x.made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, x.made), ms); toast(`Draft “${x.variant.title || x.variant.slug}”: drawn by Stardust, not written to DA yet.`, 5000); }).catch(() => {}); }
+    // a new page's draft opened in a tab of its own (?sl-np=<thread>): the page it was started from drawn as the new page, its attached
+    // images and its new blocks too (until it is written, nothing of it is on the site)
+    { const nt = /^[A-Za-z0-9_]{3,60}$/.exec(new URL(location.href).searchParams.get('sl-np') || '')?.[0];
+      if (nt) api('page/draft', { threadId: nt }).then(async (x) => { if (!x?.html) return toast('That new page is not there any more.', 4000); await pvReady(document);
+        let html = x.html; for (const im of x.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(document, html);
+        if (x.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, { looks: [], blocks: x.blocks }), ms); if (x.title) document.title = x.title;
+        toast(x.written ? `The new page ${x.path} is written: ${x.written.url}` : `Draft of the new page ${x.path}: drawn by Stardust, not written to DA yet. Save it from its thread or the New page window.`, 6000); }).catch(() => {}); }
     // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
     if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
       if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});
