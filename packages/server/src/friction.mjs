@@ -36,8 +36,11 @@ const CONSENT = /consent|cookie|onetrust|truste|didomi|usercentrics|cookiebot|gd
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov)(\?|#|$)|\/media_[0-9a-f]+/i;
 const pct = (x) => Math.round(x * 100);
 
-// the block a click is in (the first class of its selector, as the data view reads it), else null: no block, or the site's chrome
-export function blockOf(source) { const s = String(source || '').trim(); if (!s || CHROME_TAG.test(s) || CONSENT.test(s)) return null; return blockOfSource(s); }
+// the block a click is in, else null (no block, or the site's chrome): a region named by an id a person could read (`#hero-section .arrow`,
+// not `#container-1dcd066dbd`), else the first class of its selector, as the data view reads it
+export function blockOf(source) { const s = String(source || '').trim(); if (!s || CHROME_TAG.test(s) || CONSENT.test(s)) return null;
+  const id = /^#([a-z][\w-]*)$/i.exec(s.split(/\s+/)[0])?.[1]; if (id && !GENERATED.test(id) && s.includes(' ')) return blockOfSource(`.${id.toLowerCase()}`);
+  return blockOfSource(s); }
 // the part of the block a click hit, in words: its element (a picture, a link, a button, a heading) or its class without the block's name
 const TAGS = { img: 'picture', picture: 'picture', video: 'video', a: 'link', button: 'button', form: 'form', input: 'field', select: 'field', textarea: 'field', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', p: 'text', span: 'text' };
 const GENERATED = /^(sc|css|jsx|emotion)-[a-z0-9]+$|[0-9a-f]{6,}|\d{3,}/i;

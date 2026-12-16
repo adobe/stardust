@@ -39,6 +39,8 @@ describe('friction from Optel', () => {
   test('a click is placed in its block and part; the chrome and consent are no block', () => {
     assert.equal(blockOf('.cards .cards-card-image img'), 'cards'); assert.equal(blockOf('header a.nav-link'), null); assert.equal(blockOf('dialog button.x'), null); assert.equal(blockOf('#onetrust-banner .x'), null);
     assert.equal(blockOf('.header-wrapper a'), null, 'a block named as the chrome');
+    assert.equal(blockOf('#home-hero-section .arrow'), 'home-hero-section', 'a region named by a readable id'); assert.equal(blockOf('#container-1dcd066dbd .search-input'), 'search-input', 'not by a generated one');
+    assert.equal(blockOf('#site-header .x'), null); assert.equal(blockOf('#hero-home-page-0'), null, 'an id alone names no part');
     assert.equal(partOf('.cards .cards-card-image img', 'cards'), 'picture'); assert.equal(partOf('.cards .cards-card-body', 'cards'), 'card body'); assert.equal(partOf('.cards .sc-1a2b3c4d', 'cards'), 'the block itself', 'no generated class');
     assert.equal(partOf('.teaser button.teaser-more', 'teaser'), 'button'); });
   test('clicks that go nowhere, repeated clicks and a target phones miss, each with its sample; bots, consent and chrome left out', () => {
