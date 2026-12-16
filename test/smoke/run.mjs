@@ -163,6 +163,11 @@ async function demo(browser) {
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
     // the gate compares like with like: findings keyed by kind and element, never numbers or words; a carousel's track is not a spill, a
     // hidden slide is not covered; an icon on a see-through pill over a picture is not judged, one in its ground's colour is
+    // a file given to the variants is evidence by default (read into findings before the run), content with a click on its chip (DESIGNER.md, decided 8)
+    await step('a file given to the variants: evidence by default, content with a click', async () => { await page.locator('.sl-pv-form input[type=file]').waitFor({ state: 'attached', timeout: 15000 });
+      await page.locator('.sl-pv-form input[type=file]').setInputFiles({ name: 'survey.txt', mimeType: 'text/plain', buffer: Buffer.from('Q: what was hard?\nA: finding the rates (4 of 30)') });
+      const chip = page.locator('.sl-pv-files span:not(.pending) button.as'); await chip.waitFor({ timeout: 15000 }); if ((await chip.textContent()) !== 'evidence') throw new Error(`the chip says ${await chip.textContent()}`);
+      await chip.click(); await page.waitForFunction(() => document.querySelector('.sl-pv-files button.as')?.textContent === 'content', null, { timeout: 5000 }); });
     await step('the gate: findings keyed by element; carousels, slides and icons over pictures judged as drawn', async () => {
       const got = await page.evaluate(async () => { const at = async (html, fn) => { const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:500px;border:0';
           fr.srcdoc = `<body style="margin:0">${html}</body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; }); const r = fn(fr.contentDocument); fr.remove(); return r; };

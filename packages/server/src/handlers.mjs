@@ -29,6 +29,7 @@ import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor } from './memorydb.mjs';
 import { findingsOfData, findingsText, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
+import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
@@ -501,10 +502,14 @@ async function variantsMake(ctx, page, body) {
   const followUp = clip(body.followUp, 3000).trim(); if (!followUp) return err('Say what the variants are for.'); const more = clip(body.context, 8000).trim(); const n = Number.parseInt(body.n, 10) > 0 ? Math.min(6, Number.parseInt(body.n, 10)) : null; // none: one for each audience Stardust finds (at most 6)
   // files the creator attached (the board's, as a new page's): their text and pictures go to Stardust with the request
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
-  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // (each file evidence or content: the creator's toggle, else evidence for the variants of a page: attachments.mjs)
+  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, rolesOf(refs, body.refsAs, 'variants')) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
   const data = await ctx.store.get(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`); const threads = await loadThreads(ctx, page.id); const at = now(); const setId = mkId('vs');
   // what the run rests on: the page's usage data as findings, as kept when it was read (read before findings were kept: converted now)
-  const mem = memoryFor(ctx); const kept = (await mem.findings(page.id).catch(() => [])).filter((f) => USAGE.includes(f.source?.kind)); const findings = kept.length ? kept : data ? findingsOfData(data) : [];
+  // and the findings the creator picked from their evidence files before the run (findings/attachments)
+  const mem = memoryFor(ctx); const all = await mem.findings(page.id).catch(() => []); const kept = all.filter((f) => USAGE.includes(f.source?.kind));
+  const picked = new Set((Array.isArray(body.findings) ? body.findings : []).filter((x) => typeof x === 'string')); const fromFiles = all.filter((f) => f.source?.kind === 'attachment' && picked.has(f.id));
+  const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
@@ -568,7 +573,8 @@ async function newPage(ctx, page, body) {
   const intent = clip(body.intent, 8000).trim(); if (!intent) return err('Say what the page is for.');
   const path = String(body.path || ''); if (!PAGE_PATH.test(path) || path.length > 200) return err('The page needs a path: lowercase words joined by hyphens, e.g. /about/our-team.');
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
-  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // (each file content or evidence: the creator's toggle, else content for a new page: attachments.mjs)
+  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, rolesOf(refs, body.refsAs, 'newpage')) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
   const threads = await loadThreads(ctx, page.id); const at = now();
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'New page', title: `New page ${path}`, createdAt: at, newPage: { path },
     entries: [{ id: mkId('e'), author: 'designer', text: intent, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
@@ -916,6 +922,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (body.from === 'skill') { const e = edsOf(url); const sk = e ? ((await ctx.store.get(skillsKey(e))) || []).find((x) => x.id === String(body.skill || '') && x.kind === 'browser-module') : null; if (!sk) return err('No such evidence skill on this site.', 404);
       const { findings: list, left } = evidenceOf({ findings: raw }, sk, { at: now() }); await mem.saveFindings(page.id, { site, replace: ['skill'], sourceIds: [`${sk.id}@${sk.ref}`], list }); return ok({ kept: list.length, left: left.slice(0, 10) }); }
     return err('Say where the findings come from: friction or an evidence skill.'); }
+  // the evidence files the creator attached, read by the model into findings before the run, kept for the page (they take the place of
+  // the last files' findings) and shown to pick from: about a dozen ticked (DESIGNER.md, decided 3 and 6). Content files are not read here
+  if (route === 'findings/attachments') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return err('Reading files needs the model (no model key on this server).', 503);
+    const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
+    const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
+    const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
+    try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: 'Read these attachments into findings.' }] }] });
+      text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); } catch (e) { return err(`The files could not be read: ${clip(e?.message || e, 160)}`, 502); }
+    let path = '/'; try { path = new URL(url).pathname; } catch {} const list = evidenceFindings(text, pk.refs, { at: now(), page: path });
+    await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['attachment'], list }).catch((e) => console.error('[findings]', e?.message || e));
+    return ok({ findings: list.map((f) => ({ id: f.id, kind: f.kind, says: f.says, strength: f.strength, quote: f.quote, file: f.source.id })), picked: picksOf(list) }); }
   // the page's findings as the person's memory keeps them (a run's brief reads them), for the card
   if (route === 'findings') { const bad = needPage(); if (bad) return bad; return ok({ findings: findingsCard(await memoryFor(ctx).findings(page.id).catch(() => [])) }); }
   // the audiences an audiences skill sized in the creator's browser: kept as the page's data for the variants (their brief and facts)
