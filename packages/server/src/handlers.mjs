@@ -495,7 +495,11 @@ async function variantsMake(ctx, page, body) {
   const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
   const data = await ctx.store.get(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`); const threads = await loadThreads(ctx, page.id); const at = now(); const setId = mkId('vs');
   // variants of a variant (the board, a variant selected): that variant's document is the page the run starts from, its sections numbered
-  const fromNode = nodeId(body.from)?.startsWith('variant:') ? body.from : null; const baseE = fromNode ? threads.flatMap((x) => x.entries).reverse().find((x) => x.node === fromNode && x.variant?.html && !x.variant.replacedBy) : null;
+  // (its document: in this space's threads, else in the thread of the space that shared it; an older variant is known by its path)
+  const fromNode = nodeId(body.from)?.startsWith('variant:') ? body.from : null; const isBase = (x) => (x.node === fromNode || `variant:${x.variant?.path}` === fromNode) && x.variant?.html && !x.variant.replacedBy;
+  let baseE = fromNode ? threads.flatMap((x) => x.entries).reverse().find(isBase) : null;
+  if (fromNode && !baseE) { const sh = ((await ctx.store.get(sharedKey(page.id))) || []).find((x) => (x?.variants || []).some((v) => `variant:${v.path}` === fromNode));
+    if (sh) baseE = (await loadThreads({ ...ctx, space: sh.space || '' }, page.id)).find((x) => x.id === sh.threadId)?.entries.slice().reverse().find(isBase) || null; }
   if (fromNode && !baseE) return err('That variant is not here any more.', 404); const basePlain = baseE ? (/<main[^>]*>([\s\S]*)<\/main>/i.exec(baseE.variant.html)?.[1] || '') : '';
   // what the run rests on: the page's usage data as findings, as kept when it was read (read before findings were kept: converted now)
   const mem = memoryFor(ctx); const kept = (await mem.findings(page.id).catch(() => [])).filter((f) => USAGE.includes(f.source?.kind)); const findings = kept.length ? kept : data ? findingsOfData(data) : [];

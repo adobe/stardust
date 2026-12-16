@@ -5004,7 +5004,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const k = e.key.toLowerCase(); if (k === 'd') { e.preventDefault(); cvNavSet(CV.nav?.classList.contains('shut')); } else if (k === 'l') { e.preventDefault(); cvPropsSet(CV.props?.classList.contains('shut')); } }, true);
   // the view of a node: desktop, or its element at a phone's width (DESIGN.md, the selection toolbar's view); kept for this board in this tab
   function bdView(n, dev) { (BD.dev ||= new Map()).set(n.id, dev === 'phone' ? 'phone' : 'desktop'); try { sessionStorage.setItem(`sl:bd-dev:${bdBoardRoot()}`, JSON.stringify([...BD.dev])); } catch {} track('board', { view: dev });
-    if (n.page) pvNodeDevice(n); cvLayout(); bdTools(); }
+    if (n.page) pvNodeDevice(n); cvLayout(); bdTools(); if (!n.page) { BD.touched = true; bdReveal([n.id]); } bdApply(); }
   // Duplicate: a look copied as a look of its own, beside the one it copies (same lineage); a page variant copied as a draft
   const bdCanDup = (n) => n && n.state !== 'making' && ((n.kind === 'look' && !CV.b?.made) || (n.kind === 'variant' && !!n.v));
   async function bdDuplicate(n) { if (n.kind === 'variant') return pvDuplicate(n); const r = await api('elements/duplicate', { node: n.id }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
@@ -5017,7 +5017,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       <div class="frame" data-m="slider"><div class="sc"><div class="pair"><div class="side a"></div><div class="side b"></div></div></div><div class="div" aria-hidden="true"><span class="h">${bdSvg('compare')}</span></div><span class="tag l">${esc(from.name)}</span><span class="tag r">${esc(n.name)}</span></div>`;
     document.body.append(L); BD.cmp = L; const fr = L.querySelector('.frame'), pair = L.querySelector('.pair'), a = L.querySelector('.side.a'), b = L.querySelector('.side.b'); let x = 0.5, hs = [0, 0];
     const fit = () => { const side = fr.dataset.m === 'side'; const fw = fr.clientWidth; const z = Math.min(1, (side ? (fw - 16) / 2 : fw) / W); for (const [i, s2] of [a, b].entries()) { const f = s2.querySelector('iframe'); if (f) { f.style.transform = `scale(${z})`; } s2.style.width = `${W * z}px`; s2.style.height = `${(hs[i] || 600) * z}px`; }
-      pair.style.width = side ? `${2 * W * z + 16}px` : `${W * z}px`; pair.style.height = `${Math.max(hs[0], hs[1], 200) * z}px`; place(); };
+      pair.style.width = side ? `${2 * W * z + 16}px` : `${W * z}px`; pair.style.height = `${Math.max(hs[0], hs[1], 200) * z}px`;
+      // (as tall as what it shows, at most the room there is)
+      fr.style.bottom = 'auto'; fr.style.height = `${Math.max(160, Math.min(L.clientHeight - 92, pair.offsetHeight))}px`; place(); };
     const place = () => { const side = fr.dataset.m === 'side'; b.style.clipPath = fr.dataset.m === 'slider' ? `inset(0 0 0 ${x * 100}%)` : ''; const pw = pair.offsetWidth; L.querySelector('.div').style.left = `${pair.offsetLeft + x * pw}px`; L.querySelector('.div').hidden = side || fr.dataset.m !== 'slider'; };
     for (const [i, [nd, side]] of [[from, a], [n, b]].entries()) { const html = bdSnapHtml(nd.id); if (!html) { side.textContent = 'Not drawn yet'; continue; } const f = bdStill(html, W, (h) => { hs[i] = h; fit(); }, n.page ? pvVh(bdDev(n.id)) : 0); f.style.transformOrigin = '0 0'; side.append(f); }
     const drag = (e) => { const r = pair.getBoundingClientRect(); x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); place(); };
@@ -5035,7 +5037,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const back = from?.path && !from.path.startsWith('/system/') ? from : here;
     const crumbs = [`<a class="sl-cv-back" href="${esc(back.path)}" title="${esc(tab && back === from ? `Back to ${back.title}: its tab (this one closes)` : `Back to ${back.title}`)}">${esc(back.title)}</a>`];
     let name = '', count = '';
-    if (CV.page) { crumbs.length = 0; const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site))}</a>`);
+    if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
       const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const made = all.filter((x) => x.kind === 'variant').length, making = all.length - made;
       count = [made ? `${made} variant${made === 1 ? '' : 's'}` : 'No variants yet', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }

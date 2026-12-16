@@ -506,4 +506,12 @@ describe('variants on the board', () => {
     const r = await post(ctx, 'variants/remove', { setId: a.id, slug: 'for-search-copy' }); assert.deepEqual(r.body.sets.find((x) => x.id === a.id).variants.map((x) => x.slug), ['for-search']);
     assert.equal((await post(ctx, 'variants/remove', { setId: a.id, slug: 'nope' })).status, 404);
   });
+  test('variants of a variant another space shared (or of one made before lineage was kept) start from its document too', async () => {
+    const shared = { id: 'vs_sh', space: 'sp_other', threadId: 't_o', at: 'x', variants: [{ path: '/attend/variants/set-sh/sh', slug: 'sh', url: 'https://main--demo--example.aem.page/attend/variants/set-sh/sh' }] };
+    const other = [{ id: 't_o', kind: 'designer', selector: 'main', label: 'V', createdAt: 'x', entries: [{ id: 'e_o', author: 'stardust', text: 'x', at: 'x', variant: { path: '/attend/variants/set-sh/sh', slug: 'sh', html: '<body><header></header><main><div><p>Shared words.</p></div></main><footer></footer></body>' } }] }];
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [], [`variants-shared:${PID}`]: [shared], [`threads:${PID}:sp_other`]: other } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const calls = [];
+    ctx.engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 1, sub: 1 }); return { convId: 1, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s2) => host.progress(k, s2) }; host.attach(ctx.engine); ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', n: 1, blocks: ['hero'], rendered: DRAWN, from: 'variant:/attend/variants/set-sh/sh' }); for await (const _ of r.stream); });
+    assert.match(calls[0].doc.ownPlain, /Shared words\./); assert.equal(calls[0].doc.from, 'variant:/attend/variants/set-sh/sh');
+  });
 });
