@@ -102,6 +102,13 @@ async function demo(browser) {
       const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').offsetWidth, r: document.querySelector('.sl-cv-props').offsetWidth, vw: innerWidth }));
       if (f.x < l || f.right > vw - r) throw new Error(`fitted at ${f.x}–${f.right}, the panels ${l} and ${vw - r}`);
       await page.locator('.sl-cv-zoom [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame(); if (g.w !== vw) throw new Error(`at 100% the frame is ${g.w} wide, the window ${vw}`); });
+    // blocks assembled: Command-click puts a block below those shown (the same one again: another copy); a plain click shows one again
+    await step('the block canvas: Command-click assembles blocks', async () => { await page.goto(`${API}/blocks?sl-component=teaser`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => document.querySelector('.sl-cv-grid > .sl-cv-cell'), null, { timeout: 15000 }); if (await page.locator('.sl-cv-nav.shut').count()) await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backslash' : 'Control+Backslash');
+      const mod = process.platform === 'darwin' ? 'Meta' : 'Control'; const cells = () => page.evaluate(() => [...document.querySelectorAll('.sl-cv-grid > .sl-cv-cell .sl-cv-area [data-block-name]')].filter((b) => !b.parentElement.closest('[data-block-name]')).map((b) => b.dataset.blockName));
+      for (const b of ['quote', 'quote']) { await page.locator(`.sl-cv-nav a.it[href*="sl-component=${b}"]`).click({ modifiers: [mod] }); await page.waitForTimeout(1200); }
+      const got = await cells(); if (got.join() !== 'teaser,quote,quote') throw new Error(`assembled ${JSON.stringify(got)}`);
+      await page.locator('.sl-cv-nav a.it[href*="sl-component=teaser"]').click(); await page.waitForTimeout(1200); const one = await cells(); if (one.join() !== 'teaser') throw new Error(`a plain click shows ${JSON.stringify(one)}`); });
     // the page variants canvas reads the page as drawn: its blocks with their markup, what a run's looks are written on (the canvas marks the
     // page's body while it is open: the page's blocks are still the page's)
     await step('the page variants canvas finds the page\'s blocks as drawn', async () => { await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
