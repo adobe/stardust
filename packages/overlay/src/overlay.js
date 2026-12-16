@@ -896,6 +896,7 @@
   const pvShown = (v) => !!(v.url || v.draft);
   const pvDraftSrc = (st, v) => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.searchParams.delete('sl-root'); u.hash = ''; u.searchParams.set('sl-df', `${st.id}:${v.slug}`); return u.href; }; // (a frame's: the canvas draws it; sl-draft in a tab of its own draws itself)
   const pvPageUrl = () => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.searchParams.delete('sl-root'); u.hash = ''; return u.href; };
+  const pvMine = (own) => [...(own || []).filter((x) => !x.fromOthers), ...PV.sets.filter((x) => x.fromOthers && !(own || []).some((y) => y.id === x.id))].sort((a, c) => String(a.at).localeCompare(String(c.at)));
   const pvRuns = () => PV.sets.filter((st) => st.variants.some(pvShown) && st.at > pvFrom());
   // The frames: each page whole, at the page's width, side by side to the right (the original first), on the canvas's ground. A frame is kept
   // while its page is the same (zooming moves and scales it, never loads it again). A page on this site's own address is measured to its full
@@ -1076,7 +1077,7 @@
     const base = drafts[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
     const w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
-    const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved }).catch(() => null); PV.sets = r?.sets || PV.sets; pvFrames();
+    const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
     const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say); }
@@ -1094,7 +1095,7 @@
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
   function pvLayout() { if (CV.on && CV.page && CV.stage) cvLayout(); }
   window.__slPieceFindings = (made) => pvPieces(document, made || PV.explain?.made || { looks: [], blocks: [] }).flatMap((pc) => pvPieceFindings(pc, 'this page', innerWidth < 700 ? 'phone' : 'desktop')); // for tests
-  window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; pvFrames(); return PV.sets.length; }; // for tests
+  window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames(); return PV.sets.length; }; // for tests
   // the explain card (C8): what a variant is for, who it is for, the facts it rests on with their numbers, the rules it bends
   function pvWhy(v) { if (!v) return; document.querySelector('.sl-pv-why')?.remove(); const d = document.createElement('div'); d.className = 'sl-pv-why'; d.dataset.slChrome = ''; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Why this variant');
     const lines = String(v.signals || '').split(/\n+/).map((x) => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
@@ -1455,7 +1456,7 @@
     if (undrawn.length) say(`<b>${undrawn.map(esc).join(', ')}</b> could not be drawn here, so ${undrawn.length === 1 ? 'it was' : 'they were'} not checked: open ${undrawn.length === 1 ? 'it' : 'them'} on ${undrawn.length === 1 ? 'its' : 'their'} own before saving.`);
     if (!reverts.length) { if (undrawn.length) return `not checked: ${undrawn.length} draft${undrawn.length === 1 ? '' : 's'} could not be drawn`; say('Checked on a desktop and a phone: nothing broken.'); return 'checked, nothing broken'; }
     const r = await api('variants/revert', { setId, reverts }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) { say(`Something is still broken, and could not be taken back: ${esc(r.error)}`); return 'checked, something still broken'; }
-    PV.sets = r.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); PV.root.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el));
+    PV.sets = r.sets ? pvMine(r.sets) : PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); PV.root.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el));
     say(`Still broken after looking, so taken back (the site's own instead): ${reverts.flatMap((x) => x.why.slice(0, 2).map((w) => `<b>${esc(x.slug)}</b>, ${esc(w)}`)).join('; ')}.`); track('variants', { gate: reverts.length });
     return `checked; ${(r.done || []).length || reverts.length} broken piece${((r.done || []).length || reverts.length) === 1 ? '' : 's'} taken back`; }
   // After a fix, the new pieces are measured again (and pictured, with the extension), on a desktop and on a phone: what is still off goes
@@ -1477,13 +1478,13 @@
     // page draws them from it) and every frame drawn again with them
     const was = PV.sets.find((x) => x.id === setId)?.made; const lookFix = !!revised?.made && JSON.stringify(revised.made) !== JSON.stringify(was || null);
     if (!forwardedOut && lookFix && branch) await pvCode(setId, base, folder, revised.made, say); // the set's branch written again with them
-    if (!forwardedOut && lookFix && !revised.pages?.length) { const r = await api('variants/written', { setId, urls: {}, ...(branch ? { branch } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets.map((x) => (x.id === setId ? { ...x, made: revised.made } : x));
+    if (!forwardedOut && lookFix && !revised.pages?.length) { const r = await api('variants/written', { setId, urls: {}, ...(branch ? { branch } : {}) }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets.map((x) => (x.id === setId ? { ...x, made: revised.made } : x));
       pvFrames(); PV.root?.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el)); say('Fixed after looking: the new looks drawn again in every frame.'); track('review', { variants: true, looks: true }); return 'looked at, its new looks fixed'; }
     if (forwardedOut || !revised?.pages?.length) { if (revised) { say('Nothing changed after looking.'); return 'looked at, nothing to change'; } return ''; }
     // a revised draft is drawn again from its new document; only a variant already saved to DA is written again
-    const toWrite = revised.pages.filter((x) => !x.draft); if (!toWrite.length) { const r = await api('variants', {}, 'GET').catch(() => null); PV.sets = r?.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); say(`Fixed after looking: ${revised.pages.length} draft${revised.pages.length === 1 ? '' : 's'} drawn again.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
+    const toWrite = revised.pages.filter((x) => !x.draft); if (!toWrite.length) { const r = await api('variants', {}, 'GET').catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); say(`Fixed after looking: ${revised.pages.length} draft${revised.pages.length === 1 ? '' : 's'} drawn again.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
     const w = await api('pages/write', { path: base, set: folder, pages: toWrite.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.bust = Date.now(); pvFrames();
+    if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; PV.bust = Date.now(); pvFrames();
     say(`Written again: ${revised.pages.length} fixed after looking.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
   // The site's design system (menu, Design system): what Stardust follows here (read from the site's repository, or uploaded for the site), and
   // a design/ folder uploaded from this computer, kept by Stardust for the site so everyone working on it gets it; or the uploaded one removed.
@@ -4824,7 +4825,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     bdToolsPlace(); }
   // a name whose page runs past the top of the board stays at its top until its page ends (not while pictures are taken)
   function pgStick() { const bt = CV.stage.getBoundingClientRect().top; const s = BD.view.s; for (const n of BD.model) { const el = bdEl(n.id); const l = el?.querySelector(':scope > .sl-bd-lbl'); if (!l || !n.page) continue;
-    const r = el.getBoundingClientRect(); const over = (bt + 10 - r.top) / s, max = r.height / s - 21 - 40; const dy = PG.shooting ? 0 : Math.max(0, Math.min(over, max)); l.style.translate = dy ? `0 ${dy}px` : ''; l.classList.toggle('stuck', dy > 0); } }
+    // (the name is drawn at Stardust's own size at the foot of its row: the row moves by what puts the name, not the row, at the top)
+    const r = el.getBoundingClientRect(); const over = (bt + 10 - r.top) / s - 18 * (1 - 1 / s), max = r.height / s - 21 - 40; const dy = PG.shooting ? 0 : Math.max(0, Math.min(over, max)); l.style.translate = dy ? `0 ${dy}px` : ''; l.classList.toggle('stuck', dy > 0); } }
   // after a pan or a zoom settles, what is pinned to the frames (comments, the selection) is placed again
   const bdSettled = () => { clearTimeout(bdSettled.t); bdSettled.t = setTimeout(() => { if (CV.on) remeasure(); }, 140); };
   // ---------- the board's nodes, in place ----------
@@ -4855,6 +4857,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const fresh = was.size ? model.filter((n) => !was.has(n.id)) : []; if (fresh.length && BD.touched) { bdReveal([...new Set(fresh.flatMap((n) => [n.id, n.parent].filter(Boolean)))]); bdApply(); } }
   function bdReveal(ids) { const b = bdBox(ids); if (!b) return; const room = bdRoom(); const v = BD.view; const L = room.l + 40, R = room.w - room.r - 40, T = 40, B = room.h - BD_BELOW;
     const x0 = b.x0 * v.s + v.x, x1 = b.x1 * v.s + v.x, y0 = b.y0 * v.s + v.y, y1 = b.y1 * v.s + v.y;
+    // whole pages are taller than the window: the board moves to their tops, never its zoom down
+    if (CV.page) { let dx = 0; if (x1 > R) dx = R - x1; if (x0 + dx < L) dx = L - x0; const dy = y0 < T + 30 ? T + 30 - y0 : y0 > B - 120 ? B - 120 - y0 : 0; v.x += dx; v.y += dy; if (dx || dy) BD.fit = false; return; }
     if (x1 - x0 > R - L || y1 - y0 > B - T) { bdFitTo(ids, v.s); return; }
     let dx = 0, dy = 0; if (x1 > R) dx = R - x1; if (x0 + dx < L) dx = L - x0; if (y1 > B) dy = B - y1; if (y0 + dy < T) dy = T - y0; v.x += dx; v.y += dy; if (dx || dy) BD.fit = false; }
   // the connections the board drew from what it knows are kept, so it comes back as it was whatever is recorded later
@@ -4965,7 +4969,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // a page node's own actions: Save to DA, Delete (a draft off the board), More (rename, duplicate, why, its set's code and sharing, runs set aside)
   function pgAct(k, b, n) { const st = n.set; const say = (h) => toast(h.replace(/<[^>]+>/g, ''), 5000);
     if (k === 'da') { if (n.v && !n.v.url) pvSave(st, [n.v]); return null; }
-    if (k === 'del') { if (n.kind !== 'variant' || n.v.url) return null; api('variants/remove', { setId: st.id, slug: n.v.slug }).then((r) => { if (r?.error) return toast(r.error, 5000); PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, c) => String(a.at).localeCompare(String(c.at))); bdSelect(null); pvFrames(); toast(`${n.name} is off the board.`, 3500); }).catch(() => {}); return null; }
+    if (k === 'del') { if (n.kind !== 'variant' || n.v.url) return null; api('variants/remove', { setId: st.id, slug: n.v.slug }).then((r) => { if (r?.error) return toast(r.error, 5000); PV.sets = pvMine(r.sets); bdSelect(null); pvFrames(); toast(`${n.name} is off the board.`, 3500); }).catch(() => {}); return null; }
     if (k !== 'more') return undefined; const runs = PV.sets.filter((x) => x.variants.some(pvShown)); const aside = runs.length - pvRuns().length;
     const code = st?.made && (st.made.looks?.length || st.made.blocks?.length) && !st.fromOthers;
     bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button><button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}Save its new code<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside">${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
@@ -4975,12 +4979,12 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       else if (m === 'why') { bdMenuClose(); pvWhy(n.v); }
       else if (m === 'code') { bdMenuClose(); pvSaveCode(st); }
       else if (m === 'share') { bdMenuClose(); const on = !st.shared; const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return toast(r.error, 5000);
-        PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, c) => String(a.at).localeCompare(String(c.at))); pvFrames(); track('variants', { share: on }); say(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.'); }
+        PV.sets = pvMine(r.sets); pvFrames(); track('variants', { share: on }); say(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.'); }
       else if (m === 'aside') { bdMenuClose(); if (PV.running) return toast('Variants are being made: set them aside once they are done.', 3500); try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} bdSelect(null); pvFrames(); track('variants', { startOver: true }); }
       else if (m === 'back') { bdMenuClose(); try { localStorage.removeItem(pvFromKey()); } catch {} pvFrames(); } }); return null; }
   // a variant duplicated: a draft of its own, beside the one it copies
   async function pvDuplicate(n) { const r = await api('variants/duplicate', { setId: n.set.id, slug: n.v.slug }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; if (r?.error) { toast(`It was not duplicated: ${r.error}`, 5000); return; }
-    PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, c) => String(a.at).localeCompare(String(c.at))); track('board', { duplicate: 'variant' }); BD.touched = true; pvFrames();
+    PV.sets = pvMine(r.sets); track('board', { duplicate: 'variant' }); BD.touched = true; pvFrames();
     const id = `variant:${r.path}`; setTimeout(() => { if (bdNode(id)) { bdSelect(id); bdReveal([id]); bdApply(); } }, 300); }
   // the page's board, started: the page and its runs' variants as nodes, then its usage data read into its panel
   async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); try { PG.first = localStorage.getItem('sl:pg-first') === '1'; PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
