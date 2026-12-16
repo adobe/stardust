@@ -1178,8 +1178,9 @@
     // files (720 of them) only when the daily ones give too few views to size
     const load = (last, granularity) => o.loadBundles({ domain: acc.domain, domainKey: acc.key, last, granularity, filter: (b) => same(o.pathOf(b)) === acc.path,
       onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} ${granularity === 'day' ? 'days' : 'hours'}</p>`; } });
-    // a large site's week of daily files is enough (and quick); a smaller site's month, then its hourly files, until there are enough views
-    let res = null, views = [], days = 30; for (const [last, g, n] of [['7d', 'day', 7], ['30d', 'day', 30], ['30d', 'hour', 30]]) { res = await load(last, g); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); days = n; if (views.length >= 300) break; }
+    // a large site's last day of daily files is enough (one file, subsampled, still thousands of this page's views); then a week, a month,
+    // and a month of hourly files, until there are enough views to size
+    let res = null, views = [], days = 30; for (const [last, g, n] of [['1d', 'day', 1], ['7d', 'day', 7], ['30d', 'day', 30], ['30d', 'hour', 30]]) { res = await load(last, g); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); days = n; if (views.length >= 300) break; }
     if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last ${days} days` };
     const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
     const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
@@ -1203,7 +1204,7 @@
   // a selector of tag names only ("button", "nav button") names nothing a person would recognise
   const PV_BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select)(\s+(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select))*$/i;
   function pvAudiencesView(data, el, sk) { const f = data.facts;
-    el.innerHTML = `<details class="sl-pv-usage" open><summary>Who visits <span class="muted">${esc(`${(f.views || 0).toLocaleString()} views in 30 days`)}</span></summary>
+    el.innerHTML = `<details class="sl-pv-usage" open><summary>Who visits <span class="muted">${esc(`${(f.views || 0).toLocaleString()} views in ${f.days || 30} day${f.days === 1 ? '' : 's'}`)}</span></summary>
       <p class="muted">${esc(`${f.sampled} sampled visits of ${data.source.domain}${data.source.path}, sized by ${sk.label}`)}${f.didNothing != null ? `; ${pvPct(f.didNothing)} did nothing on the page` : ''}.</p>
       ${data.flow.links.length ? `<h3>The flow</h3>${pvSankey(data.flow)}` : ''}<h3>Its audiences</h3><table class="sl-pv-blocks"><tbody>${data.audiences.map((a) => `<tr><td>${esc(a.label)}${a.lowSample ? ' <span class="muted">(few)</span>' : ''}</td><td><i style="width:${Math.round(a.share * 90)}px"></i> ${pvPct(a.share)}</td><td>${a.didNothing != null ? `${pvPct(a.didNothing)} did nothing` : ''}</td></tr>`).join('')}</tbody></table></details>`; }
   // each of the page's blocks as the site draws it (its first instance: markup trimmed, the CSS rules naming it): a look made for a variant is
@@ -1222,8 +1223,8 @@
     const line = (a, few) => { const clicks = (a.topClicks || []).filter((c) => pvClickOk(c.label)).slice(0, 3); return `- ${a.label}${few && a.lowSample ? ' (few)' : ''}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${clicks.length ? `; top clicks: ${clicks.map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`; };
     // no audience large and certain enough: said, with the few there are as a start, marked as few
     const few = !worth.length ? (data?.audiences || []).filter((a) => a.id !== 'none' && a.share > 0).slice(0, 6) : [];
-    const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in 30 days, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => line(a)).join('\n')}`
-      : data?.audiences?.length ? `Too few visits to size audiences here (${data.facts.sampled} sampled in 30 days): describe them${few.length ? ', or use the cohorts below as a start' : ''}.${few.length ? `\n${few.map((a) => line(a, true)).join('\n')}` : ''}`
+    const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in ${data.facts.days || 30} day${data.facts.days === 1 ? '' : 's'}, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => line(a)).join('\n')}`
+      : data?.audiences?.length ? `Too few visits to size audiences here (${data.facts.sampled} sampled in ${data.facts.days || 30} days): describe them${few.length ? ', or use the cohorts below as a start' : ''}.${few.length ? `\n${few.map((a) => line(a, true)).join('\n')}` : ''}`
       : data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
     const T = { id: `pv_${Date.now()}` };
     w.innerHTML = `<div class="sl-pv-card" hidden></div><div class="sl-pv-ask"><h2>Who are the variants for?</h2>
