@@ -59,3 +59,22 @@ describe('the route', () => {
     assert.equal((await quiet(() => post(ctx, 'page/new', { intent: 'x', path: '/About Us' }))).status, 400);
     const off = makeCtx(); assert.equal((await quiet(() => post(off, 'page/new', { intent: 'x', path: '/a' }))).status, 409); });
 });
+
+describe('a new page is a draft until it is saved', () => {
+  const made = () => ({ ...thread(), entries: [...thread().entries,
+    { id: 'e_b', author: 'stardust', text: 'a block', at: 'x', proposal: { id: 'p_b', block: { name: 'team-grid', title: 'Team grid', note: 'n', js: 'export default function decorate() {}', contract: '{}', md: '# Team grid' }, ops: [{ op: 'style', css: '.team-grid { display: grid; }' }] } },
+    { id: 'e_p1', author: 'stardust', text: 'first', at: 'x', newPage: { path: '/about/team', title: 'Team', html: '<body><main><div>old</div></main></body>', blocks: [], images: [], replacedBy: 'e_p2' } },
+    { id: 'e_p2', author: 'stardust', text: 'second', at: 'x', newPage: { path: '/about/team', title: 'Team', description: 'd', html: '<body><main><div><div class="team-grid"></div></div></main></body>', blocks: ['team-grid'], images: IMAGES } }] });
+  test('its draft: the page as made last, its images, its new blocks with the files a save writes; none for another thread', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [made()] } }); const r = await post(ctx, 'page/draft', { threadId: 't_n' }); assert.equal(r.status, 200);
+    assert.equal(r.body.threadId, 't_n'); assert.equal(r.body.path, '/about/team'); assert.match(r.body.html, /team-grid/); assert.deepEqual(r.body.images, IMAGES); assert.equal(r.body.written, undefined);
+    assert.deepEqual(r.body.blocks, [{ name: 'team-grid', title: 'Team grid', note: 'n', js: 'export default function decorate() {}', css: '.team-grid { display: grid; }', contract: '{}', md: '# Team grid' }]);
+    assert.equal((await post(ctx, 'page/draft', { threadId: 't_other' })).status, 404); });
+  test('written: where, recorded on the page as made last and given back with its draft; an address that is not one is refused', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [made()] } });
+    assert.equal((await post(ctx, 'page/written', { threadId: 't_n', href: 'javascript:x()' })).status, 400);
+    const r = await post(ctx, 'page/written', { threadId: 't_n', href: 'https://main--site--org.aem.page/about/team', branch: 'sl-np-team' }); assert.equal(r.status, 200);
+    const e = (await stored(ctx))[0].entries.find((x) => x.id === 'e_p2'); assert.equal(e.newPage.written.url, 'https://main--site--org.aem.page/about/team'); assert.equal(e.newPage.written.branch, 'sl-np-team');
+    assert.equal((await stored(ctx))[0].entries.find((x) => x.id === 'e_p1').newPage.written, undefined);
+    assert.equal((await post(ctx, 'page/draft', { threadId: 't_n' })).body.written.url, 'https://main--site--org.aem.page/about/team'); });
+});
