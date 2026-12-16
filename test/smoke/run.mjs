@@ -17,7 +17,7 @@
 // A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'; import http from 'node:http';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
@@ -210,10 +210,54 @@ const SHARED_PROBE = (S) => ({ modules: Object.keys(S).sort().map((k) => `${k}:$
   sections: S.newpage.topDivs('<div><h1>A</h1></div><div><div class="cards"><div><div>x</div></div></div></div>').length,
   usage: S.usage.usageOf(['<div><div class="cards"><div><div>x</div></div></div></div>']), script: S.checks.scriptFindings('eval("x")'),
   css: S.scope.scopeCss('h1 { color: red; }', 'hero'), tokens: S.designPack.tokensOf({ color: { ink: { $value: '#000' } } }), optel: typeof S.optel.loadBundles });
+// A site of its own for the extension's named operations (packages/extension/ops.js), on this machine: a page and its .plain.html pages,
+// a skill's module (as the skills' CDN would serve it), and a day of Optel bundles that answer only to the right key. The extension is built
+// with --test-sources pointing at it (its sandbox's policy lets this origin in, as it lets the CDN in).
+const KEY = 'smoke-optel-key'; const LEAK = { hits: 0 }; const NOW = new Date().toISOString();
+const BUNDLE = (path, clicks, ua = 'desktop:mac') => ({ id: Math.random().toString(36).slice(2), url: `https://www.example.com${path}`, time: NOW, timeSlot: NOW, userAgent: ua, weight: 100, events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target = '']) => ({ checkpoint: 'click', source, target }))] });
+const BUNDLES = [...Array(12)].map(() => BUNDLE('/', [['.cards .cards-card-image img'], ['.cards a', 'https://www.example.com/a']])).concat([BUNDLE('/elsewhere', [['.cards .cards-card-image img']])]);
+const SKILL_MOD = (origin) => `export async function run({ page, optel, progress }) { const { bundles } = await optel.loadBundles({ last: '1d', granularity: 'hour' }); progress('read');
+  let net = 'blocked'; try { await fetch('${origin}/leak'); net = 'open'; } catch {}
+  return { findings: [{ id: 'f_smoke001', kind: 'traffic', says: optel.weightOf(bundles) + ' views of ' + page.path + ', network ' + net, strength: 'measured', numbers: [{ name: 'views', value: optel.weightOf(bundles), of: 'the page', sampled: bundles.length }] }] }; }`;
+const SITE_PAGES = { '/index': '<div><div class="cards"><div><div><picture><img src="./media_1234abcd.jpg" width="900" alt="Spring"></picture></div><div><h3>Spring offers for everyone</h3><a href="/a">Go</a></div></div></div></div>',
+  '/a': '<div><div class="hero dark"><div><div><h1>A</h1></div></div></div></div>' };
+function fixtures() { return new Promise((ok) => { const srv = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'); const send = (code, type, body) => { r.writeHead(code, { 'content-type': type, 'access-control-allow-origin': '*' }); r.end(body); };
+  if (u.pathname === '/leak') { LEAK.hits += 1; return send(200, 'text/plain', 'x'); }
+  if (u.pathname === '/page') return send(200, 'text/html', '<!doctype html><title>p</title><main><div class="cards"><div class="cards-card-image"><img alt="Spring offers" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div><a href="/a">Go</a></div></main>');
+  if (u.pathname === '/query-index.json') return send(200, 'application/json', JSON.stringify({ data: [{ path: '/' }, { path: '/a' }] }));
+  const plain = /^(.*)\.plain\.html$/.exec(u.pathname); if (plain && SITE_PAGES[plain[1]]) return send(200, 'text/html', SITE_PAGES[plain[1]]);
+  if (u.pathname === '/gh/owner/smoke-skills@abcdef1/run.js') return send(200, 'text/javascript', SKILL_MOD(`http://${q.headers.host}`));
+  if (u.pathname.startsWith('/bundles/www.example.com/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(`/${NOW.slice(11, 13)}`) && u.pathname.includes(NOW.slice(0, 10).replace(/-/g, '/')) ? BUNDLES : [] })); }
+  send(404, 'text/plain', ''); }); srv.listen(0, '127.0.0.1', () => ok({ srv, origin: `http://127.0.0.1:${srv.address().port}` })); }); }
+const OPS = {
+  // a skill in the sandbox (an offscreen document's sandboxed frame, a Worker in it): its reads through the background, which adds the key
+  async skill({ sw, fx }) { const acc = { domain: 'www.example.com', path: '/', key: KEY };
+    const r = await sw.evaluate(async (acc) => { const sk = { id: 'smoke', kind: 'browser-module', slot: 'evidence', repo: 'owner/smoke-skills', ref: 'abcdef1', label: 'Smoke', files: { module: 'run.js' } }; const p = [];
+      const r = await stardustOps.runSkill(sk, acc, (t) => p.push(t)); return { r, p, checked: stardustShared.skills.evidenceOf(r.result, sk) }; }, acc);
+    if (!r.r?.result) throw new Error(`the skill did not run: ${JSON.stringify(r.r).slice(0, 200)}`);
+    if (r.checked.findings[0]?.says !== '1200 views of /, network blocked') throw new Error(`unexpected: ${JSON.stringify(r.checked).slice(0, 200)}`);
+    if (r.checked.findings[0].source.id !== 'smoke@abcdef1' || r.p[0] !== 'read' || LEAK.hits) throw new Error(`source, progress or network wrong: ${JSON.stringify(r).slice(0, 200)} (leaks ${LEAK.hits})`);
+    if (await sw.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length)) throw new Error('the offscreen document stayed open'); },
+  // friction read in the background, named from the page in the tab; the key never in the page
+  async friction({ sw, ctx, fx }) { const page = await ctx.newPage(); await page.goto(`${fx.origin}/page`);
+    const r = await sw.evaluate(async ([url, key]) => { const [tab] = await chrome.tabs.query({ url }); return stardustOps.frictionRead({ domain: 'www.example.com', path: '/', key }, null, tab); }, [`${fx.origin}/page`, KEY]);
+    const f = r.findings?.find((x) => x.where?.selector === '.cards .cards-card-image img'); if (!f) throw new Error(`no friction found: ${JSON.stringify(r).slice(0, 200)}`);
+    if (!/"Spring offers" \(the picture in the cards block\)/.test(f.says) || f.numbers[0].sampled < 8) throw new Error(`not named for people: ${f.says}`);
+    if ((await page.content()).includes(KEY)) throw new Error('the key reached the page'); await page.close(); },
+  // through the bridge, as the overlay asks: the site's map crawled in the tab; the Optel key and another site refused
+  async bridge({ sw, ctx, fx }) { const page = await ctx.newPage(); await page.goto(`${fx.origin}/page`);
+    await sw.evaluate(async (url) => { const [tab] = await chrome.tabs.query({ url }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, `${fx.origin}/page`);
+    const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; addEventListener('message', (e) => { if (e.data?.__sl === 'res' && e.data.id === id && e.data.done) ok(e.data); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
+    const crawl = await ask({ op: { name: 'crawl', url: `${fx.origin}/page` } }); if (crawl.result?.record?.pages !== 2 || !crawl.result.record.usage.cards) throw new Error(`the crawl: ${JSON.stringify(crawl).slice(0, 200)}`);
+    if (crawl.result.record.content[0].items[0]?.title !== 'Spring offers for everyone') throw new Error('the crawl\'s content');
+    const other = await ask({ op: { name: 'crawl', url: 'https://www.example.org/' } }); if (!/own site/.test(other.error || '')) throw new Error(`another site was not refused: ${JSON.stringify(other).slice(0, 120)}`);
+    const key = await ask({ url: `${API}/api/optel/access`, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' } }); if (!/extension's own/.test(key.error || '')) throw new Error(`optel/access was forwarded for the page: ${JSON.stringify(key).slice(0, 120)}`);
+    await page.close(); },
+};
 async function extension() { const s0 = Date.now(); const label = "the extension's background loads the shared modules, which answer as the server's";
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-ext-')); const ext = path.join(dir, 'ext'); let ctx = null;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-ext-')); const ext = path.join(dir, 'ext'); let ctx = null; const fx = await fixtures();
   try {
-    await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
+    await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-sources', fx.origin, '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
       p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.trim().split('\n')[0]}`)))); });
     ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }).catch(() => { throw new Error('the background did not start (an import it could not load?)'); });
@@ -222,8 +266,12 @@ async function extension() { const s0 = Date.now(); const label = "the extension
     if (JSON.stringify(there) !== JSON.stringify(here)) throw new Error(`in the extension ${JSON.stringify(there).slice(0, 160)}, in Node ${JSON.stringify(here).slice(0, 160)}`);
     if (there.optel !== 'function' || there.sections !== 2) throw new Error(`unexpected answers: ${JSON.stringify(there).slice(0, 160)}`);
     steps.push({ label, ok: true, ms: Date.now() - s0 });
+    for (const [k, name] of [['skill', 'the extension runs a skill in its sandbox (a Worker apart from the page, no network): its Optel reads through the background, which adds the key'],
+      ['friction', 'friction read in the background from the page\'s Optel bundles, named from the page itself; the key never in the page'],
+      ['bridge', 'through the bridge: the site\'s map crawled in the tab; another site and the Optel key refused']]) {
+      const t0 = Date.now(); try { await OPS[k]({ sw, ctx, fx }); steps.push({ label: name, ok: true, ms: Date.now() - t0 }); } catch (e) { steps.push({ label: name, ok: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0] }); } }
   } catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); }
-  finally { await ctx?.close().catch(() => {}); await rm(dir, { recursive: true, force: true }); } }
+  finally { await ctx?.close().catch(() => {}); fx.srv.close(); await rm(dir, { recursive: true, force: true }); } }
 
 const api = await startApi();
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
