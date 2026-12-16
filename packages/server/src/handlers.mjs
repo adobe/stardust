@@ -27,12 +27,13 @@ import { list as boardList, save as boardSave, remove as boardRemove, pack as bo
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor } from './memorydb.mjs';
+import { findingsOfData, findingsText, findingsCard, intentOf, intentId, checkIntent } from './findings.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
-import { dataView, signalsText } from './signals.mjs';
+import { dataView } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
@@ -427,7 +428,7 @@ const setPath = (setId) => `set-${String(setId).toLowerCase().replace(/[^a-z0-9]
 const varKey = (ctx, pid) => `variants:${pid}${ctx.space ? `:${ctx.space}` : ''}`;
 // a variant's record, for its own page (why it is there, and the looks and blocks made for it, drawn there until their code is on the site)
 const ofKey = (site, path, space) => `variantof:${site.org}/${site.site}${path}${space ? `:${space}` : ''}`;
-const variantRecord = (url, set, v) => ({ page: url.split(/[?#]/)[0], ...v, html: undefined, made: usedMade(set.made || { looks: [], blocks: [] }, [v]) });
+const variantRecord = (url, set, v) => ({ page: url.split(/[?#]/)[0], ...v, html: undefined, made: usedMade(set.made || { looks: [], blocks: [] }, [v]), findings: set.findings, intent: set.intent });
 // Sharing a set before its code is on GitHub: a copy of it in the page's shared list, which every space's canvas reads, and each variant's
 // record under a key of no space ("::shared", which no space name can make), which every space's variant page reads; unshared, both go
 const sharedKey = (pid) => `variants-shared:${pid}`;
@@ -435,12 +436,17 @@ async function shareSync(ctx, pid, url, set) { const on = !!set.shared; const li
   await ctx.store.put(sharedKey(pid), [...list.filter((x) => x?.id !== set.id), ...(on ? [{ ...copy, space: ctx.space || '' }] : [])].slice(-20));
   const site = edsOf(url); if (site) for (const v of set.variants || []) await ctx.store.put(`${ofKey(site, v.path, '')}::shared`, on ? variantRecord(url, set, v) : null); }
 const varsBase = (url) => { const p = new URL(url).pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, ''); return `${p}/variants`; };
+// The page's usage data as findings (findings.mjs), kept by the memory's store (the person's): they take the place of what the page's usage
+// data gave before. A run's brief reads them; a failure to keep them never stops the data view.
+const USAGE = ['optel', 'skill'];
+async function keepFindings(ctx, url, pid, data) { const list = findingsOfData(data);
+  try { await memoryFor(ctx).saveFindings(pid, { site: siteOf(url, ctx.profiles), replace: USAGE, list }); } catch (e) { console.error('[findings]', e?.message || e); } return list; }
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
 // the default follow-up; kept for the generation that follows
 function variantsData(ctx, page, url, body) { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
   return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60);
     for await (const ev of optelRead(ctx, { ...src, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
-      const data = { ...dataView(ev.pack, { blocks: order }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); yield { type: 'data', data }; } })() }; }
+      const data = { ...dataView(ev.pack, { blocks: order }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data); yield { type: 'data', data }; } })() }; }
 // N variants (3 by default) in a thread of the page: the creator's follow-up and context, the data's facts; the blocks they need, then each variant
 // What a run wrote, as it streamed it. A thread read from the store right after a run can be the thread as it was before (a Worker's KV
 // serves a stale copy for up to a minute), so what the run streamed is added to what the store reads: nothing it made goes missing.
@@ -476,10 +482,15 @@ async function variantsMake(ctx, page, body) {
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
   const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
   const data = await ctx.store.get(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`); const threads = await loadThreads(ctx, page.id); const at = now(); const setId = mkId('vs');
+  // what the run rests on: the page's usage data as findings, as kept when it was read (read before findings were kept: converted now)
+  const mem = memoryFor(ctx); const kept = (await mem.findings(page.id).catch(() => [])).filter((f) => USAGE.includes(f.source?.kind)); const findings = kept.length ? kept : data ? findingsOfData(data) : [];
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
-    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, signals: data ? signalsText(data) : '', pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, signals: findings.length ? findingsText(findings) : '', pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    // the creator's request is the run's intent (stated, chosen), resting on the findings: kept with the person's memory, named in the set
+    const site = siteOf(url, ctx.profiles); const intent = intentOf({ id: intentId('variants', page.id, setId), says: followUp, reach: 'page', where: { site: site || undefined, page: doc.path }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
+    if (!intent.error && !checkIntent(intent, findings).length) await mem.saveIntent(page.id, intent, { site }).catch((e) => console.error('[intents]', e?.message || e));
     const usage = await usageForUrl(ctx.store, doc.url); const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often):\n${usageText(usage)}` : '';
     // the page's own content as the creator's browser read it (it has the site's login, when there is one), else read here
     const ownPlain = typeof body.plain === 'string' && body.plain.length > 20 ? body.plain.slice(0, 400000) : ''; if (ownPlain) doc.ownPlain = ownPlain;
@@ -495,7 +506,7 @@ async function variantsMake(ctx, page, body) {
     // the page as it is drawn (step 5): its outline as measured on the canvas, and with the extension pictures of it
     const outline = (Array.isArray(body.outline) ? body.outline : []).map((x) => clip(x, 400)).filter(Boolean).slice(0, 26); const seen = reviewOf({ images: (Array.isArray(body.pictures) ? body.pictures : []).slice(0, 3) })?.images || [];
     const drawn = `${outline.length ? `\n\nThe page as it is drawn, measured (its sections numbered as above):\n${outline.join('\n')}` : ''}${seen.length ? `\n\n${seen.length} picture${seen.length === 1 ? '' : 's'} of the page as it is drawn come${seen.length === 1 ? 's' : ''} with this request.` : ''}`;
-    const text = `The creator's intent for the variants:\n${followUp}${secs}${drawn}${how}${more || pk?.refs.length ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change)${pk?.refs.length ? `, in their words${more ? '' : ' (none)'} and in the ${pk.refs.length} file${pk.refs.length === 1 ? '' : 's'} attached below` : ''}: cite it as given, never extend it with invented figures:\n${more}` : ''}${data ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
+    const text = `The creator's intent for the variants:\n${followUp}${secs}${drawn}${how}${more || pk?.refs.length ? `\n\nWhat the creator knows, given from elsewhere (data, groups, a campaign, what must not change)${pk?.refs.length ? `, in their words${more ? '' : ' (none)'} and in the ${pk.refs.length} file${pk.refs.length === 1 ? '' : 's'} attached below` : ''}: cite it as given, never extend it with invented figures:\n${more}` : ''}${findings.length ? '' : '\n\n(There is no usage data for this page: the variants rest only on what the creator gave.)'}`;
     const pics = seen.flatMap((im) => [{ type: 'text', text: im.label || 'The page as it is drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }]);
     const input = (Array.isArray(files) && files.length) || pics.length ? [{ type: 'text', text }, ...(Array.isArray(files) ? files : []), ...pics] : text;
     const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
@@ -503,7 +514,7 @@ async function variantsMake(ctx, page, body) {
     // (each a draft: nothing is written to DA until the creator saves it, variants/written)
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
     // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
+    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     yield { type: 'set', set: sets.at(-1) }; })() };
 }
 async function variantsReview(ctx, page, body) {
@@ -861,7 +872,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
   // the audiences an audiences skill sized in the creator's browser: kept as the page's data for the variants (their brief and facts)
   if (route === 'variants/audiences') { const bad = needPage(); if (bad) return bad; const d = audiencesOf(body.data); if (!d) return err('No audiences to keep.');
-    await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); return ok({ ok: true, audiences: d.audiences.length }); }
+    await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); const fs = await keepFindings(ctx, url, page.id, d); return ok({ ok: true, audiences: d.audiences.length, findings: fs.length }); }
   // the creator's browser answers a run's read of a site behind a login (the relay, engineHost)
   if (route === 'engine/relay') { if (!ctx.engine?.relay) return err('Stardust\'s engine is off on this server.', 409); const a = { status: body.status, body: typeof body.body === 'string' ? body.body : null, type: body.type };
     const got = await Promise.resolve(ctx.engine.relay(String(body.id || ''), a)).catch(() => false); return ok({ ok: !!got }); }

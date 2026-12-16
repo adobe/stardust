@@ -11,7 +11,8 @@
  */
 // Skills plugged into Stardust Live: a site's own way of thinking at a named point of the flow (a slot), from an Agent Skill in a git
 // repository pinned to a commit. The first slot is `audiences`: who visits a page, from its real traffic, sized by the skill in the
-// creator's browser (which reads the data with what it has access to) and given to the variants as their brief and their facts.
+// creator's browser (which reads the data with what it has access to) and kept as the page's findings (findings.mjs), the variants'
+// brief and facts.
 // Stardust keeps the flow and its checks; a skill informs a run, it never bypasses them.
 export const SLOTS = ['audiences'];
 // how an audiences skill is run in the browser: `optel-cohorts` loads an Optel client and a sizing function from the skill's repository
