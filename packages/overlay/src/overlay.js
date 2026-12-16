@@ -4502,7 +4502,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       out.push({ id, kind: 'look', cls, i, name: st.names[id] || d?.title || (lk?.label || cvWords(cls)).replace(/ · new$/, '').replace(/^Default · /, ''), parent: st.from[id] || lin.get(id) || d?.from || byCls || `block:${CV.id}`,
         state: d ? 'making' : st.review[id] || 'draft', skeleton: !!d && !d.css, what: d?.what || '' }); });
     // a request under way that has not named what it makes yet: one pending node under what it was asked from
-    for (const [tid, a] of asking) if (![...(CV.drafts?.values() || [])].some((d) => d.thread === tid)) out.push({ id: `pending:${tid}`, kind: 'making', pending: true, tid, name: 'Planning', parent: a.from, state: 'making', what: a.text });
+    for (const [tid, a] of asking) if (![...(CV.drafts?.values() || [])].some((d) => d.thread === tid)) out.push({ id: `pending:${tid}`, kind: 'making', pending: true, tid, name: 'Planning', parent: a.from || out[0].id, state: 'making', what: a.text });
     // the tree: a parent that is not on the board is the root; nothing is its own ancestor
     const ids = new Set(out.map((n) => n.id)); const byId = new Map(out.map((n) => [n.id, n]));
     for (const n of out) { if (n.parent && !ids.has(n.parent)) n.parent = out[0].id; for (let p = byId.get(n.parent), k = 0; p && k < 50; p = byId.get(p.parent), k += 1) if (p === n) { n.parent = out[0].id; break; } }
@@ -4519,18 +4519,20 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function bdSkel(n) { let el = BD.skels.get(n.id); if (!el) { el = document.createElement('div'); el.className = 'sl-bd-node'; el.dataset.slChrome = ''; el.innerHTML = '<div class="sl-bd-lbl"></div><div class="sl-bd-card"></div><span class="sl-bd-port in"></span><span class="sl-bd-port out"></span>'; BD.skels.set(n.id, el); }
     const card = el.querySelector('.sl-bd-card');
     if (n.kind === 'new') { if (!card.querySelector('#sl-cv-new')) { card.innerHTML = '<main class="sl-cv-area" id="sl-cv-new"><div class="sl-bd-new"><b>A new block</b><span>Say what it is for, what it shows and how it behaves. Stardust makes it in the site\'s design system.</span><button type="button" class="sl-bd-go">Describe the block</button></div></main>'; card.querySelector('.sl-bd-go').onclick = (e) => { e.stopPropagation(); xrAskBar(); }; } }
-    else { const what = n.what ? esc(n.what.slice(0, 160)) : 'Being made'; if (card.dataset.what !== what) { card.dataset.what = what; card.innerHTML = `<div class="sl-bd-skel" aria-label="Being made"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>`; } }
+    else { const what = n.what ? esc(n.what.slice(0, 160)) : 'Being made'; if (card.dataset.what !== what) { card.dataset.what = what; card.innerHTML = `<div class="sl-bd-skel" aria-label="Being made"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>${n.id === 'block:new' ? '<main class="sl-cv-area" id="sl-cv-new" hidden></main>' : ''}`; } }
     return el; }
   // the label row: the type icon, the name (in full in a tooltip when cut short), the state icon with its words in its tooltip
+  // a node's type: a block, a new block's direction (a block too), a variant (of a block, or of a direction)
+  const bdIcon = (n) => { if (!n.parent) return 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
-    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : words; const key = `${n.kind}|${n.name}|${n.state}|${making}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
-    lbl.innerHTML = `${bdSvg(n.kind === 'look' || (n.kind === 'making' && n.parent) ? 'look' : 'block')}<span class="name">${esc(n.name)}</span><span class="sp"></span><span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
+    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
+    lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span><span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
     requestAnimationFrame(() => { const nm = lbl.querySelector('.name'); if (nm && nm.scrollWidth > nm.clientWidth + 1) lbl.dataset.tip = n.name; else delete lbl.dataset.tip; }); }
   // the out-port's badge: a bare number, its words in the tooltip ("3 directions", "2 variants, 1 being made")
   const bdNoun = (n, kids) => { const k = kids.filter((x) => !x.pending && x.state !== 'making').length, m = kids.length - k; const what = CV.b?.made && !n.parent ? 'direction' : 'variant';
     return [k ? `${k} ${what}${k === 1 ? '' : 's'}` : '', m ? `${m} being made` : ''].filter(Boolean).join(', '); };
   function bdPorts(el, n) { const kids = bdKids(n.id); const pin = el.querySelector('.sl-bd-port.in'), pout = el.querySelector('.sl-bd-port.out'); if (!pin || !pout) return;
-    pin.hidden = !n.parent; pout.hidden = !kids.length; const ic = bdSvg(n.kind === 'look' ? 'look' : 'block');
+    pin.hidden = !n.parent; pout.hidden = !kids.length; const ic = bdSvg('block');
     if (pin.dataset.ic !== ic) { pin.dataset.ic = ic; pin.innerHTML = ic; } const words = bdNoun(n, kids); const key = `${ic}|${kids.length}|${words}`;
     if (pout.dataset.k !== key) { pout.dataset.k = key; pout.innerHTML = `${ic}${kids.length ? `<span class="badge" data-tip="${esc(words)}">${kids.length}</span>` : ''}`; } }
   // ---------- frames at node size ----------
@@ -5147,7 +5149,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     track('canvas', { block: CV.id }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); }
   window.__slCanvas = { state: CV, show: async (picked) => { if (Array.isArray(picked)) CV.picked = picked.filter((i) => CV.b.instances[i]); cvBar(); await cvShow(); return CV.shown?.map((f) => ({ i: f.i, vals: f.vals, cls: f.cls, failed: f.failed, h: f.area.offsetHeight })); } };
   // the board, for tests: its nodes as drawn, the view, a node selected
-  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id) };
+  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), render: () => bdRender() };
   // a normal page of the site: the comment card of a block's part links to the block's component page (the page it came from is the way back)
   // It opens in a new tab, right after this one: this page stays in its tab, the way back is to choose it again. The page it came from
   // travels in the address (#sl-cv-from), since a new tab's session storage starts empty; with the extension, the background opens the tab
