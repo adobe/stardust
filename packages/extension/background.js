@@ -226,7 +226,8 @@ async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { 
 // A variant of a page, opened from the page's variants canvas: in a new tab right after the canvas's, the overlay on it when it has loaded
 // (as the on:<tab> flag does for a reload), so its new looks and blocks are drawn there at once. Only a variant page of the sender's own site.
 async function openVariant(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
-  if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !/\/variants\/[a-z0-9-]+(\/[a-z0-9-]+)?\/?$/.test(u.pathname)) throw new Error('Not a variant of this site.');
+  // (a variant's page, or a draft: the site's own page drawing a variant not written yet, ?sl-draft)
+  if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(/\/variants\/[a-z0-9-]+(\/[a-z0-9-]+)?\/?$/.test(u.pathname) || u.searchParams.has('sl-draft'))) throw new Error('Not a variant of this site.');
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
   try { await chrome.storage.session.set({ [onKey(t.id)]: true }); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }

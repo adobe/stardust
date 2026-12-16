@@ -70,7 +70,13 @@ export function referenceOf({ name, title, note, contract, sample }, day) {
 
 // make_block's arguments, checked: { block: { name, title, note, css, js, contract, md, sample }, findings } or { error }. taken: the site's blocks and
 // contracts a new name must not be (the block being revised, same: its own name is fine)
-export function madeBlock(args, { taken = [], same = null, day = new Date().toISOString().slice(0, 10) } = {}) {
+// A block's looks kept through a revision: the looks its contract declares (default aside) that the previous version styled and this one
+// no longer does (a revision that sent only part of the CSS), and those declared with no rule at all. { dropped: [], unstyled: [] }
+const lookNames = (contract) => (Array.isArray(contract?.looks) ? contract.looks : []).map((l) => (typeof l === 'string' ? l : l?.class || l?.name)).filter((n) => typeof n === 'string' && n && n !== 'default');
+const styles = (css, cls) => new RegExp(`\\.${cls.replace(/[-]/g, '\\-')}(?![\\w-])`).test(String(css || '').replace(/\/\*[\s\S]*?\*\//g, ''));
+export function looksKept(prev, next) { const declared = lookNames(next?.contract); const dropped = declared.filter((c) => prev && styles(prev.css, c) && !styles(next.css, c));
+  return { dropped, unstyled: declared.filter((c) => !dropped.includes(c) && !styles(next?.css, c)) }; }
+export function madeBlock(args, { taken = [], same = null, prev = null, day = new Date().toISOString().slice(0, 10) } = {}) {
   const asked = String(args?.name || ''); const name = BLOCK_NAME.test(asked) && asked.length <= 40 ? asked : kebab(asked);
   if (!name) return { error: 'The block needs a name: lowercase words joined by hyphens, for what it is.' };
   if (RESERVED.has(name)) return { error: `"${name}" is a name the page already uses for something else: name the block for what it is.` };
@@ -81,6 +87,8 @@ export function madeBlock(args, { taken = [], same = null, day = new Date().toIS
   const sm = sampleOf(args.sample, name); if (sm.error) return { error: `${sm.error} Nothing was made.` };
   const { contract, dropped } = contractOf(args.contract, name, title);
   const block = { name, title: contract.title, note, css, js: js || 'export default function decorate() {}', contract, sample: sm.html };
+  // a revision keeps the block's looks: one that drops a look's rules while the contract still declares it is refused (its whole CSS, every look)
+  const kept = looksKept(prev?.name === name ? prev : null, block); if (kept.dropped.length) return { error: `This revision's CSS has no rules for ${kept.dropped.map((c) => `the ${c} look`).join(' and ')}, which the block's contract still declares and its last version styled: send the block's whole CSS, every look in it (to remove a look, take it out of the contract too). Nothing was made.` };
   block.md = referenceOf(block, day);
-  return { block, findings: dropped.length ? [`left out of the contract: ${[...new Set(dropped)].slice(0, 5).join('; ')}`] : [] };
+  return { block, findings: [...(dropped.length ? [`left out of the contract: ${[...new Set(dropped)].slice(0, 5).join('; ')}`] : []), ...(kept.unstyled.length ? [`the contract declares ${kept.unstyled.join(', ')}, which no rule styles yet`] : [])] };
 }

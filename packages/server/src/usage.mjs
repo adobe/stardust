@@ -34,6 +34,13 @@ export function usageOf(pages) {
   return u;
 }
 
+// the usage with a page's own blocks counted in (a variant is made from its page: its own ways of writing a block are the site's, whether or
+// not the site's map read it); a copy, the usage itself unchanged
+export function withPage(usage, html) { if (!html) return usage; const u = JSON.parse(JSON.stringify(usage || {})); const own = usageOf([html]);
+  for (const [name, x] of Object.entries(own)) { const y = u[name] ||= { total: 0, combos: {}, examples: {} }; y.total += x.total;
+    for (const [k, n] of Object.entries(x.combos)) { y.combos[k] = (y.combos[k] || 0) + n; if (!y.examples[k]?.length) y.examples[k] = x.examples[k]; } }
+  return u; }
+
 // a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null.
 // fresh: looks made in the same run ({ block, class }): new design, on top of a way the site does write the block
 export function offPattern(usage, name, looks, { fresh = [] } = {}) {
@@ -64,13 +71,16 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
   return usageRecordOf(pages);
 }
 // the site's record from its pages' authored markup ({ path, html }), read by the server or, for a site behind a login, by the creator's browser
-export function usageRecordOf(pages) { const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path));
-  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), at: new Date().toISOString() }; }
+// where: the pages each block is on (four at most, in the order read), for a canvas to draw a block that is not on the page it is opened on
+export function usageRecordOf(pages) { const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path)); const where = {};
+  for (const x of own) for (const b of new Set(blocksIn(x.html).map((y) => y.name))) { const w = where[b] ||= []; if (w.length < 4) w.push(x.path); }
+  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), where, at: new Date().toISOString() }; }
 
 // the usage of a page's site, from the store when read in the last day
 export async function siteUsage(ctx, site, origin, path, { fetch: get } = {}) {
-  const key = `blockusage2:${site}`; const had = await ctx.store.get(key); if (had?.usage && Date.now() - Date.parse(had.at) < 86400e3) return had;
-  const fresh = await readUsage({ origin, path, ...(get ? { fetch: get } : {}) }); if (fresh.pages) await ctx.store.put(key, fresh); return fresh;
+  // (a record from before where was kept is read again; one that cannot be read again, a site behind a login, stays as it was)
+  const key = `blockusage2:${site}`; const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return had;
+  const fresh = await readUsage({ origin, path, ...(get ? { fetch: get } : {}) }); if (fresh.pages) { await ctx.store.put(key, fresh); return fresh; } return had?.usage ? had : fresh;
 }
 
 // what the agent reads: how the site uses one block, with its examples

@@ -120,7 +120,7 @@
   // site: the changes made for every page of the site (block code, shared styles), from the API; reach: the level picked on each comment's card
   const S = { rdOpt: {}, page: null, threads: [], views: [], viewId: null, pending: {}, scroll: {}, open: null, exp: new Set(), select: false, comments: false, round: new Set(), visible: true, working: {}, menu: null, save: false, board: [], attach: {}, strip: {}, incoming: {}, site: [], reach: {}, edit: null };
   // the component canvas's state (the code is under "the component canvas")
-  const CV = { on: false, id: '', data: null, b: null, picked: [0], zoom: null, docs: false, src: [], frames: new Map(), shown: null, stage: null, gen: 0, links: null, open: null };
+  const CV = { on: false, id: '', data: null, b: null, picked: [0], zoom: null, docs: false, src: [], frames: new Map(), shown: null, stage: null, gen: 0, links: null, open: null, asm: [] };
   let touchAt = 0; const touched = () => Date.now() - touchAt < 900; // the last press was a finger (its emulated mouse events follow it)
   // a hosted copy (/s/<host>/<path>, lib/proxy.mjs) keeps the page's real identity: the API gets it, and pages this one opens or frames go through the same copy
   // the page's identity (window.__SL_PAGE_URL when the page is served elsewhere: a hosted copy on the API's origin, or a dev site's page served by the
@@ -822,8 +822,8 @@
 .sl-pv-card{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.sl-pv-card b{font-size:14px}.sl-pv-card span{color:var(--pv-muted);font-size:12.5px;line-height:1.45}.sl-pv-side .sl-pv-card button{align-self:flex-start;margin-top:4px}
 .sl-pv-moments{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.sl-pv-moments li{display:flex;flex-direction:column;gap:2px}.sl-pv-moments li b{font-size:12.5px}.sl-pv-moments span{color:var(--pv-fg,#f5f5f7)!important}.sl-pv-moments i{display:block;font-style:normal;color:var(--pv-muted)}
 .sl-pv-frames{position:absolute;top:var(--pv-top);left:var(--pv-side);right:0;bottom:0;overflow:auto}.sl-pv-world{position:relative}
-.sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600}.sl-pv-frame .hd .sp{flex:1}
-.sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
+.sl-pv-frame{position:absolute;display:flex;flex-direction:column;gap:8px}.sl-pv-frame .hd{display:flex;gap:10px;align-items:baseline;min-width:0;height:18px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:#151e42;white-space:nowrap}.sl-pv-frame .hd b{font-weight:600;min-width:2.5em;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}.sl-pv-frame .hd{overflow:hidden}.sl-pv-frame .hd .sp{min-width:4px}.sl-pv-frame .hd a,.sl-pv-frame .hd button,.sl-pv-frame .hd .sl-pv-draft{flex:none}.sl-pv-frame.narrow .hd .aud{display:none}.sl-pv-frame.tiny .hd .sl-pv-draft,.sl-pv-frame.tiny .hd [data-save]{display:none}.sl-pv-frame.tiny .hd{gap:8px}.sl-pv-frame .hd .sp{flex:1}
+.sl-pv-frame .hd .sl-pv-draft{flex:none;padding:1px 7px;border-radius:9px;background:#fff3cd;color:#7a5b00;font-size:11px;font-weight:600;letter-spacing:.02em}.sl-pv-frame .hd .aud{color:#5d6382;overflow:hidden;text-overflow:ellipsis;min-width:0}.sl-pv-frame .hd a,.sl-pv-frame .hd button{all:unset;cursor:pointer;color:var(--pv-sel);font-weight:600}.sl-pv-frame .hd .st{color:var(--pv-sel);font-weight:600}
 .sl-pv-frame .box{position:relative;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(20,30,70,.14),0 8px 28px rgba(21,30,66,.08);cursor:pointer}.sl-pv-frame.sel .box{box-shadow:0 0 0 2px var(--pv-sel),0 8px 28px rgba(21,30,66,.12)}
 .sl-pv-frame.building .box{animation:sl-pv-glow 1.8s ease-in-out infinite}@keyframes sl-pv-glow{0%,100%{box-shadow:0 0 0 2px rgba(61,95,208,.35),0 8px 28px rgba(21,30,66,.08)}50%{box-shadow:0 0 0 4px rgba(61,95,208,.95),0 8px 28px rgba(61,95,208,.28)}}
 .sl-pv-frame.fresh .box{animation:sl-pv-pulse 1.4s ease 1}@keyframes sl-pv-pulse{0%{box-shadow:0 0 0 0 rgba(63,191,127,.95)}60%{box-shadow:0 0 0 18px rgba(63,191,127,0)}100%{box-shadow:0 1px 3px rgba(20,30,70,.14)}}
@@ -841,16 +841,23 @@
     cols.forEach((c, i) => { const tot = c.reduce((a, n) => a + val(n), 0) || 1; const k = (H - gap * Math.max(0, c.length - 1)) / tot; let y = 0; for (const n of c.sort((a, b) => val(b) - val(a))) { const h = Math.max(2, val(n) * k); pos.set(n, { x: xs[i], y, h, k, out: 0, in: 0 }); y += h + gap; } });
     const paths = flow.links.map((l) => { const a = pos.get(l.source), b = pos.get(l.target); if (!a || !b) return ''; const w = Math.max(1, l.value * a.k); const y0 = a.y + a.out + w / 2, y1 = b.y + b.in + w / 2; a.out += w; b.in += w; const x0 = a.x + nw, x1 = b.x, m = (x0 + x1) / 2;
       return `<path d="M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}" stroke="${/left without/.test(l.target) ? '#e27b6b' : '#8fa6ff'}" stroke-opacity=".42" stroke-width="${w}" fill="none"><title>${esc(`${l.source} → ${l.target}: ${pvPct(l.value)} of visits`)}</title></path>`; }).join('');
-    const nodes = [...pos].map(([n, p]) => { const right = p.x > W / 2 + 10; const label = `${n} ${pvPct(val(n))}`; return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${p.y + Math.min(p.h / 2, 10) + 3}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke">${esc(label.length > 34 ? `${label.slice(0, 33)}…` : label)}</text>`; }).join('');
+    // labels: the first column's run right of its bars, the last column's left of theirs, the middle's right of its own; a middle label and a
+    // last-column label at about the same height share the space between those bars, each cut to its half (the whole label on hover)
+    const CH = 5.4; const ly = (p) => p.y + Math.min(p.h / 2, 10) + 3; const span = xs[2] - (xs[1] + nw) - 8;
+    const lastYs = [...pos].filter(([, p]) => p.x === xs[2]).map(([, p]) => ly(p)); const midYs = [...pos].filter(([, p]) => p.x === xs[1] && cols[1].length).map(([, p]) => ly(p));
+    const nodes = [...pos].map(([n, p]) => { const right = p.x > W / 2 + 10; const label = `${n} ${pvPct(val(n))}`; const mid = p.x === xs[1] && !right;
+      const shared = (mid ? lastYs : right && p.x === xs[2] ? midYs : []).some((y) => Math.abs(y - ly(p)) < 12); const max = shared ? Math.max(6, Math.floor((span / 2 - 4) / CH)) : mid || right ? Math.floor(span / CH) : 34;
+      const shown = label.length > max ? `${label.slice(0, max - 1)}…` : label;
+      return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${ly(p)}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke"><title>${esc(label)}</title>${esc(shown)}</text>`; }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Where visits come from, where they click, where they go">${paths}${nodes}</svg>`; }
-  const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('.sl-pv')).map((el) => el.dataset.blockName))];
-  async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); // the page editor's first-use line is not for a canvas try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
+  const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('[data-sl-chrome]')).map((el) => el.dataset.blockName))];
+  async function pvMount() { if (PV.on || forwardedOut) return; PV.on = true; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); /* the page editor's first-use line is not for a canvas */ try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
     if (!document.getElementById('sl-pv-css')) { const st = document.createElement('style'); st.id = 'sl-pv-css'; st.textContent = PV_CSS; document.head.append(st); }
     // the page's width and screen height as it is drawn now: each frame shows the page at that width, its screen-height units as on this screen
     PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.fit = true; PV.zoom = null; PV.h = {};
     const root = document.createElement('div'); root.className = 'sl-pv'; root.dataset.slChrome = ''; PV.root = root; document.body.classList.add('sl-pv');
     const name = /^\/?(index)?$/.test(location.pathname.replace(/\/$/, '')) ? 'Home' : (document.querySelector('main h1')?.textContent || '').trim().slice(0, 60) || location.pathname;
-    root.innerHTML = `<div class="sl-pv-bar"><span class="sl-pv-mark" aria-hidden="true">${CV_MARK}</span><nav class="sl-pv-crumb" aria-label="Breadcrumb"><span>${esc(name)}</span><span class="sep" aria-hidden="true">›</span><strong aria-current="page">Variants</strong></nav><span class="sl-pv-chip sl-pv-count"></span><button type="button" data-pv="earlier" hidden>Earlier runs</button><button type="button" data-pv="over" hidden>Start over</button><button type="button" data-pv="share" hidden title="Let everyone with Stardust on these pages see these variants and their new looks, before their code is on GitHub">Share</button><span class="sp"></span>
+    root.innerHTML = `<div class="sl-pv-bar"><span class="sl-pv-mark" aria-hidden="true">${CV_MARK}</span><nav class="sl-pv-crumb" aria-label="Breadcrumb"><span>${esc(name)}</span><span class="sep" aria-hidden="true">›</span><strong aria-current="page">Variants</strong></nav><span class="sl-pv-chip sl-pv-count"></span><button type="button" data-pv="earlier" hidden>Earlier runs</button><button type="button" data-pv="over" hidden>Start over</button><button type="button" data-pv="save" hidden title="Write these variants to DA and preview them (never published)">Save to DA</button><button type="button" data-pv="code" hidden title="Their new looks and blocks on a branch, with a pull request for the code owner">Save code</button><button type="button" data-pv="share" hidden title="Let everyone with Stardust on these pages see these variants and their new looks, before their code is on GitHub">Share</button><span class="sp"></span>
       <div class="sl-pv-seg" role="group" aria-label="Device"><button type="button" data-dev="desktop" class="on">Desktop</button><button type="button" data-dev="phone">Phone</button></div>
       <div class="sl-pv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="on" title="Every page side by side in the window">Fit</button><button type="button" data-zoom="real" title="Real size">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>
       <button type="button" data-pv="open" disabled>Open ↗</button><button type="button" data-pv="close">Close</button></div>
@@ -859,6 +866,8 @@
     root.querySelector('[data-pv=close]').onclick = () => { root.remove(); document.body.classList.remove('sl-pv'); PV.on = false; removeEventListener('resize', pvLayout); const u = new URL(location.href); u.searchParams.delete('sl-variants'); history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`); };
     root.querySelector('[data-pv=earlier]').onclick = () => { PV.earlier = !PV.earlier; pvFrames(); };
     // sharing the newest set of this space (its unfinished looks and blocks, before their code is on GitHub), or no longer
+    root.querySelector('[data-pv=save]').onclick = () => { const st = pvMine(); if (st) pvSave(st, st.variants.filter((v) => v.draft)); };
+    root.querySelector('[data-pv=code]').onclick = () => { const st = pvMine(); if (st) pvSaveCode(st); };
     root.querySelector('[data-pv=share]').onclick = async () => { const st = pvMine(); if (!st) return; const on = !st.shared;
       const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return toast(r.error, 5000);
       PV.sets = [...(r.sets || []), ...PV.sets.filter((x) => x.fromOthers)].sort((a, b) => String(a.at).localeCompare(String(b.at))); pvFrames(); track('variants', { share: on });
@@ -881,6 +890,7 @@
   // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
   // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
   function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
+    if (u.searchParams.has('sl-df')) { u.searchParams.set('sl-draft', u.searchParams.get('sl-df')); u.searchParams.delete('sl-df'); } // a draft: the original page, drawing it
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
     if (u.origin === location.origin) u.searchParams.set('sl', API); window.open(u.href, '_blank', 'noopener'); }
   // The site's map (how it writes its blocks, what each page offers) for the variants: read by the server; a site behind a login it cannot read
@@ -900,11 +910,14 @@
   // the original and the newest run's variants; earlier runs on request ("Earlier runs"); "Start over" sets every run so far aside (only on this
   // computer: nothing is deleted)
   const pvFromKey = () => `sl:pv-from:${location.pathname}`; const pvFrom = () => { try { return localStorage.getItem(pvFromKey()) || ''; } catch { return ''; } };
-  const pvRuns = () => PV.sets.filter((st) => st.variants.some((v) => v.url) && st.at > pvFrom());
+  // a variant is on the canvas once written to DA (its url), or as a draft (drawn from its document on the original page, nothing written)
+  const pvShown = (v) => !!(v.url || v.draft);
+  const pvDraftSrc = (st, v) => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; u.searchParams.set('sl-df', `${st.id}:${v.slug}`); return u.href; }; // (a frame's: the canvas draws it; sl-draft in a tab of its own draws itself)
+  const pvRuns = () => PV.sets.filter((st) => st.variants.some(pvShown) && st.at > pvFrom());
   const pvMine = () => pvRuns().filter((st) => !st.fromOthers).at(-1) || null; // the newest set of this space, the one Share shares
   const pvAll = () => { const runs = pvRuns(); const shown = PV.earlier ? [...runs].reverse() : runs.slice(-1);
     return [{ key: 'original', title: 'The page as it is', url: (() => { const u = new URL(location.href); u.searchParams.delete('sl-variants'); u.hash = ''; return u.href; })(), original: true },
-      ...shown.flatMap((st) => st.variants.filter((v) => v.url).map((v) => ({ key: v.path, title: v.title, url: v.url, v, set: st })))]; };
+      ...shown.flatMap((st) => st.variants.filter(pvShown).map((v) => ({ key: v.path, title: v.title, url: v.url || pvDraftSrc(st, v), draft: !v.url, v, set: st })))]; };
   // The frames: each page whole, at the page's width, side by side to the right (the original first), on the canvas's ground. A frame is kept
   // while its page is the same (zooming moves and scales it, never loads it again). A page on this site's own address is measured to its full
   // height, its screen-height units held at this screen's (a hero "as tall as the screen" stays so, not as tall as the whole frame); a page
@@ -999,7 +1012,9 @@
     if (st.textContent !== css) st.textContent = css; if (doc.head.lastElementChild !== st) doc.head.append(st); // after the site's stylesheets, as they load
     // a look's behaviour, once per frame's page (a classic script in the frame, finding its blocks there)
     for (const lk of made.looks) { if (!lk.js || !doc.querySelector(`.${CSS.escape(lk.block)}.${CSS.escape(lk.class)}`)) continue; const key = `${lk.block}.${lk.class}`; doc.__slLooks ||= new Set(); if (doc.__slLooks.has(key)) continue; doc.__slLooks.add(key);
-      const sc = doc.createElement('script'); sc.textContent = lk.js; doc.body.append(sc); }
+      // (under the page's own policy: its nonce, and Trusted Types where it requires them)
+      const sc = doc.createElement('script'); const nonce = doc.querySelector('script[nonce]')?.nonce || doc.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(doc.defaultView);
+      try { sc.textContent = tp ? tp.createScript(lk.js) : lk.js; doc.body.append(sc); } catch (e) { console.warn('[stardust live] a look\'s script', e); } }
     pvMadeBlocks(doc, made).then(after).catch((x) => console.warn('[stardust live] new block in a frame', x)); }
   // a made block in a frame's page: once the site's code is done with it (it has no code for it yet), decorated by its module
   async function pvMadeBlocks(doc, made) { for (const bk of made.blocks) { if (!BLOCK_RE.test(bk.name)) continue;
@@ -1029,14 +1044,75 @@
   // the frames settled: no page still taking another's place
   const pvSettled = async () => { for (let i = 0; i < 40 && [...(PV.root?.querySelectorAll('.sl-pv-frame .box') || [])].some((bx) => bx.querySelectorAll('iframe').length > 1); i += 1) await pause(500); };
   const pvDressSoon = (el) => { if (el._it?.original) return; for (const ms of [0, 800, 2000, 4500]) setTimeout(() => pvDress(el), ms); };
+  // A draft: the variant's document (variants/doc), drawn on the original page: once the site has decorated the page, its main is replaced by
+  // the variant's sections and decorated again by the site's own code (imported in that page's own realm, so its blocks load there), then the
+  // run's new looks and blocks are drawn on it as on a written page. Pictures named by the site's preview address are taken from the page's own.
+  const pvDrafts = new Map(); const pvDraftDoc = (setId, slug) => { const k = `${setId}:${slug}:${PV.bust || 0}`; if (!pvDrafts.has(k)) pvDrafts.set(k, api('variants/doc', { setId, slug }).catch(() => null)); return pvDrafts.get(k); };
+  // the site has decorated the page's sections (its first pass): the main can be replaced then; a section that never finishes loading (a
+  // fragment the site fails to fetch) does not hold it up
+  const pvReady = async (doc) => { for (let i = 0; i < 60; i += 1) { if (doc.querySelector('main > .section')) { await pause(400); return true; } await pause(250); } return false; };
+  // The site's code, run on a draft's sections in the page's own realm, as the site runs it, under the page's own policy: no eval (a strict
+  // Content Security Policy forbids it), a module script carrying the page's nonce (allowed by nonce-… and strict-dynamic) that imports the
+  // site's modules there and hands them back, and Trusted Types where the page requires them. If the page refuses even that, the site's
+  // modules run from this window on the frame's elements, and the blocks' stylesheets are copied into the frame.
+  const pvTT = new WeakMap(); const pvPolicy = (win) => { if (pvTT.has(win)) return pvTT.get(win); let p = null;
+    try { if (win.trustedTypes?.createPolicy) p = win.trustedTypes.createPolicy(`sl-draft-${Math.random().toString(36).slice(2, 8)}`, { createHTML: (x) => x, createScript: (x) => x, createScriptURL: (x) => x }); } catch { p = null; } pvTT.set(win, p); return p; };
+  const pvHtml = (win, el, html) => { const p = pvPolicy(win); el.innerHTML = p ? p.createHTML(html) : html; };
+  function pvImportIn(win, urls) { return new Promise((resolve, reject) => { const d = win.document; const id = `__slImport${Math.random().toString(36).slice(2, 10)}`; const p = pvPolicy(win);
+    const t = setTimeout(() => { delete win[id]; reject(new Error('the page did not run the import')); }, 8000); win[id] = (mods) => { clearTimeout(t); delete win[id]; resolve(mods); };
+    const sc = d.createElement('script'); sc.type = 'module'; const nonce = d.querySelector('script[nonce]')?.nonce || d.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce;
+    const code = `Promise.all(${JSON.stringify(urls)}.map((u) => import(u).catch(() => null))).then((m) => window[${JSON.stringify(id)}]?.(m));`;
+    try { sc.textContent = p ? p.createScript(code) : code; d.head.append(sc); } catch (e) { clearTimeout(t); delete win[id]; reject(e); } }); }
+  async function pvDecorate(win, main) { const tag = [...win.document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
+    const src = tag?.src || new URL('/scripts/scripts.js', win.location.origin).href; const urls = [src, new URL('aem.js', src).href, new URL('lib-franklin.js', src).href];
+    let mods = null, here = false; if (win === window) mods = await Promise.all(urls.map((u) => import(u).catch(() => null)));
+    else { mods = await pvImportIn(win, urls).catch(() => null); if (!mods || !mods.some(Boolean)) { here = true; mods = await Promise.all(urls.map((u) => import(u).catch(() => null))); } }
+    const [site, a1, a2] = mods || []; const aem = [a1, a2].find((m) => m?.decorateBlock || m?.decorateBlocks); if (!aem) return false;
+    if (typeof site?.decorateMain === 'function') { try { await site.decorateMain(main); } catch { aem.decorateSections?.(main); aem.decorateBlocks?.(main); } } else { aem.decorateButtons?.(main); aem.decorateIcons?.(main); aem.decorateSections?.(main); aem.decorateBlocks?.(main); }
+    if (typeof aem.loadSections === 'function') await aem.loadSections(main); else { aem.updateSectionsStatus?.(main); for (const b of main.querySelectorAll('.block')) await aem.loadBlock(b); aem.updateSectionsStatus?.(main); }
+    if (here) { const head = win.document.head; const base = window.hlx?.codeBasePath || ''; for (const n of new Set([...main.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName))) { const href = new URL(`${base}/blocks/${n}/${n}.css`, win.location.origin).href;
+      if (!head.querySelector(`link[href="${href}"]`)) { const l = win.document.createElement('link'); l.rel = 'stylesheet'; l.href = href; head.append(l); } } }
+    return true; }
+  // A draft is a document as DA keeps it; a page is what the delivery pipeline makes of one. Before the site's code decorates a draft it gets
+  // the pipeline's shape: each picture a <picture> with its sizes (a block that builds from its pictures finds them), and each section's
+  // settings (section-metadata) applied to the section (its style as classes, the rest as data-), not left as a block the site has not.
+  // (each of the draft's sections numbered by its place in the document, data-sl-sec, for the gate to name it)
+  function pvDelivered(main) { const d = main.ownerDocument; [...main.children].filter((x) => x.localName === 'div').forEach((x, i) => { x.dataset.slSec = String(i); }); const cls = (v) => String(v).toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    for (const img of [...main.querySelectorAll('img')]) { if (img.closest('picture')) continue; const raw = img.getAttribute('src') || ''; const pic = d.createElement('picture');
+      if (/^\/media_[0-9a-f]+\.(jpe?g|png|webp|gif)/i.test(raw)) { const path = raw.split('?')[0]; const ext = /\.png$/i.test(path) ? 'png' : 'jpg'; const at = (w, f) => `${path}?width=${w}&format=${f}&optimize=medium`;
+        for (const [set, media, type] of [[at(2000, 'webply'), '(min-width: 600px)', 'image/webp'], [at(750, 'webply'), '', 'image/webp'], [at(2000, ext), '(min-width: 600px)', '']]) { const so = d.createElement('source'); if (type) so.type = type; so.srcset = set; if (media) so.media = media; pic.append(so); }
+        img.setAttribute('src', at(750, ext)); }
+      img.loading = img.loading || 'lazy'; img.replaceWith(pic); pic.append(img); }
+    for (const sec of main.querySelectorAll(':scope > div')) for (const meta of [...sec.querySelectorAll(':scope > .section-metadata')]) {
+      for (const row of meta.querySelectorAll(':scope > div')) { const [k, v] = [...row.children].map((x) => x.textContent.trim()); if (!k) continue;
+        if (/^style$/i.test(k)) String(v || '').split(',').map(cls).filter(Boolean).forEach((c) => sec.classList.add(c)); else sec.dataset[cls(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v || ''; }
+      meta.remove(); } }
+  async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
+    src.querySelectorAll('.metadata').forEach((m) => m.remove());
+    src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2'))); pvDelivered(src);
+    pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
+  async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
+    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); pvDressSoon(el); el._measure?.(); }
+  // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
+  // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
+  async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
+    const base = drafts[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
+    const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
+    const w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved }).catch(() => null); PV.sets = r?.sets || PV.sets; pvFrames();
+    say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
+  async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
+    const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW()}px;height:${old[0]?.style.height || `${pvVh()}px`};opacity:0`; box.append(nx); pvLayout();
-    nx.addEventListener('load', () => { pvMeasure(el, nx); pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
+    nx.addEventListener('load', () => { pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
-  const pvHead = (it) => (it.kind === 'plan' ? `<b>${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
-    : `<b>${esc(it.original ? 'Original' : it.v.slug)}</b><span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
+  const pvHead = (it) => (it.kind === 'plan' ? `<b title="${esc(it.v.slug)}">${esc(it.v.slug)}</b><span class="aud">${esc([it.v.for, it.v.moments?.[0] ? `✦ ${pvMoment(it.v.moments[0])}` : ''].filter(Boolean).join(' · '))}</span><span class="sp"></span><span class="st"></span><i class="pg"><b></b></i>`
+    : `<b title="${esc(it.original ? 'Original' : it.v.slug)}">${esc(it.original ? 'Original' : it.v.slug)}</b>${it.draft ? '<span class="sl-pv-draft" title="Drawn by Stardust, not written to DA yet">draft</span>' : ''}<span class="aud">${esc(it.original ? 'as it is today' : `${it.set?.fromOthers ? `shared${it.set.sharedBy ? ` by ${it.set.sharedBy}` : ''} · ` : ''}${it.v.audience || it.v.intent || ''}`)}</span><span class="sp"></span>${it.original ? '' : '<button type="button" data-why>Why</button>'}${it.draft && !it.set?.fromOthers ? '<button type="button" data-save>Save to DA</button>' : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Open ↗</a>`);
   function pvFrames() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world) return; const all = pvAll(); const items = pvItems(); PV.items = items; const W = pvW(), vh = pvVh();
     PV.root.querySelector('.sl-pv-count').textContent = `${all.length - 1} variant${all.length === 2 ? '' : 's'}${PV.planned?.length ? ` · ${PV.planned.length} being made` : ''}`;
+    { const mine = pvMine(); const sv = PV.root.querySelector('[data-pv=save]'); const drafts = (mine?.variants || []).filter((v) => v.draft).length; sv.hidden = !drafts || !!PV.running; sv.textContent = drafts > 1 ? `Save ${drafts} to DA` : 'Save to DA';
+      const cd = PV.root.querySelector('[data-pv=code]'); cd.hidden = !mine || !!PV.running || !(mine.made?.looks?.length || mine.made?.blocks?.length); }
     { const mine = pvMine(); const sh = PV.root.querySelector('[data-pv=share]'); sh.hidden = !mine || !!PV.running; sh.textContent = mine?.shared ? 'Shared ✓' : 'Share'; sh.classList.toggle('on', !!mine?.shared); }
     { const runs = pvRuns().length; const e = PV.root.querySelector('[data-pv=earlier]'); e.hidden = runs < 2; e.classList.toggle('on', !!PV.earlier); e.textContent = PV.earlier ? `All ${runs} runs` : `Earlier runs (${runs - 1})`; PV.root.querySelector('[data-pv=over]').hidden = !runs; }
     const STATE = { made: 'made · being written', writing: 'being written and previewed' }; const byKey = (k) => [...world.children].find((x) => x.dataset.key === k);
@@ -1051,9 +1127,9 @@
       const id = pvSrc(it); el.classList.toggle('sel', PV.sel === it.key); if (el.dataset.id === id) continue;
       if (!fresh && el.querySelector('iframe')) { el.dataset.id = id; el.querySelector('.hd').innerHTML = pvHead(it); delete el.dataset.state; pvSwap(el, pvSrc(it), it.title); }
       else { el.className = `sl-pv-frame${PV.sel === it.key ? ' sel' : ''}`; el.dataset.id = id; delete PV.h[it.key]; el.innerHTML = `<div class="hd">${pvHead(it)}</div><div class="box"><iframe src="${esc(pvSrc(it))}" title="${esc(it.title)}" style="width:${W}px;height:${vh}px"></iframe></div>`;
-        el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); pvDressSoon(el); }, { once: true }); }
+        el.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }, { once: true }); }
       el.querySelector('.box').onclick = () => { PV.sel = el._it.key; world.querySelectorAll('.sl-pv-frame').forEach((x) => x.classList.toggle('sel', x === el)); PV.root.querySelector('[data-pv=open]').disabled = false; };
-      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); }
+      el.querySelector('[data-why]')?.addEventListener('click', () => pvWhy(el._it.v)); el.querySelector('[data-save]')?.addEventListener('click', () => pvSave(el._it.set, [el._it.v])); }
     pvLayout(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
   // would), then is measured again; a page this canvas cannot measure (another address) shows the device's first screen
@@ -1061,8 +1137,9 @@
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
   function pvLayout() { const world = PV.root?.querySelector('.sl-pv-world'); if (!world || !PV.items) return; const z = pvZoom(), W = pvW(), vh = pvVh();
     const tallest = Math.max(vh, ...Object.values(PV.h || {})); let x = PV_PAD, maxH = 0;
+    // (a narrow frame's head keeps its name and actions: narrow drops its audience, tiny its draft mark and Save to DA, which the bar has)
     for (const it of PV.items) { const el = [...world.children].find((c) => c.dataset.key === it.key); if (!el) continue; const h = it.kind === 'plan' ? (PV.h[it.key] || PV.h.original || tallest) : el.dataset.top ? vh : (PV.h[it.key] || vh);
-      el.style.left = `${x}px`; el.style.top = `${PV_PAD}px`; el.style.width = `${Math.round(W * z)}px`; const box = el.querySelector('.box'); box.style.width = `${Math.round(W * z)}px`; box.style.height = `${Math.round(h * z)}px`;
+      el.style.left = `${x}px`; el.style.top = `${PV_PAD}px`; el.style.width = `${Math.round(W * z)}px`; el.classList.toggle('narrow', W * z < 480); el.classList.toggle('tiny', W * z < 320); const box = el.querySelector('.box'); box.style.width = `${Math.round(W * z)}px`; box.style.height = `${Math.round(h * z)}px`;
       el.querySelectorAll('iframe').forEach((fr) => { fr.style.transform = `scale(${z})`; }); x += W * z + PV_GAP; maxH = Math.max(maxH, h * z); }
     world.style.width = `${Math.round(x - PV_GAP + PV_PAD)}px`; world.style.height = `${Math.round(PV_PAD * 2 + PV_HD + maxH)}px`;
     const zv = PV.root.querySelector('.sl-pv-zoom input'); if (zv && document.activeElement !== zv) zv.value = `${Math.round(z * 100)}%`;
@@ -1076,24 +1153,61 @@
     d.querySelector('button').onclick = () => d.remove(); document.body.append(d); track('variants', { why: true }); }
   // the data view, then the request: the default follow-up, the creator's context, how many
   async function pvData() { const el = PV.root?.querySelector('.sl-pv-data'); if (!el) return; let data = null, failed = null;
+    // an audiences skill plugged into this site sizes the page's audiences in this browser; else (or when it cannot) the server's data view
+    const sk = ((await api('skills', {}).catch(() => null))?.skills || []).find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts');
+    if (sk) { const r = await pvAudiences(sk, el).catch((e) => { console.warn('[stardust live] audiences skill', e); return { error: String(e?.message || e) }; }); if (forwardedOut || !PV.on) return;
+      if (r?.data) { PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvAsk(r.data); return; }
+      if (r?.nokey) { el.innerHTML = ''; PV.failed = { code: 'nokey', domain: r.domain }; PV.asking = true; pvAsk(null, PV.failed); return; }
+      if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`; }
     await stream('variants/data', { blocks: pvOrder() }, (ev) => { if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; });
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = ''; pvAsk(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
       <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}</td>${data.sections.some((y) => y.saw) ? `<td><i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table></details>`;
     pvAsk(data); }
+  // An audiences skill (kind optel-cohorts: an Optel client, a sizing function and the site's rules, from the skill's repository at a pinned
+  // commit): a month of the mapped production page's hourly Optel read in this browser, sized into cohorts by the skill's own code, kept on
+  // the server as the page's data for the variants (their brief and their facts), drawn as the data view
+  async function pvAudiences(sk, el) { const acc = await api('optel/access', {}); if (acc?.error === 'nokey' || !acc?.key) return { nokey: true, domain: acc?.domain };
+    const base = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/`; el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}…</p>`;
+    const [o, sz, rm] = await Promise.all([import(base + sk.files.client), import(base + sk.files.size), import(base + sk.files.rules)]); const rules = rm.default || rm.rules;
+    const same = (p) => o.normalizePath(p).replace(/\.html$/, '');
+    const res = await o.loadBundles({ domain: acc.domain, domainKey: acc.key, last: '30d', granularity: 'hour', filter: (b) => same(o.pathOf(b)) === acc.path,
+      onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} hours</p>`; } });
+    const views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last 30 days` };
+    const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
+    const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
+    const goalText = (g) => (g ? [g.label, g.click && `clicks ${g.click}`, g.path && `goes to ${g.path}`].filter(Boolean)[0] : '');
+    const audiences = cj.rules.filter((r) => r.share > 0).sort((a, b) => b.share - a.share).map((r) => ({ id: r.id, label: r.id === 'none' ? 'Everyone else (no rule matched)' : r.label, experience: r.experience ? expLabel(r.experience) : '',
+      share: r.share, views: r.views, sampled: r.bundles, lowSample: r.lowSample, modelled: r.modelled, firstVisitAssumed: r.firstVisitAssumed, didNothing: r.today?.didNothing ?? null, goalRate: r.today?.goalRate ?? null, supportRate: r.today?.supportRate ?? null,
+      goal: goalText(ruleById.get(r.id)?.goal) || rules.experiences?.[r.experience]?.goalLabel || '', support: goalText(ruleById.get(r.id)?.support), topClicks: (r.today?.topClicks || []).map((c) => ({ label: c.click, share: c.share })) }));
+    // the flow: device → cohort → the experience it is for (the skill's own per-stage links, as shares of the page's views)
+    const label = new Map(cj.columns.flatMap((c) => c.nodes.map((n) => [n.id, n.label]))); const tot = cj.meta.views || 1; const agg = new Map(); // (one link per pair: the skill splits them by signal)
+    for (const l of cj.links) { const s0 = l.s[0], t0 = l.t[0]; const pair = s0 === 'd' && t0 === 'r' ? [`from ${label.get(l.s)}`, label.get(l.t)] : s0 === 'r' && t0 === 'x' ? [label.get(l.s), `to ${label.get(l.t)}`] : null;
+      if (pair) agg.set(pair.join('\u0000'), (agg.get(pair.join('\u0000')) || 0) + l.views); }
+    const links = [...agg].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / tot).toFixed(4) }; }).filter((l) => l.value >= 0.005);
+    const data = { kind: 'audiences', skill: { id: sk.id, repo: sk.repo, ref: sk.ref }, source: { domain: acc.domain, path: cj.meta.path, start: cj.meta.start, end: cj.meta.end, weeks: cj.meta.weeks },
+      facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days: 30 }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
+    await api('variants/audiences', { data }).catch(() => {}); return { data }; }
+  function pvAudiencesView(data, el, sk) { const f = data.facts;
+    el.innerHTML = `<details class="sl-pv-usage" open><summary>Who visits <span class="muted">${esc(`${(f.views || 0).toLocaleString()} views in 30 days`)}</span></summary>
+      <p class="muted">${esc(`${f.sampled} sampled visits of ${data.source.domain}${data.source.path}, sized by ${sk.label}`)}${f.didNothing != null ? `; ${pvPct(f.didNothing)} did nothing on the page` : ''}.</p>
+      ${data.flow.links.length ? `<h3>The flow</h3>${pvSankey(data.flow)}` : ''}<h3>Its audiences</h3><table class="sl-pv-blocks"><tbody>${data.audiences.map((a) => `<tr><td>${esc(a.label)}${a.lowSample ? ' <span class="muted">(few)</span>' : ''}</td><td><i style="width:${Math.round(a.share * 90)}px"></i> ${pvPct(a.share)}</td><td>${a.didNothing != null ? `${pvPct(a.didNothing)} did nothing` : ''}</td></tr>`).join('')}</tbody></table></details>`; }
   // each of the page's blocks as the site draws it (its first instance: markup trimmed, the CSS rules naming it): a look made for a variant is
   // written against what the site's code makes of the block, not its authored rows
   const pvRendered = () => { const out = []; const seen = new Set();
-    for (const el of document.querySelectorAll('main [data-block-name]')) { const n = el.dataset.blockName; if (seen.has(n) || !BLOCK_RE.test(n) || el.closest('.sl-pv, [data-sl-chrome]')) continue; seen.add(n);
+    for (const el of document.querySelectorAll('main [data-block-name]')) { const n = el.dataset.blockName; if (seen.has(n) || !BLOCK_RE.test(n) || el.closest('[data-sl-chrome]')) continue; seen.add(n); // (the canvas's own, not the page's body, which carries .sl-pv while it is open)
       const c = el.cloneNode(true); c.querySelectorAll('svg, script, style, source, noscript, iframe, video').forEach((x) => x.replaceWith(document.createComment(x.localName)));
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
-      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 14) break; }
+      out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
+  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
-    const fromData = data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
+    const worth = (data?.audiences || []).filter((a) => a.id !== 'none' && !a.lowSample && a.share >= 0.03).slice(0, 6);
+    const fromData = worth.length ? `From this page's real traffic (${data.source.domain}${data.source.path}, ${data.facts.sampled} sampled visits in 30 days, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => `- ${a.label}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${a.topClicks?.length ? `; top clicks: ${a.topClicks.slice(0, 3).map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`).join('\n')}`
+      : data?.groups?.length ? `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}` : '';
     const T = { id: `pv_${Date.now()}` };
     w.innerHTML = `<div class="sl-pv-card" hidden></div><div class="sl-pv-ask"><h2>Who are the variants for?</h2>
       <p class="muted">Describe your audiences in your own words, or paste or attach what you have: a list, a table, a report, a brief. Stardust finds the audiences in it and makes a variant for each, citing only what you give.</p>
@@ -1142,23 +1256,20 @@
         else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: ev.entry.variant.slug, title: ev.entry.variant.title, for: ev.entry.variant.audience, what: ev.entry.variant.intent, state: 'made' }); pvFrames(); } else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); } else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       clearInterval(tick); if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; pvFrames(); say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); idle(); return; }
-      for (const pl of PV.planned) pl.state = 'writing'; pvFrames();
-      // written together: each its own document, their new blocks on one branch
+      // drafts: nothing is written to DA; each is drawn on the original page in its frame, from its document. Saved on request (Save to DA), and
+      // their code on its own (Save code)
+      const base = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
-      const names = new Set([...last.values()].flatMap((v) => v.blocks || [])); const blocks = [...names].map((name) => entries.filter((e) => e.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean).map((pr) => ({ name: pr.block.name, js: pr.block.js, css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
-      const base = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null; say('Writing them…');
-      window.__slVariants = { path: base, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), blocks, setId: set.id };
-      // with their new code: the blocks made in the run and its new looks (each look's CSS added to its block's own, declared in its contract), on
-      // the set's branch, a pull request for the site's code owner; without a GitHub token they stay drawn live
-      const looks = (set.made?.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note }));
-      const w2 = await api('pages/write', { path: base, set: folder, pages: window.__slVariants.pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
-      if (w2?.error) { PV.planned = []; pvFrames(); say(`Made, but not written: ${esc(w2.error)}`); idle(); return; } for (const l of w2.left || []) say(esc(l));
-      const r = await api('variants/written', { setId: set.id, urls: w2.urls || {}, branch: w2.branch || null, ...(w2.pr ? { pr: w2.pr } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.planned = []; PV.after = () => pvReview(set.id, base, folder, w2.branch || null, say);
-      say(`Written: previewed, never published.${w2.branch ? ` Their new code (${[blocks.length ? `${blocks.length} block${blocks.length === 1 ? '' : 's'}` : '', looks.length ? `${looks.length} look${looks.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ')}) is on ${esc(w2.branch)}${w2.pr ? `, in <a href="${esc(w2.pr)}" target="_blank" rel="noopener">a pull request</a> for the site's code owner` : ''}; until it is merged, Stardust draws it live.` : ''}`); pvFrames(); track('variants', { made: set.variants.length, blocks: blocks.length, looks: looks.length, pr: !!w2.pr });
+      window.__slVariants = { path: base, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
+      PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.planned = []; pvFrames();
+      say('Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> when you are happy with them; their new code has its own <b>Save code</b>.');
+      PV.after = () => pvReview(set.id, base, folder, null, say); track('variants', { made: set.variants.length, drafts: true });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures)
       let looked = ''; if (PV.after) { const after = PV.after; PV.after = null; looked = await after().catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || ''; }
+      // then the gate: whatever is still broken is taken back, so no draft is left broken
+      const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
       clearInterval(tick); idle(); const k = set.variants.length;
-      log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} variant${k === 1 ? '' : 's'} written and previewed, never published, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
+      log.insertAdjacentHTML('beforeend', `<li class="done" role="status"><span class="ck" aria-hidden="true">✓</span><span><b>Variants completed</b><small>${k} draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}. ${k === 1 ? 'It is' : 'They are'} on the canvas, to the right of the original.</small></span></li>`); }; }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
   const pvMeasured = (key, label) => { const w = pvWin(key); return w ? measureArea(w.document.querySelector('main') || w.document.body, label) : []; };
@@ -1174,6 +1285,15 @@
     return out.slice(0, 4); };
   // an element named as its markup has it, for a finding the agent can act on: tag, classes, label, words
   const pvName = (k) => `${k.localName}${[...k.classList].filter((c) => !/^sl-/.test(c)).slice(0, 3).map((c) => `.${c}`).join('')}${k.getAttribute('aria-label') ? `[aria-label="${k.getAttribute('aria-label').slice(0, 30)}"]` : ''}${k.textContent.trim() ? ` "${k.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)}"` : ''}`;
+  // words covered by something else drawn over them (a picture, a panel): at three points across each text, what the page shows there is
+  // neither the text nor its own parent's (an icon beside it in the same button is not over it), nor something holding the text
+  function pvCovered(area, at) { const d = area.ownerDocument, win = d.defaultView, vh = win.innerHeight, vw = win.innerWidth; const out = [];
+    for (const k of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, p, li, span, label')) { if (out.length >= 2) break;
+      if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
+      const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) continue;
+      const hit = [0.5, 0.2, 0.8].map((f) => d.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)).find((h) => h && !(k.parentElement || k).contains(h) && !h.contains(k) && !h.closest('[data-sl-chrome]'));
+      if (hit) out.push(`${at}: "${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`); }
+    return out; }
   function pvPieceFindings({ el, what }, label, dev) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
     let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
@@ -1203,7 +1323,12 @@
     let over = null; for (let i = 0; i < texts.length && !over; i += 1) for (let j = i + 1; j < texts.length; j += 1) { const a = texts[i], c = texts[j]; if (a.k.contains(c.k) || c.k.contains(a.k)) continue;
       const w = Math.min(a.b.right, c.b.right) - Math.max(a.b.left, c.b.left), h = Math.min(a.b.bottom, c.b.bottom) - Math.max(a.b.top, c.b.top); if (w > 4 && h > 4 && w * h > 0.3 * Math.min(a.b.width * a.b.height, c.b.width * c.b.height)) { over = [a.k, c.k]; break; } }
     if (over) out.push(`${at}: text drawn over other text ("${over[0].textContent.trim().slice(0, 40)}" and "${over[1].textContent.trim().slice(0, 40)}")`);
-    return [...out, ...measureArea(el, at)]; }
+    // a lifted box inside a lifted box (a shadow that blurs, not inset: a lift, not a hairline drawn with a shadow): a system lifts one level
+    const lifts = (k) => (win.getComputedStyle(k).boxShadow || 'none').split(/,(?![^(]*\))/).some((x) => !/inset/.test(x) && Number((x.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[2]?.replace('px', '')) > 0);
+    const lifted = [el, ...el.querySelectorAll('*')].filter((k) => k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && lifts(k));
+    const nested = lifted.filter((k) => lifted.some((o) => o !== k && o.contains(k)));
+    if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
+    return [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
   async function pvPieceShot(el, frameEl, frs) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvZoom(); const r = el.getBoundingClientRect(); frs.scrollLeft = Math.max(0, frameEl.offsetLeft - PV_PAD);
     frs.scrollTop = Math.max(0, frameEl.offsetTop + frameEl.querySelector('.box').offsetTop + r.top * z - PV_PAD); await pause(700); const fb = fr.getBoundingClientRect();
@@ -1248,13 +1373,13 @@
     // without the extension (the overlay installed on the site itself) no picture can be taken: the variants are measured as drawn, and only
     // what the measuring finds goes to Stardust
     await pvSettled(); const frs0 = PV.root.querySelector('.sl-pv-frames'); if (!BR) { say('Measuring the variants as drawn, their new looks and blocks first…'); const findings = []; await pause(3000);
-      for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, st.variants.filter((x) => x.url), st.made, frs0, { images: [], findings, pictures: false });
-      for (const v of st.variants.filter((x) => x.url)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
+      for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, st.variants.filter(pvShown), st.made, frs0, { images: [], findings, pictures: false });
+      for (const v of st.variants.filter(pvShown)) findings.push(...pvNew(pvMeasured(v.path, v.slug), v.slug));
       if (!findings.length) { say('Nothing to fix in what was measured.'); return 'measured, nothing to fix'; } return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images: [], findings })); }
     // the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)
     if (document.hidden) { say('<b>Come back to this tab</b>: Stardust looks at the variants as they are drawn on screen.'); await new Promise((ok) => { const go = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', go); ok(); } }; document.addEventListener('visibilitychange', go); setTimeout(() => { document.removeEventListener('visibilitychange', go); ok(); }, 10 * 60e3); }); if (document.hidden) return say('The tab stayed in the background: the variants were not looked at.'); await pause(800); }
     say('Looking at the variants as written… keep this tab in front.'); const images = []; const findings = [];
-    const frs = PV.root.querySelector('.sl-pv-frames'); const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop }; const vs = st.variants.filter((x) => x.url);
+    const frs = PV.root.querySelector('.sl-pv-frames'); const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop }; const vs = st.variants.filter(pvShown);
     PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400);
     // the new looks and blocks first, close up: on a desktop, then on a phone
     for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: true });
@@ -1269,10 +1394,56 @@
     finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
     if (!images.length) return say(`No picture could be taken of them${document.hidden ? ' (the tab went to the background)' : ''}: they were not looked at.`);
     return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images, findings })); }
+  // The gate: what makes a draft broken, measured on each as drawn on a desktop and on a phone, and only where the original is not so
+  // already. In a new look or block: something spilling sideways, a block the site's code did not draw, text over text, a control that
+  // cannot be seen, a look that changes nothing on screen. Elsewhere, by section: a picture that did not load, a block not drawn, a
+  // section's settings shown as text, a section spilling sideways. What fails is taken back (variants/revert): the look removed (the block as
+  // the site draws it), a new block removed, a section given back as the page has it. The worst a creator sees is a milder variant.
+  const PV_HARD = /text drawn over other text|is covered by .* drawn over it|cannot be seen|spills \d+px out sideways|was not decorated/;
+  async function pvAtDevice(dev, fn) { const was = PV.dev, wz = { fit: PV.fit, zoom: PV.zoom };
+    if (PV.dev !== dev) { PV.dev = dev; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === dev)); pvDevice(); await pause(3500); }
+    if (dev === 'phone') { PV.fit = false; PV.zoom = 1; pvLayout(); await pause(500); }
+    try { return await fn(); } finally { if (PV.dev !== was) { PV.dev = was; PV.root.querySelectorAll('[data-dev]').forEach((x) => x.classList.toggle('on', x.dataset.dev === was)); pvDevice(); await pause(3000); } PV.fit = wz.fit; PV.zoom = wz.zoom; pvLayout(); } }
+  // does a look change what is on screen? its class taken off and put back, the block's elements compared (on the device it is for)
+  function pvLookShows(el, cls) { const win = el.ownerDocument.defaultView; const els = [el, ...el.querySelectorAll('*')].slice(0, 80);
+    const P = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontSize', 'fontWeight', 'paddingTop', 'paddingLeft', 'marginTop', 'gridTemplateColumns', 'flexDirection', 'borderTopWidth', 'borderTopLeftRadius', 'boxShadow', 'width', 'height', 'order', 'textTransform', 'letterSpacing', 'gap'];
+    const snap = () => els.map((x) => { const c = win.getComputedStyle(x); return P.map((k) => c[k]).join('|'); }).join('\n'); const on = snap(); el.classList.remove(cls); const off = snap(); el.classList.add(cls); return on !== off; }
+  const pvOrigFindings = (dev) => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return new Set(); const out = new Set(measureArea(main, 'x'));
+    for (const b of main.querySelectorAll('[data-block-name]')) for (const f of [...measureArea(b, 'x'), ...pvCovered(b, 'x')]) out.add(f); return out; };
+  function pvGateAt(dev, vs, made, bad, shows) { const own = pvOrigFindings(dev);
+    for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
+      if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; } // (a draft that did not draw is not checked: it is said, never passed)
+      for (const l of mine.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) { inPiece.push(el); const k = `${l.block} ${l.class}`;
+        const scoped = /^\s*@media\s*\(max-width/.test(l.css || '') ? 'phone' : /^\s*@media\s*\(min-width/.test(l.css || '') ? 'desktop' : null;
+        if (!scoped || scoped === dev) shows.set(`${v.slug} ${k}`, (shows.get(`${v.slug} ${k}`) || false) || pvLookShows(el, l.class));
+        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].map((f) => f.replace(/^x, x \([a-z]+\): /, 'x: ')).filter((f) => PV_HARD.test(f) && !own.has(f));
+        if (hard.length) { it.looks.set(k, l); it.why.push(`the ${l.class} look of ${l.block} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
+      for (const b of mine.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) { inPiece.push(el);
+        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].filter((f) => PV_HARD.test(f));
+        if (hard.length) { it.blocks.add(b.name); it.why.push(`the new block ${b.name} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
+      if (v.draft) for (const sec of doc.querySelectorAll('main > [data-sl-sec]')) { if (inPiece.some((p) => sec.contains(p) && !p.contains(sec) && sec.querySelectorAll('[data-block-name]').length <= 1)) continue; const i = Number(sec.dataset.slSec); const why = [];
+        const dead = [...sec.querySelectorAll('img')].filter((im) => im.complete && !im.naturalWidth && im.offsetParent !== null && !inPiece.some((p) => p.contains(im))); if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
+        if ([...sec.querySelectorAll('.section-metadata, .metadata')].some((x) => x.offsetParent !== null)) why.push("its settings shown as text");
+        for (const f of pvCovered(sec, 'x')) if (!own.has(f) && !inPiece.some((p) => sec.contains(p))) why.push(f.replace(/^x: /, ''));
+        for (const f of measureArea(sec, 'x')) if (/was not decorated|spills \d+px out sideways/.test(f) && !own.has(f) && !inPiece.some((p) => sec.contains(p) && f.includes(p.dataset.blockName || '~'))) why.push(f.replace(/^x: /, ''));
+        if (why.length) { it.sections.add(i); it.why.push(`section ${i + 1} on a ${dev}: ${why[0]}`); } }
+      bad.set(v.slug, it); } }
+  async function pvGate(setId, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || !PV.root || forwardedOut) return ''; const vs = st.variants.filter((v) => pvShown(v) && v.draft); if (!vs.length) return '';
+    await pvSettled(); await pause(2500); const bad = new Map(), shows = new Map();
+    for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, () => pvGateAt(dev, vs, st.made, bad, shows));
+    for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
+    const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
+    const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); window.__slGate = { reverts, undrawn }; // for tests
+    if (undrawn.length) say(`<b>${undrawn.map(esc).join(', ')}</b> could not be drawn here, so ${undrawn.length === 1 ? 'it was' : 'they were'} not checked: open ${undrawn.length === 1 ? 'it' : 'them'} on ${undrawn.length === 1 ? 'its' : 'their'} own before saving.`);
+    if (!reverts.length) { if (undrawn.length) return `not checked: ${undrawn.length} draft${undrawn.length === 1 ? '' : 's'} could not be drawn`; say('Checked on a desktop and a phone: nothing broken.'); return 'checked, nothing broken'; }
+    const r = await api('variants/revert', { setId, reverts }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) { say(`Something is still broken, and could not be taken back: ${esc(r.error)}`); return 'checked, something still broken'; }
+    PV.sets = r.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); PV.root.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el));
+    say(`Still broken after looking, so taken back (the site's own instead): ${reverts.flatMap((x) => x.why.slice(0, 2).map((w) => `<b>${esc(x.slug)}</b>, ${esc(w)}`)).join('; ')}.`); track('variants', { gate: reverts.length });
+    return `checked; ${(r.done || []).length || reverts.length} broken piece${((r.done || []).length || reverts.length) === 1 ? '' : 's'} taken back`; }
   // After a fix, the new pieces are measured again (and pictured, with the extension), on a desktop and on a phone: what is still off goes
   // back to the same conversation once more. Two rounds at most.
   async function pvAgain(setId, base, folder, branch, say, first) { if (!/fixed/.test(first || '') || forwardedOut) return first; const st = PV.sets.find((x) => x.id === setId); const frs = PV.root?.querySelector('.sl-pv-frames'); if (!st || !frs) return first;
-    await pvSettled(); await pause(4000); const vs = st.variants.filter((x) => x.url); const images = [], findings = []; const pics = !!BR && !document.hidden; const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop };
+    await pvSettled(); await pause(4000); const vs = st.variants.filter(pvShown); const images = [], findings = []; const pics = !!BR && !document.hidden; const was = { fit: PV.fit, zoom: PV.zoom, x: frs.scrollLeft, y: frs.scrollTop };
     if (pics) { PV.fit = false; PV.zoom = Math.min(1, (frs.clientWidth - PV_PAD * 2) / pvW()); pvLayout(); await pause(400); }
     try { for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, frs, { images, findings, pictures: pics }); } finally { PV.fit = was.fit; PV.zoom = was.zoom; pvLayout(); frs.scrollLeft = was.x; frs.scrollTop = was.y; }
     if (!findings.length) { say('Looked again after the fix: the new looks hold.'); return `${first}; looked again, they hold`; }
@@ -1292,7 +1463,9 @@
     if (!forwardedOut && lookFix && !revised.pages?.length) { const r = await api('variants/written', { setId, urls: {}, ...(branch ? { branch } : {}) }).catch(() => null); PV.sets = r?.sets || PV.sets.map((x) => (x.id === setId ? { ...x, made: revised.made } : x));
       pvFrames(); PV.root?.querySelectorAll('.sl-pv-frame').forEach((el) => pvDress(el)); say('Fixed after looking: the new looks drawn again in every frame.'); track('review', { variants: true, looks: true }); return 'looked at, its new looks fixed'; }
     if (forwardedOut || !revised?.pages?.length) { if (revised) { say('Nothing changed after looking.'); return 'looked at, nothing to change'; } return ''; }
-    const w = await api('pages/write', { path: base, set: folder, pages: revised.pages.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
+    // a revised draft is drawn again from its new document; only a variant already saved to DA is written again
+    const toWrite = revised.pages.filter((x) => !x.draft); if (!toWrite.length) { const r = await api('variants', {}, 'GET').catch(() => null); PV.sets = r?.sets || PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); say(`Fixed after looking: ${revised.pages.length} draft${revised.pages.length === 1 ? '' : 's'} drawn again.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
+    const w = await api('pages/write', { path: base, set: folder, pages: toWrite.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
     if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets || PV.sets; PV.bust = Date.now(); pvFrames();
     say(`Written again: ${revised.pages.length} fixed after looking.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
   // The site's design system (menu, Design system): what Stardust follows here (read from the site's repository, or uploaded for the site), and
@@ -3929,7 +4102,7 @@ body.sl-cv > main{padding:var(--cv-top) 0 0!important;margin:0!important;backgro
 .sl-cv-nav input{all:unset;box-sizing:border-box;margin:0 10px 8px;padding:6px 10px;border-radius:7px;background:var(--cv-field);box-shadow:inset 0 0 0 1px var(--cv-line);font-size:12.5px;color:var(--cv-fg)}.sl-cv-nav input[hidden]{display:none}.sl-cv-nav input::placeholder{color:var(--cv-muted)}
 .sl-cv-nav .ls{flex:1;overflow:auto;padding:0 8px 10px}.sl-cv-nav .gr{padding:6px 0}.sl-cv-nav .gr+.gr{border-top:1px solid var(--cv-line)}
 .sl-cv-nav .it{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 8px;border-radius:7px;cursor:pointer;color:var(--cv-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-cv-nav .it:hover{background:var(--cv-field)}.sl-cv-nav .it.cur{background:var(--cv-field-hi);font-weight:600}
-.sl-cv-nav .it.off{color:var(--cv-muted);opacity:.6;cursor:default}.sl-cv-nav .it.off:hover{background:none}.sl-cv-nav .muted{margin:8px;color:var(--cv-muted);font-size:12px}
+.sl-cv-nav .it.here{color:#fff;font-weight:600}.sl-cv-nav .it.here::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--cv-sel,#3b63fb);margin:0 8px 1px 0;vertical-align:middle}.sl-cv-nav .it.dim{color:var(--cv-muted);opacity:.75}.sl-cv-nav .muted{margin:8px;color:var(--cv-muted);font-size:12px}
 .sl-cv-props{position:fixed;z-index:2147482990;top:var(--cv-top);right:0;bottom:0;width:272px;box-sizing:border-box;overflow:auto;padding:0 8px 12px;border-left:1px solid var(--cv-line);background:rgba(21,30,66,.94);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);font:12.5px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;color:var(--cv-fg);transition:transform .2s ease-out,opacity .2s ease-out}
 .sl-cv-props.shut{transform:translateX(100%);opacity:0;pointer-events:none}
 .sl-cv-props .hd{display:flex;align-items:baseline;gap:8px;padding:12px 8px 2px}.sl-cv-props .hd b{font-size:13px;font-weight:600}.sl-cv-props .hd code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cv-muted)}
@@ -4023,7 +4196,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
 .sl-cv-box > i:nth-of-type(3),.sl-cv-gbox > i:nth-of-type(3){left:-4px;bottom:-4px}
 .sl-cv-box > i:nth-of-type(4),.sl-cv-gbox > i:nth-of-type(4){right:-4px;bottom:-4px}
 .sl-cv-gbox{position:relative;padding:18px;border:1.5px dashed rgba(61,95,208,.45);border-radius:6px;background:rgba(61,95,208,.025)}
-.sl-cv-grid{display:grid;gap:18px 28px;align-items:start}
+.sl-cv-grid{display:grid;gap:18px 28px;align-items:start}.sl-cv-grid.asm{gap:0}.sl-cv-grid.asm .sl-cv-clabel{display:none}.sl-cv-grid.asm .sl-cv-box>i{display:none}.sl-cv-asmclear{all:unset;cursor:pointer;margin-left:10px;color:var(--cv-sel,#3b63fb);font-weight:600}
 .sl-cv-cell{display:flex;flex-direction:column;min-width:0;cursor:default}
 .sl-cv-clabel{height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis}
 .sl-cv-clabel span{color:#5d6382;font-weight:400}
@@ -4058,6 +4231,9 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   const CV_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const cvApplies = (d, v) => Object.entries(d.when || {}).every(([k, ids]) => ids.includes(v[k]));
   const cvVal = (d, id) => d.values.find((v) => v.id === id);
+  // the zoom the designer chose last (Fit, 100% or a size), kept for every canvas until they choose another; Fit until they do
+  const cvZoomPref = () => { try { const z = JSON.parse(localStorage.getItem('sl:cv-zoom') || 'null'); if (z && z.fit === false) return { fit: false, zoom: typeof z.zoom === 'number' && z.zoom > 0 ? z.zoom : 1 }; } catch {} return { fit: true, zoom: null }; };
+  const cvZoomKeep = () => { try { localStorage.setItem('sl:cv-zoom', JSON.stringify(CV.fit ? { fit: true } : { fit: false, zoom: CV.zoom ?? 1 })); } catch {} };
   const cvSave = () => { try { sessionStorage.setItem(`sl:cv:${CV.id}`, JSON.stringify({ picked: CV.picked, zoom: CV.zoom, docs: CV.docs })); } catch {} };
   // Only what the pages use: a block's variants may come with content of their own (one variant reads a category, another an icon,
   // a number and a caption), so a value is a way to the instance that has it, never a class put on another instance's content. A frame is an
@@ -4143,7 +4319,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   // the room: the window less the canvas's margins (72 px each side) and, while comments are open, their column
   // Fit: the frames fit the space the open panels leave (beside them, centred, whole); 100 %: real size, the panels over the frames
   const cvPanelW = () => ({ l: CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth : 0, r: CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth : 0 });
-  const cvRoom = () => (CV.fit ? (({ l, r }) => cvW() - l - r - 64 - (CV.shown?.length > 1 ? 40 : 0))(cvPanelW()) : cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0));
+  // where the canvas is: inside the site's main, which can have margins of its own (Fit measures from there, not from the window's edges)
+  const cvStageBox = () => { const b = CV.stage?.getBoundingClientRect(); return b?.width ? { left: Math.max(0, b.left), right: Math.min(cvW(), b.right) } : { left: 0, right: cvW() }; };
+  const cvFitPad = () => { const { l, r } = cvPanelW(), sb = cvStageBox(); return { left: Math.max(0, l + 32 - sb.left), right: Math.max(0, r + 32 - (cvW() - sb.right)), room: Math.min(sb.right, cvW() - r - 32) - Math.max(sb.left, l + 32) }; };
+  const cvRoom = () => (CV.fit ? cvFitPad().room - (CV.shown?.length > 1 && !CV.asm?.length ? 40 : 0) : cvW() - 144 - (cardsL.querySelector('.card') ? 316 : 0) - (CV.shown?.length > 1 ? 40 : 0));
   const cvRoomH = () => (CV.fit ? innerHeight - 44 - 56 - 48 : innerHeight - 44 - 56 - 150);
   const cvHs = () => (CV.shown || []).map((f) => f.area.offsetHeight || cvW() * 0.35);
   function cvFitK(k) { const n = CV.shown.length, W = cvW(), hs = cvHs(); const zw = (cvRoom() - (k - 1) * 28) / (k * W); let sum = 0, rows = 0;
@@ -4155,8 +4334,9 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     if (CV.zoom != null && !CV.fit) return byWidth(CV.zoom); let best = 1, bz = 0; for (let k = 1; k <= n; k += 1) { const z = cvFitK(k); if (z > bz * 1.02) { bz = z; best = k; } } return bz >= CV_MINZ ? best : byWidth(CV_MINZ); };
   const cvZoom = (n) => { if (CV.fit) { let bz = 0; for (let k = 1; k <= Math.max(1, n); k += 1) bz = Math.max(bz, cvFitK(k)); return bz; } if (CV.zoom != null) return CV.zoom; if (n === 1) return 1; const k = cvCols(n), z = cvFitK(k); return z >= CV_MINZ ? z : Math.min(1, (cvRoom() - (k - 1) * 28) / (k * cvW())); };
   function cvLayout() { if (!CV.shown || !CV.stage) return; const n = CV.shown.length, W = cvW(), z = cvZoom(n), real = !CV.fit && n === 1 && z === 1; const st = CV.stage.querySelector('.sl-cv-canvas');
-    { const { l, r } = CV.fit ? cvPanelW() : { l: 0, r: 0 }; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = CV.fit ? `${l + 32}px` : ''; st.style.paddingRight = CV.fit ? `${r + 32}px` : ''; }
-    st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); grid.style.gridTemplateColumns = `repeat(${n === 1 ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
+    { const p = CV.fit ? cvFitPad() : null; st.classList.toggle('fit', !!CV.fit); st.style.paddingLeft = p ? `${p.left}px` : ''; st.style.paddingRight = p ? `${p.right}px` : ''; }
+    st.classList.toggle('real', real); const grid = st.querySelector('.sl-cv-grid'); const asm = CV.asm || []; grid.style.gridTemplateColumns = `repeat(${n === 1 || asm.length ? 1 : cvCols(n)}, ${Math.round(W * z)}px)`;
+    for (const x of asm) { const sc = x.cell.querySelector('.sl-cv-scaler'), bx = x.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`; bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(x.h * z)}px`; }
     for (const f of CV.shown) { const sc = f.cell.querySelector('.sl-cv-scaler'), bx = f.cell.querySelector('.sl-cv-box'); sc.style.width = `${W}px`; sc.style.transform = `scale(${z})`;
       const h = cvExtent(f); bx.style.width = `${Math.round(W * z)}px`; bx.style.height = `${Math.round(h * z)}px`; f.h = h; }
     const one = CV.shown[0]; const dim = st.querySelector('.sl-cv-flabel .sl-cv-dim'); if (dim) dim.textContent = n === 1 && one ? `${W} × ${one.h || 0}` : `${n} frames · ${W} wide`;
@@ -4179,7 +4359,11 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     st.querySelector('.sl-cv-flabel').innerHTML = `${CV_HASH}<span>${esc(one ? name(list[0]) : CV.b.name)}</span><span class="sl-cv-why">${esc(one ? `as on ${I[list[0].i].page}` : `${list.length} variants side by side`)}</span><span class="sl-cv-dim"></span>`;
     st.querySelector('.sl-cv-gbox').classList.toggle('one', one); st.querySelector('.sl-cv-wrap').classList.toggle('one', one);
     for (const f of list) f.cell.querySelector('.sl-cv-clabel').innerHTML = one ? '' : `# ${esc(name(f))} <span>· as on ${esc(I[f.i].page)}</span>`;
-    st.querySelector('.sl-cv-grid').replaceChildren(...list.map((f) => f.cell)); CV.shown = list;
+    // an assembly: the kept frames above, then this block's, in one column with no gap between them; the label says what it is made of
+    const asm = CV.asm || []; st.querySelector('.sl-cv-grid').classList.toggle('asm', asm.length > 0); st.querySelector('.sl-cv-gbox').classList.toggle('one', one || asm.length > 0);
+    if (asm.length) { st.querySelector('.sl-cv-flabel').innerHTML = `${CV_HASH}<span>Assembled</span><span class="sl-cv-why">${esc([...asm.map((x) => x.name), CV.b.name].join(' · '))}</span><button type="button" class="sl-cv-asmclear" title="Show ${esc(CV.b.name)} alone">Clear</button><span class="sl-cv-dim"></span>`;
+      st.querySelector('.sl-cv-asmclear').onclick = () => { CV.asm = []; cvShow(); }; for (const f of list) f.cell.querySelector('.sl-cv-clabel').innerHTML = ''; }
+    st.querySelector('.sl-cv-grid').replaceChildren(...asm.map((x) => x.cell), ...list.map((f) => f.cell)); CV.shown = list;
     for (const f of list) if (!f.ready) f.ready = cvLoadArea(f.area).catch((e) => { f.failed = String(e?.message || e); }).then(() => { f.done = true; });
     cvLayout(); await Promise.all(list.map((f) => f.ready)); if (forwardedOut || gen !== CV.gen) return;
     for (const f of list) if (!f.revealed) { f.revealed = true; cvReveal(f); } for (const f of list) delete f.cell.dataset.slBuilding;
@@ -4205,10 +4389,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
       ${pills ? `<span class="sl-cv-vdiv" aria-hidden="true"></span><div class="sl-cv-pills" role="toolbar" aria-label="Variants">${pills}</div>` : '<span class="sl-cv-sp"></span>'}
       <div class="sl-cv-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" class="tx${CV.fit ? ' on' : ''}" aria-pressed="${!!CV.fit}" title="Fit the frames in the space the panels leave">Fit</button><button type="button" data-zoom="real" class="tx${!CV.fit && CV.zoom === 1 ? ' on' : ''}" title="Real size: the panels go over the frames">100%</button><span class="sep" aria-hidden="true"></span><button type="button" data-zoom="out" aria-label="Zoom out">−</button><input type="text" inputmode="numeric" class="sl-cv-zval" value="100%" aria-label="Zoom, in percent" spellcheck="false" autocomplete="off"><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
     bar.querySelectorAll('.sl-cv-pill').forEach((b) => { b.onclick = () => (CV.open === b.dataset.dim ? cvSheetClose() : cvSheetOpen(b.dataset.dim)); });
-    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { CV.fit = k === 'fit'; CV.zoom = k === 'real' ? 1 : null; cvSave(); cvBar(); cvLayout(); return; }
-      const cur = cvZoom(CV.shown?.length || 1); CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvBar(); cvLayout(); }; });
+    bar.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => { const k = b.dataset.zoom; if (k === 'fit' || k === 'real') { CV.fit = k === 'fit'; CV.zoom = k === 'real' ? 1 : null; cvSave(); cvZoomKeep(); cvBar(); cvLayout(); return; }
+      const cur = cvZoom(CV.shown?.length || 1); CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, Math.round((cur + (k === 'in' ? 0.1 : -0.1)) * 10) / 10)); cvSave(); cvZoomKeep(); cvBar(); cvLayout(); }; });
     const zv = bar.querySelector('.sl-cv-zval'); zv.onfocus = () => zv.select();
-    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
+    zv.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const p = parseFloat(zv.value); if (p > 0) { CV.fit = false; CV.zoom = Math.max(0.05, Math.min(2, p / 100)); cvSave(); cvZoomKeep(); } zv.blur(); cvLayout(); } if (e.key === 'Escape') { zv.blur(); cvLayout(); } }; }
   // The sheet: every option as a row of values under the pills (the one opened from, highlighted), "Click to pick · ⌘-click to add", Reset.
   // A value shows the instance that has it, as on its page; ⌘-click adds it beside, or takes it away; All; a value no page uses is greyed
   function cvSheetOpen(key) { CV.open = key; cvBar(); cvSheet(); }
@@ -4289,7 +4473,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   async function cvVirtual(block) { await libDetect(); if (forwardedOut) return { b: null }; if (S.lib?.blocks?.has(block)) { const lib = await libSections(block); if (forwardedOut) return { b: null }; if (lib?.secs.length) return cvFromLibrary(block, lib); } const here = location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'; const plain = `${here === '/' ? '/index' : here}.plain.html`;
     const [text, man] = await Promise.all([fetch(plain).then((r) => (r.ok ? r.text() : '')).catch(() => ''), fetch(`/blocks/${block}/manifest.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null)]); if (forwardedOut) return { b: null };
     const src = [], instances = []; const runtime = new Set(['block', ...CV_INVIEW]); const words = (el) => el.textContent.replace(/\s+/g, ' ').trim();
-    const add = (sig, source, { live, rendered = false, page } = {}) => { const x = { from: here, page: page || cvPageName(here), values: { variant: sig || '(none)' }, other: [], rendered }; if (live) Object.defineProperty(x, 'live', { value: live }); src.push(source); instances.push(x); };
+    const add = (sig, source, { live, rendered = false, page, from = here } = {}) => { const x = { from, page: page || cvPageName(from), values: { variant: sig || '(none)' }, other: [], rendered }; if (live) Object.defineProperty(x, 'live', { value: live }); src.push(source); instances.push(x); };
     // the page's instances: the authored ones (in a section of their own, as in the page's markup) and the ones the site's code builds inside
     // another block (a carousel's cards)
     const all = cvRendered(block); const top = all.filter((el) => !el.parentElement.closest('.block, [data-block-status], [data-block]')); const built = all.filter((el) => !top.includes(el));
@@ -4305,11 +4489,17 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
         const sig = (mods.length ? mods : [...el.classList].filter((c) => c !== block && !runtime.has(c) && !c.startsWith(`${block}__`))).join(' ');
         const key = `${sig}|${words(el)}`; if (dup.has(key)) continue; dup.add(key); const holder = el.parentElement.closest('.block, [data-block-status], [data-block]'); const h = el.querySelector('h1, h2, h3, h4, h5, h6');
         add(sig, { rendered: el }, { live: el, rendered: true, page: `${cvPageName(here)} · in ${holder ? pnHuman(blockName(holder)) || 'a block' : 'a block'}${h ? ` · ${words(h).slice(0, 40)}` : ''}` }); } }
+    // not on this page: drawn from the authored markup of the site's pages that have it (the site's map, CV.where), up to three, each instance
+    // named after its page; their pictures addressed from that page
+    if (!instances.length) for (const p of (CV.where?.[block] || []).filter((x) => x !== here).slice(0, 3)) { const t = await fetch(pvPlain(p)).then((r) => (r.ok ? r.text() : '')).catch(() => ''); if (forwardedOut) return { b: null }; if (!t) continue;
+      const d = new DOMParser().parseFromString(`<main>${t}</main>`, 'text/html'); const base = new URL(p, location.origin); const dup = new Set();
+      d.querySelectorAll('img[src], source[srcset]').forEach((m) => { if (m.hasAttribute('src')) m.setAttribute('src', new URL(m.getAttribute('src'), base).pathname + new URL(m.getAttribute('src'), base).search); if (m.hasAttribute('srcset')) m.setAttribute('srcset', m.getAttribute('srcset').split(',').map((x) => { const [u, w] = x.trim().split(/\s+/); try { const v = new URL(u, base); return `${v.origin === location.origin ? `${v.pathname}${v.search}` : v.href}${w ? ` ${w}` : ''}`; } catch { return x; } }).join(', ')); });
+      for (const sec of d.querySelectorAll('main > div')) for (const b of sec.querySelectorAll(`:scope > .${CSS.escape(block)}`)) { const sig = [...b.classList].filter((c) => c !== block).join(' '); const key = `${sig}|${words(b)}`; if (dup.has(key)) continue; dup.add(key); add(sig, sec, { from: p }); } }
     if (!instances.length) return { b: null };
     const sigs = [...new Set(instances.map((x) => x.values.variant))];
     const values = sigs.map((sig) => ({ id: sig, label: sig === '(none)' ? 'Default' : cvWords(sig.replace(/ /g, ' · ')), classes: sig === '(none)' ? [] : sig.split(' '), doc: man?.variants?.[sig === '(none)' ? 'default' : sig] || undefined }));
     const doc = Object.fromEntries(['kind', 'role', 'anatomy', 'content', 'motion', 'tone', 'choose_when', 'avoid_when', 'alternatives'].filter((k) => man?.[k]).map((k) => [k, man[k]]));
-    return { b: { name: cvWords(block), path: location.pathname, virtual: true, dims: [{ key: 'variant', name: 'Variant', values, default: '' }], instances, used: instances.map((x) => x.values), usedOn: [here], doc }, src }; }
+    return { b: { name: cvWords(block), path: location.pathname, virtual: true, dims: [{ key: 'variant', name: 'Variant', values, default: '' }], instances, used: instances.map((x) => x.values), usedOn: [...new Set(instances.map((x) => x.from))], doc }, src }; }
   // a virtual canvas from the site's library document: every variant it shows, with its sample content; changes may reach the block or a variant
   function cvFromLibrary(block, lib) { const src = [], instances = [], seen = new Set();
     for (const sec of lib.secs) for (const b of sec.querySelectorAll(`:scope > .${CSS.escape(block)}`)) { const sig = [...b.classList].filter((c) => c !== block).join(' '); if (seen.has(sig)) continue; seen.add(sig); src.push(sec);
@@ -4498,10 +4688,14 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
   function cvContractHtml(sec) { const id = CV.id; CV.contracts ||= {}; if (!(id in CV.contracts)) { CV.contracts[id] = null; api('design/contract', { block: id }).then((r) => { CV.contracts[id] = r?.contract || false; if (CV.id === id) cvDocs(); }).catch(() => { CV.contracts[id] = false; }); return ''; }
     const c = CV.contracts[id]; if (!c) return ''; const row = (a, b) => `<div class="row plain" title="${esc(b || '')}"><span>${esc(a)}</span>${b ? `<small${/^[.#[]|^[a-z-]+(, required)?$/.test(b) ? '' : ' class="prose"'}>${esc(b)}</small>` : ''}</div>`;
     return `${sec('Fields', (c.properties || []).map((f) => row(f.name, `${f.type}${f.required ? ', required' : ''}`)).join(''), (c.properties || []).length || null)}${sec('Parts', (c.anatomy || []).map((a) => row(a.part, a.description || a.selector)).join(''), (c.anatomy || []).length || null)}${sec('Looks in the design system', (c.looks || []).map((l) => row(l.name, l.class || '')).join(''), (c.looks || []).length || null)}`; }
-  async function cvBlockItems() { if (!cvBlockItems.p) cvBlockItems.p = (async () => { const ds = await api('design/blocks', {}).catch(() => null); CV.dsBlocks = ds?.blocks || []; await libDetect().catch(() => null); await cvKnown(); return ds; })();
+  // the site's blocks: this page's, the library's, the design system's and those the site's other pages use (the site's map, read in the
+  // background when missing: the list is drawn again when it comes), each with the pages it is on (CV.where)
+  async function cvBlockItems() { if (!cvBlockItems.p) cvBlockItems.p = (async () => { const ds = await api('design/blocks', {}).catch(() => null); CV.dsBlocks = ds?.blocks || []; CV.where = Object.fromEntries(CV.dsBlocks.map((b) => [b.name, b.where || []]));
+      if (ds && !ds.site && !cvBlockItems.reading) cvBlockItems.reading = pvSiteRead().then(async () => { const again = await api('design/blocks', {}).catch(() => null); if (!again?.site || forwardedOut) return; CV.dsBlocks = again.blocks || []; CV.where = Object.fromEntries(CV.dsBlocks.map((b) => [b.name, b.where || []])); cvBlockItems.p = Promise.resolve(again); CV.navReload?.(); }).catch(() => {});
+      await libDetect().catch(() => null); await cvKnown(); return ds; })();
     const ds = await cvBlockItems.p; const all = new Map(); const add = (name, from, title = '') => { if (!/^[a-z][a-z0-9-]{0,59}$/.test(name)) return; const x = all.get(name) || { name, title: '', from: new Set() }; x.from.add(from); if (title && !x.title) x.title = title; all.set(name, x); };
     for (const el of document.querySelectorAll('main [data-block-name]')) if (!el.closest('.sl-cv-stage') && !el.parentElement.closest('[data-block-name]')) add(el.dataset.blockName, 'page');
-    for (const k of S.lib?.blocks?.keys() || []) add(k, 'library'); for (const k of CV.links || []) add(k, 'library'); for (const [k, b] of Object.entries(CV.data?.blocks || {})) add(k, 'library', b.name); for (const b of CV.dsBlocks || []) add(b.name, 'design', b.title);
+    for (const k of S.lib?.blocks?.keys() || []) add(k, 'library'); for (const k of CV.links || []) add(k, 'library'); for (const [k, b] of Object.entries(CV.data?.blocks || {})) add(k, 'library', b.name); for (const b of CV.dsBlocks || []) add(b.name, b.where?.length ? 'site' : 'design', b.title);
     for (const p of [...proposals(), ...(S.site || []).map((c) => ({ block: c.block, shown: c.shown }))]) if (p.block?.name && shownOf(p)) add(p.block.name, 'made', p.block.title);
     return { ds, items: [...all.values()].sort((a, b) => a.name.localeCompare(b.name)) }; }
   const cvNavOpen = () => { try { return localStorage.getItem('sl:cv-nav') === '1'; } catch { return false; } }; // folded until opened
@@ -4515,32 +4709,39 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     nav.innerHTML = `<div class="hd"><b>Blocks</b><button type="button" class="ib" data-nav="find" aria-label="Find a block" title="Find a block">${ICON.lens}</button><a class="ib" href="${esc(cvNavNew())}" aria-label="New block" title="New block: describe it, Stardust makes it">${ICON.plus}</a></div><input type="text" placeholder="Find a block" aria-label="Find a block" spellcheck="false" autocomplete="off" hidden><div class="ls"></div>`;
     document.body.append(nav); const q = nav.querySelector('input'); q.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { q.value = ''; q.hidden = true; draw(); } });
     nav.querySelector('[data-nav=find]').onclick = () => { q.hidden = !q.hidden; if (q.hidden) { q.value = ''; draw(); } else q.focus(); };
-    let { ds, items } = await cvBlockItems(); if (forwardedOut) return; const GROUPS = [['page', 'On this page'], ['library', 'In the library'], ['made', 'Made in Stardust, not saved'], ['design', 'In the design system only: open its canvas from a page that has it']];
+    let { ds, items } = await cvBlockItems(); if (forwardedOut) return; const GROUPS = [['page', 'On this page'], ['made', 'Made in Stardust, not saved'], ['library', 'In the library'], ['site', 'On other pages of the site: drawn from them'], ['design', 'In the design system, on no page Stardust read']];
     // one label per block (its name); the kinds of blocks apart by a hairline, what each is said on hover
     const draw = () => { const f = q.value.trim().toLowerCase(); const hit = (x) => !f || x.name.includes(f) || x.title.toLowerCase().includes(f); const seen = new Set();
-      const groups = GROUPS.map(([k, why]) => [why, items.filter((x) => hit(x) && !seen.has(x.name) && x.from.has(k) && (seen.add(x.name), true)), k === 'design']).filter(([, xs]) => xs.length);
-      nav.querySelector('.ls').innerHTML = `${groups.map(([why, xs, off]) => `<div class="gr">${xs.map((x) => { const label = esc((x.title || cvWords(x.name)).split(/\s+[—–-]\s+/)[0]);
-        return off ? `<span class="it off" title="${esc(why)}">${label}</span>` : `<a class="it${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: add your GitHub token in the extension\'s options.</p>' : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
+      const groups = GROUPS.map(([k, why]) => [why, items.filter((x) => hit(x) && !seen.has(x.name) && x.from.has(k) && (seen.add(x.name), true)), k]).filter(([, xs]) => xs.length);
+      nav.querySelector('.ls').innerHTML = `${groups.map(([why, xs, kind]) => `<div class="gr">${xs.map((x) => { const label = esc((x.title || cvWords(x.name)).split(/\s+[—–-]\s+/)[0]);
+        const on = (CV.where?.[x.name] || []).map(cvPageName).slice(0, 3).join(', ');
+        return `<a class="it${kind === 'page' ? ' here' : ''}${kind === 'design' ? ' dim' : ''}${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}${kind === 'site' && on ? ` (${on})` : ''}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: add your GitHub token in the extension\'s options.</p>' : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
     q.oninput = draw; draw(); CV.navDraw = draw; CV.navReload = async () => { ({ ds, items } = await cvBlockItems()); if (!forwardedOut) draw(); }; // the list again: a component page's data arrived, a block was made
     // a block or a new block: switched in place (a modified click is the browser's: a new tab)
-    nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
-      const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null) return; e.preventDefault(); if (name !== '' && name === CV.id && CV.b) return; cvSwitch(name); }); }
+    // with Command (Ctrl off a Mac) a block goes below the ones shown, assembled (the same block again, another copy); a plain click shows it alone
+    nav.addEventListener('click', (e) => { const a = e.target.closest('a[href]'); const mac = /Mac/.test(navigator.platform || navigator.userAgent); const stack = mac ? e.metaKey : e.ctrlKey;
+      if (!a || e.button || (!stack && (e.metaKey || e.ctrlKey)) || e.shiftKey || e.altKey || CV.data) return; const u = new URL(a.href, location.href);
+      const name = u.searchParams.has('sl-new-block') ? '' : u.searchParams.get('sl-component'); if (name == null || (stack && name === '')) return; e.preventDefault();
+      if (stack && CV.b && CV.shown?.length) { cvAsmKeep(); cvSwitch(name, { stack: true }); return; }
+      if (!stack) CV.asm = []; if (name !== '' && name === CV.id && CV.b) { cvShow(); return; } cvSwitch(name); }); }
+  // the frames shown, kept for an assembly: each its cell as drawn, its height and its block's name (its area renamed: ids stay unique)
+  function cvAsmKeep() { for (const f of CV.shown || []) { const k = CV.asm.length; f.area.id = `sl-cv-asm-${k}`; f.cell.querySelector('.sl-cv-clabel').innerHTML = ''; CV.asm.push({ cell: f.cell, h: f.h || f.area.offsetHeight, name: CV.b.name, id: CV.id }); } }
   addEventListener('keydown', (e) => { if (CV.on && CV.nav && (e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); cvNavSet(CV.nav.classList.contains('shut')); } }, true);
   async function cvBlockList() { cvNavSet(true, false); /* the list is the navigator: open here, folded again elsewhere unless opened */ const ix = document.createElement('div'); ix.className = 'sl-cv-pick'; ix.dataset.slChrome = ''; ix.innerHTML = '<b>Pick a block</b><span>Every block of the site is in the panel on the left, with “New block” at the top.</span>'; CV.stage.replaceChildren(ix); }
   const CV_STAGE = '<div class="sl-cv-canvas sl-cv-stage-in"><div class="sl-cv-wrap"><div class="sl-cv-flabel" data-sl-chrome></div><div class="sl-cv-gbox"><i></i><i></i><i></i><i></i><div class="sl-cv-grid"></div></div></div></div>';
   // Another block from the navigator, in place: the bar, the navigator and the comments stay; the canvas is drawn again for that block (its
   // instances on this page, its library document, or the block made in Stardust). name: a block; '' a new block's canvas; null the list. The
   // address follows (back and forward too). A prepared component page (its components' data) still goes to the block's own page.
-  async function cvSwitch(name, { push = true } = {}) { if (!CV.on || !CV.stage || CV.data || forwardedOut) return false; const my = (CV.sw = (CV.sw || 0) + 1);
+  async function cvSwitch(name, { push = true, stack = false } = {}) { if (!CV.on || !CV.stage || CV.data || forwardedOut) return false; const my = (CV.sw = (CV.sw || 0) + 1); if (!stack) CV.asm = [];
     if (push) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-component']) u.searchParams.delete(k); if (name === '') u.searchParams.set('sl-new-block', ''); else u.searchParams.set('sl-component', name || '');
       history.pushState({ slCv: name }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`); }
     CV.stage.innerHTML = CV_STAGE; cvSheetClose(); xrAskBarClose(); CV.frames.clear(); CV.shown = null; CV.b = null; CV.src = []; CV.picked = [0]; CV.lookKey = undefined; CV.fresh = false; CV.forT = null; CV.id = name || '';
     if (name === '') { CV.fresh = true; cvBar(); cvFresh(); CV.navDraw?.(); cvDocs(); track('canvas', { fresh: true, inPlace: true }); return true; }
     if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); cvDocs(); return true; }
     cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
-    if (!v.b) { cvBar(); toast(`No “${name}” on this page.`, 6000); return true; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
+    if (!v.b) { cvBar(); toast(CV.where?.[name]?.length ? `“${name}” could not be read from the pages that have it.` : `No page of the site Stardust read has “${name}”${(CV.dsBlocks || []).some((x) => x.name === name && x.design) ? ': it is in the design system only' : ''}.`, 7000); return true; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
   addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search); cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
-  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || '';
+  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; ({ fit: CV.fit, zoom: CV.zoom } = cvZoomPref());
     // the site's own ground, before the canvas covers it (a block made here is drawn on it): the body's, else the page's
     CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
     document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
@@ -4571,7 +4772,7 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     CV.b = r.blocks[CV.id]; if (!CV.b) { cvBar(); toast(`No component “${CV.id}”.`, 5000); return; }
     let st = null; try { st = JSON.parse(sessionStorage.getItem(`sl:cv:${CV.id}`) || 'null'); } catch {}
     CV.picked = [0]; if (Array.isArray(st?.picked)) { const ok = st.picked.filter((i) => Number.isInteger(i) && CV.b.instances[i]); if (ok.length) CV.picked = ok; }
-    if (st) CV.zoom = typeof st.zoom === 'number' ? st.zoom : null;
+
     CV.src = await cvSource(); if (forwardedOut) return; if (CV.src.length !== CV.b.instances.length) toast(`This page holds ${CV.src.length} instance${CV.src.length === 1 ? '' : 's'}; the component data says ${CV.b.instances.length}.`, 6000);
     if (!CV.src.length) return; CV.b = { ...CV.b, instances: CV.b.instances.slice(0, CV.src.length) }; CV.picked = CV.picked.filter((i) => i < CV.src.length); if (!CV.picked.length) CV.picked = [0];
     cvBar(); cvDocs(); addEventListener('resize', () => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); if (CV.open) cvSheet(); });
@@ -4663,6 +4864,10 @@ body.sl-cv > main{min-height:100vh!important;box-sizing:border-box!important}
     S.site = await api('site/changes', {}).then((x) => (Array.isArray(x.changes) ? x.changes : [])).catch(() => []); if (forwardedOut) return; for (const c of S.site) if (c.shown !== false && Array.isArray(c.ops)) applyPatch({ id: c.proposalId, ops: c.ops });
     cvKnown().then(() => setTimeout(placeMade, 1500)); // a block made in another tab while this one was away
     setTimeout(() => madeOnPage().catch(() => {}), 1200); // this page's blocks made in Stardust, not on the site yet
+    // a draft opened in a tab of its own (?sl-draft=<set>:<slug>): this page drawn as the draft, its looks and blocks too, and why it is there
+    { const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(new URL(location.href).searchParams.get('sl-draft') || '');
+      if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return toast('That draft is not there any more.', 4000); PV.explain = x.variant; await pvReady(document); await pvDrawDoc(document, x.html);
+        if (x.made?.looks?.length || x.made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, x.made), ms); toast(`Draft “${x.variant.title || x.variant.slug}”: drawn by Stardust, not written to DA yet.`, 5000); }).catch(() => {}); }
     // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
     if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
       if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});

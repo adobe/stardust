@@ -50,6 +50,23 @@ or attachments, and the repair round after the page check, still take the one-ca
   a block made in the run is a section of its own (`{"html"}`). The usage check accepts looks made in the same run, for their block only;
   everywhere else the page's own sections and their looks stay the rule. Before designing, the run sees the page as it is drawn: its
   outline measured on the canvas (each section's height, ground, type, pictures, columns) and, with the extension, pictures of it.
+- **A look stays in the design system, by role.** A moment amplifies what the block already is (each part in its contract's pattern: an
+  arrow link list stays arrow links, a card a card) and invents a new form only when that pattern cannot carry the intent. `read_block`
+  gives the block's contract and DESIGN.md's Shapes, Elevation & Depth, Components and Do's and Don'ts, with the corners by role read from
+  them (`shapesOf` in `design.mjs`: the front matter's components and the Shapes and Components text). `make_look`'s check names corners the
+  system has not, corners or a lift a part's role does not take (the part's role from its contract's anatomy, `partRolesOf`), and a link
+  given a card's skin (`roleFindings`); the review gets the same findings for each look, beside what the canvas measures on the drawn
+  pieces (a lifted box inside a lifted box among them). A look for visitors on one device (`make_look`'s `device`: `phone` or `desktop`)
+  is scoped to the block's own breakpoint (its CSS's first `min-width`, else 768px), and the block stays as it is on the other.
+- **Not broken by default.** A run starts only with what it needs (`preflight` in `handlers.mjs`): the page's own content, its blocks as the
+  page draws them (the canvas sends them; a look is written on that markup), and the site's design system when it has one; missing, it stops
+  and says what. `make_look` refuses a block it has no drawn markup of. The usage check counts the page's own blocks in (`withPage`), so its
+  own sections always pass. A draft gets the delivery pipeline's shape before the site's code decorates it (pictures as `<picture>`, each
+  section's settings applied). After the review, the canvas's gate measures each draft on a desktop and a phone for what makes it broken,
+  where the original is not so already: in a new piece, a sideways spill, a block not drawn, text over text, a control that cannot be seen, a
+  look that changes nothing on screen; elsewhere, a picture not loaded, a block not drawn, settings shown as text, a sideways spill. What
+  fails is taken back (`variants/revert`, `revertVariant`): the look removed, the new block removed, the section given back as the page has
+  it; the run says what and why.
 - **New pieces are drawn at once, before any code is on the site.** A set keeps the looks and blocks its variants use (`made`); the canvas
   adds their CSS and runs their modules in the frames (same origin), while a variant is built and once it is written, and a variant's own
   page draws its pieces from `variants/explain`. Variants stay on the page's own address, so measuring, the phone view and the review see

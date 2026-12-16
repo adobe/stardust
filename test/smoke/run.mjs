@@ -102,6 +102,42 @@ async function demo(browser) {
       const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').offsetWidth, r: document.querySelector('.sl-cv-props').offsetWidth, vw: innerWidth }));
       if (f.x < l || f.right > vw - r) throw new Error(`fitted at ${f.x}–${f.right}, the panels ${l} and ${vw - r}`);
       await page.locator('.sl-cv-zoom [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame(); if (g.w !== vw) throw new Error(`at 100% the frame is ${g.w} wide, the window ${vw}`); });
+    // blocks assembled: Command-click puts a block below those shown (the same one again: another copy); a plain click shows one again
+    await step('the block canvas: Command-click assembles blocks', async () => { await page.goto(`${API}/blocks?sl-component=teaser`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => document.querySelector('.sl-cv-grid > .sl-cv-cell'), null, { timeout: 15000 }); if (await page.locator('.sl-cv-nav.shut').count()) await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backslash' : 'Control+Backslash');
+      const mod = process.platform === 'darwin' ? 'Meta' : 'Control'; const cells = () => page.evaluate(() => [...document.querySelectorAll('.sl-cv-grid > .sl-cv-cell .sl-cv-area [data-block-name]')].filter((b) => !b.parentElement.closest('[data-block-name]')).map((b) => b.dataset.blockName));
+      for (const b of ['quote', 'quote']) { await page.locator(`.sl-cv-nav a.it[href*="sl-component=${b}"]`).click({ modifiers: [mod] }); await page.waitForTimeout(1200); }
+      const got = await cells(); if (got.join() !== 'teaser,quote,quote') throw new Error(`assembled ${JSON.stringify(got)}`);
+      await page.locator('.sl-cv-nav a.it[href*="sl-component=teaser"]').click(); await page.waitForTimeout(1200); const one = await cells(); if (one.join() !== 'teaser') throw new Error(`a plain click shows ${JSON.stringify(one)}`); });
+    // the page variants canvas reads the page as drawn: its blocks with their markup, what a run's looks are written on (the canvas marks the
+    // page's body while it is open: the page's blocks are still the page's)
+    await step('the page variants canvas finds the page\'s blocks as drawn', async () => { await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => document.body.classList.contains('sl-pv') && typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
+      const got = await page.evaluate(() => ({ drawn: window.__slPvRendered().map((r) => r.block), order: window.__slPvOrder() }));
+      if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the canvas read ${JSON.stringify(got)}`);
+      // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
+      const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
+        window.__slPvDelivered(m); const [a, b] = m.children; return { pic: !!a.querySelector('picture > img[src^="/media_0a1b2c.jpg?width=750"]'), sources: a.querySelectorAll('picture > source').length, cls: b.className, meta: !!b.querySelector('.section-metadata'), secs: [a.dataset.slSec, b.dataset.slSec] }; });
+      if (!shaped.pic || shaped.sources !== 3 || shaped.cls !== 'dark wide' || shaped.meta || shaped.secs.join() !== '0,1') throw new Error(`a draft shaped as ${JSON.stringify(shaped)}`);
+      // words covered by a panel drawn over them are found; words beside an icon in their own button are not
+      // (in a frame of its own, as the canvas's frames are: the canvas is drawn over this page)
+      const covered = await page.evaluate(async () => { const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;border:0';
+        fr.srcdoc = '<body style="margin:0"><div id="box" style="position:relative;padding:20px"><p><a href="#">Check details</a></p><div style="position:absolute;left:0;top:0;width:100%;height:60px;background:#246"></div><p><a href="#"><span>Continue</span><img alt="" style="width:16px;height:16px"></a></p></div></body>';
+        document.body.append(fr); await new Promise((ok) => { fr.onload = ok; }); const r = window.__slPvCovered(fr.contentDocument.getElementById('box')); fr.remove(); return r; });
+      if (covered.length !== 1 || !/"Check details" is covered by div/.test(covered[0])) throw new Error(`covered words found: ${JSON.stringify(covered)}`);
+      // the frames are sized, and a frame's head stays within its frame, its actions too
+      const fr = await page.evaluate(() => [...document.querySelectorAll('.sl-pv-frame')].map((el) => { const f = el.getBoundingClientRect(), hd = el.querySelector('.hd').getBoundingClientRect(), box = el.querySelector('.box');
+        const open = el.querySelector('.hd a[target=_blank]')?.getBoundingClientRect(); return { box: box.style.width, inside: hd.right <= f.right + 1 && (!open || open.right <= f.right + 1) }; }));
+      if (!fr.length || fr.some((x) => !x.box || !x.inside)) throw new Error(`the frames: ${JSON.stringify(fr)}`);
+      // the flow's labels never print over each other (a middle node and a last one at the same height share the space between them)
+      const over = await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:368px;background:#151e42';
+        d.innerHTML = window.__slPvSankey({ nodes: ['from Mobile', 'from Desktop', '7 · First visit on a phone', '5 · Clicked an ad or campaign link', 'to Mobile: quick tasks', 'to Prospect: answer and act'],
+          links: [{ source: 'from Mobile', target: '7 · First visit on a phone', value: 0.65 }, { source: 'from Desktop', target: '5 · Clicked an ad or campaign link', value: 0.16 }, { source: '7 · First visit on a phone', target: 'to Mobile: quick tasks', value: 0.65 }, { source: '5 · Clicked an ad or campaign link', target: 'to Prospect: answer and act', value: 0.16 }] });
+        document.body.append(d); const bx = [...d.querySelectorAll('text')].map((t) => t.getBoundingClientRect()); d.remove();
+        return bx.some((a, i) => bx.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)); });
+      if (over) throw new Error('two of the flow\'s labels print over each other');
+      // (it asks for the page's usage data as it opens: this site has no key for it, which the canvas says, and is no error)
+      await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1); });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
     await step('a direct-flow page: ready() once its comments are loaded, then the direction card', async () => { const url = `${API}/demo?direct`;

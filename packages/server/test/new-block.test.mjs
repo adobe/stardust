@@ -13,7 +13,7 @@
 // a request on a new block's canvas going to the engine.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { madeBlock, moduleFindings, sampleOf, referenceOf } from '../src/block.mjs';
+import { madeBlock, moduleFindings, sampleOf, referenceOf, looksKept } from '../src/block.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND, SITE_KEY } from './helpers.mjs';
 
@@ -141,4 +141,21 @@ describe('while a look is being made', () => {
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
     const ev = await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'a red look', target: { html: '' }, reach: { level: 'new-block', newBlock: { blocks: [] } } }); const out = []; for await (const x of r.stream) out.push(x); return out; });
     const drafts = ev.filter((x) => x.type === 'draft'); assert.ok(drafts.length >= 2); assert.equal(drafts[0].class, 'ember'); assert.ok(drafts.at(-1).css.length > drafts[0].css.length); });
+});
+
+// A revision keeps the block's looks: one that sends only part of the CSS (the default's, after a fix) is refused
+describe('a block keeps its looks through a revision', () => {
+  const LOOKS = JSON.stringify({ title: 'Recipe strip', looks: [{ name: 'default' }, { name: 'plum' }, { name: 'cards' }] });
+  const ALL = { ...ARGS, contract: LOOKS, css: '.recipe-strip ul { display: grid; } .recipe-strip.plum li { color: purple; } .recipe-strip.cards li { border: 1px solid; }' };
+  test('looksKept names the looks a revision drops and the ones declared with no rule', () => {
+    const prev = { name: 'recipe-strip', css: ALL.css, contract: { looks: ['default', 'plum', 'cards'] } };
+    assert.deepEqual(looksKept(prev, { css: '.recipe-strip ul { gap: 8px; }', contract: { looks: ['default', 'plum', 'cards'] } }), { dropped: ['plum', 'cards'], unstyled: [] });
+    assert.deepEqual(looksKept(prev, { css: '.recipe-strip ul {} .recipe-strip.cards li {}', contract: { looks: [{ name: 'default' }, { name: 'cards' }] } }), { dropped: [], unstyled: [] }, 'a look taken out of the contract is removed on purpose');
+    assert.deepEqual(looksKept(null, { css: '.recipe-strip ul {}', contract: { looks: ['default', 'plum'] } }), { dropped: [], unstyled: ['plum'] }); });
+  test('make_block refuses a revision that drops a look\'s rules, and makes one that keeps them', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
+    assert.match((await host.made(DOC, 'block', ALL, 'c1')).text, /Block "recipe-strip" made/);
+    const r = await host.made(DOC, 'block', { ...ALL, css: '.recipe-strip ul { display: grid; gap: 8px; }', note: 'Fixed the default.' }, 'c2');
+    assert.match(r.text, /no rules for the plum look and the cards look[\s\S]*send the block's whole CSS[\s\S]*Nothing was made/); assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal).length, 1);
+    assert.match((await host.made(DOC, 'block', { ...ALL, css: `${ALL.css} .recipe-strip ul { gap: 8px; }`, note: 'Fixed the default.' }, 'c3')).text, /revised/); });
 });
