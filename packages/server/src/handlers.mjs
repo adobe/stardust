@@ -33,7 +33,7 @@ import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView, signalsText } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, withPage } from './usage.mjs';
-import { sectionsOf, sectionsText, composeVariant, revertVariant } from './variant.mjs';
+import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
@@ -209,6 +209,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // the whole new page (use case 1): its document, checked in code (newpage.mjs); called again it takes the place of the one before
     if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
+      // its links only where the site already links (a new page's words are all new: each is checked)
+      const linkOk = siteLinks(doc.url, { content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
+      if (stray) return { text: `A link the site does not have: ${stray}. ${LINK_RULE} Nothing was written.` };
       const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId } };
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
@@ -221,7 +224,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // made from the page itself (variant.mjs): its sections, others copied whole, words and items replaced; then checked as any page is
       const original = await sectionsFor(doc, doc.path); if (!original?.length) return { text: 'The page\'s own sections could not be read: nothing was written.' };
       const looks = runLooks(t.entries).map(({ block, class: cls }) => ({ block, class: cls }));
-      const plan = await composeVariant(args.sections, { original, read: (pth) => sectionsFor(doc, pth), made: madeHere, looks }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
+      const linkOk = siteLinks(doc.url, { original, content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] });
+      const plan = await composeVariant(args.sections, { original, read: (pth) => sectionsFor(doc, pth), made: madeHere, looks, linkOk }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), fresh: looks, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, callId };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;

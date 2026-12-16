@@ -14,7 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
-import { sectionsOf, composeVariant } from '../src/variant.mjs';
+import { sectionsOf, composeVariant, siteLinks } from '../src/variant.mjs';
 import { contentOf, findContent, contentText, offPattern } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -44,7 +44,7 @@ const PLAIN = { '/attend': `<div>\n<div class="hero">\n<div>\n<div>\n<picture>\n
 // the page's blocks as the canvas sends them, drawn (a run stops without them)
 const DRAWN = [{ block: 'hero', classes: [], html: '<div class="hero block"><div><div><h1>Attend</h1></div></div></div>', css: '.hero { padding: 1rem; }' }, { block: 'cards', classes: [], html: '<div class="cards block"><ul><li><div class="cards-card-body"><p>A</p></div></li></ul></div>', css: '' }];
 const plainFetch = async (u) => { const p = new URL(u).pathname.replace(/\.plain\.html$/, ''); return PLAIN[p] ? new Response(PLAIN[p]) : new Response('', { status: 404 }); };
-const PLAN = JSON.stringify([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg" alt=""></div><div><p>C talk</p><p><a href="/c">Read</a></p></div></div>' }] },
+const PLAN = JSON.stringify([{ from: 1, rows: [{ block: 'cards', first: 1, last: 2, html: '<div><div><img src="./media_cc.jpg" alt=""></div><div><p>C talk</p><p><a href="/a">Read</a></p></div></div>' }] },
   { from: 0, edits: [{ find: "Join us for the day.", replace: 'Your day starts here.' }, { find: 'Get tickets', replace: 'Book a seat' }] }, { page: '/other', section: 0 }]);
 describe('the host: a variant', () => {
   test('made from the page: its sections reordered, words and items replaced, another page\'s section copied; never indexed, pointing at the page; the same slug replaces it', async () => {
@@ -435,6 +435,16 @@ describe('not broken by default', async () => {
     assert.match(r.html, /<div class="hero"><div>/); assert.doesNotMatch(r.html, /member-welcome/); assert.match(r.html, /<div class="cards"><div><div>A<\/div>/); assert.doesNotMatch(r.html, /class="strip"/);
     assert.doesNotMatch(r.html, /<p>end<\/p>/, 'the copied section is out'); assert.match(r.html, /<div class="metadata">[\s\S]*<\/main>/, 'the metadata kept, in the last section');
     assert.deepEqual(r.done, ['section 2 given back as the page has it', 'section 4 (copied from /other) removed', 'the new block strip removed', 'the member-welcome look of hero removed']); });
+  test('a variant links only where the site does: the page\'s links, the site\'s pages and items; a production path the copy lacks is refused', async () => {
+    const site = 'https://main--copy--org.aem.page/';
+    const original = ['<div><h1>Hi</h1><p><a href="/apply">Apply</a></p></div>', '<div><p><a href="https://main--copy--org.aem.live/rates.html">Rates</a> and <a href="https://partner.example/x">x</a></p></div>'];
+    const ok = siteLinks(site, { original, content: [{ path: '/savings', items: [{ href: '/savings/cd' }] }] });
+    assert.ok(ok('/apply') && ok('/rates') && ok('https://main--copy--org.aem.page/savings/') && ok('/savings/cd') && ok('https://partner.example/x') && ok('#top'));
+    assert.ok(!ok('/login/login.xhtml') && !ok('https://elsewhere.example/'));
+    const refused = await composeVariant([{ from: 0, edits: [{ find: '<a href="/apply">Apply</a>', replace: '<a href="/login/login.xhtml">Log in</a>' }] }, { from: 1 }], { original, linkOk: ok });
+    assert.match(refused.error, /a link the site does not have: \/login\/login\.xhtml/);
+    assert.ok((await composeVariant([{ from: 0, edits: [{ find: '<a href="/apply">Apply</a>', replace: '<a href="/savings">Save</a>' }] }, { from: 1 }], { original, linkOk: ok })).html, 'a page the site has passes');
+    assert.ok((await composeVariant([{ from: 0, edits: [{ find: 'Apply', replace: 'Apply now' }] }], { original, linkOk: () => false })).html, 'a link already there stays'); });
   test('revertVariant follows the variant\'s from: a section given back from its own source, the sources left in step with the sections', () => {
     const original = ['<div class="hero"><div><div>Hi</div></div></div>', '<div class="cards"><div><div>A</div></div></div>'];
     const r = revertVariant(DOCV, { sections: [1], blocks: ['strip'], from: [0, 1, null, null], original });
