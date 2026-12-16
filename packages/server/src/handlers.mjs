@@ -37,6 +37,7 @@ import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hre
 import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
+import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
 // open without a user even when the auth asks for one: the list of models (the extension's options) and the auth's own config
 const OPEN = new Set(['models', 'auth/config']);
@@ -202,7 +203,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       if (!cur) return { text: 'There is no block here yet: make it first with make_block.' }; const b = cur.block; const cls = String(args.class || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
       if (!/^[a-z]/.test(cls) || cls === b.name || cls === 'default') return { text: `The look needs a class of its own: lowercase words joined by hyphens, not ${b.name} or default.` };
       const esc = (x) => x.replace(/[-.]/g, (m) => `\\${m}`); const base = (cur.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n').replace(new RegExp(`\\n?/\\* look: ${esc(cls)} \\*/[\\s\\S]*?(?=\\n?/\\* look: |$)`), '');
-      const c = typeof b.contract === 'object' && b.contract ? b.contract : {}; const looks = [...(c.looks || []).filter((l) => (l.class || l.name) !== cls), { name: cls, class: cls, ...(args.note ? { description: clip(args.note, 300) } : {}) }];
+      const c = typeof b.contract === 'object' && b.contract ? b.contract : {}; const was = (c.looks || []).find((l) => (l.class || l.name) === cls); const lf = ((was ? was.from : doc.lookFrom) || []).filter((x) => typeof x === 'string' && x !== cls && x !== b.name);
+      const looks = [...(c.looks || []).filter((l) => (l.class || l.name) !== cls), { name: cls, class: cls, ...(args.note ? { description: clip(args.note, 300) } : {}), ...(lf?.length ? { from: lf } : {}) }];
       asLook = { class: cls, note: clip(args.note, 240) }; kind = 'block'; args = { name: b.name, title: b.title, note: b.note, css: `${base.trimEnd()}\n/* look: ${cls} */\n${String(args.css || '')}`, js: b.js, contract: JSON.stringify({ ...c, looks }), sample: b.sample }; }
     const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [], made = null, more = [], elsewhere = null;
     // a new block: one per thread, every call after the first a revision of it (block.mjs checks it; its CSS is a change at the block's reach)
@@ -213,7 +215,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const linkOk = siteLinks(doc.url, { content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
       if (stray) return { text: `A link the site does not have: ${stray}. ${LINK_RULE} Nothing was written.` };
       const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
-      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId } };
+      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
@@ -229,7 +231,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), fresh: looks, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, callId };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;
-      const e = { id: mkId('e'), author: 'stardust', text: words(`${d.title}: ${args.intent || ''}`, 40), at: now(), variant: v }; t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${d.title}: ${args.intent || ''}`, 40), at: now(), variant: v, node: `variant:${path}`, from: lineage(null, { page: doc.url }) }; t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       const moments = [...plan.looked.map((x) => `the look ${x.class} on ${x.block} (section ${x.section})`), ...v.blocks.map((b) => `the new block ${b}`)];
       return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), blocks: ${d.blocks.join(', ') || 'none'}. ${moments.length ? `Its signature moments: ${moments.join('; ')}.` : 'It has no signature moment (no look or block made in this run): it only reorders and rewords the page; give it one.'}${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
     if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && (!['newpage', 'variants'].includes(doc.kind) || e.proposal.block.name === args.name)); const p = await pack(doc);
@@ -293,6 +295,13 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
     const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
       proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
+    // lineage (elements.mjs): each made element names itself (node) and the element it was made from (from): the node selected on the board
+    // when it was asked, else the block of a look, else the page a handed-over block was asked from (a new block made on its own board has none);
+    // a block keeps the lineage it was first made with through its revisions, and a look of it its own
+    if (made) { const prev = same.filter((x) => x.proposal?.block).at(-1)?.proposal.block || (doc.made?.name === made.name ? doc.made : null); made.from = prev && 'from' in prev ? prev.from : (asLook ? null : nodeId(doc.from)) || (made.for ? lineage(null, { page: doc.url }) : null); }
+    if (asLook) { const node = `look:${made.name}:${asLook.class}`; Object.assign(e, { node, from: keepFrom(threads, node, nodeId(doc.from) || `block:${made.name}`) }); }
+    else if (made) Object.assign(e, { node: `block:${made.name}`, from: made.from });
+    else if (reach?.look) { const node = `look:${reach.block}:${reach.look.class}`; Object.assign(e, { node, from: keepFrom(threads, node, doc.kind === 'variants' ? lineage(null, { page: doc.url }) : lineage(doc.from, { look: reach })) }); }
     // a block made in another thread of this page: that change is replaced there too (one version of a block is on at a time)
     if (elsewhere) for (const x of threads.flatMap((th) => th.entries)) if (x.proposal?.id === elsewhere && !same.includes(x)) same.push(x);
     if (same.length) { e.proposal.replaces = same.map((x) => x.proposal.id); for (const x of same) { x.proposal.replacedBy = e.proposal.id; x.proposal.shown = false; } }
@@ -300,7 +309,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // (a variants run's looks and blocks are its set's: drawn in its frames and on its own pages from the set, never in the site's list, where
     // they would show on every page of the space and a later run's look of the same name would fight them)
     if (reach && /^(block|variant|style)$/.test(reach.level) && doc.kind !== 'variants') { const off = new Set([...same.map((x) => x.proposal.id), ...(elsewhere ? [elsewhere] : [])]);
-      await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(made ? { block: made } : {}), note: e.proposal.note, shown: true, at: now() }]); }
+      await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(made ? { block: made } : {}), ...(made ? { node: `block:${made.name}`, from: made.from } : e.node ? { node: e.node, from: e.from } : {}), note: e.proposal.note, shown: true, at: now() }]); }
     if (asLook) return { text: `Look "${asLook.class}" ${same.some((x) => (x.proposal.block?.contract?.looks || []).some((l) => (l.class || l.name) === asLook.class)) ? 'revised' : 'added'} to ${made.name}, drawn beside its other looks.${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` };
     if (made) return { text: `Block "${made.name}" ${same.length ? 'revised' : 'made'} and drawn on the canvas.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...more].length ? ` Check: ${[...ck.findings, ...more].join('; ')}.` : ''}` };
     const what = kind === 'look' ? `Look "${reach.look.class}" ${same.length ? 'revised' : 'made'}, scoped to .${reach.block}.${reach.look.class}${doc.kind === 'variants' ? `: put it on the ${reach.block} of a variant's section with "look": {"block": "${reach.block}", "class": "${reach.look.class}"}` : ''}` : `Change made${same.length ? `, taking the place of ${same.length} earlier change${same.length === 1 ? '' : 's'}` : ''}`;
@@ -388,7 +397,7 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
     const ds = await o.dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const r0 = o.reach && o.reach.level !== 'new' ? o.reach : null;
     const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', block: o.canvas, html: clip(body.target?.html, 20000), css: clip(body.reach?.blockCss || body.reach?.css, 12000), vars: clip(body.target?.vars, 6000),
-      own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null };
+      own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null, ...(nodeId(body.from) ? { from: body.from } : {}) };
     const given = [ds.pack ? `The site's design system and this block's contract (already read for you):\n${designFor(ds.pack, { block: o.canvas, task: 'generate' })}` : '', doc.html ? `The ${o.canvas} block as rendered (instance classes: ${(o.own || []).join(' ') || 'default'}; looks it has: ${(o.looks || []).join(', ') || 'none besides the default'}):\n${clip(doc.html, 6000)}\nIts CSS:\n${clip(doc.css, 6000)}` : ''].filter(Boolean).join('\n\n');
     const input = `${o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text}${given ? `\n\n${given}` : ''}`;
     const rv = reviewOf(body.review);
@@ -406,10 +415,13 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const blocks = [...new Set((Array.isArray(body.reach.newBlock.blocks) ? body.reach.newBlock.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 300);
     const made = cur ? { ...cur.block, id: cur.id, css: (cur.ops || []).filter((x) => x.op === 'style').map((x) => x.css).join('\n') } : null;
     const forT = typeof body.reach.newBlock.for === 'string' && /^t_[a-z0-9]{1,40}$/.test(body.reach.newBlock.for) ? body.reach.newBlock.for : (made?.for || null); // the page thread it was asked from
-    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, ...(forT ? { for: forT } : {}) };
+    // asked with one of its looks selected on the board: what it makes starts from that look (a variant of a direction), its classes kept under it
+    const lookFrom = made ? [...new Set((Array.isArray(body.reach.newBlock.from) ? body.reach.newBlock.from : []).filter((c) => typeof c === 'string' && LOOK.test(c) && c !== made.name && c.length <= 40))].slice(0, 6) : [];
+    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
     const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
-    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block` : ': make it with make_block'}.)${given ? `\n\n${given}` : ''}`;
+    const on = lookFrom.length ? ` The request is about its look ${lookFrom.join(' + ')} (selected on the board): a new look asked for here is a variant of that look, drawn with its classes (.${made.name}.${lookFrom.join('.')}) and the new look's together; write only what the new look changes from it, every selector at .${made.name}.<new class>. A change to that look itself is make_look with its class.` : '';
+    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block.${on}` : ': make it with make_block.'})${given ? `\n\n${given}` : ''}`;
     const rv = reviewOf(body.review);
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input: rv ? reviewInput(input, rv) : input, target: { selector: t.selector, html: '', css: '' } });
   })() };
@@ -592,6 +604,9 @@ const siteReach = (r) => ({ level: r.level, block: r.block, ...(r.classes ? { cl
 const siteKeys = (ctx, url) => { const e = edsOf(url); let base, ref = ''; if (e) { base = `${e.org}/${e.site}`; if (e.ref !== 'main') ref = `@${e.ref}`; } else { try { base = new URL(url).hostname; } catch { return null; } }
   const k = (b) => `sitechanges:${ctx.space ? `${b}:${ctx.space}` : b}`; return { own: k(base + ref), all: ref ? [k(base), k(base + ref)] : [k(base)] }; };
 async function siteChanges(ctx, url) { const ks = siteKeys(ctx, url); if (!ks) return []; const lists = await Promise.all(ks.all.map((k) => ctx.store.get(k).then((v) => (Array.isArray(v) ? v : [])))); return lists.flat().sort((a, b) => String(a.at).localeCompare(String(b.at))); }
+// a revision keeps the lineage its element was first made with (asked from the element itself, it would name itself)
+const keepFrom = (threads, node, f) => { const was = threads.flatMap((x) => x.entries).find((x) => x.node === node && 'from' in x); return was ? was.from : f === node ? null : f; };
+const elementsKey = (ctx, url) => siteKeys(ctx, url)?.all[0].replace(/^sitechanges:/, 'elements:') || null;
 async function siteEdit(ctx, url, fn) { const ks = siteKeys(ctx, url); if (!ks) return; const list = (await ctx.store.get(ks.own)) || []; const next = fn(Array.isArray(list) ? list : []); if (next) await ctx.store.put(ks.own, next.slice(-400)); }
 
 async function loadCandidate(ctx, page, candId) {
@@ -775,6 +790,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // whether a branch's code has reached its preview (an Edge Delivery host only): its scripts answer
   if (route === 'site/ready') { let u; try { u = new URL(String(body.page || '')); } catch { return err('no page'); } if (!/^[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)$/.test(u.hostname)) return err('not an Edge Delivery page');
     const r = await fetch(`${u.origin}/scripts/scripts.js`, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null); return ok({ ready: !!r?.ok }); }
+  // the board's arrangement for this site (elements.mjs): positions per root, connections, reviews, names; shared by everyone on the site
+  if (route === 'elements') { if (!url) return err('no page'); return ok({ board: await elementsLoad(ctx.store, elementsKey(ctx, url)) }); }
+  if (route === 'elements/save') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401); const r = await elementsSave(ctx.store, elementsKey(ctx, url), body); return r.error ? err(r.error) : ok(r); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
   if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
@@ -1038,7 +1056,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   const canvas = typeof body.reach?.canvas === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.canvas) ? body.reach.canvas : null;
   const own = (Array.isArray(body.reach?.own) ? body.reach.own : reach?.level === 'new' ? reach.classes || [] : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8);
   const looks = reach?.level === 'new' || canvas ? [...new Set((Array.isArray(body.reach?.looks) ? body.reach.looks : []).filter((c) => typeof c === 'string' && LOOK.test(c)).slice(0, 40))] : [];
-  const forSite = async (e, from) => { if (!(e?.proposal && reach) && !from) return; const add = e?.proposal && reach ? [{ proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(reach), ops: e.proposal.ops, note: e.proposal.note, shown: true, at: now() }] : [];
+  const forSite = async (e, from) => { if (!(e?.proposal && reach) && !from) return; const add = e?.proposal && reach ? [{ proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(e.node ? { node: e.node, from: e.from } : {}), note: e.proposal.note, shown: true, at: now() }] : [];
     await siteEdit(ctx, body.url, (l) => [...l.filter((c) => c.proposalId !== from), ...add]); };
   // the changes a new one takes the place of (the model's <replaces>): kept in the thread as history, switched off, and pointing at the new
   // one. `from`: the change a repair removed; what pointed at it points at the repair's change, or comes back when the repair made none.
@@ -1058,7 +1076,8 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   if (canvas && ctx.engine && !refs.length && !repair && ctx.env?.SL_ENGINE !== 'off') return engineReply(ctx, page, body, t, text, { reach, canvas, own, looks, dsP });
   const finish = async (note, patch, extra = {}, more = {}) => { const e = { id: mkId('e'), author: 'stardust', text: words(note || 'Done.', refs.length ? 45 : 30), at: now(), ...more };
     if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra };
-      if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) }; }
+      if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) };
+      const lk = e.proposal.reach?.level === 'variant' && e.proposal.reach.look; if (lk) { const node = `look:${e.proposal.reach.block}:${lk.class}`; Object.assign(e, { node, from: keepFrom(threads, node, lineage(body.from, { look: e.proposal.reach })) }); } } // lineage (elements.mjs)
     // a repair takes the first answer's place (the first change is already off the page)
     if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
     t.entries.push(e); if (e.proposal) await takeOver(e.proposal); await saveThreads(ctx, pid, threads); await forSite(e, null); return { type: 'result', entry: e, thread: t }; };

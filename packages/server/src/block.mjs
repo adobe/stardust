@@ -45,7 +45,7 @@ function contractOf(raw, name, title) {
     return o; };
   const properties = (Array.isArray(c.properties) ? c.properties : []).map(prop).filter(Boolean);
   // a look other than the default has a class (its name, when it gave none): the canvas draws it, the save declares it
-  const looks = (Array.isArray(c.looks) ? c.looks : []).filter((l) => nameOk(l?.name)).map((l) => ({ name: l.name, ...(nameOk(l.class) ? { class: l.class } : l.name !== 'default' ? { class: l.name } : {}), ...(l.description ? { description: clip(l.description, 300) } : {}) }));
+  const looks = (Array.isArray(c.looks) ? c.looks : []).filter((l) => nameOk(l?.name)).map((l) => ({ name: l.name, ...(nameOk(l.class) ? { class: l.class } : l.name !== 'default' ? { class: l.name } : {}), ...(l.description ? { description: clip(l.description, 300) } : {}), ...(Array.isArray(l.from) && l.from.filter(nameOk).length ? { from: l.from.filter(nameOk).slice(0, 6) } : {}) }));
   const uses = (Array.isArray(c.related?.uses) ? c.related.uses : []).filter(nameOk);
   return { contract: { $schema: 'https://stardust/schema/component/1', name, title: clip(c.title || title || name, 120), ...(anatomy.length ? { anatomy } : {}), ...(properties.length ? { properties } : {}), looks: looks.length ? looks : [{ name: 'default' }], ...(uses.length ? { related: { uses } } : {}) }, dropped };
 }
@@ -86,6 +86,9 @@ export function madeBlock(args, { taken = [], same = null, prev = null, day = ne
   const js = String(args.js || '').trim(); const why = js ? moduleFindings(js) : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
   const sm = sampleOf(args.sample, name); if (sm.error) return { error: `${sm.error} Nothing was made.` };
   const { contract, dropped } = contractOf(args.contract, name, title);
+  // a look made from another look (on the board, a variant of a direction) stays drawn with that look's classes through a revision that does
+  // not say so (the model writes the contract's looks by name)
+  for (const l of contract.looks) { const was = !l.from && prev?.name === name && (prev.contract?.looks || []).find((x) => (x.class || x.name) === (l.class || l.name)); if (was?.from?.length) l.from = was.from; }
   const block = { name, title: contract.title, note, css, js: js || 'export default function decorate() {}', contract, sample: sm.html };
   // a revision keeps the block's looks: one that drops a look's rules while the contract still declares it is refused (its whole CSS, every look)
   const kept = looksKept(prev?.name === name ? prev : null, block); if (kept.dropped.length) return { error: `This revision's CSS has no rules for ${kept.dropped.map((c) => `the ${c} look`).join(' and ')}, which the block's contract still declares and its last version styled: send the block's whole CSS, every look in it (to remove a look, take it out of the contract too). Nothing was made.` };
