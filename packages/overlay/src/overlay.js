@@ -1079,7 +1079,7 @@
   // (each of the draft's sections numbered by its place in the document, data-sl-sec, for the gate to name it)
   function pvDelivered(main) { const d = main.ownerDocument; [...main.children].filter((x) => x.localName === 'div').forEach((x, i) => { x.dataset.slSec = String(i); }); const cls = (v) => String(v).toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
     for (const img of [...main.querySelectorAll('img')]) { if (img.closest('picture')) continue; const raw = img.getAttribute('src') || ''; const pic = d.createElement('picture');
-      if (/^\/media_[0-9a-f]+\.(jpe?g|png|webp|gif)/i.test(raw)) { const path = raw.split('?')[0]; const ext = /\.png$/i.test(path) ? 'png' : 'jpg'; const at = (w, f) => `${path}?width=${w}&format=${f}&optimize=medium`;
+      if (/^(\.?\/)?media_[0-9a-f]+\.(jpe?g|png|webp|gif)/i.test(raw)) { const path = raw.split('?')[0].replace(/^(\.?\/)?/, '/'); const ext = /\.png$/i.test(path) ? 'png' : 'jpg'; const at = (w, f) => `${path}?width=${w}&format=${f}&optimize=medium`;
         for (const [set, media, type] of [[at(2000, 'webply'), '(min-width: 600px)', 'image/webp'], [at(750, 'webply'), '', 'image/webp'], [at(2000, ext), '(min-width: 600px)', '']]) { const so = d.createElement('source'); if (type) so.type = type; so.srcset = set; if (media) so.media = media; pic.append(so); }
         img.setAttribute('src', at(750, ext)); }
       img.loading = img.loading || 'lazy'; img.replaceWith(pic); pic.append(img); }
@@ -1089,7 +1089,7 @@
       meta.remove(); } }
   async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
     src.querySelectorAll('.metadata').forEach((m) => m.remove());
-    src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2'))); pvDelivered(src);
+    src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2').replace(/^(\.\/)?(media_)/, '/$2'))); pvDelivered(src);
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
     await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); pvDressSoon(el); el._measure?.(); }
@@ -1201,7 +1201,7 @@
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
       out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
-  window.__slPvRendered = pvRendered; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); // for tests
+  window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return [...m.querySelectorAll('img')].map((im) => (im.naturalWidth ? 'loaded' : im.complete ? 'failed' : 'waiting')); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   function pvAsk(data, failed = null) { const side = PV.root?.querySelector('.sl-pv-side'); if (!side) return; const w = document.createElement('div'); w.className = 'sl-pv-form';
     // what the creator knows, in their own words and files: Stardust finds the audiences in it (with usage data, its groups are there to start from)
@@ -1289,12 +1289,12 @@
   // neither the text nor its own parent's (an icon beside it in the same button is not over it), nor something holding the text
   function pvCovered(area, at) { const d = area.ownerDocument, win = d.defaultView, vh = win.innerHeight, vw = win.innerWidth; const out = [];
     for (const k of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, p, li, span, label')) { if (out.length >= 2) break;
-      if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
+      if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || k.closest('[aria-hidden="true"], [inert]')) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
       const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) continue;
       const hit = [0.5, 0.2, 0.8].map((f) => d.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)).find((h) => h && !(k.parentElement || k).contains(h) && !h.contains(k) && !h.closest('[data-sl-chrome]'));
       if (hit) out.push(`${at}: "${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`); }
     return out; }
-  function pvPieceFindings({ el, what }, label, dev) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
+  function pvPieceFindings({ el, what }, label, dev, alone = false) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
     let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
         const d = x.getImageData(0, 0, 24, 24).data; let lo = 255, hi = 0, n = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; n += 1; const y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -1305,10 +1305,17 @@
     // a control drawn with an icon only (a scroll arrow, a carousel's arrows): not empty, but its icon must show on its ground (an icon drawn
     // by a mask takes its background colour; a picture icon is the flat-picture measure's)
     const glyph = (k) => { for (const n of [k, ...k.querySelectorAll('*')]) for (const ps of ['::before', '::after']) { const st = win.getComputedStyle(n, ps); if (st.content && st.content !== 'none' && st.content !== 'normal') return { color: st.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(st.backgroundColor) ? st.backgroundColor : st.color, img: /url\(/.test(st.backgroundImage) || /url\(/.test(st.content) }; } return null; };
-    const groundOf = (k) => { for (let n = k; n && n !== el.ownerDocument.documentElement; n = n.parentElement) { const c = win.getComputedStyle(n).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+    const alphaOf = (c) => { const m = /rgba\([^)]*,\s*([\d.]+)\s*\)/.exec(c) || /\/\s*([\d.]+)\s*\)/.exec(c); return m ? Number(m[1]) : 1; };
+    const rgbOf = (c) => (/rgba?\(([^)]+)\)/.exec(c)?.[1] || '255,255,255').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number);
+    const blendOf = (top, base) => { const a = alphaOf(top); const t = rgbOf(top), b = rgbOf(base); return `rgb(${t.map((x, i) => Math.round(x * a + b[i] * (1 - a))).join(', ')})`; };
+    const overPicture = (k) => { const r = k.getBoundingClientRect(); return (el.ownerDocument.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2) || []).some((n) => !k.contains(n) && n.matches('img, video, picture, canvas, iframe')); };
+    const groundOf = (k) => { if (overPicture(k)) return null; const layers = [];
+      for (let n = k; n && n !== el.ownerDocument.documentElement; n = n.parentElement) { const st = win.getComputedStyle(n); if (st.backgroundImage && st.backgroundImage !== 'none') return null; const c = st.backgroundColor;
+        if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) { if (alphaOf(c) < 0.98) layers.push(c); else return layers.reduceRight((acc, l) => blendOf(l, acc), c); } }
+      return layers.reduceRight((acc, l) => blendOf(l, acc), 'rgb(255, 255, 255)'); };
     const lumOf = (c) => { const v = (/rgba?\(([^)]+)\)/.exec(c)?.[1] || '255,255,255').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number).map((x) => { const t = x / 255; return t <= 0.03928 ? t / 12.92 : ((t + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     let lost = 0; const losts = []; const controls = new Set([...(el.matches('a, button') ? [el] : []), ...el.querySelectorAll('a, button, [role="button"]')].filter((k) => !k.textContent.trim() && k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && !k.querySelector('img, svg, picture, video')));
-    for (const k of controls) { const g = glyph(k); if (!g || g.img) continue; const a = lumOf(g.color), b = lumOf(groundOf(k)); if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < 1.6) { lost += 1; losts.push(pvName(k)); } }
+    for (const k of controls) { const g = glyph(k); if (!g || g.img) continue; const gr = groundOf(k); if (!gr) continue; const a = lumOf(g.color), b = lumOf(gr); if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < 1.6) { lost += 1; losts.push(pvName(k)); } }
     if (lost) out.push(`${at}: ${lost} control${lost === 1 ? '' : 's'} drawn with an icon only, the icon in about its ground's colour so it cannot be seen: ${losts.slice(0, 3).join('; ')} (give its icon a colour that shows, or hide the control by its class when the look does not need it)`);
     let empty = 0; const empties = []; for (const k of [el, ...el.querySelectorAll('*')]) { if (k.textContent.trim() || controls.has(k) || k.closest('a, button, [role="button"]') && [...controls].some((c) => c.contains(k)) || k.matches('img, svg, video, picture, canvas, iframe, input') || k.querySelector('img, svg, video, picture, canvas, iframe, input') || glyph(k)) continue;
       if (k.offsetWidth * k.offsetHeight < 900 || k.offsetParent === null) continue; const st = win.getComputedStyle(k); if (st.visibility === 'hidden') continue;
@@ -1328,7 +1335,7 @@
     const lifted = [el, ...el.querySelectorAll('*')].filter((k) => k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && lifts(k));
     const nested = lifted.filter((k) => lifted.some((o) => o !== k && o.contains(k)));
     if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
-    return [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
+    return alone ? out : [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
   async function pvPieceShot(el, frameEl, frs) { const fr = frameEl.querySelector('.box iframe:last-of-type'); if (!fr) return null; const z = pvZoom(); const r = el.getBoundingClientRect(); frs.scrollLeft = Math.max(0, frameEl.offsetLeft - PV_PAD);
     frs.scrollTop = Math.max(0, frameEl.offsetTop + frameEl.querySelector('.box').offsetTop + r.top * z - PV_PAD); await pause(700); const fb = fr.getBoundingClientRect();
@@ -1408,29 +1415,65 @@
   function pvLookShows(el, cls) { const win = el.ownerDocument.defaultView; const els = [el, ...el.querySelectorAll('*')].slice(0, 80);
     const P = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontSize', 'fontWeight', 'paddingTop', 'paddingLeft', 'marginTop', 'gridTemplateColumns', 'flexDirection', 'borderTopWidth', 'borderTopLeftRadius', 'boxShadow', 'width', 'height', 'order', 'textTransform', 'letterSpacing', 'gap'];
     const snap = () => els.map((x) => { const c = win.getComputedStyle(x); return P.map((k) => c[k]).join('|'); }).join('\n'); const on = snap(); el.classList.remove(cls); const off = snap(); el.classList.add(cls); return on !== off; }
-  const pvOrigFindings = (dev) => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return new Set(); const out = new Set(measureArea(main, 'x'));
-    for (const b of main.querySelectorAll('[data-block-name]')) for (const f of [...measureArea(b, 'x'), ...pvCovered(b, 'x')]) out.add(f); return out; };
-  function pvGateAt(dev, vs, made, bad, shows) { const own = pvOrigFindings(dev);
+  // The gate compares like with like. Each finding is keyed by its kind and its element (the block, and the element's own class or tag),
+  // never by numbers or words: a carousel's width or a slide's label may differ and still be the same thing. The original page is measured
+  // as the drafts are, section by section, every finding (none dropped after the first), at the same width; a draft's section is compared
+  // with the section of the original it came from (the variant's from), a section the variant made new with nothing.
+  const pvPart = (el) => { const b = el.closest('[data-block-name]'); const c = [...el.classList].find((x) => !/^sl-/.test(x) && !/\d{3,}|^sc-|^css-/.test(x)); return `${b?.dataset.blockName || 'default'} ${c ? `.${c}` : el.localName}`; };
+  const pvNorm = (f) => f.replace(/^[^:]*: /, '').replace(/\[aria-label="[^"]*"\]/g, '').replace(/"[^"]*"/g, '"…"').replace(/\d+(\.\d+)?/g, '#');
+  // something clips it: an ancestor that hides or scrolls what goes past its edge (a carousel's track in its window)
+  const pvClipped = (el) => { const win = el.ownerDocument.defaultView; for (let a = el.parentElement; a && a !== el.ownerDocument.body; a = a.parentElement) if (/hidden|clip|auto|scroll/.test(win.getComputedStyle(a).overflowX)) return true; return false; };
+  // two elements in sibling slides of one carousel: the same kind of child of one parent, one of them hidden or outside the window it shows in
+  const pvOffSlide = (x) => { if (x.getAttribute('aria-hidden') === 'true' || x.inert) return true; const win = x.ownerDocument.defaultView; const r = x.getBoundingClientRect(); if (Number(win.getComputedStyle(x).opacity) === 0 || win.getComputedStyle(x).visibility === 'hidden') return true;
+    for (let a = x.parentElement; a && a !== x.ownerDocument.body; a = a.parentElement) if (/hidden|clip|auto|scroll/.test(win.getComputedStyle(a).overflowX)) { const w = a.getBoundingClientRect(); return r.right <= w.left + 2 || r.left >= w.right - 2; } return false; };
+  const pvSlides = (a, b) => { let p = a.parentElement; while (p && !p.contains(b)) p = p.parentElement; if (!p || p.children.length < 2) return false; const ka = [...p.children].find((c) => c.contains(a)), kb = [...p.children].find((c) => c.contains(b)); if (!ka || !kb || ka === kb) return false;
+    const sig = (x) => `${x.localName}.${x.classList[0] || ''}`; return sig(ka) === sig(kb) && (pvOffSlide(ka) || pvOffSlide(kb)); };
+  // an area's findings for the gate: key → { text, el }. A spill counts only where it reaches past the page's edge and nothing clips it;
+  // covered words only where what is over them is not a sibling slide of the same carousel
+  function pvGateFound(area) { const d = area.ownerDocument, win = d.defaultView, W = d.documentElement.clientWidth, vh = win.innerHeight; const out = new Map(); const add = (k, text, el) => { if (!out.has(k)) out.set(k, { text, el }); };
+    for (const b of area.querySelectorAll('[data-block-name]')) if (b.dataset.blockStatus !== 'loaded' || b.dataset.failed) add(`undecorated ${b.dataset.blockName}`, `the ${b.dataset.blockName} block was not decorated by the site's code`, b);
+    for (const el of [area, ...area.querySelectorAll('*')]) { if (el.scrollWidth <= el.clientWidth + 4 || el.clientWidth <= 40 || win.getComputedStyle(el).overflowX !== 'visible') continue;
+      const r = el.getBoundingClientRect(); const past = Math.max(r.left + el.scrollWidth - W, -r.left); if (past <= 2 || pvClipped(el)) continue;
+      add(`spill ${pvPart(el)}`, `${pvPart(el).split(' ')[1]} spills ${Math.round(el.scrollWidth - el.clientWidth)}px out sideways`, el); }
+    for (const k of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, p, li, span, label')) {
+      if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || k.closest('[aria-hidden="true"], [inert]')) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
+      const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > W) continue;
+      const hit = [0.5, 0.2, 0.8].map((f) => d.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)).find((h) => h && !(k.parentElement || k).contains(h) && !h.contains(k) && !h.closest('[data-sl-chrome]'));
+      if (hit && !pvSlides(k, hit)) add(`covered ${pvPart(k)}`, `"${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`, k); }
+    return out; }
+  // a piece's hard findings (a look, a new block): the gate's own, and the piece checks that make a draft broken
+  const pvPieceHard = (el, dev) => { const m = new Map(pvGateFound(el)); for (const f of pvPieceFindings({ el, what: 'x' }, 'x', dev, true)) if (PV_HARD.test(f)) m.set(`piece ${pvNorm(f)}`, { text: f.replace(/^x, x \([a-z]+\): /, ''), el }); return m; };
+  const pvOrigSections = () => { const w = pvWin('original'); const main = w?.document.querySelector('main'); if (!main) return []; return [...main.children].filter((x) => x.localName === 'div').map((sec) => new Set(pvGateFound(sec).keys())); };
+  // a page's pictures given their time: each asked for now (not lazily), then decoded, 8 s at most for all of them
+  async function pvPicturesSettled(main) { if (!main) return; const imgs = [...main.querySelectorAll('img')]; for (const im of imgs) if (im.loading === 'lazy') im.loading = 'eager';
+    await Promise.race([Promise.allSettled(imgs.filter((im) => !im.complete).map((im) => im.decode())), pause(8000)]); }
+  const pvPicPath = (im) => { try { return new URL(im.currentSrc || im.src, im.ownerDocument.baseURI).pathname; } catch { return ''; } };
+  async function pvGateAt(dev, vs, made, bad, shows) { const orig = pvOrigSections(); const all = new Set(orig.flatMap((x) => [...x]));
+    const om = pvWin('original')?.document.querySelector('main'); await pvPicturesSettled(om); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
     for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
-      if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; } // (a draft that did not draw is not checked: it is said, never passed)
+      if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; }
+      await pvPicturesSettled(doc.querySelector('main'));
+      // a look: only what its class adds (measured with the class on, then off), on the device it is for
       for (const l of mine.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) { inPiece.push(el); const k = `${l.block} ${l.class}`;
         const scoped = /^\s*@media\s*\(max-width/.test(l.css || '') ? 'phone' : /^\s*@media\s*\(min-width/.test(l.css || '') ? 'desktop' : null;
         if (!scoped || scoped === dev) shows.set(`${v.slug} ${k}`, (shows.get(`${v.slug} ${k}`) || false) || pvLookShows(el, l.class));
-        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].map((f) => f.replace(/^x, x \([a-z]+\): /, 'x: ')).filter((f) => PV_HARD.test(f) && !own.has(f));
-        if (hard.length) { it.looks.set(k, l); it.why.push(`the ${l.class} look of ${l.block} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
+        const on = pvPieceHard(el, dev); el.classList.remove(l.class); const off = pvPieceHard(el, dev); el.classList.add(l.class);
+        const added = [...on].filter(([key]) => !off.has(key)).map(([, f]) => f.text);
+        if (added.length) { it.looks.set(k, l); it.why.push(`the ${l.class} look of ${l.block} on a ${dev}: ${added[0]}`); } }
+      // a new block: all of it is new, compared with nothing
       for (const b of mine.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) { inPiece.push(el);
-        const hard = [...measureArea(el, 'x'), ...pvPieceFindings({ el, what: 'x' }, 'x', dev)].filter((f) => PV_HARD.test(f));
-        if (hard.length) { it.blocks.add(b.name); it.why.push(`the new block ${b.name} on a ${dev}: ${hard[0].replace(/^x(, x \([a-z]+\))?: /, '')}`); } }
+        const hard = [...pvPieceHard(el, dev).values()].map((f) => f.text); if (hard.length) { it.blocks.add(b.name); it.why.push(`the new block ${b.name} on a ${dev}: ${hard[0]}`); } }
       if (v.draft) for (const sec of doc.querySelectorAll('main > [data-sl-sec]')) { if (inPiece.some((p) => sec.contains(p) && !p.contains(sec) && sec.querySelectorAll('[data-block-name]').length <= 1)) continue; const i = Number(sec.dataset.slSec); const why = [];
-        const dead = [...sec.querySelectorAll('img')].filter((im) => im.complete && !im.naturalWidth && im.offsetParent !== null && !inPiece.some((p) => p.contains(im))); if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
+        const from = Array.isArray(v.from) ? v.from[i] : undefined; const base = from === undefined ? all : Number.isInteger(from) ? (orig[from] || new Set()) : new Set();
+        // a picture that failed (not one still on its way); one the original loads at the same address is the frame's timing, not the draft's
+        const dead = [...sec.querySelectorAll('img')].filter((im) => im.complete && !im.naturalWidth && im.offsetParent !== null && !inPiece.some((p) => p.contains(im)) && !loads.has(pvPicPath(im))); if (dead.length) why.push(`${dead.length} picture${dead.length === 1 ? '' : 's'} not loaded`);
         if ([...sec.querySelectorAll('.section-metadata, .metadata')].some((x) => x.offsetParent !== null)) why.push("its settings shown as text");
-        for (const f of pvCovered(sec, 'x')) if (!own.has(f) && !inPiece.some((p) => sec.contains(p))) why.push(f.replace(/^x: /, ''));
-        for (const f of measureArea(sec, 'x')) if (/was not decorated|spills \d+px out sideways/.test(f) && !own.has(f) && !inPiece.some((p) => sec.contains(p) && f.includes(p.dataset.blockName || '~'))) why.push(f.replace(/^x: /, ''));
+        for (const [key, f] of pvGateFound(sec)) if (!base.has(key) && !inPiece.some((p) => p.contains(f.el))) why.push(f.text);
         if (why.length) { it.sections.add(i); it.why.push(`section ${i + 1} on a ${dev}: ${why[0]}`); } }
       bad.set(v.slug, it); } }
   async function pvGate(setId, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || !PV.root || forwardedOut) return ''; const vs = st.variants.filter((v) => pvShown(v) && v.draft); if (!vs.length) return '';
     await pvSettled(); await pause(2500); const bad = new Map(), shows = new Map();
-    for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, () => pvGateAt(dev, vs, st.made, bad, shows));
+    for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, async () => pvGateAt(dev, vs, st.made, bad, shows));
     for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
     const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
     const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); window.__slGate = { reverts, undrawn }; // for tests

@@ -56,6 +56,12 @@ export function pageDocOf({ title, description, html }, { known = new Set(), ima
   return { html: `<body><header></header><main>${sections.join('')}</main><footer></footer></body>`, title: tt, description: desc, blocks: [...used], images: [...att], sections: sections.length, left: [...new Set(left)] };
 }
 
+// a document's pictures of the site in one form: the site's preview address and the picture's path (/media_<hash>.<ext>, its query kept),
+// however they were written (./media_…, media_…, the copy's address); others as they are
+export function sitePictures(html, site) { if (!site) return html; let so; try { so = new URL(site).origin; } catch { return html; } const canon = previewOrigin(site);
+  return String(html).replace(/(<img\b[^>]*?\ssrc\s*=\s*["'])([^"']*)(["'])/gi, (all, a, src, b) => { let u = null; try { u = new URL(src.replace(/^\.\//, '/').replace(/^media_/, '/media_'), site); } catch { return all; }
+    return (u.origin === so || u.origin === canon) && /^\/media_[0-9a-f]+\./.test(u.pathname) ? `${a}${canon || u.origin}${u.pathname}${u.search}${b}` : all; }); }
+
 // the path a new page takes: under the page it was started from (from the home page, at the top), its slug from the words given
 export function pagePathOf(parent, words) { const slug = String(words || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 6).join('-').slice(0, 60).replace(/-+$/, '') || 'new-page';
   const base = String(parent || '/').replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, ''); return `${base}/${slug}`; }

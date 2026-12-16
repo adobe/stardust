@@ -12,7 +12,7 @@
 // A new page (GENERATION.md use case 1): newpage.mjs's checks of the document, the host writing it into its thread, and the route.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageDocOf, pagePathOf, cleanMarkup } from '../src/newpage.mjs';
+import { pageDocOf, pagePathOf, cleanMarkup, sitePictures } from '../src/newpage.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
 
@@ -28,6 +28,11 @@ describe('newpage.mjs: the document checked in code', () => {
     assert.doesNotMatch(d.html, /onclick|script|elsewhere|javascript/); assert.deepEqual(d.left, ['an image that was not attached was left out']);
     assert.match(pageDocOf({ title: '', html: '<div></div>' }).error, /title/); assert.match(pageDocOf({ title: 'x', html: 'no sections' }).error, /no sections/);
     assert.equal(cleanMarkup('<div style="color:red">a</div>'), '<div>a</div>'); });
+  test('the site\'s pictures in one form, however written: the site\'s preview address and the picture\'s path, its query kept; others as they are', () => {
+    const site = 'https://main--site--org.aem.page/home';
+    const out = sitePictures('<img src="./media_0a1b.jpg?width=750" alt="a"><img alt="b" src="media_0c0d.png"><img src="https://main--site--org.aem.page/media_0e0f.jpg"><img src="https://elsewhere.example/media_0a1b.jpg"><img src="./logo.svg">', site);
+    assert.deepEqual([...out.matchAll(/src="([^"]*)"/g)].map((m) => m[1]), ['https://main--site--org.aem.page/media_0a1b.jpg?width=750', 'https://main--site--org.aem.page/media_0c0d.png', 'https://main--site--org.aem.page/media_0e0f.jpg', 'https://elsewhere.example/media_0a1b.jpg', './logo.svg']);
+    assert.equal(sitePictures('<img src="./media_0a1b.jpg">', null), '<img src="./media_0a1b.jpg">'); });
   test('the path: under the page it was started from, its slug from the words; at the top from the home page', () => {
     assert.equal(pagePathOf('/about/', 'Our Team & Values!'), '/about/our-team-values'); assert.equal(pagePathOf('/', 'Café menu'), '/cafe-menu'); assert.equal(pagePathOf('/index', ''), '/new-page'); });
 });
