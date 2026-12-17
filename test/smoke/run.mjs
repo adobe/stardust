@@ -91,6 +91,8 @@ async function demo(browser) {
       await $('.bar .more').click(); await $('.menu [data-a="memory"]').click(); await $('.xmem .sec').first().waitFor({ timeout: 10000 }); const t = await $('.xmem').textContent();
       for (const want of [/Agreed for the site/, /Yours/, /Your taste/, /Export everything of yours/, /not on a site with a GitHub repository/]) if (!want.test(t)) throw new Error(`the memory view says: ${t.slice(0, 300)}`);
       if (await $('.xmem .it[data-id] [data-m=edit], .xmem [data-m=promote], .xmem [data-m=remove]').count()) throw new Error('changes to the site\'s memory offered without access'); await page.waitForTimeout(200);
+      // (what is said of access is what was checked: here nothing, the page is off a repository; never the person's account, and no token asked for)
+      if (/your (GitHub )?account/i.test(t)) throw new Error(`the memory view speaks of an account: ${t.slice(0, 300)}`); if (await $('.xmem [data-m=token]').count()) throw new Error('a token asked for off a repository');
       await page.screenshot({ path: path.join(OUT, 'memory-view.png') }); await $('.xmem [data-m=close]').click(); if (await $('.xmem').count()) throw new Error('the memory view stayed open'); });
     await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
     // the board (?sl-component=<block>) on a page of blocks: the block is its root, drawn by the site's own code at a fifth of the page's width;

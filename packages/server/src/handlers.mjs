@@ -31,7 +31,7 @@ import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
-import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
+import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf } from './define.mjs';
@@ -51,7 +51,7 @@ import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
 import { MIGRATE_SYSTEM, migrateContent, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
-import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
+import { designOf, designFor, designNote, designEvent, sourceFiles, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { cleanHtml, cleanCss, cleanOps, browserChecked, timed, codeFindings } from './change-checks.mjs';
@@ -131,13 +131,14 @@ async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const s
 // ---------- the site's memory (sitememory.mjs) ----------
 // Whether this person may change the site's memory now: GitHub's answer for the site's repository, as this server last asked it (with the
 // token the extension sent on memory/site/access), within its time. { has, repo, why, at }
-async function accessOf(ctx, url) { const repo = repoOf(url); if (!repo) return { has: false, repo: null, why: 'no-repo' };
-  const v = await memoryFor(ctx).access(repo).catch(() => null); return { ...accessNow(v), repo, at: v?.at || null }; }
+// (says, fix: what was checked, in words, and what helps: another token, a token; sitememory.mjs accessLine)
+const accessSaid = (a) => ({ ...a, ...accessLine(a) });
+async function accessOf(ctx, url) { const repo = repoOf(url); if (!repo) return accessSaid({ has: false, repo: null, why: 'no-repo' });
+  const v = await memoryFor(ctx).access(repo).catch(() => null); return accessSaid({ ...accessNow(v), repo, at: v?.at || null }); }
 // a request's reach as the overlay is told it (never the person's own id)
-const reachSaid = (r) => ({ shared: !!r.shared, why: r.why, repo: r.repo || null, at: r.at || null, says: reachWords(r) });
+const reachSaid = (r, asked = null) => ({ shared: !!r.shared, why: r.why, repo: r.repo || null, at: r.at || null, says: reachWords(r, asked) });
 // what a person without GitHub access is told when they try to install or remove a skill
-const skillsNoAccess = ({ repo, why }) => (!repo ? 'Skills plug into an Edge Delivery site.' : why === 'no-push' ? `Only people who can push to ${repo} install or remove its skills: your GitHub account cannot.`
-  : why === 'expired' ? `Your GitHub access to ${repo} needs checking again: open Stardust on the page again.` : `Installing or removing a skill needs GitHub access to ${repo}: give the extension a GitHub token that can push to it.`);
+const skillsNoAccess = (a) => (!a.repo ? 'Skills plug into an Edge Delivery site.' : noAccessText(a, 'Installing or removing a skill'));
 // a person's read of a site ended (the content store said yes before and says no now): what is kept of the site's content in their browsers'
 // spaces goes at once when the site is behind a login (retention.mjs); their memory of the site stays theirs
 async function accessLost(ctx, url) { const p = await protectionOf(ctx, url); if (!p?.protected) return { keys: 0 }; return dropSiteContent(ctx, { url, person: personOf(ctx.user) }); }
@@ -594,7 +595,7 @@ async function* engineStream(ctx, pid, t, text, { kind, doc: given, input, targe
 // a block's canvas on the engine: what the canvas knows (the block as rendered, its CSS, its looks)
 function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
   return { stream: (async function* () {
-    const ds = await o.dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    const ds = await o.dsP; yield designEvent(ds);
     const r0 = o.reach && o.reach.level !== 'new' ? o.reach : null;
     const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), block: o.canvas, html: clip(body.target?.html, 20000), css: clip(body.reach?.blockCss || body.reach?.css, 12000), vars: clip(body.target?.vars, 6000),
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null, ...(nodeId(body.from) ? { from: body.from } : {}) };
@@ -626,7 +627,7 @@ async function blockBrief(ctx, page, body, t, text, o, memory) { const url = cli
 // the canvas of a new block: what the thread made so far (its last block, its CSS from the change) and the site's blocks a new name must not be
 function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
   return { stream: (async function* () {
-    const ds = await o.dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    const ds = await o.dsP; yield designEvent(ds);
     // the block made so far: this thread's, else the one the canvas is on (made in another thread, kept in the site's list)
     const asked = typeof body.reach.newBlock.name === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.newBlock.name) ? body.reach.newBlock.name : null;
     let cur = [...t.entries].reverse().find((e) => e.proposal?.block && !e.proposal.replacedBy)?.proposal;
@@ -739,7 +740,7 @@ async function variantsMake(ctx, page, body) {
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
-  async function* run() { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+  async function* run() { yield { type: 'thread', thread: t }; const ds = await dsP; yield designEvent(ds);
     const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), findings: findings.map((f) => f.id), pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), resting on the findings: kept with the person's memory, named in the set
     // (an intent chosen in the define stage is the run's own, as kept; else the creator's request is, stated)
@@ -764,8 +765,11 @@ async function variantsMake(ctx, page, body) {
     const own = ownPlain ? sectionsOf(ownPlain) : await pageSections(doc.url, doc.path);
     // what the run needs before it starts: missing, it stops and says what, rather than designing on a guess
     const lack = preflight({ own, rendered: doc.rendered, blocks: doc.blocks, design: ds, requireDesign: body.requireDesign === true });
-    if (!lack.length && ds.state === 'no-source') { const all = await loadThreads(ctx, page.id); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push({ id: mkId('e'), author: 'stardust', text: DESIGN_UNREAD, at: now(), designUnread: true }); await saveThreads(ctx, page.id, all); } }
-    if (lack.length) { const message = `Stardust stopped before making the variants: ${lack.join('; ')}. Nothing was made; open the page again and retry, and tell us if it stays so.`;
+    // the design system not read as asked (no token, a token GitHub refuses, a repository it cannot see): said in the run's thread, no stop
+    const dsSaid = !lack.length ? (ds.state === 'no-source' ? DESIGN_UNREAD : designNote(ds, { made: 'This' })) : null;
+    if (dsSaid) { const all = await loadThreads(ctx, page.id); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push({ id: mkId('e'), author: 'stardust', text: dsSaid, at: now(), designUnread: true }); await saveThreads(ctx, page.id, all); } }
+    // (what to do next is said for what is missing: the page read again for its own content and blocks; a token for the design system)
+    if (lack.length) { const message = `Stardust stopped before making the variants: ${lack.join('; ')}. Nothing was made${lack.every((l) => /design system/.test(l)) ? '.' : '; open the page again and retry, and tell us if it stays so.'}`;
       const all = await loadThreads(ctx, page.id); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push({ id: mkId('e'), author: 'stardust', text: message, at: now(), stopped: lack }); await saveThreads(ctx, page.id, all); }
       yield { type: 'error', message }; return; }
     const secs = own?.length ? `\n\nThe page's sections, numbered (a variant keeps them by number: {"from": n}):\n${sectionsText(own)}` : '';
@@ -860,7 +864,7 @@ async function newPage(ctx, page, body) {
   const images = (pk?.refs || []).map((r, i) => (r.image && r.url ? { n: i + 1, label: clip(r.label, 80), url: r.url } : null)).filter(Boolean);
   let done; const job = new Promise((res) => { done = res; }); // the run's record, after the stream
   return { job, stream: (async function* () { try { yield { type: 'thread', thread: t };
-    const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    const ds = await dsP; yield designEvent(ds);
     const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), kept with their memory; the brief: what the memory holds for a new page here
     const site = siteOf(doc.url, ctx.profiles); const it = intentOf({ id: intentId('newpage', page.id, t.id), says: intent, reach: 'page', where: { site: site || undefined, page: path }, rests: [], source: 'stated', status: 'chosen' });
@@ -880,16 +884,18 @@ async function newPage(ctx, page, body) {
 // the site's blocks the overlay knows, and the ones made in Stardust (their sample content), for a page request that may place one
 // Before a variants run: what it cannot do without (each missing thing, said plainly; none: []). The page's own sections; its blocks as the
 // page draws them (a look is written on that markup: with none of them, every look would be written blind); the site's design system when it
-// has one that could not be read (state error; a site with none is no stop).
+// has one that could not be read and the creator asked for it to be required (a site with none is no stop).
 const NOT_DRAWN = new Set(['header', 'footer', 'metadata', 'section-metadata', 'fragment', 'modal']);
 // a design system that could not be read for want of the creator's GitHub token (no-source) is said at the run's start and is no stop,
 // unless the creator asked for it to be required
-export const DESIGN_UNREAD = "The site's design system could not be read: add your GitHub token in the extension's options, or upload design/. These variants are made without it.";
+export const DESIGN_UNREAD = "The site's design system could not be read: no GitHub token was given. Add one in the extension's options (GitHub), or upload design/. These variants are made without it.";
 export function preflight({ own, rendered, blocks, design, requireDesign = false }) { const out = [];
   if (!own?.length) out.push("the page's own content could not be read");
   const page = (blocks || []).filter((b) => !NOT_DRAWN.has(b)); if (page.length && !(rendered || []).some((r) => page.includes(r.block))) out.push(`the page's blocks as it draws them did not reach Stardust (none of ${page.slice(0, 6).join(', ')})`);
-  if (design?.state === 'error') out.push(`the site's design system could not be read (${clip(design.error || 'an error', 160)})`);
-  if (design?.state === 'no-source' && requireDesign) out.push("the site's design system could not be read without your GitHub token (the extension's options), and you asked for it");
+  // (a design system that could not be read is no stop of its own: the run goes on without it, or with what Stardust read before, and says
+  // so: designNote. Only a creator who asked for it to be required is stopped, and told what was checked)
+  if (design?.state === 'error' && requireDesign) out.push(`the site's design system could not be read, and you asked for it (${clip(designNote(design) || design.error || 'an error', 300)})`);
+  if (design?.state === 'no-source' && requireDesign) out.push("the site's design system could not be read without a GitHub token (the extension's options, GitHub), and you asked for it");
   return out; }
 const pageBlocks = (body) => { const names = [...new Set((Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 200);
   const made = (Array.isArray(body.made) ? body.made : []).filter((m) => typeof m?.name === 'string' && BLOCK_NAME.test(m.name)).slice(0, 12).map((m) => ({ name: m.name, title: clip(m.title || m.name, 80), sample: clip(m.sample, 6000) }));
@@ -1135,11 +1141,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     // every block of the site: the design system's (its contracts) and those its pages use (the site's map), each with the pages it is on
     const comps = ds.pack?.components || {}; const e = edsOf(url); const rec = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`) : null; const where = rec?.where || {};
     const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
-    return ok({ state: ds.state, site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })) }); }
+    return ok({ state: ds.state, ...(designNote(ds) ? { note: designNote(ds, { made: 'A block' }) } : {}), site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })) }); }
   // the site's design system as Stardust reads it here, and the one uploaded for the site, if any (the menu's Design system)
   if (route === 'design/state') { if (!url) return err('no page'); const e = edsOf(url); const site = e ? `${e.org}/${e.site}` : null;
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); const up = site ? await ctx.store.get(uploadKey(site)) : null;
-    return ok({ site, state: ds.state, from: ds.from || null, sha: ds.sha ? ds.sha.slice(0, 7) : null, tokens: ds.pack?.tokens.length || 0, contracts: Object.keys(ds.pack?.components || {}).length, name: /^name:\s*"?([^"\n]+)/m.exec(ds.pack?.design?.frontMatter || '')?.[1] || null,
+    return ok({ site, state: ds.state, ...(designNote(ds) ? { note: designNote(ds, { made: 'What Stardust makes' }) } : {}), from: ds.from || null, sha: ds.sha ? ds.sha.slice(0, 7) : null, tokens: ds.pack?.tokens.length || 0, contracts: Object.keys(ds.pack?.components || {}).length, name: /^name:\s*"?([^"\n]+)/m.exec(ds.pack?.design?.frontMatter || '')?.[1] || null,
       upload: up ? { by: up.by, at: up.at, files: Object.keys(up.files || {}).length, sha: up.sha.slice(0, 7) } : null }); }
   // a design/ folder uploaded for the site: kept in Stardust's store for everyone working on it; used where the site's repository has none
   // (or cannot be read); taken back with design/remove
@@ -1167,8 +1173,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       if (route === 'design/drafts') return ok({ site: `${e.org}/${e.site}`, drafts: await drafts.list(site) });
       if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
         if (from) { const src = await drafts.get(site, from); if (!src) return err('No such draft.', 404); files = src.files; css = src.css; base = { ...src.base, from: 'draft', draft: from }; }
-        else { const source = sourceFor(ctx, url, ctx.ghToken); try { const sha = source ? await source.sha() : null; if (sha) { files = Object.fromEntries(await source.files()); base = { sha: String(sha).slice(0, 12), from: 'site' }; } }
-          catch (er) { if (body.empty !== true) return err(`The site's design system could not be read to start from: ${clip(er.message, 200)}. Start from nothing, or open the page again so the extension reads it.`, 409); }
+        else { const source = sourceFor(ctx, url, ctx.ghToken); try { const got = await sourceFiles(ctx, source); if (got) { files = Object.fromEntries(got.files); base = { sha: String(got.sha).slice(0, 12), from: 'site' }; } }
+          // (what is said is what was checked: the token, when GitHub refused it or does not show it the repository, and where it is replaced)
+          catch (er) { if (body.empty !== true) return err(`The site's design system could not be read to start from: ${clip(designNote({ state: 'error', code: er.code, error: er.message }, { made: 'A draft started now' }) || er.message, 400)} Or start from nothing.`, 409); }
           if (!files) { if (body.empty !== true) return ok({ need: 'empty', error: 'The site has no design system Stardust can read: start from nothing?' }); base = { sha: null, from: 'empty' }; } }
         const d = await newDraft({ site, name: body.name, files, from, base, by }); if (d.error) return err(d.error, 400); if (css) { d.css = JSON.parse(JSON.stringify(css)); d.versions[0].css = d.css; }
         await drafts.create(d); return ok({ ...shown(d), drafts: await drafts.list(site) }); }
@@ -1226,7 +1233,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         if (route === 'design/draft/prompt') { let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
           const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
           return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last?.branch || branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
-        const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : access.why === 'no-push' ? `Pushing a design system needs push access to ${access.repo}: your GitHub account cannot push to it.` : `Pushing a design system needs GitHub access to ${access.repo}: give the extension a GitHub token that can push to it.`, 403);
+        const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : noAccessText(access, 'Pushing a design system'), 403);
         if (route === 'design/draft/push/plan') { const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
           return ok({ name: d.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
         const pr = String(body.pr || ''); if (String(body.branch || '') !== branch || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
@@ -1388,15 +1395,21 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'site/access') { if (!url) return err('no page'); const c = checkable(user, url, page); let checked = false; let why = null;
     if (c.repo && user.token && !ctx.reach.test) { const mem = memoryFor(ctx); const had = await mem.access(readKey(c.repo)).catch(() => null);
       if (!had?.push || Date.now() - Date.parse(had.at) > READ_RECHECK) { const g = await contentRead({ token: user.token, repo: c.repo, fetch: ctx.contentFetch }); why = g.read ? null : g.why;
-        if (!g.error) { await mem.saveAccess(readKey(c.repo), g.read); checked = true;
+        if (!g.error) { await mem.saveAccess(readKey(c.repo), g.read, g.why); checked = true;
           // a yes that became a no: what is kept of a site behind a login in this person's browsers goes at once (retention.mjs)
           if (had?.push && !g.read) await accessLost(ctx, url).catch((e) => console.error('[access]', e?.message || e)); } } }
     const reach = checked ? await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) }) : ctx.reach;
-    return ok({ ...reachSaid(reach), checked, ...(why && !reach.shared ? { asked: why } : {}) }); }
-  if (route === 'memory/site/access') { if (!url) return err('no page'); const repo = repoOf(url); if (!repo) return ok({ has: false, repo: null, why: 'no-repo' }); const mem = memoryFor(ctx);
-    if (ctx.ghToken) { const had = await mem.access(repo).catch(() => null);
+    return ok({ ...reachSaid(reach, why), checked, ...(why && !reach.shared ? { asked: why } : {}) }); }
+  if (route === 'memory/site/access') { if (!url) return err('no page'); const repo = repoOf(url); if (!repo) return ok(accessSaid({ has: false, repo: null, why: 'no-repo' })); const mem = memoryFor(ctx);
+    const had = await mem.access(repo).catch(() => null);
+    if (ctx.ghToken) {
       if (!had?.push || Date.now() - Date.parse(had.at) > ACCESS_RECHECK) { const g = await githubAccess({ token: ctx.ghToken, repo, fetch: ctx.ghFetch });
-        if (g.error) return ok({ ...(await accessOf(ctx, url)), checked: false, why: g.why }); await mem.saveAccess(repo, g.push); return ok({ ...(await accessOf(ctx, url)), checked: true, ...(g.push ? {} : { why: g.why }) }); } }
+        // GitHub could not be asked: the answer kept stands; without one, that is what is said (never that a token cannot)
+        if (g.error) { const a = await accessOf(ctx, url); return ok({ ...(a.has ? a : accessSaid({ ...a, why: g.why })), checked: false }); }
+        // the reason of a no is kept with it, so what is said later is what GitHub answered about this token
+        await mem.saveAccess(repo, g.push, g.why); return ok({ ...(await accessOf(ctx, url)), checked: true }); } }
+    // no token came: what an earlier token could not do says nothing of now (a yes that still holds stays)
+    else if (had && !had.push && had.why !== 'no-token') await mem.saveAccess(repo, false, 'no-token');
     return ok({ ...(await accessOf(ctx, url)), checked: false }); }
   if (route === 'memory/site') { const bad = needPage(); if (bad) return bad; const [sm, access, own] = await Promise.all([siteMemoryOf(ctx, url, { others: false }), accessOf(ctx, url), siteRecords(ctx, page, url)]);
     return ok({ site: siteKeyOf(url, ctx.profiles), repo: access.repo, me: memoryFor(ctx).owner, access, items: sm.items, mine: ownPrefs(own, sm.items), shared: sm.records.slice(0, 40), ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
@@ -1962,7 +1975,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     // a page built in a Stardust design system: the system's rules come with every request, so changes stay in it (the signature, the palette's roles)
     const design = page.data?.design ? await ctx.assets.json(page.data.design).catch(() => null) : null; const t0 = performance.now();
     // the site's own design system (design/), with the designer's token or a local folder: the overlay hears how it went once per site
-    ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
+    ds = await dsP; yield designEvent(ds);
     const dsBlock = reach?.block || canvas || t.block || null; const dsText = ds.pack ? designFor(ds.pack, { block: ds.pack.components?.[dsBlock] ? dsBlock : null, task: canvas || reach?.level === 'new' ? 'generate' : 'reply' }) : '';
     if (pageOnEngine(ctx, { refs, repair, canvas })) { // the same rules and context, the answer a tool call (engine.mjs pageExtension)
       const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true });

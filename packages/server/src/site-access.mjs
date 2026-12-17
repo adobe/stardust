@@ -53,9 +53,10 @@ export async function contentRead({ token, repo, fetch: f = globalThis.fetch }) 
   const list = await r.json().catch(() => null); if (!Array.isArray(list)) return { read: false, why: 'store-answer', error: true };
   return list.length ? { read: true, why: 'read' } : { read: false, why: 'empty' };
 }
-// a kept answer, now: { has, why } (why: read, no-read, expired, not-checked)
+// a kept answer, now: { has, why } (why: read, no-read, expired, not-checked); a no keeps what the store answered (found: forbidden, the
+// store refused the sign-in; empty, it listed nothing), so what is said is what was checked
 export function readNow(v, at = Date.now()) {
-  if (!v) return { has: false, why: 'not-checked' }; if (!v.push) return { has: false, why: 'no-read' };
+  if (!v) return { has: false, why: 'not-checked' }; if (!v.push) return { has: false, why: 'no-read', ...(v.why === 'forbidden' || v.why === 'empty' ? { found: v.why } : {}) };
   return Date.parse(v.at) > at - READ_FRESH ? { has: true, why: 'read' } : { has: false, why: 'expired' };
 }
 
@@ -112,13 +113,21 @@ export async function reachOf(ctx, { user = ctx.user, url, page, person, access 
   const c = checkable(user, url, page); if (!c.repo) return { shared: false, why: c.why, repo: null, me };
   const forced = testAnswer(ctx.env); if (forced) return { shared: forced === 'yes', why: forced === 'yes' ? 'read' : 'no-read', repo: c.repo, me, test: true };
   const v = await access(readKey(c.repo)).catch(() => null); const now = readNow(v);
-  return { shared: now.has, why: now.why, repo: c.repo, me, at: v?.at || null };
+  return { shared: now.has, why: now.why, ...(now.found ? { found: now.found } : {}), repo: c.repo, me, at: v?.at || null };
 }
-// what the overlay says of it, in a line
-export function reachWords(reach) {
+// what the overlay says of it, in a line: what was checked (the person's Adobe sign-in, asked of the content store) and what it answered,
+// never more (a store that lists nothing for a site says nothing of the person's rights: the content may be kept elsewhere). asked: what
+// this call's own check ran into, when it could not be kept (the sign-in refused, the store not reached)
+export function reachWords(reach, asked = null) {
   if (!reach || !reach.me) return '';
   if (reach.shared) return `Shared with the people who can read ${reach.repo || 'this site'}.`;
+  const noRead = reach.found === 'forbidden' ? `DA refused your Adobe sign-in for ${reach.repo} (403): it may not have been given access to the site's content`
+    : reach.found === 'empty' ? `DA lists nothing in ${reach.repo} for your Adobe sign-in: the site's content may be kept elsewhere, or not shared with it`
+      : `DA did not show ${reach.repo}'s content to your Adobe sign-in`;
+  const unchecked = asked === 'token-refused' ? 'DA no longer accepts your Adobe sign-in, so your read of this site could not be checked: sign in again'
+    : asked === 'unreachable' || /^store-/.test(asked || '') ? 'DA could not be asked just now whether your Adobe sign-in reads this site'
+      : 'your read of this site in DA has not been checked: no Adobe sign-in came with the request to check it with (sign in with the extension)';
   const why = { 'not-edge-delivery': 'this page is not on an Edge Delivery site', 'no-page': 'no page', 'prepared-page': 'this is a prepared page', forwarded: 'you are signed in by another service', 'not-a-session': 'you are signed in on this computer only',
-    'no-read': `your Adobe account cannot read ${reach.repo} in DA`, expired: 'your access to this site needs checking again', 'not-checked': 'Stardust could not check your access to this site' }[reach.why] || 'Stardust could not check your access to this site';
+    'no-read': noRead, expired: 'your read of this site in DA was last checked more than 12 hours ago, and is checked again when Stardust opens on the page', 'not-checked': unchecked }[reach.why] || unchecked;
   return `Only you see what is kept here: ${why}.`;
 }
