@@ -67,12 +67,13 @@ import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
-import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillMissing, skillBase, instructionsOf } from './skills.mjs';
+import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy } from './retention.mjs';
+import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
 // open without a user even when the auth asks for one: the list of models (the extension's options) and the auth's own config
@@ -889,12 +890,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const provided = new Set(modules.flatMap((m) => m.features || [])); const promptSetup = modules.map((m) => m.promptSetup).find((x) => typeof x === 'string' && x.trim()) || null;
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
   // a limit met where the model is reached, on a route that did not ask first (model-usage.mjs), answers as that limit
-  return async function handle(req, ctx) { try { return await handleNow(req, ctx); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; } };
+  return async function handle(req, ctx) { let r; try { r = await handleNow(req, ctx); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; }
+    // a passcode that was tried and refused is one failed attempt of its caller's address; an address with too many is told so (attempts.mjs)
+    const tried = ctx.codeAttempt; if (tried && r?.status === 401 && r.body?.error === 'passcode') { if (tried.locked) return { status: 429, body: { error: tried.locked.error, code: tried.locked.code, retryAt: tried.locked.retryAt } }; await tried.at.failed(); }
+    return r; };
   async function handleNow(req, ctx) {
   const { method, route, body = {}, query = {} } = req; ctx.profiles = known;
   if (route === 'auth/config') return ok(authConfig(ctx));
   // the auth's own routes (a sign-in trading a token for a session, who am I, sign out)
-  if (auth.route) { const r = await auth.route(req, ctx); if (r) return r; }
+  // (a sign-in that fails is an attempt of its caller's address: after ten in ten minutes the next are refused unread, attempts.mjs)
+  if (auth.route) { const signIn = route === 'auth/session' && method === 'POST' ? attemptsOf(ctx, req, 'sign-in', { limit: 10 }) : null; const no = signIn ? await signIn.blocked() : null; if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } };
+    const r = await auth.route(req, ctx); if (r) { if (signIn && (r.status === 401 || r.status === 403)) await signIn.failed(); return r; } }
   const found = await auth.user(ctx, req); const kind = typeof found;
   const refusal = found instanceof Error || ((kind === 'object' && found !== null) || kind === 'function') && Object.hasOwn(found, 'error')
     ? { error: typeof found.error === 'string' && found.error ? found.error : auth.message || 'Sign in to use Stardust.',
@@ -929,7 +935,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     ctx.store = { ...base, seeded: true, get: async (k) => { const v = await base.get(k); if (v != null || !/^(board|ref):/.test(k)) return v; return base.get(k.replace(/^(board|ref):[^:]+/, `$1:${seed}`)); } }; }
   // the inspiration board follows the designer across sites (the extension's board id), else this browser's space
   const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space;
-  const gatedNow = () => ctx.env?.SL_CODE && !(typeof body.code === 'string' && body.code.length === ctx.env.SL_CODE.length && [...ctx.env.SL_CODE].every((c, i) => c === body.code[i]));
+  // The server's passcode (SL_CODE; SL_CODE_NEXT is accepted too while it is being changed): compared once per request, in constant time. A
+  // value that was tried is an attempt of its caller's address (attempts.mjs): refused unread when that address failed too often
+  const codes = [ctx.env?.SL_CODE, ctx.env?.SL_CODE_NEXT].filter((c) => typeof c === 'string' && c); let codeOk = !ctx.env?.SL_CODE;
+  if (!codeOk && typeof body.code === 'string' && body.code) { const at = attemptsOf(ctx, req, 'passcode'); const locked = await at.blocked(); if (!locked) codeOk = await anySecret(body.code.slice(0, 400), codes); ctx.codeAttempt = { at, locked }; } else ctx.codeAttempt = null;
+  const gatedNow = () => !codeOk;
 
   // routes of the modules this server was made with (createHandler({ modules })): Refine in Figma (packages/figma), and a deployment's own (Save to EDS, Express…)
   { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, scopeOps, reachOf, siteEdit };
@@ -1363,7 +1373,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       if (list.length) await keepStatus(ctx, page, url, { action: 'block', step: list.some((c) => c.status === 'made') ? 'show' : 'discard', scope: { block: list[0].block }, changes: list }); }
     return ok({ threads }); }
 
-  const gated = ctx.env?.SL_CODE && !(typeof body.code === 'string' && body.code.length === ctx.env.SL_CODE.length && [...ctx.env.SL_CODE].every((c, i) => c === body.code[i]));
+  const gated = gatedNow();
   // who answers a message in a thread (the overlay asks while it captures the screen, so the right agent shows from the start)
   if (route === 'route') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const src = await sourceOf(ctx, url, body.from); if (!ctx.llm || !src || !(await hasKey(ctx, url, src))) return ok({ agent: 'stardust' });
     const t = (await loadThreads(ctx, pid)).find((x) => x.id === body.threadId); return ok({ agent: await whoAnswers(ctx, { text: clip(body.text, 2000), thread: { entries: t?.entries || [] } }) }); }
@@ -1377,10 +1387,18 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   // skills plugged into this page's site (skills.mjs): listed, installed (pinned to a commit), removed
   // a site's skills (the board's Usage data panel, its install screen): listed, installed and removed by anyone signed in on the site
-  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [], site: `${e.org}/${e.site}` }); }
+  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); let list = (await ctx.store.get(skillsKey(e))) || [];
+    // a skill installed before its files' digests were recorded gets them now, read at its pinned commit as an install reads them (two skills a
+    // call at most; one whose files cannot be read stays without, and the sandbox does not run it)
+    const bare = list.filter((x) => x && x.kind !== 'remedies' && !x.digests).slice(0, 2);
+    if (bare.length) { let got = 0; for (const sk of bare) { const g = await skillDigests(sk, ctx.skillFetch || globalThis.fetch).catch(() => null); if (g?.digests) { sk.digests = g.digests; got += 1; } }
+      if (got) { const now2 = (await ctx.store.get(skillsKey(e))) || []; list = now2.map((x) => (x && !x.digests ? { ...x, ...(bare.find((b) => b.id === x.id && b.ref === x.ref && b.digests) ? { digests: bare.find((b) => b.id === x.id && b.ref === x.ref).digests } : {}) } : x)); await ctx.store.put(skillsKey(e), list); } }
+    return ok({ skills: list, site: `${e.org}/${e.site}` }); }
   if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
-    // its files must be there at that commit, where the browser will load them from, or it is not installed
-    const miss = await skillMissing(k, ctx.skillFetch || globalThis.fetch); if (miss) return err(`Not installed: ${miss.path} ${miss.why} in ${k.repo} at ${k.ref}.`, 422);
+    // its files must be there at that commit, where the browser will load them from, or it is not installed; the digest of each file's
+    // content is kept with the skill (the files it names and what they import from their repository): the sandbox runs only files that have it
+    if (k.kind !== 'remedies') { const g = await skillDigests(k, ctx.skillFetch || globalThis.fetch).catch(() => ({ error: 'its files could not be read' }));
+      if (g.missing) return err(`Not installed: ${g.missing.path} ${g.missing.why} in ${k.repo} at ${k.ref}.`, 422); if (g.error) return err(`Not installed: ${g.error}`, 422); k.digests = g.digests; }
     // an instruction skill is read here, once, at its commit (never run): its text kept with it
     if (k.kind === 'remedies') { let got = null; try { const res = await (ctx.skillFetch || globalThis.fetch)(`${skillBase(k)}${k.files.text}`); got = res?.ok ? instructionsOf(await res.text()) : null; } catch {}
       if (!got) return err(`Not installed: ${k.files.text} could not be read in ${k.repo} at ${k.ref}.`, 422); Object.assign(k, got); }

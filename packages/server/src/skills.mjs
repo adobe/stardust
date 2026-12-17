@@ -58,9 +58,37 @@ export const RUNS = { audiences: 1, evidence: 4 };
 // A checked skill added to a site's list (skillOf first), as the install screen adds it: the same id again takes its own place (a new
 // commit); a second audiences skill takes the first one's place (only one sizes the audiences); a fifth evidence skill is refused, since it
 // would not run. { list, replaced: [ids] } or { error }
-// each of a skill's files, at its commit, where the browser will load it from (jsDelivr): the first one that is not there, with why; else null
-export async function skillMissing(sk, get = globalThis.fetch) { for (const f of Object.values(sk.files || {})) { const u = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/${f}`; let r = null;
-  try { r = await get(u, { method: 'HEAD' }); } catch { return { path: f, why: 'could not be reached' }; } if (!r?.ok) return { path: f, why: r?.status === 404 ? 'is not there' : `answered ${r?.status}` }; } return null; }
+// ---------- the files a skill runs, checked by their content (docs/security.md, "Skills") ----------
+// A skill's files are code from someone's repository, run in every teammate's sandbox. Its commit pins them; a digest of each file's content,
+// recorded by this server when the skill is installed, makes that a check: the sandbox runs a file only when what it fetched has the digest
+// recorded. A skill's files are its entry files and what they import from their own repository (relative imports, followed).
+const hexOf = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+export const sha256Hex = async (text) => hexOf(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text))));
+export const MAX_SKILL_FILES = 60; const MAX_SKILL_BYTES = 2_000_000;
+// what a module's text imports from its own repository: { 'the specifier as written': the file's path }. Found by the words (from '…',
+// import '…', import('…')), so a specifier quoted in a comment is found too: it is asked for like the others and left out when not there
+const SPEC = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}\/[^'"\n]{1,300})\1/g;
+export function importsOf(text, path) { const out = {}; for (const m of String(text || '').matchAll(SPEC)) { let p = null; try { p = decodeURIComponent(new URL(m[2], `https://r/${path}`).pathname.slice(1)); } catch {}
+  if (p && p !== path && FILE.test(p) && !p.includes('..')) out[m[2]] = p; } return out; }
+// At install: every file of the skill read where the browser will read it (its repository at the pinned commit), each with the digest of its
+// content. → { digests: { path: sha256 } }, or { missing: { path, why } } for an entry file that is not there, or { error }
+export async function skillDigests(sk, get = globalThis.fetch, { cdn } = {}) { const base = skillBase(sk, cdn); const entries = new Set(Object.values(sk.files || {})); const queue = [...entries]; const digests = {};
+  while (queue.length) { const p = queue.shift(); if (p in digests) continue; const entry = entries.has(p); if (Object.keys(digests).length >= MAX_SKILL_FILES) return { error: `The skill has more than ${MAX_SKILL_FILES} files.` };
+    let r = null; try { r = await get(base + p); } catch { if (entry) return { missing: { path: p, why: 'could not be reached' } }; return { error: `${p} could not be reached.` }; }
+    if (!r?.ok) { if (entry) return { missing: { path: p, why: r?.status === 404 ? 'is not there' : `answered ${r?.status}` } }; if (r?.status === 404) continue; return { error: `${p} answered ${r?.status}.` }; } // (not there: a specifier in a comment, or a file the skill reaches for only elsewhere)
+    const text = await r.text(); if (text.length > MAX_SKILL_BYTES) return { error: `${p} is too large for a skill's file.` };
+    digests[p] = await sha256Hex(text); queue.push(...Object.values(importsOf(text, p))); }
+  return { digests }; }
+// In the browser, before a skill runs: each of its files fetched (get) and kept only when its content has the digest recorded at install.
+// → { sources: { path: text }, imports: { path: { specifier: path } } } for the sandbox, or { error } saying which file and why: nothing runs
+export const NO_DIGESTS = 'This skill was installed before its files were checked: it runs once Stardust has recorded them (open the page again), or install it again.';
+export async function skillSources(sk, base, get) { const digests = sk?.digests && typeof sk.digests === 'object' ? sk.digests : null; const entries = Object.values(sk?.files || {});
+  if (!digests || !entries.length || !entries.every((f) => /^[0-9a-f]{64}$/.test(digests[f] || ''))) return { error: NO_DIGESTS }; const sources = {};
+  for (const [p, d] of Object.entries(digests).slice(0, MAX_SKILL_FILES)) { if (!FILE.test(p) || p.includes('..')) return { error: `The skill names a file that is not a path in its repository: not run.` }; let text = null;
+    try { const r = await get(base + p); if (!r?.ok) return { error: `The skill's file ${p} could not be read (${r?.status}): the skill was not run.` }; text = await r.text(); } catch { return { error: `The skill's file ${p} could not be reached: the skill was not run.` }; }
+    if ((await sha256Hex(text)) !== d) return { error: `The skill's file ${p} is not the file that was installed: its content has changed where it is kept. The skill was not run; install it again if the change is meant.` };
+    sources[p] = text; }
+  return { sources, imports: Object.fromEntries(Object.keys(sources).map((p) => [p, Object.fromEntries(Object.entries(importsOf(sources[p], p)).filter(([, dep]) => dep in sources))])) }; }
 
 export function installSkill(list, sk, { by = '', at = '' } = {}) {
   const have = (Array.isArray(list) ? list : []).filter((x) => x?.id !== sk.id); const replaced = (list || []).some((x) => x?.id === sk.id) ? [sk.id] : [];

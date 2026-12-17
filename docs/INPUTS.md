@@ -64,6 +64,9 @@ a name: an address of its file at a commit pasted in fills in the rest), sees th
 server checks it (`skills.mjs` `skillOf`, its id made from its name when not given) and keeps only what runs (`installSkill`): one
 audiences skill per site, a new one in the place of the one there; up to four evidence skills, a fifth refused; the same skill at another
 commit in its own place; a browser module only in the evidence slot. Back to the usage data, the page is read again with them.
+An install also records the digest of each of the skill's files (the ones it names and what they import from their repository), and the
+sandbox runs a file only when what was fetched has it (`docs/security.md`, "Skills run only as installed"). A skill's files import each
+other by relative paths; one that imports from another address does not load.
 
 ## Not yet
 

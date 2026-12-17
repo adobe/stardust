@@ -15,6 +15,7 @@
 //   node test/smoke/run.mjs            every step
 //   --headed                           watch it
 // A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
+import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
@@ -22,7 +23,8 @@ import { seedPages, SEEDED } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
-const PORT = 4394; const API = `http://127.0.0.1:${PORT}`; const PAGES_SPACE = 'sp_smokepages';
+// (SMOKE_PORT: another port than its own, for when two smokes run on one computer)
+const PORT = Number(process.env.SMOKE_PORT) || 4394; const API = `http://127.0.0.1:${PORT}`; const PAGES_SPACE = 'sp_smokepages';
 const T = (s) => s * 1000;
 
 async function startApi() {
@@ -341,9 +343,13 @@ const KEY = 'smoke-optel-key-0123456789abcdef'; const LEAK = { hits: 0 }; const 
 const BUNDLE = (path, clicks, ua = 'desktop:mac') => ({ id: Math.random().toString(36).slice(2), url: `https://www.example.com${path}`, time: NOW, timeSlot: NOW, userAgent: ua, weight: 100, events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target = '']) => ({ checkpoint: 'click', source, target }))] });
 const BUNDLES = [...Array(12)].map(() => BUNDLE('/', [['.cards .cards-card-image img'], ['.cards a', 'https://www.example.com/a']])).concat([BUNDLE('/elsewhere', [['.cards .cards-card-image img']])]);
 const PAGE_BUNDLES = [...Array(9)].map(() => BUNDLE('/page', [['.cards a', 'https://www.example.com/a']])).concat([...Array(3)].map(() => BUNDLE('/page', [], 'mobile:ios')));
-const SKILL_MOD = (origin) => `export async function run({ page, optel, progress }) { const { bundles } = await optel.loadBundles({ last: '1d', granularity: 'hour' }); progress('read');
+// (two files: the module and one it imports from its own repository, as a skill's files do)
+const SKILL_MOD = (origin) => `import { said } from './lib/said.js';
+export async function run({ page, optel, progress }) { const { bundles } = await optel.loadBundles({ last: '1d', granularity: 'hour' }); progress('read');
   let net = 'blocked'; try { await fetch('${origin}/leak'); net = 'open'; } catch {}
-  return { findings: [{ id: 'f_smoke001', kind: 'traffic', says: optel.weightOf(bundles) + ' views of ' + page.path + ', network ' + net, strength: 'measured', numbers: [{ name: 'views', value: optel.weightOf(bundles), of: 'the page', sampled: bundles.length }] }] }; }`;
+  return { findings: [{ id: 'f_smoke001', kind: 'traffic', says: said(optel.weightOf(bundles), page.path, net), strength: 'measured', numbers: [{ name: 'views', value: optel.weightOf(bundles), of: 'the page', sampled: bundles.length }] }] }; }`;
+const SKILL_LIB = "export const said = (views, path, net) => views + ' views of ' + path + ', network ' + net;\n";
+const sha256 = (t) => createHash('sha256').update(t).digest('hex');
 const SITE_PAGES = { '/index': '<div><div class="cards"><div><div><picture><img src="./media_1234abcd.jpg" width="900" alt="Spring"></picture></div><div><h3>Spring offers for everyone</h3><a href="/a">Go</a></div></div></div></div>',
   '/a': '<div><div class="hero dark"><div><div><h1>A</h1></div></div></div></div>' };
 function fixtures() { return new Promise((ok) => { const srv = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'); const send = (code, type, body) => { r.writeHead(code, { 'content-type': type, 'access-control-allow-origin': '*' }); r.end(body); };
@@ -352,15 +358,22 @@ function fixtures() { return new Promise((ok) => { const srv = http.createServer
   if (u.pathname === '/query-index.json') return send(200, 'application/json', JSON.stringify({ data: [{ path: '/' }, { path: '/a' }] }));
   const plain = /^(.*)\.plain\.html$/.exec(u.pathname); if (plain && SITE_PAGES[plain[1]]) return send(200, 'text/html', SITE_PAGES[plain[1]]);
   if (u.pathname === '/gh/owner/smoke-skills@abcdef1/run.js') return send(200, 'text/javascript', SKILL_MOD(`http://${q.headers.host}`));
+  if (u.pathname === '/gh/owner/smoke-skills@abcdef1/lib/said.js') return send(200, 'text/javascript', SKILL_LIB);
   // (this machine's own pages, read by day: the page's usage data for the data view and Fix the page)
   if (u.pathname.startsWith('/bundles/127.0.0.1/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(NOW.slice(0, 10).replace(/-/g, '/')) ? PAGE_BUNDLES : [] })); }
   if (u.pathname.startsWith('/bundles/www.example.com/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(`/${NOW.slice(11, 13)}`) && u.pathname.includes(NOW.slice(0, 10).replace(/-/g, '/')) ? BUNDLES : [] })); }
   send(404, 'text/plain', ''); }); srv.listen(0, '127.0.0.1', () => ok({ srv, origin: `http://127.0.0.1:${srv.address().port}` })); }); }
 const OPS = {
   // a skill in the sandbox (an offscreen document's sandboxed frame, a Worker in it): its reads through the background, which adds the key
-  async skill({ sw, fx }) { const acc = { domain: 'www.example.com', path: '/', key: KEY };
-    const r = await sw.evaluate(async (acc) => { const sk = { id: 'smoke', kind: 'browser-module', slot: 'evidence', repo: 'owner/smoke-skills', ref: 'abcdef1', label: 'Smoke', files: { module: 'run.js' } }; const p = [];
-      const r = await stardustOps.runSkill(sk, acc, (t) => p.push(t)); return { r, p, checked: stardustShared.skills.evidenceOf(r.result, sk) }; }, acc);
+  // (its files are fetched by the background and run only with the digests recorded at install: here, of the files the stand-in serves)
+  async skill({ sw, fx }) { const acc = { domain: 'www.example.com', path: '/', key: KEY }; const digests = { 'run.js': sha256(SKILL_MOD(fx.origin)), 'lib/said.js': sha256(SKILL_LIB) };
+    const run = (d) => sw.evaluate(async ([acc, d]) => { const sk = { id: 'smoke', kind: 'browser-module', slot: 'evidence', repo: 'owner/smoke-skills', ref: 'abcdef1', label: 'Smoke', files: { module: 'run.js' }, ...(d ? { digests: d } : {}) }; const p = [];
+      const r = await stardustOps.runSkill(sk, acc, (t) => p.push(t)); return { r, p, checked: r.result ? stardustShared.skills.evidenceOf(r.result, sk) : null }; }, [acc, d]);
+    // a file that is not the one installed (its digest differs), or a skill with no digests: not run, and it says which file and why
+    const tampered = await run({ ...digests, 'lib/said.js': sha256('export const said = () => "something else";') }); if (tampered.r?.result || !/lib\/said\.js is not the file that was installed/.test(tampered.r?.error || '')) throw new Error(`a changed file was not refused: ${JSON.stringify(tampered.r).slice(0, 200)}`);
+    const bare = await run(null); if (bare.r?.result || !/installed before its files were checked/.test(bare.r?.error || '')) throw new Error(`a skill without digests ran: ${JSON.stringify(bare.r).slice(0, 200)}`);
+    const csp = await sw.evaluate(() => chrome.runtime.getManifest().content_security_policy.sandbox); if (/https?:/.test(csp)) throw new Error(`the sandbox's policy lets an address in: ${csp}`);
+    const r = await run(digests);
     if (!r.r?.result) throw new Error(`the skill did not run: ${JSON.stringify(r.r).slice(0, 200)}`);
     if (r.checked.findings[0]?.says !== '1200 views of /, network blocked') throw new Error(`unexpected: ${JSON.stringify(r.checked).slice(0, 200)}`);
     if (r.checked.findings[0].source.id !== 'smoke@abcdef1' || r.p[0] !== 'read' || LEAK.hits) throw new Error(`source, progress or network wrong: ${JSON.stringify(r).slice(0, 200)} (leaks ${LEAK.hits})`);

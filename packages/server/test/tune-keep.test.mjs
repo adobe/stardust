@@ -19,7 +19,8 @@ const star = (threads) => threads[0].entries.find((e) => e.id === 'e_star1');
 const TUNED_STYLE = { op: 'style', css: '.ev-hero h1 { font-size: 80px; }' };
 const tuneBody = (more = {}) => ({ threadId: 't_seed1', entryId: 'e_star1', tuners: [{ ...TUNERS()[0], value: 80 }], tuned: ['Title size 64 → 80 px'], ops: [TUNED_STYLE, MODEL_OPS()[1], MODEL_OPS()[2]], ...more });
 // nothing written, and what is stored is byte for byte what it was
-const untouched = (ctx, before) => { assert.deepEqual(ctx.store.puts, []); assert.equal(ctx.store.raw(THREADS_KEY), before); };
+// (a wrong passcode that was tried is counted as an attempt of its caller: the one thing a refusal writes)
+const untouched = (ctx, before) => { assert.deepEqual(ctx.store.puts.filter((k) => !k.startsWith('attempts:')), []); assert.equal(ctx.store.raw(THREADS_KEY), before); };
 const siteRow = (id, more = {}) => ({ proposalId: id, threadId: 't_seed1', page: PID, pageUrl: URL_ATTEND, level: 'block', block: 'ev-hero', ops: MODEL_OPS(), note: 'Made the title bigger.', shown: true, at: '2026-11-10T10:00:01.000Z', ...more });
 
 describe('proposal/tune', () => {

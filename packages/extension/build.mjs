@@ -13,7 +13,7 @@
 //   node packages/extension/build.mjs                          → packages/extension/dist
 //   node packages/extension/build.mjs --api <url>              with a default server (otherwise the options must set one)
 //   node packages/extension/build.mjs --test-sources <origin>   tests only: skills and Optel bundles from that origin (<origin>/gh/…, <origin>/bundles/…)
-//                                                              instead of the skills' CDN and Optel's bundler (the sandbox's policy lets it in)
+//                                                              instead of the skills' CDN and Optel's bundler (the background fetches both; the sandbox loads nothing)
 //   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
@@ -49,7 +49,6 @@ for (const dir of ADD) {
   manifest = { ...manifest, ...patch };
 }
 if (VERSION) manifest.version = VERSION;
-if (TEST) manifest.content_security_policy = { ...manifest.content_security_policy, sandbox: manifest.content_security_policy.sandbox.replace("script-src 'self'", `script-src 'self' ${TEST}`) };
 // the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from)
 if (API || TEST) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}) })}\n`);
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
