@@ -238,7 +238,7 @@ async function demo(browser) {
     // click on its chip (DESIGNER.md, decided 8)
     await step('Improve this page from the menu (no Variants item): the define stage on the page\'s findings, else the Ask bar ready for what to improve', async () => {
       if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); const items = await $('.menu').textContent();
-      if (!/Improve this page/.test(items) || /Variants of this page/.test(items)) throw new Error(`the menu: ${items.slice(0, 200)}`); await $('.menu [data-a="improve"]').click();
+      if (!/Improve this page/.test(items) || /Variants of this page/.test(items) || /The page's board/.test(items)) throw new Error(`the menu: ${items.slice(0, 200)}`); await $('.menu [data-a="improve"]').click();
       await page.waitForFunction(() => { const r = document.querySelector('#stardust-host')?.shadowRoot; return document.querySelector('.xdef') || r?.querySelector('.xdef') || r?.querySelector('.xaskbar textarea[placeholder="What would you like better on this page?"]'); }, null, { timeout: 30000 });
       await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, 'improve.png') });
       if (await $('.xdef [data-df=cancel]').count()) await $('.xdef [data-df=cancel]').click(); else await $('.xaskbar textarea').press('Escape');
