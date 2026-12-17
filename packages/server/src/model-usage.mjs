@@ -27,6 +27,8 @@ const clip = (s, n = 200) => (s == null ? null : String(s).slice(0, n));
 const int = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Math.round(Number(n)) : 0);
 const iso = (ms) => new Date(ms).toISOString();
 export const dayOf = (ms) => iso(ms).slice(0, 10);
+// the bytes a base64 string holds
+export const b64Bytes = (s) => (typeof s === 'string' && s ? Math.floor(s.length * 3 / 4) - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0) : 0);
 // the calendar week a moment is in, named by its Monday (UTC)
 export const weekOf = (ms) => { const d = new Date(ms); const back = (d.getUTCDay() + 6) % 7; return dayOf(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - back * DAY); };
 const mkId = (p) => `${p}_${Date.now().toString(36)}${Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('')}`;

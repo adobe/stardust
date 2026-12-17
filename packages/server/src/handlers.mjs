@@ -70,7 +70,7 @@ import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hre
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillMissing, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
-import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError } from './model-usage.mjs';
+import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
 // open without a user even when the auth asks for one: the list of models (the extension's options) and the auth's own config
@@ -958,13 +958,13 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'models') return ok({ live: !!ctx.llm, ...modelTable(ctx) });
   if (route === 'image' && method === 'POST') { if (gatedNow()) return err('passcode', 401); const hash = String(body.hash || ''); if (!/^[a-f0-9]{16,64}$/.test(hash) || typeof body.data !== 'string' || body.data.length > 20e6) return err('the image needs a hash and data');
     let head = ''; try { head = atob(body.data.slice(0, 24)); } catch { return err('not an image'); } const ext = head.charCodeAt(0) === 0x89 ? 'png' : head.charCodeAt(0) === 0xff ? 'jpg' : head.startsWith('GIF8') ? 'gif' : head.slice(8, 12) === 'WEBP' ? 'webp' : null; if (!ext) return err('not an image');
-    { const no = await ctx.usage.upload(`img:${hash}`, Math.floor(body.data.length * 0.75), 'image'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
+    { const no = await ctx.usage.upload(`img:${hash}`, b64Bytes(body.data), 'image'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     await ctx.store.put(`img:${hash}`, { type: IMG_TYPES[ext], data: body.data }); return ok({ url: `${ctx.origin || ''}/api/img/${hash}.${ext}` }); } // which model does which task, as it runs now: providers, models, tasks
   if (route === 'board') return ok({ board: await boardList(ctx, board) });
   if (route === 'board/entry') return ok({ entry: await boardEntry(ctx, board, String(body.id || '')) });
   if (route === 'board/save') { if (gatedNow()) return err('passcode', 401);
     // a file attached to a message is an upload of the person's: its size and their total are bounded (model-usage.mjs)
-    if (body.ref?.attach) { const r = body.ref; const bytes = ['image', 'pdf', 'thumb'].reduce((n, k) => n + (typeof r[k] === 'string' ? Math.floor(r[k].length * 0.75) : 0), 0) + (typeof r.text === 'string' ? r.text.length : 0);
+    if (body.ref?.attach) { const r = body.ref; const bytes = ['image', 'pdf', 'thumb'].reduce((n, k) => n + b64Bytes(r[k]), 0) + (typeof r.text === 'string' ? r.text.length : 0);
       if (!/^r_[a-z0-9]{8,24}$/.test(r.id || '')) r.id = mkId('r'); const no = await ctx.usage.upload(`ref:${r.id}`, bytes, 'attachment'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     try { const entry = await boardSave(ctx, board, body.ref || {}); return ok({ entry, board: await boardList(ctx, board) }); } catch (e) { return err(e.message); } }
   if (route === 'board/locate') { if (gatedNow()) return err('passcode', 401); try { return ok(await boardLocate(ctx, board, String(body.id || ''), body.outline)); } catch (e) { return err(e.message); } }

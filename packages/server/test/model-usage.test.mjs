@@ -16,7 +16,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, engineHost, engineSettle } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { tokensOf, costOf, weekOf, dayOf, limitsOf, usageFor, usageStore, noteEngineCalls, kindOf } from '../src/model-usage.mjs';
+import { tokensOf, costOf, weekOf, dayOf, limitsOf, usageFor, usageStore, noteEngineCalls, kindOf, b64Bytes } from '../src/model-usage.mjs';
 import { PRICES, pricesFor, params, TASK } from '../src/models.mjs';
 import { makeCtx, post, quiet, URL_ATTEND, PID, THREADS_KEY } from './helpers.mjs';
 
@@ -103,6 +103,7 @@ describe('uploads, per person', () => {
     const full = await image(ctx, 'ana', 'c'.repeat(32), 1800); assert.equal(full.status, 413); assert.equal(full.body.code, 'upload-total'); assert.equal(await ctx.store.get(`img:${'c'.repeat(32)}`), null);
     assert.equal((await image(ctx, 'ben', 'c'.repeat(32), 1800)).status, 200, 'another person has their own room'); assert.equal((await as(ctx, 'ana', 'usage/mine')).body.uploads.bytes, 1800);
     const file = await as(ctx, 'ana', 'board/save', { board: 'bd_ana00001', ref: { attach: true, label: 'notes.txt', mime: 'text/plain', text: 'x'.repeat(1500) } }); assert.equal(file.status, 413, 'a file attached to a message counts too'); });
+  test('an upload\'s size is the bytes it holds, whatever its padding', () => { for (const n of [0, 1, 2, 3, 1800, 20480, 20481, 20482]) assert.equal(b64Bytes(Buffer.alloc(n, 5).toString('base64')), n); assert.equal(b64Bytes(null), 0); });
   test('by default: 10 MB an upload, 200 MB a person', () => { const l = limitsOf({}); assert.deepEqual([l.hour, l.light, l.uploadMax, l.uploadTotal, l.dayCap], [60, 300, 10 * 1024 * 1024, 200 * 1024 * 1024, 0]); });
 });
 
