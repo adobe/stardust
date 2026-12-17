@@ -17,6 +17,7 @@
 //   friction  the page's Optel bundles read here and turned into friction findings (friction.mjs), its parts named from the page
 //   pack      the page's Optel read (optel-pack.mjs: what each view saw and clicked, per device), for Fix the page
 //   data      the page's data view (signals.mjs dataView) from that read, for the board's Usage data panel; the server checks and keeps it
+//   measure   a probe (measures.mjs) read on the page's bundles since its version went live (or on the pages that use its block): its counts
 //   crawl     the site's map (usage.mjs readUsage), its pages read in the tab with the tab's own login
 //   design    the site's design/ read from GitHub with the extension's token (design-github.mjs) and sent to the server (design/read)
 // and the writes (writes.js: DA documents and images, previews, a branch and its pull request), each confirmed in the extension's own card.
@@ -24,7 +25,7 @@
 import * as shared from './shared/shared.mjs';
 import { createWrites, WRITE_OPS } from './writes.js';
 
-const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG } = shared;
+const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG, measures: MS } = shared;
 const HELD = 'sl-held';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
@@ -41,10 +42,11 @@ export function createOps({ apiBase, session, config, confirm = null }) {
     const r = await post('optel/access', { url }); const acc = r?.key ? { domain: r.domain, path: r.path, key: r.key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 } : { nokey: true, domain: r?.domain || '', error: r?.error && r.error !== 'nokey' ? r.error : '' };
     accessFor.set(k, { at: Date.now(), acc }); return acc; }
   // a bundle file of the page's own domain, fetched with the key added here; only the page's own views go back
-  const bundleFetch = (acc, base) => async (url) => { let u; try { u = new URL(url); } catch { return { status: 400, text: '' }; } const b = new URL(base);
+  // (here: the page's own views, or those of the pages given, on the same site)
+  const bundleFetch = (acc, base, here = OP.pageMatch(acc)) => async (url) => { let u; try { u = new URL(url); } catch { return { status: 400, text: '' }; } const b = new URL(base);
     if (u.origin !== b.origin || !u.pathname.startsWith(`${b.pathname.replace(/\/$/, '')}/bundles/${acc.domain}/`) || u.searchParams.get('domainkey') !== HELD) return { status: 403, text: '' };
     u.searchParams.set('domainkey', acc.key); const r = await fetch(u.href, { credentials: 'omit' }).catch(() => null); if (!r) return { status: 502, text: '' }; if (!r.ok) return { status: r.status, text: '' };
-    const j = await r.json().catch(() => null); const here = OP.pageMatch(acc); const keep = (j?.rumBundles || []).filter((x) => here(O.pathOf(x))); return { status: 200, text: JSON.stringify({ rumBundles: keep }) }; };
+    const j = await r.json().catch(() => null); const keep = (j?.rumBundles || []).filter((x) => here(O.pathOf(x))); return { status: 200, text: JSON.stringify({ rumBundles: keep }) }; };
   const asResponse = (f) => async (u) => { const a = await f(u); return new Response(a.text, { status: a.status, headers: { 'content-type': 'application/json' } }); };
 
   // ---------- the sandbox: an offscreen document, opened for a job and closed after it; one job at a time ----------
@@ -118,6 +120,16 @@ export function createOps({ apiBase, session, config, confirm = null }) {
   async function data({ url, force, blocks }, progress) { const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
     const r = await packRead(acc, { force }, progress); if (!r.pack) return r;
     return { data: { ...SG.dataView(r.pack, { blocks }), source: { domain: acc.domain, path: acc.path } } }; }
+  // a probe read here (docs/MEASURES.md): the bundles of where its version is visited, from when it went live (else the last 30 days), or of
+  // the pages that use its block (paths, the same site); only its counts go back, the server makes them an outcome (measures/keep)
+  async function measure({ url, probe, since, paths }, progress) { const p = MS.probeChecked(probe); if (!p) return { error: 'No such probe.' };
+    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
+    const ep = await endpoint(); const many = paths.length ? new Set(paths.map((x) => OP.samePath(x))) : null; const here = many ? (x) => many.has(OP.samePath(x)) : OP.pageMatch(acc);
+    const start = since ? new Date(since) : new Date(Date.now() - 30 * DAY); const end = new Date(); const days = Math.max(1, Math.round((end - start) / DAY));
+    try { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, start, end, granularity: days <= 3 ? 'hour' : 'day', checkpoints: ['enter', 'click', 'viewblock'], fetch: asResponse(bundleFetch(acc, ep, here)), endpoint: ep,
+      filter: (b) => here(O.pathOf(b)), onProgress: (d, t) => progress?.({ text: `Reading its visits… ${d}/${t}` }) });
+    return { count: MS.readProbe(r.bundles, p, { paths: many ? [...many] : null }), days, domain: acc.domain, path: acc.path }; }
+    catch (e) { return { error: e?.status === 403 ? 'The usage data key no longer works for this site.' : String(e?.message || e).slice(0, 200) }; } }
   // the site's map, its pages read in the tab (with its login), the record made here as the server makes it
   async function crawl({ url }, progress, tab, frameId) { const origin = new URL(tab.url).origin; let n = 0;
     const get = async (u) => { const x = new URL(u); if (x.origin !== origin) return { ok: false, status: 403, redirected: false, url: u, text: async () => '' };
@@ -134,9 +146,12 @@ export function createOps({ apiBase, session, config, confirm = null }) {
       return r?.have ? { state: 'read', sha: r.sha } : { state: 'error', error: r?.error || 'not kept' }; } catch (e) { return { state: 'error', error: String(e?.message || e).slice(0, 200), code: e?.code || 'error' }; } }
 
   const writes = createWrites({ apiBase, session, confirm });
-  const OPS = { evidence, friction, crawl, design, pack, data, ...writes.ops };
-  // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order
-  const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60) });
+  const OPS = { evidence, friction, crawl, design, pack, data, measure, ...writes.ops };
+  // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
+  const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),
+    probe: op.probe && typeof op.probe === 'object' && JSON.stringify(op.probe).length < 4000 ? op.probe : null, since: /^\d{4}-\d\d-\d\d/.test(op.since || '') ? String(op.since).slice(0, 40) : '',
+    paths: (Array.isArray(op.paths) ? op.paths : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 30) });
+
   // an operation asked by a tab's overlay: only for that tab's own site; its progress as events, its answer at the end
   async function handle(port, m, tab) { const { id } = m; const op = m.op || {};
     try { if (!OPS[op.name]) throw new Error('No such operation.'); if (!tab?.url) throw new Error('No tab.');

@@ -20,6 +20,7 @@ source again replaces only that source's (`saveFindings`). The brief writes them
 | Fix the page's read of Optel (its issues) | the extension's background; the server without the extension | the page's issues (the model, on the server) |
 | A file the creator attaches as evidence | the model, on the server (`findings/attachments`) | friction, content gap, sentiment… |
 | What the creator types | the run itself | the run's intent |
+| A version's own visits, read with its probe (`measures.mjs`, `MEASURES.md`) | the extension's background; the server without the extension | outcome |
 
 ## Where things run
 
