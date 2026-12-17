@@ -135,6 +135,10 @@ blocks}` gives the brief an action would get.
 
 ## The site's memory
 
+(Who "everyone working on a site" is: the people who can read the site's content, as the server asked its content store; for anyone
+else, and where that cannot be asked, what is "the site's" below is kept as their own, seen by nobody else: `docs/security.md`, "Who sees a
+site's data".)
+
 A person's memory is theirs. What is agreed for a **site** is read by every action of everyone working on it, and changed only by people
 with **GitHub access** to the site's repository; without it, a person shapes only their own memory. Code: `packages/server/src/sitememory.mjs`,
 the routes `memory/site*` in `handlers.mjs`, the view "What Stardust remembers" in the overlay (its menu).

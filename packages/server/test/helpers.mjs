@@ -29,8 +29,10 @@ export function memStore(seed = {}, { clock = Date.now } = {}) {
     async delete(k) { m.delete(k); ends.delete(k); }, async list(prefix = '') { return [...m.keys()].filter((k) => k.startsWith(prefix) && !gone(k)); } };
 }
 // (siteFetch: this server's own read of a page, asked to learn whether its site is behind a login: here every site answers, so it is open)
+// (SL_TEST_ACCESS=yes: where a test signs people in, they can read the site they work on, so what a site shares is shared between them as
+// these tests expect; the tests of who sees a site's data (site-access.test.mjs) leave it out and answer for the content store themselves)
 export function makeCtx({ seed = {}, env = {}, llm = null, clock = undefined } = {}) {
-  return { store: memStore(seed, clock ? { clock } : {}), env, llm, ...(clock ? { clock } : {}), siteFetch: async () => new Response('', { status: 200 }), skillFetch: async () => new Response(null, { status: 200 }), assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
+  return { store: memStore(seed, clock ? { clock } : {}), env: { SL_TEST_ACCESS: 'yes', ...env }, llm, ...(clock ? { clock } : {}), siteFetch: async () => new Response('', { status: 200 }), skillFetch: async () => new Response(null, { status: 200 }), assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
 }
 export const post = (ctx, route, body = {}, extra = {}) => handle({ method: 'POST', route, body: { url: URL_ATTEND, ...body }, query: {}, ...extra }, ctx);
 

@@ -33,7 +33,9 @@ export function siteOf(pageUrl, { sources = [], sites = [] } = {}) { const src =
 const keyOf = (domain) => `optelkey:${domain}`;
 // Who may have this server read with its copy of a site's key: decided here, in one place, for every read. Today: anyone signed in (the
 // person the request is from). A context may stand in its own answer (ctx.sharedKeyOk: a test's)
-export async function sharedKeyOk(ctx, url) { if (typeof ctx?.sharedKeyOk === 'function') return !!(await ctx.sharedKeyOk(url)); return !!ctx?.user; }
+// (the request's reach, site-access.mjs: a shared copy is for the people who can read the site, as the server asked its content store; in
+// a personal reach nobody reads with it. A context with no reach, a host outside a request, answers as before: someone is signed in)
+export async function sharedKeyOk(ctx, url) { if (typeof ctx?.sharedKeyOk === 'function') return !!(await ctx.sharedKeyOk(url)); if (ctx?.reach) return ctx.reach.shared === true; return !!ctx?.user; }
 // The copy this server may read a page's data with, else null. src: where the page's data comes from (sourceOf). Where the page itself, or
 // its site's shared settings, named the domain (src.given: not this server's own profiles, not the page's own host), only a key shared for
 // that page's site: nobody reads another company's data by naming its domain

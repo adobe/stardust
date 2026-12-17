@@ -27,7 +27,7 @@ import { route as whoAnswers, optelAgent } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
-import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
+import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
@@ -70,9 +70,10 @@ import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hre
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
+import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
-import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy } from './retention.mjs';
+import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
@@ -121,7 +122,7 @@ const pathOf = (url) => { try { return new URL(url).pathname; } catch { return '
 async function keepRecord(ctx, page, url, rec) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles);
   const r = recordOf({ ...rec, by: mem.owner, scope: { site: site || undefined, page: page.id, path: pathOf(url), ...(rec.scope || {}) } }); if (r.error) return null;
   try { await mem.saveRecord(page.id, r); if (site) await mem.notePage(site, { pid: page.id, url: clip(url, 400), name: clip(page.name, 120) });
-    const key = siteKeyOf(url, ctx.profiles); if (key && sharedView(r) && (await accessOf(ctx, url)).has) await mem.shareRecord(key, r); return r; } catch (e) { console.error('[records]', e?.message || e); return null; } }
+    const key = ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles); if (key && sharedView(r) && (await accessOf(ctx, url)).has) await mem.shareRecord(key, r); return r; } catch (e) { console.error('[records]', e?.message || e); return null; } }
 // this person's records on the page's site (every action, the comments too), newest first
 async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const pages = site ? (await mem.sitePages(site).catch(() => [])).map((p) => p.pid) : [];
   return mem.records({ site, pages: [...new Set([...pages, page.id])] }).catch((e) => { console.error('[records]', e?.message || e); return []; }); }
@@ -130,8 +131,16 @@ async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const s
 // token the extension sent on memory/site/access), within its time. { has, repo, why, at }
 async function accessOf(ctx, url) { const repo = repoOf(url); if (!repo) return { has: false, repo: null, why: 'no-repo' };
   const v = await memoryFor(ctx).access(repo).catch(() => null); return { ...accessNow(v), repo, at: v?.at || null }; }
+// a request's reach as the overlay is told it (never the person's own id)
+const reachSaid = (r) => ({ shared: !!r.shared, why: r.why, repo: r.repo || null, at: r.at || null, says: reachWords(r) });
+// what a person without GitHub access is told when they try to install or remove a skill
+const skillsNoAccess = ({ repo, why }) => (!repo ? 'Skills plug into an Edge Delivery site.' : why === 'no-push' ? `Only people who can push to ${repo} install or remove its skills: your GitHub account cannot.`
+  : why === 'expired' ? `Your GitHub access to ${repo} needs checking again: open Stardust on the page again.` : `Installing or removing a skill needs GitHub access to ${repo}: give the extension a GitHub token that can push to it.`);
+// a person's read of a site ended (the content store said yes before and says no now): what is kept of the site's content in their browsers'
+// spaces goes at once when the site is behind a login (retention.mjs); their memory of the site stays theirs
+async function accessLost(ctx, url) { const p = await protectionOf(ctx, url); if (!p?.protected) return { keys: 0 }; return dropSiteContent(ctx, { url, person: personOf(ctx.user) }); }
 // what is agreed for the site (its items) and what others with access did there (their records, as the site's), for everyone on the site
-async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
+async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
   const [items, recs] = await Promise.all([mem.siteItems(key).catch(() => []), mem.sharedRecords(key, { others }).catch(() => [])]);
   return { key, items: await mergedRules(ctx, url, items), records: recs.map((r) => { const v = sharedView(r); return v && { ...v, by: r.by }; }).filter(Boolean) }; }
 // a rule waiting in its pull request that the site's DESIGN.md has already, as Stardust reads it (its pull request merged): merged, said once
@@ -234,7 +243,9 @@ async function unreadPaths(ctx, url, paths = []) { if (!paths.length) return { u
   const words = (p) => new Set(p.split(/[^a-z0-9]+/).filter(Boolean)); const near = unread.length ? known.map((k) => ({ k, n: [...words(unread[0])].filter((w) => words(k).has(w) || [...words(k)].some((x) => x.startsWith(w.slice(0, 4)))).length })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => x.k).slice(0, 2) : [];
   return { unread, near }; }
 // what a run's conversation knows of whose memory it is (the engine's recall reads it there)
-const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, key: siteKeyOf(url, ctx.profiles) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid });
+// (me: the person's own id when the request's reach is personal: the run's store and the site's memory it reads are then theirs alone)
+const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, key: (ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles)) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid,
+  ...(ctx.reach && !ctx.reach.shared && ctx.reach.me ? { me: ctx.reach.me } : {}) });
 // How far a comment's change reaches (PROMPT-SCOPE-LEVELS.md): this element (as always), every block of the selection's name on every page of
 // the site (the block's code), or the site's shared styles on every page. Changes at the last two levels are kept for the site, not the page,
 // so every page of the site applies them on load: an EDS page's site is <org>/<site>; one made on a version branch (sl-*) stays with that
@@ -287,7 +298,9 @@ export const relayOf = (body) => (body?.relay === true ? { relay: true } : {});
 export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, waitMs: 0 };
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
-  const ctxOf = (doc) => ({ store: storeFor({ store, env, db }, doc.url), env, space: doc.space || '', runs, db });
+  // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
+  const storeOf = (doc) => (doc?.memory?.me ? personalStore(store, { me: doc.memory.me, space: doc.space || '' }) : store);
+  const ctxOf = (doc) => ({ store: storeFor({ store: storeOf(doc), env, db }, doc.url), env, space: doc.space || '', runs, db });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
   // since the thread in KV can be read stale from another location for up to a minute. Lost with an eviction: the request then reads KV.
   const feed = new Map(); const keyOf = (o) => `${o.space || ''}|${o.pageId}|${o.threadId}`;
@@ -312,14 +325,14 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     return a ? new Response(a.body, { status: a.status, headers: { 'content-type': a.type } }) : r || new Response('', { status: 502 }); };
   const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); const k = keyOf(o); const rl = [...relays.entries()].filter(([, r]) => r.key === k).map(([id, r]) => ({ id, path: r.path }));
     return f || rl.length ? { items: (f?.items || []).filter((i) => i.seq > since), seq: f?.seq || 0, thread: f?.thread || null, doneSub: f?.doneSub ?? null, relays: rl } : null; };
-  const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
+  const pack = async (doc) => (doc.packKey ? storeOf(doc).get(doc.packKey) : null);
   // how the doc's site writes its blocks (usage.mjs), read when first asked and kept a day
   // (in a variants run, with the page's own blocks counted in: its sections are the site's, whether or not the site's map read the page)
-  const usageFor = async (doc) => { const u = await usageForUrl(store, doc.url, get); if (doc.kind !== 'variants') return u;
+  const usageFor = async (doc) => { const u = await usageForUrl(storeOf(doc), doc.url, get); if (doc.kind !== 'variants') return u;
     const own = doc.ownPlain || (await sectionsFor(doc, doc.path).catch(() => null))?.join('\n'); return own ? withPage(u, own) : u; };
   const examples = async (doc, block) => examplesText(await usageFor(doc), String(block || '').toLowerCase());
   // the site's own content for some words (usage.mjs, read with the site's pages), and another page's sections (variant.mjs)
-  const content = async (doc, query) => { const r = await siteRecord(store, doc.url, get); if (!r?.content?.length) return 'The site\'s pages could not be read: use the page\'s own content.'; return contentText(findContent(r.content, String(query || '')), clip(query, 120)); };
+  const content = async (doc, query) => { const r = await siteRecord(storeOf(doc), doc.url, get); if (!r?.content?.length) return 'The site\'s pages could not be read: use the page\'s own content.'; return contentText(findContent(r.content, String(query || '')), clip(query, 120)); };
   // a page's sections: the page's own as the creator's browser sent them (doc.ownPlain), any other read here, else by the browser (fetchFor)
   const sectionsFor = async (doc, path) => (path === doc.path && doc.ownPlain ? sectionsOf(doc.ownPlain) : pageSections(doc.url, path, fetchFor(doc)));
   const sections = async (doc, path) => { const secs = await sectionsFor(doc, path); return secs ? `The sections of ${path} (copy one whole with {"page": "${path}", "section": n}):\n${sectionsText(secs, { max: 3000 })}` : `Nothing could be read at ${path}.`; };
@@ -354,7 +367,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
       // its links only where the site already links (a new page's words are all new: each is checked)
-      const linkOk = siteLinks(doc.url, { content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
+      const linkOk = siteLinks(doc.url, { content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
       if (stray) return { text: `A link the site does not have: ${stray}. ${LINK_RULE} Nothing was written.` };
       const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
@@ -368,7 +381,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // made from the page itself (variant.mjs): its sections, others copied whole, words and items replaced; then checked as any page is
       const original = await sectionsFor(doc, doc.path); if (!original?.length) return { text: 'The page\'s own sections could not be read: nothing was written.' };
       const looks = runLooks(t.entries).map(({ block, class: cls }) => ({ block, class: cls }));
-      const linkOk = siteLinks(doc.url, { original, content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] });
+      const linkOk = siteLinks(doc.url, { original, content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] });
       const plan = await composeVariant(args.sections, { original, read: (pth) => sectionsFor(doc, pth), made: madeHere, looks, linkOk }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), fresh: looks, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
       // its plan (the plan tool): the intent it answers, the findings it cites, its changes by kind
@@ -485,7 +498,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const blockSystem = async (doc, block) => blockSystemText(await pack(doc), block);
   // the agent's recall (records.mjs recallText): the person's records on the site the run is for (doc.memory: whose, set by the request)
   const recall = async (doc, a = {}) => { const m = doc?.memory; if (!m || (!m.site && !m.page)) return 'Nothing is remembered here.';
-    try { const mem = memoryWith({ db, store, person: m.person || '', space: m.space || '' }); const pages = m.site ? (await mem.sitePages(m.site).catch(() => [])).map((p) => p.pid) : [];
+    try { const mem = memoryWith({ db, store: storeOf(doc), person: m.person || '', space: m.space || '' }); const pages = m.site ? (await mem.sitePages(m.site).catch(() => [])).map((p) => p.pid) : [];
       const shared = m.key ? (await mem.sharedRecords(m.key).catch(() => [])).map(sharedView).filter(Boolean) : []; // (the site's: others' with access)
       return recallText([...(await mem.records({ site: m.site, pages: [...new Set([...pages, m.page].filter(Boolean))] })), ...shared], { about: clip(a.about, 200), page: clip(a.page, 300), block: clip(a.block, 60) }).text;
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
@@ -929,8 +942,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
+  // Who sees what this request reads and keeps (site-access.mjs): shared with the people who can read the site only for a session's person
+  // on an Edge Delivery page with a yes of the site's content store still holding; otherwise the person's own: the store is then a view
+  // that keeps every key of a site's data as theirs, and what a database keeps per site is keyed as theirs (ctx.siteKey)
+  ctx.memory = null; ctx.store = unscoped(ctx.store); ctx.reach = await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) });
+  if (!ctx.reach.shared && ctx.reach.me) { let theirs = []; // (their other browsers' spaces, as the memory's database has them claimed: their keys are theirs too)
+    if (ctx.db) { try { theirs = ((await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ? LIMIT 50').bind(ownerOf(personOf(user), '')).all())?.results || []).map((r) => r.space); } catch {} }
+    ctx.store = personalStore(ctx.store, { me: ctx.reach.me, space: ctx.space, spaces: theirs }); ctx.memory = null; } // (the memory, made again over the person's own store)
+  ctx.siteKey = (k) => reachSiteKey(ctx.reach, k);
   // the memory is this request's person's (memorydb.mjs): a browser's space goes to the first person who signs in on it, as soon as they do
-  ctx.memory = null; if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));
+  if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));
   const needPage = () => (page ? null : err('Stardust does not know this page yet.', 404));
   // how long things are kept (retention.mjs): what this request writes of a site behind a login is kept for its time, uploads for theirs;
   // what a database holds past its time is looked for once an hour
@@ -948,7 +969,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (ctx.env?.SL_BOARD_SEED && ctx.store && !ctx.store.seeded) { const seed = ctx.env.SL_BOARD_SEED, base = ctx.store;
     ctx.store = { ...base, seeded: true, get: async (k) => { const v = await base.get(k); if (v != null || !/^(board|ref):/.test(k)) return v; return base.get(k.replace(/^(board|ref):[^:]+/, `$1:${seed}`)); } }; }
   // the inspiration board follows the designer across sites (the extension's board id), else this browser's space
-  const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space;
+  // (with neither, where there are people: the person's own, never one board for everybody)
+  const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space || ctx.reach.me || '';
   // The server's passcode (SL_CODE; SL_CODE_NEXT is accepted too while it is being changed): compared once per request, in constant time. A
   // value that was tried is an attempt of its caller's address (attempts.mjs): refused unread when that address failed too often
   const codes = [ctx.env?.SL_CODE, ctx.env?.SL_CODE_NEXT].filter((c) => typeof c === 'string' && c); let codeOk = !ctx.env?.SL_CODE;
@@ -1008,9 +1030,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'board/remove') return ok({ board: await boardRemove(ctx, board, String(body.id || '')) });
   if (route === 'identify') {
     if (!page) return ok({ page: null });
-    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads, views, off, addons }); }
+    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
     const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]);
-    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads, views, off, addons });
+    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) });
   }
   if (route === 'analyse') { const bad = needPage(); if (bad) return bad;
     if (!page.optel?.prepared) return ok({ needsAgent: true });
@@ -1101,11 +1123,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version }; design/draft/rename
   // { id, name }; design/draft/remove { id }
   if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
-    const site = `${e.org}/${e.site}`; const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx);
+    const site = ctx.siteKey(`${e.org}/${e.site}`); const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx); // (the site's drafts, or the person's own of it: ctx.reach)
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
     const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
     try {
-      if (route === 'design/drafts') return ok({ site, drafts: await drafts.list(site) });
+      if (route === 'design/drafts') return ok({ site: `${e.org}/${e.site}`, drafts: await drafts.list(site) });
       if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
         if (from) { const src = await drafts.get(site, from); if (!src) return err('No such draft.', 404); files = src.files; css = src.css; base = { ...src.base, from: 'draft', draft: from }; }
         else { const source = sourceFor(ctx, url, ctx.ghToken); try { const sha = source ? await source.sha() : null; if (sha) { files = Object.fromEntries(await source.files()); base = { sha: String(sha).slice(0, 12), from: 'site' }; } }
@@ -1296,15 +1318,26 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   //   memory/site/rules    { ids, branch, pr, via }: those items written into the site's DESIGN.md (a branch and its pull request, made by the
   //                        extension's background or this server's deployment), now rules waiting there
   // Every change needs access (403 without, with the reason); the site's items are nobody's own memory (memory/forget leaves them).
+  // site/access { url }: can this person read the site's content? Asked of the site's content store by this server, with the person's own
+  // token when this call brings it (the extension's background sends it on this call, for the tab's own site), kept as the answer only
+  // (a yes 12 hours; a no asked again whenever a token comes; nothing when the store cannot be asked). → { shared, why, repo, at, says, checked }
+  if (route === 'site/access') { if (!url) return err('no page'); const c = checkable(user, url, page); let checked = false; let why = null;
+    if (c.repo && user.token && !ctx.reach.test) { const mem = memoryFor(ctx); const had = await mem.access(readKey(c.repo)).catch(() => null);
+      if (!had?.push || Date.now() - Date.parse(had.at) > READ_RECHECK) { const g = await contentRead({ token: user.token, repo: c.repo, fetch: ctx.contentFetch }); why = g.read ? null : g.why;
+        if (!g.error) { await mem.saveAccess(readKey(c.repo), g.read); checked = true;
+          // a yes that became a no: what is kept of a site behind a login in this person's browsers goes at once (retention.mjs)
+          if (had?.push && !g.read) await accessLost(ctx, url).catch((e) => console.error('[access]', e?.message || e)); } } }
+    const reach = checked ? await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) }) : ctx.reach;
+    return ok({ ...reachSaid(reach), checked, ...(why && !reach.shared ? { asked: why } : {}) }); }
   if (route === 'memory/site/access') { if (!url) return err('no page'); const repo = repoOf(url); if (!repo) return ok({ has: false, repo: null, why: 'no-repo' }); const mem = memoryFor(ctx);
     if (ctx.ghToken) { const had = await mem.access(repo).catch(() => null);
       if (!had?.push || Date.now() - Date.parse(had.at) > ACCESS_RECHECK) { const g = await githubAccess({ token: ctx.ghToken, repo, fetch: ctx.ghFetch });
         if (g.error) return ok({ ...(await accessOf(ctx, url)), checked: false, why: g.why }); await mem.saveAccess(repo, g.push); return ok({ ...(await accessOf(ctx, url)), checked: true, ...(g.push ? {} : { why: g.why }) }); } }
     return ok({ ...(await accessOf(ctx, url)), checked: false }); }
   if (route === 'memory/site') { const bad = needPage(); if (bad) return bad; const [sm, access, own] = await Promise.all([siteMemoryOf(ctx, url, { others: false }), accessOf(ctx, url), siteRecords(ctx, page, url)]);
-    return ok({ site: sm.key, repo: access.repo, me: memoryFor(ctx).owner, access, items: sm.items, mine: ownPrefs(own, sm.items), shared: sm.records.slice(0, 40) }); }
+    return ok({ site: siteKeyOf(url, ctx.profiles), repo: access.repo, me: memoryFor(ctx).owner, access, items: sm.items, mine: ownPrefs(own, sm.items), shared: sm.records.slice(0, 40), ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
   if (/^memory\/site\/(promote|edit|remove|rules)$/.test(route)) { const bad = needPage(); if (bad) return bad; if (method !== 'POST') return err('Change it with a POST.', 405);
-    const access = await accessOf(ctx, url); if (!access.has) return err(noAccessText(access), 403); const key = siteKeyOf(url, ctx.profiles); const mem = memoryFor(ctx);
+    const access = await accessOf(ctx, url); if (!access.has) return err(noAccessText(access), 403); const key = ctx.siteKey(siteKeyOf(url, ctx.profiles)); const mem = memoryFor(ctx);
     const who = { owner: mem.owner, name: clip(ctx.user?.name || ctx.user?.email || '', 120) }; const items = await mem.siteItems(key); const at = now();
     if (route === 'memory/site/promote') { const kind = body.kind === 'ruled-out' ? 'ruled-out' : 'preference'; const own = await siteRecords(ctx, page, url);
       if (!isOwn(own, { record: String(body.record || ''), kind, says: body.says })) return err('Only your own preferences and what you ruled out, in your words, are made the site\'s.', 400);
@@ -1400,14 +1433,18 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   // skills plugged into this page's site (skills.mjs): listed, installed (pinned to a commit), removed
-  // a site's skills (the board's Usage data panel, its install screen): listed, installed and removed by anyone signed in on the site
-  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); let list = (await ctx.store.get(skillsKey(e))) || [];
+  // a site's skills (the board's Usage data panel, its install screen): listed for everyone on the site; installed and removed only by people
+  // who can push to the site's repository (a skill's code runs in the extension of everyone working on the site): the site's memory's proof,
+  // GitHub's answer as this server last asked it (accessOf); can: whether this person may
+  // (with no people, on this computer only: whoever runs the server installs)
+  if ((route === 'skills/install' || route === 'skills/remove') && edsOf(url) && ctx.reach.me) { const access = await accessOf(ctx, url); if (!access.has) return err(skillsNoAccess(access), 403); }
+  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); let list = (await ctx.store.get(skillsKey(e))) || []; const access = ctx.reach.me ? await accessOf(ctx, url) : { has: true };
     // a skill installed before its files' digests were recorded gets them now, read at its pinned commit as an install reads them (two skills a
     // call at most; one whose files cannot be read stays without, and the sandbox does not run it)
     const bare = list.filter((x) => x && x.kind !== 'remedies' && !x.digests).slice(0, 2);
     if (bare.length) { let got = 0; for (const sk of bare) { const g = await skillDigests(sk, ctx.skillFetch || globalThis.fetch).catch(() => null); if (g?.digests) { sk.digests = g.digests; got += 1; } }
       if (got) { const now2 = (await ctx.store.get(skillsKey(e))) || []; list = now2.map((x) => (x && !x.digests ? { ...x, ...(bare.find((b) => b.id === x.id && b.ref === x.ref && b.digests) ? { digests: bare.find((b) => b.id === x.id && b.ref === x.ref).digests } : {}) } : x)); await ctx.store.put(skillsKey(e), list); } }
-    return ok({ skills: list, site: `${e.org}/${e.site}` }); }
+    return ok({ skills: list, site: `${e.org}/${e.site}`, can: access.has, ...(access.has ? {} : { why: skillsNoAccess(access) }) }); }
   if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
     // its files must be there at that commit, where the browser will load them from, or it is not installed; the digest of each file's
     // content is kept with the skill (the files it names and what they import from their repository): the sandbox runs only files that have it

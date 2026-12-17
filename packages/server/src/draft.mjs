@@ -140,6 +140,13 @@ export async function sweepDrafts(db, site, before) { await ensure(db); const q 
     q('DELETE FROM draft_blobs WHERE sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.files) j) AND sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.css) j)')]);
   return out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0); }
 
+// the sites that have drafts and whose name is like a pattern (a site's drafts kept as people's own, in a personal reach: site-access.mjs)
+export async function draftSitesLike(db, like) { await ensure(db); return ((await db.prepare('SELECT DISTINCT site FROM drafts WHERE site LIKE ?').bind(like).all())?.results || []).map((r) => r.site); }
+// every draft of the sites like a pattern, deleted whole (a person's own drafts, when everything of theirs is deleted). The rows deleted.
+export async function dropDraftsLike(db, like) { await ensure(db); const q = (sql, ...a) => db.prepare(sql).bind(...a);
+  const out = await db.batch([...['draft_versions', 'draft_pages', 'draft_coverage', 'draft_pushes', 'drafts'].map((t) => q(`DELETE FROM ${t} WHERE site LIKE ?`, like)),
+    q('DELETE FROM draft_blobs WHERE sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.files) j) AND sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.css) j)')]);
+  return out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0); }
 // draftStore(ctx) → { db, list(site), get(site, id), create(draft), commit(site, id, make), rename(site, id, name), remove(site, id) }; commit's
 // make(draft) answers { draft } (the draft with its new version last, as changeDraft and restoreDraft make it) or { error }
 // (commit's { versions: true } reads every kept version's files first: restoreDraft needs them, changeDraft does not)

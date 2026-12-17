@@ -35,6 +35,55 @@ map and design files, migrated pages) is kept 7 days from its last write; a site
 page is refused or sent to a sign-in. A person deletes everything this server holds of them with `memory/forget { all: true }`, and is
 told what they wrote to sites, which only their own access can remove (`docs/RETENTION.md`).
 
+## Who sees a site's data
+
+What Stardust keeps for a site and shows to everyone working on it is for the people who can read the site, and nobody else
+(`packages/server/src/site-access.mjs`). That is: the changes and the board kept for the site, sets of variants shared on a page,
+threads and versions kept with no browser space, the site's skills, its usage data key and reads, its map, its design system as uploaded
+or read, a redesign's drafts with their versions, pages and coverage, what is agreed for the site and the records that are the site's.
+
+- **The read.** The server asks the site's content store itself whether a person can read the site (a listing of the site's folder in
+  DA, with the person's own token: `contentRead`). The token comes on one call, `site/access { url }`, which the extension's background
+  makes for the tab's own site before it forwards the tab's first call (and again after an hour); nothing keeps the token. The answer
+  is kept for the person and the repository, with the access rows of the memory (`da:<org>/<site>`):
+
+  | The store answers | Taken as | Kept |
+  |---|---|---|
+  | `200` with a listing that lists something | yes | 12 hours; not asked again within 10 minutes |
+  | `403` | no | until a token comes again: a no is asked again every time |
+  | `200` with an empty listing, `404` | no (it says nothing of access: a folder the store does not have lists nothing, to anyone) | the same |
+  | `401`, `5xx`, no answer, an answer that is not a listing | nothing | nothing: what was kept stands |
+
+- **The reach of a request**, known once the person is (`reachOf`): `shared` only for a person signed in with a session, on an Edge
+  Delivery page that is not a prepared one (a profile's), with a yes still holding. Everything else is `personal`: no answer yet or a no,
+  a page that signs in by itself (no token ever comes), a forwarding service's person, the developer's own token, a page off Edge
+  Delivery, a prepared page, a call that names no page. With the anonymous auth (no people, this computer only) nothing changes.
+- **Personal means the person's own, by default.** In a personal reach the request's store is a view that names every key with the
+  person's own id (`<key>:me~<a hash of who they are>`: a form no browser's space can have), except:
+  - the families that are not a site's data (`GLOBAL`): sessions (`authsess`), uploads by their hash (`img`), the inspiration board and
+    what is on it (`board`, `ref`: by the board's own id, the person's across sites), the Figma add-on's captures (`figma`, `figma-page`,
+    `figma-img`, `figma-file`: by their ids, which its plug-in asks without a person), what is counted and bounded (`usage`), access as
+    checked (`access`), taste (`taste`), the engine's own lists (`engine`), what is known of a host (`siteguard`);
+  - the keys of the request's own browser space (they end in it: threads, a space's versions, variants and their data, the memory's keys
+    of before), which were nobody else's already, so nobody loses their own comments and drafts when a site's reach is personal. Only a
+    space named as the overlay names one (`sp_…`) is taken so: a space named like a page's id or a block would otherwise make a shared key
+    look like one of its own.
+
+  A family nobody listed is the person's own, never shared. What a database keeps per site (what is agreed for it, the records that are
+  the site's, design drafts) is keyed by `ctx.siteKey(key)`: the site's when shared, `<key>~me~…` otherwise. A run started by such a
+  request works in the same store (its document says whose: `memory.me`).
+- **What else finds data.** Every route finds a site's data from the request's `url` (the page, its site, its repository); an id it
+  takes (a set, a draft, a thread, a version, a run) is looked up inside that page's or site's own lists. The board and the Figma
+  captures are found by their own unguessable ids, as before. A usage data key is kept only for the domain the page's own data comes from.
+- **A read that ends** (a yes kept, then a no from the store): the next request is personal at once; what is kept of a site behind a
+  login in that person's browsers goes at once (`RETENTION.md`).
+- **Skills**: installing or removing one takes the right to push to the site's repository (GitHub's answer, as for the site's memory:
+  `MEMORY.md`), since a skill's code runs in the extension of everyone working on the site.
+- **A test's own answer** (`SL_TEST_ACCESS=yes|no`, the Node host's environment) stands in for the content store on a developer's
+  computer; it is ignored where a deployment says it is hosted (`SL_HOSTED`, `SL_CHANNEL`), and a Worker host never hands it on.
+- **Not covered**: what was kept for a site before this stays where it was, the shared reach's; what people kept on pages that are now
+  personal and that was not kept per browser space is out of their reach (no migration).
+
 ## Passcodes and sign-in attempts
 
 Three things a caller can try values against: the server's passcode (`SL_CODE`), a deployment's own passcodes (an admin passcode, where
