@@ -145,7 +145,10 @@ async function alwaysOn(tab, on) { const site = gate.siteOf(tab?.url || ''); if 
 chrome.contextMenus?.onClicked.addListener((info, tab) => { if (info.menuItemId === ALWAYS && tab) alwaysOn(tab, !!info.checked).catch(() => {}); });
 chrome.tabs.onActivated.addListener(() => { menuNow().catch(() => {}); }); chrome.windows?.onFocusChanged?.addListener(() => { menuNow().catch(() => {}); });
 chrome.tabs.onUpdated.addListener((_id, info, tab) => { if (tab.active && (info.url || info.status === 'complete')) menuFor(tab).catch(() => {}); });
-chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.always) menuNow().catch(() => {}); });
+// (a site turned off, here or in the options: the tabs marked for it lose their mark, so the overlay there now is the last without a click)
+chrome.storage.onChanged.addListener(async (ch, area) => { if (area !== 'local' || !ch.always) return; menuNow().catch(() => {});
+  const off = Object.keys(ch.always.oldValue || {}).filter((k) => !Object.hasOwn(ch.always.newValue || {}, k)); if (!off.length) return;
+  const marks = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => /^on:\d+$/.test(k) && off.includes(v?.site)).map(([k]) => k); if (marks.length) await chrome.storage.session.remove(marks); });
 globalThis.stardustAlways = alwaysOn;
 // The wall (the split chevron's Wall, or #sl-wall): the overlay lays five frames over the page, this page down the middle and two pages
 // stacked on each side (the overlay's wallOpen). Here: which pages, the overlay in each frame once it loads, and changes between them.

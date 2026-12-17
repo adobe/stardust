@@ -30,7 +30,7 @@ Try it on the demo page: open http://127.0.0.1:4330/demo?overlay (a fictional pr
 Then, on your own pages, either:
 
 - **Extension**: `npm run build --workspace @adobe/stardust-extension`, open `chrome://extensions`, turn on Developer mode, *Load unpacked*
-  → `packages/extension/dist`. In the extension's options set the API to `http://127.0.0.1:4330`. Click the icon on any page (or Alt+Shift+S).
+  → `packages/extension/dist`. In the extension's options set the API to `http://127.0.0.1:4330`. Click the icon on any page (or Alt+Shift+S). The overlay comes only on that click, or on a site you turned on (right-click the icon: Always on this site); a page cannot start it.
 - **A page of your own**: add the overlay with a script tag:
 
   ```html
