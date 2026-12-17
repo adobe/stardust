@@ -45,6 +45,12 @@ export const PageDoc = defineDoc({ kind: 'stardust.page', version: 1, scope: 'co
 const text = (s) => ({ output: [{ type: 'text', text: String(s) }] });
 const docOf = (api, context) => api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(CanvasDoc, api.conversationId))), context);
 
+// recall (docs/MEMORY.md, "The memory brief"): older and wider history than the brief the request carries, read where the engine runs
+// (host.recall: the person's records on the run's site, doc.memory saying whose). One tool for every kind of run; read fn: the run's doc.
+const recallTool = (host, read) => defineTool({ name: 'recall', description: "What Stardust remembers of this creator's earlier work on the site, beyond the memory in the request: other pages, earlier runs, a block's history, what they ruled out or preferred, each change with where it stands now (made, saved, discarded, taken back by the check). A precedent, never a rule that widens a change.",
+  parameters: obj({ about: str({ description: 'the words to look for, e.g. "hero on phones", "pricing cards"' }), page: opt(str({ description: 'only this page: its path, e.g. /pricing' })), block: opt(str({ description: "only this block's history, by its name" })) }),
+  replay: 'safe', execute: async (a, api, c) => text(host.recall ? await host.recall(await read(api, c), a) : 'Nothing is remembered here.') });
+
 // The block canvas (use case 4, and changes to the block that exists): what the agent can read and make. host: { pack(doc), made(doc, kind,
 // args, callId) → { text } }.
 export function canvasExtension(host) {
@@ -78,7 +84,7 @@ export function canvasExtension(host) {
     parameters: obj({ name: str({ description: "the look's class (or the new block's name) you will give it" }), title: str({ description: 'its name for people, two or three words' }), what: str({ description: 'what it changes, one plain sentence' }),
       colors: opt(str({ description: "the design system's colours it uses, as custom properties or token names, comma-separated (e.g. --color-gold, --color-navy)" })), bends: opt(str({ description: 'the design system rule it bends, if any, and why, one sentence' })) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'plan', a, api.callId)).text) });
-  return defineExtension({ name: 'stardust-canvas', tools: [plan, readBlock, readContract, readDesign, makeLook, change, makeBlock, readSite],
+  return defineExtension({ name: 'stardust-canvas', tools: [plan, readBlock, readContract, readDesign, makeLook, change, makeBlock, readSite, recallTool(host, docOf)],
     sections: [section('stardust', () => CANVAS_PROMPT, { tag: false })] });
 }
 
@@ -107,7 +113,7 @@ export function pageExtension(host) {
   const blocksText = (d) => (d?.blocks?.length || d?.made?.length ? `${PLACE_PROMPT}\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust (place one with its sample content): ${d.made.map((m) => `${m.name} ("${m.title}")`).join(', ')}.` : ''}` : undefined);
   const blockExamples = defineTool({ name: 'read_block_examples', description: "How this site writes one of its blocks: the looks it uses it with, how often, and an example of each as its pages write it.",
     parameters: obj({ block: str({ description: "the block's name" }) }), replay: 'safe', execute: async (a, api, c) => text(await host.examples(await pageDoc(api, c), a.block)) });
-  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite, blockExamples],
+  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite, blockExamples, recallTool(host, pageDoc)],
     sections: [section('stardust-page', async (input, c) => (await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null))?.system || undefined, { tag: false }),
       section('stardust-blocks', async (input, c) => blocksText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
@@ -134,7 +140,7 @@ export function newPageExtension(host) {
       note: str({ description: 'for the creator, one sentence: what the page has, and what is a placeholder' }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'newpage', a, api.callId)).text) });
   const listText = (d) => (d ? `The new page's path: ${d.path}. The site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust before: ${d.made.map((m) => m.name).join(', ')}.` : ''} Attached images: ${d.images?.length ? d.images.map((im) => `attachment:${im.n} ("${im.label}")`).join(', ') : 'none'}.` : undefined);
-  return defineExtension({ name: 'stardust-newpage', tools: [readDesign, readContract, readSite, blockExamples, makeBlock, makePage],
+  return defineExtension({ name: 'stardust-newpage', tools: [readDesign, readContract, readSite, blockExamples, makeBlock, makePage, recallTool(host, pageDoc)],
     sections: [section('stardust-newpage', () => NEWPAGE_PROMPT, { tag: false }), section('stardust-newpage-site', async (input, c) => listText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 
@@ -177,7 +183,7 @@ export function variantsExtension(host) {
     parameters: obj({ variants: str({ description: 'JSON array, one entry per variant: [{"slug": "…", "title": "…", "for": "who or what it is for", "what": "what it changes, one sentence", "moments": [{"section": n, "kind": "look" or "block", "block": "the site\'s block it is a look of (for a look)", "name": "the look\'s class or the new block\'s name", "what": "what it shows, one sentence", "why": "why this makes the intent visible, one sentence"}]}]; one or two moments each' }) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await doc(api, c), 'plans', a, api.callId)).text) });
   const ctxText = (d) => (d ? `The page: ${d.path}; its variants go under ${d.variantsBase}/. ${d.n ? `Make exactly ${d.n} variant${d.n === 1 ? '' : 's'} (the creator chose how many: when the intent names more groups, take the ${d.n} most worth it).` : 'Make one variant for each audience or goal in what the creator gave (their words and their files): find them there, name each as they name it; at most 6, the ones most worth it when there are more; at least one.'}\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust: ${d.made.map((m) => m.name).join(', ')}.` : ''}\nWhat visitors do on it:\n${d.signals || 'no data'}` : undefined);
-  return defineExtension({ name: 'stardust-variants', tools: [planVariants, planLook, ...base, readBlock, makeLook, findContent, readSections, blockExamples, makeVariant],
+  return defineExtension({ name: 'stardust-variants', tools: [planVariants, planLook, ...base, readBlock, makeLook, findContent, readSections, blockExamples, makeVariant, recallTool(host, doc)],
     sections: [section('stardust-variants', () => VARIANTS_PROMPT, { tag: false }), section('stardust-variants-page', async (input, c) => ctxText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
 

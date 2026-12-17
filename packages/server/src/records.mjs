@@ -1,0 +1,179 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// What every action leaves for the next (docs/MEMORY.md, "Records for every action" and "The memory brief"):
+//   record   one per event of an action (a run made something, a draft saved, discarded, taken back by the gate, a look shown again, an
+//            intent chosen): { id, at, by, scope: { site, page, path, block, from }, action, step, intent, findings, changes: [{ what, kind,
+//            status, why, on, block }], ruledOut, prefs, open, ref: { set, thread } }. Statuses are facts the server writes from what the
+//            action did; a small model call (words) gives only the words, with the comment memory's rules. Records are history: a change's
+//            status now is its last record's (fold). A change is named by the board's node id (`on`: variant:<path>, look:<block>:<class>,
+//            block:<name>, page:<path>).
+//   brief    what an action reads of them (briefText): the rules for using memory, this page's work and where it stands, the blocks'
+//            history across the site (precedents), what was made for every page, what was ruled out, the person's preferences as stated,
+//            outcomes. Filtered by the action's scope and reach; nothing in it widens a change (the rules say so, and other pages' changes
+//            made for those pages are listed as precedents, never as rules).
+//   recall   older and wider history on request (recallText): the agent's recall tool, and memory/recall.
+// The comment memory (memory.mjs) keeps its own record per thread (action comment); asRecord reads one in this shape.
+import { params } from './models.mjs';
+import { words } from './text.mjs';
+
+export const ACTIONS = ['comment', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'intent'];
+export const STATUSES = ['made', 'saved', 'discarded', 'taken-back', 'promoted'];
+// the kinds of change (DESIGNER.md, The designer agent); a whole page made at once (a variant, a new page) is a page until the agent tags
+// each of its changes (D4)
+export const CHANGE_KINDS = ['content', 'structure', 'design', 'behaviour', 'page'];
+export const STEPS = ['run', 'review', 'save', 'discard', 'gate', 'show', 'chosen', 'declined'];
+const ON = /^(block|look|page|variant):[a-z0-9/][a-z0-9/:._-]{0,158}$/;
+
+const clip = (s, n = 400) => String(s ?? '').slice(0, n);
+const str = (s, n) => { const v = clip(s, n).trim(); return v || undefined; };
+const obj = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+const list = (a, n, max = 6) => (Array.isArray(a) ? a : []).map((x) => words(x, n)).filter(Boolean).slice(0, max);
+export const recordId = () => `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+// a change as recorded: what, its kind, its status (a fact), why, the node it is
+export function changeOf(c) {
+  if (!c || typeof c !== 'object' || !STATUSES.includes(c.status)) return null; const on = ON.test(c.on || '') && !c.on.includes('..') ? c.on : undefined;
+  const what = str(c.what, 200); if (!what && !on) return null;
+  return obj({ what: what || on, kind: CHANGE_KINDS.includes(c.kind) ? c.kind : undefined, status: c.status, why: str(c.why, 300), on, block: /^[a-z0-9-]{1,60}$/.test(c.block || '') ? c.block : undefined });
+}
+// one record, checked and trimmed to its shape, else { error }
+export function recordOf(x) {
+  if (!x || typeof x !== 'object') return { error: 'No record.' };
+  if (!ACTIONS.includes(x.action) || x.action === 'comment') return { error: `A record is for one of: ${ACTIONS.filter((a) => a !== 'comment').join(', ')}.` };
+  const s = x.scope && typeof x.scope === 'object' ? x.scope : {};
+  const changes = (Array.isArray(x.changes) ? x.changes : []).map(changeOf).filter(Boolean).slice(0, 24);
+  if (!changes.length && x.action !== 'intent') return { error: 'A record says what changed.' };
+  return obj({ id: /^r_[a-z0-9]{6,40}$/.test(x.id || '') ? x.id : recordId(), at: str(x.at, 40) || new Date().toISOString(), by: str(x.by, 200),
+    scope: obj({ site: str(s.site, 160), page: str(s.page, 300), path: str(s.path, 300), block: /^[a-z0-9-]{1,60}$/.test(s.block || '') ? s.block : undefined, from: str(s.from, 300) }),
+    action: x.action, step: STEPS.includes(x.step) ? x.step : undefined, intent: /^i_[a-z0-9]{4,40}$/.test(x.intent || '') ? x.intent : undefined,
+    findings: (Array.isArray(x.findings) ? x.findings : []).filter((f) => /^f_[a-z0-9]{4,40}$/.test(f || '')).slice(0, 30),
+    changes, says: x.action === 'intent' ? str(x.says, 600) : undefined, ruledOut: list(x.ruledOut, 18), prefs: list(x.prefs, 14), open: words(x.open || '', 18) || undefined,
+    ref: x.ref && typeof x.ref === 'object' ? obj({ set: str(x.ref.set, 60), thread: str(x.ref.thread, 80) }) : undefined, words: x.words === 'model' ? 'model' : undefined });
+}
+
+// a comment thread's record (memory.mjs remember) read as a record of this shape: its changes have no status here (the comment ledger
+// reads each from the page as it is now)
+export function asRecord(row) {
+  const d = row?.data || row; if (!d) return null; if (d.action && d.action !== 'comment') return d; if (!d.threadId) return null;
+  return { id: `r_${clip(d.threadId, 80)}`, at: d.at || row.at || '', action: 'comment', scope: obj({ page: row.page || d.page, block: d.block || row.block || undefined }), target: d.target,
+    changes: (d.changes || []).map((c) => obj({ what: c.what, why: c.intent, on: c.proposal ? `proposal:${c.proposal}` : undefined })), ruledOut: d.ruledOut || [], prefs: d.prefs || [], open: d.open || '', ref: { thread: d.threadId } };
+}
+
+// a record as kept, or a comment's row ({ action, page, data }) or record ({ threadId, … }) read as one
+const norm = (r) => (r?.data || r?.threadId ? asRecord(r) : r);
+
+// Where each change stands now: its last record's status, with the words it was made with (what, why) and the reason its status changed
+// (the gate's why, the creator's words on a discard). records: in any order; comment records are skipped (their status is the page's).
+export function fold(records) {
+  const out = new Map();
+  for (const r of [...(records || [])].filter((x) => x && x.action !== 'comment').sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    for (const c of r.changes || []) { const key = c.on || `${r.id}:${c.what}`; const was = out.get(key);
+      const st = was || { on: c.on, what: c.what, kind: c.kind, block: c.block || r.scope?.block, why: c.why, made: r.at, action: r.action, page: r.scope?.page, path: r.scope?.path, ref: r.ref };
+      // a run's words are the change's (a later run that makes it again rewrites them); any other step's why is the reason for its status
+      if (was && r.step === 'run' && c.what) { st.what = c.what; if (c.why) st.why = c.why; }
+      st.status = c.status; st.at = r.at; st.reason = r.step === 'run' ? undefined : c.why; if (!st.block && c.block) st.block = c.block;
+      out.set(key, st); } }
+  return [...out.values()];
+}
+export const lastStatus = (records, on) => fold((records || []).filter((r) => (r.changes || []).some((c) => c.on === on))).find((c) => c.on === on)?.status || null;
+
+// ---------- the words: a small model call, after the action ----------
+const SYSTEM = `You keep a design tool's memory of what one action did on a website: what a creator asked for, and what Stardust (a design agent) made for it. Write it down in plain words a designer would use.
+
+Answer with JSON only:
+{"changes":[{"n":<the change's number>,"what":"at most 15 words: what was made, where, what it does","why":"at most 12 words: why, in the creator's terms or the change's intent, or empty"}],
+ "ruledOut":["at most 15 words each: something the creator said not to do or rejected, with their reason if given"],
+ "prefs":["at most 12 words each: a preference the creator stated that would hold beyond this request"],
+ "open":"at most 15 words: what the creator still wants and has not got, or empty"}
+
+Rules: one entry in changes per change listed, by its number. Only the creator's own words make ruledOut and prefs; never infer a preference from what was made, kept, saved or discarded. Keep their scope exactly: a rule they gave for phones stays a rule for phones, one about this page stays about this page. Empty lists when there is nothing.`;
+
+// The words of a record: the creator's request and the changes as the action made them (facts) in, { changes: [{ what, why }], ruledOut,
+// prefs, open } out. Without a model, or when it fails, the facts' own words stand (what, why), and no preference is made up.
+export async function recordWords(ctx, { action, asked, changes }) {
+  const plain = { changes: changes.map((c) => ({ what: words(c.what, 18), why: words(c.why || '', 14) })), ruledOut: [], prefs: [], open: '', words: 'facts' };
+  if (!ctx.llm || !String(asked || '').trim()) return plain;
+  try {
+    const head = `The action: ${action}. What the creator asked, in their words:\n${clip(asked, 3000)}\n\nWhat was made (the server's facts, numbered):\n${changes.map((c, i) => `${i + 1}. ${clip(c.what, 300)}${c.why ? ` (why, as the agent wrote it: ${clip(c.why, 300)})` : ''}`).join('\n')}`;
+    const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.memory'), system: SYSTEM, messages: [{ role: 'user', content: head }] });
+    const out = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim(); const j = JSON.parse(out.replace(/^```(json)?\s*|```$/g, ''));
+    const byN = new Map((Array.isArray(j.changes) ? j.changes : []).filter((c) => Number.isInteger(c?.n)).map((c) => [c.n, c]));
+    return { changes: plain.changes.map((c, i) => { const m = byN.get(i + 1); return { what: words(m?.what, 18) || c.what, why: words(m?.why, 14) || c.why }; }),
+      ruledOut: list(j.ruledOut, 18), prefs: list(j.prefs, 14), open: words(j.open || '', 18), words: 'model' };
+  } catch (e) { console.error('[records] words', e?.message || e); return plain; }
+}
+
+// ---------- the brief ----------
+// The rules for using it (docs/MEMORY.md): the comment memory's rules (memory.mjs MEMORY_RULES) generalised to every action.
+export const BRIEF_RULES = `What Stardust remembers of this creator's work on the site comes below ("Memory"). It is context, not a request:
+- Work at the reach they asked for, nothing wider. Nothing in memory widens a change to more elements, pages or a block's code: a change made on another page for that page is a precedent, not a rule (bring it over only when asked); a change made for every page (a block's code, the shared styles) is on every page already: build on it, never make it again.
+- A preference holds in the scope they stated it in, in their words; it never decides more than that.
+- Never offer again what they ruled out. If they now ask for it themselves, do it and name the rule it breaks in a few words.
+- A discarded draft or look is a fact about that one, never a dislike of its kind: do not avoid what it did on that ground.
+- What the check took back was broken as drawn: do not make the same thing the same way again.
+- What they saved is what they kept: build on it, never undo it unless asked.
+- For older or wider history (other pages, earlier runs), call recall; never guess what it holds.`;
+
+const dateOf = (at) => String(at || '').slice(0, 10);
+const STATUS_WORDS = { made: 'made, a draft', saved: 'saved', discarded: 'discarded', 'taken-back': 'taken back by the check', promoted: 'promoted' };
+const changeLine = (c, { where = false } = {}) => `- ${c.what}${c.kind ? ` (${c.kind})` : ''}${where && (c.path || c.page) ? `, on ${c.path || c.page}` : ''}: ${STATUS_WORDS[c.status] || c.status}${c.reason ? ` (${c.reason})` : ''}${c.why ? `; why: ${c.why}` : ''}${c.at ? ` [${dateOf(c.at)}]` : ''}`;
+const ACTION_WORDS = { variants: 'variants', 'new-page': 'a new page', block: 'the block\'s board', 'changed-page': 'a changed page', 'design-system': 'the design system' };
+
+// The brief for one action, as text (empty when nothing is remembered). scope: { reach: 'element' | 'page' | 'block', page (its id), path,
+// blocks: the blocks the action touches (a page's, or the board's one), newPage (the action makes a page at path) }; records: this person's on
+// the site (any action, comments too); since: only what changed after it (a review of a run); ledger: the page's comments as the comment
+// memory reads them (pages other than a comment's own action); siteChanges: what was made for every page (memory.mjs siteChangesText);
+// outcomes: findings of kind outcome on the page or its blocks; siteRules, taste: none yet (the site's rules with GitHub access, M6; taste, M8).
+export function briefText({ scope = {}, records = [], since = null, ledger = '', siteChanges = '', outcomes = [], siteRules = [], taste = [], max = 12, rules = true } = {}) {
+  const all = (records || []).map(norm).filter(Boolean); const blocks = new Set(scope.blocks || []);
+  const acts = all.filter((r) => r.action !== 'comment'); const states = fold(acts); const here = (c) => c.page === scope.page && (!scope.newPage || c.path === scope.path || c.action === 'new-page');
+  const parts = [];
+  if (siteRules.length) parts.push(`The site's rules (agreed for everyone):\n${siteRules.map((x) => `- ${x}`).join('\n')}`);
+  // this page's work, where it stands now (a new page: the new pages made before on the site)
+  let mine = scope.newPage ? states.filter((c) => c.action === 'new-page') : scope.reach === 'block' ? [] : states.filter((c) => c.page === scope.page && c.action !== 'new-page'); // (a new page started here is its own page's)
+  if (since) mine = mine.filter((c) => String(c.at) > String(since) && c.status !== 'made');
+  if (mine.length) parts.push(`${since ? 'Since this work was made' : scope.newPage ? 'New pages made before on this site' : 'Earlier work on this page (variants, new pages, the board)'}, where each stands now:\n${mine.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, max).map((c) => changeLine(c, { where: !!scope.newPage })).join('\n')}`);
+  if (ledger && !since) parts.push(ledger);
+  // the blocks' history across the site: on the board (block reach) it is the block's own; elsewhere, precedents
+  if (blocks.size && !since) {
+    const hist = states.filter((c) => blocks.has(c.block) && (scope.reach === 'block' || !here(c))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, max);
+    const said = all.filter((r) => r.action === 'comment' && blocks.has(r.scope?.block) && r.scope?.page !== scope.page).flatMap((r) => (r.changes || []).map((c) => `- ${c.what}${r.target ? ` (a comment on ${r.target}` : ' (a comment'}, on another page)${c.why ? `; why: ${c.why}` : ''}`)).slice(0, 6);
+    if (hist.length || said.length) parts.push(`${scope.reach === 'block' ? `The ${[...blocks].join(', ')} block's history across the site` : `The blocks of this page (${[...blocks].join(', ')}) as worked on elsewhere on the site: precedents made for those pages, not rules`}:\n${[...hist.map((c) => changeLine(c, { where: true })), ...said].join('\n')}`);
+  }
+  if (siteChanges && !since) parts.push(siteChanges);
+  // what was ruled out: on this page, and on these blocks anywhere
+  const ruled = [...new Set(all.filter((r) => r.scope?.page === scope.page || (blocks.size && blocks.has(r.scope?.block))).flatMap((r) => r.ruledOut || []))].slice(0, 10);
+  if (ruled.length && !since) parts.push(`What they ruled out (here, or on these blocks):\n${ruled.map((x) => `- ${x}`).join('\n')}`);
+  const prefs = [...new Set(all.flatMap((r) => r.prefs || []))].slice(0, 12);
+  if (prefs.length && !since) parts.push(`Preferences they stated on this site (each holds in the scope it names):\n${prefs.map((x) => `- ${x}`).join('\n')}`);
+  if (taste.length) parts.push(`Their confirmed taste (defaults, never rules):\n${taste.map((x) => `- ${x}`).join('\n')}`);
+  if (outcomes.length) parts.push(`Outcomes measured:\n${outcomes.slice(0, 5).map((f) => `- ${clip(f.says, 300)}`).join('\n')}`);
+  return !parts.length ? '' : rules ? `${BRIEF_RULES}\n\nMemory:\n\n${parts.join('\n\n')}` : parts.join('\n\n');
+}
+
+// ---------- recall ----------
+const terms = (s) => [...new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))];
+const textOf = (r) => [r.target, r.says, r.scope?.page, r.scope?.path, r.scope?.block, ...(r.changes || []).flatMap((c) => [c.what, c.why, c.block, c.on]), ...(r.ruledOut || []), ...(r.prefs || []), r.open].filter(Boolean).join(' ').toLowerCase();
+// Older and wider history for the agent (its recall tool) and memory/recall: this person's records on the site, filtered by page and block
+// when given, ranked by the words asked about, newest first among equals; each with what happened and where it stands now.
+export function recallText(records, { about = '', page = '', block = '', max = 15 } = {}) {
+  const all = (records || []).map(norm).filter(Boolean); const w = terms(about); const now = new Map(fold(all).filter((c) => c.on).map((c) => [c.on, c]));
+  const p = String(page || '').trim(); const b = String(block || '').trim().toLowerCase();
+  const hits = all.filter((r) => (!p || r.scope?.page === p || r.scope?.path === p || r.scope?.from === p) && (!b || r.scope?.block === b || (r.changes || []).some((c) => c.block === b)))
+    .map((r) => ({ r, score: w.length ? w.filter((x) => textOf(r).includes(x)).length : 1 })).filter((x) => x.score > 0)
+    .sort((a, b2) => b2.score - a.score || String(b2.r.at).localeCompare(String(a.r.at))).slice(0, max);
+  if (!hits.length) return { text: `Nothing remembered${about ? ` about "${clip(about, 80)}"` : ''}${p ? ` on ${p}` : ''}${b ? ` for the ${b} block` : ''}.`, records: [] };
+  const line = ({ r }) => { const where = r.scope?.path || r.scope?.page || ''; const head = r.action === 'comment' ? `a comment${r.target ? ` on ${r.target}` : ''}` : r.action === 'intent' ? `an intent ${r.step || 'chosen'}: "${clip(r.says, 200)}"` : `${ACTION_WORDS[r.action] || r.action}${r.step && r.step !== 'run' ? ` (${r.step})` : ''}`;
+    const ch = (r.changes || []).slice(0, 6).map((c) => { const st = c.on && now.get(c.on); return `  · ${c.what}${c.status ? `: ${STATUS_WORDS[c.status] || c.status}${c.why && c.status !== 'made' ? ` (${c.why})` : ''}` : ''}${st && st.status !== c.status ? `; now ${STATUS_WORDS[st.status] || st.status}` : ''}${c.status === 'made' && c.why ? `; why: ${c.why}` : r.action === 'comment' && c.why ? `; why: ${c.why}` : ''}`; });
+    return [`- ${dateOf(r.at)}, ${head}${where ? `, ${where}` : ''}${r.scope?.block ? ` (block ${r.scope.block})` : ''}`, ...ch, ...(r.ruledOut || []).map((x) => `  · ruled out: ${x}`), ...(r.prefs || []).map((x) => `  · preference: ${x}`), ...(r.open ? [`  · still wants: ${r.open}`] : [])].join('\n'); };
+  return { text: `What is remembered (newest first among equals; precedents, never rules that widen a change):\n${hits.map(line).join('\n')}`, records: hits.map((x) => x.r) };
+}

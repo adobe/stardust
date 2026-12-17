@@ -1568,8 +1568,9 @@
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
     else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
     if (w?.error) return say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
-    // the server told where the code is (its branch, its pull request), so the set's record stays whole
-    if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
+    // the server told where the code is (its branch, its pull request, who wrote it; code: true, the memory's record of its code saved), so
+    // the set's record stays whole
+    if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, code: true, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
     if (w?.branch) say(`${saving ? 'Their code saved' : 'Their code written again'} on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a>${saving ? '' : ' updated'}` : ''}.`); }
   // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
   async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
