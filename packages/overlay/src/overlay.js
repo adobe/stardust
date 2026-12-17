@@ -1814,9 +1814,9 @@
   // pull request: the extension's background writes it once the person says yes in its card (else the server's deployment, with the token the
   // extension gives it); then the server keeps the push. Answers { branch, pr, left } or { error }, or { cancelled } when the card said no
   async function dsPush(id) { const plan = await api('design/draft/push/plan', { id }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error };
-    const args = { name: plan.name, files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser';
+    const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
     const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
-    if (w.server) { via = 'server'; r = await api('pages/design', args).catch((e) => ({ error: String(e?.message || e) })); } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
+    if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name }).catch((e) => ({ error: String(e?.message || e) })); } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via }).catch((e) => ({ error: String(e?.message || e) }));
     return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null }; }
