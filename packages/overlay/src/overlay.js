@@ -687,7 +687,7 @@
 .xmem .sec{display:flex;gap:8px;align-items:baseline;margin:0;padding:12px 16px 6px;font-size:12px;font-weight:600;color:var(--sl-muted)}.xmem .sec span{font-weight:400}
 .xmem .it{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 16px;border-bottom:1px solid var(--sl-line);align-items:start}.xmem .it .say{font-weight:600;font-size:13px;line-height:1.4;margin:0;padding:0;background:none}
 .xmem .it textarea.say{grid-column:1;font:600 13px/1.4 inherit;color:var(--sl-fg);border:0;outline:1px solid var(--sl-gold-edge);background:var(--sl-hover);border-radius:4px;padding:1px 4px;margin:-1px -4px;resize:none}
-.xmem .it .acts{display:flex;gap:2px;align-items:center;grid-row:1 / span 2;grid-column:2}.xmem .it .sub a{color:var(--sl-link)}
+.xmem .it .say{grid-column:1;grid-row:1}.xmem .it .sub{grid-column:1;grid-row:2}.xmem .it .acts{display:flex;gap:2px;align-items:center;align-self:center;grid-row:1 / span 2;grid-column:2}.xmem .it .sub a{color:var(--sl-link)}
 .xmem .it .acts button{border:0;background:transparent;color:var(--sl-muted);font:600 12px/1 inherit;cursor:pointer;padding:6px 6px;border-radius:6px}.xmem .it .acts button:hover{color:var(--sl-fg);background:var(--sl-hover)}.xmem .it .acts button:disabled{opacity:.45;cursor:default}
 .xmem .it .acts button.ask{color:var(--sl-fg)}.xmem details{border-bottom:0}.xmem details li{padding:3px 0;color:var(--sl-muted);line-height:1.4}.xmem details ul{margin:6px 0 0;padding:0;list-style:none}
 .xmem .ft .note{font-size:12px;color:var(--sl-muted);line-height:1.4;max-width:420px}
@@ -1694,7 +1694,7 @@
   const MEM = { el: null, data: null, edit: null, sure: null };
   // GitHub's answer for this person and the site's repository, asked once per page (the extension's token goes along; without one, the answer kept)
   let accessP = null; const memAccess = (again = false) => { if (!accessP || again) accessP = api('memory/site/access', {}).catch(() => null); return accessP; };
-  const memWho = (it) => (it.by?.name ? `${it.by.owner === MEM.data?.me ? 'you' : esc(it.by.name)}` : 'someone with access');
+  const memWho = (who) => (who?.owner && who.owner === MEM.data?.me ? 'you' : who?.name ? esc(who.name) : 'someone with access');
   const memDay = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } };
   const memAccessLine = (a, repo) => (!repo ? 'This page is not on a site with a GitHub repository: what is agreed for it is read here, not changed.'
     : a?.has ? `You can change the site's memory: you can push to ${esc(repo)}.` : a?.why === 'no-push' ? `Your GitHub account cannot push to ${esc(repo)}: you see the site's memory and change only yours.`
@@ -1707,7 +1707,7 @@
   async function memLoad(note = '') { const r = await api('memory/site', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !MEM.el) return; MEM.data = r?.error ? { error: r.error } : r; memDraw(note); }
   function memDraw(note = '') { const d = MEM.el; if (!d) return; const m = MEM.data || {}; const can = !!m.access?.has;
     const kindWord = (it) => (it.kind === 'rule' ? 'A rule of the design system' : it.kind === 'ruled-out' ? 'Ruled out' : 'A preference');
-    const siteRow = (it) => { const editing = MEM.edit === it.id; const sub = `${kindWord(it)}${it.status === 'proposed' && it.design?.pr ? `, in DESIGN.md once <a href="${esc(it.design.pr)}" target="_blank" rel="noopener">its pull request</a> is merged` : ''} · ${it.edited ? `changed by ${memWho(it.edited)}` : `made the site's by ${memWho(it)}`}, ${esc(memDay(it.edited?.at || it.at))}`;
+    const siteRow = (it) => { const editing = MEM.edit === it.id; const sub = `${kindWord(it)}${it.status === 'proposed' && it.design?.pr ? `, in DESIGN.md once <a href="${esc(it.design.pr)}" target="_blank" rel="noopener">its pull request</a> is merged` : ''} · ${it.edited ? `${it.kind === 'rule' ? 'made a rule' : 'changed'} by ${memWho(it.edited)}` : `made the site's by ${memWho(it.by)}`}, ${esc(memDay(it.edited?.at || it.at))}`;
       return `<div class="it" data-id="${esc(it.id)}">${editing ? `<textarea class="say" rows="2" aria-label="The words, as agreed for the site">${esc(it.says)}</textarea>` : `<p class="say">${esc(it.says)}</p>`}
         <div class="acts">${!can ? '' : editing ? '<button type="button" data-m="cancel">Cancel</button><button type="button" class="ask" data-m="save">Save</button>' : `<button type="button" data-m="edit">Edit</button>${it.kind === 'rule' ? '' : '<button type="button" data-m="rule" data-tip="Add it to the site\'s DESIGN.md, with a pull request">Make it a rule</button>'}<button type="button" data-m="remove"${MEM.sure === it.id ? ' class="ask"' : ''}>${MEM.sure === it.id ? 'Remove it' : 'Remove'}</button>`}</div>
         <div class="sub">${sub}</div></div>`; };
