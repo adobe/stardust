@@ -83,7 +83,8 @@ export function canvasExtension(host) {
   // what it is about to make, shown at once (the look's name, what it changes, its colours, the rule it bends) while it is being made
   const plan = defineTool({ name: 'plan', description: 'Say what you are about to make, before making it: shown to the designer at once, and a frame is set for it on the canvas while you make it. One call per look or block.',
     parameters: obj({ name: str({ description: "the look's class (or the new block's name) you will give it" }), title: str({ description: 'its name for people, two or three words' }), what: str({ description: 'what it changes, one plain sentence' }),
-      colors: opt(str({ description: "the design system's colours it uses, as custom properties or token names, comma-separated (e.g. --color-gold, --color-navy)" })), bends: opt(str({ description: 'the design system rule it bends, if any, and why, one sentence' })) }),
+      colors: opt(str({ description: "the design system's colours it uses, as custom properties or token names, comma-separated (e.g. --color-gold, --color-navy)" })), bends: opt(str({ description: 'the design system rule it bends, if any, and why, one sentence' })),
+      kind: opt(str({ description: 'the kind of change: design (a look or a revision of the block\'s CSS), behaviour (its JS), or block (a new block)' })), cites: opt(str({ description: 'the ids of the findings it answers (f_…), comma-separated, when the request gave findings; none: it is a design choice' })) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await docOf(api, c), 'plan', a, api.callId)).text) });
   return defineExtension({ name: 'stardust-canvas', tools: [plan, readBlock, readContract, readDesign, makeLook, change, makeBlock, readSite, recallTool(host, docOf)],
     sections: [section('stardust', () => CANVAS_PROMPT, { tag: false })] });

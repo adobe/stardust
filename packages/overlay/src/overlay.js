@@ -2199,7 +2199,8 @@
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const madeHere = new Set(); // looks (their class) and made blocks ('*') this run made: looked at once it is over
-    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
+    if (cvb && !nbr) await cvEvidence(cvb).catch(() => null); // (the block's evidence across the site, read before its first run here: block/evidence)
+    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
@@ -5187,6 +5188,52 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdHref = (id) => { if (CV.page) { const u = new URL(location.href); u.hash = ''; u.searchParams.delete('sl-root'); const n = bdNode(id) || BD.up?.find((x) => x.id === id); if (n?.kind === 'variant') u.searchParams.set('sl-root', n.key); return `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-component', CV.id);
     const n = bdNode(id); const cls = n?.cls || (id.startsWith('look:') ? id.split(':')[2] : null); if (cls) u.searchParams.set('sl-root', cls); return `${u.pathname}${u.search}`; };
+  // ---------- a block, new or changed (DESIGNER.md, Outputs; decisions 12, 21, 22) ----------
+  // Its evidence across the site: the pages that use it (the site's map), the 30 most viewed, read in the extension's background with the
+  // usage data key (operation blockEvidence) and kept by the server at block reach (block/evidence/keep); without the extension, what the
+  // server kept is used. Read once per block and tab
+  const CVE = new Map();
+  function cvEvidence(block) { if (CVE.has(block)) return CVE.get(block); const p = (async () => { await cvBlockItems().catch(() => null); const where = (CV.where?.[block] || []).slice(0, 30);
+      if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) await api('block/evidence/keep', { block, findings: r.findings, pages: r.pages, views: r.views }).catch(() => null); }
+      return api('block/evidence', { block }).catch(() => null); })(); CVE.set(block, p); return p; }
+  // the block's changes on this site as its code would hold them: its new looks (class, CSS, behaviour) and its revisions (CSS at block reach)
+  function cvCodeOf(block) { const mine = (S.site || []).filter((c) => c.block === block && c.shown !== false); const style = (c) => (c.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
+    const looks = mine.filter((c) => c.look?.class).map((c) => ({ block, class: c.look.class, css: style(c), js: (c.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n'), note: c.look.note || c.note || '' }));
+    const revisions = mine.filter((c) => !c.look?.class && (c.level === 'block' || c.reach?.level === 'block')).map((c) => ({ block, id: c.proposalId, css: style(c), note: c.note || '' })).filter((r) => r.css);
+    return { looks, revisions }; }
+  // Before its code is saved (decision 22): drawn on the pages it changes most (the most viewed that use it), as drafts: each page in a frame
+  // of this site with the change on (a new look put on the block's instances there, as an author would), checked on a desktop and on a phone
+  // (the gate's measures). Then Save code: its branch and pull request, written by the extension's background once the person says yes in
+  // its card (writes.js, kind block), else by the server (blocks/code); a new look is for authors to apply: no page's document changes
+  async function cvSaveCode(block) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
+    const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
+    const close = () => { d.remove(); XR.cvSave = null; }; const what = [code.looks.length ? `${code.looks.length} new look${code.looks.length === 1 ? '' : 's'} (${code.looks.map((l) => l.class).join(', ')})` : '', code.revisions.length ? `${code.revisions.length} revision${code.revisions.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+    d.innerHTML = `<h2>Save the ${esc(cvWords(block))} block's code</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
+      <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>Save code</button></div>`;
+    const box = d.querySelector('.cvs-pages'), log = d.querySelector('.np-log'), go = d.querySelector('[data-cs=save]'); const say = (h) => { const li = document.createElement('li'); li.innerHTML = h; log.append(li); };
+    d.querySelector('[data-cs=cancel]').onclick = close; d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
+    const found = []; if (!pages.length) say('No other page of the site is known to use it: checked here only.');
+    for (const p of pages) { const fig = document.createElement('figure'); fig.innerHTML = `<div class="cvs-fr"></div><figcaption>${esc(cvPageName(p))}<small>checking…</small></figcaption>`; box.append(fig);
+      const r = await cvDraftOn(fig.querySelector('.cvs-fr'), p, block, code).catch((e) => ({ error: String(e?.message || e) })); if (!XR.cvSave) return;
+      fig.querySelector('small').textContent = r.error ? `not drawn: ${r.error}` : r.findings.length ? `${r.findings.length} to look at` : r.instances ? `${r.instances} instance${r.instances === 1 ? '' : 's'}, desktop and phone: nothing broken` : 'the block is not on it now';
+      found.push(...(r.findings || [])); }
+    for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found }; // for tests
+    go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
+  // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
+  async function cvDraftOn(holder, path, block, code) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.2);transform-origin:0 0'; holder.append(fr);
+    await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
+    const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
+    const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
+    const findings = []; for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); }
+    fr.style.width = '1440px'; return { instances: inst.length, findings: [...new Set(findings)] }; }
+  async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
+    if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
+    else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) { say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
+    await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
+    say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
+  window.__slCvSaveCode = (block) => cvSaveCode(block || CV.id); window.__slCvCodeOf = (block) => cvCodeOf(block || CV.id); window.__slCvEvidence = (block) => cvEvidence(block || CV.id); // for tests
   // the changes that make a look of one of the site's blocks: this page's and the site's
   const bdLookChanges = (cls) => ({ own: proposals().filter((p) => p.reach?.look?.class === cls && p.reach.block === CV.id && shownOf(p)).map((p) => p.id), site: (S.site || []).filter((c) => c.look?.class === cls && c.block === CV.id && c.shown !== false).map((c) => c.proposalId) });
   // the run a node being made comes from (its request's thread)
@@ -5207,7 +5254,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!window.open(href, '_blank')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
-    if (k === 'code') { bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
+    if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
     if (k === 'del') { if (n.pending) { BD.asked.delete(n.tid); bdSelect(null); bdRender(); return; } if (n.kind !== 'look') return; const ch = bdLookChanges(n.cls);
       const map = Object.fromEntries(ch.own.map((id) => [id, false])); for (const c of S.site || []) if (ch.site.includes(c.proposalId) && !map[c.proposalId]) { c.shown = false; removePatch(c.proposalId); }
       if (ch.own.length) setShown(map); if (ch.site.length) api('show', { shown: Object.fromEntries(ch.site.map((id) => [id, false])) }).catch(() => {});
