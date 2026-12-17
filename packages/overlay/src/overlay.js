@@ -4867,6 +4867,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node .sl-bd-lbl .full svg{width:13px;height:13px}
 .sl-cv-bar :focus-visible,.sl-bd-tools :focus-visible,.sl-bd-menu :focus-visible,.sl-cv-nav :focus-visible,.sl-cv-props :focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
 /* the redesign project's board: the system node's specimens (a node card: white, square, ink; the site's own look is in the other nodes) */
+.sl-sys-ptype>.box,.sl-sys-sblock>.box{position:relative;background:#fff;overflow:hidden}.sl-sys-ptype>.box>iframe,.sl-sys-sblock>.box>iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
 .sl-sys-system>.box{background:#fff;color:#141a33;box-shadow:0 0 0 1px rgba(20,26,51,.12);overflow:hidden}.sl-sys-spec{padding:14px;font:12px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif}
 .sl-sys-spec h5{margin:10px 0 6px;font-size:11px;font-weight:600;color:#5d6584}.sl-sys-spec h5:first-child{margin-top:0}.sl-sys-spec .sw{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.sl-sys-spec .sw span{display:flex;flex-direction:column;gap:3px;min-width:0}
 .sl-sys-spec .sw i{display:block;height:28px;box-shadow:inset 0 0 0 1px rgba(20,26,51,.12)}.sl-sys-spec .sw b{font-weight:500;font-size:10px;color:#444b68;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -5165,7 +5166,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
      descendants one page per page type (decision 17) and the site's blocks, each drawn by the site in a frame with the draft's CSS after its
      own; the project's other drafts are sibling system nodes below the root (each opens its own board). A change to the draft redraws every
      node at once (the CSS swapped in each frame). A request here is for the draft (act or ask's project rule), written into it as a version. */
-  const RP = { d: null, files: {}, css: '', types: [], blocks: [], sibs: [], sibFiles: new Map(), els: new Map(), h: {} };
+  const RP = { d: null, files: {}, css: '', types: [], blocks: [], sibs: [], sibFiles: new Map(), els: new Map(), h: {}, loading: 0 };
   const sysSite = () => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\./.exec(location.hostname); return m ? `${m[2]}/${m[1]}` : location.hostname; };
   // the project open for this site in this browser (the board last opened): a request naming the design system on a page goes to it
   const sysProject = () => { if (CV.system) return CV.system; try { const v = localStorage.getItem(`sl:project:${sysSite()}`) || ''; return /^ds_[a-z0-9]{6,40}$/.test(v) ? v : null; } catch { return null; } };
@@ -5205,21 +5206,45 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       <h5>Type</h5>${fonts.map((f) => `<p class="ty" style="font-family:${fam(f)}"><span>Aa</span> ${esc(f.path.split('.').pop())}</p>`).join('') || fmFonts.map((f) => `<p class="ty" style="font-family:${esc(f.replace(/[;{}<>]/g, ''))}"><span>Aa</span> ${esc(f.split(',')[0].replace(/["']/g, ''))}</p>`).join('') || '<em>No type yet</em>'}${sizes.length ? `<p class="sz">${sizes.map((z) => `<span>${esc(z.path.split('.').pop())} ${esc(val(z.value))}</span>`).join('')}</p>` : ''}
       ${radii.length ? `<h5>Shapes</h5><div class="rd">${radii.map((r) => `<span style="border-radius:${esc(val(r.value).replace(/[;{}<>"]/g, ''))}" title="${esc(r.path)}">${esc(val(r.value))}</span>`).join('')}</div>` : ''}
       ${comps.length ? `<h5>Components</h5><ul>${comps.map((c) => `<li><b>${esc(c.name)}</b>${[...c.looks, ...c.states].map((x) => `<span>${esc(x)}</span>`).join('')}</li>`).join('')}</ul>` : ''}</div>`; }
+  // Drawn live in view, pictures otherwise (DESIGNER.md, The board): a frame is live only while it is in view at a readable zoom; elsewhere a
+  // picture of it (a still copy of its document as drawn: no scripts, no requests of its own beyond its styles and images) stands in its
+  // place. A frame not drawn yet is drawn live once, a few at a time, then pictured. A change to the draft reaches both at once (its CSS is
+  // in the still copy too, swapped in place), so no picture is ever stale.
+  const SYS_LIVE = 3; const sysWant = (el) => { if (!CV.stage || !el?.isConnected) return false; const c = el.querySelector(':scope > .box')?.getBoundingClientRect(); const st = CV.stage.getBoundingClientRect();
+    return !!c && (el._k || 0.2) * BD.view.s >= 0.3 && c.right > st.left && c.left < st.right && c.bottom > st.top && c.top < st.bottom; };
+  function sysSnapHtml(d) { const keep = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].map((x) => x.outerHTML).join(''); const cls = (x) => [...x.classList].filter((c) => !/^sl-/.test(c)).join(' ');
+    const b = d.body.cloneNode(true); b.querySelectorAll('script, iframe, [data-sl-chrome], #stardust-host').forEach((x) => x.remove());
+    return `<!doctype html><html class="${esc(cls(d.documentElement))}" lang="${esc(d.documentElement.lang || 'en')}"><head><meta charset="utf-8"><base href="${esc(d.baseURI)}">${keep}<style>html,body{overflow:hidden!important;scrollbar-width:none}</style></head><body class="${esc(cls(d.body))}">${b.innerHTML}</body></html>`; }
+  // a node's picture, from its live frame; the live frame then goes
+  function sysPicture(el, n) { const live = el._live; let d = null; try { d = live?.contentDocument; } catch {} if (!d?.body) return; const box = el.querySelector(':scope > .box');
+    const fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-same-origin'); fr.tabIndex = -1; fr.setAttribute('aria-hidden', 'true'); fr.className = 'still'; fr.title = n.name;
+    fr.addEventListener('load', () => { el._still?.remove(); el._still = fr; if (el._live === live) { live.remove(); el._live = null; } sysSize(el, n); }, { once: true }); fr.srcdoc = sysSnapHtml(d); box.append(fr); sysSize(el, n); }
+  // a node drawn live (its page loaded in a frame, the draft's CSS in it); taken when it comes into view, or once to make its first picture
+  function sysLive(el, n) { if (el._live) return; const box = el.querySelector(':scope > .box'); const fr = document.createElement('iframe'); fr.src = n.url; fr.title = n.name; fr.tabIndex = -1; fr.className = 'live'; el._live = fr; RP.loading += 1;
+    let done = false; const end = () => { if (done) return; done = true; RP.loading -= 1; sysPump(); };
+    fr.addEventListener('load', async () => { await sysFrame(el, n, fr); end(); if (el._live === fr && !sysWant(el)) sysPicture(el, n); else if (el._live === fr) { el._still?.remove(); el._still = null; } }, { once: true });
+    setTimeout(end, 30000); box.append(fr); sysSize(el, n); }
+  // the frames not drawn yet, a few at a time (those in view first)
+  function sysPump() { if (!CV.system) return; const wait = [...RP.els.entries()].filter(([, el]) => el.isConnected && !el._live && !el._still && !el.classList.contains('failed')).map(([id, el]) => ({ el, n: bdNode(id) })).filter((x) => x.n && x.n.kind !== 'system');
+    wait.sort((a, b) => (sysWant(b.el) ? 1 : 0) - (sysWant(a.el) ? 1 : 0)); for (const x of wait) { if (RP.loading >= SYS_LIVE) break; sysLive(x.el, x.n); } }
+  // after the view moves: live what is in view at a readable zoom, pictures for the rest
+  const sysSync = () => { clearTimeout(sysSync.t); sysSync.t = setTimeout(() => { if (!CV.system) return; for (const [id, el] of RP.els) { const n = bdNode(id); if (!n || n.kind === 'system' || !el.isConnected) continue;
+    const want = sysWant(el); if (want && !el._live && el._still) sysLive(el, n); else if (!want && el._live && el._live.dataset.ready) sysPicture(el, n); } sysPump(); }, 250); };
   function sysNodeEl(n) { let el = RP.els.get(n.id); if (!el) { el = document.createElement('div'); el.className = `sl-bd-node sl-pv-frame sl-sys-${n.kind}${n.sibling ? ' sib' : ''}`; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span>'; RP.els.set(n.id, el); }
     el.dataset.node = n.id; const box = el.querySelector(':scope > .box');
     if (n.kind === 'system') { const f = n.sibling ? RP.sibFiles.get(n.draftId) || {} : RP.files; const v = n.sibling ? n.draftId : `${RP.d?.id}@${RP.d?.version}`; if (box.dataset.v !== v) { box.dataset.v = v; box.innerHTML = sysSpecimens(f); } return el; }
-    if (!box.querySelector('iframe')) { box.innerHTML = `<iframe src="${esc(n.url)}" title="${esc(n.name)}" tabindex="-1" loading="lazy" style="width:${pvW()}px;height:${pvVh()}px"></iframe>`; const fr = box.querySelector('iframe'); fr.addEventListener('load', () => sysFrame(el, n, fr)); }
+    if (!el._queued) { el._queued = true; setTimeout(sysPump, 0); }
     return el; }
   // a frame drawn: the draft's CSS after the site's own (kept last as the site's styles load), and a block's frame shows that block alone
-  function sysCssIn(doc) { if (!doc?.head) return; let st = doc.getElementById('sl-draft-css'); if (!st) { st = doc.createElement('style'); st.id = 'sl-draft-css'; doc.head.append(st); }
-    st.textContent = RP.css.replace(/(^|\n):root \{/g, '$1html:root {'); if (!doc._slKeep) { doc._slKeep = new MutationObserver(() => { const s = doc.getElementById('sl-draft-css'); if (s && s !== doc.head.lastElementChild) doc.head.append(s); }); doc._slKeep.observe(doc.head, { childList: true }); } }
-  async function sysFrame(el, n, fr) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc) return; sysCssIn(doc);
+  function sysCssIn(doc, still = false) { if (!doc?.head) return; let st = doc.getElementById('sl-draft-css'); if (!st) { st = doc.createElement('style'); st.id = 'sl-draft-css'; doc.head.append(st); }
+    st.textContent = RP.css.replace(/(^|\n):root \{/g, '$1html:root {'); if (still) return; if (!doc._slKeep) { doc._slKeep = new MutationObserver(() => { const s = doc.getElementById('sl-draft-css'); if (s && s !== doc.head.lastElementChild) doc.head.append(s); }); doc._slKeep.observe(doc.head, { childList: true }); } }
+  async function sysFrame(el, n, fr) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc) return; sysCssIn(doc); fr.dataset.ready = '1';
     if (n.kind === 'sblock') { let b = null; for (let i = 0; i < 40 && !b; i += 1) { b = doc.querySelector(`main .${CSS.escape(n.block)}[data-block-status="loaded"], main .${CSS.escape(n.block)}.block`); if (!b) await pause(250); } if (!b) { el.classList.add('failed'); return; }
       const iso = doc.createElement('style'); iso.id = 'sl-sys-iso'; iso.textContent = 'header,footer,.sl-sys-off{display:none!important} main{padding:0!important;margin:0!important} body{min-height:0!important}'; doc.head.append(iso);
       const sec = b.closest('main > *'); for (const x of doc.querySelectorAll('main > *')) if (x !== sec) x.classList.add('sl-sys-off'); const keep = b.closest('main > * > *'); if (sec) for (const x of sec.children) if (x !== keep) x.classList.add('sl-sys-off');
       // (a block's frame at most a screen tall: the board's grid takes its rows from its tallest node)
-      await pause(400); RP.h[n.id] = Math.min(pvVh(), Math.max(80, Math.ceil((sec || b).getBoundingClientRect().height + 2))); fr.style.height = `${RP.h[n.id]}px`; sysCssIn(doc); }
-    cvLayout(); }
+      await pause(400); RP.h[n.id] = Math.min(pvVh(), Math.max(80, Math.ceil((sec || b).getBoundingClientRect().height + 2))); sysCssIn(doc); }
+    else await pause(600); cvLayout(); }
   // the project's board laid out: the system on the left, its other directions under it; to its right the page types, then the blocks, each a
   // grid of SYS_COLS columns (the same gaps as the board's), so a site's many blocks stay a few rows, not a column
   const SYS_COLS = 6;
@@ -5229,9 +5254,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       list.forEach((n, i) => { const c = i % SYS_COLS; if (i && !c) { top += rowH + 44; rowH = 0; } P.set(n.id, { x: x0 + c * (BD_W.root + 64), y: top, col: c }); rowH = Math.max(rowH, bdH(n.id)); }); top += rowH + 90; } }
   function sysSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; if (n.kind === 'system') { el.style.width = `${n.sibling ? 240 : 320}px`; box.style.width = `${n.sibling ? 240 : 320}px`; box.style.height = ''; return; }
     const w = BD_W.root, W = pvW(), k = w / W; const h = n.kind === 'ptype' ? pvVh() : (RP.h[n.id] || 300); el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(h * k))}px`;
-    box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; }
+    box.querySelectorAll('iframe').forEach((f) => { f.style.width = `${W}px`; f.style.height = `${h}px`; f.style.transform = `scale(${k})`; }); el._k = k; }
   // the draft changed: every node drawn again with it, at once (its CSS swapped in every frame, its specimens drawn again)
-  function sysApply(r) { if (!r?.draft) return; sysTake(r); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument); } catch {} } bdRender(); cvBar(); }
+  function sysApply(r) { if (!r?.draft) return; sysTake(r); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} } bdRender(); cvBar(); }
   // a request in the project: the changes it makes, written into the draft (one model call, design/draft/ask), then drawn
   async function sysAsk(text) { if (!text || forwardedOut) return; track('redesign', { ask: true }); toast('Stardust is changing the draft…', 60000);
     const r = await api('design/draft/ask', { id: CV.system, text }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
@@ -5390,7 +5415,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // it opens at real size, centred when it fits, from the left when it does not
   // zoom is said against the element itself: 100% is a node drawn at its real size (the selected one, else the root); the board's own
   // layout draws nodes at a fraction of it (a 1440 px block in a 288 px node: 20%)
-  const bdReal = (id) => { const el = id && bdEl(id); if (el?.classList.contains('sl-pv-frame')) { const w = bdCard(el).offsetWidth; return w ? pvW(pvDevOf(el)) / w : 1; } if (el?.classList.contains('phone')) { const w = bdCard(el).offsetWidth; return w ? BD_PHONE / w : 1; } const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
+  const bdReal = (id) => { const el = id && bdEl(id); if (el?.classList.contains('sl-sys-system')) return 1; if (el?.classList.contains('sl-pv-frame')) { const w = bdCard(el).offsetWidth; return w ? pvW(pvDevOf(el)) / w : 1; } if (el?.classList.contains('phone')) { const w = bdCard(el).offsetWidth; return w ? BD_PHONE / w : 1; } const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
   const bdRef = () => (BD.sel && bdNode(BD.sel) ? BD.sel : BD.model[0]?.id);
   const bdMaxS = () => 2 * Math.max(1, ...BD.model.map((n) => bdReal(n.id)));
   // a node at its real size, centred in the room beside the panels, its top under the bar
@@ -5415,8 +5440,17 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdCard = (el) => (el.classList.contains('sl-pv-frame') && el.querySelector(':scope > .box')) || (el.classList.contains('phone') && el.querySelector(':scope > .sl-bd-phone')) || el.querySelector(':scope > .sl-bd-asm') || ((el.classList.contains('skeleton') || el.classList.contains('failed') || !el.querySelector(':scope > .sl-cv-box')) ? el.querySelector(':scope > .sl-bd-card') : el.querySelector(':scope > .sl-cv-box')) || el;
   // ---------- drawing: the world's transform, the lines, the ports, the selection toolbar ----------
   const bdPortXY = (id, side) => { const el = bdEl(id); const pt = el?.querySelector(`.sl-bd-port.${side}`); if (!el || !pt) return null; return { x: el.offsetLeft + pt.offsetLeft + pt.offsetWidth / 2, y: el.offsetTop + pt.offsetTop + pt.offsetHeight / 2 }; };
+  // a polyline through points, each corner rounded (12 px, less where a leg is shorter)
+  const bdRound = (pts, r0 = 12) => { const P = pts.filter((q, i) => !i || q.x !== pts[i - 1].x || q.y !== pts[i - 1].y); let d = `M${P[0].x} ${P[0].y}`;
+    for (let i = 1; i < P.length - 1; i += 1) { const [a, b, c] = [P[i - 1], P[i], P[i + 1]]; const l1 = Math.hypot(b.x - a.x, b.y - a.y), l2 = Math.hypot(c.x - b.x, c.y - b.y); const r = Math.min(r0, l1 / 2, l2 / 2);
+      const u = { x: b.x - ((b.x - a.x) / l1) * r, y: b.y - ((b.y - a.y) / l1) * r }, w = { x: b.x + ((c.x - b.x) / l2) * r, y: b.y + ((c.y - b.y) / l2) * r }; d += ` L ${u.x} ${u.y} Q ${b.x} ${b.y}, ${w.x} ${w.y}`; }
+    const z = P[P.length - 1]; return `${d} L ${z.x} ${z.y}`; };
   const bdCurve = (a, b) => { const dx = Math.max(40, (b.x - a.x) / 2); return `C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`; };
   function bdPath(p, n) { const a = bdPortXY(p.id, 'out'), b = bdPortXY(n.id, 'in'); if (!a || !b) return ''; const ne = bdEl(n.id), pe = bdEl(p.id);
+    // the project's board: out of the system along the gutter to its right, along the gap above the child's row, down the gap before its column
+    // into its port, so no line passes behind or over another node (corners rounded; the lines share the trunk)
+    if (CV.system && !p.parent && !ne.dataset.free && !pe.dataset.free) { const gx = pe.offsetLeft + pe.offsetWidth + 55, lane = ne.offsetTop - 22, ex = b.x - 20;
+      return bdRound([a, { x: gx, y: a.y }, { x: gx, y: lane }, { x: ex, y: lane }, { x: ex, y: b.y }, b]); }
     // a child beyond the first column: the line runs in the gap between rows, so it never passes behind another node
     if (BD.lane?.page && !ne.dataset.free && !pe.dataset.free && BD.model.some((o) => { const oe = o !== p && o !== n && bdEl(o.id); return oe && oe.offsetLeft > pe.offsetLeft && oe.offsetLeft < ne.offsetLeft; })) { const lane = BD.lane.y, gx = a.x + 50, ex = b.x - 50;
       return `M${a.x} ${a.y} ${bdCurve(a, { x: gx, y: lane })} L ${ex} ${lane} ${bdCurve({ x: ex, y: lane }, b)}`; }
@@ -5429,7 +5463,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     world.style.setProperty('--bds', String(v.s)); world.style.setProperty('--bdi', String(1 / v.s));
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const c = bdCard(el);
       const ch = el._fold ? Math.min(c.offsetHeight || 40, el._fold) : (c.offsetHeight || 40); for (const pt of el.querySelectorAll(':scope > .sl-bd-port')) pt.style.top = `${(c.offsetTop || 21) + ch / 2 - 13}px`; }
-    if (CV.page) pgStick();
+    if (CV.page) pgStick(); if (CV.system) sysSync();
     const sel = BD.sel; CV.stage.querySelector('.sl-bd-wires').innerHTML = BD.model.filter((n) => n.parent && bdEl(n.parent)).map((n) => { const p = bdNode(n.parent);
       const cls = n.state === 'making' ? 'pending' : sel === p.id ? 'sel' : ''; return `<path class="${cls}" d="${bdPath(p, n)}"/>`; }).join('');
     const z = CV.bar?.querySelector('.zoom .pct'); if (z) { z.textContent = `${Math.round((v.s / bdReal(bdRef())) * 100)}%`; const real = Math.abs(v.s - bdReal(bdRef())) < 0.01; CV.bar.querySelector('.zoom [data-zoom="real"]')?.classList.toggle('on', !BD.fit && real); z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }

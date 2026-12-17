@@ -49,8 +49,15 @@ Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, 
 - **Its descendants**: one page per **page type** and the site's **blocks** (those its map finds on a page, 24 at most), each drawn by the
   site in a frame (the example page; for a block, the first page it is on, with everything but that block hidden), with the draft's CSS
   after the site's own (its custom properties on `html:root`, the style kept last in the frame's head as the site's stylesheets load).
-  Laid out to the right of the system node in two bands (page types, then blocks), six columns each.
-- **A change redraws every node at once**: the draft's CSS swapped in every frame, the specimens drawn again, the top bar's version.
+  Laid out to the right of the system node in two bands (page types, then blocks), six columns each. The connections run out of the
+  system node along the gutter to its right, along the gap above each row and down the gap before each column into the node's port
+  (corners rounded): none passes behind or over another node.
+- **Drawn live in view, pictures otherwise**: a frame is live only while it is in view at a readable zoom (its content at 30% of its size or
+  more); elsewhere (off screen, or zoomed out as at Fit) a picture of it stands in its place: a still copy of its document as drawn, no
+  scripts. A frame not drawn yet is drawn live once, three at a time (those in view first), then pictured. The draft's CSS is in the
+  pictures too, swapped in place on a change, so none is ever stale.
+- **A change redraws every node at once**: the draft's CSS swapped in every frame, live or pictured, the specimens drawn again, the top bar's
+  version. View at 100% shows the system node at its own size.
 - **The project's other drafts** are sibling system nodes under the root, with nothing drawn between them; each opens its own board.
 - **Page types** (`packages/server/src/pagetypes.mjs`; decision: a group of pages sharing a template and their blocks, each with an
   example): from the draft's `context.json` (`pageTypes`), else the pages' `template` (the site's query index, kept in the site's map),
