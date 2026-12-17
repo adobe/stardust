@@ -14,7 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
-import { sectionsOf, composeVariant, siteLinks } from '../src/variant.mjs';
+import { sectionsOf, composeVariant, siteLinks, drawnOf } from '../src/variant.mjs';
 import { contentOf, findContent, contentText, offPattern } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -456,6 +456,9 @@ describe('not broken by default', async () => {
     assert.match(refused.error, /a link the site does not have: \/login\/login\.xhtml/);
     assert.ok((await composeVariant([{ from: 0, edits: [{ find: '<a href="/apply">Apply</a>', replace: '<a href="/savings">Save</a>' }] }, { from: 1 }], { original, linkOk: ok })).html, 'a page the site has passes');
     assert.ok((await composeVariant([{ from: 0, edits: [{ find: 'Apply', replace: 'Apply now' }] }], { original, linkOk: () => false })).html, 'a link already there stays'); });
+  test('the sections a saved page draws: an empty section is dropped, so each drawn section maps to its place in the plan', () => {
+    assert.deepEqual(drawnOf('<body><main><div></div><div><div class="hero"><div><div>Hi</div></div></div></div><div><p></p></div><div><p>Words</p><div class="metadata"><div><div>Title</div><div>T</div></div></div></div></main></body>'), [1, 3]);
+    assert.equal(drawnOf('no main'), null); });
   test('revertVariant follows the variant\'s from: a section given back from its own source, the sources left in step with the sections', () => {
     const original = ['<div class="hero"><div><div>Hi</div></div></div>', '<div class="cards"><div><div>A</div></div></div>'];
     const r = revertVariant(DOCV, { sections: [1], blocks: ['strip'], from: [0, 1, null, null], original });

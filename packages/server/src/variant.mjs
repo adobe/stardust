@@ -140,6 +140,11 @@ export function siteLinks(site, { original = [], content = [] } = {}) { let base
   for (const sec of original) for (const h of hrefsOf(sec)) add(h); for (const c of content || []) { add(c.path); for (const it of c.items || []) add(it.href); }
   return (h) => /^#/.test(h) || known.has(key(h)); }
 
+// which of a document's sections are drawn: a section with nothing in it is dropped when the page is written and published, so a saved
+// variant draws fewer sections than its plan has; this lists, in order, the plan's index of each section the page will draw
+export function drawnOf(html) { const m = /<main>([\s\S]*)<\/main>/i.exec(String(html || '')); if (!m) return null;
+  return topDivs(m[1]).map((sec, i) => [sec.replace(/^<div\b[^>]*>|<\/div>$/gi, '').replace(/<\/?(div|p)>|<br\s*\/?>|&nbsp;|\s+/gi, ''), i]).filter(([inner]) => inner.length).map(([, i]) => i); }
+
 export function revertVariant(html, { looks = [], blocks = [], sections = [], plan = [], original = [], from = null, changed = null } = {}) {
   const m = /<main>([\s\S]*)<\/main>/i.exec(String(html || '')); if (!m) return { html, done: [] }; const done = [];
   let secs = topDivs(m[1]); const metaOf = (sec) => /<div class="metadata">[\s\S]*$/.exec(sec.replace(/<\/div>\s*$/, ''))?.[0] || '';

@@ -35,7 +35,7 @@ import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, withPage } from './usage.mjs';
-import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE } from './variant.mjs';
+import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
@@ -233,7 +233,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const linkOk = siteLinks(doc.url, { original, content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] });
       const plan = await composeVariant(args.sections, { original, read: (pth) => sectionsFor(doc, pth), made: madeHere, looks, linkOk }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), fresh: looks, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
-      const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, changed: plan.changed, callId };
+      const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, changed: plan.changed, drawn: drawnOf(d.html), callId };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;
       const e = { id: mkId('e'), author: 'stardust', text: words(`${d.title}: ${args.intent || ''}`, 40), at: now(), variant: v, node: `variant:${path}`, from: nodeId(doc.from) || lineage(null, { page: doc.url }) }; t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       const moments = [...plan.looked.map((x) => `the look ${x.class} on ${x.block} (section ${x.section})`), ...v.blocks.map((b) => `the new block ${b}`)];
@@ -948,7 +948,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const why = (Array.isArray(r.why) ? r.why : []).map((x) => clip(x, 300)).filter(Boolean).slice(0, 6);
       e.variant.html = sitePictures(rv.html, set.doc?.url || url); e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
       e.variant.reverted = [...(e.variant.reverted || []), ...rv.done.map((d, i) => `${d}${why[i] || why[0] ? `: ${why[i] || why[0]}` : ''}`)].slice(-12);
-      if (rv.from) e.variant.from = rv.from; if (rv.changed) { e.variant.changed = rv.changed; v.changed = rv.changed; } v.looks = e.variant.looks; v.blocks = e.variant.blocks; v.reverted = e.variant.reverted; if (rv.from) v.from = rv.from; done.push(...rv.done.map((d) => `${v.slug}: ${d}`)); }
+      if (rv.from) e.variant.from = rv.from; if (rv.changed) { e.variant.changed = rv.changed; v.changed = rv.changed; } e.variant.drawn = drawnOf(e.variant.html); v.drawn = e.variant.drawn; v.looks = e.variant.looks; v.blocks = e.variant.blocks; v.reverted = e.variant.reverted; if (rv.from) v.from = rv.from; done.push(...rv.done.map((d) => `${v.slug}: ${d}`)); }
     if (done.length) { t.entries.push({ id: mkId('e'), author: 'stardust', text: `Taken back, as still broken after looking: ${done.join('; ')}.`, at: now(), reverted: done }); await saveThreads(ctx, pid, threads);
       set.made = usedMade(variantsMade(t.entries), set.variants); await ctx.store.put(varKey(ctx, pid), sets); }
     return ok({ sets: sets.map(({ doc, ...st }) => st), done }); }
