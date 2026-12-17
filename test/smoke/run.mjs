@@ -337,7 +337,7 @@ const SHARED_PROBE = (S) => ({ modules: Object.keys(S).sort().map((k) => `${k}:$
 // A site of its own for the extension's named operations (packages/extension/ops.js), on this machine: a page and its .plain.html pages,
 // a skill's module (as the skills' CDN would serve it), and a day of Optel bundles that answer only to the right key. The extension is built
 // with --test-sources pointing at it (its sandbox's policy lets this origin in, as it lets the CDN in).
-const KEY = 'smoke-optel-key'; const LEAK = { hits: 0 }; const NOW = new Date().toISOString();
+const KEY = 'smoke-optel-key-0123456789abcdef'; const LEAK = { hits: 0 }; const NOW = new Date().toISOString();
 const BUNDLE = (path, clicks, ua = 'desktop:mac') => ({ id: Math.random().toString(36).slice(2), url: `https://www.example.com${path}`, time: NOW, timeSlot: NOW, userAgent: ua, weight: 100, events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target = '']) => ({ checkpoint: 'click', source, target }))] });
 const BUNDLES = [...Array(12)].map(() => BUNDLE('/', [['.cards .cards-card-image img'], ['.cards a', 'https://www.example.com/a']])).concat([BUNDLE('/elsewhere', [['.cards .cards-card-image img']])]);
 const PAGE_BUNDLES = [...Array(9)].map(() => BUNDLE('/page', [['.cards a', 'https://www.example.com/a']])).concat([...Array(3)].map(() => BUNDLE('/page', [], 'mobile:ios')));
