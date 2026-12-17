@@ -17,6 +17,8 @@ import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
 import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY } from '../src/draft.mjs';
 import { makeCtx } from './helpers.mjs';
+import { nodeDb } from '../src/db-node.mjs';
+import { FILE_MAX } from '../src/draft.mjs';
 
 const TOKENS = { color: { $type: 'color', ink: { $value: '#111111' }, brand: { $value: '#c00000', $extensions: { 'com.stardust': { cssName: '--brand-red' } } } }, radius: { $type: 'dimension', card: { $value: '4px' } } };
 const FILES = { 'DESIGN.md': "---\nname: \"Acme\"\n---\n# Acme\n\n## Colors\n\nInk and red.\n\n## Do's and Don'ts\n\n- Do keep red for actions.\n", 'tokens/tokens.json': JSON.stringify(TOKENS), 'components/cards.json': JSON.stringify({ name: 'cards', title: 'Cards' }) };
@@ -74,6 +76,26 @@ describe('the drafts, through the API: shared by everyone signed in on the site'
     assert.equal((await as(ctx, 'ana', 'design/draft/change', { id: a.draft.id, changes: [{ token: 'x', value: 'y' }] })).status, 400);
     assert.deepEqual((await as(ctx, 'ben', 'design/draft/remove', { id: alt.draft.id })).body.drafts.map((x) => x.name), ['Warmer, deeper']);
     assert.equal((await as(ctx, 'ana', 'design/draft', { id: alt.draft.id })).status, 404);
+  });
+  test('in the memory database: the same, a version a row, files stored once by their content', async () => {
+    const ctx = { ...makeCtx({}), db: nodeDb(':memory:') }; await as(ctx, 'ana', 'design/upload', { files: FILES });
+    const a = (await as(ctx, 'ana', 'design/draft/new', { name: 'Warmer' })).body; assert.equal(a.draft.version, 1);
+    await as(ctx, 'ben', 'design/draft/change', { id: a.draft.id, changes: [{ token: 'color.brand', value: '#a30000' }] });
+    const count = async (t) => (await ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
+    assert.equal(await count('draft_versions'), 2); assert.equal(await count('draft_blobs'), 4, 'three files, then only tokens.json again');
+    const d = (await as(ctx, 'ben', 'design/draft', { id: a.draft.id })).body; assert.deepEqual([d.draft.version, d.draft.by], [2, 'Ben']); assert.match(d.cssText, /--brand-red: #a30000/);
+    assert.match((await as(ctx, 'ana', 'design/draft/restore', { id: a.draft.id, version: 1 })).body.cssText, /--brand-red: #c00000/);
+    assert.deepEqual((await as(ctx, 'ana', 'design/drafts')).body.drafts.map((x) => [x.name, x.version]), [['Warmer', 3]]);
+    const alt = (await as(ctx, 'ana', 'design/draft/new', { name: 'Cooler', from: a.draft.id })).body; assert.equal(alt.draft.from, a.draft.id);
+    await as(ctx, 'ana', 'design/draft/rename', { id: alt.draft.id, name: 'Cooler still' }); assert.deepEqual((await as(ctx, 'ben', 'design/drafts')).body.drafts.map((x) => x.name), ['Warmer', 'Cooler still']);
+    await as(ctx, 'ben', 'design/draft/remove', { id: alt.draft.id }); assert.equal((await as(ctx, 'ana', 'design/draft', { id: alt.draft.id })).status, 404);
+    assert.equal((await as(ctx, 'ana', 'design/draft/change', { id: a.draft.id, changes: [{ css: 'styles/big.css', text: `.x{color:red}${' '.repeat(FILE_MAX)}` }] })).status, 400, 'a file too large for a row');
+  });
+  test('two changes at once both kept: the second made again on the first (no lost writes)', async () => {
+    const ctx = { ...makeCtx({}), db: nodeDb(':memory:') }; await as(ctx, 'ana', 'design/upload', { files: FILES }); const id = (await as(ctx, 'ana', 'design/draft/new', { name: 'Warmer' })).body.draft.id;
+    const [x, y] = await Promise.all([as(ctx, 'ana', 'design/draft/change', { id, changes: [{ token: 'color.brand', value: '#a30000' }] }), as(ctx, 'ben', 'design/draft/change', { id, changes: [{ token: 'radius.card', value: '12px' }] })]);
+    assert.deepEqual([x.status, y.status], [200, 200]); assert.deepEqual([x.body.draft.version, y.body.draft.version].sort(), [2, 3]);
+    const css = (await as(ctx, 'ana', 'design/draft', { id })).body.cssText; assert.match(css, /--brand-red: #a30000/); assert.match(css, /--radius-card: 12px/);
   });
   test('a site with no design system Stardust can read: asked first, then started from nothing; not on an Edge Delivery site: refused', async () => {
     const ctx = makeCtx({}); const r = (await as(ctx, 'ana', 'design/draft/new', { name: 'First' })).body; assert.equal(r.need, 'empty');

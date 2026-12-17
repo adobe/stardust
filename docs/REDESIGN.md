@@ -11,11 +11,16 @@ Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.m
 - **A named direction**: a copy of the site's `design/` folder (`DESIGN.md`, `PRODUCT.md`, `context.json`, `tokens/`, `components/`) and the
   CSS it drives. It starts from the site's design system as Stardust reads it (the repository with the person's token, what their browser
   read, or the one uploaded for the site), or from an empty one when the site has none (asked first).
-- **Kept in Stardust's store** for the site (`designdrafts:<org>/<site>`, one value per draft), **shared by everyone signed in on the site**.
+- **Kept in the memory database** (D1 on a Worker, SQLite on a Node host: the tables `drafts`, `draft_versions`, `draft_blobs`), **shared by
+  everyone signed in on the site**. A version is a row, never rewritten: a change inserts the next one, and when two changes take the same
+  number at once, the second is made again on the first, so none is lost; the draft is its newest version. A version names its files by the
+  hash of their content (one row per distinct file: a change to one token stores only `tokens/tokens.json` again); a file is at most 1.5 MB, as
+  a D1 row holds 2 MB. Without a database, the store's keys (`designdrafts:<org>/<site>`, one value per draft): on a Worker's KV a read can
+  return the value from before a write for up to a minute, and two changes at once can lose one.
   Anyone signed in may change a draft; pushing it to the site's repository needs GitHub access (`MEMORY.md`, "The site's memory").
 - **Alternatives** are sibling drafts: a copy of one (`from` it), changed on its own.
-- **Versions**: every change is a version (who, when, what it changed); the last 30 are kept, and any of them can be brought back (as a new
-  version).
+- **Versions**: every change is a version (who, when, what it changed); all are kept in the database (the list shows the last 30), and any of
+  those can be brought back (as a new version). Without a database, the last 30.
 - **Decisions become the system**: what is agreed is written into the draft itself, never into a list of preferences. One change, or several
   together as one version (all or none, `design/draft/change { id, changes, note }`):
 
