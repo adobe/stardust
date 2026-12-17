@@ -33,7 +33,7 @@ if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--ve
 if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
 
-const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons'];
+const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'keys.js', 'key.html', 'key.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
 await rm(OUT, { recursive: true, force: true });
