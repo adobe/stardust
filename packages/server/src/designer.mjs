@@ -59,17 +59,20 @@ export function findingLine(f) {
 }
 // the findings a run starts from (decided 6): the creator's picks always ticked, then the strongest and largest, about a dozen; the rest left
 // out, listed (a creator ticks one back in with tick: [ids])
-export function cutForBrief(findings, { picked = [], tick = [], max = 12 } = {}) {
-  const want = new Set([...picked, ...tick]); const all = findings || []; const forced = all.filter((f) => want.has(f.id));
+export function cutForBrief(findings, { picked = [], tick = [], only = null, max = 12 } = {}) {
+  const want = new Set([...picked, ...tick]); const all = findings || [];
+  // the creator's own ticks (the define stage's findings screen): exactly those, the rest left out
+  if (Array.isArray(only)) { const on = new Set([...only, ...picked]); return { ticked: all.filter((f) => on.has(f.id)), left: all.filter((f) => !on.has(f.id)) }; }
+  const forced = all.filter((f) => want.has(f.id));
   const { ticked, left } = cutFindings(all.filter((f) => !want.has(f.id)), { max: Math.max(0, max - forced.length) });
   return { ticked: [...forced, ...ticked], left };
 }
 // The brief, in a designer's order (DESIGNER.md, The brief). intent: { id, says, source }; findings: all the run's; content: what the creator
 // gave as material (their words and files' text, kept as given); constraints: what must or must not change; memory: the memory brief
 // (records.mjs briefText); output: { what, reach } in words. Returns { text, ticked, left }.
-export function designBrief({ intent = null, findings = [], picked = [], tick = [], content = '', files = 0, constraints = '', memory = '', output = null, max = 12 } = {}) {
-  const { ticked, left } = cutForBrief(findings, { picked, tick, max }); const parts = [];
-  parts.push(`The intent${intent?.id ? ` (${intent.id}${intent.source ? `, ${intent.source} by the creator` : ''})` : ''}:\n${clip(intent?.says, 3000) || '(none stated: say the intent each variant answers)'}`);
+export function designBrief({ intent = null, findings = [], picked = [], tick = [], only = null, content = '', files = 0, constraints = '', memory = '', output = null, max = 12 } = {}) {
+  const { ticked, left } = cutForBrief(findings, { picked, tick, only, max }); const parts = [];
+  parts.push(`The intent${intent?.id ? ` (${intent.id}${intent.source === 'stated' ? ', stated by the creator' : intent.source === 'proposed' ? ', chosen by the creator from what the findings show' : ''})` : ''}:\n${clip(intent?.says, 3000) || '(none stated: say the intent each variant answers)'}`);
   parts.push(ticked.length ? `The findings it rests on, each with its id to cite (${ticked.length} of ${findings.length}: the strongest and largest${picked.length ? ', and the ones the creator picked' : ''}):\n${ticked.map(findingLine).join('\n')}`
     : 'The findings it rests on: none (there is no usage data or evidence for this page): the changes rest on what the creator gave, and say what they assume.');
   if (left.length) parts.push(`Left out (weaker or smaller; not to be cited unless the intent needs one, then say so): ${left.length}\n${left.slice(0, 20).map((f) => `- ${f.id}: ${clip(f.says, 120)}`).join('\n')}${left.length > 20 ? `\n- and ${left.length - 20} more` : ''}`);

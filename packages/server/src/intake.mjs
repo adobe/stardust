@@ -21,7 +21,7 @@
 //              assumed and said. Questions and answers are records (records.mjs, action question).
 // The entry points are shortcuts, not gates: where the input came from (scope.where) is where the rules start, never where they stop.
 
-export const OUTPUTS = ['answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system'];
+export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system'];
 export const WHERE = ['page', 'board-page', 'board-block', 'comment'];
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
@@ -37,10 +37,12 @@ const ASKING = /^(why|what|how|which|who|where|when|is|are|does|do|did|has|have|
 const POLITE = /^(can|could|would|will) you\b|^please\b/i;
 const DOING = /\b(make|change|add|remove|delete|move|put|swap|replace|use|turn|set|give|show|hide|shorten|rewrite|reword|bring|drop|cut|redesign|restyle|improve|fix)\b/i;
 const CONSTRAINT = /\b(keep|don'?t|do not|must not|mustn'?t|never|without (?:changing|touching|losing)|leave\b.*\bas (?:it|they) (?:is|are)|stays? as)\b/i;
-const FINDING = /\d+(?:[.,]\d+)?\s?%|\b\d[\d,.]*\s+(?:visitors|users|views|visits|clicks|people|customers|members|sessions)\b|\b(?:the data|our data|analytics|survey|research|interviews?|feedback|users say|customers say|complain|we found|we know|we see)\b/i;
+const FINDING = /\d+(?:[.,]\d+)?\s?%|\b\d[\d,.]*\s+(?:visitors|users|views|visits|clicks|people|customers|members|sessions)\b|\b(?:the data|our data|analytics|survey|research|interviews?|feedback|complain|we found|we know|we see)\b|\b(?:visitors|users|customers|members|people|shippers|they) (?:say|said|tell us|told us|report|reported)\b/i;
 const QUOTED = /["“]([^"”]{3,})["”]/g;
 const PATHS = /(?:^|[\s(])(\/[a-z0-9][a-z0-9/_-]*)/gi;
 const LINKS = /\bhttps?:\/\/[^\s<>"')]+/gi;
+// asking what to improve, rather than for a change (the define stage)
+const DEFINE = /\bwhat (?:should|could|can|would) (?:i|we|you) (?:improve|change|fix|do better|work on)\b|\bwhat to improve\b|\bwhat (?:could|can|should) be (?:better|improved)\b|\b(?:suggest|propose) (?:some |any )?(?:improvements?|changes|ideas)\b|\bwhere (?:are|do) (?:we|visitors|people) (?:lose|losing|drop|struggle)\b|\bopportunit(?:y|ies)\b|\bhow (?:can|could) (?:i|we) improve (?:this|the) page\b|\bwhat(?:'s| is) (?:not )?working\b|\bimprove (?:this|the) page\b(?!.*\b(?:by|with|so)\b)/i;
 const sentencesOf = (t) => String(t || '').replace(/\r/g, '').split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
 // a pasted table: three lines or more cut the same way (tabs, pipes, or commas)
 const tableOf = (t) => { const ls = String(t || '').split('\n').filter((l) => l.trim()); for (const sep of ['\t', '|', ',']) { const rows = ls.filter((l) => l.split(sep).length >= 3); if (rows.length >= 3) return rows.join('\n'); } return ''; };
@@ -61,6 +63,7 @@ export function readInput({ text = '', refs = [] } = {}) {
     newPage: NEW_PAGE.test(t) && !/\bvariants? of (?:this|the) page\b/i.test(t), path: pathFor, newBlock: NEW_BLOCK.test(t), system: SYSTEM.test(t),
     question: (t.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
     competing: sentencesOf(body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
+    define: DEFINE.test(t), dataOnly: !parts.intent.length && (parts.findings.length > 0 || !!table || files.filter((r) => r?.as !== 'content').length > 0),
     paths: [...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, '')).filter((p) => p && p !== pathFor).slice(0, 6), table: !!table,
     files: { content: files.filter((r) => r?.as === 'content').length, evidence: files.filter((r) => r?.as !== 'content').length } };
   return { text: t, parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals };
@@ -80,6 +83,8 @@ const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(
 // The rules, in order; each { id, when(input, scope, ctx) → bool, then(input, scope, ctx) → { act } | { ask } }. ctx: { unread: [paths the site
 // does not have], base: the page's path }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
 export const RULES = [
+  { id: 'define', says: 'Asked what to improve, or data brought with no intent: the opportunities its findings show, for the creator to choose from.',
+    when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
   { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',
     when: (i) => i.signals.question, then: (i, s) => act('answer', i, s) },
   { id: 'unread', says: 'A page of the site it cannot read: asked which one, or go on without it.',
