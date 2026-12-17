@@ -666,6 +666,12 @@
   var XR = { mx: 0, my: 0, ghost: null, ghostFor: null, card: null, levels: [], level: null, click: null, track: new Set(), raf: 0, hi: null, sel: null, blockBox: null };
   const XR_CSS = `.xr{position:fixed;inset:0;pointer-events:none}
 .xaskbar{position:fixed;width:min(560px,calc(100vw - 16px));box-sizing:border-box;display:flex;flex-direction:column;padding:12px 12px 10px;border-radius:14px;background:var(--sl-chrome);border:1px solid var(--sl-edge);color:var(--sl-fg);box-shadow:0 16px 40px rgba(13,19,48,.32);pointer-events:auto;overflow:hidden;font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.xq{position:fixed;width:min(540px,calc(100vw - 16px));box-sizing:border-box;padding:16px 16px 0;border-radius:14px;background:var(--sl-chrome);border:1px solid var(--sl-edge);color:var(--sl-fg);box-shadow:0 16px 40px rgba(13,19,48,.32);pointer-events:auto;overflow:hidden;z-index:2147483646}
+.xq .who{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--sl-muted);margin-bottom:8px}.xq .who svg{width:14px;height:14px;color:var(--sl-gold)}
+.xq p{margin:0 0 12px;font-size:14px;line-height:1.45}.xq .opts{display:grid;margin:0 -16px;border-top:1px solid var(--sl-line)}
+.xq .opt{border:0;border-radius:0;padding:11px 16px;font:600 13px/1.35 inherit;background:transparent;color:var(--sl-fg);cursor:pointer;text-align:left;display:flex;align-items:baseline;gap:10px}
+.xq .opt+.opt{border-top:1px solid var(--sl-line)}.xq .opt small{font-weight:400;color:var(--sl-muted);font-size:12px}.xq .opt:hover,.xq .opt:focus-visible{background:var(--sl-hover);outline:none}
+.xq .opt::before{content:"";width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--sl-muted);flex:none;align-self:center}.xq .opt.likely::before{background:var(--sl-gold);box-shadow:none}
 .xaskbar:focus-within{border-color:var(--sl-gold-edge)}
 :is(.xaskbar,.card) textarea{all:unset;display:block;box-sizing:border-box;width:100%;min-height:48px;max-height:160px;overflow-y:auto;padding:2px 4px 12px;font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--sl-fg);caret-color:var(--sl-gold);white-space:pre-wrap;overflow-wrap:break-word}
 :is(.xaskbar,.card) textarea::placeholder{color:var(--sl-faint)}
@@ -1159,7 +1165,6 @@
   window.__slPvSaveCode = async (setId) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSaveCode(st); } finally { PV.say = was; } return said; }; // for tests
   window.__slNpSave = (threadId) => npSave(threadId); // for tests
   window.__slPvSaveVersion = async (setId, name) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { const ver = await pvSaveVersion(st, st.variants[0], name); return { said, version: ver || null }; } finally { PV.say = was; } }; // for tests
-  window.__slPvOutputOf = (text, base) => pvOutputOf(text, base); // for tests
   window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames(); return PV.sets.length; }; // for tests
   // Measures (docs/MEASURES.md): the probe a variant's intent is judged by, its number today and, once its version has had visits, what they
   // did; kept small (a caption and a figure), never on the board's nodes
@@ -1334,18 +1339,13 @@
   const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
   const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
     return BD_GEN.test(text || '') ? 0 : 1; };
-  // which output a request on the page's board makes (DESIGNER.md, Outputs): a plain change asked of the page itself, naming no number and no
-  // variants, makes a changed page (one draft, saved as a version of the page); anything else makes variants. Act or ask (step 5) will take
-  // this over: it is the one place the board picks an output
-  const PV_COUNTED = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i;
-  const pvOutputOf = (text, base) => (!base && !PV_COUNTED.test(text || '') && !BD_GEN.test(text || '') ? 'changed-page' : 'variants');
   // A request on the page's board (the Ask bar, a page or a variant selected): variants of what is selected, made by the engine as drafts. Their
   // nodes come at once (one while Stardust plans, then one per variant it names, each drawn on the page as its plan comes); The run panel tells
   // what is done; then Stardust looks at them as written (pictures with the extension, else measures) and fixes; then the gate takes back what
   // is still broken, measured on a desktop and a phone against what they were made from.
-  async function pvRun({ text, from = null, refs: more = [] }) { if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
+  async function pvRun({ text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null }) { if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     const kn = PV.know?.() || { context: '', refs: [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
-    const n = pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = pvOutputOf(text, base);
+    const n = told || pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = told_out === 'changed-page' && !base ? 'changed-page' : 'variants';
     PV.running = true; PV.checking = false; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
@@ -1355,7 +1355,8 @@
       await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
       PV.made = { looks: new Map(), blocks: new Map() };
       const allRefs = [...new Set([...(kn.refs || []), ...more])];
-      await stream('variants/make', { followUp: text, context: kn.context, ...(kn.constraints ? { constraints: kn.constraints } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
+      const given = [kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)
+      await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
         if (ev.type === 'thread') { PV.tid = ev.thread.id; S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
@@ -1696,13 +1697,13 @@
   const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
     return np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
       : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`; };
-  function npOpen() { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
+  function npOpen(pre = {}) { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
     const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New page'); let edited = false;
     d.innerHTML = `<h2>New page</h2><textarea placeholder="What the page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are." aria-label="What the page is for"></textarea>
-      <div class="np-files"></div><label class="np-path">Path <input type="text" spellcheck="false" aria-label="The new page's path" value="${esc(`${npBase()}/new-page`)}"></label>
+      <div class="np-files"></div><label class="np-path">Path <input type="text" spellcheck="false" aria-label="The new page's path" value="${esc(pre.path || `${npBase()}/new-page`)}"></label>
       <p class="np-note">Stardust makes it as a draft, drawn on this page for you to look at. Save it to DA when you are happy with it: it is written there and previewed, never published, and blocks the page needs that the site lacks go on a branch of their own.</p>
       <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
-    const ta = d.querySelector('textarea'), path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
+    const ta = d.querySelector('textarea'); if (pre.intent) ta.value = pre.intent; if (pre.path) edited = true; const path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
     const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${fileAsChip(f.id, 'newpage')}</span>`).join(''); fileAsBind(files, 'newpage', drawFiles); };
     ta.oninput = () => { if (!edited) path.value = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; }; path.oninput = () => { edited = true; };
     for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
@@ -1766,22 +1767,69 @@
     b.querySelector('.at').onclick = () => file.click(); file.onchange = () => { attachFiles(XB, [...file.files], 3, () => xrAskBarScope()); file.value = ''; };
     const go = async () => { const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; } const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])]; if (!v && !refs.length) return;
       b.querySelector('.err')?.remove(); const stays = CV.on && !!(CV.b || CV.page); if (!stays) xrAskBarClose(); else { ta.value = ''; delete S.attach[XB.id]; grow(); }
+      // act or ask (intake.mjs): the request read by the server; what is clear is made at once (what was assumed said), else one question
+      const decided = v ? await askRoute(v, refs, askWhere(), askSelected()) : null; if (forwardedOut) return;
+      if (decided?.ask) { xrQuestion(decided.ask, (o) => askAnswer(v, refs, decided.ask, o, askWhere(), askSelected())); return; }
+      if (decided?.act && await xrAct(decided.act, { refs, where: askWhere(), selected: askSelected() })) return;
       // on the page's board every request makes variants of what is selected (the page, or a variant): drafts, never the page itself
       if (CV.page) { const nd = xrAskNode(); track('ask-bar', { sent: true, page: true }); pvRun({ text: v || 'Make a variant of this page', from: nd?.kind === 'variant' ? nd.id : null, refs }); return; }
+      await askHere(v, refs); }
+    ta.addEventListener('input', grow); send.onclick = go;
+    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') return xrAskBarClose(); if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; e.preventDefault(); if (XR.q && askTyped(ta.value)) { ta.value = ''; grow(); return; } go(); });
+    xl.append(b); XR.bar = b; $('.ask')?.classList.add('on'); grow(); track('ask-bar', {}); if (!xrAskRun()) ta.focus({ preventScroll: true }); }
+  // the request as today: a comment on the page (the block in view on its board), its first message the words
+  async function askHere(v, refs, { reach = null, assumed = '' } = {}) { const b = XR.bar; const ta = b?.querySelector('textarea'); const grow = () => { if (ta) { ta.style.height = 'auto'; xrAskBarScope(); xrAskBarPlace(); } };
       track('ask-bar', { sent: true }); const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null;
       // whatever stops the request before it is under way, the words are never lost: in the bar, with what went wrong, or in the card's box
-      try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } await reply(t, v, refs); } }
+      try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach; await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
       catch (er) { console.warn('[stardust live] ask', er); track('ask-bar', { failed: String(er?.message || er).slice(0, 120) }); const msg = String(er?.message || er).slice(0, 160);
-        if (XR.bar === b) { b.insertAdjacentHTML('afterbegin', `<p class="err">${bdSvg('alert')}<span>The request did not go: ${esc(msg)}.</span></p>`); ta.value = v; S.attach[XB.id] = refs; grow(); ta.focus({ preventScroll: true }); return; }
+        if (b && XR.bar === b) { b.insertAdjacentHTML('afterbegin', `<p class="err">${bdSvg('alert')}<span>The request did not go: ${esc(msg)}.</span></p>`); ta.value = v; S.attach[XB.id] = refs; grow(); ta.focus({ preventScroll: true }); return; }
         toast(`The request did not go: ${msg}. Your words are in the card: send them again.`, 7000); }
       if (t && !t.entries?.some((e) => e.author !== 'stardust')) { const box = cardNodes.get(t.id)?.el.querySelector('.reply textarea'); if (box && !box.value) { box.value = v; box.focus({ preventScroll: true }); } }
-      xrAskBarScope(); };
-    ta.addEventListener('input', grow); send.onclick = go;
-    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') return xrAskBarClose(); if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; e.preventDefault(); go(); });
-    xl.append(b); XR.bar = b; $('.ask')?.classList.add('on'); grow(); track('ask-bar', {}); if (!xrAskRun()) ta.focus({ preventScroll: true }); }
+      xrAskBarScope(); }
   // centred over the toolbar, wherever the toolbar was dragged
   function xrAskBarPlace() { const b = XR.bar; if (!b) return; const r = bar.getBoundingClientRect(); const w = b.offsetWidth, h = b.offsetHeight;
     Object.assign(b.style, { left: `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) / UZ}px`, top: `${(r.top - h - 12 > 8 ? r.top - h - 12 : Math.min(r.bottom + 12, innerHeight - h - 8)) / UZ}px` }); }
+  /* ---------- act or ask (intake.mjs, docs/AGENT.md): any input read by the server, acted on, or one question ---------- */
+  // where the input comes from (a shortcut, never a gate) and what is selected on a board
+  const askWhere = () => (CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
+  const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
+  // the Ask bar works too (a number, or an option's first words)
+  function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
+    c.innerHTML = `<div class="who">${bdSvg('mark')}Stardust</div><p>${esc(q.says)}</p><div class="opts">${q.options.map((o, i) => `<button type="button" class="opt${i === 0 ? ' likely' : ''}" data-o="${esc(o.id)}">${esc(o.title)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</button>`).join('')}</div>`;
+    c.querySelectorAll('.opt').forEach((x) => { x.onclick = () => { const o = q.options.find((y) => y.id === x.dataset.o); xrQuestionClose(); track('ask', { answered: q.key }); pick(o); }; });
+    XR.q = c; XR.qPick = (o) => { xrQuestionClose(); pick(o); }; XR.qOpts = q.options; xl.append(c); track('ask', { asked: q.key });
+    const r = (anchor || XR.bar || bar).getBoundingClientRect(); const h = c.offsetHeight, w = c.offsetWidth;
+    Object.assign(c.style, { left: `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) / UZ}px`, top: `${(r.top - h - 12 > 8 ? r.top - h - 12 : Math.min(r.bottom + 12, innerHeight - h - 8)) / UZ}px` }); c.querySelector('.opt')?.focus({ preventScroll: true }); }
+  function xrQuestionClose() { XR.q?.remove(); XR.q = null; XR.qPick = null; }
+  // an answer typed instead of picked: its number, or the first words of an option; else the words are a new request
+  function askTyped(v) { const t = String(v || '').trim().toLowerCase(); if (!t || !XR.qOpts) return false; const n = Number.parseInt(t, 10);
+    const o = (n >= 1 && n <= XR.qOpts.length && String(n) === t ? XR.qOpts[n - 1] : null) || XR.qOpts.find((x) => x.title.toLowerCase().startsWith(t) || t.startsWith(x.title.toLowerCase())); if (!o) { xrQuestionClose(); return false; } XR.qPick?.(o); return true; }
+  // an answer: the server records it with its question (not asked again where it holds) and says what to make
+  async function askAnswer(v, refs, q, o, where, selected) { const r = await askRoute(v, refs, where, selected, { key: q.key, id: o.id }); if (forwardedOut) return;
+    if (r?.ask) { xrQuestion(r.ask, (o2) => askAnswer(v, refs, r.ask, o2, where, selected)); return; } if (r?.act && await xrAct(r.act, { refs, where, selected })) return; if (CV.page) pvRun({ text: v, refs }); else askHere(v, refs); }
+  // what was assumed, said once it is under way (every output is a draft: undoable)
+  const askSaid = (a, what) => toast(`${what}${a.assumed?.length ? `. Assumed: ${a.assumed.join('; ')}` : ''}.`, 6000);
+  // A changed page (one draft of the page, saved as a version of it): made on the page's board; asked from the page itself, the board opens with
+  // the request (act or ask decides which output a request makes: intake.mjs RULES, the one routing)
+  async function ACT_CHANGED_PAGE(a, o) { if (CV.page) { pvRun({ text: a.text, refs: o.refs, parts: a.parts, output: 'changed-page' }); if (a.assumed?.length) askSaid(a, 'Making a changed page'); return true; }
+    if (CV.on) return false; pvHandTo(a.text, { output: 'changed-page' }); return true; }
+  // the page's board opened with a request (sl-ask: its words, sl-n: how many, sl-out: the output act or ask chose)
+  function pvHandTo(text, { n = null, output = null } = {}) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
+    u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', text); if (n) u.searchParams.set('sl-n', String(n)); if (output) u.searchParams.set('sl-out', output); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
+  // The act, by output. true: under way; false: today's path takes the request (the caller's)
+  async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
+    if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
+    if (a.output === 'changed-page') return ACT_CHANGED_PAGE(a, o);
+    if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
+      pvHandTo(a.text, { n: a.n }); return true; }
+    if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
+    if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
+    if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
+    return false; }
+  window.__slActOrAsk = { route: askRoute, act: xrAct, question: (q) => xrQuestion(q, () => {}) }; // for tests
   window.addEventListener('pointerdown', (e) => { if (XR.bar && !e.composedPath().some((x) => x === XR.bar || x?.classList?.contains?.('ask') || (CV.on && (x?.classList?.contains?.('sl-cv-stage') || x?.classList?.contains?.('sl-bd-tools') || x?.classList?.contains?.('sl-bd-menu'))))) xrAskBarClose(); }, true);
   window.addEventListener('resize', () => xrAskBarPlace());
   document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && S.visible && !forwardedOut) { e.preventDefault(); e.stopPropagation(); xrAskBar(); return; }
@@ -2080,7 +2128,7 @@
   function placeMade() { if (CV.on || forwardedOut) return; for (const c of S.site || []) { const b = c.block; if (!b?.for || c.shown === false) continue; const t = S.threads.find((x) => x.id === b.for); if (!t || S.working[t.id]) continue;
     const ho = [...t.entries].reverse().find((e) => e.handoff); if (!ho) continue; const key = `${t.id}|${b.name}`; if ((S.placing ||= new Set()).has(key)) continue;
     if (t.entries.some((e) => e.at > ho.at && e.proposal?.ops?.some((o) => o.op === 'block' && o.block === b.name))) continue; S.placing.add(key);
-    reply(t, `Place the new “${b.title || b.name}” block here, with its sample content.`); } }
+    reply(t, `Place the new “${b.title || b.name}” block here, with its sample content.`, [], { routed: true }); } }
   if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'board' && S.page) loadBoard(); });
   // A reference dragged in from the other pane is read there and saved; this pane asks the API for it until it is there (or it was
   // on the board already, under another id), instead of waiting for the other pane's message, which can be lost. After 90 s the chip says so.
@@ -2174,7 +2222,15 @@
   async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { toast(r.error || 'Could not save the comment'); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
-  async function reply(t, text, refs = [], opts = {}) { try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
+  async function reply(t, text, refs = [], opts = {}) {
+    // a comment's first request, read as any input (act or ask): a change of its part goes on here; another output (variants, a new page, a
+    // new block) is made as such, the comment left; one question when it is the creator's call
+    if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = { kind: 'element', selector: t.selector || '' };
+      const r = await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
+      const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };
+      if (r?.ask) { xrQuestion(r.ask, async (o) => { const r2 = await askRoute(text, refs, 'comment', sel, { key: r.ask.key, id: o.id }); return on(r2?.act); }, cardNodes.get(t.id)?.el || null); return; }
+      if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
+    try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
     // on a block's canvas, a request in so many words for a new variant makes one (the "new" reach); a thread that made a look works on its frame
     if (CV.on && NEWV.test(text) && !lookOf(t) && libHas(reachBlock(t)) && reachBlock(t) === CV.id) S.reach[t.id] = 'new';
     const el = (reachLevel(t) === 'variant' && lookEl(t)) || targetOf(t); const tcss = el ? cssPack(el, 7000, blocksIn(el)) : null; const target = el ? { selector: t.selector, html: (el.outerHTML.length > 20000 ? compactHtml(el) : el.outerHTML).slice(0, 20000), css: tcss.css, other: cssOther(el, t), vars: cssVars() } : { selector: t.selector, html: '', css: '', vars: cssVars() };
@@ -2207,7 +2263,7 @@
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const madeHere = new Set(); // looks (their class) and made blocks ('*') this run made: looked at once it is over
     if (cvb && !nbr) await cvEvidence(cvb).catch(() => null); // (the block's evidence across the site, read before its first run here: block/evidence)
-    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
+    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
@@ -5301,7 +5357,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); PG.first = false; try { PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
     CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
     PV.siteRead = pvSiteRead().catch(() => {}); PV.friction = pvFriction(); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return; pvMeasures().catch(() => {});
-    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData(); }
+    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData();
+    // a request handed from the page (act or ask chose variants): sent once, taken out of the address so a reload does not send it again
+    const q = new URLSearchParams(location.search); const handed = (q.get('sl-ask') || '').trim().slice(0, 2000); if (handed) { const n = Number.parseInt(q.get('sl-n') || '', 10) || null; const output = q.get('sl-out') === 'changed-page' ? 'changed-page' : null;
+      try { const u = new URL(location.href); for (const k of ['sl-ask', 'sl-n', 'sl-out']) u.searchParams.delete(k); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}${u.hash}`); } catch {}
+      setTimeout(() => pvRun({ text: handed, ...(n ? { n } : {}), ...(output ? { output } : {}) }), 1500); } }
   // its two panels over the board: the usage data (and what the creator knows) on the left, the run's log on the right
   function pvPanels() { const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
     nav.innerHTML = `<div class="hd"><button type="button" class="ib back" aria-label="Back to usage data" data-tip="Back to usage data" data-tip-align="start" hidden>${bdSvg('back')}</button><b>Usage data</b><button type="button" class="ib close" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><div class="sl-pg-know"></div><div class="sl-pg-skills"></div></div><div class="sl-pg-install" hidden></div>`;
