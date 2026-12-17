@@ -76,11 +76,12 @@ const OWN_SPACE = /^sp_[a-z0-9]{4,37}$/i;
 export function personalStore(store, { me, space = '' } = {}) { if (!store || !PERSONAL_ID.test(me || '')) return store; if (store.personal === me) return store;
   const tail = `:${me}`; const mine = OWN_SPACE.test(space) ? `:${space}` : null;
   const k = (key) => { const s = String(key); return GLOBAL.test(s) || s.endsWith(tail) || (mine && s.endsWith(mine)) ? s : `${s}${tail}`; };
-  return { ...store, personal: me, shared: store, keyOf: k, get: (key) => store.get(k(key)), put: (key, v, o) => store.put(k(key), v, o),
-    ...(typeof store.delete === 'function' ? { delete: (key) => store.delete(k(key)) } : {}) }; }
+  const view = { ...store, personal: me, shared: store, keyOf: k, get: (key) => store.get(k(key)), put: (key, v, o) => store.put(k(key), v, o),
+    ...(typeof store.delete === 'function' ? { delete: (key) => store.delete(k(key)) } : {}) };
+  view.mine = view; return view; } // (mine: the view itself, so a copy of it made elsewhere is not taken for it: unscoped)
 // the store under a request's views of it (a person's own, a retained one: retention.mjs), for a host or a test that hands the same ctx to
 // more than one request: each request's view is made from the store itself, never from the last request's
-export const unscoped = (store) => { let s = store; for (let i = 0; i < 8 && s; i += 1) { if (s.unretained && s.self === s) s = s.unretained; else if (s.personal && s.shared) s = s.shared; else break; } return s; };
+export const unscoped = (store) => { let s = store; for (let i = 0; i < 8 && s; i += 1) { if (s.unretained && s.self === s) s = s.unretained; else if (s.personal && s.shared && s.mine === s) s = s.shared; else break; } return s; };
 // a key a database keeps per site (what is agreed for a site, its shared records, its design drafts), in a request's reach: the site's
 // when shared, the person's own otherwise (<key>~<me>)
 export const siteKey = (reach, key) => (!key || !reach || reach.shared || !reach.me ? key : `${key}~${reach.me}`);
