@@ -49,6 +49,12 @@ continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. Th
   sent to `admin.da.live` and `admin.hlx.page` only, dropped with the session (sign-out, or a 401 from the server).
 - On a page that mounts the overlay (`viewer` mode), the website returns to the page with `#sl-session=…&sl-state=…`; the overlay checks the
   state it sent, takes the session out of the address at once and keeps it in the page's storage.
+- **Who may sign in** is the deployment's to say: `imsAuth({ allow, denied })`. `allow(profile, { token, ctx })` is asked when a session
+  is made, after IMS has said who the token is (and for the developer's own token on a local server): `true` signs the person in, `false`
+  refuses them (`403` with `denied`, no session), `{ error, status }` says it could not be checked. `allowList(entries)` makes such a rule
+  from a list of email addresses, domains (`@example.com`) and IMS organisations (`org:<id>@AdobeOrg`: the account is that organisation's
+  own, the profile's `ownerOrg`, or the person belongs to it, read from IMS with their token only when needed). Without `allow`, anyone
+  with a verified email signs in. A session already made is not checked again.
 
 `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })` (`packages/server/src/auth-forwarded.mjs`) is for an API behind a
 trusted service that has signed the person in already:
