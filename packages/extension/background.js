@@ -20,6 +20,11 @@
 //    the browser closes; never in the page) for the writes the person confirms (writes.js), which send it to DA and the admin service only.
 //  - The network: the server's own origin only, with the session; anything else only as a plain GET for a stylesheet or an image (the board's
 //    captures), without cookies. A page cannot use the extension to reach other sites or to send its tokens elsewhere.
+//  - Where the overlay comes, and what a page may ask (gate.js): the overlay runs in the page's own world, so the page's scripts can drive it
+//    and the bridge. It therefore comes only on the person's click on the icon, on a site they turned on ("Always on this site": the icon's
+//    own menu, or the options), or in a tab this background opened or sent on; nothing a page says or carries in its address starts it. What
+//    a page then asks of the server is about its own site only, and what is the person's own across sites is asked from the extension's
+//    own pages, never for a page.
 //  - Plugins (plugins.js; none in the open-source build) get copies of a request to the server before it goes (beforeApi), e.g. to have the
 //    designer confirm it in the extension's own page. A reply ends the request; a URL beyond the configured server address means nothing is
 //    sent. They may return plain string headers, a string body for a non-GET/HEAD request or a URL under that address; after headers are added,
@@ -31,7 +36,10 @@ import { applyBeforeApi } from './before-api.js';
 // of the background, a check before something is shown or sent). Also on the worker's global, where a test checks they loaded.
 import * as shared from './shared/shared.mjs';
 import { createOps } from './ops.js';
+import { createGate } from './gate.js';
 globalThis.stardustShared = shared;
+// where the overlay may be and what a page may ask of the server (gate.js); also on the worker's global, for the extension's tests
+const gate = createGate({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey }); globalThis.stardustGate = gate;
 // the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 const apiBase = async () => String((await chrome.storage.sync.get('api')).api || (await built).api || '').replace(/\/$/, '');
@@ -93,9 +101,10 @@ const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
 chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.url || '').startsWith(chrome.runtime.getURL('options.html'))) return;
   if (m?.type === 'sl-options-auth') { if (m.signin) signIn(null); else signOut(); return; }
   if (m?.type === 'sl-options-authcfg') { chrome.storage.session.remove(`authcfg:${m.api || ''}`).then(() => authConfig(m.api)).then((c) => reply(c)); return true; } });
-// The overlay stays on its tab across reloads and navigations until the designer closes it (its ×, or the icon): the tabs it is on are kept
-// for the session, and a page loading in one gets it back. A restore (or the veil's ask) never toggles an overlay already there.
-const onKey = (tabId) => `on:${tabId}`; const injecting = new Map();
+// The overlay stays on its tab across reloads and pages of the same site until the designer closes it (its ×, or the icon): the tabs it is on
+// are kept for the session, each with the site it is on for (gate.js), and a page of that site loading in one gets it back; a page of another
+// site does not, and the tab's mark goes. A site the person turned on gets it on every page. A restore never toggles an overlay already there.
+const injecting = new Map();
 // A frame of the wall (opts.frameId) gets it too: its zoom is the tab's times the frame's scale, and opts.wall says which frame it is
 function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; if (injecting.has(k)) return injecting.get(k); const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
 async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, frameIds: [opts.frameId] } : { tabId };
@@ -113,12 +122,31 @@ async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, f
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
 chrome.action.onClicked.addListener(async (tab) => { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return; } if (tab.id && /^https?:/.test(tab.url || '')) inject(tab.id); });
-chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '')) return; const k = onKey(tabId);
-  if ((await chrome.storage.session.get(k))[k]) inject(tabId, { restore: true }).catch(() => {}); });
-// the veil asks for the overlay on a draft opened by "Redesign this page", so the run continues there without a click
-chrome.runtime.onMessage.addListener((m, sender) => { if (m?.type === 'sl-inject' && sender.tab?.id) inject(sender.tab.id, { restore: true });
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '')) return;
+  const w = await gate.wants(tabId, tab.url); if (w) inject(tabId, { restore: true, ...w.opts }).catch(() => {}); });
+// A content script (a deployment's own, at the page's start) may ask whether the overlay comes to its page, before the page has loaded: a
+// draft opened by "Redesign this page" (the run continues there without a click), a site that installs the overlay itself and steps aside
+// for the extension. The answer is the gate's, never the page's: yes on a tab marked for that site or a site turned on, else no (and the
+// site's own copy mounts). Only a tab's top frame is answered
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type === 'sl-inject') { if (sender.tab?.id == null || sender.frameId) { reply({ ok: false }); return; }
+    gate.wants(sender.tab.id, sender.url || sender.tab.url).then((w) => { if (w) inject(sender.tab.id, { restore: true, ...w.opts }).catch(() => {}); reply({ ok: !!w }); }, () => reply({ ok: false })); return true; }
   // a save made in a child frame goes to the top frame's overlay, which crops the picture and keeps it
   if (m?.type === 'sl-frame-saved' && sender.tab?.id) chrome.tabs.sendMessage(sender.tab.id, { __slFrameSaved: { id: m.id, href: m.href, rect: m.rect, vw: m.vw, ref: m.ref } }, { frameId: 0 }).catch(() => {}); });
+// "Always on this site": the person's own switch, in the icon's menu (right-click the icon) and in the options, never in the page (a page's
+// script could click anything the overlay draws). The site is the tab's (gate.js: an Edge Delivery repository, else the origin)
+const ALWAYS = 'sl-always';
+chrome.contextMenus?.create({ id: ALWAYS, type: 'checkbox', title: 'Always on this site', contexts: ['action'] }, () => { void chrome.runtime.lastError; });
+async function menuFor(tab) { const site = tab && /^https?:/.test(tab.url || '') ? gate.siteOf(tab.url) : null; const on = !!site && await gate.isAlways(site);
+  chrome.contextMenus?.update(ALWAYS, { enabled: !!site, checked: on }, () => { void chrome.runtime.lastError; }); }
+const menuNow = async () => { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []); await menuFor(t || null); };
+async function alwaysOn(tab, on) { const site = gate.siteOf(tab?.url || ''); if (!site) return false; await gate.setAlways(site, on); await menuFor(tab);
+  if (on && tab.id != null) { await gate.mark(tab.id, site); inject(tab.id, { restore: true }).catch(() => {}); } return true; }
+chrome.contextMenus?.onClicked.addListener((info, tab) => { if (info.menuItemId === ALWAYS && tab) alwaysOn(tab, !!info.checked).catch(() => {}); });
+chrome.tabs.onActivated.addListener(() => { menuNow().catch(() => {}); }); chrome.windows?.onFocusChanged?.addListener(() => { menuNow().catch(() => {}); });
+chrome.tabs.onUpdated.addListener((_id, info, tab) => { if (tab.active && (info.url || info.status === 'complete')) menuFor(tab).catch(() => {}); });
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.always) menuNow().catch(() => {}); });
+globalThis.stardustAlways = alwaysOn;
 // The wall (the split chevron's Wall, or #sl-wall): the overlay lays five frames over the page, this page down the middle and two pages
 // stacked on each side (the overlay's wallOpen). Here: which pages, the overlay in each frame once it loads, and changes between them.
 // the four around (0, 1 left; 2, 3 right; top first): the designer's page in each, to be followed to other pages from there
@@ -132,6 +160,8 @@ const pathOf = (u) => { try { return (new URL(u).pathname.replace(/\.html$/, '')
 // a frame of the wall has loaded (also after a link followed in it): found by its name, given the overlay, and sent the page's changes
 async function wallFrame(tabId, f) { const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ({ name: window.name, url: location.href }) }).catch(() => []);
   const hit = all.find((x) => x.frameId && x.result?.name === f.name); if (!hit) throw new Error('That frame of the wall is not there.');
+  // (the overlay only where the frame shows the tab's own site, or a site turned on)
+  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) throw new Error('That frame shows another site.');
   await chrome.storage.session.set({ [wallKey(tabId) + f.name]: { id: hit.frameId, url: hit.result.url } });
   await inject(tabId, { restore: true, frameId: hit.frameId, wall: { role: f.role, s: f.s } });
   chrome.tabs.sendMessage(tabId, { __slRelay: { type: 'wall-sync' } }, { frameId: 0 }).catch(() => {}); }
@@ -168,10 +198,18 @@ async function partnerOf(tabId) { if (partners.has(tabId)) return partners.get(t
   const p = (await chrome.tabs.query({ windowId: t.windowId })).find((x) => x.splitViewId === t.splitViewId && x.id !== tabId); if (p) { partners.set(tabId, p.id); partners.set(p.id, tabId); } return p?.id ?? null; }
 // where the reference's part sits on its page (#sl-model&sl-at=…), handed to the overlay as well: a page's own router may rewrite the hash first
 const atOf = (url) => { try { return new URLSearchParams(String(url).split('#')[1] || '').get('sl-at') || ''; } catch { return ''; } };
+// A page this background opens beside the tab's, or sends the tab on to, at the overlay's asking: does the overlay go with it? A page of the
+// tab's own site, or of a site turned on; and two kinds of page that are another site's by nature: a reference opened to pick from
+// (#sl-model, in Save mode) and a redesign's draft (#sl-split, #sl-reveal). What the overlay reaches there is that site's own only (the
+// gate's scope), never the first site's. Any other address opens without it, until the person clicks the icon there
+const DRAFT = /#(.*&)?sl-(split|reveal)=/; const MODEL = /#sl-model\b/;
+async function goesWith(fromUrl, url) { const s = gate.siteOf(url); if (!s) return false; return s === gate.siteOf(fromUrl) || MODEL.test(url) || DRAFT.test(url) || gate.isAlways(s); }
+// a pane the person put beside the tab's in Chrome's own split view: the overlay only on a page of the site its partner is on for, or as any tab
+const paneOk = async (id, url, partner) => !!(await gate.wants(id, url)) || (!!gate.siteOf(url) && gate.siteOf(url) === (await gate.markOf(partner))?.site);
 async function split(tab, url, zoom) {
   if (typeof chrome.tabs.createSplit !== 'function') throw new Error('Split view needs Chrome 155 or later.');
   // already in a split, a page to open (a reference clicked with another one beside the page): it replaces the other pane
-  if (url) { const pt = await partnerOf(tab.id); if (pt != null) return replacePane(pt, url, zoom); }
+  if (url) { const pt = await partnerOf(tab.id); if (pt != null) return replacePane(pt, url, zoom, tab.url); }
   // the toolbar's split view, no URL: Chrome's own split frame beside the page (the pick-a-tab page its split view opens with), both panes at 50%;
   // once a site loads in that pane it is zoomed again (if the pick page could not be) and gets the overlay (Save mode for a reference opened with #sl-model)
   if (!url) { const z = 0.5; await chrome.tabs.setZoomSettings(tab.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(tab.id, z); zoomed.add(tab.id); splitZoom.set(tab.id, z);
@@ -179,25 +217,28 @@ async function split(tab, url, zoom) {
     const nt = await mk(NATIVE_SPLIT_PAGE).catch(() => mk()); partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
     try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); zoomed.add(nt.id); } catch {}
     const on = async (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; const t = await chrome.tabs.get(nt.id).catch(() => null); if (!t || !/^https?:/.test(t.url || '')) return;
-      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} inject(nt.id, { save: /#sl-model\b/.test(t.url) }).catch(() => {}); };
+      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} if (await paneOk(nt.id, t.url, tab.id)) inject(nt.id, { restore: true, save: /#sl-model\b/.test(t.url) }).catch(() => {}); };
     chrome.tabs.onUpdated.addListener(on); const gone = (tid) => { if (tid !== nt.id) return; chrome.tabs.onUpdated.removeListener(on); chrome.tabs.onRemoved.removeListener(gone); }; chrome.tabs.onRemoved.addListener(gone); return { tabId: nt.id, zoom: z }; }
   const z = zoomFor(await chrome.windows.get(tab.windowId));
   for (const id of [tab.id]) { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, z); zoomed.add(id); splitZoom.set(id, z); }
+  const goes = !MODEL.test(url) && await goesWith(tab.url, url);
   const nt = await chrome.tabs.create({ url, splitWithTabId: tab.id, active: true, openerTabId: tab.id });
+  // a page of the same site or a redesign's draft: the overlay comes as the page loads (the tab's pass, kept here before anything else)
+  if (goes) await gate.pass(nt.id, gate.siteOf(url));
   // a new tab can only be zoomed once it has its URL (before that the extension has no access to it)
   // a reference opened beside the page asks for its own zoom (50%): the whole page at a glance, its saved part marked
   const nz = zoom > 0 ? zoom : z; if (zoom > 0) ownZoom.set(nt.id, nz); splitZoom.set(nt.id, nz);
   zoomed.add(nt.id); for (let i = 0; i < 40; i += 1) { try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, nz); break; } catch { await new Promise((r) => setTimeout(r, 150)); } }
   partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
   // a model opened beside the page (Infuse): it gets the overlay once loaded, in Save mode (the overlay reads #sl-model)
-  if (/#sl-model\b/.test(url)) { const on = (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
+  if (MODEL.test(url)) { const on = (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
   return { tabId: nt.id, zoom: nz }; }
 // the other pane of a split loads the page instead, at the zoom asked for (a reference, 50%) or the split's. A navigation resets a per-tab zoom:
 // it is set again once the new page is in the pane and once more when loaded, then the page gets its overlay (Save mode, the saved part marked);
 // the overlay that was there is not restored. The same page again (another part of it) is reloaded at the new address, so it is marked anew
-async function replacePane(pt, url, zoom) {
+async function replacePane(pt, url, zoom, fromUrl) {
   const base = (u) => String(u || '').split('#')[0]; const cur = await chrome.tabs.get(pt); const same = base(cur.url) === base(url);
-  await chrome.storage.session.remove(onKey(pt));
+  await gate.unmark(pt); if (!MODEL.test(url) && await goesWith(fromUrl, url)) await gate.pass(pt, gate.siteOf(url));
   const nz = zoom > 0 ? zoom : (splitZoom.get(pt) ?? (await chrome.tabs.getZoom(pt).catch(() => 0.5)));
   if (zoom > 0) ownZoom.set(pt, nz); else ownZoom.delete(pt); splitZoom.set(pt, nz); zoomed.add(pt);
   const fit = () => chrome.tabs.setZoomSettings(pt, { mode: 'automatic', scope: 'per-tab' }).then(() => chrome.tabs.setZoom(pt, nz)).catch(() => {});
@@ -233,8 +274,8 @@ async function joined(tabId) { const pt = await partnerOf(tabId); if (pt == null
   const z = splitZoom.get(ours[0]) ?? (await chrome.tabs.getZoom(ours[0]).catch(() => 0.5));
   for (const id of [tabId, pt]) { const want = splitZoom.get(id) ?? z; const fresh = !zoomed.has(id); zoomed.add(id); splitZoom.set(id, want);
     const now = await chrome.tabs.getZoom(id).catch(() => null); if (now !== want) { try { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, want); } catch {} }
-    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '')) inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } }
-chrome.tabs.onRemoved.addListener((tabId) => { chrome.storage.session.remove(onKey(tabId)); const p = partners.get(tabId); partners.delete(tabId); if (p != null) { partners.delete(p); chrome.tabs.sendMessage(p, { __slRelay: { type: 'gone' } }).catch(() => {}); } zoomed.delete(tabId); ownZoom.delete(tabId); splitZoom.delete(tabId); });
+    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '') && await paneOk(id, t.url, id === tabId ? pt : tabId)) inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } }
+chrome.tabs.onRemoved.addListener((tabId) => { gate.unmark(tabId); const p = partners.get(tabId); partners.delete(tabId); if (p != null) { partners.delete(p); chrome.tabs.sendMessage(p, { __slRelay: { type: 'gone' } }).catch(() => {}); } zoomed.delete(tabId); ownZoom.delete(tabId); splitZoom.delete(tabId); });
 // A block's canvas, opened from the overlay: in a new tab right after the page's, the overlay put on it when it has loaded (as the on:<tab>
 // flag does for a reload), and the site's consent manager kept from loading in it: declarativeNetRequest session rules for that tab alone,
 // added before it navigates (it is made blank first) and gone with the tab. Only a canvas of the sender's own site, so a page cannot open
@@ -253,7 +294,7 @@ async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { 
   const { cvRuleNext: base = 1 } = await chrome.storage.session.get('cvRuleNext'); await chrome.storage.session.set({ cvRuleNext: base + 10 });
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
   try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: cmpIds(base), addRules: cmpRules(t.id, base) });
-    await chrome.storage.session.set({ [onKey(t.id)]: true, [canvasKey(t.id)]: { opener: from.id, base } });
+    await gate.mark(t.id, gate.siteOf(u.href)); await chrome.storage.session.set({ [canvasKey(t.id)]: { opener: from.id, base } });
     await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
 // A variant of a page, opened from the page's variants canvas: in a new tab right after the canvas's, the overlay on it when it has loaded
@@ -262,7 +303,7 @@ async function openVariant(from, url) { let u; try { u = new URL(url); } catch {
   // (a variant's page, or a draft: the site's own page drawing a variant not written yet, ?sl-draft)
   if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(/\/variants\/[a-z0-9-]+(\/[a-z0-9-]+)?\/?$/.test(u.pathname) || u.searchParams.has('sl-draft'))) throw new Error('Not a variant of this site.');
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
-  try { await chrome.storage.session.set({ [onKey(t.id)]: true }); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
+  try { await gate.mark(t.id, gate.siteOf(u.href)); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
 async function canvasBack(me) { const k = canvasKey(me?.id); const { [k]: cv } = await chrome.storage.session.get(k); const opener = cv?.opener; if (opener == null) return { ok: false };
   const o = await chrome.tabs.get(opener).catch(() => null); if (!o) return { ok: false };
@@ -277,7 +318,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     const me = port.sender?.tab;
     if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
     // the overlay shown or closed on this tab (its ×, the icon): whether a reload brings it back
-    if (m.shown != null) { if (me && !port.sender.frameId) { if (m.shown) chrome.storage.session.set({ [onKey(me.id)]: true }); else chrome.storage.session.remove(onKey(me.id)); } return; }
+    // (for the site the tab shows now: a page of another site loading in it later does not get the overlay)
+    if (m.shown != null) { if (me && !port.sender.frameId) { if (m.shown) await gate.mark(me.id, gate.siteOf((await chrome.tabs.get(me.id).catch(() => null))?.url || '')); else await gate.unmark(me.id); } return; }
+    // this tab goes on to another address with the overlay (a redesign's draft opened in the same tab): good once, for that address's site
+    if (m.carry) { let ok = false; try { const t = me && !port.sender.frameId ? await chrome.tabs.get(me.id) : null; const to = String(m.carry); if (t && await goesWith(t.url, to)) { await gate.pass(me.id, gate.siteOf(to)); ok = true; } } catch {} port.postMessage({ id, done: true, ok }); return; }
+    // everything of the person's (to see, export, delete): on the extension's own page, opened here; a page never gets it through the bridge
+    if (m.yours) { try { await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#yours'), ...(me ? { openerTabId: me.id, index: me.index + 1 } : {}) }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
     if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
     if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }
@@ -286,7 +332,9 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.wallcast) { const w = me ? (await wallFrames(me.id)).map(([, f]) => f) : []; if (!w.length) return; const fromId = port.sender.frameId || 0; const level = m.wallcast.level || 'element';
       const here = pathOf(fromId ? m.wallcast.from || '' : me.url); const all = [{ id: 0, url: me.url }, ...w];
       for (const f of all) { if (f.id === fromId) continue; if (level === 'element' && pathOf(f.url) !== here) continue; chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: f.id }).catch(() => {}); } return; }
-    if (m.relay) { const p = me && (await partnerOf(me.id)); if (p != null) chrome.tabs.sendMessage(p, { __slRelay: m.relay }).catch(() => {}); return; }
+    // (to the other pane of the split: its run's steps and its scroll. A change is never passed on this way: those go between the frames of
+    // one tab's wall only, below)
+    if (m.relay) { if (/^wall-/.test(String(m.relay?.type || ''))) return; const p = me && (await partnerOf(me.id)); if (p != null) chrome.tabs.sendMessage(p, { __slRelay: m.relay }).catch(() => {}); return; }
     if (m.splitState) { port.postMessage({ id, done: true, on: inSplit(me && (await chrome.tabs.get(me.id).catch(() => null))) }); return; }
     // `single`: this page goes on alone, the active tab at 100% (the design picked in the gallery of more designs)
     if (m.unsplit) { try { const t = me && (await chrome.tabs.get(me.id)); if (!inSplit(t)) throw new Error('This page is not in a split view.'); await chrome.tabs.unsplit(t.splitViewId);
@@ -321,6 +369,8 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       const api = await apiBase(); let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); }
       const toApi = u.origin === new URL(api).origin; let req;
       if (toApi && OWN_ROUTES.has(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length))) throw new Error('That is the extension\'s own to ask.');
+      // what a page asks of the server is about its own site, and never what is the person's own across sites (gate.js)
+      if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: typeof init?.body === 'string' ? init.body : '', senderUrl: port.sender?.url || me?.url || '', api }); if (bad) throw new Error(bad); }
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
         req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); checkFirst(rt, req); await accessFirst(rt, req, me);
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }

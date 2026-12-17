@@ -1798,9 +1798,13 @@
       on('save', () => memChange('memory/taste/decide', { key: t.key, decision: 'edit', says: row.querySelector('textarea').value }, 'Changed: your taste, in your words.'));
       on('del', () => { if (memSure(k)) memChange('memory/taste/decide', { key: t.key, decision: 'delete' }, 'Deleted, with everything it was learned from.'); }); });
     d.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => memChange('memory/taste/answer', { key: q.key, pick: b.dataset.q }, 'Thank you: asked once, kept.'); });
-    const ex = d.querySelector('[data-m=export]'); if (ex) ex.onclick = memExport;
-    const wipe = d.querySelector('[data-m=wipe]'); if (wipe) wipe.onclick = () => { if (memSure('all')) memChange('memory/forget', { all: true }, 'Everything of yours is deleted. What is agreed for the site stays the site\'s.'); }; }
+    // with the extension, everything of the person's (across sites) is seen, exported and deleted on the extension's own page: a site's page
+    // cannot ask for it (its scripts could), so both buttons open that page
+    const ex = d.querySelector('[data-m=export]'); if (ex) ex.onclick = BR ? memYours : memExport;
+    const wipe = d.querySelector('[data-m=wipe]'); if (wipe) wipe.onclick = BR ? memYours : () => { if (memSure('all')) memChange('memory/forget', { all: true }, 'Everything of yours is deleted. What is agreed for the site stays the site\'s.'); }; }
   // everything of the person's, as one file: their memory (records, pages, findings, intents, taste, browsers), and what they see of the site's
+  async function memYours() { const r = await bridgeReq({ yours: true }); if (forwardedOut || !MEM.el) return; track('memory', { yours: true, ok: !r?.error });
+    memDraw(r?.error ? 'Open the Stardust extension\'s options to export or delete everything of yours.' : 'Opened in a tab of its own: everything of yours is exported and deleted from Stardust\'s own page, never from a site\'s.'); }
   async function memExport() { const [mine, taste] = await Promise.all([api('memory/mine', {}).catch((e) => ({ error: String(e?.message || e) })), api('memory/taste', {}).catch(() => null)]); if (forwardedOut) return;
     const file = { exported: new Date().toISOString(), page: pageUrl(), mine, taste, site: MEM.data && !MEM.data.error ? { repo: MEM.data.repo, items: MEM.data.items } : null };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`; a.dataset.slChrome = '';
@@ -3845,7 +3849,7 @@
     // 4. the draft has its own URL: the live page is never shown changed. The draft picks the run up from here.
     step(RUN_STEPS[3]); await sleep(400 * PACE); if (forwardedOut) { runBusy = false; return; }
     const prior = lines.slice(0, 3).map(({ title, detail, swatches }) => ({ title, detail, swatches }));
-    location.href = `${copyUrl(rd.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-run=${encodeURIComponent(JSON.stringify(prior))}`; }
+    await carryTo(`${copyUrl(rd.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-run=${encodeURIComponent(JSON.stringify(prior))}`); }
   // a scan line sweeps the page down to the end of its content (not scrollHeight: the scan line itself stretches that); each block is outlined with its name as the scan reaches it
   async function scanPage(onCount, tempo = 1) { const layer = pageLayer(); const blocks = pageBlocks(); const marks = new Map();
     const scan = document.createElement('div'); scan.style.cssText = 'position:absolute;left:0;right:0;height:120px;margin-top:-120px;background:linear-gradient(180deg,rgba(13,153,255,0),rgba(13,153,255,.14));border-bottom:2px solid #0d99ff'; layer.appendChild(scan);
@@ -4414,7 +4418,7 @@
         if (!DR.split) { console.info('[stardust live] no split view:', sp.error); S.barOff = false; render(); } }
       if (st.kind === 'build' && !DR.split) { // no split view: the prototype opens at its own URL in this tab (the live page is never shown changed) and the run continues there
         drDetail(li, 'Opening the prototype'); await sleep(1200); if (forwardedOut) { DR.busy = false; return; } const info = { ask, ms: performance.now() - t0, at: Date.now(), blocks, from: i };
-        location.href = `${copyUrl(run.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-direct=${encodeURIComponent(JSON.stringify(info))}`; return; }
+        await carryTo(`${copyUrl(run.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-direct=${encodeURIComponent(JSON.stringify(info))}`); return; }
       if (st.kind === 'build') { drDetail(li, 'Waiting for the new page'); const ok = await Promise.race([DR.ready.then(() => true), sleep(60000).then(() => false)]); if (forwardedOut) { DR.busy = false; return; }
         if (!ok) { drDetail(li, 'The new page did not open.'); runState(c, 'err'); clearInterval(DR.timer); DR.busy = false; return; }
         await sleep(Math.max(0, 1000 - (performance.now() - DR.splitAt))); if (forwardedOut) { DR.busy = false; return; }
@@ -4433,6 +4437,9 @@
   // stays what the redesigns are compared with
   const holdCarousels = () => document.querySelectorAll('.cmp-carousel').forEach((c) => { c.querySelector('.cmp-carousel__action--pause')?.click(); c.querySelector('.cmp-carousel__indicator')?.click(); });
   const bridgeReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
+  // this tab goes on to a draft's address with the overlay: with the extension, its background is told first (it alone decides where the
+  // overlay comes: nothing in an address starts it), then the tab goes there
+  const carryTo = async (href) => { if (BR) await Promise.race([bridgeReq({ carry: new URL(href, location.href).href }), sleep(1500)]); location.href = href; };
   const splitOpen = (url, zoom) => bridgeReq({ split: { url: url || null, zoom } }).then((r) => { if (!r.error) { S.split = true; render(); } return r; });
   // whether this page is in a split view already (the icon lights; a click on it unsplits); the extension says again whenever that changes
   if (BR) bridgeReq({ splitState: true }).then((r) => { if (r.on) { S.split = true; render(); } });
@@ -6510,6 +6517,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const manual = (script?.dataset && 'manual' in script.dataset) || window.__SL_MANUAL; const initial = opt(fromPage());
   // In forwarded mode this page copy is the one whose forwarding path carries the host's sign-in; replacing it with the extension would lose that
   // route. Other site-installed copies still step aside as before.
-  if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) document.dispatchEvent(new CustomEvent('stardust:extension-wanted'));
+  // The extension comes only on a site the person turned on (or a tab it opened): elsewhere it says no (stardust:extension-declined), and the
+  // site's own copy mounts as it would without the extension; a click on the extension's icon then shows and hides that copy
+  if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) {
+    document.addEventListener('stardust:extension-declined', () => { if (!window.__SL_BRIDGE && !window.__stardustLive) start(initial); }, { once: true });
+    document.dispatchEvent(new CustomEvent('stardust:extension-wanted')); }
   else if (!manual) start(initial);
 })();

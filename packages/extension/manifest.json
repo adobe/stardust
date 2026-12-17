@@ -40,6 +40,7 @@
     "activeTab",
     "storage",
     "declarativeNetRequest",
+    "contextMenus",
     "offscreen"
   ],
   "host_permissions": [
