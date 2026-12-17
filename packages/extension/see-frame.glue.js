@@ -16,6 +16,8 @@
 // There it draws a draft on the page as the board does, measures it as the gate and the review do, and pictures it: the page's own elements
 // redrawn by the browser from their computed styles (an SVG drawn on a canvas), whole, at the frame's width, nothing scrolled. It holds no
 // session, no token and no way to the extension: it answers its own page's frame parent, and only when that is the extension's page.
+// A third place, on request: the page the overlay is on (the background puts it there when the overlay asks, with window.__slSeeHere set),
+// where it does one thing: picture one element of the page as the browser draws it, for a board's own cells. Nothing else wakes there.
 (() => {
 const PV = {}; // (the board's state: here only what the shared code keeps of what it asked the site)
 const XHTML = 'http://www.w3.org/1999/xhtml';
@@ -23,8 +25,8 @@ const ancestors = (() => { try { return [...location.ancestorOrigins]; } catch {
 // this extension's own address, read from where this script was loaded (a page's script cannot be told it another way)
 const SELF = (() => { const m = /chrome-extension:\/\/([a-p]{32})\//.exec(String(new Error().stack || '')); return m ? `chrome-extension://${m[1]}` : ''; })();
 const HIDDEN = window !== window.top && !!SELF && ancestors.length > 0 && ancestors[ancestors.length - 1] === SELF; // in the offscreen document's frame, or a frame inside it
-const DIRECT = HIDDEN && ancestors.length === 1; const TAB = window === window.top && window.__slSeeTab === true;
-if (!HIDDEN && !TAB) return;
+const DIRECT = HIDDEN && ancestors.length === 1; const TAB = window === window.top && window.__slSeeTab === true; const HERE = !HIDDEN && !TAB && window.__slSeeHere === true;
+if (!HIDDEN && !TAB && !HERE) return; if (HERE && window.__slSeePicture) return;
 // <parts> (build.mjs puts the overlay's shared code here)
 
 // A page nobody looks at draws no frames: what a site's code waits for from the screen never comes (an animation frame, "this is in view",
@@ -38,7 +40,7 @@ if (HIDDEN || TAB) { window.requestAnimationFrame = (cb) => setTimeout(() => cb(
     unobserve(el) { this.els.delete(el); } disconnect() { this.els.clear(); } takeRecords() { return []; } };
   window.IntersectionObserver = make(); const RO = make(); RO.resizes = true; window.ResizeObserver = RO; }
 const resized = () => { for (const o of observers) if (o.constructor.resizes) o.tell([...o.els]); };
-if (!DIRECT && !TAB) return; // a frame inside the page's frame: drawn like the rest of the page, asked nothing
+if (!DIRECT && !TAB && !HERE) return; // a frame inside the page's frame: drawn like the rest of the page, asked nothing
 
 const main = () => document.querySelector('main');
 const words = (e) => String(e?.message || e).slice(0, 160);
@@ -76,6 +78,14 @@ const API = {
     return { what: pc.what, findings: pvPieceFindings(pc, v.slug, dev), rect: r.width > 8 && r.height > 8 ? { x: Math.max(0, Math.round(r.left + scrollX)), y: Math.max(0, Math.round(r.top + scrollY - 16)), w: Math.round(Math.min(r.width, innerWidth)), h: Math.round(Math.min(r.height + 32, 1600)) } : null }; }); },
   async measured({ labels }) { const area = main() || document.body; return Object.fromEntries((labels || []).map((l) => [l, measureArea(area, l)])); },
   async picture({ rects, max }) { return picture(rects || [], max || 1000); },
+  // A block's change on this page before its code is saved (the overlay's Save code card): the new looks and the revisions' styles on the
+  // page, each look put on the block's instances as an author would, the revisions' behaviour run, then what the pieces show at this width
+  async blockCheck({ block, looks, revisions, js, dev, label }) { await settled(); const made = { looks: looks || [], blocks: (revisions || []).map((r) => ({ name: block, css: r.css || '' })) }; made0 = made; await dressed(made);
+    const inst = [...document.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of made.looks) x.classList.add(l.class);
+    if (js) { const sc = document.createElement('script'); const nonce = document.querySelector('script[nonce]')?.nonce || document.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(window);
+      try { sc.textContent = tp ? tp.createScript(js) : js; document.body.append(sc); } catch {} await pause(400); }
+    await drawnOut(); const findings = []; for (const pc of pvPieces(document, { looks: made.looks, blocks: [] })) findings.push(...pvPieceFindings(pc, label, dev));
+    return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings }; },
 };
 
 // ---------- the page pictured by the browser: its elements redrawn from their computed styles in an SVG, drawn on a canvas ----------
@@ -167,6 +177,15 @@ async function picture(rects, max) { if (!rects.length) return []; const W = doc
     const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext('2d'); g.fillStyle = ground; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.82).split(',')[1] || null; } catch { return null; } }); }
 
+// one element of the page on its own, as the browser draws it: its copy at the size it is laid out at, on the ground it stands on (JPEG, base64)
+async function pictureEl(el, max) { const w = Math.ceil(el.offsetWidth || el.getBoundingClientRect().width), h = Math.min(16000, Math.ceil(el.offsetHeight || el.getBoundingClientRect().height)); if (w < 8 || h < 8) return null;
+  const root = await copyOf(el); if (!root) return null; Object.assign(root.style, { position: 'static', margin: '0', transform: 'none', left: 'auto', top: 'auto', right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px`, opacity: '1', visibility: 'visible' });
+  const css = await fontsOf().catch(() => ''); let ground = '#fff'; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) { ground = c; break; } }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><style><![CDATA[${css.replace(/]]>/g, '')}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
+  const img = new Image(); img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; await img.decode(); const k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext('2d'); g.fillStyle = ground; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82).split(',')[1] || null; }
+if (HERE) { window.__slSeePicture = (el, max = 1200) => pictureEl(el, max).catch(() => null); return; }
 // ---------- asked and answered ----------
 const answer = async (fn, args) => { if (!Object.hasOwn(API, fn)) throw new Error('No such step.'); return API[fn](args || {}); };
 if (TAB) { window.__slSee = { call: (fn, args) => answer(fn, args).then((result) => ({ result }), (e) => ({ error: words(e) })) }; return; }

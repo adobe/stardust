@@ -14,7 +14,8 @@
 // code) through an env that opens one page at a time, so two routes run the same steps: the offscreen document's hidden frames (see-host.js)
 // and, when a page cannot be seen there, a background tab under Chrome's screenshot command (see.js). Nothing here knows which.
 //   env.open(url, dev) → { call(fn, args, ms), grow(height), picture(rects, max), reload(), close() }, or throws Blocked
-//   job: { url, made, base, drafts: [{ slug, draft, html | url, from, looks, blocks }], gate, review: { pieces, total, each }, original: { pictures, phone } }
+//   job: { url, made, base, drafts: [{ slug, draft, html | url, from, looks, blocks }], gate, review: { pieces, total, each }, original: { pictures, phone },
+//          block: { name, pages: [{ url, label }], looks, revisions, js } }
 export const WIDTHS = { desktop: 1440, phone: 390 }; export const HEIGHTS = { desktop: 900, phone: 844 };
 // the most a page's frame grows to (a page longer than this is measured and pictured to here)
 export const TALLEST = 16000;
@@ -44,7 +45,20 @@ async function opened(env, url, dev, d, made) { const f = await env.open(url, de
     return { f, height: Math.min(TALLEST, h) }; }
   catch (e) { await f.close().catch(() => {}); throw e; } }
 
+// A block's change on the pages it is on, before its code is saved: each page at each width, the change put on it there, what its pieces
+// show. A page that is not the site's in the frame is said for that page; the others are still checked
+async function runBlock(b, env, say) { const out = {};
+  for (const pg of b.pages) { const got = { instances: 0, replayed: 0, findings: [] }; say(`Checking the ${b.name} block on ${pg.label || 'its page'}…`);
+    for (const dev of ['desktop', 'phone']) { const f = await env.open(pg.url, dev);
+      try { let st = await f.call('state', {}, 20000); if (!st.site) { await new Promise((ok) => setTimeout(ok, 3000)); await f.reload(); st = await f.call('state', {}, 20000); } if (!st.site) throw new Blocked(`the hidden frame shows another page than the site's${st.title ? ` ("${st.title}")` : ''}`);
+        const r = await f.call('blockCheck', { block: b.name, looks: b.looks, revisions: b.revisions, js: b.js, dev, label: pg.label || '' }, 90000);
+        if (dev === 'desktop') { got.instances = r.instances; got.replayed = r.replayed; } got.findings.push(...(r.findings || [])); }
+      finally { await f.close().catch(() => {}); } }
+    got.findings = [...new Set(got.findings)]; out[pg.url] = got; }
+  return out; }
+
 export async function runSee(job, env) { const t0 = Date.now(); const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
+  if (job.block) { out.block = await runBlock(job.block, env, say); if (!job.gate && !rv && !job.original) { out.ms = Date.now() - t0; return out; } }
   const drafts = job.drafts || []; const devs = job.gate || (rv && rv.pieces) || job.original?.phone ? ['desktop', 'phone'] : ['desktop'];
   if (job.gate) out.gate = { desktop: {}, phone: {} }; if (rv) out.review = { pieces: [], pages: [], measured: {} }; let pics = 0; const pagePics = {};
   for (const dev of devs) { say(`${job.gate ? 'Checking' : 'Looking at'} ${drafts.length ? `the draft${drafts.length === 1 ? '' : 's'}` : 'the page'} on a ${dev}…`);

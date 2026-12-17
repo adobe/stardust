@@ -41,6 +41,12 @@ describe('what a page may ask to have looked at', () => {
     // nothing asked, or a gate with nothing to check
     assert.equal(jobOf({ drafts: [draft('x')] }, PAGE, siteKey), null); assert.equal(jobOf({ gate: true, drafts: [] }, PAGE, siteKey), null); assert.equal(jobOf(null, PAGE, siteKey), null);
     assert.deepEqual(jobOf({ original: { pictures: 9 }, drafts: [] }, PAGE, siteKey).original, { pictures: 4 }); });
+  test('a block\'s change checked on its pages: the pages of this site only, three at most, the change cut to shape', () => {
+    const b = { name: 'cards', pages: [{ url: `${PAGE}a`, label: 'A' }, { url: 'https://sl-x--web--acme.aem.page/b#y', label: 'B' }, { url: `${PAGE}c` }, { url: `${PAGE}d` }], looks: [{ block: 'cards', class: 'calm', css: '.cards.calm{gap:8px}', js: '', extra: 1 }], revisions: [{ css: '.cards{color:red}', ops: ['x'] }], js: 'run()' };
+    const j = jobOf({ block: b, drafts: [] }, PAGE, siteKey); assert.deepEqual(j.block, { name: 'cards', pages: [{ url: `${PAGE}a`, label: 'A' }, { url: 'https://sl-x--web--acme.aem.page/b', label: 'B' }, { url: `${PAGE}c`, label: '' }], looks: [{ block: 'cards', class: 'calm', css: '.cards.calm{gap:8px}', js: '' }], revisions: [{ css: '.cards{color:red}' }], js: 'run()' });
+    assert.deepEqual(originsOf(j), ['https://main--web--acme.aem.page', 'https://sl-x--web--acme.aem.page']);
+    assert.equal(jobOf({ block: { ...b, pages: [{ url: 'https://www.example.com/' }] }, drafts: [] }, PAGE, siteKey), null, 'a page of another site: no look');
+    assert.equal(jobOf({ block: { ...b, name: 'Not A Block' }, drafts: [] }, PAGE, siteKey), null); assert.equal(jobOf({ block: { ...b, pages: [] }, drafts: [] }, PAGE, siteKey), null); });
 });
 
 describe('the rule that lets a site into the hidden frames', () => {
@@ -95,6 +101,13 @@ describe('the steps of a look', () => {
     const env = fakeEnv((url) => ({ noPictures: true })); const open = env.open; let n = 0; env.open = async (u, d) => { n += 1; const k = n; const f = await open(u, d); const call = f.call; f.call = async (fn, a) => { const r = await call(fn, a); return fn === 'measured' && k > 1 ? { [a.labels[0]]: [...r[a.labels[0]], `${a.labels[0]}: only on the draft`] } : r; }; return f; };
     const r = await runSee({ url: PAGE, made, base: null, drafts: [draft('a')], review: { pieces: 12, total: 18, each: 4 } }, env);
     assert.deepEqual(r.review.measured, { a: ['a: only on the draft'] }); assert.equal(r.review.pieces.filter((p) => p.data).length, 0); assert.deepEqual(r.review.pages, [{ slug: 'a', pictures: [] }]); assert.equal(r.review.pieces[0].findings.length, 1); });
+  test('a block\'s change on its pages: each page at both widths, its findings together; a page that is not the site\'s stops the look', async () => { const log = []; const calls = [];
+    const env = { open: async (url, dev) => { log.push(`open ${dev} ${url}`); return { call: async (fn, args) => { if (fn === 'state') return { site: !url.includes('gone'), title: 'Sign in' }; calls.push([fn, args.dev, args.block, args.label]); return { instances: 2, replayed: dev === 'desktop' ? 1 : 0, findings: [`${args.label}, the new look calm of cards (${dev}): x`, 'the same on both'] }; }, reload: async () => { log.push('reload'); }, close: async () => { log.push('close'); } }; } };
+    const block = { name: 'cards', pages: [{ url: `${PAGE}a`, label: 'A' }, { url: `${PAGE}b`, label: 'B' }], looks: [{ block: 'cards', class: 'calm', css: '' }], revisions: [], js: '' };
+    const r = await runSee({ url: PAGE, made, drafts: [], block }, env); assert.deepEqual(Object.keys(r).sort(), ['block', 'ms']);
+    assert.deepEqual(r.block[`${PAGE}a`], { instances: 2, replayed: 1, findings: ['A, the new look calm of cards (desktop): x', 'the same on both', 'A, the new look calm of cards (phone): x'] });
+    assert.deepEqual(log.filter((l) => /^open/.test(l)), [`open desktop ${PAGE}a`, `open phone ${PAGE}a`, `open desktop ${PAGE}b`, `open phone ${PAGE}b`]); assert.equal(log.filter((l) => l === 'close').length, 4); assert.deepEqual(calls[1], ['blockCheck', 'phone', 'cards', 'A']);
+    await assert.rejects(runSee({ url: PAGE, made, drafts: [], block: { ...block, pages: [{ url: `${PAGE}gone`, label: 'G' }] } }, env), (e) => e.blocked === true && /Sign in/.test(e.message)); });
   test('the page as it is, before a run: its pictures only, on a desktop; a base that is a draft is drawn first', async () => { const env = fakeEnv(() => ({ height: 5000 }));
     const r = await runSee({ url: PAGE, made: { looks: [], blocks: [] }, base: { html: '<main><div></div></main>', made }, drafts: [], original: { pictures: 3 } }, env);
     assert.deepEqual(r.original.map((x) => x.part), ['the top', 'further down', 'the bottom']); assert.deepEqual(env.log.filter((l) => /^(open|draw)/.test(l)), [`open desktop ${PAGE}`, 'draw desktop']); });
