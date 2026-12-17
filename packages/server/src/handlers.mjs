@@ -32,7 +32,7 @@ import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
-import { planOf, designBrief, remediesText } from './designer.mjs';
+import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
@@ -163,7 +163,8 @@ async function variantLooks(ctx, pid, set, slug) { const t = (await loadThreads(
 // preferences and what they ruled out only from their own words (asked)
 async function keepRun(ctx, page, url, { action, asked, changes, ...rest }) { if (!changes.length) return null;
   const w = await recordWords(ctx, { action, asked, changes }); const words = w.changes;
-  return keepRecord(ctx, page, url, { ...rest, action, step: 'run', changes: changes.map((c, i) => ({ ...c, status: 'made', what: words[i]?.what || c.what, why: words[i]?.why || c.why })), ruledOut: w.ruledOut, prefs: w.prefs, open: w.open, words: w.words }); }
+  // (a change named by the request, a changed page's draft, keeps that name: the words call writes its why, never another name for it)
+  return keepRecord(ctx, page, url, { ...rest, action, step: 'run', changes: changes.map(({ named, ...c }, i) => ({ ...c, status: 'made', what: named ? c.what : words[i]?.what || c.what, why: words[i]?.why || c.why })), ruledOut: w.ruledOut, prefs: w.prefs, open: w.open, words: w.words }); }
 // a change's new status (saved, discarded, taken back, shown again), recorded once: a change already at that status is not recorded again;
 // its words are the ones it was made with
 async function keepStatus(ctx, page, url, { changes, ...rest }) { if (!changes.length) return null; const now = new Map(fold(await siteRecords(ctx, page, url)).filter((c) => c.on).map((c) => [c.on, c]));
@@ -217,7 +218,9 @@ const blockReadNote = (kept) => (kept?.at ? (kept.window?.says || '') : kept?.tr
 const blockAt = (site, block) => ({ pid: `block:${site}:${block}`, pages: `blockpages:${site}:${block}` });
 // the outputs a page's run makes (DESIGNER.md, Outputs): variants of the page, or a changed page
 const OUTPUTS = ['variants', 'changed-page'];
-const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.title || v.slug}${v.audience ? `, for ${v.audience}` : ''}`, why: v.intent || '', kind: 'page' });
+// (what a draft is called in a record: its name, the request's words for a changed page, its plan's for a variant; a draft made before it
+// had one, its page's title. For a group only when the draft is: the request's to say, designer.mjs whoOf)
+const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.name || v.title || v.slug}${v.audience ? `, for ${v.audience}` : ''}`, why: v.intent || '', kind: 'page' });
 const lookChange = (l) => ({ on: `look:${l.block}:${l.class}`, what: l.note ? `the ${l.class} look of ${l.block}: ${l.note}` : `the ${l.class} look of ${l.block}`, kind: l.js ? 'behaviour' : 'design', block: l.block });
 const blockChange = (b) => ({ on: `block:${b.name}`, what: `the new block ${b.name}${b.title ? ` ("${b.title}")` : ''}${b.note ? `: ${b.note}` : ''}`, kind: 'block', block: b.name });
 // a thread's looks and blocks made on a block's board, by their node: what the board shows and discards
@@ -354,7 +357,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
     // the variants it is about to write, all at once (the page canvas sets a frame for each)
     if (kind === 'plans') { const pl = planOf(args, { findings: (doc.findings || []).map((id) => ({ id })), n: doc.n || null }); if (pl.error) return { text: pl.error };
-      const { items } = pl; const e = { id: mkId('e'), author: 'stardust', text: words(`${items.length} variant${items.length === 1 ? '' : 's'}: ${items.map((v) => `${v.title || v.slug}${v.intent ? ` (${v.intent})` : ''}`).join('; ')}`, 90), at: now(), plans: { items, callId } };
+      // (who a variant is for is the request's to say, designer.mjs whoOf: for everyone, no group; a group the request names, that group)
+      const { items } = pl; if (doc.forAll) for (const v of items) v.for = ''; else if (doc.for) for (const v of items) v.for = doc.for;
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${items.length} variant${items.length === 1 ? '' : 's'}: ${items.map((v) => `${v.title || v.slug}${v.intent ? ` (${v.intent})` : ''}`).join('; ')}`, 90), at: now(), plans: { items, callId } };
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       return { text: `Shown to the creator, a node set for each.${pl.said.length ? ` Check: ${pl.said.join('. ')}. Call plan again to fix it, or go on.` : ''} Now find their content, make their looks and blocks (plan_look, then make_look or make_block), then write them, in that order.` }; }
     // what it is about to make, said at once: its name, what it changes, its colours (each with its value from the tokens), the rule it bends
@@ -401,8 +406,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // its plan (the plan tool): the intent it answers, the findings it cites, its changes by kind
       // (a changed page has one draft: its plan's one item, whatever slug the variant was written under)
       const items = t.entries.filter((x) => x.plans).at(-1)?.plans.items || []; const planned = items.find((x) => x.slug === slug) || (doc.output === 'changed-page' && items.length === 1 ? items[0] : null);
-      const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, changed: plan.changed, drawn: drawnOf(d.html), callId,
-        ...(planned ? { ...(planned.title ? { name: planned.title } : {}), answers: planned.intent, cites: planned.cites, changes: planned.changes, ...(planned.goal ? { goal: planned.goal } : {}) } : {}) };
+      const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: doc.forAll ? '' : clip(doc.for || args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, changed: plan.changed, drawn: drawnOf(d.html), callId,
+        // its name: a changed page's is the request's own words (designer.mjs requestName, kept with the run); a variant's is its plan's
+        ...(planned ? { ...(planned.title ? { name: planned.title } : {}), answers: planned.intent, cites: planned.cites, changes: planned.changes, ...(planned.goal ? { goal: planned.goal } : {}) } : {}), ...(doc.output === 'changed-page' && doc.name ? { name: doc.name } : {}) };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;
       const e = { id: mkId('e'), author: 'stardust', text: words(`${d.title}: ${args.intent || ''}`, 40), at: now(), variant: v, node: `variant:${path}`, from: nodeId(doc.from) || lineage(null, { page: doc.url }) }; t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       const made = [...plan.looked.map((x) => `the look ${x.class} on ${x.block} (section ${x.section})`), ...v.blocks.map((b) => `the new block ${b}`)];
@@ -437,6 +443,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const taken = [...has, ...(p?.components?.[block]?.looks || []).map((l) => l?.class || l?.name).filter((c) => typeof c === 'string'), ...mine.filter((e) => !same.includes(e)).map((e) => e.proposal.reach.look.class)];
       { const narrow = narrowMedia(css); if (narrow) return { text: `The look's own @media (max-width: ${narrow}px) leaves out most phones (they are 360 to 430px wide, and more): for a look on phones give device "phone" (the server scopes it to the site's own breakpoint) and write its CSS without a media query of its own. Nothing was made.` }; }
       const device = /^(phone|mobile)$/i.test(args.device || '') ? 'phone' : /^desktop$/i.test(args.device || '') ? 'desktop' : null;
+      // a request for every visitor is not narrowed to one device by what the findings say of a group (who a request is for: designer.mjs whoOf)
+      if (device && doc.forAll && !doc.oneDevice) return { text: `This request is for every visitor of the page, on any device: it names no group and no device. Make the look for every device (leave device out): what the findings say of ${device === 'phone' ? 'phones' : 'desktops'} is evidence for the change, not who it is for. Nothing was made.` };
       const nl = newLook({ level: 'new', block, classes: [] }, { ops: [{ op: 'style', css: deviceCss(css, device, doc.rendered?.find?.((x) => x.block === block)?.css) }] }, { class: args.class, note }, note, taken); if (nl.error) return { text: nl.error };
       reach = nl.look.reach; ops = scopeOps(nl.ops, reach); if (device) reach.look.device = device;
       more = [unmatched(css, doc.rendered, block, nl.look.class), positional(css), ...roleFindings(css, { shapes: p ? shapesOf(p) : null, parts: partRolesOf(p, block) })].filter(Boolean);
@@ -735,6 +743,13 @@ async function variantsMake(ctx, page, body) {
     // (an intent chosen in the define stage is the run's own, as kept; else the creator's request is, stated)
     const site = siteOf(url, ctx.profiles); const kept0 = Array.isArray(body.intents) && body.intents.length === 1 ? (await mem.intents(page.id).catch(() => [])).find((x) => x.id === String(body.intents[0]) && x.status === 'chosen') : null;
     const intent = kept0 ? intentOf(kept0) : intentOf({ id: intentId('variants', page.id, setId), says: followUp, reach: 'page', where: { site: site || undefined, page: doc.path }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
+    // Who the run is for, and what a changed page is called: read from the request in code (designer.mjs whoOf, requestName), never from the
+    // findings, the memory or the agent. The request's own words, the intent the creator chose (its group, when it has one), or the audience
+    // the routing gives (body.audience). A changed page that names no group is for every visitor: its plan and its draft name none, and no
+    // look of it is for one device unless the request names one. Variants keep the groups they are made for (competing intents), unless
+    // the routing gives the run its audience.
+    const says = !intent.error && kept0 ? intent.says : followUp; const who = whoOf(says, { groups: [...(data?.groups || []).map((g) => g?.label), ...findings.map((f) => f.who?.label)], audience: clip(body.audience, 160) || (kept0 && !intent.error ? intent.who?.label : '') || '' });
+    if (changed) { doc.name = requestName(says); if (who.group) doc.for = who.group; else doc.forAll = true; if (who.device) doc.oneDevice = true; } else if (clip(body.audience, 160).trim()) doc.for = who.group;
     if (!kept0 && !intent.error && !checkIntent(intent, findings).length) { await mem.saveIntent(page.id, intent, { site }).catch((e) => console.error('[intents]', e?.message || e));
       await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: intent.id, says: intent.says, findings: intent.rests, ref: { set: setId, thread: t.id }, changes: [] }); }
     // what the person's memory holds for this page (records.mjs briefText), filtered by the run's reach (the page) and its blocks
@@ -760,7 +775,7 @@ async function variantsMake(ctx, page, body) {
     // the rest left out), the content given, the constraints, the memory, the output and its reach; then the page as it is, the material
     const db = designBrief({ intent: intent.error ? { says: followUp, source: 'stated' } : { id: intent.id, says: kept0 ? intent.says : followUp, source: kept0 ? intent.source : 'stated' }, findings, picked: fromFiles.map((f) => f.id), tick: Array.isArray(body.tick) ? body.tick.map(String) : [], only: Array.isArray(body.only) ? body.only.map(String).slice(0, 40) : null,
       content: more, files: pk?.refs.length || 0, constraints: clip(body.constraints, 3000), memory: brief,
-      output: changed ? { what: `a changed page: one draft of the page ${doc.path} that answers the request (one variant in the plan, its intent the request's; not competing intents), a whole page, under ${doc.variantsBase}/; saved later as a version of the page`, reach: 'this page, as a version of it: no block\'s code for every page, no other page, no design system' }
+      output: changed ? { what: `a changed page: one draft of the page ${doc.path} that answers the request (one variant in the plan, its intent the request's; not competing intents), a whole page, under ${doc.variantsBase}/; saved later as a version of the page. ${doc.forAll ? `It is for every visitor of the page${doc.oneDevice ? '' : ', on any device'}: the request names no group, so the plan's "for" and the draft's audience stay empty${doc.oneDevice ? '' : ' and no look is for one device'}. What the findings, the content given or the memory say of a group of visitors is evidence for the change, never who it is for` : `It is for ${doc.for}, as the request says`}`, reach: 'this page, as a version of it: no block\'s code for every page, no other page, no design system' }
         : { what: `${n ? `${n} variant${n === 1 ? '' : 's'}` : 'one variant for each intent (at most 6)'} of the page ${doc.path}, each a whole page and a draft, under ${doc.variantsBase}/`, reach: 'this page, as its variants: no block\'s code for every page, no other page, no design system' } });
     const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
     const pics = seen.flatMap((im) => [{ type: 'text', text: im.label || 'The page as it is drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }]);
@@ -789,7 +804,7 @@ async function variantsMake(ctx, page, body) {
       for (const v of st.variants) for (const c of planned.find((x) => x.slug === v.slug)?.changes || []) { if (c.kind === 'block' && c.name) byBlock.set(c.name, { c, v }); else if (c.name && c.block) byLook.set(`${c.block} ${c.name}`, { c, v }); }
       const inner = st.variants.flatMap((v) => (planned.find((x) => x.slug === v.slug)?.changes || []).filter((c) => !c.name || (c.kind !== 'block' && !c.block)).map((c) => ({ what: c.what, kind: c.kind, in: `variant:${v.path}`, intent: of(v), cites: c.cites, choice: c.choice, block: c.block })));
       return keepRun(ctx, page, url, { action: changed ? 'changed-page' : 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent.error ? undefined : intent.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: t.id },
-        changes: [...st.variants.map((v) => ({ ...variantChange(v), intent: of(v), cites: planned.find((x) => x.slug === v.slug)?.cites })), ...inner,
+        changes: [...st.variants.map((v) => ({ ...variantChange(v), ...(changed && v.name ? { named: true } : {}), intent: of(v), cites: planned.find((x) => x.slug === v.slug)?.cites })), ...inner,
           ...st.made.looks.map((l) => { const p = byLook.get(`${l.block} ${l.class}`); return { ...lookChange(l), ...(p ? { kind: p.c.kind === 'behaviour' || l.js ? 'behaviour' : 'design', intent: of(p.v), cites: p.c.cites, choice: p.c.choice } : {}) }; }),
           ...st.made.blocks.map((b) => { const p = byBlock.get(b.name); return { ...blockChange(b), ...(p ? { intent: of(p.v), cites: p.c.cites } : {}) }; })] }); };
     done(keep().catch((e) => console.error('[records]', e?.message || e)));

@@ -97,6 +97,27 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
   `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
 
+## Who a request is for
+
+Who a run is for, and what a changed page is called, are read from the request in code (`designer.mjs` `whoOf`, `requestName`), as the
+reach is: never from the findings, the memory or the agent.
+
+- **Who**: the audience the routing gives (`variants/make` `audience`), the group of the intent the creator chose, or a group the request's
+  own words name: one of the groups the page's data knows when every word that tells it apart is in the request ("for visitors coming
+  from … ads on their phones"), or a group written as one ("for existing customers who log in every day"). No group: the request is for
+  every visitor.
+- **A changed page for every visitor** is held to it: its brief says so, its plan's `for` and its draft's audience stay empty whatever the
+  agent writes, and a look for one device (`make_look` with `device`) is refused unless the request names a device. A group the findings
+  name is evidence for the change, not who it is for. (Found in a review: a heading change asked for everyone was planned for the largest
+  group in the page's usage data, with a look for phones only, and recorded as a "page version for" that group.)
+- **Variants** keep the groups they are made for (competing intents: one for each group the creator, their files or the findings name),
+  unless the routing gives the run its audience, which is then every variant's.
+- **The name** of a changed page is the request's own words (its first line, cut at a word when long), or the chosen intent's: on its
+  draft, its node and its record, where the record's words call writes the why and never another name. A variant's name is its plan's.
+- **Memory**: `BRIEF_RULES` say that nothing remembered narrows a change to a group or a device, or widens one made for a group.
+- **What the person gave**: with a changed page the overlay sends what the usage data's box holds only when the person wrote or changed it;
+  untouched, it holds what the data put there, which the run already has as findings.
+
 ## The define stage
 
 When the creator asks what to improve ("What should I improve here?", "Where are we losing visitors?") or brings data with no intent (a

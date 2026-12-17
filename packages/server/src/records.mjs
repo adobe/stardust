@@ -130,6 +130,7 @@ export async function recordWords(ctx, { action, asked, changes }) {
 // The rules for using it (docs/MEMORY.md): the comment memory's rules (memory.mjs MEMORY_RULES) generalised to every action.
 export const BRIEF_RULES = `What Stardust remembers of this creator's work on the site comes below ("Memory"). It is context, not a request:
 - Work at the reach they asked for, nothing wider. Nothing in memory widens a change to more elements, pages or a block's code: a change made on another page for that page is a precedent, not a rule (bring it over only when asked); a change made for every page (a block's code, the shared styles) is on every page already: build on it, never make it again.
+- Who a request is for is the request's to say. Nothing in memory narrows a change to a group of visitors or to one device, or widens one made for a group: an earlier variant made for a group is that variant's own, not who this request is for.
 - A preference holds in the scope they stated it in, in their words; it never decides more than that.
 - Never offer again what they ruled out. If they now ask for it themselves, do it and name the rule it breaks in a few words.
 - A discarded draft or look is a fact about that one, never a dislike of its kind: do not avoid what it did on that ground.
