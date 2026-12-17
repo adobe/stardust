@@ -197,11 +197,13 @@
   const extOp = (name, args = {}, onEvent = null) => (BR && !SERVER_ONLY ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
   // Writes from the extension (docs/WRITES.md): its background writes with the person's own tokens once they say yes in the extension's own
   // card, and the server is told afterwards (variants/written, page/written: where, which branch, which pull request). The server writes
-  // instead (pages/write, pages/code) without the extension, with one that has not these operations or no card for them, with no Adobe token
-  // there (signed in before this, or the browser restarted), or on a page off an Edge Delivery site. A no in the card ends it quietly
-  const EXT_TO_SERVER = /^(no_site|no_confirm|no_token)$/;
+  // instead (pages/write, pages/code) without the extension, with one that has not these operations or no card for them, or on a page off an
+  // Edge Delivery site. A no in the card ends it quietly. With no Adobe token in the extension (the browser was restarted since the sign-in:
+  // it keeps the token in memory only) nothing can write: the server keeps none either, so the person is asked to sign in again (no_token,
+  // from the extension or from the server's own path)
+  const EXT_TO_SERVER = /^(no_site|no_confirm)$/;
   async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
-    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.error) return { error: c.error, code: c.code || '' };
+    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); if (c.error) return { error: c.error, code: c.code || '' };
     return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
@@ -240,8 +242,13 @@
   const authHdr = () => (BR ? {} : withoutSession({ ...XH, ...(AUTH_SESS ? { 'x-sl-session': AUTH_SESS } : {}) })); window.__slAuthHdr = authHdr;
   const EFFORT = O.effort || localStorage.getItem('sl:effort') || '';
   const api = async (route, body, method = 'POST', headers = {}, more = {}) => { const url = `${API}/api/${route}${method === 'GET' ? `?url=${encodeURIComponent(pageUrl())}&space=${SPACE}&sess=${SESS}&board=${BOARD}` : ''}`; const init = { method, ...more, headers: withoutSession({ 'content-type': 'application/json', ...authHdr(), ...headers }), body: method === 'GET' ? undefined : JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...body }) };
-    if (BR) { const r = await viaBridge(url, init, false); if (r.error) throw new Error(r.error); try { return JSON.parse(r.text); } catch { return { error: `HTTP ${r.status}` }; } }
-    const r = await apiFetch(url, init); if (FORWARDED && forwardedOut) return { error: FORWARDED_ENDED }; return FORWARDED ? forwardedJson(r) : r.json(); };
+    if (BR) { const r = await viaBridge(url, init, false); if (r.error) throw new Error(r.error); try { return noTokenSeen(JSON.parse(r.text)); } catch { return { error: `HTTP ${r.status}` }; } }
+    const r = await apiFetch(url, init); if (FORWARDED && forwardedOut) return { error: FORWARDED_ENDED }; return FORWARDED ? forwardedJson(r) : noTokenSeen(await r.json()); };
+  // A write that needs the person's Adobe sign-in and found none (code no_token: the extension keeps it only while the browser is open, and the
+  // server keeps none): with the extension, the way to sign in again, after whatever the save itself says; without it the answer's own words
+  // say what saving needs
+  function signInAgain(words) { if (!BR || FORWARDED) return; setTimeout(() => { if (imsOn && !gated) toast(String(words || 'To save, sign in again.'), 12000, { label: AUTH.label, run: () => imsSignIn() }); }, 60); }
+  const noTokenSeen = (j) => { if (j && j.code === 'no_token') signInAgain(j.error); return j; };
   const apiAddress = (u) => { try { const x = new URL(u instanceof Request ? u.url : u, location.href), b = new URL(`${API}/`, location.href); if (x.origin !== b.origin) return false; if (b.pathname !== '/') return x.pathname === b.pathname.slice(0, -1) || x.pathname.startsWith(b.pathname);
       return x.pathname.startsWith('/api/') || (script?.src && x.pathname === new URL(script.src, location.href).pathname) || API_ASSETS.has(x.pathname); } catch { return false; } };
   const imgCache = {}; async function imgUrl(u) { if (FORWARDED) return forwardedOut && apiAddress(u) ? '' : u;
