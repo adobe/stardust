@@ -1420,9 +1420,14 @@
   // a frame as tall as its page once its pictures are in (its height follows the page, measured again)
   async function pvGrown(key) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key); if (el?._measure) { el._measure(); await pause(300); } }
   const pvPicPath = (im) => { try { return new URL(im.currentSrc || im.src, im.ownerDocument.baseURI).pathname; } catch { return ''; } };
+  // a draft's frame once the draft is drawn in it: a frame redrawn after the review loads the page again and draws the draft once the site has
+  // decorated it, which a heavy page can take a while to do; waited for (15 s at most), drawn again once if it has not come, else as it is
+  async function pvDrawnDoc(v) { const doc = () => { try { return pvWin(v.path)?.document || null; } catch { return null; } }; if (!v.draft) return doc();
+    for (let i = 0; i < 30; i += 1) { const d = doc(); if (d?.querySelector('main > [data-sl-sec]')) return d; if (i === 14) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === v.path); if (el) await pvDrawDraft(el).catch(() => {}); } await pause(500); }
+    return doc(); }
   async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const orig = pvOrigSections(base); const all = new Set(orig.flatMap((x) => [...x]));
     const om = pvWin(base)?.document.querySelector('main'); await pvPicturesSettled(om); await pvGrown(base); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
-    for (const v of vs) { let doc = null; try { doc = pvWin(v.path)?.document || null; } catch {} const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
+    for (const v of vs) { const doc = await pvDrawnDoc(v); const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
       if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { it.undrawn = true; bad.set(v.slug, it); continue; }
       await pvPicturesSettled(doc.querySelector('main')); await pvGrown(v.path);
       // a look: only what its class adds (measured with the class on, then off), on the device it is for
