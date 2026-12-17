@@ -11,8 +11,9 @@
  */
 // Findings and intents: one shape for what any source of evidence observes, and one for what a piece of work is for.
 //   finding  what is observed, where, for whom, how strongly, and from where: { id: 'f_…', source: { kind, id, at }, kind, says, where,
-//            who, numbers: [{ name, value, of, sampled }], strength, quote, measure }. Every source gives findings (usage data, a skill, an
-//            attachment, the creator's words, an audit, an outcome); nothing downstream knows which source a finding came from, except to cite it.
+//            who, numbers: [{ name, value, of, sampled }], strength, quote, measure, about }. Every source gives findings (usage data, a skill,
+//            an attachment, the creator's words, an audit, an outcome); nothing downstream knows which source a finding came from, except to
+//            cite it. An outcome (measures.mjs) says what it is about: the intent, the version, the change, the probe.
 //   intent   what a piece of work is for: { id: 'i_…', says, who, reach, where, rests: [finding ids], goal, source, status }.
 // findingOf / intentOf check one and trim it to its shape (else { error }); checkFindings / checkIntent say what is wrong with a set
 // (figures without their sample, an intent resting on findings that are not there). Today's page data converts to findings one to one:
@@ -43,7 +44,15 @@ export const intentId = (...parts) => `i_${hash(parts.map((p) => String(p ?? '')
 
 const whereOf = (w) => (w && typeof w === 'object' ? obj({ site: str(w.site, 160), page: str(w.page, 300), block: str(w.block, 60), part: str(w.part, 120), selector: str(w.selector, 300) }) : {});
 const whoOf = (w) => (w && typeof w === 'object' && str(w.label, 160) ? obj({ id: str(w.id, 80), label: str(w.label, 160), share: share(w.share), experience: str(w.experience, 160), device: str(w.device, 20), channel: str(w.channel, 80) }) : undefined);
-const measureOf = (m) => (m && typeof m === 'object' && MEASURES.includes(m.kind) ? obj({ kind: m.kind, locate: whereOf(m.locate), target: str(m.target, 200), now: share(m.now) ?? undefined }) : undefined);
+// a measure (DESIGNER.md, Measures): what to count (kind) where (locate), the target in words; a click's destination (to, a path) and the
+// device it is read on narrow it; after's block to clear (below); now: its value today, sampled: on how many views
+const measureOf = (m) => (m && typeof m === 'object' && MEASURES.includes(m.kind) ? obj({ kind: m.kind, locate: whereOf(m.locate), target: str(m.target, 200), to: str(m.to, 300),
+  device: ['mobile', 'desktop'].includes(m.device) ? m.device : undefined, below: m.below && typeof m.below === 'object' ? whereOf(m.below) : undefined, now: share(m.now) ?? undefined,
+  sampled: num(m.sampled) ?? undefined }) : undefined);
+// what an outcome is about (kind outcome): the intent it answers, the version it was read on, the change it measures, its probe, and what
+// its read said (better, worse, the same, or the first number)
+const aboutOf = (a) => (a && typeof a === 'object' ? obj({ intent: IID.test(a.intent || '') ? a.intent : undefined, version: str(a.version, 300), change: str(a.change, 300), probe: str(a.probe, 60),
+  verdict: ['better', 'worse', 'same', 'baseline'].includes(a.verdict) ? a.verdict : undefined }) : undefined);
 const numberOf = (n) => (n && typeof n === 'object' && str(n.name, 120) ? obj({ name: str(n.name, 120), label: str(n.label, 160), from: str(n.from, 160), to: str(n.to, 160), value: num(n.value), of: str(n.of, 120),
   sampled: n.sampled == null ? undefined : num(n.sampled), target: str(n.target, 160), low: n.low === true || undefined, upper: n.upper === true || undefined }) : null);
 
@@ -57,7 +66,7 @@ export function findingOf(x) {
   if (!STRENGTHS.includes(x.strength)) return { error: `A finding is ${STRENGTHS.join(', ')}.` };
   return obj({ id: x.id, source: obj({ kind: s.kind, id: clip(s.id, 160), at: clip(s.at, 40), label: str(s.label, 80), start: str(s.start, 40), end: str(s.end, 40), days: num(s.days) ?? undefined }),
     kind: x.kind, says, where: whereOf(x.where), who: whoOf(x.who), numbers: (Array.isArray(x.numbers) ? x.numbers : []).slice(0, 40).map(numberOf).filter(Boolean),
-    strength: x.strength, quote: str(x.quote, 400), measure: measureOf(x.measure) });
+    strength: x.strength, quote: str(x.quote, 400), measure: measureOf(x.measure), about: aboutOf(x.about) });
 }
 
 // what is wrong with a set of findings: the figures rule (every figure cited as given, with what it counts and on what sample), shapes
@@ -142,7 +151,8 @@ export function dataViewFindings(d) {
       ...(f.devices || []).map((x) => ({ name: 'device', label: x.device, value: share(x.share), of: 'views' }))] };
   const reach = (d.sections || []).map((x) => ({ id: id('reach', x.block), source, kind: 'reach', where: { ...where, block: x.block }, strength: 'measured',
     says: `${x.block}: ${pct(x.saw)}% of views saw it, ${pct(x.clicked)}% clicked in it`,
-    numbers: [{ name: 'saw', value: x.saw, of: 'views', sampled }, { name: 'clicked', value: x.clicked, of: 'views', sampled }] }));
+    numbers: [{ name: 'saw', value: x.saw, of: 'views', sampled }, { name: 'clicked', value: x.clicked, of: 'views', sampled }],
+    measure: { kind: 'reach', locate: { block: x.block }, target: `the ${x.block} block`, now: x.saw, sampled: sampled ?? undefined } }));
   const groups = (d.groups || []).map((g) => ({ id: id('audience', g.key || g.label), source, kind: 'audience', where: obj({ ...where, block: str(g.topBlock, 60) }), strength: 'measured',
     says: `${g.label}: ${pct(g.share)}% of visits, ${pct(g.bounce)}% leave without a click${g.topBlock ? `, most clicks in ${g.topBlock}` : ''}`,
     who: obj({ id: str(g.key, 80), label: g.label, share: g.share, device: str(g.device, 20), channel: str(g.channel, 80) }),

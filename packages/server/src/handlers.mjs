@@ -29,6 +29,7 @@ import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor } from './memorydb.mjs';
 import { findingsOfData, findingsText, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
+import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
@@ -515,8 +516,10 @@ async function variantsMake(ctx, page, body) {
   // what the run rests on: the page's usage data as findings, as kept when it was read (read before findings were kept: converted now)
   // and the findings the creator picked from their evidence files before the run (findings/attachments)
   const mem = memoryFor(ctx); const all = await mem.findings(page.id).catch(() => []); const kept = all.filter((f) => USAGE.includes(f.source?.kind));
+  // (and what earlier changes on the page did, read on their traffic: outcomes, docs/MEASURES.md)
+  const outcomes = all.filter((f) => f.source?.kind === 'outcome').slice(-6);
   const picked = new Set((Array.isArray(body.findings) ? body.findings : []).filter((x) => typeof x === 'string')); const fromFiles = all.filter((f) => f.source?.kind === 'attachment' && picked.has(f.id));
-  const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
+  const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...outcomes, ...fromFiles];
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
@@ -547,7 +550,10 @@ async function variantsMake(ctx, page, body) {
     // (each a draft: nothing is written to DA until the creator saves it, variants/written)
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
     // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
+    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) });
+    // each variant's probes: the measure its intent is judged by, its number today (docs/MEASURES.md)
+    if (!intent.error) await measureSet(ctx, page.id, { set: sets.at(-1), intent, findings, entries: all, words: `${followUp} ${more}` }).catch((e) => console.error('[measures]', e?.message || e));
+    await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     yield { type: 'set', set: sets.at(-1) }; })() };
 }
 async function variantsReview(ctx, page, body) {
@@ -938,6 +944,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
     const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
     return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+  // measures (outcomes.mjs): the page's probes, a probe for a version, an outcome read in the browser or here, kept as a finding and a record
+  { const r = await measuresRoute({ route, body, ctx, url, page, pid, ok, err, needPage, gated }); if (r) return r; }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
   // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
   // take the place of the ones it gave before, and only those
@@ -1027,7 +1035,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     t.entries.push({ id: mkId('e'), author: 'stardust', text: `${nv.title}: a copy of ${v.slug}.`, at: now(), variant: nv, node: `variant:${path}`, from: e.from || null }); await saveThreads(ctx, pid, threads);
     set.variants.push({ ...(({ html, callId, plan, ...x }) => x)(nv), draft: true }); await ctx.store.put(varKey(ctx, pid), sets); return ok({ sets: sets.map(({ doc, ...st }) => st), slug, path }); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
-    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { v.url = urls[v.path]; delete v.draft; } // saved: no longer a draft if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
+    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { if (v.url !== urls[v.path]) v.savedAt = now(); v.url = urls[v.path]; delete v.draft; } // saved: no longer a draft if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set); return ok({ sets }); }
   // a variant's document as made (its last version), with what it is and the pieces made for it: a draft is drawn from it, and saved from it.
   // This space's sets, or one shared from another space (read from that space's thread)
