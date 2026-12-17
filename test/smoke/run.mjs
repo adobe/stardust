@@ -85,6 +85,11 @@ async function demo(browser) {
       const other = await page.context().newPage(); try { await other.goto(`${API}/demo`); await other.evaluate((sp) => new BroadcastChannel('stardust-site-changes').postMessage({ space: sp, path: '/demo' }), space); await page.waitForFunction(() => getComputedStyle(document.querySelector('.hero h1')).color === 'rgb(4, 5, 6)', null, { timeout: 5000 }).catch(() => {}); } finally { await other.close(); }
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.hero h1')).color === 'rgb(4, 5, 6)', null, { timeout: 5000 }).catch(async () => { throw new Error(`told by another tab: the heading is ${await colour()}`); });
       await post('thread/delete', { threadId: t.id }); });
+    await step('What Stardust remembers, from the menu: agreed for the site, and yours; nothing to change off a repository', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape');
+      await $('.bar .more').click(); await $('.menu [data-a="memory"]').click(); await $('.xmem .sec').first().waitFor({ timeout: 10000 }); const t = await $('.xmem').textContent();
+      for (const want of [/Agreed for the site/, /Yours/, /not on a site with a GitHub repository/]) if (!want.test(t)) throw new Error(`the memory view says: ${t.slice(0, 300)}`);
+      if (await $('.xmem [data-m=promote], .xmem [data-m=edit], .xmem [data-m=remove]').count()) throw new Error('changes offered without access'); await page.waitForTimeout(200);
+      await page.screenshot({ path: path.join(OUT, 'memory-view.png') }); await $('.xmem [data-m=close]').click(); if (await $('.xmem').count()) throw new Error('the memory view stayed open'); });
     await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
     // the board (?sl-component=<block>) on a page of blocks: the block is its root, drawn by the site's own code at a fifth of the page's width;
     // its two panels over the board (the navigator on the left, the block's properties on the right) folded at first; another block switched

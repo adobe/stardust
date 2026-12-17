@@ -18,6 +18,7 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 | `preview` | the documents' preview, never published | `admin.hlx.page` |
 | `writeCode` | a set's or a new page's new blocks and looks on the branch the grant names (`sl-…`, never the site's own branch), the code the card showed (pinned by its digest); Code Sync asked for the branch | `api.github.com`, `admin.hlx.page` |
 | `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
+| `writeRules` | rules agreed for the site into its `design/DESIGN.md` (under Do's and Don'ts), on `sl-design-rules` with its pull request (`MEMORY.md`, "The site's memory"); needs only the GitHub token | `api.github.com` |
 
 A changed page saved as a version uses kind `version` (`docs/VERSIONS.md`); a block's own code (Save code on its board) uses kind `block`:
 its new looks and revisions on `sl-block-<name>` with a pull request, no document written (a new look is for authors to apply), the server
