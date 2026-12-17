@@ -61,3 +61,24 @@ describe('the skills\' Worker', () => {
     assert.match((await R.run({ skill: { kind: 'browser-module', files: { module: 'x' } }, base: '', page: {} }, { client: 'C', fetch, load: async () => ({}) })).error, /exports no run/);
     assert.match((await R.run({ skill: { kind: 'magic' }, page: {} }, { fetch })).error, /does not run skills of the kind magic/); });
 });
+
+// a skill's files run from their checked text: each a module at an address of its own, its imports of the others pointing at theirs
+// (in the Worker the addresses are blobs; here data: addresses, which Node imports)
+const address = (text) => `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`; const load = (u) => import(u);
+describe('the skills\' Worker runs files from their checked text', () => {
+  const SOURCES = { 'skills/a/run.js': "import { label } from '../lib/label.js';\nimport { twice } from \"./twice.js\";\nexport async function run({ page }) { return { findings: [{ id: 'f_file0001', kind: 'traffic', says: label(twice(21), page.path), strength: 'reported' }] }; }\n",
+    'skills/lib/label.js': "import { twice } from '../a/twice.js';\nexport const label = (n, p) => `${n} on ${p} (${twice(1)})`;\n", 'skills/a/twice.js': 'export const twice = (n) => n * 2;\n' };
+  const IMPORTS = { 'skills/a/run.js': { '../lib/label.js': 'skills/lib/label.js', './twice.js': 'skills/a/twice.js' }, 'skills/lib/label.js': { '../a/twice.js': 'skills/a/twice.js' }, 'skills/a/twice.js': {} };
+  test('a file and what it imports, across folders, one module each however often it is imported', async () => {
+    const R = await runner(); const made = []; const file = R.moduleLoader(SOURCES, IMPORTS, { address: (t) => { made.push(t); return address(t); }, load });
+    const m = await file('skills/a/run.js'); assert.equal((await m.run({ page: { path: '/x' } })).findings[0].says, '42 on /x (2)'); assert.equal(made.length, 3, 'twice.js is made once');
+    assert.ok(made.every((t) => !/from ['"]\.{1,2}\//.test(t)), 'no import is left pointing at the network or a relative place'); });
+  test('a file that was not checked does not run; files that import each other in a circle do not hang', async () => {
+    const R = await runner(); const file = R.moduleLoader(SOURCES, IMPORTS, { address, load }); await assert.rejects(file('skills/a/other.js'), /not among the files that were checked/);
+    const loop = R.moduleLoader({ 'a.js': "import './b.js';\nexport const a = 1;\n", 'b.js': "// see './a.js'\nexport const b = 2;\n" }, { 'a.js': { './b.js': 'b.js' }, 'b.js': { './a.js': 'a.js' } }, { address, load }); assert.equal((await loop('a.js')).a, 1); });
+  test('a job with its files\' text runs from it, nothing loaded by address', async () => {
+    const R = await runner(); const { fetch } = fetcher(); const loaded = [];
+    const r = j(await R.run({ skill: { kind: 'browser-module', files: { module: 'skills/a/run.js' } }, base: 'https://cdn.example/gh/o/r@abc/', sources: SOURCES, imports: IMPORTS, page: { domain: 'www.example.com', path: '/' } },
+      { client: 'CLIENT', fetch, address, load: async (u) => { loaded.push(u.slice(0, 5)); return u === 'CLIENT' ? optel : import(u); } }));
+    assert.equal(r.result.findings[0].says, '42 on / (2)'); assert.deepEqual(loaded, ['CLIEN', 'data:'], 'the client, then the skill\'s module from its text'); });
+});
