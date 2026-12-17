@@ -704,6 +704,13 @@
 :is(.xaskbar,.card,.xchip) textarea:focus-visible{outline:none}
 .npdlg{position:fixed;left:50%;top:calc(50% - 44px);transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 136px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
 .npdlg h2{margin:0;font-size:15px;font-weight:600}
+/* a block's Save code: the pages it changes most, drawn as drafts (a page's first screen, a desktop 1440 px wide at a fraction of its size) */
+.npdlg .cvs-pages{display:flex;gap:10px}
+.npdlg .cvs-pages figure{margin:0;flex:1;min-width:0}
+.npdlg .cvs-fr{position:relative;width:190px;height:119px;overflow:hidden;border-radius:8px;background:#fff;outline:1px solid rgba(180,196,255,.35)}
+.npdlg .cvs-fr iframe{position:absolute;left:0;top:0;pointer-events:none}
+.npdlg .cvs-pages figcaption{margin-top:6px;font-size:12px;color:var(--sl-fg)}
+.npdlg .cvs-pages figcaption small{display:block;color:var(--sl-muted);font-size:11px}
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
 .npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -5197,7 +5204,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) await api('block/evidence/keep', { block, findings: r.findings, pages: r.pages, views: r.views }).catch(() => null); }
       return api('block/evidence', { block }).catch(() => null); })(); CVE.set(block, p); return p; }
   // the block's changes on this site as its code would hold them: its new looks (class, CSS, behaviour) and its revisions (CSS at block reach)
-  function cvCodeOf(block) { const mine = (S.site || []).filter((c) => c.block === block && c.shown !== false); const style = (c) => (c.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
+  function cvCodeOf(block) { const site = (S.site || []).filter((c) => c.block === block && c.shown !== false); const seen = new Set(site.map((c) => c.proposalId));
+    // (this page's own changes at the block's reach too, before the site's list is read again)
+    const own = proposals().filter((p) => p.reach?.block === block && /^(block|variant)$/.test(p.reach.level) && shownOf(p) && !seen.has(p.id)).map((p) => ({ proposalId: p.id, block, level: p.reach.level, ...(p.reach.look ? { look: p.reach.look } : {}), ops: p.ops, note: p.note }));
+    const mine = [...site, ...own]; const style = (c) => (c.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
     const looks = mine.filter((c) => c.look?.class).map((c) => ({ block, class: c.look.class, css: style(c), js: (c.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n'), note: c.look.note || c.note || '' }));
     const revisions = mine.filter((c) => !c.look?.class && (c.level === 'block' || c.reach?.level === 'block')).map((c) => ({ block, id: c.proposalId, css: style(c), note: c.note || '' })).filter((r) => r.css);
     return { looks, revisions }; }
@@ -5220,7 +5230,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found }; // for tests
     go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
   // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
-  async function cvDraftOn(holder, path, block, code) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.2);transform-origin:0 0'; holder.append(fr);
+  async function cvDraftOn(holder, path, block, code) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
     await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
     const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
     const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
