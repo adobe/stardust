@@ -14,7 +14,7 @@
 // server as its own read is (variants/data/keep), with the same findings; the server's read stays the fallback and makes the same pack.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readPack, pageMatch } from '../src/optel-pack.mjs';
+import { readPack, pageMatch, packOf } from '../src/optel-pack.mjs';
 import { dataView, dataViewOf } from '../src/signals.mjs';
 import { findingsOfData } from '../src/findings.mjs';
 import { makeCtx, post, PID } from './helpers.mjs';
@@ -49,6 +49,9 @@ describe('the usage data read in the browser', () => {
     assert.equal(kept.source.domain, 'main--demo--example.aem.page', 'where the data comes from is the server\'s to say'); assert.equal(kept.source.path, '/attend');
     const asServer = { ...view0, source: kept.source }; assert.deepEqual(kept, asServer, 'what dataView made passes as it is');
     assert.deepEqual(findingsOfData(kept).map((f) => f.id), findingsOfData(asServer).map((f) => f.id)); assert.ok(r.body.findings >= 3);
+    // (the bundles come in any order, as files arrive: the same views make the same view, ties in their order by name)
+    const tie = (order) => dataView(packOf(order.map((b) => view('/t', [[`.${b} a`, `/${b}`]], { seen: [`.${b}`] })), { domain: 'www.example.com', path: '/t', days: 1 }));
+    assert.deepEqual(tie(['zeta', 'alpha']).sections.map((x) => x.block), ['alpha', 'zeta']); assert.deepEqual(tie(['zeta', 'alpha']), tie(['alpha', 'zeta']));
     assert.deepEqual((await post(ctx, 'findings', {})).body.findings.map((f) => f.kind).sort(), findingsOfData(kept).map((f) => f.kind).sort()); });
   test('what does not hold is trimmed or refused: shares out of range, names that are no block, an empty view', async () => {
     const d = dataViewOf({ facts: { views: 900.4, sampled: 12, bounce: 7, devices: [{ device: 'mobile', share: 0.4 }, { device: 'tv', share: 1 }] },
