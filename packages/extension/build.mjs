@@ -23,6 +23,7 @@
 import { cp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
+import { buildSeeFrame } from './see-build.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -34,13 +35,15 @@ if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Err
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
 
 const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
-  'keys.js', 'key.html', 'key.js'];
+  'keys.js', 'key.html', 'key.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
 for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
+// the page's side of a look at drafts in hidden frames: the overlay's own drawing and measuring code with see-frame.glue.js (see-build.mjs)
+await writeFile(path.join(OUT, 'see-frame.js'), await buildSeeFrame());
 for (const f of await sharedFiles()) await cp(path.join(SERVER_SRC, f), path.join(OUT, SHARED_DIR, f));
 let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
 for (const dir of ADD) {
