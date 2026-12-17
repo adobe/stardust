@@ -32,7 +32,7 @@ describe('the shared modules in the built extension', () => {
   test('the entry and what it imports: the checks, the composition, the design pack, the Optel client, findings, skills, friction, the GitHub read, the site\'s writes', () => {
     assert.equal(files[0], SHARED_ENTRY);
     for (const f of ['checks.mjs', 'scope.mjs', 'block.mjs', 'newpage.mjs', 'variant.mjs', 'usage.mjs', 'design-pack.mjs', 'eds-url.mjs', 'vendor/optel-client.js',
-      'findings.mjs', 'skills.mjs', 'friction.mjs', 'signals.mjs', 'design-github.mjs', 'site-write.mjs']) assert.ok(files.includes(f), f);
+      'findings.mjs', 'skills.mjs', 'friction.mjs', 'signals.mjs', 'design-github.mjs', 'site-write.mjs', 'change-checks.mjs']) assert.ok(files.includes(f), f);
     // server-only modules stay out: the design sources (GitHub, a folder on disk, the store), the model, the handlers
     for (const f of ['design.mjs', 'handlers.mjs', 'llm.mjs', 'optel.mjs']) assert.ok(!files.includes(f), f); });
 

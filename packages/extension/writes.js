@@ -25,7 +25,7 @@
 // composition is the server's own (site-write.mjs, copied into ./shared by build.mjs). Answers are results: { error, code } when refused.
 import * as shared from './shared/shared.mjs';
 
-const { siteWrite: W, edsUrl: E } = shared;
+const { siteWrite: W, edsUrl: E, changeChecks: C } = shared;
 // where the tokens are kept: the Adobe token by the sign-in (chrome.storage.session); the GitHub token where the person gave it
 // (chrome.storage.local, as the save card keeps it), or for this browser session only (chrome.storage.session)
 export const ADOBE_KEY = 'adobe'; export const GH_KEY = 'gh';
@@ -74,7 +74,6 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const site = siteOf(tab); if (!site) return refuse('no_site', 'This page is not on a site the extension can write to.');
     const p = plan && typeof plan === 'object' ? plan : {}; if (p.site && (p.site.org !== site.org || p.site.site !== site.site)) return refuse('not_this_site', 'Only for the page\'s own site.');
     if (!confirm) return refuse('no_confirm', 'This extension has no confirmation card for writes.');
-    const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', 'The extension has no Adobe token to write with: sign in again.');
     const kind = ['drafts', 'page', 'code'].includes(p.kind) ? p.kind : null; if (!kind) return refuse('bad_plan', 'Not a write the extension knows.');
     const docs = list(p.docs, 6); const preview = list(p.preview, 6); const path = baseOf(p.path); if (path == null) return refuse('bad_plan', 'The page needs a path: lowercase words joined by hyphens.');
     if (!docs.every(W.pathOk) || !preview.every((x) => docs.includes(x)) || (kind !== 'code' && !docs.length) || (kind === 'code' && docs.length)) return refuse('bad_plan', 'Those are not pages Stardust can write.');
@@ -83,7 +82,12 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const wantsCode = kind === 'code' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
     const code = wantsCode ? await codeOf(site, { path: kind === 'page' ? docs[0] : path, set: p.set, blocks: p.blocks, looks: kind === 'code' ? p.looks : [] }, kind) : null;
     if (kind === 'code' && !code.files.length) return refuse('bad_plan', 'There is no new code to save.');
+    // the code checked before the card shows it (change-checks.mjs, as the server checks a write it makes): what would not run as code, or runs
+    // what it should not, is refused here, nothing shown or written
+    const bad = code ? C.codeFindings({ blocks: code.made, looks: code.looks }) : []; if (bad.length) return refuse('bad_code', `This code cannot be saved: ${bad.slice(0, 4).join('; ')}.`);
     const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && x.startsWith(`${path}/variants/`)) : [];
+    // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
+    const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', 'The extension has no Adobe token to write with: sign in again.');
     const gh = code ? await ghToken() : null;
     const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page', images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' } : null, by: a.email || '', github: gh?.login || null };

@@ -71,6 +71,13 @@ const confirmWrites = async ({ plan, sender }) => { const pl = plugins.find((x) 
 const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null }); globalThis.stardustOps = ops;
 // routes the background asks itself and never forwards for a page: the Optel key stays here
 const OWN_ROUTES = new Set(['/api/optel/access']);
+// A change the page posts is checked here first, with the server's own code (change-checks.mjs: words, styles, an image's attributes, nothing
+// that runs): what passes goes as it was cleaned, with x-sl-checked: 1, and the server need not check it again while it stays the person's
+// own; what does not pass goes as it was, unvouched, for the server to check (it may hold ops of its own that this cannot see)
+const CHECKED_ROUTES = new Set(['/api/edit/keep', '/api/proposal/tune']);
+function checkFirst(route, req) { if (!CHECKED_ROUTES.has(route) || req.method !== 'POST' || typeof req.body !== 'string') return;
+  let body; try { body = JSON.parse(req.body); } catch { return; } if (!body || typeof body !== 'object' || !Array.isArray(body.ops)) return;
+  const r = shared.changeChecks.cleanOps(body.ops, []); if (r.error) return; req.body = JSON.stringify({ ...body, ops: r.ops }); req.headers['x-sl-checked'] = '1'; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
 for (const pl of plugins) pl.setup?.({ apiBase, hex });
 const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
@@ -307,7 +314,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       const toApi = u.origin === new URL(api).origin; let req;
       if (toApi && OWN_ROUTES.has(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length))) throw new Error('That is the extension\'s own to ask.');
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
-        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' };
+        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; checkFirst(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), req);
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
       const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';

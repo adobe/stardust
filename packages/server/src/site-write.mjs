@@ -12,7 +12,9 @@
 // Writing a page and its code to the site, as both paths do it (docs/WRITES.md): the extension's background with the person's own tokens,
 // and the server where there is no extension, or the extension has no token. DA keeps the documents (previewed, never published); a branch
 // of the site's repository keeps the new code (its new blocks and looks), with a pull request for the site's code owner when it is a set's.
-// Plain JavaScript: every request goes through a function the caller hands in (gh, sync), so this module never holds a token.
+// Plain JavaScript: every request goes through a function the caller hands in (gh, sync), so this module never holds a token. The code a write
+// takes from a client is checked here too (change-checks.mjs codeFindings): whoever writes, nothing is written that would run unchecked.
+import { codeFindings } from './change-checks.mjs';
 
 export const DA = 'https://admin.da.live'; export const HLX = 'https://admin.hlx.page'; export const GH = 'https://api.github.com';
 // the only hosts the person's Adobe token is sent to (DA's and the admin service's), and the one their GitHub token is sent to
@@ -88,6 +90,7 @@ export async function writeCode({ site, path, branchName, blocks = [], looks = [
   const { org, site: repoName } = site; let branch = null;
   const made = madeOf(blocks); looks = looksOf(looks);
   if (!made.length && !looks.length) return { branch, left, files };
+  const bad = codeFindings({ blocks: made, looks }); if (bad.length) return { error: `This code cannot be written: ${bad.slice(0, 4).join('; ')}.`, status: 400 };
   if (!gh) { const what = [made.length ? `the new block${made.length === 1 ? '' : 's'} (${made.map((b) => b.name).join(', ')})` : '', looks.length ? `the new look${looks.length === 1 ? '' : 's'} (${looks.map((l) => `${l.class} of ${l.block}`).join(', ')})` : ''].filter(Boolean).join(' and ');
     left.push(`${what} stay${made.length + looks.length === 1 ? 's' : ''} in Stardust, drawn live, until ${made.length + looks.length === 1 ? 'it is' : 'they are'} saved with your GitHub token`); return { branch, left, files }; }
   const repo = `${org}/${repoName}`; branch = branchOf(site, branchName || pageBranch(path)).branch;
