@@ -29,6 +29,14 @@ The composition is the server's own (`packages/server/src/site-write.mjs`: branc
 in the design system's contracts, the commit, the pull request's words), copied into the extension's `shared/` by its build: both paths write
 the same thing.
 
+## Removing what was written
+
+The same background removes what a person wrote, when they delete everything of theirs and say so (`removeWritten`, asked by the
+extension's options page only; `RETENTION.md`, "Removed by the extension"): a draft's preview and document, a Stardust branch and its pull
+request, with the same two tokens going to the same hosts. Nothing published is touched, and no branch Stardust did not make. A document
+is removed only when its address is on the site it is listed under and is the document its listed path names; a pair that does not match
+is left, with why.
+
 ## The tokens
 
 - **The server keeps no Adobe token**: a session says who, nothing more. Where a deployment's server writes as the person (the fallback
@@ -61,3 +69,7 @@ where they open; a set's branch and pull request) and `page/written` (where the 
 write through it: its extension plugin can hold those calls for its card (`beforeApi`: ask the route what it would write, show it, send
 the held call only on a yes, with a confirmation header the server requires from an extension), as ours does; the overlay ends a held
 write the person declined (`code: 'not_confirmed'`) quietly, and after a review says the fix is drawn here and the branch as it was.
+
+The server keeps of these only what it knows to be the place: an address on the request's own site, at the variant's own path, the new
+page's planned path or the version's derived place; a branch named `sl-…`; a pull request of the site's repository. Another address, path,
+branch or pull request is refused with a 400 and nothing of the call is recorded (`RETENTION.md`, "What a person wrote to sites").
