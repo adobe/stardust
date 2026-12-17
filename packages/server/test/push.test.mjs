@@ -1,0 +1,121 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// A redesign's draft pushed (push.mjs, site-write.mjs writeDesign; decisions 15, 18, 23): what the design branch holds (the draft's design/,
+// the CSS it drives added to the site's stylesheets, the approved examples), written with GitHub access only, with its pull request; and the
+// prompt for the whole-site run, filled with the project's facts.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHandler } from '../src/handlers.mjs';
+import { nodeDb } from '../src/db-node.mjs';
+import { designFiles, designPrompt, designBody, exampleFile, DEFAULT_SETUP } from '../src/push.mjs';
+import { writeDesign, designFilesOk } from '../src/site-write.mjs';
+import { makeCtx } from './helpers.mjs';
+
+const TOKENS = { color: { $type: 'color', brand: { $value: '#c00000', $extensions: { 'com.stardust': { cssName: '--brand-red' } } } } };
+const DRAFT = { name: 'Warmer', version: 4, files: { 'DESIGN.md': '# Warm\n', 'tokens/tokens.json': JSON.stringify(TOKENS), 'components/cards.json': '{"name":"cards"}', 'images/logo.svg': '<svg/>' },
+  css: { 'styles/styles.css': 'body { color: var(--brand-red); }', 'blocks/cards/cards.css': '.cards { gap: 8px; }' } };
+const PAGE = '<body><header></header><main><div><h1>Hello</h1></div></main><footer></footer></body>';
+
+describe('what the design branch holds', () => {
+  test('the draft\'s design/ (text only), its CSS added to the site\'s stylesheets with its tokens, the approved examples', () => {
+    const f = designFiles({ draft: DRAFT, examples: [{ type: 'Home', path: '/', html: PAGE }, { type: 'Product page', path: '/p/x', html: PAGE }, { type: 'Home', path: '/again', html: PAGE }] });
+    assert.deepEqual(f.map((x) => [x.path, x.append]), [['design/DESIGN.md', false], ['design/tokens/tokens.json', false], ['design/components/cards.json', false], ['styles/styles.css', true], ['blocks/cards/cards.css', true],
+      ['design/examples/home.html', false], ['design/examples/product-page.html', false]]);
+    const styles = f.find((x) => x.path === 'styles/styles.css').content;
+    assert.match(styles, /^\/\* Stardust Live: the design system "Warmer", version 4 \*\/\n:root \{\n {2}--brand-red: #c00000;\n\}\n\nbody \{ color: var\(--brand-red\); \}\n$/);
+    assert.equal(exampleFile('Article / News'), 'design/examples/article-news.html'); assert.ok(designFilesOk(f));
+  });
+  test('what a push refuses: a path outside design/ and the stylesheets, a picture or a script in design/, an example or CSS that runs', () => {
+    const ok = { path: 'design/DESIGN.md', content: '# x' };
+    for (const bad of [{ path: 'scripts/scripts.js', content: '' }, { path: 'design/logo.svg', content: '<svg/>' }, { path: 'design/../x.md', content: '' }, { path: 'blocks/cards/other.css', content: '' },
+      { path: 'design/examples/home.html', content: '<body><script>x()</script></body>' }, { path: 'design/examples/home.html', content: '<img src=x onerror=y>' }, { path: 'styles/styles.css', content: '@import url(x.css);' }])
+      assert.equal(designFilesOk([ok, bad]), false, bad.path + bad.content);
+    assert.equal(designFilesOk([]), false); assert.ok(designFilesOk([ok, { path: 'blocks/cards/cards.css', content: '.cards{}' }]));
+  });
+});
+
+// GitHub as a map of calls, for writeDesign
+const fakeGh = ({ branch = null, styles = 'body { margin: 0; }', prTaken = false } = {}) => { const calls = []; const gh = async (m, p, b) => { calls.push([m, p.replace(/\?.*$/, ''), b]);
+  if (m === 'GET' && p === '/repos/example/demo/git/ref/heads/sl-design-warmer') { if (!branch) throw Object.assign(new Error('no'), { status: 404 }); return { object: { sha: 'headsha' } }; }
+  if (m === 'GET' && p === '/repos/example/demo/git/commits/headsha') return { message: branch };
+  if (m === 'GET' && p === '/repos/example/demo/git/ref/heads/main') return { object: { sha: 'mainsha' } };
+  if (m === 'GET' && p === '/repos/example/demo/git/commits/mainsha') return { tree: { sha: 'tree0' } };
+  if (m === 'GET' && p.startsWith('/repos/example/demo/contents/styles/styles.css')) return { content: Buffer.from(styles).toString('base64') };
+  if (m === 'GET' && p.startsWith('/repos/example/demo/contents/')) throw Object.assign(new Error('no'), { status: 404 });
+  if (m === 'GET' && p.startsWith('/repos/example/demo/pulls')) return [{ html_url: 'https://github.com/example/demo/pull/3' }];
+  if (m === 'POST' && p.endsWith('/git/trees')) return { sha: 'newtree' }; if (m === 'POST' && p.endsWith('/git/commits')) return { sha: 'newcommit' };
+  if (m === 'POST' && p.endsWith('/pulls')) { if (prTaken) throw Object.assign(new Error('exists'), { status: 422 }); return { html_url: 'https://github.com/example/demo/pull/9' }; } return {}; }; return { gh, calls }; };
+const site = { org: 'example', site: 'demo', ref: 'main' };
+
+describe('pushed to the design branch (writeDesign)', () => {
+  test('a new branch from the site\'s ref: one commit, the site\'s stylesheet kept with the draft\'s part after it, a new one alone, its pull request', async () => {
+    const files = designFiles({ draft: DRAFT, examples: [{ type: 'Home', path: '/', html: PAGE }] }); const { gh, calls } = fakeGh();
+    const r = await writeDesign({ site, name: 'Warmer', files, title: 'Design system: Warmer', body: 'b', gh, day: '2026-12-17' });
+    assert.deepEqual([r.branch, r.pr, r.left], ['sl-design-warmer', 'https://github.com/example/demo/pull/9', []]); assert.ok(r.files.includes('design/examples/home.html'));
+    const tree = calls.find((c) => c[1].endsWith('/git/trees'))[2]; assert.equal(tree.base_tree, 'tree0'); const by = Object.fromEntries(tree.tree.map((t) => [t.path, t.content]));
+    assert.match(by['styles/styles.css'], /^body \{ margin: 0; \}\n\n\/\* Stardust Live: the design system "Warmer", version 4 \*\/\n:root/); assert.match(by['blocks/cards/cards.css'], /^\/\* Stardust Live[^\n]*\n\.cards \{ gap: 8px; \}\n$/);
+    const commit = calls.find((c) => c[0] === 'POST' && c[1].endsWith('/git/commits'))[2]; assert.deepEqual(commit.parents, ['mainsha']); assert.match(commit.message, /^Design system: Warmer\n\nSaved from Stardust Live \(2026-12-17\)$/);
+    assert.ok(calls.some((c) => c[0] === 'POST' && c[1].endsWith('/git/refs'))); assert.equal(calls.find((c) => c[0] === 'POST' && c[1].endsWith('/pulls'))[2].head, 'sl-design-warmer');
+  });
+  test('pushed again: its branch written again from the site\'s ref, its open pull request kept; a branch Stardust did not make, or no token, refused', async () => {
+    const again = fakeGh({ branch: 'Design system: Warmer\n\nSaved from Stardust Live (2026-12-16)', prTaken: true });
+    const r = await writeDesign({ site, name: 'Warmer', files: [{ path: 'design/DESIGN.md', content: '# x' }], gh: again.gh }); assert.equal(r.pr, 'https://github.com/example/demo/pull/3');
+    assert.deepEqual(again.calls.find((c) => c[0] === 'PATCH')[2], { sha: 'newcommit', force: true }); assert.deepEqual(again.calls.find((c) => c[0] === 'POST' && c[1].endsWith('/git/commits'))[2].parents, ['mainsha']);
+    assert.equal((await writeDesign({ site, name: 'Warmer', files: [{ path: 'design/DESIGN.md', content: '# x' }], gh: fakeGh({ branch: 'someone else\'s work' }).gh })).status, 409);
+    assert.equal((await writeDesign({ site, name: 'Warmer', files: [{ path: 'design/DESIGN.md', content: '# x' }], gh: null })).status, 428);
+    assert.equal((await writeDesign({ site, name: 'Warmer', files: [{ path: 'scripts/x.js', content: '' }], gh: fakeGh().gh })).status, 400);
+  });
+});
+
+describe('the prompt for the whole site (decision 18)', () => {
+  test('filled with the site, the branch, the page types and their examples; the setup a deployment names', () => {
+    const p = designPrompt({ siteUrl: 'https://main--demo--example.aem.page/', org: 'example', site: 'demo', branch: 'sl-design-warmer', types: [{ name: 'Home', example: '/' }, { name: 'Product page', example: '/p/x' }] });
+    assert.match(p, /^Apply an approved redesign to a whole website with the stardust skills\.\n\nSetup, once, in Claude Code: \/plugin marketplace add adobe\/skills/);
+    for (const want of [/The site: https:\/\/main--demo--example\.aem\.page\/ \(Edge Delivery: example\/demo, content in DA at \/example\/demo\)\./, /branch sl-design-warmer of github\.com\/example\/demo/,
+      /each with the page that stands for it: Home: \/, Product page: \/p\/x\./, /1\. Clone the repository at sl-design-warmer/, /example\/demo-redesign/, /Preview only: never publish/]) assert.match(p, want);
+    assert.match(designPrompt({ siteUrl: 'u', org: 'o', site: 's', branch: 'b', setup: 'Setup: ours.' }), /\n\nSetup: ours\.\n\n/); assert.ok(DEFAULT_SETUP.includes('stardust@adobe-skills'));
+    assert.match(designBody({ draft: DRAFT, examples: [{ type: 'Home', path: '/' }], site }), /"Warmer" \(version 4\)[\s\S]*Home \(\/\)/);
+  });
+});
+
+describe('pushed: through the API, with GitHub access only', () => {
+  const URL = 'https://main--demo--example.aem.page/attend';
+  const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' } };
+  const TOK = { ana: 'ghp_anaTOKEN000000000000000000000', ben: 'ghp_benTOKEN000000000000000000000' };
+  const github = async (url, init) => { const tok = String(init?.headers?.authorization || '').replace(/^Bearer /, ''); if (!/\/repos\/example\/demo$/.test(url)) return new Response('{}', { status: 404 });
+    return Response.json({ permissions: { push: tok === TOK.ana, pull: true } }); };
+  const handlerWith = (modules = []) => createHandler({ modules, auth: { config: { required: true, signIn: null }, user: async (ctx, req) => PEOPLE[req.body?.who] || { email: '', name: '', first: '', via: 'anonymous' } } });
+  const as = (h, ctx, who, route, body = {}, gh = null) => h({ method: 'POST', route, body: { url: URL, who, space: `sp_${who}1`, ...body }, query: {}, ...(gh ? { ghToken: gh } : {}) }, ctx);
+  const setup = async (modules) => { const h = handlerWith(modules); const ctx = { ...makeCtx({ seed: { 'blockusage2:example/demo': { usage: {}, where: { cards: ['/'] }, content: [{ path: '/' }], at: new Date().toISOString() } } }), db: nodeDb(':memory:'), ghFetch: github };
+    await as(h, ctx, 'ana', 'design/upload', { files: { 'DESIGN.md': '# Warm\n', 'tokens/tokens.json': JSON.stringify(TOKENS) } }); const id = (await as(h, ctx, 'ana', 'design/draft/new', { name: 'Warmer' })).body.draft.id;
+    // an approved example, as a migration leaves it (the model's part is migrate.test.mjs's)
+    const { draftStore } = await import('../src/draft.mjs'); await draftStore(ctx).savePage('example/demo', id, { path: '/', version: 1, at: new Date().toISOString(), by: 'Ana', status: 'approved', type: 'Home', html: PAGE, notes: [], checks: [], drawn: [] });
+    for (const w of ['ana', 'ben']) await as(h, ctx, w, 'memory/site/access', {}, TOK[w]); return { h, ctx, id }; };
+  test('the plan with access (the files, the examples, the branch); without it, refused in plain words; the push kept, then named by the prompt', async () => {
+    const { h, ctx, id } = await setup();
+    const no = await as(h, ctx, 'ben', 'design/draft/push/plan', { id }); assert.equal(no.status, 403); assert.match(no.body.error, /needs push access to example\/demo/);
+    const plan = (await as(h, ctx, 'ana', 'design/draft/push/plan', { id })).body;
+    assert.deepEqual([plan.name, plan.branch, plan.version, plan.title], ['Warmer', 'sl-design-warmer', 1, 'Design system: Warmer']); assert.deepEqual(plan.examples, [{ type: 'Home', path: '/', file: 'design/examples/home.html' }]);
+    assert.ok(plan.files.some((f) => f.path === 'design/examples/home.html' && f.content.startsWith('<body>'))); assert.ok(plan.files.some((f) => f.path === 'styles/styles.css' && f.append)); assert.ok(designFilesOk(plan.files));
+    let p = (await as(h, ctx, 'ben', 'design/draft/prompt', { id })).body; assert.equal(p.pushed, null); assert.match(p.prompt, /branch sl-design-warmer of github\.com\/example\/demo[\s\S]*Home: \//);
+    assert.equal((await as(h, ctx, 'ana', 'design/draft/pushed', { id, branch: 'sl-other', pr: '' })).status, 400);
+    assert.equal((await as(h, ctx, 'ana', 'design/draft/pushed', { id, branch: 'sl-design-warmer', pr: 'https://github.com/someone/else/pull/1' })).status, 400);
+    assert.equal((await as(h, ctx, 'ben', 'design/draft/pushed', { id, branch: 'sl-design-warmer', pr: 'https://github.com/example/demo/pull/9' })).status, 403);
+    const k = (await as(h, ctx, 'ana', 'design/draft/pushed', { id, branch: 'sl-design-warmer', pr: 'https://github.com/example/demo/pull/9', version: 1, via: 'browser' })).body.pushed;
+    assert.deepEqual([k.branch, k.pr, k.version, k.via, k.examples], ['sl-design-warmer', 'https://github.com/example/demo/pull/9', 1, 'browser', ['/']]);
+    p = (await as(h, ctx, 'ben', 'design/draft/prompt', { id })).body; assert.equal(p.pushed.pr, 'https://github.com/example/demo/pull/9'); assert.ok(p.prompt.includes(DEFAULT_SETUP));
+  });
+  test('the setup lines a deployment\'s module names', async () => {
+    const { h, ctx, id } = await setup([{ name: 'ours', promptSetup: 'Setup, once: our own lines.' }]);
+    assert.match((await as(h, ctx, 'ana', 'design/draft/prompt', { id })).body.prompt, /\n\nSetup, once: our own lines\.\n\n/);
+  });
+});
