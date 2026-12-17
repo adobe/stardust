@@ -12,6 +12,8 @@
 // Builds the Chrome extension into a folder Chrome can load (chrome://extensions → Developer mode → Load unpacked).
 //   node packages/extension/build.mjs                          → packages/extension/dist
 //   node packages/extension/build.mjs --api <url>              with a default server (otherwise the options must set one)
+//   node packages/extension/build.mjs --test-sources <origin>   tests only: skills and Optel bundles from that origin (<origin>/gh/…, <origin>/bundles/…)
+//                                                              instead of the skills' CDN and Optel's bundler (the sandbox's policy lets it in)
 //   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
@@ -25,12 +27,13 @@ import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
-let API = ''; let VERSION = '';
-for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); }
+let API = ''; let VERSION = ''; let TEST = '';
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); }
 if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
+if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
 
-const OWN = ['background.js', 'before-api.js', 'bridge.js', 'options.html', 'options.js', 'plugins.js', 'icons'];
+const OWN = ['background.js', 'before-api.js', 'bridge.js', 'ops.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
 await rm(OUT, { recursive: true, force: true });
@@ -45,6 +48,8 @@ for (const dir of ADD) {
   manifest = { ...manifest, ...patch };
 }
 if (VERSION) manifest.version = VERSION;
-if (API) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ api: API })}\n`); // the server it talks to until the options say another
+if (TEST) manifest.content_security_policy = { ...manifest.content_security_policy, sandbox: manifest.content_security_policy.sandbox.replace("script-src 'self'", `script-src 'self' ${TEST}`) };
+// the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from)
+if (API || TEST) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}) })}\n`);
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Stardust extension → ${path.relative(ROOT, OUT)} (${(await readdir(OUT)).length} entries)`);

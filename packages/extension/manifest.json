@@ -39,7 +39,8 @@
     "scripting",
     "activeTab",
     "storage",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -54,5 +55,13 @@
         "<all_urls>"
       ]
     }
-  ]
+  ],
+  "sandbox": {
+    "pages": [
+      "sandbox.html"
+    ]
+  },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' blob: https://cdn.jsdelivr.net; worker-src blob:; connect-src 'none'"
+  }
 }

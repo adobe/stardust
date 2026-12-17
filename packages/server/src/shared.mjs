@@ -23,3 +23,7 @@ export * as usage from './usage.mjs';
 export * as designPack from './design-pack.mjs';
 export * as edsUrl from './eds-url.mjs';
 export * as optel from './vendor/optel-client.js';
+export * as findings from './findings.mjs';
+export * as skills from './skills.mjs';
+export * as friction from './friction.mjs';
+export * as designGithub from './design-github.mjs';

@@ -1,0 +1,125 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Stardust — the background's named operations (BROWSER.md, "How", 2): the work the browser does itself for the overlay, each for the site of
+// the tab that asks and nothing else. What only the extension holds stays here: the Optel key the server hands it (optel/access, which the
+// background never forwards for a page) and its GitHub token. The overlay asks for them through the bridge as it asks for API calls
+// ({ op: { name, url, … } }) and gets results only: findings, a site's map, a design system's state.
+//   evidence  the site's skills (skills.mjs: audiences, evidence) run in the sandbox (sandbox.js), their Optel reads fetched here
+//   friction  the page's Optel bundles read here and turned into friction findings (friction.mjs), its parts named from the page
+//   crawl     the site's map (usage.mjs readUsage), its pages read in the tab with the tab's own login
+//   design    the site's design/ read from GitHub with the extension's token (design-github.mjs) and sent to the server (design/read)
+// Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
+import * as shared from './shared/shared.mjs';
+
+const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O } = shared;
+const HELD = 'sl-held';
+const DAY = 86400e3;
+const same = (p) => O.normalizePath(p).replace(/\.html$/, '');
+const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
+
+export function createOps({ apiBase, session, config }) {
+  // the server, as the background asks it (the session added here, as for the overlay's calls)
+  const post = async (route, body) => { const api = await apiBase(); const a = await session();
+    const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify(body) });
+    return r.json().catch(() => ({ error: `HTTP ${r.status}` })); };
+  const endpoint = async () => String((await config()).optelEndpoint || O.BUNDLER).replace(/\/$/, '');
+  // what the page's real traffic is read with: its production domain and path, and the key (kept here a few minutes, never sent on)
+  const accessFor = new Map();
+  async function access(url) { const k = String(url).split(/[?#]/)[0]; const had = accessFor.get(k); if (had && Date.now() - had.at < 5 * 60e3) return had.acc;
+    const r = await post('optel/access', { url }); const acc = r?.key ? { domain: r.domain, path: r.path, key: r.key } : { nokey: true, domain: r?.domain || '', error: r?.error && r.error !== 'nokey' ? r.error : '' };
+    accessFor.set(k, { at: Date.now(), acc }); return acc; }
+  // a bundle file of the page's own domain, fetched with the key added here; only the page's own views go back
+  const bundleFetch = (acc, base) => async (url) => { let u; try { u = new URL(url); } catch { return { status: 400, text: '' }; } const b = new URL(base);
+    if (u.origin !== b.origin || !u.pathname.startsWith(`${b.pathname.replace(/\/$/, '')}/bundles/${acc.domain}/`) || u.searchParams.get('domainkey') !== HELD) return { status: 403, text: '' };
+    u.searchParams.set('domainkey', acc.key); const r = await fetch(u.href, { credentials: 'omit' }).catch(() => null); if (!r) return { status: 502, text: '' }; if (!r.ok) return { status: r.status, text: '' };
+    const j = await r.json().catch(() => null); const keep = (j?.rumBundles || []).filter((x) => same(O.pathOf(x)) === acc.path); return { status: 200, text: JSON.stringify({ rumBundles: keep }) }; };
+  const asResponse = (f) => async (u) => { const a = await f(u); return new Response(a.text, { status: a.status, headers: { 'content-type': 'application/json' } }); };
+
+  // ---------- the sandbox: an offscreen document, opened for a job and closed after it; one job at a time ----------
+  let waiter = null;
+  chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'sl-sandbox') return;
+    if (port.sender?.tab || port.sender?.url !== chrome.runtime.getURL('offscreen.html')) { port.disconnect(); return; } const w = waiter; waiter = null; if (w) w(port); else port.disconnect(); });
+  const closeDoc = () => chrome.offscreen.closeDocument().catch(() => {});
+  async function runNow(job, fetchImpl, progress) {
+    await closeDoc(); const got = new Promise((ok) => { waiter = ok; });
+    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['WORKERS'], justification: 'Runs a skill of the site in a Worker, apart from the page.' });
+    const port = await Promise.race([got, new Promise((ok) => setTimeout(() => ok(null), 20000))]); if (!port) { waiter = null; await closeDoc(); return { error: 'The skills sandbox did not start.' }; }
+    try { return await new Promise((resolve) => { let over = false; const done = (r) => { if (over) return; over = true; clearTimeout(t); resolve(r); };
+      const t = setTimeout(() => done({ error: 'The skill took too long (5 minutes).' }), 5 * 60e3);
+      port.onMessage.addListener(async (m) => { if (m?.fetch) { const a = await fetchImpl(m.fetch.url).catch(() => ({ status: 502, text: '' })); if (!over) port.postMessage({ fetched: { n: m.fetch.n, ...a } }); }
+        else if (m?.progress) progress?.(String(m.progress).slice(0, 200)); else if (m?.done) done(m.done); });
+      port.onDisconnect.addListener(() => done({ error: 'The skills sandbox closed.' })); port.postMessage({ job }); }); }
+    finally { port.disconnect(); await closeDoc(); } }
+  let chain = Promise.resolve();
+  const runJob = (job, fetchImpl, progress) => { const p = chain.then(() => runNow(job, fetchImpl, progress)); chain = p.catch(() => {}); return p; };
+  // one skill on one page: its job, its reads through bundleFetch
+  async function runSkill(sk, acc, progress) { const cfg = await config(); const base = SK.skillBase(sk, cfg.skillsFrom ? `${String(cfg.skillsFrom).replace(/\/$/, '')}/gh/` : undefined); const ep = await endpoint();
+    const job = { skill: { id: sk.id, kind: sk.kind, repo: sk.repo, ref: sk.ref, files: sk.files }, base, page: { domain: acc.domain, path: acc.path }, ...(ep !== O.BUNDLER ? { endpoint: ep } : {}) };
+    return runJob(job, bundleFetch(acc, ep), progress); }
+
+  // ---------- the operations ----------
+  // the site's skills on this page: the audiences (a day kept here per page and skill) and each evidence skill's findings
+  async function evidence({ url }, progress) {
+    const list = (await post('skills', { url }))?.skills || []; const aud = list.find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts'); const ev = list.filter((x) => x.slot === 'evidence' && x.kind === 'browser-module').slice(0, 4);
+    if (!aud && !ev.length) return { none: true };
+    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
+    const out = { domain: acc.domain, path: acc.path };
+    if (aud) { const k = `aud:${acc.domain}${acc.path}:${aud.id}@${aud.ref}`; const { [k]: kept } = await chrome.storage.local.get(k);
+      if (kept?.data && Date.now() - kept.at < DAY) out.audiences = { skill: pub(aud), data: kept.data, kept: true };
+      else { progress?.({ text: `Reading this page's real traffic with ${aud.label}…` }); const r = await runSkill(aud, acc, (t) => progress?.({ text: `Reading this page's real traffic with ${aud.label}… ${t}` }));
+        const data = r?.data ? SK.audiencesOf(r.data) : null; out.audiences = data ? { skill: pub(aud), data } : { skill: pub(aud), error: r?.error || 'the skill sized no audience' };
+        if (data) await chrome.storage.local.set({ [k]: { at: Date.now(), data } }); } }
+    out.evidence = [];
+    for (const sk of ev) { progress?.({ text: `Reading the evidence with ${sk.label}…` }); const r = await runSkill(sk, acc, (t) => progress?.({ text: `${sk.label}: ${t}` }));
+      out.evidence.push(r?.result ? { skill: pub(sk), ...SK.evidenceOf(r.result, sk, { at: new Date().toISOString() }) } : { skill: pub(sk), error: r?.error || 'no result' }); }
+    return out; }
+  // friction on this page: its bundles read here (the last day, a week, a month: until there are enough views), named from the page itself
+  async function friction({ url }, progress, tab) {
+    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; return frictionRead(acc, progress, tab); }
+  async function frictionRead(acc, progress, tab) {
+    const k = `fr:${acc.domain}${acc.path}`; const { [k]: kept } = await chrome.storage.local.get(k); if (kept?.findings && Date.now() - kept.at < DAY) return { ...kept, kept: true };
+    const ep = await endpoint(); const f = asResponse(bundleFetch(acc, ep)); let views = []; let days = 30;
+    for (const [last, n] of [['1d', 1], ['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => same(O.pathOf(b)) === acc.path,
+      onProgress: (d, t) => progress?.({ text: `Reading how visitors use this page… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; }
+    const read = FR.frictionOf(views, { page: { domain: acc.domain, path: acc.path }, days });
+    const names = read.selectors.length && tab ? await namesOn(tab, read.selectors) : {};
+    const out = { findings: FR.frictionFindings(read, { names, at: new Date().toISOString() }), views: read.views, sampled: read.sampled, days };
+    await chrome.storage.local.set({ [k]: { at: Date.now(), ...out } }); return out; }
+  // the words the page shows for each selector (its first match, in the tab's isolated world)
+  async function namesOn(tab, selectors) { const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [selectors.slice(0, 20)],
+    func: (sels) => Object.fromEntries(sels.map((s) => { let t = ''; try { const el = document.querySelector(s); t = (el?.innerText || el?.getAttribute?.('alt') || el?.getAttribute?.('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 80); } catch {} return [s, t]; }).filter(([, t]) => t)) }).catch(() => []);
+    return result || {}; }
+  // the site's map, its pages read in the tab (with its login), the record made here as the server makes it
+  async function crawl({ url }, progress, tab, frameId) { const origin = new URL(tab.url).origin; let n = 0;
+    const get = async (u) => { const x = new URL(u); if (x.origin !== origin) return { ok: false, status: 403, redirected: false, url: u, text: async () => '' };
+      const [{ result: r } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId || 0] }, args: [x.href],
+        func: async (h) => { try { const q = await fetch(h, { credentials: 'include' }); return { ok: q.ok, status: q.status, redirected: q.redirected, url: q.url, text: q.ok ? (await q.text()).slice(0, 400000) : '' }; } catch { return null; } } }).catch(() => []);
+      n += 1; if (n % 8 === 0) progress?.({ text: `Reading the site's pages… ${n}` });
+      return r ? { ...r, text: async () => r.text } : { ok: false, status: 502, redirected: false, url: u, text: async () => '' }; };
+    const record = await US.readUsage({ origin, path: new URL(url).pathname, fetch: get }); return record.pages ? { record } : { error: 'No page of the site could be read.' }; }
+  // the site's design/ from GitHub with the extension's token, sent to the server only when it has not got that tree yet
+  async function design({ url }) { const token = (await chrome.storage.local.get('gh')).gh?.token; if (!token) return { state: 'no-token' };
+    const where = await post('design/read', { url }); if (where?.error) return { state: 'error', error: where.error };
+    try { const src = DG.githubSource({ token, repo: where.repo, ref: where.ref }); const tree = await src.sha(); if (!tree) return { state: 'none' };
+      let r = await post('design/read', { url, tree }); if (r?.need) r = await post('design/read', { url, tree, files: Object.fromEntries(await src.files()) });
+      return r?.have ? { state: 'read', sha: r.sha } : { state: 'error', error: r?.error || 'not kept' }; } catch (e) { return { state: 'error', error: String(e?.message || e).slice(0, 200), code: e?.code || 'error' }; } }
+
+  const OPS = { evidence, friction, crawl, design };
+  // an operation asked by a tab's overlay: only for that tab's own site; its progress as events, its answer at the end
+  async function handle(port, m, tab) { const { id } = m; const op = m.op || {};
+    try { if (!OPS[op.name]) throw new Error('No such operation.'); if (!tab?.url) throw new Error('No tab.');
+      let u; try { u = new URL(String(op.url || '')); } catch { throw new Error('Not an address.'); } if (u.origin !== new URL(tab.url).origin) throw new Error('Only for the page\'s own site.');
+      const progress = (ev) => port.postMessage({ id, ev: JSON.stringify({ type: 'progress', ...ev }) });
+      port.postMessage({ id, done: true, result: await OPS[op.name]({ url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
+    catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } }
+  return { handle, ...OPS, runSkill, frictionRead, access, bundleFetch, HELD };
+}

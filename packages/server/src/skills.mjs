@@ -10,13 +10,23 @@
  * governing permissions and limitations under the License.
  */
 // Skills plugged into Stardust Live: a site's own way of thinking at a named point of the flow (a slot), from an Agent Skill in a git
-// repository pinned to a commit. The first slot is `audiences`: who visits a page, from its real traffic, sized by the skill in the
-// creator's browser (which reads the data with what it has access to) and kept as the page's findings (findings.mjs), the variants'
-// brief and facts.
+// repository pinned to a commit. Two slots so far, both evidence (DESIGNER.md, "Evidence skills"): they run in the creator's browser, in the
+// extension's sandbox (a Worker in an offscreen document, its network only through the background's named operations: BROWSER.md, decided 4),
+// never in the page, and what they return becomes the page's findings (findings.mjs).
+//   audiences  who visits a page, from its real traffic: the first slot, kept for the skills installed in it
+//   evidence   anything a team writes that reads evidence into findings
+// A kind is how Stardust runs a skill, not what it is about:
+//   browser-module  a module of the skill's ({ files: { module } }) exporting run({ page, optel }) → { findings }: `optel` is the Optel client
+//                   (optel-client.js, plain) whose loadBundles reads the page's site through the background, the domain key held there
+//   optel-cohorts   the first audiences skill, unchanged for its author (an Optel client, a sizing function and the site's rules), run through
+//                   an adapter as a browser module: its sizing becomes the audiences (audiencesOf), then findings (audienceFindings)
 // Stardust keeps the flow and its checks; a skill informs a run, it never bypasses them.
-export const SLOTS = ['audiences'];
-// how an audiences skill is run in the browser: `optel-cohorts` loads an Optel client and a sizing function from the skill's repository
-export const KINDS = ['optel-cohorts'];
+import { findingOf, checkFindings } from './findings.mjs';
+
+export const SLOTS = ['audiences', 'evidence'];
+export const KINDS = ['optel-cohorts', 'browser-module'];
+// the files each kind runs, as paths in the skill's repository
+export const FILES = { 'optel-cohorts': ['client', 'size', 'rules'], 'browser-module': ['module'] };
 const REPO = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,80}$/; const REF = /^[0-9a-f]{7,40}$/; const FILE = /^[A-Za-z0-9_./-]{1,160}\.m?js$/; const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const clip = (s, n) => String(s ?? '').slice(0, n);
 // a click a brief can use: consent, cookie and dialog clicks, undefined, a picture's path and generated class names are left out (the same rule as the canvas)
@@ -24,15 +34,28 @@ const BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|articl
 export const clickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
   && !/\.(png|jpe?g|svg|gif|webp|ico)(\?|$)/i.test(s) && !/\.(sc|css|jsx|emotion)-[a-z0-9]+|[#.][a-z]*-?[0-9a-f]{6,}\b/.test(s); };
 export const skillsKey = (site) => `skills:${site.org}/${site.site}`;
-// a skill as installed for a site, checked: { id, slot, kind, repo, ref, label, files: { client, size, rules } }, else { error }
+// a skill as installed for a site, checked: { id, slot, kind, repo, ref, label, files: { client, size, rules } | { module } }, else { error }
 export function skillOf(x) {
   if (!x || typeof x !== 'object') return { error: 'No skill.' };
   if (!ID.test(x.id || '')) return { error: 'A skill needs an id: lowercase words joined by hyphens.' };
   if (!SLOTS.includes(x.slot)) return { error: `A skill plugs into one of: ${SLOTS.join(', ')}.` };
   if (!KINDS.includes(x.kind)) return { error: `A skill runs as one of: ${KINDS.join(', ')}.` };
+  if (x.kind === 'optel-cohorts' && x.slot !== 'audiences') return { error: 'An optel-cohorts skill plugs into the audiences slot.' };
   if (!REPO.test(x.repo || '') || !REF.test(x.ref || '')) return { error: 'A skill comes from a GitHub repository (owner/name) pinned to a commit.' };
-  const files = x.files && typeof x.files === 'object' ? x.files : {}; for (const k of ['client', 'size', 'rules']) if (!FILE.test(files[k] || '') || files[k].includes('..')) return { error: `The skill's ${k} file is a path in its repository.` };
-  return { id: x.id, slot: x.slot, kind: x.kind, repo: x.repo, ref: x.ref, label: clip(x.label || x.id, 80), files: { client: files.client, size: files.size, rules: files.rules } };
+  const files = x.files && typeof x.files === 'object' ? x.files : {}; for (const k of FILES[x.kind]) if (!FILE.test(files[k] || '') || files[k].includes('..')) return { error: `The skill's ${k} file is a path in its repository.` };
+  return { id: x.id, slot: x.slot, kind: x.kind, repo: x.repo, ref: x.ref, label: clip(x.label || x.id, 80), files: Object.fromEntries(FILES[x.kind].map((k) => [k, files[k]])) };
+}
+// where the extension's sandbox loads a skill's files from: its repository at the pinned commit, as jsDelivr serves GitHub
+export const skillBase = (sk, cdn = 'https://cdn.jsdelivr.net/gh/') => `${cdn}${sk.repo}@${sk.ref}/`;
+// what a browser module returned, as findings: each checked and given the skill as its source (a skill cannot claim another source), the
+// figures rule applied (a finding that breaks it is left out, with why); { findings, left: [why…] }
+export function evidenceOf(result, sk, { at = '' } = {}) {
+  const list = Array.isArray(result?.findings) ? result.findings.slice(0, 60) : []; const source = { kind: 'skill', id: `${clip(sk?.id, 60)}@${clip(sk?.ref, 40)}`, at: clip(at, 10), label: clip(sk?.label || sk?.id, 80) };
+  const left = []; const findings = [];
+  for (const raw of list) { const f = findingOf({ ...(raw && typeof raw === 'object' ? raw : {}), source: { ...source, ...(raw?.source?.start ? { start: raw.source.start, end: raw.source.end } : {}) } });
+    if (f.error) { left.push(`${raw?.id || '(no id)'}: ${f.error}`); continue; } const bad = checkFindings([f]); if (bad.length) { left.push(...bad); continue; }
+    if (findings.some((x) => x.id === f.id)) { left.push(`${f.id}: the same id twice`); continue; } findings.push(f); }
+  return { findings, left };
 }
 // what a browser sized for a page (an audiences skill's result), checked and trimmed to what a run and the canvas need
 const num = (v, lo = 0, hi = 1e12) => (Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : null);

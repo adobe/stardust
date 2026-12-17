@@ -28,7 +28,7 @@ export function memStore(seed = {}) {
 export function makeCtx({ seed = {}, env = {}, llm = null } = {}) {
   return { store: memStore(seed), env, llm, assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
 }
-export const post = (ctx, route, body = {}) => handle({ method: 'POST', route, body: { url: URL_ATTEND, ...body }, query: {} }, ctx);
+export const post = (ctx, route, body = {}, extra = {}) => handle({ method: 'POST', route, body: { url: URL_ATTEND, ...body }, query: {}, ...extra }, ctx);
 
 // a thread as the reply leaves it: the designer's request, then Stardust's answer with a change (a style, plus an insert and a script only
 // the model may write) and its tuner set

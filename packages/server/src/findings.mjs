@@ -168,11 +168,16 @@ function optelText(fs) { const t = fs.find((f) => f.kind === 'traffic'); const v
     `Groups worth a variant: ${groups.map((f) => f.says).join('; ') || 'none stands out'}.`,
     `Flow of visits: ${(flow?.numbers || []).slice(0, 14).map((n) => `${n.from} → ${n.to} ${pct(n.value)}%`).join('; ')}.`].join('\n'); }
 // any other source's findings: what each says, how strongly, its quote
-const otherText = (fs) => fs.map((f) => `- ${f.says}${f.strength === 'measured' ? '' : ` (${f.strength})`}${f.quote ? ` ${f.quote}` : ''}`).join('\n');
+const HEADS = { optel: 'From the page\'s real visits (Optel)', skill: 'From an evidence skill', attachment: 'From a file the creator attached', words: 'In the creator\'s words', audit: 'From an audit', outcome: 'From what a saved change did' };
+const otherText = (fs) => { const s = fs[0].source || {}; const days = s.days ? `${s.days} day${s.days === 1 ? '' : 's'}` : ''; const label = s.label || (s.kind === 'attachment' ? s.id : '');
+  const said = [label, days].filter(Boolean).join(', ');
+  return [`${HEADS[s.kind] || 'Findings'}${said ? ` (${said})` : ''}:`, ...fs.map((f) => `- ${f.says}${f.strength === 'measured' ? '' : ` (${f.strength})`}${f.quote ? ` ${f.quote}` : ''}${f.where?.selector ? ` [${f.where.selector}]` : ''}`)].join('\n'); };
 // the findings as the agent reads them, grouped by their source in the order they came
 export function findingsText(findings) {
   const groups = new Map(); for (const f of findings || []) { const k = `${f.source?.kind}\u0000${f.source?.id}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
-  return [...groups.values()].map((fs) => (fs[0].source.kind === 'skill' ? skillText(fs) : fs[0].source.kind === 'optel' ? optelText(fs) : otherText(fs))).join('\n\n');
+  // (a usage read, an audiences skill's or the data view's, as it was written before; any other, friction or an evidence skill, as findings)
+  const usage = (fs) => fs.some((f) => f.kind === 'traffic');
+  return [...groups.values()].map((fs) => (fs[0].source.kind === 'skill' && usage(fs) ? skillText(fs) : fs[0].source.kind === 'optel' && usage(fs) ? optelText(fs) : otherText(fs))).join('\n\n');
 }
 // a run's findings as it keeps them, for its card: what each says, its kind and strength, and who
 export const findingsCard = (findings) => (findings || []).map((f) => obj({ id: f.id, kind: f.kind, says: f.says, strength: f.strength, who: f.who?.label }));
