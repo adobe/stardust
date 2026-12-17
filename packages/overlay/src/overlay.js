@@ -671,7 +671,7 @@
 .xq p{margin:0 0 12px;font-size:14px;line-height:1.45}.xq .opts{display:grid;margin:0 -16px;border-top:1px solid var(--sl-line)}
 .xq .opt{border:0;border-radius:0;padding:11px 16px;font:600 13px/1.35 inherit;background:transparent;color:var(--sl-fg);cursor:pointer;text-align:left;display:flex;align-items:baseline;gap:10px}
 .xq .opt+.opt{border-top:1px solid var(--sl-line)}.xq .opt small{font-weight:400;color:var(--sl-muted);font-size:12px}.xq .opt:hover,.xq .opt:focus-visible{background:var(--sl-hover);outline:none}
-.xq .opt::before{content:"";width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--sl-muted);flex:none;align-self:center}.xq .opt.first::before{background:var(--sl-gold);box-shadow:none}
+.xq .opt::before{content:"";width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--sl-muted);flex:none;align-self:center}.xq .opt.likely::before{background:var(--sl-gold);box-shadow:none}
 .xaskbar:focus-within{border-color:var(--sl-gold-edge)}
 :is(.xaskbar,.card) textarea{all:unset;display:block;box-sizing:border-box;width:100%;min-height:48px;max-height:160px;overflow-y:auto;padding:2px 4px 12px;font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--sl-fg);caret-color:var(--sl-gold);white-space:pre-wrap;overflow-wrap:break-word}
 :is(.xaskbar,.card) textarea::placeholder{color:var(--sl-faint)}
@@ -1770,7 +1770,7 @@
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
-    c.innerHTML = `<div class="who">${bdSvg('mark')}Stardust</div><p>${esc(q.says)}</p><div class="opts">${q.options.map((o, i) => `<button type="button" class="opt${i === 0 ? ' first' : ''}" data-o="${esc(o.id)}">${esc(o.title)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</button>`).join('')}</div>`;
+    c.innerHTML = `<div class="who">${bdSvg('mark')}Stardust</div><p>${esc(q.says)}</p><div class="opts">${q.options.map((o, i) => `<button type="button" class="opt${i === 0 ? ' likely' : ''}" data-o="${esc(o.id)}">${esc(o.title)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</button>`).join('')}</div>`;
     c.querySelectorAll('.opt').forEach((x) => { x.onclick = () => { const o = q.options.find((y) => y.id === x.dataset.o); xrQuestionClose(); track('ask', { answered: q.key }); pick(o); }; });
     XR.q = c; XR.qPick = (o) => { xrQuestionClose(); pick(o); }; XR.qOpts = q.options; xl.append(c); track('ask', { asked: q.key });
     const r = (anchor || XR.bar || bar).getBoundingClientRect(); const h = c.offsetHeight, w = c.offsetWidth;
