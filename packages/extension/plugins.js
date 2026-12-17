@@ -15,5 +15,7 @@
 // { name, setup?(ctx), beforeApi?({ api, url, req, sender }), scripts?: [files the overlay may load from the extension], options?(element),
 // confirmWrites?({ plan, sender, api }) → { ok } (the person's yes or no to a write of writes.js, in the extension's own card; the first plugin
 // with one shows it, and without one the extension writes nothing itself: the overlay asks the server) }.
+// contentScripts?: [{ id, matches, js, runAt }] (scripts of the plugin's own that run at a page's start: the background registers each
+// while every host it matches is granted, and takes it back when one is removed; none is declared in the manifest, FEEDBACK F32).
 // A build with --add takes plugins.js from the folder passed to --add, replacing this one.
 export const plugins = [];

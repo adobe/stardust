@@ -2556,6 +2556,8 @@
     if (t.entries.some((e) => e.at > ho.at && e.proposal?.ops?.some((o) => o.op === 'block' && o.block === b.name))) continue; S.placing.add(key);
     reply(t, `Place the new “${b.title || b.name}” block here, with its sample content.`, [], { routed: true }); } }
   if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'board' && S.page) loadBoard(); });
+  // what the extension has to say here (a site it was not given, and what that leaves out): a toast
+  if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'notice' && typeof e.data.text === 'string') toast(e.data.text.slice(0, 400), 12000); });
   // A reference dragged in from the other pane is read there and saved; this pane asks the API for it until it is there (or it was
   // on the board already, under another id), instead of waiting for the other pane's message, which can be lost. After 90 s the chip says so.
   async function watchIncoming(id, host) { const t0 = Date.now();

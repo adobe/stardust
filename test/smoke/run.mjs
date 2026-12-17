@@ -488,7 +488,7 @@ const OPS = {
 async function extension() { const s0 = Date.now(); const label = "the extension's background loads the shared modules, which answer as the server's";
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-ext-')); const ext = path.join(dir, 'ext'); let ctx = null; const fx = await fixtures();
   try {
-    await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-sources', fx.origin, '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
+    await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-sources', fx.origin, '--test-hosts', '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
       p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.trim().split('\n')[0]}`)))); });
     ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }).catch(() => { throw new Error('the background did not start (an import it could not load?)'); });
@@ -513,11 +513,60 @@ async function extension() { const s0 = Date.now(); const label = "the extension
     catch (e) { steps.push({ label: name, ok: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0] }); } finally { await c2?.close().catch(() => {}); } }
   await ctx?.close().catch(() => {}); fx.srv.close(); await rm(dir, { recursive: true, force: true }); }
 
+// Site access (FEEDBACK F32, packages/extension/access.js), with the build people get: no site held from the start. A browser nobody can
+// answer Chrome's own prompt in, so: the request is made and waits (seen), a "Not now" is kept and said, and a grant is one Chrome already
+// holds for the profile (a first start of the same extension with the site among its own hosts: what Chrome keeps when hosts become
+// optional, which is also what an update from the every-site build leaves, and what the extension gives back once)
+async function access() { const label = 'site access: nothing held from the start, a site asked for in the extension\'s own window, a no kept, a grant used and removed, every site from an earlier version given back'; const s0 = Date.now();
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-acc-')); const ext = path.join(dir, 'ext'); const fx = await fixtures(); let ctx = null; const site = `${fx.origin}/page`; const pattern = `${fx.origin}/*`;
+  const start = async (profile) => { ctx = await chromium.launchPersistentContext(path.join(dir, profile), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }); let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }); return sw; };
+  const stop = async () => { await ctx?.close().catch(() => {}); ctx = null; };
+  const live = (page) => page.evaluate(() => !!window.__stardustLive); const on = async (sw, page) => { await sw.evaluate(async () => { for (const t of await chrome.tabs.query({})) await chrome.storage.session.set({ [`on:${t.id}`]: true }); }); await page.reload(); await page.waitForTimeout(1500); };
+  try {
+    await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.trim().split('\n')[0]}`)))); });
+    const shipped = await readFile(path.join(ext, 'manifest.json'), 'utf8'); const mf = JSON.parse(shipped); const held = (more) => writeFile(path.join(ext, 'manifest.json'), JSON.stringify({ ...mf, host_permissions: [...mf.host_permissions, ...more] }));
+    if (JSON.stringify(mf.host_permissions) !== JSON.stringify(['https://bundles.aem.page/*', 'https://admin.da.live/*', 'https://admin.hlx.page/*', 'https://api.github.com/*', `${API}/*`]) || shipped.includes('<all_urls>') || mf.content_scripts) throw new Error(`the build's hosts: ${JSON.stringify(mf.host_permissions)}`);
+    // 1. a fresh install: a site's tab shows the extension nothing, the overlay does not come by itself, a look is refused in words
+    let sw = await start('fresh'); let page = await ctx.newPage(); await page.goto(site);
+    const seen = await sw.evaluate(async (u) => ({ urls: (await chrome.tabs.query({})).map((t) => t.url || ''), need: await stardustAccess.need(u), list: await stardustAccess.list() }), site);
+    if (seen.urls.some((u) => u.startsWith(fx.origin)) || seen.need?.key !== fx.origin || seen.need.origins.join() !== pattern || seen.list.length) throw new Error(`a fresh install: ${JSON.stringify(seen)}`);
+    await on(sw, page); if (await live(page)) throw new Error('the overlay came to a site that was not given');
+    const look = await sw.evaluate((u) => stardustOps.see({ url: u, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } }, null, { id: 1, url: u }), site);
+    if (look.via || look.error !== 'no access to the site' || !/was not given this site.*Site access/.test(look.left || '')) throw new Error(`a look at a site not given: ${JSON.stringify(look).slice(0, 200)}`);
+    // 2. the icon's click (its handler, called here: a test cannot click the icon): the extension's own window asks for this site only
+    const tabId = await sw.evaluate(async () => { const ts = await chrome.tabs.query({}); return ts[ts.length - 1].id; }); const asking = ctx.waitForEvent('page', { timeout: T(20) }); const answer = sw.evaluate(([id, u]) => stardustClicked({ id, url: u }), [tabId, site]);
+    const win = await asking; await win.waitForSelector('#yes'); await win.waitForFunction(() => /only\.$/.test(document.getElementById('lead').textContent)); if (!/access\.html#/.test(win.url())) throw new Error(`asked elsewhere than in the extension's own window: ${win.url()}`);
+    const said = `${await win.textContent('h1')} ${await win.textContent('#lead')}`; if (!said.includes(new URL(fx.origin).host) || /Edge Delivery/.test(said)) throw new Error(`the window's words: ${said}`); await win.screenshot({ path: path.join(OUT, 'access-ask.png') });
+    // Allow: Chrome is asked (its own prompt, which nobody can answer here: the request waits, and nothing is granted by the click alone)
+    await win.click('#yes'); await win.waitForTimeout(1500); const waits = await sw.evaluate(async (u) => ({ has: await stardustAccess.has(u), refused: await stardustAccess.refused() }), site);
+    if (win.isClosed() || waits.has || Object.keys(waits.refused).length) throw new Error(`after Allow: ${JSON.stringify({ closed: win.isClosed(), ...waits })}`);
+    // Not now: kept, the click answered, not asked a second time
+    await win.click('#no'); if ((await answer) !== 'no') throw new Error('a "Not now" was not the answer'); const kept = await sw.evaluate(() => stardustAccess.refused()); if (!kept[fx.origin]) throw new Error(`the no was not kept: ${JSON.stringify(kept)}`);
+    const n = ctx.pages().length; const again = await sw.evaluate(([id, u]) => stardustClicked({ id, url: u }), [tabId, site]); if (again !== 'no' || ctx.pages().length !== n) throw new Error('asked a second time after a no');
+    // the options page: nothing given yet, Edge Delivery offered as one answer
+    const id = new URL(sw.url()).host; let opt = await ctx.newPage(); await opt.setViewportSize({ width: 392, height: 900 }); await opt.goto(`chrome-extension://${id}/options.html`); await opt.waitForSelector('#granted div');
+    const none = await opt.textContent('#granted'); if (!/Edge Delivery sites not given\s*Give access/.test(none.replace(/\s+/g, ' ')) || !/No other site yet/.test(none)) throw new Error(`the options with nothing given: ${none}`); await opt.locator('#access').screenshot({ path: path.join(OUT, 'access-options-none.png') }); await stop();
+    // 3. the same extension with this site and Edge Delivery already Chrome's to give (held at a first start, optional after): used, listed, removed
+    await held([pattern, 'https://*.aem.page/*', 'https://*.aem.live/*', 'https://*.preview.aem.new/*']); await start('granted'); await stop(); await writeFile(path.join(ext, 'manifest.json'), shipped);
+    sw = await start('granted'); page = await ctx.newPage(); await page.goto(site); const got = await sw.evaluate(async (u) => ({ has: await stardustAccess.has(u), need: await stardustAccess.need(u), list: (await stardustAccess.list()).map((g) => g.name), edge: await stardustAccess.has('https://main--web--acme.aem.page/') }), site);
+    if (!got.has || got.need || !got.edge || got.list.join() !== `Edge Delivery sites,${new URL(fx.origin).host}`) throw new Error(`what Chrome kept granted: ${JSON.stringify(got)}`);
+    await on(sw, page); await page.waitForFunction(() => !!window.__stardustLive, null, { timeout: T(20) }).catch(() => { throw new Error('the overlay did not come to a site that was given'); });
+    opt = await ctx.newPage(); await opt.setViewportSize({ width: 392, height: 900 }); await opt.goto(`chrome-extension://${new URL(sw.url()).host}/options.html`); await opt.waitForFunction(() => document.querySelectorAll('#granted button').length === 2); await opt.locator('#access').screenshot({ path: path.join(OUT, 'access-options-given.png') });
+    await opt.locator('#granted div', { hasText: new URL(fx.origin).host }).locator('button').click(); await opt.waitForFunction(() => document.querySelectorAll('#granted button').length === 1);
+    if (await sw.evaluate((u) => stardustAccess.has(u), site)) throw new Error('Remove left the site granted'); await page.reload(); await page.waitForTimeout(1500); if (await live(page)) throw new Error('the overlay came back to a site that was removed'); await stop();
+    // 4. an update from the build that held every site: Chrome keeps every site granted; the extension gives it back, once
+    await writeFile(path.join(ext, 'manifest.json'), JSON.stringify({ ...mf, host_permissions: ['<all_urls>'], optional_host_permissions: undefined })); await start('update'); await stop(); await writeFile(path.join(ext, 'manifest.json'), shipped);
+    sw = await start('update'); await new Promise((ok) => setTimeout(ok, 1500)); const after = await sw.evaluate(async () => ({ origins: (await chrome.permissions.getAll()).origins, narrowed: (await chrome.storage.local.get('accessNarrowed')).accessNarrowed, any: await stardustAccess.has('https://www.example.com/') }));
+    if (after.any || !after.narrowed || after.origins.some((p) => /^(<all_urls>|\*:\/\/\*\/\*|https?:\/\/\*\/\*)$/.test(p))) throw new Error(`after an update from every site: ${JSON.stringify(after)}`);
+    steps.push({ label, ok: true, ms: Date.now() - s0 }); }
+  catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); }
+  finally { await stop(); fx.srv.close(); await rm(dir, { recursive: true, force: true }); } }
+
 const api = await startApi();
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
 const t0 = Date.now();
 try { await demo(browser); } finally { await browser.close(); }
-try { await extension(); } finally { await api.stop(); }
+try { await extension(); await access(); } finally { await api.stop(); }
 const ok = steps.every((s) => s.ok);
 console.log(`${ok ? '✓' : '✗'} demo (${Math.round((Date.now() - t0) / 1000)} s)`);
 for (const s of steps) console.log(`   ${s.skipped ? '–' : s.ok ? '✓' : '✗'} ${s.label}  ${(s.ms / 1000).toFixed(1)} s${s.error ? `\n     ${s.error}` : ''}`);

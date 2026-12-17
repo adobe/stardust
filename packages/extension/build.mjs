@@ -14,6 +14,9 @@
 //   node packages/extension/build.mjs --api <url>              with a default server (otherwise the options must set one)
 //   node packages/extension/build.mjs --test-sources <origin>   tests only: skills and Optel bundles from that origin (<origin>/gh/…, <origin>/bundles/…)
 //                                                              instead of the skills' CDN and Optel's bundler (the background fetches both; the sandbox loads nothing)
+//   node packages/extension/build.mjs --test-hosts [edge]      tests only: every site held from the start (<all_urls>), or with "edge" only
+//                                                              Edge Delivery's hosts, for a browser nobody can answer a prompt in (the smoke,
+//                                                              the end-to-end runs); never a build people get
 //   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
@@ -28,14 +31,14 @@ import { buildSeeFrame } from './see-build.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
-let API = ''; let VERSION = ''; let TEST = '';
-for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); }
+let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = '';
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } }
 if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
 if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
 
 const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
-  'keys.js', 'key.html', 'key.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js'];
+  'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
 await rm(OUT, { recursive: true, force: true });
@@ -52,7 +55,12 @@ for (const dir of ADD) {
   manifest = { ...manifest, ...patch };
 }
 if (VERSION) manifest.version = VERSION;
+// The hosts held from the start (FEEDBACK F32): the manifest's fixed ones and the Stardust server this build is made for; every site is asked
+// for when Stardust is first used there (access.js). A test build holds every site instead, and says so in its name
+if (API) manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), `${new URL(API).origin}/*`])];
+if (TEST_HOSTS) { const more = TEST_HOSTS === 'edge' ? ['https://*.aem.page/*', 'https://*.aem.live/*', 'https://*.preview.aem.new/*'] : ['<all_urls>'];
+  manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), ...more])]; manifest.name = `${manifest.name} (test build: ${TEST_HOSTS === 'edge' ? 'Edge Delivery sites' : 'every site'})`; }
 // the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from)
-if (API || TEST) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}) })}\n`);
+if (API || TEST || TEST_HOSTS) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}), ...(TEST_HOSTS ? { testHosts: TEST_HOSTS } : {}) })}\n`);
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Stardust extension → ${path.relative(ROOT, OUT)} (${(await readdir(OUT)).length} entries)`);

@@ -37,6 +37,7 @@ import { applyBeforeApi } from './before-api.js';
 // of the background, a check before something is shown or sent). Also on the worker's global, where a test checks they loaded.
 import * as shared from './shared/shared.mjs';
 import { createOps } from './ops.js';
+import { createAccess, grantOf } from './access.js';
 import { createGate } from './gate.js';
 import { pass as paneMessage, wallType, createDrafts } from './panes.js';
 globalThis.stardustShared = shared;
@@ -95,7 +96,31 @@ async function askSee(tab, why) { if (!tab?.id) return 'later'; const id = `${Da
 chrome.runtime.onMessage.addListener((m, sender, reply) => { if (sender.id !== chrome.runtime.id || String(sender.url || '').split('#')[0] !== chrome.runtime.getURL('pictures.html')) return;
   if (m?.type === 'sl-see-ask') { const a = leaveAsks.get(String(m.id || '')); reply(a ? { why: a.why, site: a.site } : {}); return; }
   if (m?.type === 'sl-see-answer') { leaveAsks.get(String(m.id || ''))?.end(['yes', 'no', 'refused'].includes(m.answer) ? m.answer : 'later'); reply({}); } });
-const ops = createOps({ apiBase, session: signedIn, config: () => built, askSee, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
+// Which sites the extension may reach (access.js, FEEDBACK F32): at install only the hosts this background reads itself; every site is asked
+// for in the extension's own window (access.html) the first time Stardust is used there, Edge Delivery as one grant. One window per grant
+// at a time; yes, no (not now) and refused (Chrome or a policy said no) are kept; no answer in two minutes is asked again another time
+const access = createAccess({ fixed: chrome.runtime.getManifest?.().host_permissions || [] }); globalThis.stardustAccess = access;
+const accessAsks = new Map(); const accessOpen = new Map();
+async function askAccess(url, { force = false, why = '' } = {}) { const g = await access.need(url); if (!g) return 'yes'; if (g.refused && !force) return 'no'; if (accessOpen.has(g.key)) return accessOpen.get(g.key);
+  const p = (async () => { const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const win = await chrome.windows.create({ url: chrome.runtime.getURL(`access.html#${id}`), type: 'popup', width: 480, height: 400, focused: true });
+    const a = await new Promise((ok) => { const end = (x) => { if (!accessAsks.has(id)) return; accessAsks.delete(id); clearTimeout(t); chrome.windows.onRemoved.removeListener(gone); chrome.windows.remove(win.id).catch(() => {}); ok(x); };
+      const gone = (wid) => { if (wid === win.id) end('later'); }; const t = setTimeout(() => end('later'), 120e3); accessAsks.set(id, { end, key: g.key, name: g.name, origins: g.origins, why: String(why || '').slice(0, 200) }); chrome.windows.onRemoved.addListener(gone); });
+    if (a === 'yes') await access.forget(g.key); else if (a === 'no' || a === 'refused') await access.refuse(g.key); return a; })().finally(() => accessOpen.delete(g.key));
+  accessOpen.set(g.key, p); return p; }
+chrome.runtime.onMessage.addListener((m, sender, reply) => { if (sender.id !== chrome.runtime.id || String(sender.url || '').split('#')[0] !== chrome.runtime.getURL('access.html')) return;
+  if (m?.type === 'sl-access-ask') { const a = accessAsks.get(String(m.id || '')); reply(a ? { key: a.key, name: a.name, origins: a.origins, why: a.why } : {}); return; }
+  if (m?.type === 'sl-access-answer') { accessAsks.get(String(m.id || ''))?.end(['yes', 'no', 'refused'].includes(m.answer) ? m.answer : 'later'); reply({}); } });
+// what Stardust cannot do on a site it was not given, said in the page's overlay (a toast), once a browser session for each site
+const NO_ACCESS = (g, a) => `${a === 'refused' ? `Chrome did not give Stardust ${g.name} (it may be forbidden here)` : `Stardust was not given ${g.name}`}: it works on this page until you leave it, and cannot come back by itself, open variants or look at drafts in the background. The extension's options give it (Site access).`;
+const notice = (tabId, text, ms = 2500) => setTimeout(() => chrome.tabs.sendMessage(tabId, { __slNotice: String(text).slice(0, 400) }, { frameId: 0 }).catch(() => {}), ms);
+async function sayNoAccess(tabId, url, a = 'no') { const g = grantOf(url); if (!g || tabId == null) return; const k = `accessSaid:${g.key}`; if ((await chrome.storage.session.get(k))[k]) return; await chrome.storage.session.set({ [k]: true }); notice(tabId, NO_ACCESS(g, a)); }
+// the site of a page Stardust is about to work on by itself (a tab it opens, a pane beside the page, a site turned on): there already, or
+// asked for now; false when it is not given (the caller goes on without it, and the person is told in the tab they are on)
+async function ensure(from, url, opts = {}) { if (await access.has(url)) return true; const a = await askAccess(url, opts); if (a === 'yes') return true; if (from?.id != null) { await chrome.storage.session.remove(`accessSaid:${grantOf(url)?.key}`); await sayNoAccess(from.id, url, a); } return false; }
+// an update from a version that held every site at install: Chrome keeps every site granted. Given back once (access.js narrow)
+chrome.runtime.onInstalled?.addListener(() => { access.narrow().catch(() => {}); }); chrome.runtime.onStartup?.addListener(() => { access.narrow().catch(() => {}); });
+const ops = createOps({ apiBase, session: signedIn, config: () => built, askSee, canReach: (origins) => Promise.all(origins.map((o) => access.has(o))).then((all) => all.every(Boolean)), confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
   ready: async (pageUrl) => { const a = await signedIn(); const api = await apiBase(); if (a && api) await readFirst(api, a, pageUrl); } }); globalThis.stardustOps = ops; // (readFirst: below)
 // routes the background (or the extension's own key page) asks itself and never forwards for a page: where a page's usage data is read
 // from and with what, and a key shared with a site. A usage data key is entered in the extension's own page and kept here (keys.js)
@@ -150,6 +175,14 @@ async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(page
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
 for (const pl of plugins) pl.setup?.({ apiBase, hex });
 const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
+// the plugins' own content scripts: registered while every host they match is granted (a site given, taken back, the browser started)
+async function pluginScripts() { const want = plugins.flatMap((pl) => pl.contentScripts || []).filter((x) => /^[a-z][a-z0-9-]{0,40}$/.test(x?.id || '') && Array.isArray(x.matches) && Array.isArray(x.js)); if (!want.length) return;
+  const have = new Set((await chrome.scripting.getRegisteredContentScripts({ ids: want.map((x) => x.id) }).catch(() => [])).map((x) => x.id));
+  for (const x of want) { const ok = await chrome.permissions.contains({ origins: x.matches }).catch(() => false);
+    if (ok && !have.has(x.id)) await chrome.scripting.registerContentScripts([{ id: x.id, matches: x.matches, js: x.js, runAt: x.runAt || 'document_idle', persistAcrossSessions: true }]).catch(() => {});
+    else if (!ok && have.has(x.id)) await chrome.scripting.unregisterContentScripts({ ids: [x.id] }).catch(() => {}); } }
+chrome.permissions?.onAdded?.addListener(() => { pluginScripts().catch(() => {}); }); chrome.permissions?.onRemoved?.addListener(() => { pluginScripts().catch(() => {}); });
+chrome.runtime.onStartup?.addListener(() => { pluginScripts().catch(() => {}); }); chrome.runtime.onInstalled?.addListener(() => { pluginScripts().catch(() => {}); });
 // the options page's Sign in / Sign out
 chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.url || '').startsWith(chrome.runtime.getURL('options.html'))) return;
   if (m?.type === 'sl-options-auth') { if (m.signin) signIn(null); else signOut(); return; }
@@ -177,7 +210,11 @@ async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, f
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
-chrome.action.onClicked.addListener(async (tab) => { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return; } if (tab.id && /^https?:/.test(tab.url || '')) inject(tab.id); });
+// The icon's click: the overlay at once (Chrome gives the clicked tab to the extension until the tab leaves the site), then, the first time
+// on a site Stardust may not reach yet, its own window asking for it; a site refused before is not asked again, and said once a session
+async function clicked(tab) { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return null; } if (!tab.id || !/^https?:/.test(tab.url || '')) return null;
+  inject(tab.id).catch(() => {}); const a = await askAccess(tab.url).catch(() => 'later'); if (a !== 'yes' && a !== 'later') sayNoAccess(tab.id, tab.url, a).catch(() => {}); return a; }
+chrome.action.onClicked.addListener((tab) => { clicked(tab).catch(() => {}); }); globalThis.stardustClicked = clicked; // (on the worker's global for the tests, which cannot click the icon)
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '') || ops.seeing.owns(tabId)) return; // (not the tab Stardust looks at a page in: see.js)
   const w = await gate.wants(tabId, tab.url); if (w) inject(tabId, { restore: true, ...w.opts }).catch(() => {}); });
 // A content script (a deployment's own, at the page's start) may ask whether the overlay comes to its page, before the page has loaded: a
@@ -193,10 +230,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 // script could click anything the overlay draws). The site is the tab's (gate.js: an Edge Delivery repository, else the origin)
 const ALWAYS = 'sl-always';
 chrome.contextMenus?.create({ id: ALWAYS, type: 'checkbox', title: 'Always on this site', contexts: ['action'] }, () => { void chrome.runtime.lastError; });
+// (a tab on a site Stardust was not given shows it no address: the entry stays on, and its click, which gives the tab, asks for the site)
 async function menuFor(tab) { const site = tab && /^https?:/.test(tab.url || '') ? gate.siteOf(tab.url) : null; const on = !!site && await gate.isAlways(site);
-  chrome.contextMenus?.update(ALWAYS, { enabled: !!site, checked: on }, () => { void chrome.runtime.lastError; }); }
+  chrome.contextMenus?.update(ALWAYS, { enabled: !!site || (!!tab && !tab.url), checked: on }, () => { void chrome.runtime.lastError; }); }
 const menuNow = async () => { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []); await menuFor(t || null); };
-async function alwaysOn(tab, on) { const site = gate.siteOf(tab?.url || ''); if (!site) return false; await gate.setAlways(site, on); await menuFor(tab);
+async function alwaysOn(tab, on) { const site = gate.siteOf(tab?.url || ''); if (!site) { await menuFor(tab); return false; }
+  // (always on means coming without a click: only on a site Stardust was given; asked for here, even when it was refused before)
+  if (on && !(await ensure(tab, tab.url, { force: true, why: 'Always on this site needs it.' }))) { await menuFor(tab); return false; }
+  await gate.setAlways(site, on); await menuFor(tab);
   if (on && tab.id != null) { await gate.mark(tab.id, site); inject(tab.id, { restore: true }).catch(() => {}); } return true; }
 chrome.contextMenus?.onClicked.addListener((info, tab) => { if (info.menuItemId === ALWAYS && tab) alwaysOn(tab, !!info.checked).catch(() => {}); });
 chrome.tabs.onActivated.addListener(() => { menuNow().catch(() => {}); }); chrome.windows?.onFocusChanged?.addListener(() => { menuNow().catch(() => {}); });
@@ -234,7 +275,8 @@ async function follow(origin, id, url) { let host = ''; try { host = new URL(url
   const a = await signedIn(); const post = (route, body) => fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify({ board, code, ...body }) }).then((r) => r.json());
   const tell = (m) => chrome.tabs.sendMessage(origin, { __slFollowed: { id, host, ...m } }, { frameId: 0 }).catch(() => {});
   let tab = null;
-  try { tab = await chrome.tabs.create({ url, active: false });
+  try { if (!(await ensure({ id: origin }, url, { why: 'Stardust opens this page in the background to find the part you saved.' }))) throw new Error(`Stardust was not given ${host}: the extension's options give it (Site access).`);
+    tab = await chrome.tabs.create({ url, active: false });
     await new Promise((ok) => { const t = setTimeout(done, 25000); function done() { clearTimeout(t); chrome.tabs.onUpdated.removeListener(on); ok(); } function on(tid, info) { if (tid === tab.id && info.status === 'complete') done(); } chrome.tabs.onUpdated.addListener(on); });
     await new Promise((ok) => setTimeout(ok, 2500));
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
@@ -288,6 +330,7 @@ async function split(tab, url, zoom) {
     const on = async (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; const t = await chrome.tabs.get(nt.id).catch(() => null); if (!t || !/^https?:/.test(t.url || '')) return;
       chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} if (await paneOk(nt.id, t.url, tab.id)) inject(nt.id, { restore: true, save: /#sl-model\b/.test(t.url) }).catch(() => {}); };
     chrome.tabs.onUpdated.addListener(on); const gone = (tid) => { if (tid !== nt.id) return; chrome.tabs.onUpdated.removeListener(on); chrome.tabs.onRemoved.removeListener(gone); }; chrome.tabs.onRemoved.addListener(gone); return { tabId: nt.id, zoom: z }; }
+  await ensure(tab, url, { why: 'Stardust opens this page beside yours and works on both.' });
   const z = zoomFor(await chrome.windows.get(tab.windowId));
   for (const id of [tab.id]) { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, z); zoomed.add(id); splitZoom.set(id, z); }
   const goes = !MODEL.test(url) && await goesWith(tab.url, url);
@@ -363,6 +406,7 @@ const cmpRules = (tabId, base) => { const [first, ...rest] = cmpIds(base); retur
 const canvasKey = (tabId) => `cvopener:${tabId}`;
 async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
   if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(u.searchParams.has('sl-component') || u.pathname.startsWith('/system/components'))) throw new Error('Not a canvas of this site.');
+  await ensure(from, u.href, { why: 'Stardust opens this page for you and goes on working there.' });
   const { cvRuleNext: base = 1 } = await chrome.storage.session.get('cvRuleNext'); await chrome.storage.session.set({ cvRuleNext: base + 10 });
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
   try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: cmpIds(base), addRules: cmpRules(t.id, base) });
@@ -374,6 +418,7 @@ async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { 
 async function openVariant(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
   // (a variant's page, or a draft: the site's own page drawing a variant not written yet, ?sl-draft)
   if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(/\/variants\/[a-z0-9-]+(\/[a-z0-9-]+)?\/?$/.test(u.pathname) || u.searchParams.has('sl-draft'))) throw new Error('Not a variant of this site.');
+  await ensure(from, u.href, { why: 'Stardust opens this page for you and goes on working there.' });
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
   try { await gate.mark(t.id, gate.siteOf(u.href)); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
@@ -382,6 +427,7 @@ async function openVariant(from, url) { let u; try { u = new URL(url); } catch {
 // another site with the overlay this way
 async function openSame(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const site = gate.siteOf(u.href);
   if (!site || site !== gate.siteOf(from?.url || '')) throw new Error('Not a page of this site.');
+  await ensure(from, u.href, { why: 'Stardust opens this page for you and goes on working there.' });
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
   try { await gate.mark(t.id, site); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
@@ -395,11 +441,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
   // posting on a closed port throws, and the catch that reports an error would throw again
   { const post = port.postMessage.bind(port); let gone = false; port.onDisconnect.addListener(() => { gone = true; void chrome.runtime.lastError; }); port.postMessage = (msg) => { if (gone) return; try { post(msg); } catch { gone = true; } }; }
   port.onMessage.addListener(async (m) => { if (m.ping) return; const { id, url, init, stream, binary } = m;
-    const me = port.sender?.tab;
+    // (a tab on a site Stardust was not given shows no address once the click's leave is gone: the page's own, as its top frame sent it)
+    const tab0 = port.sender?.tab; const me = tab0 && !tab0.url && !port.sender.frameId && port.sender.url ? { ...tab0, url: port.sender.url } : tab0;
     if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
     // the overlay shown or closed on this tab (its ×, the icon): whether a reload brings it back
     // (for the site the tab shows now: a page of another site loading in it later does not get the overlay)
-    if (m.shown != null) { if (me && !port.sender.frameId) { if (m.shown) await gate.mark(me.id, gate.siteOf((await chrome.tabs.get(me.id).catch(() => null))?.url || '')); else await gate.unmark(me.id); } return; }
+    if (m.shown != null) { if (me && !port.sender.frameId) { if (m.shown) await gate.mark(me.id, gate.siteOf((await chrome.tabs.get(me.id).catch(() => null))?.url || me.url || '')); else await gate.unmark(me.id); } return; }
     // this tab goes on to another address with the overlay (a redesign's draft opened in the same tab): good once, for that address's site
     if (m.carry) { let ok = false; try { const t = me && !port.sender.frameId ? await chrome.tabs.get(me.id) : null; const to = String(m.carry); if (t && await goesWith(t.url, to)) { await gate.pass(me.id, gate.siteOf(to)); ok = true; } } catch {} port.postMessage({ id, done: true, ok }); return; }
     // everything of the person's (to see, export, delete): on the extension's own page, opened here; a page never gets it through the bridge

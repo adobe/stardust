@@ -47,18 +47,14 @@
     "debugger"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "https://bundles.aem.page/*",
+    "https://admin.da.live/*",
+    "https://admin.hlx.page/*",
+    "https://api.github.com/*"
   ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "overlay.js",
-        "bridge.js"
-      ],
-      "matches": [
-        "<all_urls>"
-      ]
-    }
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "sandbox": {
     "pages": [

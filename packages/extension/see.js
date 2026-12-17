@@ -52,7 +52,7 @@ export const originsOf = (job) => [...new Set([job.url, job.base?.url, ...job.dr
 export const ruleFor = (hosts, id, policy = false) => ({ id: SEE_RULE, priority: 1, action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }, ...(policy ? [{ header: 'content-security-policy', operation: 'remove' }] : [])] },
   condition: { tabIds: [-1], initiatorDomains: [id], requestDomains: hosts, resourceTypes: ['sub_frame'] } });
 
-export function createSee({ exclusive, siteKey, before = async () => {}, ask = null, api = chrome }) {
+export function createSee({ exclusive, siteKey, before = async () => {}, ask = null, can = null, api = chrome }) {
   const owned = new Set(); let waiter = null;
   api.runtime.onConnect.addListener((port) => { if (port.name !== 'sl-see') return;
     if (port.sender?.tab || port.sender?.url !== api.runtime.getURL(HOST)) { port.disconnect(); return; } const w = waiter; waiter = null; if (w) w(port); else port.disconnect(); });
@@ -91,6 +91,8 @@ export function createSee({ exclusive, siteKey, before = async () => {}, ask = n
   // the operation. Its answer: what was seen and how (via: hidden frames, or a background tab), or an error with, where the person can do
   // something about it, what to say (left) and what they answered when asked (asked)
   async function see({ url, job: raw }, progress, tab) { const t0 = Date.now(); const job = jobOf(raw, url, siteKey); if (!job) return { error: 'Nothing to look at.' };
+    // (a hidden frame of a site, its script and its cookies need the site: one Stardust was not given is looked at on the board instead)
+    if (can && !(await can(originsOf(job)))) return { error: 'no access to the site', ms: Date.now() - t0, left: 'Stardust was not given this site, so it cannot look at the drafts in the background: it looks at the screen instead. The extension\'s options give it (Site access).' };
     const { seeExact, seeAsked } = await api.storage.local.get(['seeExact', 'seeAsked']); let leave = await has();
     let r = leave && seeExact && (job.review || job.original) ? { blocked: 'exact pictures are asked for' }
       : await exclusive(async () => { const a = await guarded(() => hidden(job, progress, false)); return a?.blocked && a.refused ? guarded(() => hidden(job, progress, true)) : a; });
