@@ -151,17 +151,12 @@ export function createOps({ apiBase, session, config, confirm = null }) {
   // block's friction summed over them. Only the block's pages' views go back into the read; only findings and counts go to the overlay
   async function blockEvidence({ url, block, paths }, progress) { if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(String(block || ''))) return { error: 'A block, by its name.' };
     const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain };
-    const own = new URL(url).pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'; const prefix = own !== '/' && acc.path.endsWith(own) ? acc.path.slice(0, -own.length) : own === '/' ? acc.path.replace(/\/$/, '') : '';
-    const copyOf = new Map(paths.map((x) => [`${prefix}${x}`.replace(/\/\/+/g, '/').replace(/(.)\/$/, '$1'), x]));
-    if (!copyOf.size) return { findings: [], pages: [], views: {} };
+    const copyOf = BE.livePaths(new URL(url).pathname, acc.path, paths); if (!copyOf.size) return { findings: [], nearby: [], pages: [], views: {} };
     const ep = await endpoint(); const here = (p) => copyOf.has(BE.pathOfView({ url: `https://${acc.domain}${p}` })); const f = asResponse(bundleFetch(acc, ep, here)); let views = []; let days = 30;
     try { for (const [last, n] of [['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => here(O.pathOf(b)),
         onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; } }
     catch (e) { return { error: e?.status === 403 ? 'The usage data key no longer works for this site.' : String(e?.message || e).slice(0, 200) }; }
-    const byProd = BE.viewsByPath(views); const byCopy = Object.fromEntries(Object.entries(byProd).filter(([p]) => copyOf.has(p)).map(([p, v]) => [copyOf.get(p), Math.round(v)]));
-    const pages = BE.blockPagesOf({ [block]: [...copyOf.values()] }, block, byCopy); const prodOf = new Map([...copyOf].map(([prod, copy]) => [copy, prod]));
-    const read = BE.blockFriction(views, { block, domain: acc.domain, paths: pages.map((p) => prodOf.get(p)).filter(Boolean), days, at: new Date().toISOString() });
-    return { findings: read.findings, pages, views: byCopy, sampled: read.sampled, days }; }
+    return BE.blockRead(views, { block, domain: acc.domain, copyOf, days, at: new Date().toISOString() }); }
   const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, ...writes.ops };
   // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
   const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),

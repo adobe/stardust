@@ -36,7 +36,8 @@ import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
-import { BLOCK_PAGES } from './block-evidence.mjs';
+import { BLOCK_PAGES, livePaths, blockRead, pathOfView } from './block-evidence.mjs';
+import * as optelClient from './vendor/optel-client.js';
 import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
@@ -156,6 +157,15 @@ const versionOfBody = (x) => { if (!x || typeof x !== 'object') return null; con
 // with findings given: a design choice)
 const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
   const cites = String(args.cites || '').split(/[,\s]+/).filter((x) => have.has(x)).slice(0, 8); return { ...(kind ? { kind } : {}), ...(have.size ? (cites.length ? { cites } : { choice: true }) : {}) }; };
+// a block's evidence read here (the fallback: no extension, or no key there, and this server holds the site's key): the same read as the
+// extension's (block-evidence.mjs blockRead), the copy's pages mapped as its page is (dataSource), the last 7 days, else 30
+async function blockServerRead(ctx, url, block, where) { const src = dataSource(url, ctx.profiles?.sources || []); if (!src) return { error: 'Not an address.' };
+  const stored = await ctx.store.get(`optelkey:${src.domain}`); if (!stored?.key) return { nokey: true };
+  const copyOf = livePaths(new URL(url).pathname, src.path, where); const keep = (b) => copyOf.has(pathOfView(b)); let views = []; let days = 30;
+  for (const [last, n] of [['7d', 7], ['30d', 30]]) { const r = await optelClient.loadBundles({ domain: src.domain, domainKey: stored.key, last, granularity: 'hour', filter: keep }); views = r.bundles; days = n; if (views.length >= 300) break; }
+  return blockRead(views, { block, domain: src.domain, copyOf, days, at: new Date().toISOString() }); }
+async function keepBlockEvidence(ctx, mem, site, at, block, r) { const list = [...(r.findings || []), ...(r.nearby || [])].map(findingOf).filter((f) => !f.error);
+  await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); await ctx.store.put(at.pages, { pages: r.pages || [], views: r.views || {}, at: new Date().toISOString(), by: 'server' }); }
 // a block's evidence at block reach: its findings under the block's own key in the person's memory, its pages (the most viewed that use it)
 const blockAt = (site, block) => ({ pid: `block:${site}:${block}`, pages: `blockpages:${site}:${block}` });
 // the outputs a page's run makes (DESIGNER.md, Outputs): variants of the page, or a changed page
@@ -164,7 +174,11 @@ const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.title || v.s
 const lookChange = (l) => ({ on: `look:${l.block}:${l.class}`, what: l.note ? `the ${l.class} look of ${l.block}: ${l.note}` : `the ${l.class} look of ${l.block}`, kind: l.js ? 'behaviour' : 'design', block: l.block });
 const blockChange = (b) => ({ on: `block:${b.name}`, what: `the new block ${b.name}${b.title ? ` ("${b.title}")` : ''}${b.note ? `: ${b.note}` : ''}`, kind: 'block', block: b.name });
 // a thread's looks and blocks made on a block's board, by their node: what the board shows and discards
-const canvasMade = (entries) => [...runLooks(entries).map(lookChange), ...runBlocks(entries).map(blockChange)];
+// a revision of a block of the site (a change at every block of the name, neither a look nor a new block): its CSS a design change, its
+// behaviour a behaviour change; one per block, the latest (on: block:<name>, as its save is recorded, block/written)
+const runRevisions = (entries) => { const m = new Map(); for (const e of entries || []) { const pr = e.proposal; if (!pr || pr.replacedBy || pr.block || pr.reach?.look || pr.reach?.level !== 'block' || !pr.reach.block) continue;
+  const b = pr.reach.block; m.set(b, { on: `block:${b}`, what: `the ${b} block, revised${pr.note ? `: ${clip(pr.note, 200)}` : ''}`, kind: (pr.ops || []).some((o) => o.op === 'script') ? 'behaviour' : 'design', block: b, proposal: pr.id }); } return [...m.values()]; };
+const canvasMade = (entries) => [...runLooks(entries).map(lookChange), ...runBlocks(entries).map(blockChange), ...runRevisions(entries)];
 
 // The memory brief (records.mjs briefText): one for every action, built here from this person's records on the site, filtered by the
 // action's scope and reach (scope: { reach, blocks, newPage, path }); since: only what changed after it (a run's review). Empty when nothing is
@@ -1078,6 +1092,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
     const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
+    // a named block this page does not have (the site's map): its board opens on the most viewed page that uses it (its evidence's pages, else the map's)
+    if (out?.act?.output === 'block' && out.act.named && em) { const here = (pathOf(url) || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1'); const on = map?.where?.[out.act.block] || [];
+      if (on.length && !on.includes(here)) { const kept = await ctx.store.get(blockAt(siteOf(url, ctx.profiles), out.act.block).pages).catch(() => null); out.act.at = (kept?.pages || []).find((p) => on.includes(p)) || on[0]; } }
     return ok(out || { act: { output: 'changed-page', text: input.text, parts: input.parts, assumed: [] } }); }
   // The define stage (define.mjs): the page's opportunities from its findings, ranked, with the findings a run would rest on (about a dozen
   // ticked, the rest left out, for the creator to tick: only); then what the creator chose (intents chosen, saved and recorded), merged or
@@ -1240,13 +1257,18 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // again; the pages it was read on, most viewed first, kept with it for its probes (outcomes.mjs) and its drafts on the pages it affects most
   if (route === 'block/evidence/keep' || route === 'block/evidence') { const site = url ? siteOf(url, ctx.profiles) : null; const block = String(body.block || query.block || '');
     if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.'); const mem = memoryFor(ctx); const at = blockAt(site, block);
-    if (route === 'block/evidence') { const kept = await ctx.store.get(at.pages).catch(() => null); const e = edsOf(url); const map = !kept && e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
-      return ok({ findings: await mem.findings(at.pid).catch(() => []), pages: kept?.pages || (map?.where?.[block] || []).slice(0, BLOCK_PAGES), views: kept?.views || null, read: kept?.at || null }); }
-    const raw = Array.isArray(body.findings) ? body.findings.slice(0, 24) : []; const list = raw.map(findingOf).filter((f) => !f.error && f.kind === 'friction' && f.source.kind === 'optel' && f.source.id === FRICTION && f.where?.block === block);
-    const left = checkFindings(list); if (list.length < raw.length) left.unshift(`${raw.length - list.length} of them are not friction of the ${block} block`); if (left.length) return err(`Those findings do not hold: ${left.slice(0, 3).join('; ')}`, 400);
+    if (route === 'block/evidence') { let kept = await ctx.store.get(at.pages).catch(() => null); const e = edsOf(url); const map = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
+      // read here when the browser could not (no extension, or no key there) and this server holds the site's key: the same read, once a day
+      if (body.read === true && !(kept?.at && Date.now() - Date.parse(kept.at) < 86400e3) && (map?.where?.[block] || []).length) { const r = await blockServerRead(ctx, url, block, map.where[block]).catch((er) => ({ error: String(er?.message || er) }));
+        if (r && !r.error && !r.nokey) { await keepBlockEvidence(ctx, mem, site, at, block, r); kept = await ctx.store.get(at.pages).catch(() => null); } }
+      return ok({ findings: await mem.findings(at.pid).catch(() => []), pages: kept?.pages || (map?.where?.[block] || []).slice(0, BLOCK_PAGES), views: kept?.views || null, read: kept?.at || null, ...(kept?.by ? { by: kept.by } : {}) }); }
+    // the block's own friction, and nearby: the rest of its pages' friction (the live site's markup can name the block otherwise), six at most
+    const raw = Array.isArray(body.findings) ? body.findings.slice(0, 24) : []; const rawNear = Array.isArray(body.nearby) ? body.nearby.slice(0, 6) : []; const fric = (f) => !f.error && f.kind === 'friction' && f.source.kind === 'optel' && f.source.id === FRICTION;
+    const own = raw.map(findingOf).filter((f) => fric(f) && f.where?.block === block); const near = rawNear.map(findingOf).filter((f) => fric(f) && f.where?.block !== block); const list = [...own, ...near];
+    const left = checkFindings(list); if (own.length < raw.length) left.unshift(`${raw.length - own.length} of them are not friction of the ${block} block`); if (left.length) return err(`Those findings do not hold: ${left.slice(0, 3).join('; ')}`, 400);
     const pages = [...new Set((Array.isArray(body.pages) ? body.pages : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)))].slice(0, BLOCK_PAGES);
     const views = body.views && typeof body.views === 'object' ? Object.fromEntries(pages.filter((x) => Number.isFinite(body.views[x])).map((x) => [x, Math.round(body.views[x])])) : {};
-    await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); await ctx.store.put(at.pages, { pages, views, at: now() }); return ok({ kept: list.length, pages }); }
+    await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); await ctx.store.put(at.pages, { pages, views, at: now(), by: 'browser' }); return ok({ kept: own.length, nearby: near.length, pages }); }
   // a block's code saved (Save code on its board: the extension's background, or this deployment's own route): where (its branch, its pull
   // request), who wrote it; its new looks and revisions recorded saved (action block). A new look is for authors to apply: no page changed
   // a revision's behaviour drawn on the drafts before its code is saved: the same replay the block's module will run (site-write.mjs), checked
