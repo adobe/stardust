@@ -21,7 +21,10 @@
 // each, per space), so a host without one works as it always did. With one, a key of before is read once, copied in (imported), and
 // never read again; the keys are left as they were.
 // memoryFor(ctx) → { owner, ready, decisions, saveDecision, dropDecision, clearDecisions, notePage, sitePages, findings, saveFindings,
-// intents, saveIntent, mine, forget }; mine and forget only with a database (null without).
+// intents, saveIntent, saveRecord, records, mine, forget }; mine and forget only with a database (null without). memoryWith({ db, store,
+// person, space }) is the same for a host that has no request (the engine's recall).
+// Records of every action (records.mjs) are rows of records too, next to the comments' (action comment); records() reads both for a site.
+import { asRecord } from './records.mjs';
 
 const now = () => new Date().toISOString();
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
@@ -50,6 +53,8 @@ const sp = (p, space) => (space ? `${p}:${space}` : p);
 export const decisionsKey = (pid, space) => `decisions:${sp(pid, space)}`;
 export const sitePagesKey = (site, space) => `sitepages:${space ? `${site}:${space}` : site}`;
 const findingsKey = (pid, space) => `findings:${sp(pid, space)}`;
+// the records of every action without a database: one list per site (else per page), per space, newest last
+export const recordsKey = (site, space) => `records:${space ? `${site}:${space}` : site}`;
 const intentsKey = (pid, space) => `intents:${sp(pid, space)}`;
 
 // the memory of this request (one per ctx): the database's when the host gives one, else the store's
@@ -59,6 +64,10 @@ export function memoryFor(ctx) {
   ctx.memory = ctx.db ? sqlMemory(ctx.db, ctx.store, { person, space, user: ctx.user }) : kvMemory(ctx.store, { person, space });
   return ctx.memory;
 }
+// the memory of someone known by their person id and space, outside a request (the engine's host, for recall)
+export const memoryWith = ({ db = null, store, person = '', space = '' }) => (db ? sqlMemory(db, store, { person, space }) : kvMemory(store, { person, space }));
+// the comments' records of a site's pages, read as records (records.mjs asRecord)
+const commentRows = (pid, all) => Object.values(all || {}).filter((r) => r?.threadId).map((r) => asRecord({ action: 'comment', page: pid, data: r }));
 
 // a source's findings for a page take the place of the ones it gave before: those of the source kinds it replaces, only of the finding kinds
 // it gives (kinds) and of its own source ids (sourceIds) when it says them, so friction or an evidence skill never wipes the data view's
@@ -81,6 +90,12 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
     async saveFindings(pid, { replace = [], kinds = null, sourceIds = null, list = [] }) { const k = findingsKey(pid, space); const kept = (await get(k, [])).filter((f) => !replaced(f, { replace, kinds, sourceIds })); await store.put(k, [...kept, ...list].slice(-120)); },
     intents: (pid) => get(intentsKey(pid, space), []),
     async saveIntent(pid, intent) { const k = intentsKey(pid, space); const list = (await get(k, [])).filter((x) => x.id !== intent.id); list.push(intent); await store.put(k, list.slice(-40)); },
+    // an action's record (records.mjs), kept in its site's list; records(): the site's (or the pages') records and the comments of its pages
+    async saveRecord(pid, rec) { const k = recordsKey(rec.scope?.site || `page:${pid}`, space); const all = await get(k, []); all.push({ ...rec, scope: { ...rec.scope, page: rec.scope?.page || pid } }); await store.put(k, all.slice(-300)); },
+    async records({ site = null, pages = [] } = {}) { const pg = [...new Set(pages)].slice(0, 40);
+      const acts = (await Promise.all([...(site ? [recordsKey(site, space)] : []), ...pg.map((p) => recordsKey(`page:${p}`, space))].map((k) => get(k, [])))).flat();
+      const said = (await Promise.all(pg.map(async (p) => commentRows(p, await get(decisionsKey(p, space), {}))))).flat();
+      return [...acts, ...said].sort((a, b) => String(b.at).localeCompare(String(a.at))); },
     mine: async () => null, forget: async () => null };
 }
 
@@ -96,7 +111,8 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
   const owner = ownerOf(person, space); const q = (sql, ...a) => db.prepare(sql).bind(...a); const cache = cacheOf(db);
   // the person, noted once; a space is claimed by the first person signed in on it, and its rows of before sign-in become theirs
   const ready = (async () => { await ensure(db); const at = now();
-    if (person && !cache.people.has(person)) { await q('INSERT INTO people (person, email, name, first_at, last_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(person) DO UPDATE SET email = excluded.email, name = excluded.name, last_at = excluded.last_at',
+    if (person && user && !cache.people.has(person)) { // (a host outside a request, memoryWith, knows only the id: the person's row stays as it is)
+      await q('INSERT INTO people (person, email, name, first_at, last_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(person) DO UPDATE SET email = excluded.email, name = excluded.name, last_at = excluded.last_at',
       person, clip(user?.email, 200), clip(user?.name, 120), at, at).run(); cache.people.add(person); }
     if (!person || !space || cache.spaces.get(space) === owner) return; const was = ownerOf('', space);
     await q('INSERT INTO spaces (space, owner, at) VALUES (?, ?, ?) ON CONFLICT(space) DO NOTHING', space, owner, at).run();
@@ -139,6 +155,16 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     async saveIntent(pid, intent, { site } = {}) { await ready;
       await q('INSERT INTO intents (owner, id, space, site, page, block, status, source, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET status = excluded.status, at = excluded.at, data = excluded.data',
         owner, intent.id, space, site || null, pid || null, intent.where?.block || null, intent.status, intent.source, now(), JSON.stringify(intent)).run(); },
+    // an action's record (records.mjs): a row of its own, never rewritten (a record is history; a change's status now is its last record's)
+    async saveRecord(pid, rec) { await ready; const block = rec.scope?.block || rec.changes?.find((c) => c.block)?.block || null;
+      await q('INSERT INTO records (owner, id, space, site, page, thread, block, action, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO NOTHING',
+        owner, rec.id, space, rec.scope?.site || null, pid || null, rec.ref?.thread || null, block, rec.action, rec.at || now(), JSON.stringify({ ...rec, scope: { ...rec.scope, page: rec.scope?.page || pid } })).run(); },
+    // this person's records on a site (or on its pages, for the comments of before that have no site), every action, newest first
+    async records({ site = null, pages = [], limit = 400 } = {}) { await ready; const pg = [...new Set(pages)].slice(0, 40); await Promise.all(pg.map((p) => decisionsIn(p)));
+      if (!site && !pg.length) return [];
+      const where = [site ? 'site = ?' : null, pg.length ? `page IN (${pg.map(() => '?').join(', ')})` : null].filter(Boolean).join(' OR ');
+      const got = await rows(q(`SELECT action, page, block, at, data FROM records WHERE owner = ? AND (${where}) ORDER BY at DESC LIMIT ?`, owner, ...(site ? [site] : []), ...pg, limit));
+      return got.map((r) => { const d = parse(r.data); return !d ? null : r.action === 'comment' ? asRecord({ ...r, data: d }) : d; }).filter(Boolean); },
     // everything of theirs (see and export): the person, the browsers they claimed, and every row they own, its data as kept
     async mine() { await ready; const [who, spaces, pages, records, findings, intents] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
       rows(q('SELECT space, at FROM spaces WHERE owner = ?', owner)), rows(q('SELECT site, page, url, name, space, at FROM pages WHERE owner = ? ORDER BY at', owner)),
