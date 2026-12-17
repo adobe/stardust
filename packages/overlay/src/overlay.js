@@ -2459,6 +2459,8 @@
     try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
     // on a block's canvas, a request in so many words for a new variant makes one (the "new" reach); a thread that made a look works on its frame
     if (CV.on && NEWV.test(text) && !lookOf(t) && libHas(reachBlock(t)) && reachBlock(t) === CV.id) S.reach[t.id] = 'new';
+    // a request on an existing block's board is the block output: its reach is every block of the name unless the card says otherwise
+    if (CV.on && !CV.page && !CV.fresh && CV.b && !CV.b.made && !S.reach[t.id] && !lookOf(t) && reachBlock(t) === CV.id) S.reach[t.id] = 'block';
     const el = (reachLevel(t) === 'variant' && lookEl(t)) || targetOf(t); const tcss = el ? cssPack(el, 7000, blocksIn(el)) : null; const target = el ? { selector: t.selector, html: (el.outerHTML.length > 20000 ? compactHtml(el) : el.outerHTML).slice(0, 20000), css: tcss.css, other: cssOther(el, t), vars: cssVars() } : { selector: t.selector, html: '', css: '', vars: cssVars() };
     // who answers is asked now, alongside the screen capture: the thread shows that agent from the start (no switch)
     const named = refs.length ? 'stardust' : (text.match(/@(optel|stardust)\b/i) || [])[1]?.toLowerCase() || null;

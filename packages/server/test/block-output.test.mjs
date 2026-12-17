@@ -65,8 +65,8 @@ describe('the block output on its board', () => {
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
     await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'make the cards easier to use: people tap the pictures', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level: 'block', block: 'cards', canvas: 'cards', own: [], looks: [] } })));
     const input = engine.calls[0].input; assert.match(input, /^The intent \(i_[a-z0-9]+, stated by the creator\):\nmake the cards easier to use/); assert.ok(input.includes(fid), 'its findings by id to cite');
-    assert.match(input, /The output:[\s\S]*a revision of the cards block[\s\S]*no page's document changes/); assert.match(input, /the cards block, on every page of the site that uses it/);
-    const t = (await stored(ctx)).find((x) => x.id === 't_1'); assert.equal(t.intent.reach, 'block'); const plan = t.entries.find((e) => e.plan).plan; assert.equal(plan.kind, 'behaviour'); assert.deepEqual(plan.cites, [fid], 'only the run\'s own findings');
+    assert.match(input, /The output:[\s\S]*a revision of the cards block[\s\S]*no page's document changes/); assert.match(input, /Its reach is set: every block of the name\. Make the change now; never ask about the reach/); assert.match(input, /the cards block, on every page of the site that uses it/);
+    const t = (await stored(ctx)).find((x) => x.id === 't_1'); assert.equal(t.intent.reach, 'block'); assert.deepEqual(t.intent.rests, ev.findings.map((f) => f.id), 'what it rests on, on the thread'); assert.equal(t.intent.own, ev.findings.length); const plan = t.entries.find((e) => e.plan).plan; assert.equal(plan.kind, 'behaviour'); assert.deepEqual(plan.cites, [fid], 'only the run\'s own findings');
     const recs = await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page', pages: ['u_main_demo_example_aem_page_attend'] }).catch(() => []);
     const run = (recs.length ? recs : await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page' })).find((r) => r.action === 'block' && r.step === 'run');
     assert.equal(run.intent, t.intent.id); const c = run.changes.find((x) => x.on === 'look:cards:tap-cards'); assert.equal(c.kind, 'behaviour'); assert.deepEqual(c.cites, [fid]); assert.equal(c.intent, t.intent.id);
@@ -77,15 +77,17 @@ describe('the block output on its board', () => {
 });
 
 describe('a block\'s behaviour asked on its board', () => {
-  const runWith = async (args, level) => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, [{ kind: 'change', args }]);
+  const runWith = async (args, level, output = 'block') => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, [{ kind: 'change', args }]);
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {}; const said = [];
-    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'tapping a card follows its link', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level, block: 'cards', canvas: 'cards', own: [], looks: [] } })));
+    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'tapping a card follows its link', ...(output ? { output } : {}), target: { html: '<div class="cards"></div>' }, reach: { level, block: 'cards', canvas: 'cards', own: [], looks: [] } })));
     for (const e of (await stored(ctx)).find((x) => x.id === 't_1').entries) said.push(e); return said; };
   const js = "document.querySelectorAll('.cards li').forEach((li) => { const a = li.querySelector('a'); if (a) li.addEventListener('click', () => a.click()); });";
   test('a revision\'s behaviour (change with js) at every block of the name: a script op beside its CSS, checked; at one instance, or not finding its blocks, refused', async () => {
     let es = await runWith({ note: 'The whole card follows its link', css: '', js }, 'block'); const pr = es.find((e) => e.proposal)?.proposal; assert.ok(pr, JSON.stringify(es.map((e) => e.text)));
     assert.deepEqual(pr.ops.map((o) => o.op), ['script']); assert.equal(pr.ops[0].js, js);
-    es = await runWith({ note: 'x', css: '', js }, 'element'); assert.ok(!es.some((e) => e.proposal), 'one instance: a behaviour is for every block of the name');
+    es = await runWith({ note: 'x', css: '', js }, 'element', null); assert.ok(!es.some((e) => e.proposal), 'one instance, asked outside the block output: a behaviour is for every block of the name');
+    // the block output has its reach (every block of the name): a request sent at one instance's reach is made for the block, never asked about
+    es = await runWith({ note: 'The whole card follows its link', css: '', js }, 'element'); const up = es.find((e) => e.proposal)?.proposal; assert.equal(up?.reach?.level, 'block', JSON.stringify(es.map((e) => e.text)));
     es = await runWith({ note: 'x', css: '', js: "document.querySelectorAll('li').forEach(() => {});" }, 'block'); assert.ok(!es.some((e) => e.proposal), 'it must find its blocks by their class'); });
 });
 

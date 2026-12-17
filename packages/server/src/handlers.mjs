@@ -548,10 +548,10 @@ async function blockBrief(ctx, page, body, t, text, o, memory) { const url = cli
   const findings = site ? await mem.findings(blockAt(site, o.canvas).pid).catch(() => []) : [];
   const it = intentOf({ id: intentId('block', page.id, t.id), says: text, reach: 'block', where: { site: site || undefined, block: o.canvas }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
   const ok = !it.error && !checkIntent(it, findings).length; if (ok) { await mem.saveIntent(page.id, it, { site }).catch(() => {});
-    const threads = await loadThreads(ctx, page.id); const tt = threads.find((x) => x.id === t.id); if (tt) { tt.intent = { id: it.id, says: it.says, reach: 'block', block: o.canvas }; await saveThreads(ctx, page.id, threads); }
+    const threads = await loadThreads(ctx, page.id); const tt = threads.find((x) => x.id === t.id); if (tt) { tt.intent = { id: it.id, says: it.says, reach: 'block', block: o.canvas, rests: findings.map((f) => f.id), own: findings.filter((f) => f.where?.block === o.canvas).length }; await saveThreads(ctx, page.id, threads); }
     await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: it.rests, scope: { block: o.canvas }, ref: { thread: t.id }, changes: [] }).catch(() => {}); }
   const db = designBrief({ intent: ok ? { id: it.id, says: text, source: 'stated' } : { says: text, source: 'stated' }, findings, memory,
-    output: { what: `a revision of the ${o.canvas} block (its CSS or JS, for every page that uses it) or new looks of it (a look is for authors to apply: no page's document changes), checked on its instances across the site; a plan call for each, with its kind and the findings it cites`, reach: `the ${o.canvas} block, on every page of the site that uses it: no page's content, no other block, no design system` } });
+    output: { what: `a revision of the ${o.canvas} block (its CSS or JS, for every page that uses it) or new looks of it (a look is for authors to apply: no page's document changes), checked on its instances across the site; a plan call for each, with its kind and the findings it cites. Its reach is set: every block of the name. Make the change now; never ask about the reach`, reach: `the ${o.canvas} block, on every page of the site that uses it: no page's content, no other block, no design system` } });
   return { text: db.text, findings: findings.map((f) => f.id), intent: ok ? it.id : null }; }
 // the canvas of a new block: what the thread made so far (its last block, its CSS from the change) and the site's blocks a new name must not be
 function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
@@ -1671,6 +1671,8 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   // on a block's canvas every request carries the block (`canvas`), its CSS and the pinned instance's classes (`own`): there the answer may make
   // new looks of it when the designer asks for new variants in their own words (<look>s), at whatever reach the card is
   const canvas = typeof body.reach?.canvas === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.canvas) ? body.reach.canvas : null;
+  // the block output has its reach: every block of the name (DESIGNER decision 13: the reach is the one the creator expects; never asked)
+  if (body.output === 'block' && canvas && (!reach || reach.level === 'element')) reach = { level: 'block', block: canvas };
   const own = (Array.isArray(body.reach?.own) ? body.reach.own : reach?.level === 'new' ? reach.classes || [] : []).filter((c) => typeof c === 'string' && /^[a-z0-9][a-z0-9-]{0,60}$/.test(c)).slice(0, 8);
   const looks = reach?.level === 'new' || canvas ? [...new Set((Array.isArray(body.reach?.looks) ? body.reach.looks : []).filter((c) => typeof c === 'string' && LOOK.test(c)).slice(0, 40))] : [];
   const forSite = async (e, from) => { if (!(e?.proposal && reach) && !from) return; const add = e?.proposal && reach ? [{ proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(e.node ? { node: e.node, from: e.from } : {}), note: e.proposal.note, shown: true, at: now() }] : [];
