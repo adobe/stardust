@@ -18,8 +18,11 @@ on a desktop, the page in pictures. It asks an *env* to open pages one at a time
    protocol: the same `see-frame.js` added before the page starts, each step evaluated in the page, each picture taken with
    `Page.captureScreenshot` (exact pixels, the whole page, any width). Chrome shows its "started debugging this browser" bar while it runs.
 
-The fallback is taken when the hidden frame shows another page than the site's (a sign-in: a login cookie is not always sent to a frame
-inside another site's page) or never opens, or when the person asked for exact pictures in the extension's options.
+The fallback is taken when the hidden frame shows another page than the site's (a sign-in) or never opens, or when the person asked for
+exact pictures in the extension's options. A login kept in a cookie does reach the hidden frame where the extension holds the site's host
+permission: Chrome treats a frame of the extension's own page as the site's own for cookies (seen with `SameSite` Lax, Strict and unset
+cookies in headless Chromium). A login that still does not get through (another kind of wall, a browser set to refuse it) is what the
+fallback is for.
 
 ## One source for drawing and measuring
 
