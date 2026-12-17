@@ -21,6 +21,13 @@ The Node host refuses a target it cannot parse or decode with `400 {"error":"Bad
 `500` answer with the error's sentence; the host logs any other uncaught request failure and answers `500 {"error":"Internal server error."}`
 if no answer began, or closes the connection if an answer began but did not end; a client which was told the length or reads chunks sees that the answer was cut.
 
+## What a person can spend
+
+A server opened to others spends its model key for them. Each model call is kept with its tokens and estimated cost, per person
+(`docs/MODEL-USAGE.md`), and three limits bound it: requests that start model work per signed-in person per hour (60), the size of an
+upload (10 MB) and of a person's uploads together (200 MB), and, when `SL_DAILY_CAP_USD` is set, a day's estimated cost for everyone
+together, after which model work is refused until midnight UTC.
+
 ## Signing people in
 
 An auth is `{ config, user(ctx, req), route?, open?, message?, forwarded? }`. `user` returns a person, `null`, an `Error`, or an object or
