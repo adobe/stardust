@@ -47,11 +47,12 @@ export function createOps({ apiBase, session, config, confirm = null }) {
   // key here: server (the server holds a copy shared for the site: it reads) or nokey. Kept a few minutes, until a key or a source changes
   const keys = createKeys({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey, normalizePath: O.normalizePath });
   const accessFor = new Map(); chrome.storage.onChanged?.addListener((ch, area) => { if (area === 'local' && (ch.optelKeys || ch.optelFrom)) accessFor.clear(); });
-  async function access(url) { const k = String(url).split(/[?#]/)[0]; const had = accessFor.get(k); if (had && Date.now() - had.at < 5 * 60e3) return had.acc;
-    const from = await keys.fromOf(k).catch(() => null); const r = await post('optel/access', { url, ...(from ? { from } : {}) }); const key = r?.domain ? await keys.keyOf(r.domain) : null;
-    const acc = key ? { domain: r.domain, path: r.path, key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 }
-      : r?.domain && r.shared ? { server: true, domain: r.domain, path: r.path } : { nokey: true, domain: r?.domain || '', path: r?.path || '', error: r?.error && r.error !== 'nokey' ? r.error : '' };
-    accessFor.set(k, { at: Date.now(), acc }); return acc; }
+  async function access(url) { const k = String(url).split(/[?#]/)[0]; const from = await keys.fromOf(k).catch(() => null); const sig = JSON.stringify(from);
+    // (the server's answer is what is kept a few minutes; the key is looked up here each time, so one just given or removed counts at once)
+    let had = accessFor.get(k); if (!(had && had.sig === sig && Date.now() - had.at < 5 * 60e3)) { had = { at: Date.now(), sig, r: await post('optel/access', { url, ...(from ? { from } : {}) }) }; if (had.r?.domain) accessFor.set(k, had); }
+    const r = had.r; const key = r?.domain ? await keys.keyOf(r.domain) : null;
+    return key ? { domain: r.domain, path: r.path, key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 }
+      : r?.domain && r.shared ? { server: true, domain: r.domain, path: r.path } : { nokey: true, domain: r?.domain || '', path: r?.path || '', error: r?.error && r.error !== 'nokey' ? r.error : '' }; }
   // an operation's answer when it has no key to read with: the server reads (its shared copy), or there is no key at all
   const noKey = (acc) => (acc.server ? { error: SERVER_READS } : { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) });
   // whether this page can be read, for the overlay to say or ask: a key here, a copy on the server, where the data comes from; never a key
