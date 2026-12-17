@@ -202,7 +202,9 @@ overlay**. The extension is built so that this gives a page nothing it did not a
     its origin (`eds-url.mjs` `siteKey`).
   - **Tabs the background opens** at the overlay's asking are marked on its side: a canvas, a variant or a page beside this one, for the
     asking page's own site; and two kinds of page that are another site's by nature, a reference opened to pick from and a redesign's
-    draft. There the overlay reaches that site only (the next point), never the one it came from.
+    draft. A draft is the one the server names for the asking page (`identify`, `direct/run`, asked by the background with the session:
+    `packages/extension/panes.js`), never an address that only looks like one. There the overlay reaches that site only (the next point),
+    never the one it came from.
 - **A page asks the server about its own site only.** A request through the bridge that names a page (`url`, in its JSON body or its
   query) of another site than the frame it comes from is refused in the background, as the named operations already were. A page on
   localhost may name the page it stands for (a site's own development server), and a hosted copy stands for the host it copies.
@@ -210,8 +212,15 @@ overlay**. The extension is built so that this gives a page nothing it did not a
   options page ("What Stardust keeps of you": Export everything of yours, Delete everything of yours) asks them from the extension itself.
   The overlay's two buttons in "What Stardust remembers" open that page. Taste (traits, no content) and the inspiration board (one board on
   every site, by design) stay reachable from a page that has the overlay.
-- **Between the panes of a split view** only a run's steps and the scroll position pass; a change to the page is never passed from one tab
-  to another.
+- **Between the panes of a split view** the two overlays talk through the background, and a page's scripts can speak for its overlay. So
+  the background passes a message on only as one of the few things it can be (`packages/extension/panes.js`: a run's steps, the scroll, a
+  reference's id), each field read as what it is: a number in its range, a short text, the name of a file of the server's own (a plain
+  path under its base: no scheme, no host, no way up). Anything else is dropped; nothing of a message becomes markup, an address elsewhere
+  or a call in the receiving page. Between two sites only what the pair the background made itself needs, each way: a page and its draft
+  (the page sends the build, the designs, the end, its headings and its scroll; the draft its steps), a page and a reference (the reference
+  only says that a saved part was on the board already; nothing goes to it). Two sites it did not pair pass nothing, so a page's headings
+  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall.
+  What a draft's address carries of a run (`#sl-run`, `#sl-direct`) is read the same way: titles as text, colours as colours, numbers in range.
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
   this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.
