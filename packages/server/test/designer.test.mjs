@@ -48,6 +48,7 @@ describe('the plan: competing intents, their changes by kind, their citations', 
     assert.match(r.said.join(' '), /the new block strip says why no block of the site can carry it/); assert.match(r.said.join(' '), /a change needs a kind .* "Sparkles" left out/);
     assert.match(r.said.join(' '), /the creator asked for 2, the plan has 1/); assert.doesNotMatch(r.said.join(' '), /cites no finding/);
     assert.deepEqual(r.items[0].changes.map((c) => c.kind), ['design', 'block'], 'an older "look" is a design change');
+    assert.ok(r.items[0].changes.every((c) => c.choice === true), 'with no findings, a change can only be a design choice');
     const g = planOf({ variants: [{ slug: 'g', intent: 'x', goal: { measure: 'clicks-to', block: 'cards', target: 'the card\'s link', aim: 'up' }, changes: [{ kind: 'content', what: 'y', choice: true }] }, { slug: 'h', intent: 'x', goal: { measure: 'joy' }, changes: [{ kind: 'content', what: 'y', choice: true }] }] }, { findings: [] });
     assert.deepEqual(g.items[0].goal, { measure: { kind: 'clicks-to', locate: { block: 'cards' }, target: 'the card\'s link' }, aim: 'up' }); assert.equal(g.items[1].goal, undefined); assert.match(g.said.join(' '), /h: its goal's measure is one of/);
     assert.match(planOf({ variants: 'nope' }).error, /not a JSON array/); assert.match(planOf({ variants: '[{"slug": ""}]' }).error, /names no variant/); });
