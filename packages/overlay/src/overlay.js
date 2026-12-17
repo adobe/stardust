@@ -749,6 +749,8 @@
 .npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
 .npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px;max-height:min(240px,30vh);overflow-y:auto;flex:none}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
 .npdlg .np-done a{color:var(--sl-accent);font-weight:600}
+.npdlg .np-redesign{border-top:1px solid var(--sl-bar-line);padding-top:12px;display:flex;flex-direction:column;gap:8px}.npdlg .np-drafts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.npdlg .np-drafts>li{padding:8px 0;border-bottom:1px solid var(--sl-bar-line);display:flex;flex-direction:column;gap:6px}
+.npdlg .np-drafts>li>div:first-child{display:flex;flex-direction:column;gap:2px}.npdlg .np-drafts .np-acts{justify-content:flex-start}.npdlg .np-log button{padding:2px 8px;margin-left:6px}
 .xbox{position:fixed;pointer-events:none;border:1.5px solid #0d99ff;border-radius:2px;box-sizing:border-box}
 .xbox.soft{border-color:#0d99ffaa;background:#0d99ff12}.xbox.dashed{border-style:dashed}
 .xbox>.xtag{position:absolute;left:-1.5px;top:-20px;padding:2px 6px;border-radius:3px;background:#0a72c4;color:#fff;font:600 11px/14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
@@ -1679,7 +1681,9 @@
         : st.state === 'no-source' ? "None yet: the site's repository cannot be read without your GitHub token (the extension's options), and none was uploaded." : st.state === 'none' ? 'None: the site has no design/ folder, and none was uploaded.' : `It could not be read (${esc(st.state)}).`;
       d.innerHTML = `<h2>Design system</h2><p>${what}</p>${st.upload ? `<p class="np-note">Uploaded by ${esc(st.upload.by)} on ${esc(when(st.upload.at))}: ${st.upload.files} files. Everyone working on ${esc(st.site || 'this site')} in Stardust gets it${st.from === 'repo' ? ", but the site's own repository comes first" : ''}.</p>` : ''}${note ? `<p class="np-note">${note}</p>` : ''}
         <p class="np-note">Upload a design/ folder (DESIGN.md, PRODUCT.md, tokens/, components/) to have Stardust follow it on ${esc(st.site || 'this site')}, for everyone working on it.</p>
-        <div class="np-acts">${st.upload ? '<button type="button" data-ds="remove">Remove the uploaded one</button>' : ''}<span class="sp"></span><button type="button" data-ds="close">Close</button><button type="button" class="go" data-ds="pick">Upload a design/ folder</button></div><input type="file" webkitdirectory multiple hidden>`;
+        <div class="np-acts">${st.upload ? '<button type="button" data-ds="remove">Remove the uploaded one</button>' : ''}<span class="sp"></span><button type="button" data-ds="close">Close</button><button type="button" class="go" data-ds="pick">Upload a design/ folder</button></div><input type="file" webkitdirectory multiple hidden>
+        ${st.site ? '<div class="np-redesign"></div>' : ''}`;
+      if (st.site) dsDrafts(d.querySelector('.np-redesign'));
       const pick = d.querySelector('input[type=file]'); d.querySelector('[data-ds=close]').onclick = close; d.querySelector('[data-ds=pick]').onclick = () => pick.click();
       const rm = d.querySelector('[data-ds=remove]'); if (rm) rm.onclick = async () => { await api('design/remove', {}).catch(() => {}); dsChanged(); draw('The uploaded design system was removed.'); };
       pick.onchange = async () => { const list = [...pick.files].filter((f) => /\.(md|json)$/i.test(f.name) && f.size < 400000); if (!list.length) return draw('That folder has no design system files (.md, .json).');
@@ -1785,6 +1789,28 @@
     xrQuestion({ key: q.key, says: q.says, options: q.options }, async (o) => { const r = await api('memory/taste/answer', { key: q.key, pick: o.id }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
       toast(r?.error ? `Not kept: ${r.error}` : o.id === 'neither' ? 'Kept: neither is your taste now.' : `Kept: ${o.title.toLowerCase()}, from now on.`, 3500); }); }
   window.__slMemory = { open: () => memOpen(), close: () => memClose(), access: (again) => memAccess(again), ask: () => memAsk(), get state() { return MEM.el ? { ...MEM.data, taste: MEM.taste } : null; } }; // for tests
+  // The redesign project's drafts (core draft.mjs, docs/REDESIGN.md): the site's draft design systems, kept in Stardust for everyone signed in
+  // on the site, each with its versions; an alternative is a copy of one, beside it. Started here from the site's design system (or from
+  // nothing, when there is none to read).
+  const DSD = { open: null, sure: null };
+  async function dsDrafts(el, note = '') { if (!el) return; const r = await api('design/drafts', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !el.isConnected) return; const list = r.drafts || [];
+    const when = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } }; const named = (id) => list.find((x) => x.id === id)?.name;
+    let versions = []; if (DSD.open) versions = (await api('design/draft', { id: DSD.open }).catch(() => null))?.versions || [];
+    el.innerHTML = `<h2>Redesign</h2><p class="np-note">A draft design system: a copy of this one to change in Stardust, shared by everyone working on the site, with its own versions, until someone with GitHub access pushes it to a design branch. The site itself stays as it is.</p>
+      ${r.error ? `<p class="np-note">${esc(r.error)}</p>` : ''}${note ? `<p class="np-note">${esc(note)}</p>` : ''}
+      ${list.length ? `<ul class="np-drafts">${list.slice().reverse().map((x) => `<li data-id="${esc(x.id)}"><div><b>${esc(x.name)}</b><span class="np-note">version ${x.version} · ${esc(x.by || '')}, ${esc(when(x.at))}${x.from && named(x.from) ? ` · an alternative to ${esc(named(x.from))}` : ''}</span></div>
+        <div class="np-acts"><button type="button" data-dr="alt">An alternative</button><button type="button" data-dr="versions">${DSD.open === x.id ? 'Hide versions' : 'Versions'}</button><button type="button" data-dr="rm">${DSD.sure === x.id ? 'Remove it' : 'Remove'}</button></div>
+        ${DSD.open === x.id ? `<ol class="np-log">${versions.map((v) => `<li><b>${v.n}</b> ${esc(v.note || '')} <span>· ${esc(v.by || '')}, ${esc(when(v.at))}</span>${v.n === x.version ? '' : ` <button type="button" data-v="${v.n}">Bring back</button>`}</li>`).join('')}</ol>` : ''}</li>`).join('')}</ul>` : ''}
+      <div class="np-acts"><label class="np-path"><input type="text" value="" placeholder="Its name: a direction in a few words" aria-label="The redesign's name"></label><button type="button" class="go" data-dr="new">Start a redesign</button></div>`;
+    const go = async (route, b, said) => { const x = await api(route, b).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; track('redesign', { draft: route.split('/').pop(), ok: !x?.error });
+      if (x?.need === 'empty') { DSD.empty = true; return dsDrafts(el, `${x.error} Start a redesign again to begin from nothing.`); } return dsDrafts(el, x?.error ? `Not done: ${x.error}` : said); };
+    el.querySelector('[data-dr=new]').onclick = () => { const name = el.querySelector('input[type=text]').value.trim() || 'A new direction'; go('design/draft/new', { name, ...(DSD.empty ? { empty: true } : {}) }, `${name}: started, a copy of the site's design system.`); DSD.empty = false; };
+    el.querySelectorAll('li[data-id]').forEach((li) => { const id = li.dataset.id; const x = list.find((y) => y.id === id);
+      li.querySelector('[data-dr=alt]').onclick = () => go('design/draft/new', { name: `${x.name}, an alternative`, from: id }, `An alternative to ${x.name}: a copy to change on its own.`);
+      li.querySelector('[data-dr=versions]').onclick = () => { DSD.open = DSD.open === id ? null : id; dsDrafts(el); };
+      li.querySelector('[data-dr=rm]').onclick = () => { if (DSD.sure !== id) { DSD.sure = id; dsDrafts(el); setTimeout(() => { if (DSD.sure === id) { DSD.sure = null; if (el.isConnected) dsDrafts(el); } }, 4000); return; } DSD.sure = null; go('design/draft/remove', { id }, `${x.name} removed.`); };
+      li.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => go('design/draft/restore', { id, version: Number(b.dataset.v) }, `Version ${b.dataset.v} of ${x.name} brought back, as a new version.`); }); }); }
+  window.__slDrafts = { draw: (el) => dsDrafts(el) }; // for tests
   // what was read from the design system is read again (the canvas's block list and properties)
   function dsChanged() { DS_SAID.clear?.(); if (CV.on) { CV.contracts = {}; cvBlockItems.p = null; CV.navReload?.(); cvDocs(); } }
   // New page (GENERATION.md use case 1): the creator's intent and files (up to 20), and the path it takes (under this page, its slug from the
