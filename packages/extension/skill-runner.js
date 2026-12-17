@@ -11,8 +11,9 @@
  */
 // Stardust — the skills' Worker (BROWSER.md, decided 4: a Worker in an offscreen document, fetching through the background's named
 // operations). This function is the Worker's whole script: sandbox.js makes a Worker of its source, in the extension's sandbox page (an origin
-// of its own, no extension API, no network: its policy lets it load scripts from the skills' CDN and nothing else). A skill's files are
-// loaded from its repository at the pinned commit; the Optel data it reads is fetched by the background, which holds the site's key (the
+// of its own, no extension API, no network at all: its policy lets it run scripts of the extension and from blobs, nothing from anywhere
+// else). A skill's files are fetched by the background from its repository at the pinned commit, checked against the digests recorded when
+// the skill was installed, and handed over as text: this Worker runs them from blobs. The Optel data a skill reads is fetched by the background, which holds the site's key (the
 // skill sees a placeholder, never the key) and answers only for the page's own domain. What it returns goes back as it is, and is checked by
 // the background (skills.mjs) before anything keeps it. Two kinds (skills.mjs):
 //   optel-cohorts   the first audiences skill, unchanged for its author: its Optel client, its sizing function and its rules, run through
@@ -50,15 +51,26 @@ function slSkillRunner() {
     return { kind: 'audiences', skill: { id: skill.id, repo: skill.repo, ref: skill.ref }, source: { domain, path: cj.meta.path, start: cj.meta.start, end: cj.meta.end, weeks: cj.meta.weeks },
       facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
   }
-  // one job: { skill: { id, repo, ref, kind, files }, base (where its files are), page: { domain, path }, endpoint? }, with the Optel client's
-  // source (for browser modules) and a fetch that goes through the background
-  async function run(job, { client, fetch, progress, load = (u) => import(u) }) {
-    const { skill, base, page } = job;
-    if (skill.kind === 'optel-cohorts') { const [o, sz, rm] = await Promise.all(['client', 'size', 'rules'].map((k) => load(base + skill.files[k]))); const rules = rm.default || rm.rules;
+  // A skill's files as modules, from their checked text (job.sources: { path: text }, each with the digest recorded at install; job.imports:
+  // what each imports from the others, { path: { specifier: path } }): a file becomes a module at an address of its own (a blob), its imports
+  // of the skill's other files pointing at theirs. Nothing is loaded from the network: a file that is not among those checked does not run.
+  function moduleLoader(sources, imports, { address = (text) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' })), load = (u) => import(u) } = {}) {
+    const made = new Map(); const making = new Set();
+    const at = (p) => { if (made.has(p)) return made.get(p); if (!(p in sources) || making.has(p)) return null; making.add(p); let text = String(sources[p]);
+      for (const [spec, dep] of Object.entries(imports?.[p] || {})) { const u = at(dep); if (u) text = text.split(`'${spec}'`).join(`'${u}'`).split(`"${spec}"`).join(`"${u}"`); }
+      making.delete(p); const u = address(text); made.set(p, u); return u; };
+    return async (p) => { const u = at(p); if (!u) throw new Error(`The skill's file ${p} is not among the files that were checked: not run.`); return load(u); };
+  }
+  // one job: { skill: { id, repo, ref, kind, files }, sources and imports (its files, checked: above), page: { domain, path }, endpoint? },
+  // with the Optel client's source (for browser modules) and a fetch that goes through the background. (load: a test's own way to load a
+  // file by its address, base + path, where there are no sources)
+  async function run(job, { client, fetch, progress, load = (u) => import(u), address }) {
+    const { skill, base, page } = job; const file = job.sources ? moduleLoader(job.sources, job.imports, address ? { address, load } : {}) : (p) => load(base + p);
+    if (skill.kind === 'optel-cohorts') { const [o, sz, rm] = await Promise.all(['client', 'size', 'rules'].map((k) => file(skill.files[k]))); const rules = rm.default || rm.rules;
       const { views, days } = await pageViews(o, { domain: page.domain, path: page.path, fetch, endpoint: job.endpoint, progress });
       if (!views.length) return { error: `no views of ${page.domain}${page.path} in the last ${days} days` };
       return { data: cohortsData(o, sz, rules, views, { skill, domain: page.domain, days }) }; }
-    if (skill.kind === 'browser-module') { const optel = await load(client); const m = await load(base + skill.files.module); const fn = m.run || m.default?.run; if (typeof fn !== 'function') return { error: 'The skill\'s module exports no run().' };
+    if (skill.kind === 'browser-module') { const optel = await load(client); const m = await file(skill.files.module); const fn = m.run || m.default?.run; if (typeof fn !== 'function') return { error: 'The skill\'s module exports no run().' };
       const opt = { ...optel, loadBundles: (o = {}) => optel.loadBundles({ ...o, domain: page.domain, org: undefined, domainKey: HELD, fetch, ...(job.endpoint ? { endpoint: job.endpoint } : {}) }) };
       const r = await fn({ page: { domain: page.domain, path: page.path }, optel: opt, progress: (t) => progress?.(String(t || '').slice(0, 160)) }); return { result: { findings: Array.isArray(r?.findings) ? r.findings : [] } }; }
     return { error: `Stardust does not run skills of the kind ${skill.kind}.` };
@@ -75,5 +87,5 @@ function slSkillRunner() {
         self.postMessage({ done: await run(d.job, { client, fetch, progress: (t) => self.postMessage({ progress: t }) }) }); }
       catch (x) { self.postMessage({ done: { error: String(x?.message || x).slice(0, 300) } }); } };
   }
-  return { HELD, pageViews, cohortsData, run };
+  return { HELD, pageViews, cohortsData, run, moduleLoader };
 }
