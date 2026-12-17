@@ -1,0 +1,137 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Act or ask (docs/AGENT.md, "Act or ask"): any input, in one place, read and acted on, or one short question asked.
+//   readInput  what the creator gave, read in code (no model, so it is fast and testable): the request split into intent, findings (their
+//              words with figures or evidence), content (quoted words, a pasted table, files given as content), constraints (keep, never,
+//              without…), and the signals the rules read (a count, the outputs it names, a path, links, a question, two competing intents).
+//   decide     the written rules (RULES, in order: the first that applies decides): act on the output that is clear (an element, a changed
+//              page, variants, a new page, a block, the design system, or an answer), saying what was assumed; or ask one question with
+//              options, the likely one first, only when the decision is the creator's (competing intents, exploring or changing, where a new
+//              page goes) or something cannot be read. Never about the reach: the reach is the one the creator pointed at or named.
+//   memory     a question answered before is not asked again (the same key: the kind of question where it was asked); its answer is
+//              assumed and said. Questions and answers are records (records.mjs, action question).
+// The entry points are shortcuts, not gates: where the input came from (scope.where) is where the rules start, never where they stop.
+
+export const OUTPUTS = ['answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system'];
+export const WHERE = ['page', 'board-page', 'board-block', 'comment'];
+const clip = (s, n = 400) => String(s ?? '').slice(0, n);
+const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
+
+// ---------- reading the input ----------
+const VARIANTS = /\b(variants?|versions?|alternatives?|options|takes|explorations?|a\/b(?: test)?)\b/i;
+const COUNT = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+const EXPLORE = /\b(try|trying|explore|ideas?|what if|different ways?|play with|experiment|options for)\b/i;
+const NEW_PAGE = /\b(?:new|landing)\s+page\b|\b(?:create|make|build|add|write)\s+(?:me\s+)?an?\s+(?:[a-z-]+\s+){0,3}page\b/i;
+const NEW_BLOCK = /\b(?:new|another)\s+block\b|\b(?:create|make|build|design)\s+an?\s+(?:[a-z-]+\s+){0,3}block\b/i;
+const SYSTEM = /\bdesign system\b|\btokens?\b|\bsite-?wide\b|\b(?:on |across )?(?:every|each) pages?\b|\ball(?: the)? pages\b|\beverywhere on the site\b|\bacross the site\b/i;
+const ASKING = /^(why|what|how|which|who|where|when|is|are|does|do|did|has|have|should|was|were)\b/i;
+const POLITE = /^(can|could|would|will) you\b|^please\b/i;
+const DOING = /\b(make|change|add|remove|delete|move|put|swap|replace|use|turn|set|give|show|hide|shorten|rewrite|reword|bring|drop|cut|redesign|restyle|improve|fix)\b/i;
+const CONSTRAINT = /\b(keep|don'?t|do not|must not|mustn'?t|never|without (?:changing|touching|losing)|leave\b.*\bas (?:it|they) (?:is|are)|stays? as)\b/i;
+const FINDING = /\d+(?:[.,]\d+)?\s?%|\b\d[\d,.]*\s+(?:visitors|users|views|visits|clicks|people|customers|members|sessions)\b|\b(?:the data|our data|analytics|survey|research|interviews?|feedback|users say|customers say|complain|we found|we know|we see)\b/i;
+const QUOTED = /["“]([^"”]{3,})["”]/g;
+const PATHS = /(?:^|[\s(])(\/[a-z0-9][a-z0-9/_-]*)/gi;
+const LINKS = /\bhttps?:\/\/[^\s<>"')]+/gi;
+const sentencesOf = (t) => String(t || '').replace(/\r/g, '').split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+// a pasted table: three lines or more cut the same way (tabs, pipes, or commas)
+const tableOf = (t) => { const ls = String(t || '').split('\n').filter((l) => l.trim()); for (const sep of ['\t', '|', ',']) { const rows = ls.filter((l) => l.split(sep).length >= 3); if (rows.length >= 3) return rows.join('\n'); } return ''; };
+// two intents joined by "or" in one request ("calmer or more playful"), not a count ("one or two") nor a choice of words to keep
+const competingOf = (s) => { const m = /^(?:please\s+)?(?:make|let|give|go|have)\b(.*?)\b(\w[\w\s-]{1,40}?)\s+or\s+(?:a\s+|an\s+)?((?:more\s+|less\s+)?\w[\w\s-]{1,40}?)[.!?]?$/i.exec(s.trim());
+  if (!m || /\b(one|two|three|\d)\s+or\b/i.test(s) || VARIANTS.test(s)) return null; return [`${m[1]} ${m[2]}`.trim(), m[3].trim()].map((x) => x.replace(/^(it|the page|this)\s+/i, '').trim()); };
+
+// What the creator gave, read: { text, parts: { intent, findings: [], content, constraints }, signals: { n, variants, explore, newPage, path,
+// newBlock, system, question, competing, links, paths, table, files } }. refs: the files given, each { id, as: 'content' | 'evidence' }.
+export function readInput({ text = '', refs = [] } = {}) {
+  const t = clip(text, 4000).trim(); const table = tableOf(t); const body = table ? t.replace(table, ' ').trim() : t;
+  const parts = { intent: [], findings: [], content: [], constraints: [] };
+  for (const s of sentencesOf(body)) { if (CONSTRAINT.test(s) && !/^(make|change|add)\b/i.test(s)) parts.constraints.push(s); else if (FINDING.test(s) && !DOING.test(s)) parts.findings.push(s); else parts.intent.push(s); }
+  const quoted = [...t.matchAll(QUOTED)].map((m) => m[1]); if (quoted.length) parts.content.push(...quoted.map((q) => `"${q}"`)); if (table) parts.content.push(table);
+  const first = sentencesOf(t)[0] || ''; const c = COUNT.exec(t); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
+  const pathFor = NEW_PAGE.test(t) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
+  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(t), explore: EXPLORE.test(t) && !c,
+    newPage: NEW_PAGE.test(t) && !/\bvariants? of (?:this|the) page\b/i.test(t), path: pathFor, newBlock: NEW_BLOCK.test(t), system: SYSTEM.test(t),
+    question: (t.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
+    competing: sentencesOf(body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
+    paths: [...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, '')).filter((p) => p && p !== pathFor).slice(0, 6), table: !!table,
+    files: { content: files.filter((r) => r?.as === 'content').length, evidence: files.filter((r) => r?.as !== 'content').length } };
+  return { text: t, parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals };
+}
+
+// ---------- the rules ----------
+// a new page's path from the request's words ("a page for the spring campaign" → /spring-campaign), under the page it was asked on
+export const slugOf = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\b(a|an|the|new|landing|page|for|about|our|of|make|create|build|add|write|me|with|on)\b/g, ' ').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 5).join('-') || 'new-page';
+const under = (base, slug) => `${base && base !== '/' ? base.replace(/\/+$/, '') : ''}/${slug}`;
+// the act: the output, what goes to it (the words, the parts), and what was assumed (said to the creator, and undoable: every output is a
+// draft). An assumption is said only where a rule chose for the creator (an earlier answer reused, a count they did not name, the design
+// system made on this page first); a clear request, made as asked, has none.
+const act = (output, input, scope, extra = {}, assumed = []) => ({ act: { output, text: input.text, parts: input.parts, ...extra, assumed: assumed.filter(Boolean) } });
+// one question: a key (its kind where it was asked: the memory's), one sentence, options with their acts, the likely one first
+const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(0, 4).map((o, i) => ({ ...o, id: o.id || `o${i + 1}`, likely: i === 0 })) } });
+
+// The rules, in order; each { id, when(input, scope, ctx) → bool, then(input, scope, ctx) → { act } | { ask } }. ctx: { unread: [paths the site
+// does not have], base: the page's path }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
+export const RULES = [
+  { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',
+    when: (i) => i.signals.question, then: (i, s) => act('answer', i, s) },
+  { id: 'unread', says: 'A page of the site it cannot read: asked which one, or go on without it.',
+    when: (i, s, c) => (c.unread || []).length > 0,
+    then: (i, s, c) => ask('unread', `I cannot read ${c.unread[0]} on this site. Which page did you mean?`, [...(c.near || []).slice(0, 2).map((p) => ({ title: p, sub: 'Use this page', again: true, fix: { path: c.unread[0], to: p } })), { id: 'without', title: 'Go on without it', sub: 'Use what this page has', again: true }]) },
+  { id: 'new-page', says: 'A new page asked for: made where its path says; with no path, asked where (a suggested path first).',
+    when: (i) => i.signals.newPage,
+    then: (i, s, c) => (i.signals.path ? act('new-page', i, s, { path: i.signals.path })
+      : ask('new-page-path', 'Where should the new page go?', [{ title: under(c.base, slugOf(i.parts.intent || i.text)), sub: 'Under this page', act: { output: 'new-page', path: under(c.base, slugOf(i.parts.intent || i.text)) } }, { title: `/${slugOf(i.parts.intent || i.text)}`, sub: 'At the top of the site', act: { output: 'new-page', path: `/${slugOf(i.parts.intent || i.text)}` } }])) },
+  { id: 'new-block', says: 'A new block asked for: made on its board.',
+    when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true }) },
+  { id: 'board-block', says: 'On a block\'s board, a request is about that block (its looks, its directions).',
+    when: (i, s) => s.where === 'board-block', then: (i, s) => act('block', i, s, { block: s.selected?.name || null }) },
+  { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',
+    when: (i) => !!i.signals.competing,
+    then: (i, s) => { const [a, b] = i.signals.competing; return ask('competing', `${cap(a)}, or ${b}?`, [{ title: 'Both, as two variants', sub: 'To compare them', act: { output: 'variants', n: 2 } }, { title: cap(a), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: a } }, { title: cap(b), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: b } }]); } },
+  { id: 'variants', says: 'Variants asked for (a count, or the word): made as drafts of the page (or of the variant selected).',
+    when: (i) => i.signals.variants || i.signals.n != null, then: (i, s) => act('variants', i, s, { n: i.signals.n, from: s.selected?.kind === 'variant' ? s.selected.id : null }, [i.signals.n ? '' : 'one variant for each intent in what you gave']) },
+  { id: 'system', says: 'The site\'s design system named (tokens, every page): made for every page, in the site\'s shared styles.',
+    when: (i) => i.signals.system, then: (i, s) => act('design-system', i, s, { via: 'comment' }, ['made on this page first: its card takes it to every block of its kind; the design system itself is changed with the redesign project']) },
+  { id: 'element', says: 'A part of the page pointed at (a comment, a selection): the change is for it.',
+    when: (i, s) => s.where === 'comment' || s.selected?.kind === 'element', then: (i, s) => act('element', i, s, { selector: s.selected?.selector || null }) },
+  { id: 'explore', says: 'Exploring on the page (try, ideas, what if) with no count: variants or one change is the creator\'s call; asked once, then remembered.',
+    when: (i) => i.signals.explore,
+    then: (i, s) => ask('explore', 'Variants of this page to compare, or one change to the page itself?', [{ title: 'Three variants', sub: 'To compare them', act: { output: 'variants', n: 3 } }, { title: 'Change this page', sub: 'One draft', act: { output: 'changed-page' } }]) },
+  { id: 'variant', says: 'A change asked of a variant selected on the page\'s board: a variant of it (a changed page is of the page itself).',
+    when: (i, s) => s.selected?.kind === 'variant', then: (i, s) => act('variants', i, s, { n: 1, from: s.selected.id }) },
+  { id: 'page', says: 'Otherwise a change to the page: one draft of it (a changed page, on the page\'s board).',
+    when: () => true, then: (i, s) => act('changed-page', i, s) },
+];
+const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+
+// The decision for one input: the first rule that applies. answers: the creator's earlier answers by question key (memory), given as
+// { [key]: { id, title, act } }: a question asked before is not asked again; its answer's act is taken, and said. A question's key may also
+// be answered now (answer: { key, id }), from the options it offered.
+export function decide(input, scope = {}, ctx = {}) {
+  for (const r of RULES) { if (!r.when(input, scope, ctx)) continue; const out = r.then(input, scope, ctx);
+    if (out.ask) { const now = ctx.answer?.key === out.ask.key ? out.ask.options.find((o) => o.id === ctx.answer.id) : null; const before = !now && REMEMBERED.has(out.ask.key) ? ctx.answers?.[out.ask.key] : null;
+      const pick = now || (before && out.ask.options.find((o) => o.id === before.id || o.title === before.title));
+      if (pick) return fromOption(pick, input, scope, ctx, { rule: r.id, key: out.ask.key, remembered: !now, question: out.ask.says });
+      return { ...out, rule: r.id }; }
+    return { ...out, rule: r.id }; }
+  return null;
+}
+// the questions whose answer holds the next time (the kind of request, where it was asked); a path or a page that could not be read is asked
+// each time
+export const REMEMBERED = new Set(['explore']);
+function fromOption(o, input, scope, ctx, { rule, key, remembered, question }) {
+  // (a page that could not be read: the one meant put in its place, or none; then the rules again)
+  if (o.again) { const text = o.fix ? input.text.split(o.fix.path).join(o.fix.to) : input.text; const again = decide(o.fix ? readInput({ text }) : input, scope, { ...ctx, unread: [], answer: null });
+    return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
+  const a = o.act || { output: 'changed-page' }; const said = remembered ? `as you chose before ("${o.title}")` : '';
+  const ins = a.intent ? { ...input, text: `${input.text} (The creator chose: ${a.intent}.)`, parts: { ...input.parts, intent: a.intent } } : input;
+  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
+}
