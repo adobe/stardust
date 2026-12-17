@@ -63,6 +63,6 @@
     ]
   },
   "content_security_policy": {
-    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' blob: https://cdn.jsdelivr.net; worker-src blob:; connect-src 'none'"
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' blob:; worker-src blob:; connect-src 'none'"
   }
 }

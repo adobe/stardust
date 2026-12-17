@@ -68,8 +68,11 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
   let chain = Promise.resolve();
   const runJob = (job, fetchImpl, progress) => { const p = chain.then(() => runNow(job, fetchImpl, progress)); chain = p.catch(() => {}); return p; };
   // one skill on one page: its job, its reads through bundleFetch
+  // (its files are fetched here, not in the sandbox, and each is handed over only when its content has the digest the server recorded when the
+  // skill was installed: skills.mjs skillSources. A file that is not the one installed stops the run, and says so)
   async function runSkill(sk, acc, progress) { const cfg = await config(); const base = SK.skillBase(sk, cfg.skillsFrom ? `${String(cfg.skillsFrom).replace(/\/$/, '')}/gh/` : undefined); const ep = await endpoint();
-    const job = { skill: { id: sk.id, kind: sk.kind, repo: sk.repo, ref: sk.ref, files: sk.files }, base, page: { domain: acc.domain, path: acc.path }, ...(ep !== O.BUNDLER ? { endpoint: ep } : {}) };
+    const src = await SK.skillSources(sk, base, (u) => fetch(u, { credentials: 'omit', cache: 'no-store' })); if (src.error) return { error: src.error };
+    const job = { skill: { id: sk.id, kind: sk.kind, repo: sk.repo, ref: sk.ref, files: sk.files }, base, sources: src.sources, imports: src.imports, page: { domain: acc.domain, path: acc.path }, ...(ep !== O.BUNDLER ? { endpoint: ep } : {}) };
     return runJob(job, bundleFetch(acc, ep), progress); }
 
   // ---------- the operations ----------

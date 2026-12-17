@@ -84,6 +84,39 @@ or read, a redesign's drafts with their versions, pages and coverage, what is ag
 - **Not covered**: what was kept for a site before this stays where it was, the shared reach's; what people kept on pages that are now
   personal and that was not kept per browser space is out of their reach (no migration).
 
+## Passcodes and sign-in attempts
+
+Three things a caller can try values against: the server's passcode (`SL_CODE`), a deployment's own passcodes (an admin passcode, where
+it has one) and the sign-in (`auth/session`). Each is bounded per caller address (`packages/server/src/attempts.mjs`; the host says the
+address: the Node host its socket's, a Worker `cf-connecting-ip`):
+
+- **A small number of failures in a window, then nothing is looked at**: five wrong passcodes, or ten failed sign-ins, in ten minutes from
+  one address; every further attempt from it is answered `429` with when to try again, the right value too, until the oldest failure is ten
+  minutes old. A request that sends no value is not an attempt. Callers behind one address (an office, a forwarding service) share a count.
+- **Constant time**: a passcode is compared by the digests of both values, every byte looked at.
+- **Nothing of an attempt is kept or logged**: the count is kept by a hash of the address for the window; the log says that a passcode
+  was wrong, never which was tried, nor from where.
+- **Changing a passcode**: a second value is accepted while it changes (`SL_CODE_NEXT`): set the next one beside the current, move the
+  clients over, make it the current one and drop the old.
+
+## Skills run only as installed
+
+A site's skill is code from someone's repository, run in the sandbox of everyone who works on the site (`docs/INPUTS.md`). It is pinned to
+a commit, and each of its files is checked by its content (`packages/server/src/skills.mjs`):
+
+- **At install** the server reads every file of the skill where the browser will read it (its repository at the pinned commit): the
+  files the skill names and what they import from their own repository, followed. It keeps a SHA-256 digest of each with the skill.
+- **Before a run** the extension's background fetches those files and hands the sandbox only a file whose content has the digest
+  recorded. One that differs stops the run, which says which file and why; nothing of the skill runs.
+- **The sandbox loads nothing**: it runs the checked text from blobs, a skill's imports of its own files pointing at each other's. Its
+  policy lets in scripts of the extension and blobs only: no address, not the skills' CDN either. A file that imports from another
+  address does not load.
+- A skill installed before digests were recorded gets them the next time the site's skills are read, as an install would record them;
+  until then it does not run.
+
+The engine's library is pinned to one exact version in the package and the lockfile (a test holds it), and CI audits the lockfile against
+known advisories (`npm audit --omit=dev --audit-level=high`).
+
 ## Signing people in
 
 An auth is `{ config, user(ctx, req), route?, open?, message?, forwarded? }`. `user` returns a person, `null`, an `Error`, or an object or
