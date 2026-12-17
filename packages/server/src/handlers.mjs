@@ -38,7 +38,7 @@ import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
-import { skillOf, skillsKey, audiencesOf, evidenceOf } from './skills.mjs';
+import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -921,10 +921,13 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   // skills plugged into this page's site (skills.mjs): listed, installed (pinned to a commit), removed
-  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [] }); }
+  // a site's skills (the board's Usage data panel, its install screen): listed, installed and removed by anyone signed in on the site
+  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [], site: `${e.org}/${e.site}` }); }
   if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
-    const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== k.id); list.push({ ...k, by: clip(ctx.user?.email || '', 120), at: now() }); await ctx.store.put(skillsKey(e), list.slice(-20)); return ok({ skills: list }); }
-  if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== String(body.id || '')); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
+    const r = installSkill((await ctx.store.get(skillsKey(e))) || [], k, { by: ctx.user?.name || ctx.user?.email || '', at: now() }); if (r.error) return err(r.error, 409);
+    await ctx.store.put(skillsKey(e), r.list); return ok({ skills: r.list, installed: k.id, replaced: r.replaced }); }
+  if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const had = (await ctx.store.get(skillsKey(e))) || []; const list = had.filter((x) => x.id !== String(body.id || ''));
+    if (list.length === had.length) return err('That skill is not installed on this site.', 404); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
   // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
   // (read-only telemetry, given to a signed-in creator of this site so the extension's background reads it: friction, evidence skills in its
   // sandbox). The background asks for it and keeps it; it never forwards this route for a page, so the key never reaches the page's world)

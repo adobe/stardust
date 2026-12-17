@@ -70,7 +70,7 @@ export function createOps({ apiBase, session, config }) {
   // ---------- the operations ----------
   // the site's skills on this page: the audiences (a day kept here per page and skill) and each evidence skill's findings
   async function evidence({ url }, progress) {
-    const list = (await post('skills', { url }))?.skills || []; const aud = list.find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts'); const ev = list.filter((x) => x.slot === 'evidence' && x.kind === 'browser-module').slice(0, 4);
+    const list = (await post('skills', { url }))?.skills || []; const aud = list.find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts'); const ev = list.filter((x) => x.slot === 'evidence' && x.kind === 'browser-module').slice(0, SK.RUNS.evidence);
     if (!aud && !ev.length) return { none: true };
     const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
     const out = { domain: acc.domain, path: acc.path };
