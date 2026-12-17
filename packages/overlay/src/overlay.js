@@ -2726,7 +2726,7 @@
     const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: cvKnownLooks(cvb || rc.block) } : {}),
       ...(cvb ? { canvas: cvb, own: ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
     // on a new block's canvas: the request makes the block, or revises the one made here; the site's blocks are names it must not take
-    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
+    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
     await tnFlush(t); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
@@ -3821,7 +3821,9 @@
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
   const DS_SAID = new Set();
-  function dsSay(ev) { const host = location.host; const k = `${host}|${ev.state}`; if (DS_SAID.has(k)) return; DS_SAID.add(k);
+  function dsSay(ev) { const host = location.host; const k = `${host}|${ev.state}`;
+    // (a new block on a site whose design system was not read: the server's own sentence, which is also kept in the thread)
+    if (ev.said) { DS_SAID.add(k); toast(String(ev.said).slice(0, 400), 9000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
     const eds = /\.aem\.(page|live)$/.test(host); const ext = window.__SL_MODE === 'extension';
     if (ev.state === 'read') toast(`Following this site's design system (${ev.sha || 'design/'}).`, 3500);
     else if (ev.state === 'no-source' && eds) toast(`Stardust is not reading this site's design system: ${ext ? "add your GitHub token in the extension's options" : 'give it your GitHub token'} and every change follows it.`, 7000);
