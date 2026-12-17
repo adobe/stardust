@@ -414,6 +414,12 @@ const OPS = {
     if (data?.facts?.views !== 1200 || data.facts.sampled !== 12 || !data.sections.some((x) => x.block === 'cards') || !d.evs.includes('progress')) throw new Error(`the data view: ${JSON.stringify(d).slice(0, 240)}`);
     const kept = await fetch(`${API}/api/variants/data/keep`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, data }) }).then((r) => r.json());
     if (kept.data?.source?.domain !== '127.0.0.1' || !(kept.findings > 0)) throw new Error(`not kept: ${JSON.stringify(kept).slice(0, 200)}`);
+    // (with the page's own blocks, as the overlay lists them: what was clicked is placed on them by the link it went to, whatever the classes
+    // of the page the visits were recorded on; friction is read from the same read)
+    const own = { blocks: [{ block: 'offers', text: 'Spring offers', selector: 'main > .offers', links: [{ to: `${fx.origin}/a`, text: 'Go' }] }] };
+    const pl = await ask({ op: { name: 'data', url, blocks: [], page: own } }); const sec = pl.result?.data?.sections || [];
+    if (sec.length !== 1 || sec[0].block !== 'offers' || sec[0].text !== 'Spring offers' || sec[0].saw !== null || !(sec[0].clicked > 0.7)) throw new Error(`the data view on the page's own blocks: ${JSON.stringify(pl.result).slice(0, 300)}`);
+    const fr = await ask({ op: { name: 'friction', url, page: own } }); if (!Array.isArray(fr.result?.findings) || fr.result.sampled !== 12) throw new Error(`friction from the page's one read: ${JSON.stringify(fr.result).slice(0, 200)}`);
     const p = await ask({ op: { name: 'pack', url } }); if (p.result?.pack?.total !== 12 || p.result.pack.byDevice.mobile.bundles !== 3 || !p.evs.includes('cached')) throw new Error(`Fix the page's read: ${JSON.stringify(p).slice(0, 200)}`);
     if ((await page.content()).includes(KEY) || JSON.stringify([d, p]).includes(KEY)) throw new Error('the key reached the page'); await page.close(); },
   // a probe read in the background on the page's own visits (docs/MEASURES.md): only its counts come back, the server keeps the outcome

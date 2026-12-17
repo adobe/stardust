@@ -952,7 +952,9 @@
       return out.join(' ').slice(0, n); };
     const els = [...main.querySelectorAll('[data-block-name], .default-content-wrapper')].filter((el) => !ours(el) && !el.parentElement.closest('[data-block-name]') && (el.dataset.blockName ? BLOCK_RE.test(el.dataset.blockName) : true));
     const said = (m) => m.getAttribute('alt') || m.getAttribute('aria-label') || m.getAttribute('title') || txt(m.closest('figure'), 160) || '';
-    const blocks = els.slice(0, 80).map((el) => ({ block: el.dataset.blockName || 'default-content', text: txt(el.querySelector('h1, h2, h3, h4'), 120) || txt(el, 60), selector: selectorFor(el),
+    // (a block with no heading: its first words, cut at a word)
+    const first = (el) => { const t = txt(el, 80); if (t.length <= 44) return t; const cut = t.slice(0, 44); return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : 44)}…`; };
+    const blocks = els.slice(0, 80).map((el) => ({ block: el.dataset.blockName || 'default-content', text: txt(el.querySelector('h1, h2, h3, h4'), 120) || first(el), selector: selectorFor(el),
       links: [...el.querySelectorAll('a[href]')].slice(0, 60).map((a) => ({ to: a.href, text: txt(a, 80) || a.getAttribute('title') || a.getAttribute('aria-label') || '' })),
       media: [...el.querySelectorAll('img, video')].slice(0, 40).map((m) => ({ file: fileOf(m.currentSrc || m.src || m.poster), alt: said(m) })).filter((m) => m.file || m.alt),
       heads: [...el.querySelectorAll('h1, h2, h3, h4, h5, button')].slice(0, 20).map((h) => txt(h, 80)).filter(Boolean),
@@ -4882,7 +4884,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-blocks td{padding:5px 4px 5px 0;border-bottom:1px solid rgba(180,196,255,.16);vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i{display:inline-block;height:6px;border-radius:3px;background:#9eacf3;vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i.c{background:#ffd98a}
-.sl-pv-blocks td.nm{max-width:104px}.sl-pv-blocks td.nm .muted{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-pv-blocks td:not(.nm){white-space:nowrap}
+.sl-pv-blocks td.nm .muted{display:block;margin:0;max-width:104px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sl-pg-panel textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:96px;max-height:320px;overflow:auto;padding:9px 11px;border-radius:0;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);transition:box-shadow .12s;font:400 13px/1.45 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:break-word;caret-color:#ffd98a;field-sizing:content}
 .sl-pg-panel textarea.keep{min-height:64px}
 /* a field is a control: its own ground and edge at rest, a brighter edge under the pointer, the lineage blue when it is where you type */
