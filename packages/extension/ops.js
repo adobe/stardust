@@ -30,9 +30,10 @@ const HELD = 'sl-held';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
-export function createOps({ apiBase, session, config, confirm = null }) {
-  // the server, as the background asks it (the session added here, as for the overlay's calls)
-  const post = async (route, body) => { const api = await apiBase(); const a = await session();
+export function createOps({ apiBase, session, config, confirm = null, ready = null }) {
+  // the server, as the background asks it (the session added here, as for the overlay's calls); ready(page): what the background settles
+  // before a call about a page goes (whether the person can read its site, so the call is in the right reach)
+  const post = async (route, body) => { const api = await apiBase(); const a = await session(); if (ready && body?.url) await Promise.resolve(ready(body.url)).catch(() => {});
     const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify(body) });
     return r.json().catch(() => ({ error: `HTTP ${r.status}` })); };
   const endpoint = async () => String((await config()).optelEndpoint || O.BUNDLER).replace(/\/$/, '');

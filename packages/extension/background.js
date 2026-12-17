@@ -83,7 +83,8 @@ chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type
 // the worker's global, for the extension's tests
 // a write's confirmation is a plugin's (confirmWrites: the extension's own card); none in this build means the server's path
 const confirmWrites = async ({ plan, sender }) => { const pl = plugins.find((x) => typeof x.confirmWrites === 'function'); return pl ? pl.confirmWrites({ plan, sender, api: await apiBase() }) : null; };
-const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null }); globalThis.stardustOps = ops;
+const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
+  ready: async (pageUrl) => { const a = await signedIn(); const api = await apiBase(); if (a && api) await readFirst(api, a, pageUrl); } }); globalThis.stardustOps = ops; // (readFirst: below)
 // routes the background asks itself and never forwards for a page: the Optel key stays here
 const OWN_ROUTES = new Set(['/api/optel/access']);
 // A change the page posts is checked here first, with the server's own code (change-checks.mjs: words, styles, an image's attributes, nothing
