@@ -68,6 +68,26 @@ export function followUpOf(groups, facts) {
   return `Make ${groups.length} variant${groups.length === 1 ? '' : 's'} of this page, one for each group: ${groups.map(one).join('; ')}. Across the page ${pct(facts.bounce)}% of visits leave without a click. Keep the page's content and voice; change what each group meets first and what it is offered.`;
 }
 
+// A data view the creator's browser made (the extension's background reads the pack and runs dataView: BROWSER.md, step 3), checked and
+// trimmed to dataView's shape before it is kept: its numbers in range, its names short, its labels and follow-up written here again from
+// what it holds; where the data comes from is the server's to say (`source`). Else null.
+const clip = (s, n) => String(s ?? '').slice(0, n);
+const numIn = (v, lo = 0, hi = 1e12) => (v != null && Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : null);
+const shareOf = (v) => numIn(v, 0, 1);
+const BLOCK = /^[a-z][a-z0-9-]{0,60}$/; const DEVICES = ['mobile', 'desktop'];
+export function dataViewOf(d, source = {}) {
+  if (!d || typeof d !== 'object' || !d.facts || typeof d.facts !== 'object') return null;
+  const f = d.facts; const views = numIn(f.views); const sampled = numIn(f.sampled); if (views == null || sampled == null) return null;
+  const devs = Array.isArray(f.devices) ? f.devices : [];
+  const facts = { views: Math.round(views), days: numIn(f.days, 0, 3650), sampled: Math.round(sampled), bounce: shareOf(f.bounce) ?? 0, devices: DEVICES.map((device) => ({ device, share: shareOf(devs.find((x) => x?.device === device)?.share) })) };
+  const links = (Array.isArray(d.flow?.links) ? d.flow.links : []).slice(0, 80).map((l) => ({ source: clip(l?.source, 120), target: clip(l?.target, 120), value: shareOf(l?.value) })).filter((l) => l.source && l.target && l.value);
+  const flow = { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links };
+  const sections = (Array.isArray(d.sections) ? d.sections : []).slice(0, 16).filter((x) => BLOCK.test(x?.block || '')).map((x) => ({ block: x.block, saw: shareOf(x.saw) ?? 0, clicked: shareOf(x.clicked) ?? 0 }));
+  const groups = (Array.isArray(d.groups) ? d.groups : []).slice(0, 3).filter((g) => DEVICES.includes(g?.device) && shareOf(g.share) != null).map((g) => { const channel = clip(g.channel || 'unknown', 80);
+    return { key: `${g.device}|${channel}`, device: g.device, channel, share: shareOf(g.share), bounce: shareOf(g.bounce) ?? 0, topBlock: BLOCK.test(g.topBlock || '') ? g.topBlock : null, label: `${g.device === 'mobile' ? 'Phone' : 'Desktop'} visitors from ${channel}` }; });
+  return { facts, flow, sections, groups, followUp: followUpOf(groups, facts), source: { domain: clip(source.domain, 160), path: clip(source.path, 300), mapped: !!source.mapped } };
+}
+
 // the facts a variant may cite, as plain lines for the agent
 // the audiences an audiences skill sized in the creator's browser (skills.mjs): what the run cites as its facts
 export const audiencesText = (d) => { const a = d.audiences || []; const f = d.facts || {}; const src = d.source || {};

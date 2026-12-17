@@ -35,7 +35,7 @@ import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shap
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
-import { dataView } from './signals.mjs';
+import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf } from './skills.mjs';
@@ -932,7 +932,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // comes from, and a page cannot say it is the extension, so a request from a page's origin is refused
   if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
     const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
-    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
   // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
   // take the place of the ones it gave before, and only those
@@ -978,6 +978,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
     const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
+  // the data view the creator's browser read (the extension's background, the key held there: BROWSER.md, step 3), checked and kept as the
+  // server's own read is: the page's data for the variants, and its findings
+  if (route === 'variants/data/keep') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+    const data = dataViewOf(body.data, src); if (!data) return err('No data view to keep.'); await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data);
+    const fs = await keepFindings(ctx, url, page.id, data); return ok({ data, findings: fs.length }); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
   // the page's sets of variants: this space's, then the ones shared from other spaces (their unfinished looks and blocks, before any code)
   if (route === 'variants') { const bad = needPage(); if (bad) return bad; const own = ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st);
