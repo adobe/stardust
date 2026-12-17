@@ -200,7 +200,7 @@ const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block']
 async function blockServerRead(ctx, url, block, where, given = null, indexes = null) { const src = await sourceOf(ctx, url, given); if (!src) return { error: 'this page has no address to read usage data for' };
   const key = await keyFor(ctx, url, src); if (!key) return { nokey: true, domain: src.domain };
   const copyOf = livePaths(new URL(url).pathname, src.path, where); if (!copyOf.size) return { error: 'the block is on no page that could be read' };
-  const w = await readHours({ url: (date) => optelClient.bundleUrl({ domain: src.domain, domainKey: key, date, granularity: 'hour' }), wanted: (u) => copyOf.has(pathOfView({ url: u })), ...(ctx.clock ? { clock: ctx.clock, now: ctx.clock() } : {}), ...(Number(ctx.env?.SL_BLOCK_READ_MS) > 0 ? { budgetMs: Number(ctx.env.SL_BLOCK_READ_MS) } : {}) });
+  const w = await readHours({ url: (date) => optelClient.bundleUrl({ domain: src.domain, domainKey: key, date, granularity: 'hour' }), wanted: (u) => copyOf.has(pathOfView({ url: u })), ...(ctx.clock ? { clock: ctx.clock, now: ctx.clock() } : {}), ...(Number(ctx.env?.SL_BLOCK_READ_MS) > 0 ? { budgetMs: Number(ctx.env.SL_BLOCK_READ_MS) } : {}), ...(Number(ctx.env?.SL_BLOCK_READ_MB) > 0 ? { maxBytes: Number(ctx.env.SL_BLOCK_READ_MB) * 1e6 } : {}) });
   const window = windowOf(w); if (w.ended === 'key') return { error: window.says, window };
   return { ...blockRead(w.views, { block, domain: src.domain, copyOf, days: windowDays(w), at: new Date().toISOString(), indexes }), window }; }
 async function keepBlockEvidence(ctx, mem, site, at, block, r) { const list = [...(r.findings || []), ...(r.nearby || [])].map(findingOf).filter((f) => !f.error);
@@ -1501,7 +1501,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         if (!(map?.where?.[block] || []).length) await keepBlockTried(ctx, at, block, 'the site\'s map has no page with this block yet: nothing was read', 'server');
         else { const indexes = body.index && typeof body.index === 'object' && JSON.stringify(body.index).length < 600000 ? body.index : null;
           const r = await blockServerRead(ctx, url, block, map.where[block], body.dataFrom, indexes).catch((er) => ({ error: `the usage data could not be read (${clip(er?.message || er, 120)})` }));
-          if (r && !r.error && !r.nokey) { await keepBlockEvidence(ctx, mem, site, at, block, r); if (r.window?.ended === 'time' || r.window?.failed) console.error(`[block evidence] ${block}: ${r.window.says}`); }
+          if (r && !r.error && !r.nokey) { await keepBlockEvidence(ctx, mem, site, at, block, r); if (['time', 'size'].includes(r.window?.ended) || r.window?.failed) console.error(`[block evidence] ${block}: ${r.window.says}`); }
           else await keepBlockTried(ctx, at, block, r?.nokey ? `${said ? `the browser could not read the usage data (${said}), and ` : ''}there is no usage data key for ${r.domain || 'this site'}${said ? ' on the server' : ', in the browser or on the server'}: nothing was read` : `${r?.error || 'the usage data could not be read'}${said ? `; the browser's read said: ${said}` : ''}`, 'server'); }
         kept = await ctx.store.get(at.pages).catch(() => null); }
       const note = blockReadNote(kept);
@@ -1512,7 +1512,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const left = checkFindings(list); if (own.length < raw.length) left.unshift(`${raw.length - own.length} of them are not friction of the ${block} block`); if (left.length) return err(`Those findings do not hold: ${left.slice(0, 3).join('; ')}`, 400);
     const pages = [...new Set((Array.isArray(body.pages) ? body.pages : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)))].slice(0, BLOCK_PAGES);
     const views = body.views && typeof body.views === 'object' ? Object.fromEntries(pages.filter((x) => Number.isFinite(body.views[x])).map((x) => [x, Math.round(body.views[x])])) : {};
-    await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); const window = body.window && typeof body.window === 'object' ? windowOf(body.window) : null; if (window && (window.ended === 'time' || window.failed)) console.error(`[block evidence] ${block}: ${window.says} (the browser's read)`);
+    await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); const window = body.window && typeof body.window === 'object' ? windowOf(body.window) : null; if (window && (['time', 'size'].includes(window.ended) || window.failed)) console.error(`[block evidence] ${block}: ${window.says} (the browser's read)`);
     await ctx.store.put(at.pages, { pages, views, at: now(), by: 'browser', ...(window ? { window } : {}) }); return ok({ kept: own.length, nearby: near.length, pages }); }
   // a block's code saved (Save code on its board: the extension's background, or this deployment's own route): where (its branch, its pull
   // request), who wrote it; its new looks and revisions recorded saved (action block). A new look is for authors to apply: no page changed

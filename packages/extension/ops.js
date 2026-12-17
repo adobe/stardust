@@ -185,7 +185,7 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
     try { w = await BE.readHours({ url: (date) => O.bundleUrl({ domain: acc.domain, domainKey: acc.key, date, granularity: 'hour', endpoint: ep }), wanted: (u) => copyOf.has(BE.pathOfView({ url: u })),
       onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); }
     catch (e) { const said = String(e?.message || e).split(acc.key).join('…').slice(0, 200); console.warn(`[stardust] block evidence, ${block}: ${said}`); return { error: said }; }
-    const window = BE.windowOf(w); if (w.ended === 'time' || w.failed || w.ended === 'key') console.warn(`[stardust] block evidence, ${block} on ${acc.domain}: ${window.says} (${Math.round(w.ms / 1000)} s)`);
+    const window = BE.windowOf(w); if (['time', 'size', 'key'].includes(w.ended) || w.failed) console.warn(`[stardust] block evidence, ${block} on ${acc.domain}: ${window.says} (${Math.round(w.ms / 1000)} s)`);
     if (w.ended === 'key') return { error: 'The usage data key no longer works for this site.', window };
     return { ...BE.blockRead(w.views, { block, domain: acc.domain, copyOf, days: BE.windowDays(w), at: new Date().toISOString(), indexes: index && typeof index === 'object' ? index : null }), window }; }
   const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, keyState, ...writes.ops };

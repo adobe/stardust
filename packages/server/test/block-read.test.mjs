@@ -60,6 +60,8 @@ describe('the hours read: newest first, in stages, within a time that fits a run
     const none = await site({ secs: 50 }).read({ budgetMs: 40000 }); assert.deepEqual([none.ended, none.hours], ['time', 1]); // (a file already asked for is read to its end here: the alarm ends it on a real clock)
     assert.equal(windowSays({ ended: 'time', hours: 0, of: 24, failed: 0 }), 'the usage data could not be read in time: none of 24 hours');
   });
+  test('or when it has read as much as one read should take: the files in hand are finished, no more are asked', async () => { const s = site({ per: 1 }); const w = await s.read({ maxBytes: 2000, lanes: 2 });
+    assert.equal(w.ended, 'size'); assert.ok(w.hours >= 2 && w.hours <= 6 && w.bytes >= 2000, `${w.hours} hours, ${w.bytes} bytes`); assert.equal(s.asked.length, w.hours); assert.equal(windowOf(w).says, `the usage data was too large to read whole: read ${w.hours} of 24 hours`); assert.ok(READ.maxBytes <= 2e9); });
   test('enough views in the last day: no further back', async () => { const s = site({ per: 13 }); const w = await s.read();
     assert.deepEqual([w.ended, w.hours, w.of, w.views.length], ['enough', 24, 24, 312]); assert.equal(windowOf(w).says, 'read the last 24 hours of usage data'); assert.equal(s.asked.length, 24); });
   test('a quiet site: the week, then the month, each hour asked once', async () => { const s = site({ per: 1 }); const w = await s.read({ enough: 300 });

@@ -70,9 +70,10 @@ export function blockRead(views, { block, domain, copyOf, days, at, indexes = nu
 // A site's usage data comes as one file an hour. A production site with heavy traffic writes tens of MB an hour: a day of them is near a
 // GB, a week more than any read can hold or a run can wait for. So the files are read newest first, a few at a time, each as it comes
 // (hourViews: never held whole), in stages (the last day, then the week, then the month), and the read ends at a stage's end with enough
-// views, when the month is read, or when its time is up, with what it has by then: a block's evidence from the hours read, and how many
-// that was, said in plain words (windowSays). A file that fails is counted and said, never silent; a key that is refused ends the read.
-export const READ = { budgetMs: 40000, lanes: 6, enough: 300, stages: [24, 168, 720] };
+// views, when the month is read, when its time is up, or when it has read as much as one read should take from a person's connection
+// (maxBytes, as the files unpack: about a day of such a site), with what it has by then: a block's evidence from the hours read, and how
+// many that was, said in plain words (windowSays). A file that fails is counted and said, never silent; a key that is refused ends the read.
+export const READ = { budgetMs: 40000, maxBytes: 1e9, lanes: 6, enough: 300, stages: [24, 168, 720] };
 const HOUR = 3600e3; const URL_IN = /"url"\s*:\s*"((?:[^"\\]|\\.)*)"/;
 const unesc = (x) => { try { return JSON.parse(`"${x}"`); } catch { return x; } };
 // One hourly file ({"rumBundles":[{…},{…}]}), read as its bytes arrive: each view's own text is cut out as its braces close (strings and
@@ -91,8 +92,8 @@ export async function hourViews(res, wanted) { const keep = (b) => { try { retur
   return { views: out, total, bytes }; }
 // The hours read: url(date) → an hourly file's address (the key in it), wanted(url) → is this view one of the pages read. Newest first, `lanes`
 // files at once, a stage after the other; the clock is asked before each file and an alarm ends the files still coming when the time is up.
-// → { views, hours (files read, an hour with no file counts), of (the stage it was in), failed, ended: enough | all | time | key, ms, seen, bytes }
-export async function readHours({ url, wanted, fetch: fetchImpl = globalThis.fetch, now = Date.now(), clock = Date.now, budgetMs = READ.budgetMs, lanes = READ.lanes, enough = READ.enough, stages = READ.stages, onProgress = null } = {}) {
+// → { views, hours (files read, an hour with no file counts), of (the stage it was in), failed, ended: enough | all | time | size | key, ms, seen, bytes }
+export async function readHours({ url, wanted, fetch: fetchImpl = globalThis.fetch, now = Date.now(), clock = Date.now, budgetMs = READ.budgetMs, maxBytes = READ.maxBytes, lanes = READ.lanes, enough = READ.enough, stages = READ.stages, onProgress = null } = {}) {
   const t0 = clock(); const ac = new AbortController(); const views = []; let hours = 0, failed = 0, seen = 0, bytes = 0, ended = null, of = stages[0] || 0; const top = Math.floor(now / HOUR) * HOUR;
   const late = () => clock() - t0 >= budgetMs; const alarm = setTimeout(() => { if (!ended) { ended = 'time'; ac.abort(); } }, Math.max(0, budgetMs));
   const one = async (k) => { let res; try { res = await fetchImpl(url(new Date(top - k * HOUR)), { signal: ac.signal, credentials: 'omit' }); } catch { if (!ac.signal.aborted) { failed += 1; hours += 1; } return; }
@@ -101,16 +102,17 @@ export async function readHours({ url, wanted, fetch: fetchImpl = globalThis.fet
     try { const r = await hourViews(res, wanted); for (const v of r.views) views.push(v); seen += r.total; bytes += r.bytes; hours += 1; } catch { if (!ac.signal.aborted) { failed += 1; hours += 1; } } };
   try { let k = 0;
     for (const stage of stages) { of = stage; const queue = []; for (; k < stage; k += 1) queue.push(k);
-      const lane = async () => { while (queue.length && !ended) { if (late()) { ended = 'time'; ac.abort(); return; } await one(queue.shift()); onProgress?.(hours, of); } };
+      const lane = async () => { while (queue.length && !ended) { if (late()) { ended = 'time'; ac.abort(); return; } if (bytes >= maxBytes) { ended = 'size'; return; } await one(queue.shift()); onProgress?.(hours, of); } };
       await Promise.all(Array.from({ length: Math.max(1, lanes) }, lane)); if (ended) break; if (views.length >= enough) { ended = 'enough'; break; } }
     ended = ended || 'all'; } finally { clearTimeout(alarm); }
   return { views, hours, of, failed, ended, ms: clock() - t0, seen, bytes }; }
 // what a read covered, for the findings' own words: whole days (a read under a day counts as one)
 export const windowDays = (w) => Math.max(1, Math.round((w?.hours || 0) / 24));
 // a read's window as kept and said: checked (a browser sends it), its words made here, never taken
-export function windowOf(w) { const n = (x, max) => (Number.isInteger(x) && x >= 0 && x <= max ? x : 0); const ended = ['enough', 'all', 'time', 'key'].includes(w?.ended) ? w.ended : 'all';
+export function windowOf(w) { const n = (x, max) => (Number.isInteger(x) && x >= 0 && x <= max ? x : 0); const ended = ['enough', 'all', 'time', 'size', 'key'].includes(w?.ended) ? w.ended : 'all';
   const out = { hours: n(w?.hours, 720), of: n(w?.of, 720) || n(w?.hours, 720), failed: n(w?.failed, 720), ended, ms: n(Math.round(Number(w?.ms) || 0), 3600e3) }; return { ...out, says: windowSays(out) }; }
 export function windowSays(w) { const span = (h) => (h < 48 ? `${h} hour${h === 1 ? '' : 's'}` : `${Math.round(h / 24)} days`); const lost = w.failed ? `; ${w.failed} of those hours could not be read` : '';
   if (w.ended === 'key') return 'the usage data key was refused for this site: nothing was read';
   if (w.ended === 'time') return w.hours ? `the usage data was too large to read in time: read ${w.hours} of ${w.of} hours${lost}` : `the usage data could not be read in time: none of ${w.of} hours`;
+  if (w.ended === 'size') return `the usage data was too large to read whole: read ${w.hours} of ${w.of} hours${lost}`;
   return `read the last ${span(w.hours)} of usage data${lost}`; }
