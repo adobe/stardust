@@ -16,7 +16,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, writtenAt, docPathOf } from '../src/handlers.mjs';
-import { versionOf } from '../src/site-write.mjs';
+import { versionOf, versionOfBefore } from '../src/site-write.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, quiet, URL_ATTEND, PID } from './helpers.mjs';
 
@@ -56,14 +56,22 @@ describe('variants/written', () => {
 describe('a changed page saved as a version', () => {
   const changed = () => sets({ output: 'changed-page', variants: [{ slug: 'warmer-hero', path: '/attend/variants/set-a1/warmer-hero', title: 'Warmer hero', draft: true }] }); const site = { org: 'example', site: 'demo', ref: 'main' };
   test('its place is the one the server derives from its name and the page; then the set and the page\'s versions keep it', async () => {
-    const ctx = seeded({ [`variants:${PID}:${SP}`]: changed() }); const ver = versionOf(site, 'Warmer hero', '/attend'); assert.equal(ver.path, '/warmer-hero/attend');
+    const ctx = seeded({ [`variants:${PID}:${SP}`]: changed() }); const ver = versionOf(site, 'Warmer hero', '/attend'); assert.equal(ver.path, '/drafts/stardust/attend/versions/warmer-hero');
     const r = await call(ctx, 'variants/written', { setId: 'vs_1', urls: {}, version: { slug: ver.slug, branch: ver.branch, path: ver.path, url: ver.url, name: 'Warmer hero' }, branch: ver.branch, via: 'browser' }); assert.equal(r.status, 200, JSON.stringify(r.body));
     const s = await setNow(ctx); assert.equal(s.version.url, ver.url); assert.equal(s.version.site, undefined); assert.equal(s.site, 'example/demo'); assert.equal((await ctx.store.get(`views:${PID}:${SP}`))[0].eds.url, ver.url);
+    const listed = (await call(ctx, 'memory/written')).body.sites[0]; assert.deepEqual(listed.documents.map((d) => [d.path, d.kind]), [['/drafts/stardust/attend/versions/warmer-hero', 'version']]); assert.deepEqual(listed.branches.map((b) => b.branch), ['sl-warmer-hero']); });
+  // FEEDBACK.md F30: an extension from before writes a version in its own folder /<slug>/: that place is still taken, kept and listed
+  test('a version where one was kept before (/<slug>/<the page\'s path>) is still recorded and listed', async () => {
+    const ctx = seeded({ [`variants:${PID}:${SP}`]: changed() }); const ver = versionOfBefore(site, 'Warmer hero', '/attend'); assert.equal(ver.path, '/warmer-hero/attend');
+    const r = await call(ctx, 'variants/written', { setId: 'vs_1', urls: {}, version: { slug: ver.slug, branch: ver.branch, path: ver.path, url: ver.url, name: 'Warmer hero' }, branch: ver.branch, via: 'browser' }); assert.equal(r.status, 200, JSON.stringify(r.body));
     const listed = (await call(ctx, 'memory/written')).body.sites[0]; assert.deepEqual(listed.documents.map((d) => [d.path, d.kind]), [['/warmer-hero/attend', 'version']]); assert.deepEqual(listed.branches.map((b) => b.branch), ['sl-warmer-hero']); });
   for (const [what, v] of [['a folder the name does not give (a page of the site\'s own)', { slug: 'products', branch: 'sl-products', path: '/products/attend', url: 'https://sl-products--demo--example.aem.page/products/attend', name: 'Warmer hero' }],
     ['another page\'s path in its folder', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/warmer-hero/pricing', url: 'https://sl-warmer-hero--demo--example.aem.page/warmer-hero/pricing', name: 'Warmer hero' }],
-    ['an address on another site', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/warmer-hero/attend', url: 'https://sl-warmer-hero--other--example.aem.page/warmer-hero/attend', name: 'Warmer hero' }],
-    ['an address at another document than its path', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/warmer-hero/attend', url: `${HOST}/attend`, name: 'Warmer hero' }]])
+    ['another page\'s versions', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/drafts/stardust/pricing/versions/warmer-hero', url: 'https://sl-warmer-hero--demo--example.aem.page/drafts/stardust/pricing/versions/warmer-hero', name: 'Warmer hero' }],
+    ['another name among this page\'s versions', { slug: 'products', branch: 'sl-products', path: '/drafts/stardust/attend/versions/products', url: 'https://sl-products--demo--example.aem.page/drafts/stardust/attend/versions/products', name: 'Warmer hero' }],
+    ['a variant\'s place', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/drafts/stardust/attend/variants/set-a1/warmer-hero', url: 'https://sl-warmer-hero--demo--example.aem.page/drafts/stardust/attend/variants/set-a1/warmer-hero', name: 'Warmer hero' }],
+    ['an address on another site', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/drafts/stardust/attend/versions/warmer-hero', url: 'https://sl-warmer-hero--other--example.aem.page/drafts/stardust/attend/versions/warmer-hero', name: 'Warmer hero' }],
+    ['an address at another document than its path', { slug: 'warmer-hero', branch: 'sl-warmer-hero', path: '/drafts/stardust/attend/versions/warmer-hero', url: `${HOST}/attend`, name: 'Warmer hero' }]])
     test(`${what} is refused`, async () => { const ctx = seeded({ [`variants:${PID}:${SP}`]: changed() }); const r = await call(ctx, 'variants/written', { setId: 'vs_1', urls: {}, version: v, via: 'browser' });
       assert.equal(r.status, 400); assert.match(r.body.error, /not where a version of this page is kept/); assert.equal((await setNow(ctx)).version, undefined); assert.equal(await ctx.store.get(`views:${PID}:${SP}`), null); });
 });

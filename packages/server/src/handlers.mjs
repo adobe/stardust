@@ -43,7 +43,7 @@ import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
-import { branchOf as siteBranchOf, versionOf as siteVersionOf } from './site-write.mjs';
+import { branchOf as siteBranchOf, versionOf as siteVersionOf, versionOfBefore as siteVersionBefore, variantsFolder, versionPlaceOk, drawnMetaOf } from './site-write.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
 import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
@@ -169,9 +169,10 @@ async function keepStatus(ctx, page, url, { changes, ...rest }) { if (!changes.l
   return list.length ? keepRecord(ctx, page, url, { ...rest, changes: list }) : null; }
 // the facts of what a run made: its variants (whole pages), its looks (a block's new look), its blocks
 // a version's place as a client tells it after writing it (the extension's background, or this server's pages/write): its sl-* branch, its DA
-// path under its folder, and its address on that branch (site-write.mjs versionOf)
+// path among the page's versions (or, written by an extension from before, under its own folder /<slug>/), and its address on that branch
+// (site-write.mjs versionOf)
 const versionOfBody = (x) => { if (!x || typeof x !== 'object') return null; const slug = String(x.slug || ''), branch = String(x.branch || ''), path = String(x.path || ''), url = String(x.url || '');
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || branch !== `sl-${slug}` && branch !== '' || !path.startsWith(`/${slug}/`) || !/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.page\//.test(url)) return null;
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || branch !== `sl-${slug}` && branch !== '' || !versionPlaceOk({ slug, path }) || !/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.page\//.test(url)) return null;
   return { slug, branch: branch || null, path: clip(path, 300), url: clip(url, 400) }; };
 // What a client says was written to a site is kept only when the server itself knows it to be the place: the request's own site (the same
 // organisation and site, on any of its branches or hosts), and the document the set, the thread or the version itself names. What a script
@@ -186,7 +187,9 @@ const ownPull = (url, pr) => { const e = edsOf(String(url || '')); return !!e &&
 // whoever writes it): what the body says must be that place, on the request's own site
 const versionAt = (url, body, v) => { const here = edsOf(String(url || '')); const said = versionOfBody(body); if (!here || !said) return null; let page = '/'; try { page = new URL(url).pathname.replace(/\.html$/, '') || '/'; } catch {}
   const name = String(body.name || v?.title || v?.slug || ''); const is = (want) => want.slug === said.slug && want.path === said.path && (!said.branch || said.branch === want.branch);
-  return [name, name.trim()].some((n) => is(siteVersionOf(here, clip(n, 80) || 'a changed page', page))) && writtenAt(url, said.url, said.path) ? said : null; }; /* the name cut as the extension cuts it, or as a server's own write does */
+  // (the name cut as the extension cuts it, or as a server's own write does; the place among the page's versions, or where an extension
+  // from before these still writes it: /<slug>/<the page's path>)
+  return [name, name.trim()].some((n) => [siteVersionOf, siteVersionBefore].some((of) => is(of(here, clip(n, 80) || 'a changed page', page)))) && writtenAt(url, said.url, said.path) ? said : null; };
 // a look's or a block's plan on a block's board, as D4's plan says a change: its kind, and the findings it cites (only the run's own; none
 // with findings given: a design choice)
 const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
@@ -374,7 +377,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
-    // one variant of a page (use case 5): a whole page of its own under <page>/variants/, never indexed, pointing at the page; the same slug replaces it
+    // one variant of a page (use case 5): a whole page of its own among the site's drafts (/drafts/stardust/<page path>/variants/<set>/), never
+    // indexed, pointing at the page; the same slug replaces it
     if (kind === 'variant') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const slug = String(args.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); if (!/^[a-z]/.test(slug)) return { text: 'The variant needs a slug: lowercase words joined by hyphens.' };
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]); const path = `${doc.variantsBase}/${slug}`;
@@ -622,11 +626,9 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input: rv ? reviewInput(input, rv) : input, target: { selector: t.selector, html: '', css: '' } });
   })() };
 }
-// what a variant keeps of the page's own metadata: how the site draws it (its template, theme, alert banner, footer variant, breadcrumb…), not
-// what is the page's own (its title, description, indexing, social cards)
-const OWN_META = /^(title|description|keywords|robots|canonical|viewport|og:.*|twitter:.*|image|image-alt)$/;
-const pageMetaOf = (m) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => /^[a-z][a-z0-9-]{0,40}$/.test(k) && !OWN_META.test(k) && typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v)).slice(0, 20));
-// each set of variants has a folder of its own under the page's variants (and, for its new blocks, a branch of its own): a later set never
+// what a variant keeps of the page's own metadata: how the site draws it, not what is the page's own (site-write.mjs drawnMetaOf)
+const pageMetaOf = drawnMetaOf;
+// each set of variants has a folder of its own among the page's variants (and, for its new blocks, a branch of its own): a later set never
 // overwrites an earlier one's pages or code
 const setPath = (setId) => `set-${String(setId).toLowerCase().replace(/[^a-z0-9]/g, '').slice(-6)}`;
 const varKey = (ctx, pid) => `variants:${pid}${ctx.space ? `:${ctx.space}` : ''}`;
@@ -639,7 +641,8 @@ const sharedKey = (pid) => `variants-shared:${pid}`;
 async function shareSync(ctx, pid, url, set) { const on = !!set.shared; const list = (await ctx.store.get(sharedKey(pid))) || []; const { doc, ...copy } = set;
   await ctx.store.put(sharedKey(pid), [...list.filter((x) => x?.id !== set.id), ...(on ? [{ ...copy, space: ctx.space || '' }] : [])].slice(-20));
   const site = edsOf(url); if (site) for (const v of set.variants || []) await ctx.store.put(`${ofKey(site, v.path, '')}::shared`, on ? variantRecord(url, set, v) : null); }
-const varsBase = (url) => { const p = new URL(url).pathname.replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, ''); return `${p}/variants`; };
+// where a page's variants are kept: among the site's drafts, under the page's own path (site-write.mjs: /drafts/stardust/<page path>/variants)
+const varsBase = (url) => variantsFolder(new URL(url).pathname);
 // The page's usage data as findings (findings.mjs), kept by the memory's store (the person's): they take the place of what the page's usage
 // data gave before. A run's brief reads them; a failure to keep them never stops the data view.
 const USAGE = ['optel', 'skill'];
