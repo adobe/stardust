@@ -21,8 +21,13 @@ or attachments, and the repair round after the page check, still take the one-ca
   document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
   which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
 - **A new page** (the menu's "New page", route `page/new`): the creator's words and files (up to 20) and the path it takes, shown and
-  editable. A run of its own kind (`newPageExtension`) reads the site's design system and how its pages are built, makes the blocks the
-  page needs and the site lacks (`make_block`), then the whole document (`make_page`, checked by `newpage.mjs`: sections as authored,
+  editable. The server lists the blocks the page may use (`siteBlockList` in `newpage.mjs`): the blocks of the page it was started
+  from, the design system's components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what
+  its contract says it holds, its looks, how often the site's pages use it and a page that does; the dialog's own list (the page it
+  is open on) is only one of the four sources. A run of its own kind (`newPageExtension`) reads the site's design system, goes
+  through the content part by part looking for the site's block for each kind of part, makes the blocks the
+  page needs and the site lacks (`make_block`, which must say which of the site's blocks it considered, by name, and why none fits:
+  kept in the block's note, which the creator reads), then the whole document (`make_page`, checked by `newpage.mjs`: sections as authored,
   only the site's blocks or the ones just made, only the attached images, the title and description as metadata). Writing it (DA, its
   images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
   is not on the site yet draws it live with its module.
