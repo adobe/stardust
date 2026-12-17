@@ -16,7 +16,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { migrationOf, migrationChecks, blocksOf, migrateBrief } from '../src/migrate.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { makeCtx, post } from './helpers.mjs';
+import { makeCtx, post, wordsOf } from './helpers.mjs';
 
 const ORIGINAL = '<body><header></header><main><div><h1>Fly cargo with us</h1><p>We move your goods safely around the world every day.</p><div class="cards"><div><div><picture><img src="./media_1.jpg"></picture></div><div><p><a href="/products">See our products and services</a></p></div></div></div></div></main><footer></footer></body>';
 const MIGRATED = '<body><header></header><main><div><h1>Fly cargo with us</h1><p>We move your goods safely around the world every day.</p><div class="teaser-grid flat"><div><div><picture><img src="./media_1.jpg"></picture></div><div><p><a href="/products">See our products and services</a></p></div></div></div><div class="section-metadata"><div><div>Style</div><div>calm</div></div></div></div></main><footer></footer></body>';
@@ -50,7 +50,7 @@ describe('a page migrated: through the API', () => {
     const { ctx, id, calls } = await setup(`<page>${MIGRATED}</page><note>cards → teaser-grid</note>`);
     const m = (await post(ctx, 'design/draft/migrate', { url: URL, id, path: '/', html: ORIGINAL })).body.page;
     assert.deepEqual([m.path, m.version, m.status, m.type, m.checks, m.notes], ['/', 1, 'draft', 'Home', [], ['cards → teaser-grid']]); assert.equal(m.html, MIGRATED);
-    assert.match(calls[0].messages[0].content, /The page \/, as authored:/); assert.equal(ctx.store.puts.filter((k) => /^(threads|decisions):/.test(k)).length, 0);
+    assert.match(wordsOf(calls[0].messages[0].content), /The page \/, as authored:/); assert.equal(ctx.store.puts.filter((k) => /^(threads|decisions):/.test(k)).length, 0);
     assert.deepEqual((await post(ctx, 'design/draft/pages', { url: URL, id })).body.pages.map((x) => [x.path, x.status]), [['/', 'draft']]); assert.equal((await post(ctx, 'design/draft/pages', { url: URL, id })).body.pages[0].html, undefined);
     assert.equal((await post(ctx, 'design/draft/page/drawn', { url: URL, id, path: '/', version: 9, findings: ['x'] })).body.stale, true);
     assert.deepEqual((await post(ctx, 'design/draft/page/drawn', { url: URL, id, path: '/', version: 1, findings: ['"Read" reads at 2.1:1 on its ground'] })).body.page.drawn, ['"Read" reads at 2.1:1 on its ground']);
