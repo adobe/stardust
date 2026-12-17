@@ -21,7 +21,7 @@ import { system, userMessage, impactMessage, events, parseParts, matchCandidate,
 import { id as mkId, words, pct, suggestions } from './text.mjs';
 import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
-import { dataSource, siteOf, hasKey, saveKey, read as optelRead } from './optel.mjs';
+import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
@@ -138,7 +138,7 @@ const skillsNoAccess = ({ repo, why }) => (!repo ? 'Skills plug into an Edge Del
   : why === 'expired' ? `Your GitHub access to ${repo} needs checking again: open Stardust on the page again.` : `Installing or removing a skill needs GitHub access to ${repo}: give the extension a GitHub token that can push to it.`);
 // a person's read of a site ended (the content store said yes before and says no now): what is kept of the site's content in their browsers'
 // spaces goes at once when the site is behind a login (retention.mjs); their memory of the site stays theirs
-async function accessLost(ctx, url) { const p = await protectionOf(ctx, url); if (!p?.protected) return { keys: 0 }; return dropSiteContent(ctx, { url }); }
+async function accessLost(ctx, url) { const p = await protectionOf(ctx, url); if (!p?.protected) return { keys: 0 }; return dropSiteContent(ctx, { url, person: personOf(ctx.user) }); }
 // what is agreed for the site (its items) and what others with access did there (their records, as the site's), for everyone on the site
 async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
   const [items, recs] = await Promise.all([mem.siteItems(key).catch(() => []), mem.sharedRecords(key, { others }).catch(() => [])]);
@@ -193,8 +193,8 @@ const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block']
   const cites = String(args.cites || '').split(/[,\s]+/).filter((x) => have.has(x)).slice(0, 8); return { ...(kind ? { kind } : {}), ...(have.size ? (cites.length ? { cites } : { choice: true }) : {}) }; };
 // a block's evidence read here (the fallback: no extension, or no key there, and this server holds the site's key): the same read as the
 // extension's (block-evidence.mjs blockRead), the copy's pages mapped as its page is (dataSource), the last 7 days, else 30
-async function blockServerRead(ctx, url, block, where) { const src = dataSource(url, ctx.profiles?.sources || []); if (!src) return { error: 'Not an address.' };
-  const stored = await ctx.store.get(`optelkey:${src.domain}`); if (!stored?.key) return { nokey: true };
+async function blockServerRead(ctx, url, block, where, given = null) { const src = await sourceOf(ctx, url, given); if (!src) return { error: 'Not an address.' };
+  const key = await keyFor(ctx, url, src); if (!key) return { nokey: true }; const stored = { key };
   const copyOf = livePaths(new URL(url).pathname, src.path, where); const keep = (b) => copyOf.has(pathOfView(b)); let views = []; let days = 30;
   for (const [last, n] of [['7d', 7], ['30d', 30]]) { const r = await optelClient.loadBundles({ domain: src.domain, domainKey: stored.key, last, granularity: 'hour', filter: keep }); views = r.bundles; days = n; if (views.length >= 300) break; }
   return blockRead(views, { block, domain: src.domain, copyOf, days, at: new Date().toISOString() }); }
@@ -649,9 +649,9 @@ async function keepFindings(ctx, url, pid, data) { const list = findingsOfData(d
   try { await memoryFor(ctx).saveFindings(pid, { site: siteOf(url, ctx.profiles), replace: USAGE, kinds: USAGE_KINDS, list }); } catch (e) { console.error('[findings]', e?.message || e); } return list; }
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
 // the default follow-up; kept for the generation that follows
-function variantsData(ctx, page, url, body) { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+async function variantsData(ctx, page, url, body) { const src = await sourceOf(ctx, url, body.from); if (!src) return err('no page');
   return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60);
-    for await (const ev of optelRead(ctx, { ...src, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
+    for await (const ev of optelRead(ctx, { ...src, url, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
       const data = { ...dataView(ev.pack, { blocks: order }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data); yield { type: 'data', data }; } })() }; }
 // N variants (3 by default) in a thread of the page: the creator's follow-up and context, the data's facts; the blocks they need, then each variant
 // What a run wrote, as it streamed it. A thread read from the store right after a run can be the thread as it was before (a Worker's KV
@@ -1047,17 +1047,22 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'direct/run') { const bad = needPage(); if (bad) return bad; if (!page.data?.run) return err('No redesign is prepared for this page.', 404); return ok({ run: await ctx.assets.json(page.data.run) }); }
   // "Fix the page": the reading (sections, curve, findings with probes), the redesign run, and stored runs for replay
   if (route === 'redesign') { const bad = needPage(); if (bad) return bad; const r = await ctx.store.get(`redesign:${pid}:${query.id || body.id}`); return r ? ok(r) : err('no such redesign', 404); }
-  // OpTel, for real on any page: where its data comes from, the domain key (kept here, never returned), the pull, the issues
-  if (route === 'optel/source') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+  // OpTel, for real on any page: where its data comes from (this server's profiles, else what the extension keeps for the site and sends as
+  // `from`, else what was shared for the site), whether this server holds a copy of the key it may read with (never returned), the pull, the issues
+  if (route === 'optel/source') { const src = await sourceOf(ctx, url, body.from || (query.fromDomain ? { domain: query.fromDomain, path: query.fromPath } : null)); if (!src) return err('no page');
     const aliases = page?.data?.aliases ? (await ctx.assets.json(page.data.aliases).catch(() => null))?.media || null : null;
     // a design that replaces a live page: where that page's recorded blocks sit, and which of its parts each section plays (source.json)
     const source = page?.data?.source ? await ctx.assets.json(page.data.source).catch(() => null) : null;
     const regions = page?.data?.regions ? ((r) => (Array.isArray(r) ? r : r?.regions || []).map((x) => ({ id: x.id, selector: x.selector })))(await ctx.assets.json(page.data.regions).catch(() => null)) : null;
-    return ok({ ...src, hasKey: await hasKey(ctx, src.domain), redesign: !!page?.data?.catalog, code: !!(page?.data?.catalog && page?.eds), aliases, source, regions }); }
-  // (a key is kept for the domain this page's data comes from, and no other: a call cannot name another site's)
-  if (route === 'optel/key') { const src = url ? dataSource(url, ctx.profiles.sources) : null; if (!src || String(body.domain || '') !== src.domain) return err('A usage data key is kept for the site of the page it is given on.', 400);
-    try { await saveKey(ctx, src.domain, String(body.key || '').trim()); return ok({ ok: true }); } catch (e) { return err(e.message, 400); } }
-  if (route === 'optel/read') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); return optelRead(ctx, { ...src, force: !!body.force }); }
+    return ok({ ...src, hasKey: await hasKey(ctx, url, src), redesign: !!page?.data?.catalog, code: !!(page?.data?.catalog && page?.eds), aliases, source, regions }); }
+  // optel/key: a key shared with everyone on the page's site ({ url, domain, key, from }), or no longer ({ off: true }). The extension's
+  // background sends it, for a person who entered the key in the extension's own page: never a page (a key is not typed where a site's
+  // scripts run: a browser says where a request comes from, and a page cannot say it is the extension). The person must be one who may read
+  // with a shared copy (sharedKeyOk)
+  if (route === 'optel/key') { if (method !== 'POST') return err('Share a key with a POST.', 405); if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('A usage data key is added in the Stardust extension, never in a page.', 403);
+    if (!url || !page) return err('Say which page the key is shared for.'); if (!(await sharedKeyOk(ctx, url))) return err('Sharing a usage data key needs access to the site.', 403);
+    try { const r = body.off === true ? await unshareKey(ctx, { url, domain: String(body.domain || '') }) : await shareKey(ctx, { url, domain: String(body.domain || ''), key: String(body.key || '').trim(), from: body.from, by: ctx.user?.email || '' }); return ok({ ok: true, ...r }); } catch (e) { return err(e.message, 400); } }
+  if (route === 'optel/read') { const src = await sourceOf(ctx, url, body.from); if (!src) return err('no page'); return optelRead(ctx, { ...src, url, force: !!body.force }); }
   if (route === 'optel/issues') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); if (!ctx.llm) return err('Real Usage Data needs the model (no model key on this server).', 503);
     const input = body.input || {}; if (!Array.isArray(input.sections) || !input.facts) return err('no measurements');
     // the site's memory, per section: what the designer meant, how the nearest thing on the site behaved, the lessons, and where it abstains
@@ -1389,7 +1394,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     for (const m of modules) if (m.reset) await m.reset(ctx, { url, pid, space: ctx.space }); await siteEdit(ctx, url, (l) => l.filter((c) => c.page !== pid));
     for (const d of ['mobile', 'desktop']) await ctx.store.put(`optelread:${sp(ctx, pid)}:${d}`, null);
     // an hourly pull (a very large site) takes a minute and is the same for everyone: a reset keeps it (Read again pulls anew)
-    const src = dataSource(url, ctx.profiles.sources); if (src && !src.hourly) await ctx.store.put(`optelpack3:${src.domain}${src.path}`, null);
+    const src = await sourceOf(ctx, url, body.from); if (src && !src.hourly) await ctx.store.put(`optelpack3:${src.domain}${src.path}`, null);
     return ok({ threads: [], views: [] }); }
 
   // A change is shown or hidden on the page and, separately, used or not: only used changes are in the view that next steps (EDS) take. Both are persisted.
@@ -1415,7 +1420,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
 
   const gated = gatedNow();
   // who answers a message in a thread (the overlay asks while it captures the screen, so the right agent shows from the start)
-  if (route === 'route') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const src = dataSource(url, ctx.profiles.sources); if (!ctx.llm || !src || !(await hasKey(ctx, src.domain))) return ok({ agent: 'stardust' });
+  if (route === 'route') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const src = await sourceOf(ctx, url, body.from); if (!ctx.llm || !src || !(await hasKey(ctx, url, src))) return ok({ agent: 'stardust' });
     const t = (await loadThreads(ctx, pid)).find((x) => x.id === body.threadId); return ok({ agent: await whoAnswers(ctx, { text: clip(body.text, 2000), thread: { entries: t?.entries || [] } }) }); }
   // requests that fit the part a comment was just opened on one short call (about a second, 8 s at most); nothing is stored
   if (route === 'suggest') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return ok({ suggest: [] }); const t0 = performance.now(); let timer;
@@ -1452,12 +1457,13 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (list.length === had.length) return err('That skill is not installed on this site.', 404); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
   // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
   // (read-only telemetry, given to a signed-in creator of this site so the extension's background reads it: friction, evidence skills in its
-  // sandbox). The background asks for it and keeps it; it never forwards this route for a page, so the key never reaches the page's world)
-  // the usage data key goes to the extension only (its background reads Optel and keeps the key there): a browser always says where a request
-  // comes from, and a page cannot say it is the extension, so a request from a page's origin is refused
-  if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
-    const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
-    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+  // sandbox). Its key is the extension's own (kept there, entered in its own page): this route answers what a read needs besides it, never a
+  // key: where the page's data comes from, the read's settings, and whether this server holds a copy it may read with for this person
+  // (shared: the extension then leaves the read to the server, as without the extension). The background asks; it never forwards this route
+  // for a page
+  if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('This is the Stardust extension\'s own to ask.', 403);
+    const src = await sourceOf(ctx, url, body.from); if (!src) return err('no page');
+    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, shared: await hasKey(ctx, url, src) }); }
   // measures (outcomes.mjs): the page's probes, a probe for a version, an outcome read in the browser or here, kept as a finding and a record
   { const r = await measuresRoute({ route, body, ctx, url, page, pid, ok, err, needPage, gated }); if (r) return r; }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
@@ -1470,7 +1476,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.'); const mem = memoryFor(ctx); const at = blockAt(site, block);
     if (route === 'block/evidence') { let kept = await ctx.store.get(at.pages).catch(() => null); const e = edsOf(url); const map = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
       // read here when the browser could not (no extension, or no key there) and this server holds the site's key: the same read, once a day
-      if (body.read === true && !(kept?.at && Date.now() - Date.parse(kept.at) < 86400e3) && (map?.where?.[block] || []).length) { const r = await blockServerRead(ctx, url, block, map.where[block]).catch((er) => ({ error: String(er?.message || er) }));
+      if (body.read === true && !(kept?.at && Date.now() - Date.parse(kept.at) < 86400e3) && (map?.where?.[block] || []).length) { const r = await blockServerRead(ctx, url, block, map.where[block], body.from).catch((er) => ({ error: String(er?.message || er) }));
         if (r && !r.error && !r.nokey) { await keepBlockEvidence(ctx, mem, site, at, block, r); kept = await ctx.store.get(at.pages).catch(() => null); } }
       return ok({ findings: await mem.findings(at.pid).catch(() => []), pages: kept?.pages || (map?.where?.[block] || []).slice(0, BLOCK_PAGES), views: kept?.views || null, read: kept?.at || null, ...(kept?.by ? { by: kept.by } : {}) }); }
     // the block's own friction, and nearby: the rest of its pages' friction (the live site's markup can name the block otherwise), six at most
@@ -1539,7 +1545,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   // the data view the creator's browser read (the extension's background, the key held there: BROWSER.md, step 3), checked and kept as the
   // server's own read is: the page's data for the variants, and its findings
-  if (route === 'variants/data/keep') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+  if (route === 'variants/data/keep') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const src = await sourceOf(ctx, url, body.from); if (!src) return err('no page');
     const data = dataViewOf(body.data, src); if (!data) return err('No data view to keep.'); await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data);
     const fs = await keepFindings(ctx, url, page.id, data); return ok({ data, findings: fs.length }); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
@@ -1765,7 +1771,7 @@ async function reply(ctx, page, body) {
   if (refs.length) { const r = await stardustReply(ctx, page, body, t, threads, text, refs); return r.stream ? { stream: (async function* () { yield { type: 'agent', agent: 'stardust' }; yield* r.stream; })() } : r; }
   // Who answers: OpTel when the question is about visitors (this page or anywhere on the site; needs the site's key here),
   // Stardust for the rest. @OpTel / @Stardust decide; otherwise a short model call (already made by the overlay via `route`, else here).
-  const src = dataSource(body.url, ctx.profiles.sources); if (!ctx.llm || !src || !(await hasKey(ctx, src.domain))) return stardustReply(ctx, page, body, t, threads, text);
+  const src = await sourceOf(ctx, body.url, body.from); if (!ctx.llm || !src || !(await hasKey(ctx, body.url, src))) return stardustReply(ctx, page, body, t, threads, text);
   return { stream: (async function* () {
     const who = ['optel', 'stardust'].includes(body.agent) ? body.agent : await whoAnswers(ctx, { text, thread: { entries: t.entries.slice(0, -1) } }); yield { type: 'agent', agent: who };
     if (who === 'optel') { yield* optelReply(ctx, page, body, t, threads, text, src); return; }
@@ -1783,7 +1789,7 @@ async function* optelReply(ctx, page, body, t, threads, text, src) {
     sections: (r.sections || []).map((x) => ({ n: x.n, heading: x.heading, block: x.block, reach: x.reach, clicks: x.clicks, form: x.form })),
     issues: threads.filter((x) => x.kind === 'issue' && (x.device || 'mobile') === device).map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })) } : null;
   try {
-    for await (const ev of optelAgent(ctx, { domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
+    for await (const ev of optelAgent(ctx, { url: body.url, given: !!src.given, domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
       if (ev.type !== 'answer') { yield ev; continue; }
       const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, at: now() };
       t.entries.push(e); await saveThreads(ctx, page.id, threads); yield { type: 'result', entry: e, thread: t };

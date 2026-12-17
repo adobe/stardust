@@ -21,7 +21,7 @@
 // memorydb.mjs saveRecord: a row of the person's, else the site's key), so the brief, recall and memory/mine see it.
 import * as O from './vendor/optel-client.js';
 import { memoryFor } from './memorydb.mjs';
-import { dataSource, siteOf } from './optel.mjs';
+import { siteOf, sourceOf, keyFor } from './optel.mjs';
 import { pageMatch, samePath } from './optel-pack.mjs';
 import { intentOf, checkIntent, findingsCard } from './findings.mjs';
 import { edsOf } from './eds-url.mjs';
@@ -88,9 +88,9 @@ export async function rememberOutcome(ctx, { pid, url, probe, outcome, since = '
 // ---------- reading ----------
 // the server's read of a probe (no extension): the bundles of where the version is visited, from when it went live (the last 30 days when
 // that is not known), with the key kept here; a block's probe over the pages that use it (paths, on the same site)
-export async function serverRead(ctx, { probe, url, since = '', paths = null, fetch: fetchImpl }) {
-  const src = dataSource(url, ctx.profiles?.sources || []); if (!src) return { error: 'Not an address.' };
-  const stored = await ctx.store.get(`optelkey:${src.domain}`); if (!stored?.key) return { nokey: true, domain: src.domain };
+export async function serverRead(ctx, { probe, url, since = '', paths = null, fetch: fetchImpl, from = null }) {
+  const src = await sourceOf(ctx, url, from); if (!src) return { error: 'Not an address.' };
+  const key = await keyFor(ctx, url, src); if (!key) return { nokey: true, domain: src.domain }; const stored = { key };
   const start = since ? new Date(since) : new Date(Date.now() - 30 * DAY); const end = new Date(); const days = Math.max(1, Math.round((end - start) / DAY));
   const many = paths?.length ? new Set(paths.map((p) => samePath(p))) : null; const here = pageMatch(src);
   try { const r = await O.loadBundles({ domain: src.domain, domainKey: stored.key, start, end, granularity: days <= 3 ? 'hour' : 'day', checkpoints: ['enter', 'click', 'viewblock'],
@@ -130,7 +130,7 @@ export async function measuresRoute({ route, body = {}, ctx, url, page, pid, ok,
     const f = await rememberOutcome(ctx, { pid, url: where.url || url, probe, outcome: o, since: where.since, days }); return ok({ outcome: o, finding: f ? findingsCard([f])[0] : null }); };
   if (route === 'measures/keep') { const c = countChecked(body.count); if (!c) return err('Those counts do not hold.', 400); return settle(c, Number(body.days) > 0 ? Math.min(400, Math.round(Number(body.days))) : null); }
   // measures/read: the server reads where the version is visited (its saved address), else the page as it is now
-  const r = await serverRead(ctx, { probe, url: body.baseline ? url : where.url || url, since: body.baseline ? '' : where.since, paths: Array.isArray(body.paths) ? body.paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 30) : probe.version?.pages || null, fetch: ctx.optelFetch });
+  const r = await serverRead(ctx, { probe, url: body.baseline ? url : where.url || url, since: body.baseline ? '' : where.since, paths: Array.isArray(body.paths) ? body.paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 30) : probe.version?.pages || null, fetch: ctx.optelFetch, from: body.from });
   if (r.nokey) return ok({ nokey: true, domain: r.domain }); if (r.error) return err(r.error, 502);
   return settle(r.count, r.days);
 }
