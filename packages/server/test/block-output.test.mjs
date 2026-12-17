@@ -19,7 +19,7 @@ import { engineHost } from '../src/handlers.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { fold } from '../src/records.mjs';
-import { viewsByPath, blockPagesOf, blockFriction, BLOCK_PAGES } from '../src/block-evidence.mjs';
+import { viewsByPath, blockPagesOf, blockFriction, BLOCK_PAGES, sameBlock, livePaths } from '../src/block-evidence.mjs';
 import { writeCode, openPullRequest, codeFiles } from '../src/site-write.mjs';
 import { usageRecordOf } from '../src/usage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY } from './helpers.mjs';
@@ -120,4 +120,32 @@ describe('a block\'s code', () => {
     delete files['blocks/cards/cards.js'];
     const ctx = makeCtx({ seed: {} }); const ok = await post(ctx, 'block/replay', { block: 'cards', ops }); assert.match(ok.body.js, /slApply\(b, SL_OPS, "cards"\); b\.setAttribute\('data-sl-replayed', ''\)/);
     assert.equal((await post(ctx, 'block/replay', { block: 'cards', ops: [{ op: 'script', js: 'document.cookie' }] })).status, 400); });
+});
+
+describe('the block output in real use (the series\' dry run)', () => {
+  const HOST = 'main--demo--example.aem.page';
+  const live = (path, src, n) => Array.from({ length: n }, () => ({ id: Math.random().toString(36).slice(2), url: `https://${HOST}${path}`, time: T, timeSlot: T, userAgent: 'mobile:ios', weight: 100, events: [{ checkpoint: 'enter' }, { checkpoint: 'click', source: src }] }));
+  test('the live site names its blocks otherwise: a block found by its name\'s words (cmp-teaser for teaser), the rest of its pages\' friction as nearby', () => {
+    assert.ok(sameBlock('cmp-teaser', 'teaser') && sameBlock('home-hero-section', 'hero') && !sameBlock('herobanner', 'hero') && !sameBlock('cards', 'teaser'));
+    const b = [...live('/a', '.cmp-teaser .cmp-teaser__image img', 12), ...live('/a', '#home-signin-panel .option__item', 12)];
+    const r = blockFriction(b, { block: 'teaser', domain: HOST, paths: ['/a'] }); assert.equal(r.findings.length, 1, JSON.stringify(r.findings.map((f) => f.says))); assert.equal(r.findings[0].where.block, 'teaser');
+    assert.equal(r.nearby.length, 1); assert.notEqual(r.nearby[0].where.block, 'teaser'); assert.match(r.nearby[0].says, /the live site's markup names it otherwise/);
+    assert.deepEqual([...livePaths('/', '/en/', ['/', '/x'])], [['/en', '/'], ['/en/x', '/x']], 'the copy\'s pages on the live site, as its page is mapped'); });
+  test('without the extension, the server reads the block\'s evidence with the key it holds; nearby findings kept beside its own', async () => {
+    const ctx = makeCtx({ seed: { [`optelkey:${HOST}`]: { key: 'k' }, 'blockusage2:example/demo': { usage: { teaser: { total: 2 } }, where: { teaser: ['/a', '/b'] }, at: T } } }); const was = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ rumBundles: [...live('/a', '.cmp-teaser .cmp-teaser__image img', 12), ...live('/b', '#home-signin-panel .option__item', 12)] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    try { const r = await post(ctx, 'block/evidence', { block: 'teaser', read: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(r.body.findings.some((f) => f.where.block === 'teaser')); assert.ok(r.body.findings.some((f) => f.where.block !== 'teaser'), 'nearby');
+      assert.equal(r.body.by, 'server'); assert.deepEqual(r.body.pages.slice().sort(), ['/a', '/b']); } finally { globalThis.fetch = was; }
+    const k = await post(makeCtx({ seed: {} }), 'block/evidence/keep', { block: 'teaser', findings: [], nearby: blockFriction(live('/b', '#home-signin-panel .option__item', 12), { block: 'teaser', domain: HOST, paths: ['/b'] }).nearby }); assert.equal(k.body.nearby, 1); });
+  test('a named block this page does not have: its board opens on the most viewed page that uses it', async () => {
+    const ctx = makeCtx({ seed: { 'blockusage2:example/demo': { usage: { teaser: { total: 2 } }, where: { teaser: ['/x', '/y'] }, at: T }, 'blockpages:main--demo--example.aem.page:teaser': { pages: ['/y', '/x'], at: T } } });
+    const r = await post(ctx, 'ask/route', { text: 'Give the teaser block more room on every page', where: 'page' }); assert.equal(r.body.act.output, 'block'); assert.equal(r.body.act.named, true); assert.equal(r.body.act.at, '/y');
+    const here = await post(makeCtx({ seed: { 'blockusage2:example/demo': { usage: { teaser: { total: 2 } }, where: { teaser: ['/attend'] }, at: T } } }), 'ask/route', { text: 'Give the teaser block more room on every page', where: 'page' }); assert.equal(here.body.act.at, undefined, 'this page has it: here'); });
+  test('a revision of the block (CSS, or a behaviour) is recorded made; Save code records it saved', async () => {
+    for (const [args, kind] of [[{ note: 'More room', css: '.cards { padding: 2rem; }' }, 'design'], [{ note: 'Whole card taps', css: '', js: "document.querySelectorAll('.cards li').forEach(() => {});" }, 'behaviour']]) {
+      const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, [{ kind: 'change', args }]); host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+      await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'the cards', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level: 'block', block: 'cards', canvas: 'cards', own: [], looks: [] } })));
+      const recs = await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page' }); const run = recs.find((r) => r.action === 'block' && r.step === 'run'); assert.ok(run, kind);
+      const c = run.changes.find((x) => x.on === 'block:cards'); assert.equal(c?.kind, kind, JSON.stringify(run.changes)); assert.equal(c.status, 'made');
+      await post(ctx, 'block/written', { block: 'cards', branch: 'sl-block-cards', revisions: ['x'] }); assert.equal(fold(await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page' })).find((x) => x.on === 'block:cards').status, 'saved'); } });
 });

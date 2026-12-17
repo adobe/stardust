@@ -27,11 +27,27 @@ export function viewsByPath(bundles) { const out = {}; for (const b of (bundles 
 // the pages a block is read on: the ones the site's map has it on, the most viewed first (one with no views keeps its place after them)
 export function blockPagesOf(where, block, views = {}) { const own = [...new Set((where?.[block] || []).filter((p) => typeof p === 'string' && /^\/[^\s?#]{0,300}$/.test(p)))];
   return own.map((p, i) => ({ p, i, v: views[p] || 0 })).sort((a, b) => b.v - a.v || a.i - b.i).slice(0, BLOCK_PAGES).map((x) => x.p); }
-// the block's friction on those pages, summed: the findings friction.mjs makes, about this block only, at block reach
+// The live site's name for the block: its own (an Edge Delivery site) or one its name is a part of, by whole words (a site's components are
+// named `cmp-teaser`, `home-hero-section`, `cards-list`): a copy's block keeps the name of the component it was made from, more or less
+export function sameBlock(live, block) { const a = String(live || '').toLowerCase(), b = String(block || '').toLowerCase(); if (!a || !b) return false; if (a === b) return true;
+  const as = a.split(/[-_]+/), bs = b.split(/[-_]+/); for (let i = 0; i + bs.length <= as.length; i += 1) if (bs.every((w, k) => as[i + k] === w || as[i + k] === `${w}s` || `${as[i + k]}s` === w)) return true; return false; }
+// the block's friction on those pages, summed: the findings friction.mjs makes, at block reach. Those about the block (by its name on the live
+// site, sameBlock) are its own; the rest of those pages' friction comes as nearby (the live site's markup can name its parts otherwise: a
+// copy's block is not always found by its name there), said as found on the pages that use it, for the run to weigh
 export function blockFriction(bundles, { block, domain = '', paths = [], days = null, at = '' } = {}) {
-  if (!BLOCK.test(String(block || ''))) return { pages: [], views: 0, sampled: 0, findings: [] };
-  const on = new Set(paths); const views = (bundles || []).filter((b) => on.has(pathOfView(b)));
-  const read = frictionOf(views, { page: { domain, path: `/(the ${block} block)` }, days }); read.groups = read.groups.filter((g) => g.block === block);
-  const findings = frictionFindings(read, { at }).map((f) => ({ ...f, where: { ...f.where, page: undefined }, says: `${f.says.replace(/\.$/, '')}, on ${paths.length} page${paths.length === 1 ? '' : 's'} that use it.` }));
-  return { pages: [...on], views: read.views, sampled: read.sampled, findings };
+  if (!BLOCK.test(String(block || ''))) return { pages: [], views: 0, sampled: 0, findings: [], nearby: [] };
+  const on = new Set(paths); const views = (bundles || []).filter((b) => on.has(pathOfView(b))); const n = paths.length; const pages = `${n} page${n === 1 ? '' : 's'}`;
+  const read = frictionOf(views, { page: { domain, path: `/(the ${block} block)` }, days }); const own = read.groups.filter((g) => sameBlock(g.block, block)); const other = read.groups.filter((g) => !sameBlock(g.block, block));
+  const findings = frictionFindings({ ...read, groups: own.map((g) => ({ ...g, live: g.block, block })) }, { at }).map((f) => ({ ...f, where: { ...f.where, page: undefined }, says: `${f.says.replace(/\.$/, '')}, on ${pages} that use it.` }));
+  const nearby = frictionFindings({ ...read, page: { domain, path: `/(near the ${block} block)` }, groups: other.slice(0, 6) }, { at }).map((f) => ({ ...f, where: { ...f.where, page: undefined },
+    says: `${f.says.replace(/\.$/, '')}, on the ${pages} that use the ${block} block (the live site's markup names it otherwise: the run decides if it is about the ${block} block).` }));
+  return { pages: [...on], views: read.views, sampled: read.sampled, findings, nearby };
 }
+// the copy's pages on the live site: as the page's own path is mapped (the same prefix), each copy path by its live path
+export function livePaths(copyPage, livePage, paths) { const own = String(copyPage || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'; const live = String(livePage || '/');
+  const prefix = own !== '/' && live.replace(/\.html$/, '').endsWith(own) ? live.replace(/\.html$/, '').slice(0, -own.length) : own === '/' ? live.replace(/\.html$/, '').replace(/\/(index)?$/, '') : '';
+  return new Map((paths || []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 60).map((x) => [`${prefix}${x}`.replace(/\/\/+/g, '/').replace(/(.)\/$/, '$1'), x])); }
+// a whole read: the views per copy page, its 30 most viewed, the friction over them (its own and nearby)
+export function blockRead(views, { block, domain, copyOf, days, at }) { const byLive = viewsByPath(views); const byCopy = Object.fromEntries(Object.entries(byLive).filter(([p]) => copyOf.has(p)).map(([p, v]) => [copyOf.get(p), Math.round(v)]));
+  const pages = blockPagesOf({ [block]: [...copyOf.values()] }, block, byCopy); const liveOf = new Map([...copyOf].map(([l, c]) => [c, l]));
+  const r = blockFriction(views, { block, domain, paths: pages.map((p) => liveOf.get(p)).filter(Boolean), days, at }); return { findings: r.findings, nearby: r.nearby, pages, views: byCopy, sampled: r.sampled, days }; }

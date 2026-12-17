@@ -1985,7 +1985,9 @@
     if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
     // an existing block named for every page that uses it: its own board, the request sent there (the block output); on that board already,
     // today's path takes it. A new block: a new block's board
-    if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
+    if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = '';
+      // (a block this page does not have: its board opened on the most viewed page that uses it, as the server says, where its instances are)
+      if (a.at && /^\/[^\s?#]{0,300}$/.test(a.at)) u.pathname = a.at; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
       u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
     if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
     if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
@@ -5418,8 +5420,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // server kept is used. Read once per block and tab
   const CVE = new Map();
   function cvEvidence(block) { if (CVE.has(block)) return CVE.get(block); const p = (async () => { await cvBlockItems().catch(() => null); const where = (CV.where?.[block] || []).slice(0, 30);
-      if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) await api('block/evidence/keep', { block, findings: r.findings, pages: r.pages, views: r.views }).catch(() => null); }
-      return api('block/evidence', { block }).catch(() => null); })(); CVE.set(block, p); return p; }
+      let here = true; if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) { here = false; await api('block/evidence/keep', { block, findings: r.findings, nearby: r.nearby || [], pages: r.pages, views: r.views }).catch(() => null); } }
+      // (no extension, or no key there: the server reads it when it holds the site's key)
+      return api('block/evidence', { block, ...(here ? { read: true } : {}) }).catch(() => null); })(); CVE.set(block, p); return p; }
   // the block's changes on this site as its code would hold them: its new looks (class, CSS, behaviour) and its revisions (CSS at block reach)
   function cvCodeOf(block) { const site = (S.site || []).filter((c) => c.block === block && c.shown !== false); const seen = new Set(site.map((c) => c.proposalId));
     // (this page's own changes at the block's reach too, before the site's list is read again)
@@ -5695,6 +5698,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
         add(sig, { rendered: el }, { live: el, rendered: true, page: `${cvPageName(here)} · in ${holder ? pnHuman(blockName(holder)) || 'a block' : 'a block'}${h ? ` · ${words(h).slice(0, 40)}` : ''}` }); } }
     // not on this page: drawn from the authored markup of the site's pages that have it (the site's map, CV.where), up to three, each instance
     // named after its page; their pictures addressed from that page
+    if (!instances.length && !CV.where) await cvBlockItems().catch(() => null); // (the site's map, read first when the block is not on this page)
     if (!instances.length) for (const p of (CV.where?.[block] || []).filter((x) => x !== here).slice(0, 3)) { const t = await fetch(pvPlain(p)).then((r) => (r.ok ? r.text() : '')).catch(() => ''); if (forwardedOut) return { b: null }; if (!t) continue;
       const d = new DOMParser().parseFromString(`<main>${t}</main>`, 'text/html'); const base = new URL(p, location.origin); const dup = new Set();
       d.querySelectorAll('img[src], source[srcset]').forEach((m) => { if (m.hasAttribute('src')) m.setAttribute('src', new URL(m.getAttribute('src'), base).pathname + new URL(m.getAttribute('src'), base).search); if (m.hasAttribute('srcset')) m.setAttribute('srcset', m.getAttribute('srcset').split(',').map((x) => { const [u, w] = x.trim().split(/\s+/); try { const v = new URL(u, base); return `${v.origin === location.origin ? `${v.pathname}${v.search}` : v.href}${w ? ` ${w}` : ''}`; } catch { return x; } }).join(', ')); });
@@ -5986,6 +5990,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       { const at = Number.parseInt(new URLSearchParams(location.search).get('sl-at') ?? '', 10); const el = Number.isInteger(at) ? cvRendered(CV.id)[at] : null; const k = el ? v.b.instances.findIndex((x) => x.live === el) : -1; if (k >= 0) CV.picked = [k]; }
       cvBar(); cvDocs();
       track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow();
+      cvEvidence(CV.id).catch(() => null); // (the block's evidence across the site, read as its board opens: its first request rests on it)
       // handed from a page's request naming this block for every page (act or ask): sent here as the block output, once, then out of the address
       { const ask = (new URLSearchParams(location.search).get('sl-ask') || '').trim().slice(0, 2000); if (ask) { try { const u = new URL(location.href); u.searchParams.delete('sl-ask'); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } catch {}
         track('canvas', { handed: true, block: CV.id }); await cvKnown().catch(() => null); if (!forwardedOut) await askHere(ask, []); } }
