@@ -30,6 +30,7 @@ import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { findingsOfData, findingsText, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
+import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
@@ -591,7 +592,10 @@ async function variantsMake(ctx, page, body) {
     // (each a draft: nothing is written to DA until the creator saves it, variants/written)
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
     // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) }); await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
+    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) });
+    // each variant's probes: the measure its intent is judged by, its number today (docs/MEASURES.md)
+    if (!intent.error) await measureSet(ctx, page.id, { set: sets.at(-1), intent, findings, entries: all, words: `${followUp} ${more}` }).catch((e) => console.error('[measures]', e?.message || e));
+    await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
     // the run's record: each variant, look and block it made (a draft), its words after the run (the response's job: nobody waits for it)
     const st = sets.at(-1); done(keepRun(ctx, page, url, { action: 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent.error ? undefined : intent.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: t.id },
       changes: [...st.variants.map(variantChange), ...st.made.looks.map(lookChange), ...st.made.blocks.map(blockChange)] }).catch((e) => console.error('[records]', e?.message || e)));
@@ -1023,6 +1027,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
     const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
     return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+  // measures (outcomes.mjs): the page's probes, a probe for a version, an outcome read in the browser or here, kept as a finding and a record
+  { const r = await measuresRoute({ route, body, ctx, url, page, pid, ok, err, needPage, gated }); if (r) return r; }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
   // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
   // take the place of the ones it gave before, and only those
@@ -1125,7 +1131,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     // saved: no longer a draft; who wrote it (the extension's background with the person's tokens, or this server), its code's branch and
     // pull request for the site's code owner
     const via = body.via === 'browser' ? 'browser' : 'server';
-    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { v.url = urls[v.path]; v.via = via; delete v.draft; }
+    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { if (v.url !== urls[v.path]) v.savedAt = now(); v.url = urls[v.path]; v.via = via; delete v.draft; }
     if (typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,80}$/.test(body.branch)) { set.branch = body.branch; set.codeVia = via; } if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr;
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set);
     // saved: the drafts this call wrote to DA, and, when it says their code was written (code: true, Save code), the set's looks and blocks

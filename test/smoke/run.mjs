@@ -368,6 +368,16 @@ const OPS = {
     if (kept.data?.source?.domain !== '127.0.0.1' || !(kept.findings > 0)) throw new Error(`not kept: ${JSON.stringify(kept).slice(0, 200)}`);
     const p = await ask({ op: { name: 'pack', url } }); if (p.result?.pack?.total !== 12 || p.result.pack.byDevice.mobile.bundles !== 3 || !p.evs.includes('cached')) throw new Error(`Fix the page's read: ${JSON.stringify(p).slice(0, 200)}`);
     if ((await page.content()).includes(KEY) || JSON.stringify([d, p]).includes(KEY)) throw new Error('the key reached the page'); await page.close(); },
+  // a probe read in the background on the page's own visits (docs/MEASURES.md): only its counts come back, the server keeps the outcome
+  async measure({ sw, ctx, fx }) { const page = await ctx.newPage(); const url = `${fx.origin}/page`; await page.goto(url);
+    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
+    const post = (route, body) => fetch(`${API}/api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, ...body }) }).then((r) => r.json());
+    const a = await post('measures/attach', { version: { kind: 'page', url }, intent: { id: 'i_smoke001', says: 'Visitors reach the cards\' pages.', reach: 'page', where: { page: '/page' }, source: 'stated', status: 'chosen', goal: { measure: { kind: 'clicks-to', locate: { block: 'cards' } }, now: 0.5 } } });
+    if (!a.probe?.id) throw new Error(`no probe: ${JSON.stringify(a).slice(0, 200)}`);
+    const r = await page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; addEventListener('message', (e) => { if (e.data?.__sl === 'res' && e.data.id === id && e.data.done) ok(e.data); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), { op: { name: 'measure', url, probe: a.probe } });
+    const c = r.result?.count; if (c?.sampled !== 9 || c.hits !== c.of || !c.of) throw new Error(`the read: ${JSON.stringify(r).slice(0, 200)}`); if (JSON.stringify(r).includes(KEY)) throw new Error('the key reached the page');
+    const kept = await post('measures/keep', { probe: a.probe.id, count: c, days: r.result.days }); if (kept.outcome?.verdict !== 'better' || kept.finding?.kind !== 'outcome') throw new Error(`not kept: ${JSON.stringify(kept).slice(0, 200)}`);
+    await page.close(); },
 };
 async function extension() { const s0 = Date.now(); const label = "the extension's background loads the shared modules, which answer as the server's";
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-ext-')); const ext = path.join(dir, 'ext'); let ctx = null; const fx = await fixtures();
@@ -384,7 +394,8 @@ async function extension() { const s0 = Date.now(); const label = "the extension
     for (const [k, name] of [['skill', 'the extension runs a skill in its sandbox (a Worker apart from the page, no network): its Optel reads through the background, which adds the key'],
       ['friction', 'friction read in the background from the page\'s Optel bundles, named from the page itself; the key never in the page'],
       ['bridge', 'through the bridge: the site\'s map crawled in the tab; another site, the Optel key and an unconfirmed write refused'],
-      ['usage', 'the data view and Fix the page\'s read through the background, the key held there; the data view kept by the server with its findings']]) {
+      ['usage', 'the data view and Fix the page\'s read through the background, the key held there; the data view kept by the server with its findings'],
+      ['measure', 'a probe read in the background on the page\'s own visits, its counts kept by the server as an outcome']]) {
       const t0 = Date.now(); try { await OPS[k]({ sw, ctx, fx }); steps.push({ label: name, ok: true, ms: Date.now() - t0 }); } catch (e) { steps.push({ label: name, ok: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0] }); } }
   } catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); }
   finally { await ctx?.close().catch(() => {}); fx.srv.close(); await rm(dir, { recursive: true, force: true }); } }
