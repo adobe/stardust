@@ -23,6 +23,23 @@ source again replaces only that source's (`saveFindings`). The brief writes them
 | What the creator types | the run itself | the run's intent |
 | A version's own visits, read with its probe (`measures.mjs`, `MEASURES.md`) | the extension's background; the server without the extension | outcome |
 
+### A block's evidence: how it is read
+
+- **The site's hourly usage files, newest first** (`block-evidence.mjs` `readHours`), the same read in the extension's background and on
+  the server: the last day, then the week, then the month, ending at a stage's end with 300 views of the block's pages. Each file is
+  read as it comes (`hourViews`): only the views of the block's pages are parsed, a file is never held whole.
+- **Bounded**, so it fits a run on a site of any size: 40 seconds (`SL_BLOCK_READ_MS` on a server) and 1 GB of files as they unpack
+  (`SL_BLOCK_READ_MB`). A production site with heavy traffic writes tens of MB an hour: its read ends with the hours it had time for.
+- **Never silent**: what the read covered is kept with the evidence (`window`: hours read, of how many, how it ended) and said in plain
+  words ("the usage data was too large to read in time: read 14 of 24 hours"); a read that keeps nothing says why (no key in the browser
+  or on the server, a key refused, the browser's own failure, a block on no page). `block/evidence` gives it as `note`, the block run's
+  brief carries it, and the server and the extension log it. A request that waits for the read says so on its card.
+- **Placed on the site's own blocks** (`place.mjs`, per page: `friction.mjs` `frictionOfPages`): the overlay lists the blocks of the
+  block's pages from each page's document as authored (`.plain.html`), and what was clicked on the live site is placed on them, so a block
+  on a copy gets its own findings where the live site's markup names its parts otherwise. A part placed in another block is not this
+  block's and is left out; one that cannot be placed is not guessed; a page whose blocks are not known is read by its selector's names,
+  its other parts as "nearby".
+
 ## Where things run
 
 - **Skills** run in a sandbox the extension opens (an offscreen document framing `sandbox.html`, one Worker per job), with no network of

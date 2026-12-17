@@ -43,6 +43,11 @@ export const BLOCKS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><ti
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
+  // /walled: the same page behind a wall that lets a tab in and answers any frame with its sign-in (as a login whose cookie a frame of
+  // another site's page does not carry)
+  if (url.pathname === '/walled') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(req.headers['sec-fetch-dest'] === 'iframe' ? '<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body><form><input name="user"><button>Sign in</button></form></body></html>' : BLOCKS_PAGE); return true; }
+  // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
+  if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there

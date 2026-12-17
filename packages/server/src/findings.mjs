@@ -142,7 +142,9 @@ const flowFinding = (flow, source, where, id, sampled) => (flow?.links?.length ?
 
 // the data view of the page's Optel read (signals.mjs dataView): its traffic, what each block gets, the groups worth a variant, the flow
 // a block's numbers per device, when each device has enough views to say something; said in a finding when they are this far apart
-const DEVICE_MIN = 20; const DEVICE_GAP = 0.15; const PARTIAL = 0.1; const DEVICE_LABEL = { mobile: 'phones', desktop: 'desktops' };
+const DEVICE_MIN = 20; const DEVICE_GAP = 0.15;
+// where visitors stop: a block seen by this many more views (of all views) than anything below it, at the least
+export const STOP = 0.25; const DEVICE_LABEL = { mobile: 'phones', desktop: 'desktops' };
 const devicesOf = (x) => Object.entries(DEVICE_LABEL).map(([dv, label]) => { const v = x.devices?.[dv]; return v && num(v.sampled) >= DEVICE_MIN ? { label, saw: share(v.saw), clicked: share(v.clicked) ?? 0, sampled: num(v.sampled) } : null; }).filter(Boolean);
 export function dataViewFindings(d) {
   if (!d?.facts) return [];
@@ -154,23 +156,31 @@ export function dataViewFindings(d) {
     numbers: [{ name: 'views', value: num(f.views), of: 'the page', sampled }, { name: 'leave without a click', value: num(f.bounce), of: 'visits', sampled },
       ...(f.devices || []).map((x) => ({ name: 'device', label: x.device, value: share(x.share), of: 'views' }))] };
   // one finding per block with a reading, said in the page's own block and its words. How many saw it is said only where the visits
-  // record it (saw: null where they do not); the devices are said inside the finding, where they behave differently
-  // (where some views saw pictures that could not be placed on the page, a block's reach is the least it can be: said so, and estimated.
-  // before: how many saw the block above it, so a block where most visitors stop shows as one)
-  const partial = share(f.unseen) >= PARTIAL; let above = null;
-  const nth = new Map(); const reach = (d.sections || []).filter((x) => x.saw != null || x.clicked).map((x) => { const k = (nth.get(x.block) || 0) + 1; nth.set(x.block, k); const before = above; if (x.saw != null) above = x.saw;
-    const name = `${x.block}${x.text ? ` ("${x.text}")` : ''}`; const dv = devicesOf(x); const apart = dv.length === 2 && (Math.abs((dv[0].saw ?? 0) - (dv[1].saw ?? 0)) >= DEVICE_GAP || Math.abs(dv[0].clicked - dv[1].clicked) >= DEVICE_GAP);
+  // record it (saw: null where they do not), as certain as it is: a number, or a floor and the most it can be where a view saw or clicked
+  // something that could not be placed (most; estimated, not measured). The devices are said inside the finding, where they differ
+  const sawSaid = (x) => (x.most == null ? `${pct(x.saw)}%` : x.most >= 1 ? `at least ${pct(x.saw)}%` : `between ${pct(x.saw)}% and ${pct(x.most)}%`);
+  const nth = new Map(); const named = (d.sections || []).filter((x) => x.saw != null || x.clicked).map((x) => { const k = (nth.get(x.block) || 0) + 1; nth.set(x.block, k); return { x, k, name: `${x.block}${x.text ? ` ("${x.text}")` : ''}` }; });
+  const reach = named.map(({ x, k, name }) => { const dv = devicesOf(x); const apart = dv.length === 2 && (Math.abs((dv[0].saw ?? 0) - (dv[1].saw ?? 0)) >= DEVICE_GAP || Math.abs(dv[0].clicked - dv[1].clicked) >= DEVICE_GAP);
     const one = (v) => `${v.saw != null ? `${pct(v.saw)}% saw it, ` : ''}${pct(v.clicked)}% clicked in it`;
-    return { id: id('reach', x.block, ...(k > 1 ? [k] : [])), source, kind: 'reach', where: obj({ ...where, block: x.block, text: str(x.text, 120), selector: str(x.selector, 300) }), strength: partial && x.saw != null ? 'estimated' : 'measured',
-      says: `${name}: ${x.saw != null ? `${partial ? 'at least ' : ''}${pct(x.saw)}% of views saw it, ${pct(x.clicked)}% clicked in it` : `${pct(x.clicked)}% of views clicked in it`}${apart ? `; ${dv.map((v) => `on ${v.label} ${one(v)}`).join(', ')}` : ''}`,
-      numbers: [...(x.saw != null ? [{ name: 'saw', value: x.saw, of: 'views', sampled }] : []), { name: 'clicked', value: x.clicked, of: 'views', sampled }, ...(x.saw != null && before != null ? [{ name: 'saw the block above', value: before, of: 'views', sampled }] : []),
+    return { id: id('reach', x.block, ...(k > 1 ? [k] : [])), source, kind: 'reach', where: obj({ ...where, block: x.block, text: str(x.text, 120), selector: str(x.selector, 300) }), strength: x.most != null ? 'estimated' : 'measured',
+      says: `${name}: ${x.saw != null ? `${sawSaid(x)} of views saw it, ${pct(x.clicked)}% clicked in it` : `${pct(x.clicked)}% of views clicked in it`}${apart ? `; ${dv.map((v) => `on ${v.label} ${one(v)}`).join(', ')}` : ''}`,
+      numbers: [...(x.saw != null ? [{ name: 'saw', value: x.saw, of: 'views', sampled }, ...(x.most != null ? [{ name: 'saw at most', value: x.most, of: 'views', sampled }] : [])] : []), { name: 'clicked', value: x.clicked, of: 'views', sampled },
         ...dv.flatMap((v) => [...(v.saw != null ? [{ name: 'saw', label: v.label, value: v.saw, of: `views on ${v.label}`, sampled: v.sampled }] : []), { name: 'clicked', label: v.label, value: v.clicked, of: `views on ${v.label}`, sampled: v.sampled }])],
       ...(x.saw != null ? { measure: { kind: 'reach', locate: { block: x.block }, target: `the ${x.block} block`, now: x.saw, sampled: sampled ?? undefined } } : {}) }; });
+  // where visitors stop: a block (placed on the page) that far more views see than anything below it, counted at its surest: the fewest
+  // that saw the block against the most that may have seen what comes next. Said of the block that is seen, by what is measured; a block
+  // with no reading of its own is never the one named
+  const placed = named.filter(({ x }) => x.at != null && x.saw != null);
+  const stops = placed.slice(0, -1).map(({ x, k, name }, n) => { const next = placed[n + 1].x; const most = next.most ?? next.saw; if (x.saw - most < STOP) return null;
+    return { id: id('stop', x.block, ...(k > 1 ? [k] : [])), source, kind: 'reach', where: obj({ ...where, block: x.block, text: str(x.text, 120), selector: str(x.selector, 300) }), strength: x.most != null || next.most != null ? 'estimated' : 'measured',
+      says: `Few visitors go on past ${name}: ${sawSaid(x)} of views saw it, ${sawSaid(next)} saw anything below it`,
+      numbers: [{ name: 'saw', value: x.saw, of: 'views', sampled }, { name: 'went on below', value: next.saw, of: 'views', sampled }, ...(next.most != null ? [{ name: 'went on below at most', value: next.most, of: 'views', sampled }] : [])],
+      measure: { kind: 'reach', locate: { block: next.block }, target: `what comes after the ${x.block} block`, now: next.saw, sampled: sampled ?? undefined } }; }).filter(Boolean);
   const groups = (d.groups || []).map((g) => ({ id: id('audience', g.key || g.label), source, kind: 'audience', where: obj({ ...where, block: str(g.topBlock, 60) }), strength: 'measured',
     says: `${g.label}: ${pct(g.share)}% of visits, ${pct(g.bounce)}% leave without a click${g.topBlock ? `, most clicks in ${g.topBlock}` : ''}`,
     who: obj({ id: str(g.key, 80), label: g.label, share: g.share, device: str(g.device, 20), channel: str(g.channel, 80) }),
     numbers: [{ name: 'visits', value: g.share, of: 'visits', sampled }, { name: 'leave without a click', value: g.bounce, of: 'its visits' }] }));
-  return [traffic, ...reach, ...groups, ...flowFinding(d.flow, source, where, id, sampled)];
+  return [traffic, ...reach, ...stops, ...groups, ...flowFinding(d.flow, source, where, id, sampled)];
 }
 // the page data as findings, whichever its source; each checked (one that fails its shape is left out)
 export const findingsOfData = (d) => (d?.audiences ? audienceFindings(d) : dataViewFindings(d)).map(findingOf).filter((f) => !f.error);
@@ -185,10 +195,11 @@ function skillText(fs) { const t = fs.find((f) => f.kind === 'traffic'); const s
 // the data view's findings as the data view was written (signals.mjs signalsText)
 function optelText(fs) { const t = fs.find((f) => f.kind === 'traffic'); const views = t && numberNamed(t, 'views'); const b = t && numberNamed(t, 'leave without a click'); const days = t?.source?.days;
   const dev = (d) => { const n = t && numberNamed(t, 'device', d); return `${d} ${n?.value == null ? '?' : pct(n.value)}%`; };
-  const reach = fs.filter((f) => f.kind === 'reach'); const groups = fs.filter((f) => f.kind === 'audience'); const flow = fs.find((f) => f.kind === 'flow');
+  const stop = (f) => f.numbers?.some((n) => n.name === 'went on below'); const reach = fs.filter((f) => f.kind === 'reach' && !stop(f)); const stops = fs.filter((f) => f.kind === 'reach' && stop(f)); const groups = fs.filter((f) => f.kind === 'audience'); const flow = fs.find((f) => f.kind === 'flow');
   return [`${views?.value} views${days ? ` in ${days} days` : ''} (${views?.sampled} sampled); ${pct(b?.value || 0)}% of visits leave without a click; ${['mobile', 'desktop'].map(dev).join(', ')}.`,
     `Blocks (share of views that saw it / clicked in it): ${reach.map((f) => { const saw = f.numbers?.find((n) => n.name === 'saw' && !n.label); const dv = f.says.includes('; on ') ? ` (${f.says.split('; ').slice(1).join('; ')})` : '';
-      return `${f.where.block}${f.where.text ? ` ("${f.where.text}")` : ''} ${saw ? `${pct(saw.value)}%` : '?'}/${pct(f.numbers?.find((n) => n.name === 'clicked' && !n.label)?.value || 0)}%${dv}`; }).join(', ')}.`,
+      const most = f.numbers?.find((n) => n.name === 'saw at most'); return `${f.where.block}${f.where.text ? ` ("${f.where.text}")` : ''} ${saw ? `${most ? (most.value >= 1 ? 'at least ' : `${pct(saw.value)}% to `) : ''}${pct(most && most.value < 1 ? most.value : saw.value)}%` : '?'}/${pct(f.numbers?.find((n) => n.name === 'clicked' && !n.label)?.value || 0)}%${dv}`; }).join(', ')}.`,
+    ...(stops.length ? [`Where visitors stop: ${stops.map((f) => f.says).join('; ')}.`] : []),
     `Groups worth a variant: ${groups.map((f) => f.says).join('; ') || 'none stands out'}.`,
     `Flow of visits: ${(flow?.numbers || []).slice(0, 14).map((n) => `${n.from} → ${n.to} ${pct(n.value)}%`).join('; ')}.`].join('\n'); }
 // any other source's findings: what each says, how strongly, its quote
