@@ -49,13 +49,15 @@ async function opened(env, url, dev, d, made) { const f = await env.open(url, de
 // show. A page that is not the site's in the frame is said for that page; the others are still checked
 async function runBlock(b, env, say) { const out = {};
   for (const pg of b.pages) { const got = { instances: 0, replayed: 0, findings: [] }; say(`Checking the ${b.name} block on ${pg.label || 'its page'}…`);
-    for (const dev of ['desktop', 'phone']) { const f = await env.open(pg.url, dev);
+    // (both widths at once where the route can hold two pages, as the offscreen document can: half the wait)
+    const at = async (dev) => { const f = await env.open(pg.url, dev);
       try { let st = await f.call('state', {}, 20000); if (!st.site) { await new Promise((ok) => setTimeout(ok, 3000)); await f.reload(); st = await f.call('state', {}, 20000); } if (!st.site) throw new Blocked(`the hidden frame shows another page than the site's${st.title ? ` ("${st.title}")` : ''}`);
         // (a screen 900 px high at both widths, as the frame the Save code card checks on when there is no extension)
         await f.grow(900); const r = await f.call('blockCheck', { block: b.name, looks: b.looks, revisions: b.revisions, js: b.js, dev, label: pg.label || '' }, 90000);
-        if (dev === 'desktop') { got.instances = r.instances; got.replayed = r.replayed; } got.findings.push(...(r.findings || [])); }
-      finally { await f.close().catch(() => {}); } }
-    got.findings = [...new Set(got.findings)]; out[pg.url] = got; }
+        return r; }
+      finally { await f.close().catch(() => {}); } };
+    const [desk, phone] = env.parallel ? await Promise.all([at('desktop'), at('phone')]) : [await at('desktop'), await at('phone')];
+    got.instances = desk.instances; got.replayed = desk.replayed; got.findings = [...new Set([...(desk.findings || []), ...(phone.findings || [])])]; out[pg.url] = got; }
   return out; }
 
 export async function runSee(job, env) { const t0 = Date.now(); const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
