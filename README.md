@@ -68,6 +68,7 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
 | `SL_OPEN=1` | With no sign-in, answer requests from anywhere. Without it (or `SL_CODE`) the Node server answers only this computer (its localhost pages, the extension, local processes) and a Worker answers nobody. |
 | `SL_FORWARD_SECRET` | The forwarding service's primary secret, 32 to 256 characters in the forwarded-sign-in grammar. Read only by a host given `forwarded: true`; the shipped server and Worker are not. |
 | `SL_FORWARD_SECRET_NEXT` | Its next secret during replacement. Read only by a host given `forwarded: true`; leave it out otherwise, not empty. |
+| `SL_RATE_HOUR`, `SL_UPLOAD_MAX_MB`, `SL_UPLOAD_TOTAL_MB`, `SL_DAILY_CAP_USD`, `SL_PRICES` | The limits on model use and uploads and the prices its cost is estimated with (`docs/MODEL-USAGE.md`): 60 requests an hour per signed-in person, 10 MB an upload, 200 MB a person, no cap on a day's cost unless set. |
 | `SL_OFF` | Tools to hide in the overlay, comma-separated. |
 | `SL_PROXY=on` | Serve any page at `/s/<host>/<path>` with the overlay added. It drops the page's CSP: local use only. |
 

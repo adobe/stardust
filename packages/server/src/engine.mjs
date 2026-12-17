@@ -267,6 +267,13 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
     async tools(convId) { const conv = await conversationOf(convId); if (!conv) return []; const { items } = await conv.entries({ order: 'descending' }, 60, undefined, BG).catch(() => ({ items: [] })); const out = [];
       for (const e of items || []) { if (e.kind === 'pi.user') break; for (const c of e.model?.[0]?.content || []) if (c.type === 'toolCall') out.push({ callId: c.id, name: c.name }); }
       return out.reverse(); },
+    // the current run's model calls ({ id: its entry, at, model, usage: the tokens of that call as kept }), from the transcript: the model's
+    // entries since the run's input, oldest first (model-usage.mjs keeps them as the run's use)
+    async usage(convId) { const conv = await conversationOf(convId); if (!conv) return []; const out = []; let cursor;
+      for (let page = 0; page < 20; page += 1) { const { items, next } = await conv.entries({ order: 'descending' }, 100, cursor, BG).catch(() => ({ items: [] })); let end = !next || !(items || []).length;
+        for (const e of items || []) { if (e.kind === 'pi.user') { end = true; break; } const m = e.model?.[0]; if (e.kind === 'pi.assistant' && m?.usage) out.push({ id: e.id, at: m.timestamp || null, model: m.model || '', usage: { input: m.usage.input, output: m.usage.output, cacheRead: m.usage.cacheRead, cacheWrite: m.usage.cacheWrite, cacheWrite1h: m.usage.cacheWrite1h } }); }
+        if (end) break; cursor = next; }
+      return out.reverse(); },
     // a submission settled: { status: 'done' | 'unanswered' | …, answer (entry id), reason }; null when unknown
     async wait(subId) { const sub = await harness.submission(subId, BG); if (!sub) return null; const s = await sub.wait(BG); return { status: s.status, answer: s.answer ?? null, reason: s.reason ?? null }; },
     // the tool calls the model is writing right now, with their arguments so far (Pi keeps a throttled partial of the answer being written)
