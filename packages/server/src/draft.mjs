@@ -20,6 +20,7 @@
 import { uploadOf, parsePack } from './design-pack.mjs';
 import { rulesMd, rulesOf } from './site-write.mjs';
 import { cleanCss } from './change-checks.mjs';
+import { pageTypesForContext } from './pagetypes.mjs';
 
 export const draftsKey = (site) => `designdrafts:${site}`;
 export const draftKey = (site, id) => `designdraft:${site}:${id}`;
@@ -76,7 +77,10 @@ export function applyChange(files, css, c) {
     files[p] = `${JSON.stringify({ ...j, ...set, name: j.name || b }, null, 2)}\n`; return { said: `the ${b} block's ${Object.keys(set).join(', ')}` }; }
   if (c.css != null) { const p = String(c.css); if (!CSS_PATH.test(p)) return { error: 'a stylesheet is the site\'s (styles/<name>.css) or a block\'s (blocks/<name>/<name>.css)' }; const t = String(c.text ?? '');
     if (!t.trim()) { delete css[p]; return { said: `${p} taken out` }; } if (!cleanCss(t)) return { error: `${p} has CSS that runs or loads something` }; css[p] = t; return { said: `${p}` }; }
-  return { error: 'a change sets a token, a rule, a section of DESIGN.md, a block\'s contract or a stylesheet' };
+  if (c.pageTypes != null) { const list = pageTypesForContext(c.pageTypes); if (!list.length) return { error: 'page types are a list of { name, example } (a path of the site)' }; let j = {};
+    try { j = files['context.json'] ? JSON.parse(files['context.json']) : {}; } catch { return { error: 'context.json is not JSON' }; } files['context.json'] = `${JSON.stringify({ ...j, pageTypes: list }, null, 2)}\n`;
+    return { said: `the page types: ${list.map((t) => t.name).join(', ')}` }; }
+  return { error: 'a change sets a token, a rule, a section of DESIGN.md, a block\'s contract, a stylesheet or the page types' };
 }
 // The changes, together, as one new version (all or none); { draft } or { error }
 export async function changeDraft(d, changes, { by = '', note = '', at = new Date().toISOString() } = {}) {
@@ -170,3 +174,29 @@ function kvDrafts(store) {
     async rename(site, id, name) { const d = await get(site, id); if (!d) return null; const n = { ...d, name }; await keep(n); return n; },
     async remove(site, id) { await store.put(draftKey(site, id), null); await store.put(draftsKey(site), (await list(site)).filter((x) => x.id !== id)); } };
 }
+
+// ---------- a request in the project: the changes it makes to the draft ----------
+// One model call (the stardust.system task) reads the draft (its DESIGN.md, its tokens with their paths and values, its blocks' contracts, the
+// stylesheets it adds) and the request, and answers the changes as JSON in the shapes applyChange takes; the server writes them as one version
+// (changeDraft), with the checks of every change. Nothing is guessed when the request is unclear: the answer says what it needs instead.
+export const SYSTEM_ASK = `You are Stardust, a design agent, working on a redesign of a website's design system with its designer. The design system is a draft (a copy of the site's design/ folder): DESIGN.md (the rules in words), tokens/tokens.json (DTCG tokens the site's CSS reads as custom properties), components/<block>.json (each block's contract), and stylesheets the draft adds. The designer asks for something; you answer with the changes to the draft that do it, at the reach of the whole design system (every page, every block), and nothing wider than they asked.
+
+Answer with JSON only:
+{"say":"one or two sentences: what you changed and why, in the designer's terms","changes":[ …each one of these… ]}
+- {"token":"<an existing token's path>","value":"<its new value>"}  (a new token only when none fits: add "type": "color" | "dimension" | "fontFamily" | …)
+- {"rule":"<a rule agreed for the site, in a few plain words>"}  (when the designer states a rule: it goes into DESIGN.md's Do's and Don'ts)
+- {"section":"<a DESIGN.md section's name, e.g. Colors>","text":"<its whole new text>"}  (when the system's description must change with the tokens)
+- {"contract":"<block name>","set":{"description"|"looks"|"states"|"rules": …}}
+- {"css":"styles/styles.css" or "blocks/<name>/<name>.css","text":"<the whole stylesheet the draft adds there>"}  (only what tokens cannot carry; CSS only, nothing that loads or runs)
+
+Rules: prefer tokens over CSS; keep every token's value one plain CSS value; change the description in DESIGN.md when the system's character changes; never invent a block or a token path that is not in the draft unless the request needs a new token. If the request is a question or too unclear to act on, answer {"say":"<your question or answer>","changes":[]}.`;
+export function draftBrief(d) {
+  const pack = parsePack(new Map(Object.entries(d.files || {})), '');
+  const toks = pack.tokens.slice(0, 400).map((t) => `${t.path} (${t.type || 'token'}, ${t.css}): ${t.value}${t.role ? ` · ${t.role}` : ''}`).join('\n');
+  const comps = Object.entries(pack.components).slice(0, 80).map(([n, c]) => `${n}: ${String(c.contract?.title || '')}${c.contract?.description ? ` · ${String(c.contract.description).slice(0, 160)}` : ''}`).join('\n');
+  return [`The draft "${d.name}", version ${d.version}.`, `DESIGN.md:\n${String(d.files?.['DESIGN.md'] || '(none)').slice(0, 16000)}`, `Tokens (path (type, custom property): value):\n${toks || '(none)'}`,
+    `Blocks' contracts:\n${comps || '(none)'}`, Object.keys(d.css || {}).length ? `Stylesheets the draft adds:\n${Object.entries(d.css).map(([p, t]) => `${p}:\n${String(t).slice(0, 4000)}`).join('\n\n')}` : ''].filter(Boolean).join('\n\n');
+}
+// the model's answer read: { say, changes } (changes as applyChange takes them), else { error }
+export function askAnswerOf(text) { let j; try { j = JSON.parse(String(text || '').trim().replace(/^```(json)?\s*|```$/g, '')); } catch { return { error: 'Stardust answered in a shape it cannot read.' }; }
+  return { say: line(j?.say, 600), changes: (Array.isArray(j?.changes) ? j.changes : []).filter((c) => c && typeof c === 'object').slice(0, 40) }; }

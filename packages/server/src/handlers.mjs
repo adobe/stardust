@@ -42,7 +42,8 @@ import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
-import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore } from './draft.mjs';
+import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
+import { pageTypesOf } from './pagetypes.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
@@ -1045,6 +1046,21 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         await drafts.create(d); return ok({ ...shown(d), drafts: await drafts.list(site) }); }
       const id = String(body.id || ''); if (!DRAFT_ID.test(id)) return err('No such draft.', 404);
       if (route === 'design/draft') { const d = await drafts.get(site, id); return d ? ok(shown(d)) : err('No such draft.', 404); }
+      // what the project's board draws besides the system: the site's page types (decision 17: the draft's context.json, else the pages'
+      // template, else the site's map grouped by blocks) and every block of the site (its map's, and the draft's contracts), with their pages
+      if (route === 'design/draft/board') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404); let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {}
+        const rec = await siteRecord(ctx.store, url).catch(() => null); const pt = pageTypesOf({ context, site: rec }); const where = rec?.where || {}; const comps = Object.keys(d.files).filter((f) => /^components\/[a-z0-9-]+\.json$/.test(f)).map((f) => f.slice(11, -5));
+        const names = [...new Set([...Object.keys(where).filter((n) => !/^(section-)?metadata$/.test(n)), ...comps])].sort();
+        return ok({ ...shown(d), pageTypes: pt.types, pageTypesFrom: pt.from, blocks: names.map((name) => ({ name, design: comps.includes(name), where: (where[name] || []).slice(0, 30) })), mapped: !!rec }); }
+      // a request in the project (act or ask's design-system reach, the project open): one model call answers the changes, written as a version
+      if (route === 'design/draft/ask') { const text = clip(String(body.text || '').trim(), 4000); if (!text) return err('Say what you would like.'); if (!ctx.llm) return err('The project needs the model (no model key on this server).', 503);
+        const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404); let answer;
+        try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.system'), system: SYSTEM_ASK, messages: [{ role: 'user', content: `${draftBrief(d0)}\n\nThe designer asks:\n${text}` }] });
+          answer = askAnswerOf((r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
+        if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
+        const r = await drafts.commit(site, id, (d) => changeDraft(d, answer.changes, { by, note: clip(text, 200) })); if (r.error) return ok({ say: `${answer.say} (It could not be written: ${r.error})`, changed: false, ...shown(d0) });
+        if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: r.said.slice(0, 12).map((w) => ({ what: `${d0.name}: ${w}`, kind: 'design', status: 'made' })) });
+        return ok({ say: answer.say, changed: true, said: r.said, ...shown(r.draft) }); }
       if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said }); }
       if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
       if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
@@ -1112,7 +1128,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [] });
     if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
     const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300) } : null;
-    const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}) };
+    const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
     const records = await siteRecords(ctx, page, url); const answers = {}; for (const r of records) if (r.action === 'question' && r.key && r.answer && !answers[r.key]) answers[r.key] = r.answer;
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
     // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
