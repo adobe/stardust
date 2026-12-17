@@ -30,6 +30,8 @@ import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { planOf, designBrief, remediesText } from './designer.mjs';
 import { readInput, decide, WHERE } from './intake.mjs';
+import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
+import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
 import { BLOCK_PAGES } from './block-evidence.mjs';
@@ -613,8 +615,10 @@ async function variantsMake(ctx, page, body) {
   async function* run() { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), findings: findings.map((f) => f.id), pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), resting on the findings: kept with the person's memory, named in the set
-    const site = siteOf(url, ctx.profiles); const intent = intentOf({ id: intentId('variants', page.id, setId), says: followUp, reach: 'page', where: { site: site || undefined, page: doc.path }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
-    if (!intent.error && !checkIntent(intent, findings).length) { await mem.saveIntent(page.id, intent, { site }).catch((e) => console.error('[intents]', e?.message || e));
+    // (an intent chosen in the define stage is the run's own, as kept; else the creator's request is, stated)
+    const site = siteOf(url, ctx.profiles); const kept0 = Array.isArray(body.intents) && body.intents.length === 1 ? (await mem.intents(page.id).catch(() => [])).find((x) => x.id === String(body.intents[0]) && x.status === 'chosen') : null;
+    const intent = kept0 ? intentOf(kept0) : intentOf({ id: intentId('variants', page.id, setId), says: followUp, reach: 'page', where: { site: site || undefined, page: doc.path }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
+    if (!kept0 && !intent.error && !checkIntent(intent, findings).length) { await mem.saveIntent(page.id, intent, { site }).catch((e) => console.error('[intents]', e?.message || e));
       await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: intent.id, says: intent.says, findings: intent.rests, ref: { set: setId, thread: t.id }, changes: [] }); }
     // what the person's memory holds for this page (records.mjs briefText), filtered by the run's reach (the page) and its blocks
     const brief = await memoryBrief(ctx, page, url, { reach: 'page', blocks: doc.blocks || [] });
@@ -637,7 +641,7 @@ async function variantsMake(ctx, page, body) {
     const drawn = `${outline.length ? `\n\nThe page as it is drawn, measured (its sections numbered as above):\n${outline.join('\n')}` : ''}${seen.length ? `\n\n${seen.length} picture${seen.length === 1 ? '' : 's'} of the page as it is drawn come${seen.length === 1 ? 's' : ''} with this request.` : ''}`;
     // the brief in a designer's order (designer.mjs designBrief): the intent, its findings (cut: about a dozen ticked, each with its id to cite;
     // the rest left out), the content given, the constraints, the memory, the output and its reach; then the page as it is, the material
-    const db = designBrief({ intent: intent.error ? { says: followUp, source: 'stated' } : { id: intent.id, says: followUp, source: 'stated' }, findings, picked: fromFiles.map((f) => f.id), tick: Array.isArray(body.tick) ? body.tick.map(String) : [],
+    const db = designBrief({ intent: intent.error ? { says: followUp, source: 'stated' } : { id: intent.id, says: kept0 ? intent.says : followUp, source: kept0 ? intent.source : 'stated' }, findings, picked: fromFiles.map((f) => f.id), tick: Array.isArray(body.tick) ? body.tick.map(String) : [], only: Array.isArray(body.only) ? body.only.map(String).slice(0, 40) : null,
       content: more, files: pk?.refs.length || 0, constraints: clip(body.constraints, 3000), memory: brief,
       output: changed ? { what: `a changed page: one draft of the page ${doc.path} that answers the request (one variant in the plan, its intent the request's; not competing intents), a whole page, under ${doc.variantsBase}/; saved later as a version of the page`, reach: 'this page, as a version of it: no block\'s code for every page, no other page, no design system' }
         : { what: `${n ? `${n} variant${n === 1 ? '' : 's'}` : 'one variant for each intent (at most 6)'} of the page ${doc.path}, each a whole page and a draft, under ${doc.variantsBase}/`, reach: 'this page, as its variants: no block\'s code for every page, no other page, no design system' } });
@@ -1040,6 +1044,26 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     return ok(out || { act: { output: 'changed-page', text: input.text, parts: input.parts, assumed: [] } }); }
+  // The define stage (define.mjs): the page's opportunities from its findings, ranked, with the findings a run would rest on (about a dozen
+  // ticked, the rest left out, for the creator to tick: only); then what the creator chose (intents chosen, saved and recorded), merged or
+  // reworded, and what they dropped (declined intents, with why), and the output that follows (one: a changed page; several: variants)
+  if (route === 'define/opportunities') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const [findings, intents] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => [])]);
+    const usable = findings.filter((f) => f.kind !== 'outcome'); const cut = cutForBrief(usable.filter((f) => !['traffic', 'flow'].includes(f.kind)), { only: Array.isArray(body.only) ? body.only.map(String) : null });
+    const card = (f) => ({ id: f.id, kind: f.kind, says: clip(f.says, 300), strength: f.strength, ...(f.who?.label ? { who: f.who.label } : {}) });
+    const opportunities = opportunitiesOf(usable.filter((f) => !Array.isArray(body.only) || ['traffic', 'flow'].includes(f.kind) || body.only.includes(f.id)), { pid: page.id, page: pathOf(url), outcomes: findings.filter((f) => f.kind === 'outcome'), intents });
+    return ok({ opportunities, findings: { ticked: cut.ticked.map(card), left: cut.left.map(card) }, declined: intents.filter((i) => i.status === 'declined').length }); }
+  if (route === 'define/decide') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const findings = await mem.findings(page.id).catch(() => []); const have = new Set(findings.map((f) => f.id));
+    const list = (x) => (Array.isArray(x) ? x : []).filter((c) => c && typeof c === 'object').slice(0, 8);
+    const rests = (c) => (Array.isArray(c.findings) ? c.findings : []).map(String).filter((id) => have.has(id)).slice(0, 12);
+    const goalOf = (ids) => { const m = findings.find((f) => ids.includes(f.id) && f.measure)?.measure; return m ? { measure: m, ...(m.now != null ? { now: m.now } : {}) } : undefined; };
+    // an intent from an opportunity (its id, so it is not proposed again once declined), or from several merged (an id of their own)
+    const idOf = (c) => { const from = (Array.isArray(c.from) ? c.from : [c.id]).map(String).filter((x) => /^i_[a-z0-9]{4,40}$/.test(x)).sort(); return from.length === 1 ? from[0] : intentId('merged', page.id, ...from); };
+    const keep = async (c, status) => { const r = rests(c); const it = intentOf({ id: idOf(c), says: clip(c.says, 600), ...(c.who ? { who: { label: clip(c.who, 160) } } : {}), reach: 'page', where: { site: site || undefined, page: pathOf(url), ...(typeof c.block === 'string' && /^[a-z0-9-]{1,60}$/.test(c.block) ? { block: c.block } : {}) },
+        rests: r, ...(status === 'chosen' && goalOf(r) ? { goal: goalOf(r) } : {}), source: r.length ? 'proposed' : 'stated', status });
+      if (it.error || checkIntent(it, findings).length) return null; await mem.saveIntent(page.id, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
+      await keepRecord(ctx, page, url, { action: 'intent', step: status, intent: it.id, says: it.says, findings: r, ...(status === 'declined' && c.why ? { why: words(clip(c.why, 300), 40) } : {}), changes: [] }); return { id: it.id, says: it.says, rests: r }; };
+    const chosen = (await Promise.all(list(body.chosen).map((c) => keep(c, 'chosen')))).filter(Boolean); const declined = (await Promise.all(list(body.dropped).map((c) => keep(c, 'declined')))).filter(Boolean);
+    return ok({ chosen, declined, act: decideOf(chosen) }); }
   // the brief an action on this page gets (records.mjs briefText; action: variants | new-page | block | comment, with block or blocks) and the
   // agent's recall (about, page, block): what the server would give, to inspect
   if (route === 'memory/brief') { const bad = needPage(); if (bad) return bad; const action = String(body.action || 'variants'); const bl = (Array.isArray(body.blocks) ? body.blocks : [body.block]).filter((b) => typeof b === 'string').slice(0, 30);
