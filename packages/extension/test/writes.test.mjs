@@ -136,4 +136,15 @@ describe('the background\'s write operations', () => {
     assert.equal(r2.branch, null); assert.match(r2.left[0], /stays in Stardust, drawn live/); assert.ok(!net.calls.some((x) => x.host === 'api.github.com'));
     session.data.gh = { token: 'session-only', login: 'octo' }; net = network(); w = writes(); const c3 = await run(w, 'confirmWrites', { plan }); await run(w, 'writeCode', { grant: c3.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] });
     assert.ok(net.calls.filter((x) => x.host === 'api.github.com').every((x) => x.auth === 'Bearer session-only'), 'a GitHub token kept for this browser session only is used too'); });
+
+  test('a changed page saved as a version: its place named here (DA folder /<slug>/, branch sl-<slug>), its branch made with no new code, the page untouched', async () => {
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/products/', blocks: [], looks: [], docs: ['/products/page'] } });
+    assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(c.version, { slug: 'clearer-call', path: '/clearer-call/products/index', url: 'https://sl-clearer-call--web--acme.aem.page/clearer-call/products/' });
+    assert.deepEqual(said[0].plan.docs, ['/clearer-call/products/index'], 'its own document, never the page\'s'); assert.equal(said[0].plan.code.branch, 'sl-clearer-call'); assert.deepEqual(said[0].plan.code.files, []); assert.equal(said[0].plan.fresh, true);
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/index', html: draft })).code, 'not_confirmed', 'the page itself is never written');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: c.version.path, html: draft })).written, true);
+    const code = await run(w, 'writeCode', { grant: c.grant, path: '/products/', blocks: [], looks: [] }); assert.equal(code.branch, 'sl-clearer-call', JSON.stringify(code));
+    const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.equal(commit.tree, 'tree0'); assert.match(commit.message, /^A version of \/products\/: no new code/);
+    const p = await run(w, 'preview', { grant: c.grant, paths: [c.version.path], branch: code.branch }); assert.equal(p.urls[c.version.path], c.version.url);
+    assert.ok(!net.calls.some((x) => x.m === 'PUT' && /\/products\/index\.html$/.test(x.url) && !x.url.includes('/clearer-call/')), 'the page untouched'); });
 });

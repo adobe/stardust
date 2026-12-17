@@ -13,7 +13,7 @@
 // content and constraints; a question answered once and not asked again; never a question about the reach; ask/route and its records.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readInput, decide, RULES, changedPagePath, slugOf } from '../src/intake.mjs';
+import { readInput, decide, RULES, slugOf } from '../src/intake.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post } from './helpers.mjs';
@@ -27,8 +27,9 @@ const TABLE = [
   ['Make 3 variants of this page for first-time visitors', { where: 'page' }, 'act', 'variants', { n: 3 }],
   ['Two versions of the hero: one for members, one for newcomers', { where: 'board-page' }, 'act', 'variants', { n: 2 }],
   ['Make variants for each audience', { where: 'board-page' }, 'act', 'variants', { n: null, assumed: /one variant for each intent/ }],
-  ['Make the hero calmer', { where: 'board-page' }, 'act', 'changed-page', { via: 'variants' }],
-  ['Make the hero calmer', { where: 'page' }, 'act', 'changed-page', { via: 'comment' }],
+  ['Make the hero calmer', { where: 'board-page' }, 'act', 'changed-page'],
+  ['Make the hero calmer', { where: 'page' }, 'act', 'changed-page'],
+  ['Make the hero calmer', { where: 'board-page', selected: { kind: 'variant', id: 'variant:/v/a' } }, 'act', 'variants', { n: 1, from: 'variant:/v/a' }],
   ['Shorten the intro. Keep the tracking box. 54% of visitors leave without a click.', { where: 'board-page' }, 'act', 'changed-page'],
   ['Try a bolder hero', { where: 'board-page' }, 'ask', 'explore'],
   ['What if the cards were a timeline', { where: 'page' }, 'ask', 'explore'],
@@ -56,11 +57,9 @@ describe('act or ask: the written rules', () => {
     for (const [text, scope, kind] of TABLE) { if (kind !== 'ask') continue; const { options } = run(text, scope).ask;
       assert.ok(options.every((o) => !/\b(every page|all (the )?pages|everywhere|site-?wide|the block everywhere|all blocks)\b/i.test(`${o.title} ${o.sub}`)), text);
       const outs = options.map((o) => JSON.stringify([o.act?.output, o.act?.intent, o.act?.path, o.act?.n])); assert.equal(new Set(outs).size, outs.length, text); } });
-  test('what it acts on says what it assumed; a changed page goes today\'s way until it exists', () => {
+  test('what it acts on says what it assumed only where a rule chose for the creator', () => {
     assert.deepEqual(run('Make the hero calmer', { where: 'board-page' }).act.assumed, [], 'a clear change: made as asked, nothing assumed');
-    assert.match(run('Use the site blue on every page').act.assumed[0], /made on this page first/);
-    assert.equal(changedPagePath({ where: 'board-page' }), 'variants'); assert.equal(changedPagePath({ where: 'page' }), 'comment'); assert.equal(changedPagePath({ where: 'page' }, { ready: true }), 'changed-page');
-    assert.equal(run('Make the hero calmer', { where: 'page', changedPage: true }).act.via, 'changed-page'); });
+    assert.match(run('Use the site blue on every page').act.assumed[0], /made on this page first/); });
   test('a new page\'s path: suggested under this page first, at the top second', () => {
     const q = run('Create a new page for the spring campaign').ask; assert.deepEqual(q.options.map((o) => o.act.path), ['/cargo/spring-campaign', '/spring-campaign']); assert.equal(slugOf('a page for our new team'), 'team'); });
   test('a page it cannot read is asked about, the closest pages offered; picked, the rules go on with it', () => {

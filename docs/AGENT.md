@@ -82,7 +82,8 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 | system | the design system or every page named | act: made on this page first, its card takes it further (the design system itself: the redesign project) |
 | element | a comment, or a part selected | act: the element |
 | explore | try, ideas, what if, with no count | ask: three variants (first), or one change to the page |
-| page | otherwise | act: a changed page (one draft) |
+| variant | a change asked of a variant selected on the page's board | act: one variant of it |
+| page | otherwise | act: a changed page (one draft of the page, on its board) |
 
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
   design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
@@ -92,6 +93,6 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
   words in the Ask bar answers too. Never about the reach: options lead to different outputs or intents, never the same thing wider.
 - **Memory**: an answer is recorded with its question (records, action `question`); a question whose answer holds (`REMEMBERED`:
   exploring or changing) is not asked again, its answer assumed and said; the memory brief lists the questions answered.
-- **A changed page** (one draft of the page) is its own step: until it is built (`CHANGED_PAGE`), `changedPagePath` makes it what a plain
-  change made before: one variant on the page's board, else a change in a comment on the page. The overlay's `ACT_CHANGED_PAGE` is the
-  one place to fill.
+- **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
+  `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
+  the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.

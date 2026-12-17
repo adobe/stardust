@@ -19,6 +19,8 @@
 //   preview          the documents' preview on the admin service (never published)
 //   writeCode        the new blocks and looks on the branch the grant names (sl-…, never the site's own branch), as the server writes them
 //   openPullRequest  that branch's pull request for the site's code owner
+// A changed page is saved as a version of the page (kind version): its document in the DA folder /<slug>/ and its branch sl-<slug> (with its
+// new code, else the page's code as it is), the page itself untouched; the background names both from the version's name.
 // Each takes the site of the tab that asks (its host: <ref>--<site>--<org>.aem.page), refuses any other, and needs a grant of that tab.
 // The tokens: the Adobe token the sign-in kept in chrome.storage.session (memory only, gone when the browser closes), sent to admin.da.live and
 // admin.hlx.page only; the GitHub token the person gave the extension, sent to api.github.com only. Both paths run the same code: the
@@ -63,8 +65,8 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     if (!g || g.tab !== tab?.id || !(g.exp > now())) return null; const s = siteOf(tab); return s && s.org === g.site.org && s.site === g.site.site ? g : null; }
   const notGranted = () => refuse('not_confirmed', 'This write was not confirmed: save again.');
   // the code a grant names: its branch (from the page's path and set, never the page's own) and what it writes, pinned by its digest
-  async function codeOf(site, { path, set, blocks, looks }, kind) { const made = W.madeOf(blocks); const ls = W.looksOf(looks);
-    const name = kind === 'page' ? W.pageBranch(path) : W.setBranch(path, set); const branch = W.branchOf(site, name).branch;
+  async function codeOf(site, { path, set, blocks, looks, name: named }, kind) { const made = W.madeOf(blocks); const ls = W.looksOf(looks);
+    const name = kind === 'version' ? named : kind === 'page' ? W.pageBranch(path) : W.setBranch(path, set); const branch = W.branchOf(site, name).branch;
     return { branch, name, files: W.codeFiles({ blocks: made, looks: ls }), sha: await shaOf({ blocks: made, looks: ls }), made, looks: ls }; }
 
   // ---------- the operations ----------
@@ -74,13 +76,16 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const site = siteOf(tab); if (!site) return refuse('no_site', 'This page is not on a site the extension can write to.');
     const p = plan && typeof plan === 'object' ? plan : {}; if (p.site && (p.site.org !== site.org || p.site.site !== site.site)) return refuse('not_this_site', 'Only for the page\'s own site.');
     if (!confirm) return refuse('no_confirm', 'This extension has no confirmation card for writes.');
-    const kind = ['drafts', 'page', 'code'].includes(p.kind) ? p.kind : null; if (!kind) return refuse('bad_plan', 'Not a write the extension knows.');
-    const docs = list(p.docs, 6); const preview = list(p.preview, 6); const path = baseOf(p.path); if (path == null) return refuse('bad_plan', 'The page needs a path: lowercase words joined by hyphens.');
+    const kind = ['drafts', 'page', 'code', 'version'].includes(p.kind) ? p.kind : null; if (!kind) return refuse('bad_plan', 'Not a write the extension knows.');
+    // a version of the page (a changed page): its place is the background's to name, from its name and the page (site-write.mjs versionOf)
+    const ver = kind === 'version' ? W.versionOf(site, String(p.name || '').slice(0, 80) || 'a changed page', typeof p.page === 'string' && (p.page === '/' || W.pathOk(p.page.replace(/\/$/, ''))) ? p.page : '/') : null;
+    if (ver) ver.name = String(p.name || '').slice(0, 80) || 'a changed page';
+    const docs = ver ? [ver.path] : list(p.docs, 6); const preview = ver ? [ver.path] : list(p.preview, 6); const path = baseOf(p.path); if (path == null) return refuse('bad_plan', 'The page needs a path: lowercase words joined by hyphens.');
     if (!docs.every(W.pathOk) || !preview.every((x) => docs.includes(x)) || (kind !== 'code' && !docs.length) || (kind === 'code' && docs.length)) return refuse('bad_plan', 'Those are not pages Stardust can write.');
     if (kind === 'drafts' && !docs.every((d) => /\/variants\//.test(d))) return refuse('bad_plan', 'Those are not variants of this page.');
     if (kind === 'page' && docs.length !== 1) return refuse('bad_plan', 'A new page is one document.');
-    const wantsCode = kind === 'code' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
-    const code = wantsCode ? await codeOf(site, { path: kind === 'page' ? docs[0] : path, set: p.set, blocks: p.blocks, looks: kind === 'code' ? p.looks : [] }, kind) : null;
+    const wantsCode = kind === 'code' || kind === 'version' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
+    const code = wantsCode ? await codeOf(site, { path: kind === 'page' ? docs[0] : path, set: p.set, name: ver?.name, blocks: p.blocks, looks: kind === 'code' || kind === 'version' ? p.looks : [] }, kind) : null;
     if (kind === 'code' && !code.files.length) return refuse('bad_plan', 'There is no new code to save.');
     // the code checked before the card shows it (change-checks.mjs, as the server checks a write it makes): what would not run as code, or runs
     // what it should not, is refused here, nothing shown or written
@@ -89,14 +94,14 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
     const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', 'The extension has no Adobe token to write with: sign in again.');
     const gh = code ? await ghToken() : null;
-    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page', images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
-      code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' } : null, by: a.email || '', github: gh?.login || null };
+    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
+      code: code ? { branch: code.branch, files: code.files, pr: kind === 'code', ...(ver ? { always: true } : {}) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), by: a.email || '', github: gh?.login || null };
     const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
     if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the save was not confirmed.');
     const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, fresh: shown.fresh, images: shown.images, preview, pages,
-      code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code', exp: now() + GRANT_MS };
+      code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code', ...(ver ? { version: { ...ver, page: p.page || '/' } } : {}), exp: now() + GRANT_MS };
     const old = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => k.startsWith(grantKey('')) && !(v?.exp > now())).map(([k]) => k); if (old.length) await chrome.storage.session.remove(old);
-    await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}) }; }
+    await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}), ...(ver ? { version: { slug: ver.slug, path: ver.path, url: ver.url } } : {}) }; }
 
   // the page's attached images ({ n, url, label }), each into the site's DA media folder, named by its content: from the Stardust server or the
   // page's own site only; { placed: { n: its address in DA, or null } } for writeDocument
@@ -124,16 +129,16 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     if (!ps.every((x) => g.preview.includes(x))) return refuse('not_confirmed', 'A preview that was not confirmed.'); if (branch != null && branch !== g.code?.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');
     const site = siteOf(tab); const urls = {}; const unpreviewed = []; const left = [];
     for (const p of ps) { let r; try { r = await adobe(`${W.HLX}${W.previewPath(site, p)}`, { method: 'POST' }); } catch (e) { if (e.code === 'no_token') return refuse('no_token', e.message); r = { ok: false, status: 502 }; }
-      if (!r.ok) { unpreviewed.push(p); left.push(W.notPreviewed(site, p, r.status)); } urls[p] = W.pageUrlOf(site, p, { own: g.kind === 'drafts', branch: branch || null }); }
+      if (!r.ok) { unpreviewed.push(p); left.push(W.notPreviewed(site, p, r.status)); } urls[p] = g.version ? (branch ? g.version.url : W.pageUrlOf(site, p, { own: true }).replace(/\/index$/, '/')) : W.pageUrlOf(site, p, { own: g.kind === 'drafts', branch: branch || null }); }
     return { urls, ...(unpreviewed.length ? { unpreviewed } : {}), left }; }
   // the new code on the branch the grant names, as the server writes it (site-write.mjs writeCode); its preview brought by Code Sync. With no
   // GitHub token, nothing is written and the pieces stay in Stardust, drawn live (said in left)
   async function writeCode({ grant, path, set, blocks, looks }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code) return notGranted(); const site = siteOf(tab);
-    const base = g.kind === 'page' ? path : baseOf(path); if (base == null) return notGranted(); const c = await codeOf(site, { path: base, set, blocks, looks }, g.kind); if (c.branch !== g.code.branch || c.sha !== g.code.sha) return refuse('not_confirmed', 'Not the code that was confirmed.');
+    const base = g.kind === 'page' || g.kind === 'version' ? path : baseOf(path); if (base == null && g.kind !== 'version') return notGranted(); const c = await codeOf(site, { path: base, set, name: g.version?.name, blocks, looks }, g.kind); if (c.branch !== g.code.branch || c.sha !== g.code.sha) return refuse('not_confirmed', 'Not the code that was confirmed.');
     const gh = await ghToken(); const sync = async (b) => !!(await adobe(`${W.HLX}/code/${site.org}/${site.site}/${b}/*`, { method: 'POST' })).ok;
     // (a set's code is named in its commit by its first variant's place, as the server names it)
-    const named = g.kind === 'code' ? g.pages[0] || `${base}/variants` : base;
-    try { const r = await W.writeCode({ site, path: named, branchName: c.name, blocks: c.made, looks: c.looks, gh: gh ? github(gh.token) : null, sync, set: g.kind === 'code' });
+    const named = g.kind === 'code' ? g.pages[0] || `${base}/variants` : g.kind === 'version' ? g.version.page : base;
+    try { const r = await W.writeCode({ site, path: named, branchName: c.name, blocks: c.made, looks: c.looks, gh: gh ? github(gh.token) : null, sync, set: g.kind === 'code', always: g.kind === 'version' });
       return r.error ? refuse('code', r.error) : { branch: r.branch, files: r.files, left: r.left }; } catch (e) { return refuse(e.code || 'code', String(e?.message || e).slice(0, 300)); } }
   // the branch's pull request, for the site's code owner (the one there is, when written again)
   async function openPullRequest({ grant, path, branch, blocks, looks }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code || !g.pr) return notGranted(); if (branch !== g.code.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');

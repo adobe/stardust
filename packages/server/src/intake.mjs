@@ -70,13 +70,10 @@ export function readInput({ text = '', refs = [] } = {}) {
 // a new page's path from the request's words ("a page for the spring campaign" → /spring-campaign), under the page it was asked on
 export const slugOf = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\b(a|an|the|new|landing|page|for|about|our|of|make|create|build|add|write|me|with|on)\b/g, ' ').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 5).join('-') || 'new-page';
 const under = (base, slug) => `${base && base !== '/' ? base.replace(/\/+$/, '') : ''}/${slug}`;
-// what a changed page is today: the single-draft output (a changed page) once it is built; until then, on the page's board one variant (as
-// every request there made variants), elsewhere a change on the page itself, in a comment on the page (filled by the changed-page step)
-export function changedPagePath(scope = {}, { ready = false } = {}) { return ready ? 'changed-page' : scope.where === 'board-page' ? 'variants' : 'comment'; }
 // the act: the output, what goes to it (the words, the parts), and what was assumed (said to the creator, and undoable: every output is a
 // draft). An assumption is said only where a rule chose for the creator (an earlier answer reused, a count they did not name, the design
 // system made on this page first); a clear request, made as asked, has none.
-const act = (output, input, scope, extra = {}, assumed = []) => ({ act: { output, text: input.text, parts: input.parts, ...(output === 'changed-page' ? { via: changedPagePath(scope, { ready: !!scope.changedPage }) } : {}), ...extra, assumed: assumed.filter(Boolean) } });
+const act = (output, input, scope, extra = {}, assumed = []) => ({ act: { output, text: input.text, parts: input.parts, ...extra, assumed: assumed.filter(Boolean) } });
 // one question: a key (its kind where it was asked: the memory's), one sentence, options with their acts, the likely one first
 const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(0, 4).map((o, i) => ({ ...o, id: o.id || `o${i + 1}`, likely: i === 0 })) } });
 
@@ -108,7 +105,9 @@ export const RULES = [
   { id: 'explore', says: 'Exploring on the page (try, ideas, what if) with no count: variants or one change is the creator\'s call; asked once, then remembered.',
     when: (i) => i.signals.explore,
     then: (i, s) => ask('explore', 'Variants of this page to compare, or one change to the page itself?', [{ title: 'Three variants', sub: 'To compare them', act: { output: 'variants', n: 3 } }, { title: 'Change this page', sub: 'One draft', act: { output: 'changed-page' } }]) },
-  { id: 'page', says: 'Otherwise a change to the page: one draft of it (a changed page).',
+  { id: 'variant', says: 'A change asked of a variant selected on the page\'s board: a variant of it (a changed page is of the page itself).',
+    when: (i, s) => s.selected?.kind === 'variant', then: (i, s) => act('variants', i, s, { n: 1, from: s.selected.id }) },
+  { id: 'page', says: 'Otherwise a change to the page: one draft of it (a changed page, on the page\'s board).',
     when: () => true, then: (i, s) => act('changed-page', i, s) },
 ];
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
