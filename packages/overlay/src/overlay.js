@@ -1130,7 +1130,7 @@
       w = { version: { ...w.version, name }, left: w.left || [], code: !!w.branch && !!(looks.length || blocks.length), via: 'server' }; }
     for (const l of w.left || []) say(esc(l));
     const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
-    if (r?.sets) PV.sets = pvMine(r.sets); if (r?.views) { S.views = r.views; } pvFrames();
+    PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || (r?.sets ? pvMine(r.sets) : PV.sets); if (r?.views) { S.views = r.views; } pvFrames();
     say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
     const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
@@ -1372,7 +1372,7 @@
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures); then the gate
       let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
-      const k = set.variants.length; say(`<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
+      const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
     finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; pvFrames(); xrAskBarScope(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
@@ -4864,7 +4864,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     BD.up = []; return out; }
   // a page node: the page drawn by the site in a frame (the original, a draft drawn on it, or a variant being built on it as its plan comes)
   function pvNodeEl(n) { PV.els ||= new Map(); if (n.pending) return bdSkel(n);
-    const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: n.v.url || pvDraftSrc(n.set, n.v), draft: !n.v.url, v: n.v, set: n.set, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
+    const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: (n.set?.output !== 'changed-page' && n.v.url) || pvDraftSrc(n.set, n.v), draft: !n.v.url || n.set?.output === 'changed-page', v: n.v, set: n.set, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
     let el = PV.els.get(n.key);
     // a variant just written takes over the node it was built in
     if (!el && n.kind === 'variant') { const k = PV.els.has(`plan:${n.v.slug}`) ? `plan:${n.v.slug}` : [...PV.els.keys()].find((x) => x.startsWith('plan:') && PV.els.get(x)._slug === n.v.slug); const was = k && PV.els.get(k); if (was) { PV.els.delete(k); PV.els.set(n.key, (el = was)); el.dataset.key = n.key; } }

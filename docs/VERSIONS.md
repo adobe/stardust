@@ -44,3 +44,20 @@ changes that are shown, even those made on another page, each with its reach.
 inside the block, at style level it must be global, nothing left over, narrowed or swapping an image, and no edit of the page's words at
 style level. A miss goes to the single repair round with the reason ("a rule reached outside the cards block: …"); still missing after it,
 the change is switched off, since it would land on every page.
+
+## A changed page, saved as a version
+
+A plain change asked of a page on its board (no number, no variants named) makes **a changed page**: one draft of the page answering the
+request, made by the variants agent with its brief and plan (`variants/make` with `output: 'changed-page'`), drawn under the page on the
+board and looked at and gated like variants. Saved, it becomes a version of the page, the page itself untouched until it is promoted:
+
+- its document in the DA folder `/<slug>/` (the page's path under it), and the branch `sl-<slug>` of the site's code with the draft's new
+  looks and blocks, or, with none, one commit of the page's code as it is, so the version's own address serves it
+  (`https://sl-<slug>--<site>--<org>.aem.page/<slug>/…`; `site-write.mjs` `versionOf`);
+- written by the extension's background with the person's tokens once they confirm (kind `version`, `docs/WRITES.md`), else by a
+  deployment's own write route;
+- told to the server with `variants/written` (`version`): the set keeps it, and the page's versions list it as `kind: 'changed'`, which
+  opens its address rather than switching changes on the page; saving changes over it makes another version.
+
+Promoting a version (its document over the page's, its branch merged) is not built: it stays an explicit action for later.
+
