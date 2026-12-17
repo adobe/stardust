@@ -55,16 +55,16 @@ describe('the background\'s write operations', () => {
     globalThis.chrome = { storage: { session, local } }; net = network(); });
   const writes = (o = {}) => createWrites({ apiBase: async () => API, session: async () => auth, confirm: async (x) => { said.push(x); return { ok: true }; }, fetch: net.f, ...o });
   const run = (w, name, args, tab = TAB) => w.ops[name]({ ...args, url: tab.url }, null, tab, 0);
-  const draftsPlan = { kind: 'drafts', docs: ['/products/variants/set-a1/bold'], preview: ['/products/variants/set-a1/bold'] };
+  const draftsPlan = { kind: 'drafts', docs: ['/drafts/stardust/products/variants/set-a1/bold'], preview: ['/drafts/stardust/products/variants/set-a1/bold'] };
   const draft = DOC.replace('<img src="attachment:1" alt="">', '');
 
   test('a set\'s drafts: confirmed in the card, written to DA, previewed on the page\'s own address, never published', async () => {
     const w = writes(); const c = await run(w, 'confirmWrites', { plan: draftsPlan });
     assert.ok(c.grant, JSON.stringify(c)); assert.equal(said.length, 1); assert.deepEqual(said[0].plan.docs, draftsPlan.docs); assert.equal(said[0].plan.by, 'person@example.com'); assert.equal(said[0].plan.repo, 'acme/web'); assert.equal(said[0].sender.tab.id, TAB.id);
     const d = await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }); assert.deepEqual(d, { path: draftsPlan.docs[0], written: true });
-    const put = net.calls.find((x) => x.m === 'PUT'); assert.equal(put.url, 'https://admin.da.live/source/acme/web/products/variants/set-a1/bold.html'); assert.equal(await put.body.get('data').text(), draft);
-    const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/products/variants/set-a1/bold' });
-    assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
+    const put = net.calls.find((x) => x.m === 'PUT'); assert.equal(put.url, 'https://admin.da.live/source/acme/web/drafts/stardust/products/variants/set-a1/bold.html'); assert.equal(await put.body.get('data').text(), draft);
+    const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/drafts/stardust/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/drafts/stardust/products/variants/set-a1/bold' });
+    assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/drafts/stardust/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
 
   test('rules agreed for the site: the card shows them and the file, GitHub only (no Adobe token needed), the rules pinned', async () => {
     const md = "# Web\n\n## Do's and Don'ts\n\n- Do keep it plain.\n"; const base = net.f;
@@ -103,7 +103,7 @@ describe('the background\'s write operations', () => {
     assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan }, { id: 5, url: 'https://www.example.com/products/' })).code, 'no_site', 'a page off an Edge Delivery site');
     assert.equal((await run(w, 'confirmWrites', { plan: { ...draftsPlan, site: { org: 'other', site: 'web' } } })).code, 'not_this_site');
     const c = await run(w, 'confirmWrites', { plan: draftsPlan }); net.calls.length = 0;
-    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/variants/set-a1/other', html: draft })).code, 'not_confirmed', 'a path the card did not show');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/drafts/stardust/products/variants/set-a1/other', html: draft })).code, 'not_confirmed', 'a path the card did not show');
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }, { id: 6, url: TAB.url })).code, 'not_confirmed', 'another tab');
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }, { id: 5, url: 'https://main--shop--other.aem.page/' })).code, 'not_confirmed', 'the tab now on another site');
     assert.equal((await run(w, 'preview', { grant: c.grant, paths: ['/'] })).code, 'not_confirmed');
@@ -153,17 +153,17 @@ describe('the background\'s write operations', () => {
     assert.match((await run(w, 'writeCode', { grant: c.grant, path: '/products/spring', blocks: [BLOCK] })).error, /not made by Stardust Live/); });
 
   test('a set\'s code: its branch and pull request, as the server writes them; with no GitHub token nothing is written', async () => {
-    const plan = { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages: ['/products/variants/set-a1/bold'] };
+    const plan = { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages: ['/drafts/stardust/products/variants/set-a1/bold'] };
     let w = writes(); const c = await run(w, 'confirmWrites', { plan }); assert.equal(c.branch, 'sl-products-set-a1'); assert.deepEqual(said[0].plan.code.files, ['blocks/promo-strip/promo-strip.js', 'blocks/promo-strip/promo-strip.css', 'design/components/promo-strip.json', 'design/components/promo-strip.md']);
     assert.equal(said[0].plan.github, 'octo');
     // the card is shown what each file gets, and which are scripts (new: a new block's module), made from the very pieces the grant pins
     assert.deepEqual(said[0].plan.code.parts.map((x) => x.path), said[0].plan.code.files); const mod = said[0].plan.code.parts.find((x) => x.path === 'blocks/promo-strip/promo-strip.js');
     assert.deepEqual({ state: mod.state, script: mod.script, text: mod.text }, { state: 'new', script: true, text: BLOCK.js }); assert.deepEqual(said[0].plan.code.parts.filter((x) => x.script).map((x) => x.path), ['blocks/promo-strip/promo-strip.js']);
     const r = await run(w, 'writeCode', { grant: c.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] }); assert.equal(r.branch, 'sl-products-set-a1');
-    const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.match(commit.message, /^Page variants \/products\/variants\/set-a1: new block promo-strip\n\nSaved from Stardust Live \(/);
+    const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.match(commit.message, /^Page variants \/drafts\/stardust\/products\/variants\/set-a1: new block promo-strip\n\nSaved from Stardust Live \(/);
     assert.equal((await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: 'main', blocks: [BLOCK] })).code, 'not_confirmed');
     const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
-    const asked = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(asked.head, 'sl-products-set-a1'); assert.equal(asked.base, 'main'); assert.match(asked.body, /https:\/\/main--web--acme\.aem\.page\/products\/variants\/set-a1\/bold/);
+    const asked = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(asked.head, 'sl-products-set-a1'); assert.equal(asked.base, 'main'); assert.match(asked.body, /a set of variants of \/products \(/); assert.match(asked.body, /https:\/\/main--web--acme\.aem\.page\/drafts\/stardust\/products\/variants\/set-a1\/bold/);
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/code/acme/web/sl-products-set-a1/*'), 'its code brought to its preview');
     // code that would run what it should not is refused before the card shows it (the server refuses it the same way)
     said.length = 0; const bad = await run(writes(), 'confirmWrites', { plan: { ...plan, blocks: [{ ...BLOCK, js: 'eval(location.hash)' }] } }); assert.equal(bad.code, 'bad_code', JSON.stringify(bad)); assert.equal(said.length, 0, 'no card');
@@ -172,16 +172,35 @@ describe('the background\'s write operations', () => {
     session.data.gh = { token: 'session-only', login: 'octo' }; net = network(); w = writes(); const c3 = await run(w, 'confirmWrites', { plan }); await run(w, 'writeCode', { grant: c3.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] });
     assert.ok(net.calls.filter((x) => x.host === 'api.github.com').every((x) => x.auth === 'Bearer session-only'), 'a GitHub token kept for this browser session only is used too'); });
 
-  test('a changed page saved as a version: its place named here (DA folder /<slug>/, branch sl-<slug>), its branch made with no new code, the page untouched', async () => {
+  test('a changed page saved as a version: its place named here (among the page\'s versions in the site\'s drafts, branch sl-<slug>), its branch made with no new code, the page untouched', async () => {
     const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/products/', blocks: [], looks: [], docs: ['/products/page'] } });
-    assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(c.version, { slug: 'clearer-call', path: '/clearer-call/products/index', url: 'https://sl-clearer-call--web--acme.aem.page/clearer-call/products/' });
-    assert.deepEqual(said[0].plan.docs, ['/clearer-call/products/index'], 'its own document, never the page\'s'); assert.equal(said[0].plan.code.branch, 'sl-clearer-call'); assert.deepEqual(said[0].plan.code.files, []); assert.equal(said[0].plan.fresh, true);
+    assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(c.version, { slug: 'clearer-call', path: '/drafts/stardust/products/versions/clearer-call', url: 'https://sl-clearer-call--web--acme.aem.page/drafts/stardust/products/versions/clearer-call' });
+    assert.deepEqual(said[0].plan.docs, ['/drafts/stardust/products/versions/clearer-call'], 'its own document, never the page\'s'); assert.equal(said[0].plan.code.branch, 'sl-clearer-call'); assert.deepEqual(said[0].plan.code.files, []); assert.equal(said[0].plan.fresh, true);
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/index', html: draft })).code, 'not_confirmed', 'the page itself is never written');
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: c.version.path, html: draft })).written, true);
     const code = await run(w, 'writeCode', { grant: c.grant, path: '/products/', blocks: [], looks: [] }); assert.equal(code.branch, 'sl-clearer-call', JSON.stringify(code));
     const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.equal(commit.tree, 'tree0'); assert.match(commit.message, /^A version of \/products\/: no new code/);
     const p = await run(w, 'preview', { grant: c.grant, paths: [c.version.path], branch: code.branch }); assert.equal(p.urls[c.version.path], c.version.url);
-    assert.ok(!net.calls.some((x) => x.m === 'PUT' && /\/products\/index\.html$/.test(x.url) && !x.url.includes('/clearer-call/')), 'the page untouched'); });
+    assert.ok(!net.calls.some((x) => x.m === 'PUT' && !x.url.includes('/drafts/stardust/')), 'the page untouched: nothing is written outside the site\'s drafts');
+    const home = await run(writes(), 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/', blocks: [], looks: [] } }, { id: 5, url: 'https://main--web--acme.aem.page/' }); assert.equal(home.version.path, '/drafts/stardust/versions/clearer-call', 'the home page\'s versions: at the top of the drafts'); });
+  // FEEDBACK.md F30: drafts are kept under /drafts/stardust/; what was made before, beside its page, is still saved where it is
+  test('a set\'s drafts: variants only, among the site\'s drafts or (a set from before) beside their page; a set\'s code lists the pages of its own page only', async () => {
+    const w = writes(); const before = '/products/variants/set-a1/bold';
+    assert.ok((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: [before], preview: [before] } })).grant, 'a variant from before');
+    for (const d of ['/products/offers', '/drafts/stardust/products/versions/bold', '/drafts/stardust/products/bold']) assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: [d], preview: [d] } })).code, 'bad_plan', d);
+    said.length = 0; const pages = ['/drafts/stardust/products/variants/set-a1/bold', before, '/drafts/stardust/pricing/variants/set-a1/bold', '/pricing/variants/set-a1/bold', '/products/offers'];
+    const c = await run(w, 'confirmWrites', { plan: { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages } }); assert.ok(c.grant, JSON.stringify(c));
+    const g = Object.entries(session.data).find(([k, v]) => k.startsWith('wgrant:') && v.id === c.grant)[1]; assert.deepEqual(g.pages, pages.slice(0, 2)); });
+  test('the page\'s versions among the site\'s drafts, as DA lists them for the person: read only, that folder of the tab\'s site only', async () => {
+    const listed = [{ path: '/acme/web/drafts/stardust/products/versions/calm-savings.html', name: 'calm-savings', ext: 'html', lastModified: 1765972800000 }, { path: '/acme/web/drafts/stardust/products/versions/clearer-call.html', name: 'clearer-call', ext: 'html', lastModified: 1765976400000 },
+      { path: '/acme/web/drafts/stardust/products/versions/media', name: 'media' }, { path: '/acme/web/drafts/stardust/products/versions/Odd Name.html', name: 'Odd Name', ext: 'html' }, { path: '/acme/web/drafts/stardust/products/versions/notes.json', name: 'notes', ext: 'json' }];
+    const calls = []; const f = async (url, init = {}) => { calls.push({ url, m: init.method || 'GET', auth: init.headers?.authorization }); return json(listed); }; const w = writes({ fetch: f });
+    const r = await run(w, 'listVersions', {}); assert.deepEqual(calls, [{ url: 'https://admin.da.live/list/acme/web/drafts/stardust/products/versions', m: 'GET', auth: `Bearer ${ADOBE}` }]);
+    assert.deepEqual(r.versions, [{ name: 'clearer-call', path: '/drafts/stardust/products/versions/clearer-call', url: 'https://sl-clearer-call--web--acme.aem.page/drafts/stardust/products/versions/clearer-call', at: '2025-12-17T13:00:00.000Z' },
+      { name: 'calm-savings', path: '/drafts/stardust/products/versions/calm-savings', url: 'https://sl-calm-savings--web--acme.aem.page/drafts/stardust/products/versions/calm-savings', at: '2025-12-17T12:00:00.000Z' }]);
+    calls.length = 0; assert.deepEqual(await run(w, 'listVersions', {}, { id: 5, url: 'https://www.example.com/products/' }), { versions: [] }, 'a page off an Edge Delivery site'); assert.equal(calls.length, 0);
+    assert.deepEqual((await run(writes({ fetch: async () => json({ error: 'no' }, 404) }), 'listVersions', {})).versions, [], 'no such folder');
+    delete session.data.adobe; const none = await run(writes({ fetch: f }), 'listVersions', {}); assert.deepEqual(none.versions, []); assert.equal(none.code, 'no_token'); assert.equal(calls.length, 0, 'nothing asked without the sign-in'); });
 
   test('a block\'s own code: its branch named for the block, only its looks and revisions, its pull request; no document written', async () => {
     const w = writes(); const looks = [{ block: 'cards', class: 'tap-cards', css: '.cards.tap-cards li { cursor: pointer; }' }]; const revisions = [{ css: '.cards img { border-radius: 4px; }', note: 'Rounder' }];
