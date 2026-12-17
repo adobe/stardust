@@ -47,12 +47,17 @@ export const browserKey = (site, ref) => `designbr:${site}@${ref}`;
 export const BROWSER_DAYS = 7;
 export function browserSource(ctx, site, ref) { let rec;
   const load = async () => { if (rec === undefined) { const r = (await ctx.store.get(browserKey(site, ref))) || null; rec = r && Date.now() - Date.parse(r.at) < BROWSER_DAYS * 864e5 ? r : null; } return rec; };
-  return { id: `br:${site}`, kind: 'browser', async sha() { return (await load())?.sha || null; }, async files() { throw Object.assign(new Error('The design system the browser read is no longer kept: open the page again.'), { code: 'browser' }); } }; }
+  return { id: `br:${site}`, kind: 'browser', async sha() { return (await load())?.sha || null; },
+    // (its files are kept with it since the redesign project copies them into a draft; a read from before has none)
+    async files() { const f = (await load())?.sha ? await ctx.store.get(browserFilesKey(rec.sha)) : null; if (f) return new Map(Object.entries(f));
+      throw Object.assign(new Error('The design system the browser read is no longer kept: open the page again.'), { code: 'browser' }); } }; }
+export const browserFilesKey = (sha) => `designfiles:${sha}`;
 // what the browser sends (design/read): the files of the tree it read, kept as the site's read; { sha, counts } or { error }
 export async function keepBrowserRead(ctx, site, ref, { tree, files, by }) {
   const parses = (t) => { try { JSON.parse(t); return true; } catch { return false; } }; // (a file of the repository's that does not parse is left out, not the whole read)
   const got = await uploadOf(Object.fromEntries(Object.entries(files && typeof files === 'object' ? files : {}).filter(([p, t]) => typeof t === 'string' && (!/\.json$/i.test(p) || parses(t))))); if (got.error) return got; const key = `design:br:${site}@${got.sha}`;
   if ((await ctx.store.get(key))?.v !== PACK_V) await ctx.store.put(key, parsePack(new Map(Object.entries(got.files)), got.sha));
+  if (!(await ctx.store.get(browserFilesKey(got.sha)))) await ctx.store.put(browserFilesKey(got.sha), got.files);
   await ctx.store.put(browserKey(site, ref), { tree: String(tree || '').slice(0, 64), sha: got.sha, by: String(by || '').slice(0, 80), at: new Date().toISOString() }); return { sha: got.sha, counts: got.counts }; }
 // the first source that has a design/ (the site's repository, else the one uploaded); a refusal of the first is the answer only when
 // nothing was uploaded

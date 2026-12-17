@@ -42,6 +42,7 @@ import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
+import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore } from './draft.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
@@ -1024,6 +1025,32 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (!tree) return ok({ repo, ref: e.ref, tree: had?.tree || null });
     if (!body.files) { if (had?.tree === tree) { await ctx.store.put(browserKey(site, e.ref), { ...had, at: now() }); return ok({ have: true, sha: had.sha.slice(0, 7) }); } return ok({ need: true }); }
     const got = await keepBrowserRead(ctx, site, e.ref, { tree, files: body.files, by: ctx.user?.name || ctx.user?.email || '' }); if (got.error) return err(got.error, 400); return ok({ have: true, sha: got.sha.slice(0, 7), counts: got.counts }); }
+  // The redesign project's drafts (draft.mjs, docs/REDESIGN.md): the site's draft design systems, kept in Stardust's store for everyone signed
+  // in on the site (anyone may change them; pushing needs GitHub access). design/drafts → the list; design/draft { id } → one, with its files,
+  // the CSS it drives and its versions; design/draft/new { name, from? } (from: a draft, for an alternative; else the site's design system as
+  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version }; design/draft/rename
+  // { id, name }; design/draft/remove { id }
+  if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
+    const site = `${e.org}/${e.site}`; const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx);
+    const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
+    const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
+    try {
+      if (route === 'design/drafts') return ok({ site, drafts: await drafts.list(site) });
+      if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
+        if (from) { const src = await drafts.get(site, from); if (!src) return err('No such draft.', 404); files = src.files; css = src.css; base = { ...src.base, from: 'draft', draft: from }; }
+        else { const source = sourceFor(ctx, url, ctx.ghToken); try { const sha = source ? await source.sha() : null; if (sha) { files = Object.fromEntries(await source.files()); base = { sha: String(sha).slice(0, 12), from: 'site' }; } }
+          catch (er) { if (body.empty !== true) return err(`The site's design system could not be read to start from: ${clip(er.message, 200)}. Start from nothing, or open the page again so the extension reads it.`, 409); }
+          if (!files) { if (body.empty !== true) return ok({ need: 'empty', error: 'The site has no design system Stardust can read: start from nothing?' }); base = { sha: null, from: 'empty' }; } }
+        const d = await newDraft({ site, name: body.name, files, from, base, by }); if (d.error) return err(d.error, 400); if (css) { d.css = JSON.parse(JSON.stringify(css)); d.versions[0].css = d.css; }
+        await drafts.create(d); return ok({ ...shown(d), drafts: await drafts.list(site) }); }
+      const id = String(body.id || ''); if (!DRAFT_ID.test(id)) return err('No such draft.', 404);
+      if (route === 'design/draft') { const d = await drafts.get(site, id); return d ? ok(shown(d)) : err('No such draft.', 404); }
+      if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said }); }
+      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
+      if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
+      if (route === 'design/draft/remove') { if (!(await drafts.get(site, id))) return err('No such draft.', 404); await drafts.remove(site, id); return ok({ removed: id, drafts: await drafts.list(site) }); }
+    } catch (er) { return err(clip(er?.message || er, 300), er?.status || 500); }
+    return err('No such route.', 404); }
   if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
   if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
