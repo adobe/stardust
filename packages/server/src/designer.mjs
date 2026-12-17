@@ -93,7 +93,8 @@ function changeOf(c, known, said) {
   const what = clip(c.what, 300).trim(); if (!kind || !what) { if (c.what || c.kind) said.push(`a change needs a kind (${KINDS.join(', ')}) and what it does: "${clip(c.what || c.kind, 60)}" left out`); return null; }
   const cites = [...new Set((Array.isArray(c.cites) ? c.cites : []).map(String))]; const bad = cites.filter((x) => !known.has(x)); if (bad.length) said.push(`${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not among the findings: not cited`);
   return { kind, what, ...(Number.isInteger(c.section) ? { section: c.section } : {}), ...(c.block ? { block: slugOf(c.block, 60) } : {}), ...(c.name ? { name: slugOf(c.name) } : {}),
-    cites: cites.filter((x) => known.has(x) && FID.test(x)).slice(0, 12), ...(c.choice === true ? { choice: true } : {}), ...(c.why ? { why: clip(c.why, 300) } : {}) };
+    // (with no findings at all, a change rests on nothing measured: it is a design choice, and says so)
+    cites: cites.filter((x) => known.has(x) && FID.test(x)).slice(0, 12), ...(c.choice === true || !known.size ? { choice: true } : {}), ...(c.why ? { why: clip(c.why, 300) } : {}) };
 }
 // The plan of a variants run (the plan tool): { items, said } or { error }. findings: the run's (their ids are what may be cited); n: how many
 // the creator asked for. Each item keeps what the board and the card read today (slug, title, for, what, moments) and adds its intent, the
