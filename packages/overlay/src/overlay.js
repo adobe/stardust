@@ -1735,16 +1735,24 @@
       if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { pvGateMerge(bad, shows, v, made, { undrawn: true, undrawnWhy: pvUndrawnWhy(v, doc) }); continue; }
       await pvPicturesSettled(doc.querySelector('main')); await pvGrown(v.path);
       pvGateMerge(bad, shows, v, made, await pvGateOne(doc, v, pvMadeFor(v, made), dev, orig, loads)); } }
-  async function pvGate(setId, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || !PV.root || forwardedOut) return ''; const vs = st.variants.filter((v) => pvShown(v) && v.draft); if (!vs.length) return '';
-    const bad = new Map(), shows = new Map();
+  // what the gate finds, before anything is taken back: by route (the extension's hidden frames first; "board": the board's own frames)
+  async function pvGateRead(st, vs, route = null) { const bad = new Map(), shows = new Map();
     // with the extension: checked in its hidden frames, the board left as the person has it; a draft it could not draw there, or no answer,
     // and they are checked on the board's own frames as before (each frame taking each width in turn)
-    const seen = await pvSee(await pvSeeJob(st, vs, { gate: true }).catch(() => null)); const hidden = !!seen?.gate && !vs.some((v) => ['desktop', 'phone'].some((dev) => !seen.gate[dev]?.[v.slug] || seen.gate[dev][v.slug].undrawn));
+    const seen = route === 'board' ? null : await pvSee(await pvSeeJob(st, vs, { gate: true }).catch(() => null)); const hidden = !!seen?.gate && !vs.some((v) => ['desktop', 'phone'].some((dev) => !seen.gate[dev]?.[v.slug] || seen.gate[dev][v.slug].undrawn));
     if (hidden) { for (const dev of ['desktop', 'phone']) for (const v of vs) pvGateMerge(bad, shows, v, st.made, seen.gate[dev][v.slug]); }
     else { await pvSettled(); await pause(2500); for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, async () => pvGateAt(dev, vs, st.made, bad, shows, pvBaseKey(st))); }
     for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
     const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
-    const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); const why = Object.fromEntries([...bad.entries()].filter(([, it]) => it.undrawn).map(([slug, it]) => [slug, it.undrawnWhy || ''])); window.__slGate = { reverts, undrawn, undrawnWhy: why, via: hidden ? seen.via : 'board' }; // for tests
+    const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); const why = Object.fromEntries([...bad.entries()].filter(([, it]) => it.undrawn).map(([slug, it]) => [slug, it.undrawnWhy || '']));
+    return { reverts, undrawn, undrawnWhy: why, via: hidden ? seen.via : 'board' }; }
+  // for tests: a set's drafts read by one route or the other, nothing taken back; a draft's document can be swapped for another first (drawn
+  // on the board's frame and sent to the hidden one), so both routes can be shown the same broken draft
+  window.__slGateRead = async (setId, route, swap = null) => { const st = PV.sets.find((x) => x.id === setId); const vs = (st?.variants || []).filter((v) => pvShown(v) && v.draft); if (!vs.length) return null;
+    for (const [slug, html] of Object.entries(swap || {})) { pvDrafts.set(`${setId}:${slug}:${PV.bust || 0}`, Promise.resolve({ html })); const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x._it?.draft && x._it.v.slug === slug); if (el) await pvDrawDraft(el); }
+    return pvGateRead(st, vs, route); };
+  async function pvGate(setId, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || !PV.root || forwardedOut) return ''; const vs = st.variants.filter((v) => pvShown(v) && v.draft); if (!vs.length) return '';
+    const { reverts, undrawn, undrawnWhy: why, via } = await pvGateRead(st, vs); window.__slGate = { reverts, undrawn, undrawnWhy: why, via }; // for tests
     if (undrawn.length) say(`<b>${undrawn.map(esc).join(', ')}</b> could not be drawn here (${esc([...new Set(Object.values(why).filter(Boolean))].join('; ') || 'not drawn in time')}), so ${undrawn.length === 1 ? 'it was' : 'they were'} not checked: open ${undrawn.length === 1 ? 'it' : 'them'} on ${undrawn.length === 1 ? 'its' : 'their'} own before saving.`);
     if (!reverts.length) { if (undrawn.length) return `not checked: ${undrawn.length} draft${undrawn.length === 1 ? '' : 's'} could not be drawn`; say('Checked on a desktop and a phone: nothing broken.'); return 'checked, nothing broken'; }
     const r = await api('variants/revert', { setId, reverts }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) { say(`Something is still broken, and could not be taken back: ${esc(r.error)}`); return 'checked, something still broken'; }

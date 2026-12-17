@@ -44,7 +44,7 @@ export function jobOf(raw, url, siteKey) { if (!raw || typeof raw !== 'object') 
   const job = { url: page.href.split('#')[0], made: madeOf(raw.made), base, drafts };
   if (raw.gate === true && drafts.length) job.gate = true;
   if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4) };
-  if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3) };
+  if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3), ...(raw.original.phone === true ? { phone: true } : {}) };
   return job.gate || job.review || job.original ? job : null; }
 export const originsOf = (job) => [...new Set([job.url, job.base?.url, ...job.drafts.map((d) => d.url)].filter(Boolean).map((u) => new URL(u).origin))];
 // the rule that lets a site into this extension's own frames, and no others: answers to frames asked for by this extension's page, outside

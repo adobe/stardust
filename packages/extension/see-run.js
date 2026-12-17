@@ -14,7 +14,7 @@
 // code) through an env that opens one page at a time, so two routes run the same steps: the offscreen document's hidden frames (see-host.js)
 // and, when a page cannot be seen there, a background tab under Chrome's screenshot command (see.js). Nothing here knows which.
 //   env.open(url, dev) → { call(fn, args, ms), grow(height), picture(rects, max), reload(), close() }, or throws Blocked
-//   job: { url, made, base, drafts: [{ slug, draft, html | url, from, looks, blocks }], gate, review: { pieces, total, each }, original: { pictures } }
+//   job: { url, made, base, drafts: [{ slug, draft, html | url, from, looks, blocks }], gate, review: { pieces, total, each }, original: { pictures, phone } }
 export const WIDTHS = { desktop: 1440, phone: 390 }; export const HEIGHTS = { desktop: 900, phone: 844 };
 // the most a page's frame grows to (a page longer than this is measured and pictured to here)
 export const TALLEST = 16000;
@@ -44,7 +44,7 @@ async function opened(env, url, dev, d, made) { const f = await env.open(url, de
   catch (e) { await f.close().catch(() => {}); throw e; } }
 
 export async function runSee(job, env) { const t0 = Date.now(); const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
-  const drafts = job.drafts || []; const devs = job.gate || (rv && rv.pieces) ? ['desktop', 'phone'] : ['desktop'];
+  const drafts = job.drafts || []; const devs = job.gate || (rv && rv.pieces) || job.original?.phone ? ['desktop', 'phone'] : ['desktop'];
   if (job.gate) out.gate = { desktop: {}, phone: {} }; if (rv) out.review = { pieces: [], pages: [], measured: {} }; let pics = 0; const pagePics = {};
   for (const dev of devs) { say(`${job.gate ? 'Checking' : 'Looking at'} ${drafts.length ? `the draft${drafts.length === 1 ? '' : 's'}` : 'the page'} on a ${dev}…`);
     // the page they were made from (the original, or the variant they start from), at this width
@@ -52,7 +52,8 @@ export async function runSee(job, env) { const t0 = Date.now(); const say = env.
     try { if (base.error) throw new Blocked(`the page these were made from could not be drawn in a hidden frame (${base.error})`);
       if (job.gate) { orig = await base.f.call('gateOrig', {}, 30000); loads = await base.f.call('gateLoads', {}, 10000); }
       if (rv && dev === 'desktop' && drafts.length) own = await base.f.call('measured', { labels: drafts.map((d) => d.slug) }, 30000);
-      if (job.original && dev === 'desktop') { const sl = slicesOf(base.height, dev, job.original.pictures || 3); const data = await base.f.picture(sl.map((s) => s.rect), 1000); out.original = sl.map((s, i) => ({ part: s.part, data: data[i] })).filter((x) => x.data); } }
+      // the page itself in pictures: on a desktop, and on a phone too when asked
+      if (job.original && (dev === 'desktop' || job.original.phone)) { const sl = slicesOf(base.height, dev, job.original.pictures || 3); const data = await base.f.picture(sl.map((s) => s.rect), 1000); out[dev === 'desktop' ? 'original' : 'originalPhone'] = sl.map((s, i) => ({ part: s.part, data: data[i] })).filter((x) => x.data); } }
     finally { await base.f.close().catch(() => {}); }
     for (const d of drafts) { const fr = await opened(env, d.url || job.url, dev, d.html ? d : null, made); const v = { slug: d.slug, draft: !!d.draft, from: d.from || null, looks: d.looks || [], blocks: d.blocks || [] };
       try { if (fr.error) { if (job.gate) out.gate[dev][d.slug] = { undrawn: true, undrawnWhy: fr.error }; continue; }
