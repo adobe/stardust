@@ -1544,6 +1544,7 @@
   // a set's new code written again (its looks or blocks revised): the set's branch, from the page's ref, and its pull request
   async function pvCode(setId, base, folder, made, say) { const st = PV.sets.find((x) => x.id === setId);
     const w = await api('pages/code', { path: base, set: folder, pages: (st?.variants || []).map((v) => v.path), blocks: made.blocks || [], looks: (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })) }).catch((e) => ({ error: String(e?.message || e) }));
+    if (!w?.error) await api('variants/written', { setId, urls: {}, code: true, ...(w?.branch ? { branch: w.branch } : {}), ...(w?.pr ? { pr: w.pr } : {}) }).catch(() => null); // its code saved: the memory's record
     if (w?.error) say(`Fixed, but its code not written again: ${esc(w.error)}`); else if (w?.branch) say(`Their code written again on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> updated` : ''}.`); }
   // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
   async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
