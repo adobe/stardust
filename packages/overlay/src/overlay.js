@@ -202,6 +202,9 @@
   // it keeps the token in memory only) nothing can write: the server keeps none either, so the person is asked to sign in again (no_token,
   // from the extension or from the server's own path)
   const EXT_TO_SERVER = /^(no_site|no_confirm)$/;
+  // (a deployment's extension may hold the server's own write for its card too, so nothing is written as the person without their yes there
+  // either: a no in that card answers not_confirmed, and ends the save as quietly)
+  const heldNo = (w) => w?.code === 'not_confirmed';
   async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
     if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); if (c.error) return { error: c.error, code: c.code || '' };
     return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
@@ -1163,7 +1166,7 @@
     if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
       w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(`Not saved: ${esc(e)}`); if (!done.length) return; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); }
+    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`); }
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
@@ -1181,7 +1184,7 @@
       const pv = await ex.op('preview', { paths: [ver.path], ...(c.branch ? { branch: c.branch } : {}) });
       w = { version: { slug: ver.slug, branch: c.branch || '', path: ver.path, url: pv.urls?.[ver.path] || ver.url, name }, left: [...(c.left || []), ...(pv.left || [])], code: !!c.branch && !!(looks.length || blocks.length), via: 'browser' }; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`);
+    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`);
       w = { version: { ...w.version, name }, left: w.left || [], code: !!w.branch && !!(looks.length || blocks.length), via: 'server' }; }
     for (const l of w.left || []) say(esc(l));
     const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
@@ -1689,14 +1692,15 @@
     return `${first}; looked again, ${String(second || 'stopped').replace(/^looked at, /, '')}`; }
   // a set's new code written again (its looks or blocks revised): the set's branch, from the page's ref, and its pull request
   // (Save code: with the extension, its background writes the branch and opens the pull request once the person says yes in its card; after a
-  // review the set's code is written again on the server's path, without asking)
+  // review the set's code is written again on the server's path: with a deployment's extension that call is held for its card, so the person
+  // is asked once more, and a no leaves the branch as it was)
   async function pvCode(setId, base, folder, made, say, saving = false) { const st = PV.sets.find((x) => x.id === setId);
     const pages = (st?.variants || []).map((v) => v.path); const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || [];
     const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages }) : { server: true }; let w;
     if (ex.grant) { w = await ex.op('writeCode', { path: base, set: folder, blocks, looks }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { path: base, set: folder, branch: w.branch, blocks, looks }); if (p.error) w.left = [...(w.left || []), p.error]; else { w.pr = p.pr; w.left = [...(w.left || []), ...(p.left || [])]; } } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
     else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    if (w?.error) return heldNo(w) ? (saving ? undefined : say('Fixed here. Their code on its branch is as it was: Save code writes it again.')) : say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
     // the server told where the code is (its branch, its pull request, who wrote it; code: true, the memory's record of its code saved), so
     // the set's record stays whole
     if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, code: true, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
@@ -1714,7 +1718,7 @@
     // a revised draft is drawn again from its new document; only a variant already saved to DA is written again
     const toWrite = revised.pages.filter((x) => !x.draft); if (!toWrite.length) { const r = await api('variants', {}, 'GET').catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); say(`Fixed after looking: ${revised.pages.length} draft${revised.pages.length === 1 ? '' : 's'} drawn again.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
     const w = await api('pages/write', { path: base, set: folder, pages: toWrite.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; PV.bust = Date.now(); pvFrames();
+    if (w?.error) return say(heldNo(w) ? 'Fixed here, but not written to DA again: the save was not confirmed.' : `Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; PV.bust = Date.now(); pvFrames();
     say(`Written again: ${revised.pages.length} fixed after looking.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
   // The site's design system (menu, Design system): what Stardust follows here (read from the site's repository, or uploaded for the site), and
   // a design/ folder uploaded from this computer, kept by Stardust for the site so everyone working on it gets it; or the uploaded one removed.
@@ -1826,7 +1830,7 @@
   // deployment, with the token the extension gives it), then the server marks the item as waiting in that pull request
   async function memRule(it, btn) { if (btn) btn.disabled = true; let r; let via = 'browser';
     const w = await extWrites({ kind: 'rules', rules: [it.says] }); if (w.error && w.code === 'not_confirmed') { if (btn) btn.disabled = false; return; }
-    if (w.server) { via = 'server'; r = await api('pages/rules', { rules: [it.says] }).catch((e) => ({ error: String(e?.message || e) })); }
+    if (w.server) { via = 'server'; r = await api('pages/rules', { rules: [it.says] }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) { if (btn) btn.disabled = false; return; } }
     else if (w.error) r = { error: w.error }; else r = await w.op('writeRules', { rules: [it.says] });
     if (forwardedOut || !MEM.el) return; if (r?.error || !r?.pr) { track('memory', { rule: false, via }); return memLoad(r?.error ? `Not added: ${r.error}` : `Not added: ${(r?.left || [])[0] || 'no pull request was opened'}.`); }
     const k = await api('memory/site/rules', { ids: [it.id], branch: r.branch, pr: r.pr, via }).catch((e) => ({ error: String(e?.message || e) })); track('memory', { rule: true, via });
@@ -1848,7 +1852,7 @@
   async function dsPush(id) { const plan = await api('design/draft/push/plan', { id }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
     const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
-    if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name }).catch((e) => ({ error: String(e?.message || e) })); } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
+    if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via }).catch((e) => ({ error: String(e?.message || e) }));
     return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null }; }
@@ -1915,7 +1919,7 @@
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
     const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [] }); let w;
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : ex;
-    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return w; }
+    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
     const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server' }).catch(() => null);
     const t = S.threads.find((y) => y.id === threadId); const e = t && [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy); if (e && r?.written) { e.newPage.written = r.written; render(); }
     track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
@@ -5786,7 +5790,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
     else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) { say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
+    if (w?.error) { if (!heldNo(w)) say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
     await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
     say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
   window.__slCvSaveCode = (block) => cvSaveCode(block || CV.id); window.__slCvCodeOf = (block) => cvCodeOf(block || CV.id); window.__slCvEvidence = (block) => cvEvidence(block || CV.id); // for tests
