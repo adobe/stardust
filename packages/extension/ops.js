@@ -16,7 +16,7 @@
 // extension). The overlay asks for them through the bridge as it asks for API calls
 // ({ op: { name, url, … } }) and gets results only: findings, a site's map, a design system's state.
 //   evidence  the site's skills (skills.mjs: audiences, evidence) run in the sandbox (sandbox.js), their Optel reads fetched here
-//   friction  the page's Optel bundles read here and turned into friction findings (friction.mjs), its parts named from the page
+//   friction  the page's Optel read turned into friction findings (friction.mjs), placed on the page's own blocks and named by their words
 //   pack      the page's Optel read (optel-pack.mjs: what each view saw and clicked, per device), for Fix the page
 //   data      the page's data view (signals.mjs dataView) from that read, for the board's Usage data panel; the server checks and keeps it
 //   measure   a probe (measures.mjs) read on the page's bundles since its version went live (or on the pages that use its block): its counts
@@ -28,7 +28,7 @@ import * as shared from './shared/shared.mjs';
 import { createWrites, WRITE_OPS } from './writes.js';
 import { createKeys } from './keys.js';
 
-const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG, measures: MS, blockEvidence: BE } = shared;
+const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG, measures: MS, blockEvidence: BE, place: PL } = shared;
 const HELD = 'sl-held';
 // what an operation answers when the key is not in this browser but the server holds a copy shared for the site: the overlay takes the
 // server's path for that read (its EXT_NOOP), as it does without the extension
@@ -108,8 +108,12 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
       out.evidence.push(r?.result ? { skill: pub(sk), ...SK.evidenceOf(r.result, sk, { at: new Date().toISOString() }) } : { skill: pub(sk), error: r?.error || 'no result' }); }
     return out; }
   // friction on this page: its bundles read here (the last day, a week, a month: until there are enough views), named from the page itself
-  async function friction({ url }, progress, tab) {
-    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; return frictionRead(acc, progress, tab); } // (friction is the browser's read alone)
+  // (with the page's own blocks, as the overlay lists them: read from the page's one read of all its visits, placed on those blocks and
+  // named by their words; the server does the same on its own read. Without them, an older overlay: the read of its own, as before)
+  async function friction({ url, page, force }, progress, tab) {
+    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; const index = PL.pageIndexOf(page); if (!index) return frictionRead(acc, progress, tab);
+    const r = await packRead(acc, { force }, progress); if (!r.pack) return r; const read = FR.frictionOfPack(r.pack, { page: { domain: acc.domain, path: acc.path }, index });
+    return { findings: FR.frictionFindings(read, { at: new Date().toISOString() }), views: read.views, sampled: read.sampled, days: read.days }; }
   async function frictionRead(acc, progress, tab) {
     const k = `fr:${acc.domain}${acc.path}`; const { [k]: kept } = await chrome.storage.local.get(k); if (kept?.findings && Date.now() - kept.at < DAY) return { ...kept, kept: true };
     const ep = await endpoint(); const f = asResponse(bundleFetch(acc, ep)); let views = []; let days = 30;
@@ -137,9 +141,10 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
   // Fix the page: the read itself (the overlay places the views on the page)
   async function pack({ url, force }, progress) { const acc = await access(url); if (!acc.key) return noKey(acc); return packRead(acc, { force }, progress); }
   // the board's Usage data panel: the data view, in the order the page has its blocks
-  async function data({ url, force, blocks }, progress) { const acc = await access(url); if (!acc.key) return noKey(acc);
+  // (page: the page's own blocks, as the overlay lists them: what the visits saw and clicked is placed on them, place.mjs)
+  async function data({ url, force, blocks, page }, progress) { const acc = await access(url); if (!acc.key) return noKey(acc);
     const r = await packRead(acc, { force }, progress); if (!r.pack) return r;
-    return { data: { ...SG.dataView(r.pack, { blocks }), source: { domain: acc.domain, path: acc.path } } }; }
+    return { data: { ...SG.dataView(r.pack, { blocks, page: PL.pageIndexOf(page) }), source: { domain: acc.domain, path: acc.path } } }; }
   // a probe read here (docs/MEASURES.md): the bundles of where its version is visited, from when it went live (else the last 30 days), or of
   // the pages that use its block (paths, the same site); only its counts go back, the server makes them an outcome (measures/keep)
   async function measure({ url, probe, since, paths }, progress) { const p = MS.probeChecked(probe); if (!p) return { error: 'No such probe.' };
@@ -184,7 +189,9 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
   // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
   const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),
     probe: op.probe && typeof op.probe === 'object' && JSON.stringify(op.probe).length < 4000 ? op.probe : null, since: /^\d{4}-\d\d-\d\d/.test(op.since || '') ? String(op.since).slice(0, 40) : '',
-    paths: (Array.isArray(op.paths) ? op.paths : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 30), ...(typeof op.block === 'string' ? { block: op.block.slice(0, 60) } : {}) });
+    paths: (Array.isArray(op.paths) ? op.paths : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 30), ...(typeof op.block === 'string' ? { block: op.block.slice(0, 60) } : {}),
+    // (the page's own blocks, for placing what the visits saw and clicked: checked and trimmed where it is used, place.mjs pageIndexOf)
+    ...(op.page && typeof op.page === 'object' && JSON.stringify(op.page).length < 400000 ? { page: op.page } : {}) });
 
   // an operation asked by a tab's overlay: only for that tab's own site; its progress as events, its answer at the end
   async function handle(port, m, tab) { const { id } = m; const op = m.op || {};
