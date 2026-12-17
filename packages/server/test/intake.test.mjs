@@ -26,7 +26,7 @@ const TABLE = [
   ['Can you make the hero calmer?', { where: 'page' }, 'act', 'changed-page'],
   ['Make 3 variants of this page for first-time visitors', { where: 'page' }, 'act', 'variants', { n: 3 }],
   ['Two versions of the hero: one for members, one for newcomers', { where: 'board-page' }, 'act', 'variants', { n: 2 }],
-  ['Make variants for each audience', { where: 'board-page' }, 'act', 'variants', { n: null }],
+  ['Make variants for each audience', { where: 'board-page' }, 'act', 'variants', { n: null, assumed: /one variant for each intent/ }],
   ['Make the hero calmer', { where: 'board-page' }, 'act', 'changed-page', { via: 'variants' }],
   ['Make the hero calmer', { where: 'page' }, 'act', 'changed-page', { via: 'comment' }],
   ['Shorten the intro. Keep the tracking box. 54% of visitors leave without a click.', { where: 'board-page' }, 'act', 'changed-page'],
@@ -39,14 +39,15 @@ const TABLE = [
   ['3 directions, bolder each time', { where: 'board-block', selected: { kind: 'block', name: 'cards' } }, 'act', 'block'],
   ['Remove the border', { where: 'comment', selected: { kind: 'element', selector: '.cards' } }, 'act', 'element'],
   ['Make 3 variants of this card', { where: 'comment', selected: { kind: 'element', selector: '.cards' } }, 'act', 'variants', { n: 3 }],
-  ['Use the site blue on every page', { where: 'page' }, 'act', 'design-system'],
-  ['Make the buttons rounder across the site', { where: 'comment', selected: { kind: 'element' } }, 'act', 'design-system'],
+  ['Use the site blue on every page', { where: 'page' }, 'act', 'design-system', { assumed: /made on this page first/ }],
+  ['Make the buttons rounder across the site', { where: 'comment', selected: { kind: 'element' } }, 'act', 'design-system', { assumed: /made on this page first/ }],
 ];
 
 describe('act or ask: the written rules', () => {
-  for (const [text, scope, kind, out, more = {}] of TABLE) test(`${scope.where}${scope.selected ? ` (${scope.selected.kind})` : ''}: "${text}" → ${kind} ${out}`, () => {
+  for (const [text, scope, kind, out, more = {}] of TABLE) test(`${scope.where}${scope.selected ? ` (${scope.selected.kind})` : ''}: "${text}" → ${kind} ${out}${kind === 'act' ? (more.assumed ? ', said as assumed' : ', nothing assumed') : ''}`, () => {
     const d = run(text, scope); assert.ok(d[kind], `${kind}: ${JSON.stringify(d)}`);
-    if (kind === 'act') { assert.equal(d.act.output, out); for (const [k, v] of Object.entries(more)) assert.deepEqual(d.act[k] ?? null, v, k); }
+    if (kind === 'act') { assert.equal(d.act.output, out); for (const [k, v] of Object.entries(more)) if (k !== 'assumed') assert.deepEqual(d.act[k] ?? null, v, k);
+      if (more.assumed) assert.match(d.act.assumed.join(' '), more.assumed); else assert.deepEqual(d.act.assumed, [], 'a clear request: nothing assumed'); }
     else { assert.equal(d.ask.key, out); assert.ok(d.ask.options.length >= 2 && d.ask.options.length <= 4); assert.equal(d.ask.options[0].likely, true); assert.equal(d.ask.says.split(/[.?]\s/).length, 1, 'one sentence'); }
   });
   test('every rule is written down (its words), and the last one always applies', () => {
@@ -56,7 +57,7 @@ describe('act or ask: the written rules', () => {
       assert.ok(options.every((o) => !/\b(every page|all (the )?pages|everywhere|site-?wide|the block everywhere|all blocks)\b/i.test(`${o.title} ${o.sub}`)), text);
       const outs = options.map((o) => JSON.stringify([o.act?.output, o.act?.intent, o.act?.path, o.act?.n])); assert.equal(new Set(outs).size, outs.length, text); } });
   test('what it acts on says what it assumed; a changed page goes today\'s way until it exists', () => {
-    assert.deepEqual(run('Make the hero calmer', { where: 'board-page' }).act.assumed, ['one draft of this page, not variants']);
+    assert.deepEqual(run('Make the hero calmer', { where: 'board-page' }).act.assumed, [], 'a clear change: made as asked, nothing assumed');
     assert.match(run('Use the site blue on every page').act.assumed[0], /made on this page first/);
     assert.equal(changedPagePath({ where: 'board-page' }), 'variants'); assert.equal(changedPagePath({ where: 'page' }), 'comment'); assert.equal(changedPagePath({ where: 'page' }, { ready: true }), 'changed-page');
     assert.equal(run('Make the hero calmer', { where: 'page', changedPage: true }).act.via, 'changed-page'); });

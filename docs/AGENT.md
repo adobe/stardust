@@ -84,7 +84,8 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 | explore | try, ideas, what if, with no count | ask: three variants (first), or one change to the page |
 | page | otherwise | act: a changed page (one draft) |
 
-- **Acting** says what was assumed: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
+- **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
+  design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
   variants made on a page opens the page's board with it, a new page opens the New page dialog filled in (the dialog is the confirmation),
   a new block opens a new block's board with the request.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
