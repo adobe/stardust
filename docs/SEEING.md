@@ -1,0 +1,86 @@
+# Seeing: how Stardust looks at a page without disturbing the person
+
+When drafts are made (variants, a changed page), Stardust looks at them before the person does: it **checks** each one on a desktop and on
+a phone (the gate: what is broken is taken back) and it **reviews** them (pictures and measures sent back to the conversation, which fixes
+what is off). With the extension, both happen away from the person's tab: nothing on the board moves, the page is not scrolled, no tab opens
+beside it, and the tab may be in the background. Without the extension the board's own frames are measured as before, and no picture is
+taken.
+
+## Two routes, one set of steps
+
+`packages/extension/see-run.js` holds the steps of a look: the page opened at 1440 px, then at 390 px; at each width the page itself first
+(what it already shows is never held against a draft), then each draft drawn on it; the gate's measures; each new look or block close up;
+on a desktop, the page in pictures. It asks an *env* to open pages one at a time and does not know which route it runs on.
+
+1. **Hidden frames** (the default, `see-host.js` in `see.html`). The background opens an offscreen document that frames the page. The
+   page's side, `see-frame.js`, is registered as a content script in the page's world, for the page's own site, only while a look runs.
+2. **A background tab** (the fallback, `see.js`). The page is opened in a tab of a minimised window and driven with Chrome's debugger
+   protocol: the same `see-frame.js` added before the page starts, each step evaluated in the page, each picture taken with
+   `Page.captureScreenshot` (exact pixels, the whole page, any width). Chrome shows its "started debugging this browser" bar while it runs.
+
+The fallback is taken when the hidden frame shows another page than the site's (a sign-in: a login cookie is not always sent to a frame
+inside another site's page) or never opens, or when the person asked for exact pictures in the extension's options.
+
+## One source for drawing and measuring
+
+A hidden frame must judge a draft as the board does. So `see-frame.js` is not written twice: the build (`see-build.mjs`) makes it from
+
+- the overlay's own code for drawing a draft on a page and for measuring it: the parts of `packages/overlay/src/overlay.js` between the
+  marks `// <see-frame>` and `// </see-frame>` (the draft's sections put in the page and decorated by the site's own code, the run's new
+  looks and blocks, the gate's findings, the pieces' findings, what is measured on an area);
+- `see-frame.glue.js`: the steps a look asks of the page (`state`, `draw`, `dress`, `ready`, `grown`, `gateOrig`, `gateLoads`, `gateOne`,
+  `pieces`, `measured`, `picture`) and the picture itself.
+
+The board runs the same functions on its own frames (`pvGateAt` calls `pvGateOne` for each draft; `pvGateMerge` adds a result, from either
+route, to what the gate holds). A test (`packages/extension/test/see-frame.test.mjs`) fails when a marked part calls something of the
+overlay outside the parts, or names its state.
+
+## A page nobody looks at
+
+An offscreen document is never painted. Three things follow, each handled in `see-host.js` or `see-frame.glue.js`:
+
+- **Layout happens only when asked.** The host asks each frame's box a few times a second, which gives the frame its size and its page its
+  layout (media queries, `getBoundingClientRect`, `elementFromPoint` all answer as at that width).
+- **Nothing comes from the screen.** `requestAnimationFrame`, `IntersectionObserver` and `ResizeObserver` never call back. In a hidden
+  frame they are replaced before the page's scripts run: a frame after 16 ms, everything observed "in view", sizes told when observed and
+  when the frame grows. A frame is made as tall as its page (16,000 px at most), so everything on it is in view, as on the board.
+- **Lazy pictures never start.** Before measuring, pictures marked lazy are asked for, six at a time; animations are taken at their end.
+
+## The picture
+
+Drawn by the browser, not captured: each element of the page copied with the styles the browser computed for it (only what differs from
+the browser's own for that kind of element, or from its parent for what is inherited), sizes and margins kept as they were set ("auto"
+stays "auto"), `::before` and `::after` as elements, pictures and backgrounds as data, the fonts the page loaded as `@font-face` rules
+carrying their files. The copy goes into an SVG (`foreignObject`), the SVG onto a canvas, and each asked part is cut from it (JPEG, at
+most 1000 px on its longer side). Close, not exact: boxes are not scrolled, frames inside the page are empty, shadow trees are not
+entered, and a picture another site does not share is left grey.
+
+## What keeps it to the extension's own frames
+
+- **The page's side wakes in one place.** `see-frame.js` reads the extension's address from where it was loaded and does nothing unless
+  the top of its frame chain is that address; steps are taken only in the frame whose parent is the extension's page, only from that
+  parent, and only by name. In every tab and every other frame it returns at once. It has no extension API, no session and no token; it
+  runs in the page's world with the page's own rights.
+- **A site that refuses frames is let into those frames alone.** A session rule (declarativeNetRequest) removes `X-Frame-Options` from the
+  answers to frames asked for by the extension's own page, outside any tab, for the hosts being looked at. If the page still does not open,
+  the look is tried once more with the site's `Content-Security-Policy` removed too, for the same frames. A tab's page, and a frame inside
+  any page, keep the site's refusal. The rule and the content script are removed when the look ends.
+- **Only the tab's own site.** The operation is one of the background's named operations (`see`, in `ops.js`): the address must be the
+  asking tab's site, a draft is a document to draw or an address on the same site (the same origin, or another branch of the same Edge
+  Delivery repository), and what is sent is cut to shape (`jobOf`). A page can therefore have its own site's pages drawn and measured,
+  which it can do itself; it gets no other site's.
+- **The debugger is asked for, never taken.** `debugger` is in the manifest's `optional_permissions` only. The first time a page needs it,
+  the background opens the extension's own window (`pictures.html`); only a click there can ask Chrome for it. "Not now" and a refusal by
+  Chrome or a policy are kept (`seeAsked`), and the look is left to the board's own frames and the picture of the screen. The options page
+  ("Looking at pages") gives it, takes it back, and turns exact pictures on.
+- **The background tab is Stardust's own.** The overlay is never put on it, whatever the site's setting.
+
+One offscreen document exists at a time: a look and a skill's run wait for each other (`ops.js`).
+
+## Tests
+
+- `packages/extension/test/see.test.mjs`: what a page may ask, the rule, the steps with a made-up page, which route is taken when.
+- `packages/extension/test/see-frame.test.mjs`: the built script, its parts, where it wakes.
+- `test/smoke/run.mjs`: in a real Chromium with the built extension: a draft checked at both widths and pictured in hidden frames, the
+  tab untouched; a site that refuses frames; a page behind a wall, the permission's window and a "Not now"; the background tab with the
+  permission given.

@@ -89,7 +89,7 @@ const confirmWrites = async ({ plan, sender }) => { const pl = plugins.find((x) 
 // (not now), refused (Chrome or a policy said no), or none in a minute and a half (taken as not now, asked again another time)
 const leaveAsks = new Map();
 async function askSee(tab, why) { if (!tab?.id) return 'later'; const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const win = await chrome.windows.create({ url: chrome.runtime.getURL(`pictures.html#${id}`), type: 'popup', width: 480, height: 430, focused: true });
+  const win = await chrome.windows.create({ url: chrome.runtime.getURL(`pictures.html#${id}`), type: 'popup', width: 480, height: 380, focused: true });
   return new Promise((ok) => { const end = (a) => { if (!leaveAsks.has(id)) return; leaveAsks.delete(id); clearTimeout(t); chrome.windows.onRemoved.removeListener(gone); chrome.windows.remove(win.id).catch(() => {}); ok(a); };
     const gone = (wid) => { if (wid === win.id) end('later'); }; const t = setTimeout(() => end('later'), 90e3); leaveAsks.set(id, { end, why: String(why || '').slice(0, 200), site: gate.siteOf(tab.url) || '' }); chrome.windows.onRemoved.addListener(gone); }); }
 chrome.runtime.onMessage.addListener((m, sender, reply) => { if (sender.id !== chrome.runtime.id || String(sender.url || '').split('#')[0] !== chrome.runtime.getURL('pictures.html')) return;
