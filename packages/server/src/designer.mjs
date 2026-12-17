@@ -19,6 +19,8 @@
 //           it answers and the findings it cites by id; a change that answers none is a design choice and says so. Checked here: a cited id
 //           that is not among the run's findings is dropped and said; a new block says why no block of the site can carry it.
 //   remedies  the usual remedies for friction findings (decided 4): a catalogue by default; a site's instruction skill replaces or extends it.
+//   who     whoOf, requestName: who a request is for and what its output is called, read from the request in code (docs/AGENT.md, "Who a
+//           request is for"): never from the findings, the memory or the agent.
 import { cutFindings, MEASURES } from './findings.mjs';
 
 export const KINDS = ['content', 'structure', 'design', 'behaviour', 'block'];
@@ -82,6 +84,32 @@ export function designBrief({ intent = null, findings = [], picked = [], tick = 
   if (output) parts.push(`The output: ${output.what}\nIts reach: ${output.reach}. Nothing you make changes more than that.`);
   return { text: parts.join('\n\n'), ticked, left };
 }
+
+// ---------- who a request is for, and its name ----------
+// Who a request is for is the request's to say (docs/AGENT.md, "Who a request is for"): its own words, the intent the creator chose, or the
+// audience act or ask's routing gives it. Nothing else decides it: a group the findings name is evidence for a change, not who the change
+// is for; an earlier run's audience is that run's (memory never narrows or widens a change on its own); the agent names no group on its own.
+//   whoOf(says, { groups, audience })  → { group?, device? }
+//     group   the audience given (the routing's, a chosen intent's), else a group the words name: one of the known groups (the usage
+//             data's, the findings') when every word that tells it apart is in the request, or "for <some visitors …>" as written
+//     device  the words (or the group) name a kind of device: a change for one device is then the request's own
+// No group: the request is for every visitor.
+const WHO_STOP = new Set(['visitor', 'people', 'user', 'from', 'the', 'of', 'on', 'a', 'an', 'who', 'with', 'and', 'to', 'in', 'for', 'coming', 'come', 'mostly', 'their', 'our', 'at', 'via', 'by', 'are', 'is', 'that', 'this', 'page']);
+const wordsIn = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/[\s-]+/).filter(Boolean).map((w) => w.replace(/(?<=[a-z]{3})s$/, ''));
+const GROUP = /\bfor\s+((?:(?!for\b)[\w'’-]+\s+){0,5}?(?:visitors|customers|members|users|people|buyers|shoppers|readers|subscribers|prospects|clients|advisers|advisors|investors|shippers|patients|students|developers)\b(?:\s+(?:from|on|in|who|with|coming|using|at)\s+[^.,;:!?\n]{1,60})?)/i;
+const DEVICE = /\b(phones?|mobiles?|smartphones?|tablets?|desktops?|laptops?|(?:small|narrow|wide|large) screens?)\b/i;
+export function whoOf(says, { groups = [], audience = '' } = {}) {
+  const text = clip(says, 4000); const have = new Set(wordsIn(text)); const given = clip(audience, 160).replace(/\s+/g, ' ').trim();
+  const known = (Array.isArray(groups) ? groups : []).map((g) => clip(g, 160).replace(/\s+/g, ' ').trim()).filter(Boolean)
+    .find((g) => { const key = wordsIn(g).filter((w) => !WHO_STOP.has(w)); return key.length > 0 && key.every((w) => have.has(w)); });
+  const group = given || known || clip((GROUP.exec(text)?.[1] || '').replace(/\s+/g, ' ').trim(), 160);
+  return { ...(group ? { group } : {}), ...(DEVICE.test(text) || DEVICE.test(group) ? { device: true } : {}) };
+}
+// The name of what a request makes when it makes one thing (a changed page): the request's own words, its first line without its last
+// full stop, cut at a word when long. Never a name the agent, the findings or the memory give.
+export function requestName(says, max = 80) { const line = String(says || '').split('\n').map((x) => x.replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+  const s = line.replace(/[.!?:;,\s]+$/, ''); if (s.length <= max) return s; const cut = s.slice(0, max - 1); const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[.,;:\s]+$/, '')}…`; }
 
 // ---------- the plan ----------
 const MOMENT = (c) => (c.kind === 'block' ? { section: c.section, kind: 'block', block: '', name: c.name, what: c.what, why: c.why || '' }

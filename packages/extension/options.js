@@ -114,6 +114,17 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });
 for (const pl of plugins) pl.options?.($('plugins'));
+// looking at pages (see.js): Chrome's screenshot permission, which the extension only may ask for, given or taken back here; and whether
+// pictures are always taken with it
+async function seeing() { const has = await chrome.permissions.contains({ permissions: ['debugger'] }).catch(() => false); const { seeExact } = await chrome.storage.local.get('seeExact');
+  $('seeLeave').textContent = has ? 'Stop using background tabs' : 'Allow background tabs'; $('seeSay').textContent = has ? 'Allowed: a page the hidden frames cannot show is looked at in a background tab.' : 'Not allowed: such a page is looked at on your screen, the tab kept in front.';
+  $('seeExact').checked = has && !!seeExact; $('seeExact').disabled = !has; }
+$('seeLeave').onclick = async () => { const has = await chrome.permissions.contains({ permissions: ['debugger'] }).catch(() => false);
+  if (has) { await chrome.permissions.remove({ permissions: ['debugger'] }).catch(() => {}); await chrome.storage.local.set({ seeAsked: 'no' }); await chrome.storage.local.remove('seeExact'); }
+  else { const ok = await chrome.permissions.request({ permissions: ['debugger'] }).catch(() => false); if (ok) await chrome.storage.local.remove('seeAsked'); else { await seeing(); $('seeSay').textContent = 'Chrome did not give the permission (it may be forbidden here).'; return; } }
+  seeing(); };
+$('seeExact').onchange = async () => { if ($('seeExact').checked) await chrome.storage.local.set({ seeExact: true }); else await chrome.storage.local.remove('seeExact'); };
+seeing();
 $('api').onchange = () => { const api = clean($('api').value); models(api, $('model').value, $('effort').value); auth(api); yours(); };
 $('save').onclick = async () => { const api = clean($('api').value); const model = $('model').value; const effort = $('effort').value; const board = $('board').value.trim();
   if (!/^https?:\/\/[^\s/]+/.test(api)) { $('ok').style.color = '#d93025'; $('ok').textContent = 'Set the Stardust server first (http… or https…)'; $('api').focus(); return; }
