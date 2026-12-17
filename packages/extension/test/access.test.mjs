@@ -58,7 +58,7 @@ describe('what is granted, refused and said', () => {
     // every site given again later, in Chrome's own settings: the person's choice, left alone
     api.origins.add('https://*/*'); assert.deepEqual(await a.narrow(), []); assert.equal(await a.has('https://anything.example/'), true);
     // a test build holds every site from the start: never given back
-    const t = fake(['<all_urls>']); const ta = createAccess({ api: t, fixed: [...FIXED, '<all_urls>'] }); assert.deepEqual(await ta.narrow(), []); assert.equal(await ta.has('https://www.example.com/'), true); assert.deepEqual(await ta.list(), []); });
+    const t = fake(['<all_urls>']); const ta = createAccess({ api: t, fixed: [...FIXED, '<all_urls>'] }); assert.deepEqual(await ta.narrow(), []); assert.equal(await ta.has('https://www.example.com/'), true); assert.deepEqual(await ta.list(), []); assert.equal(t.data.accessNarrowed, undefined, 'and it is not the once'); });
 });
 
 describe('the manifest people get', () => {

@@ -48,6 +48,7 @@ export function createAccess({ api = chrome, fixed = [] } = {}) {
   // An update from a version that held every site at install keeps every site granted (Chrome keeps what was granted and is still
   // optional). Given back, once, so the person is asked site by site like anyone who installs today; nothing else is touched
   // (once: every site given later in Chrome's own settings is the person's choice, and stays)
-  async function narrow() { if ((await api.storage.local.get('accessNarrowed')).accessNarrowed) return []; await api.storage.local.set({ accessNarrowed: true });
+  // (a build that holds every site itself, a test's or an earlier one, has nothing to give back and does not count as the once)
+  async function narrow() { if (EVERY.some((p) => own.has(p)) || (await api.storage.local.get('accessNarrowed')).accessNarrowed) return []; await api.storage.local.set({ accessNarrowed: true });
     const all = (await api.permissions.getAll()).origins || []; const wide = all.filter((p) => EVERY.includes(p) && !own.has(p)); if (wide.length) await remove(wide); return wide; }
   return { has, need, refuse, forget, refused, list, remove, narrow, grantOf, isEdge }; }
