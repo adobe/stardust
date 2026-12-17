@@ -130,6 +130,8 @@ describe('the background\'s write operations', () => {
     const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
     const asked = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(asked.head, 'sl-products-set-a1'); assert.equal(asked.base, 'main'); assert.match(asked.body, /https:\/\/main--web--acme\.aem\.page\/products\/variants\/set-a1\/bold/);
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/code/acme/web/sl-products-set-a1/*'), 'its code brought to its preview');
+    // code that would run what it should not is refused before the card shows it (the server refuses it the same way)
+    said.length = 0; const bad = await run(writes(), 'confirmWrites', { plan: { ...plan, blocks: [{ ...BLOCK, js: 'eval(location.hash)' }] } }); assert.equal(bad.code, 'bad_code', JSON.stringify(bad)); assert.equal(said.length, 0, 'no card');
     delete local.data.gh; net = network(); w = writes(); const c2 = await run(w, 'confirmWrites', { plan }); const r2 = await run(w, 'writeCode', { grant: c2.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] });
     assert.equal(r2.branch, null); assert.match(r2.left[0], /stays in Stardust, drawn live/); assert.ok(!net.calls.some((x) => x.host === 'api.github.com'));
     session.data.gh = { token: 'session-only', login: 'octo' }; net = network(); w = writes(); const c3 = await run(w, 'confirmWrites', { plan }); await run(w, 'writeCode', { grant: c3.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] });

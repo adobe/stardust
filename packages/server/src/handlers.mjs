@@ -36,6 +36,17 @@ import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachmen
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
+// what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
+import { cleanHtml, cleanCss, cleanOps, browserChecked, timed } from './change-checks.mjs';
+export { cleanHtml, cleanCss, cleanOps };
+// The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
+// reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
+// checked it already (browserChecked), which then gets only its shape bounded. Each check's time on ctx.checks
+const OWN_KINDS = new Set(['style', 'content', 'attr']);
+function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(req)) return timed(ctx, 'cleanOps', () => cleanOps(raw, held));
+  return timed(ctx, 'cleanOps:browser', () => { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > 200 || JSON.stringify(raw).length > 400000) return { error: 'the change is too large to keep' };
+    const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
+    return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
@@ -132,32 +143,6 @@ const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null,
 // the site (the block's code), or the site's shared styles on every page. Changes at the last two levels are kept for the site, not the page,
 // so every page of the site applies them on load: an EDS page's site is <org>/<site>; one made on a version branch (sl-*) stays with that
 // branch's pages (<org>/<site>@<ref>) while main's show on every branch; elsewhere the hostname. One store per space, like the threads.
-// ops a client posts (edit/keep, proposal/tune): an op the server already holds for that change passes as it is
-// (Stardust's own inserts, moves and scripts stay in a tuned change); anything else must be one of the three kinds the overlay writes by hand,
-// strings only and sized: a style, words in place, an image's attributes. Never a new script, a move, or markup that runs.
-const OP_ATTR = /^(src|srcset|alt|title|width|height|sizes|loading)$/; const OP_SEL = (v) => typeof v === 'string' && v.length > 0 && v.length <= 600 && !/[{};<]/.test(v);
-// words edited in place are inline text: an allow-list of tags and attributes, read tag by tag (a pattern that looks for what runs is always one
-// spelling behind); a link goes to a web address, a path or an anchor; no character references in a value that is an address
-const HTML_TAG = /^(a|b|strong|i|em|u|s|small|sub|sup|br|span|mark|code|abbr|cite|q|wbr|time|bdi|bdo)$/; const HTML_URL = /^(https?:\/\/|\/(?!\/)|\.\.?\/|#|mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/;
-export function cleanHtml(html) { if (typeof html !== 'string' || html.length > 20000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return false; let rest = html;
-  rest = rest.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_][\w:-]*(?:\s*=\s*"[^"<>]*")?)*)\s*(\/?)>/g, (m, close, name, attrs) => { if (!HTML_TAG.test(name.toLowerCase())) return m; if (close) return attrs ? m : '';
-    for (const a of attrs.matchAll(/\s+([a-zA-Z_][\w:-]*)(?:\s*=\s*"([^"<>]*)")?/g)) { const k = a[1].toLowerCase(), v = a[2] ?? ''; if (k === 'href') { if (name.toLowerCase() !== 'a' || !HTML_URL.test(v.replace(/&amp;/g, 'A'))) return m; } else if (k === 'style') { if (/url\s*\(|expression|@|\\|javascript|behavior|binding/i.test(v)) return m; } else if (!/^(class|id|title|target|rel|lang|dir|role|datetime|tabindex|itemprop|hreflang|download|name|aria-[\w-]+|data-[\w-]+|daa-[\w-]+)$/.test(k)) return m; }
-    return ''; });
-  return !/[<>]/.test(rest); } // every tag was one of ours, whole and well formed: nothing else with an angle bracket is left
-const CSS_AT = /^(media|supports|keyframes|-webkit-keyframes|container|layer|font-face|property|starting-style|scope)$/;
-export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding/i.test(css)) return false; const bare = css.replace(/\/\*[\s\S]*?\*\//g, ''); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no import, no escapes)
-const OP_URL = (v) => /^(https?:\/\/|\/(?!\/)|\.\.?\/)[^\s"'<>`\\\u0000-\u001f]*$/.test(v);
-export function cleanOps(raw, held = [], max = 200) { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > max) return { error: 'the change has too many parts to keep' }; const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o))); const ops = []; let size = 0;
-  for (const o of raw) { if (!o || typeof o !== 'object') return { error: 'the change has a part that is not an op' }; const js = JSON.stringify(o); size += js.length; if (size > 400000) return { error: 'the change is too large to keep' };
-    if (have.has(js)) { ops.push(o); continue; }
-    if (o.op === 'style') { if (!cleanCss(o.css)) return { error: 'the style of the change cannot be kept' }; ops.push({ op: 'style', css: o.css }); continue; }
-    if (o.op === 'content') { if (!OP_SEL(o.target) || !cleanHtml(o.html)) return { error: 'the words of the change cannot be kept' }; ops.push({ op: 'content', target: o.target, html: o.html }); continue; }
-    // an image's attributes: the target is a picture's part by its selector (never a frame, a script or an embed), an address is a web address or a path
-    if (o.op === 'attr') { const set = o.set && typeof o.set === 'object' ? o.set : {}; const rm = Array.isArray(o.remove) ? o.remove : []; const val = (k, v) => typeof v === 'string' && v.length <= 2000 && (k === 'src' ? OP_URL(v) : k === 'srcset' ? v.split(',').every((c) => OP_URL(c.trim().split(/\s+/)[0] || '') && /^[\w.]*$/.test(c.trim().split(/\s+/).slice(1).join(''))) : !/[<>"`\\\u0000-\u001f]/.test(v));
-      if (!OP_SEL(o.target) || /(^|[^\w-])(i?frame|embed|object|script|link|meta|base|form|input|a)($|[^\w-])/i.test(o.target.replace(/[.#][\w-]+|\[[^\]]*\]/g, ' ')) || !Object.entries(set).every(([k, v]) => OP_ATTR.test(k) && val(k, v)) || !rm.every((k) => typeof k === 'string' && OP_ATTR.test(k))) return { error: 'the image of the change cannot be kept' };
-      ops.push({ op: 'attr', target: o.target, set, ...(rm.length ? { remove: rm } : {}) }); continue; }
-    return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; }
-  return { ops }; }
 // variant: one variant of the block, its classes on the block element; kept to them by construction (scope.mjs). A look made in Stardust is a
 // variant of one class, with what it is for (`look`): the canvas shows it on a copy of the instance it started from (`from`, that one's classes).
 // new (only on a request, { fresh: true }): a new look of the block, from the pinned instance (`classes`, its own); the answer names it
@@ -816,7 +801,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // A block or site reach puts the change in the site's list as a Stardust change would (siteEdit), and takes it out again when it goes
   if (route === 'edit/keep') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
     const eid = String(body.entryId || ''), prid = String(body.proposalId || ''); if (!/^ed[a-z0-9]{4,24}$/.test(eid) || !/^pe[a-z0-9]{4,24}$/.test(prid)) return err('the edit needs its ids');
-    const lines = (Array.isArray(body.lines) ? body.lines : []).map((l) => clip(l, 160)).slice(0, 40); const held = t.entries.find((x) => x.id === eid)?.proposal?.ops; const cl = cleanOps(body.ops, held); if (cl.error) return err(cl.error, 400); const reach = reachOf(body.reach); const ops = scopeOps(cl.ops, reach);
+    const lines = (Array.isArray(body.lines) ? body.lines : []).map((l) => clip(l, 160)).slice(0, 40); const held = t.entries.find((x) => x.id === eid)?.proposal?.ops; const reach = reachOf(body.reach); const cl = keptOps(ctx, req, body.ops, held, !!reach); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, reach);
     const site = (add) => siteEdit(ctx, body.url, (l) => [...l.filter((c) => c.proposalId !== prid), ...add]);
     if (!ops.length) { t.entries = t.entries.filter((x) => x.id !== eid); await saveThreads(ctx, pid, threads); await site([]); return ok({ thread: t, entry: null }); }
     let e = t.entries.find((x) => x.id === eid); if (!e) { e = { id: eid, author: 'designer', at: now() }; t.entries.push(e); }
@@ -832,7 +817,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const tuners = tunerList(body.tuners, 12, [], cleanHtml); // a Stardust entry may take a set made on the page (words, an image)
     if (!tuners.length) { delete e.tuners; delete e.tuned; e.updatedAt = now(); await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); } // a set retired (its change was replaced)
     e.tuners = tuners; e.tuned = (Array.isArray(body.tuned) ? body.tuned : []).map((l) => clip(l, 120)).slice(0, 12); e.updatedAt = now();
-    if (Array.isArray(body.ops)) { let pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null; let fresh = false; const cl = cleanOps(body.ops, [...(pr?.base || []), ...(pr?.ops || [])]); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, pr?.reach || reachOf(body.reach));
+    if (Array.isArray(body.ops)) { let pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null; let fresh = false; const cl = keptOps(ctx, req, body.ops, [...(pr?.base || []), ...(pr?.ops || [])], !!(pr?.reach || reachOf(body.reach))); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, pr?.reach || reachOf(body.reach));
       if (!pr) { const id = String(body.proposalId || ''); if (!/^pt[a-z0-9]{4,24}$/.test(id)) return err('the tuned change needs its id'); const reach = reachOf(body.reach); pr = e.proposal = { id, ops, base: [], note: 'Tuned by hand', kind: 'tuned', shown: true, ...(reach ? { reach } : {}) }; fresh = true; }
       else { if (!pr.base) pr.base = pr.ops; pr.ops = ops; } // Stardust's ops are the server's own: the first tuning keeps them as the base
       pr.tuned = e.tuned.length > 0; if (pr.tuned && !/ · tuned$/.test(pr.note || '')) pr.note = `${pr.note || 'Change'} · tuned`; else if (!pr.tuned) pr.note = String(pr.note || '').replace(/ · tuned$/, '');
