@@ -46,7 +46,9 @@ export function blockFriction(bundles, { block, domain = '', paths = [], days = 
 // the copy's pages on the live site: as the page's own path is mapped (the same prefix), each copy path by its live path
 export function livePaths(copyPage, livePage, paths) { const own = String(copyPage || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'; const live = String(livePage || '/');
   const prefix = own !== '/' && live.replace(/\.html$/, '').endsWith(own) ? live.replace(/\.html$/, '').slice(0, -own.length) : own === '/' ? live.replace(/\.html$/, '').replace(/\/(index)?$/, '') : '';
-  return new Map((paths || []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 60).map((x) => [`${prefix}${x}`.replace(/\/\/+/g, '/').replace(/(.)\/$/, '$1'), x])); }
+  // (a copy that keeps the production's prefix in its other pages' paths, its home at / for the production's /en-us: those paths as they are)
+  const liveOf = (x) => (prefix && (x === prefix || x.startsWith(`${prefix}/`)) ? x : `${prefix}${x}`);
+  return new Map((paths || []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 60).map((x) => [liveOf(x).replace(/\/\/+/g, '/').replace(/(.)\/$/, '$1'), x])); }
 // a whole read: the views per copy page, its 30 most viewed, the friction over them (its own and nearby)
 export function blockRead(views, { block, domain, copyOf, days, at }) { const byLive = viewsByPath(views); const byCopy = Object.fromEntries(Object.entries(byLive).filter(([p]) => copyOf.has(p)).map(([p, v]) => [copyOf.get(p), Math.round(v)]));
   const pages = blockPagesOf({ [block]: [...copyOf.values()] }, block, byCopy); const liveOf = new Map([...copyOf].map(([l, c]) => [c, l]));

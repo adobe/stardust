@@ -1622,12 +1622,16 @@
   // once if it has not come, else as it is (measured half-drawn, a block without its styles spills: not the draft's fault)
   // (a frame whose page shows no draft at all, its page loaded again since, is drawn again at once rather than after the wait)
   async function pvDrawnDoc(v) { const doc = () => { try { return pvWin(v.path)?.document || null; } catch { return null; } }; if (!v.draft) return doc();
-    const el = () => [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === v.path); let redrawn = 0;
-    for (let i = 0; i < 30; i += 1) { const d = doc(); if (d?.__slDrawn && d.querySelector('main > [data-sl-sec]')) { await pause(600); return d; }
+    const el = () => [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === v.path); let redrawn = 0, reloads = 0, last = -99, end = 30;
+    for (let i = 0; i < end; i += 1) { const d = doc(); if (d?.__slDrawn && d.querySelector('main > [data-sl-sec]')) { await pause(600); return d; }
+      // a page in the frame that is not the site's (no main: the copy's login proxy answers a page too heavy for it with its own, a 429 or
+      // its sign-in): the frame's page loaded again after a pause (twice at most), and the wait made longer; every load draws the draft
+      if (d?.readyState === 'complete' && !d.querySelector('main')) { v._framePage = (d.title || d.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (reloads < 2 && i - last >= 6) { reloads += 1; last = i; end += 40; await pause(3000 * reloads); try { d.defaultView.location.reload(); } catch {} continue; } }
       if ((i === 14 || (i >= 4 && d?.readyState === 'complete' && d.querySelector('main') && !d.querySelector('main > [data-sl-sec]'))) && redrawn < 2 && el()) { redrawn += 1; await pvDrawDraft(el()).catch((e) => { v._undrawnWhy = String(e?.message || e).slice(0, 160); }); } await pause(500); }
     return doc(); }
   // why a draft could not be checked, in a few words (the gate says it)
-  const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? 'its frame has no page' : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : 'its frame shows the page without the draft');
+  const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? `its frame shows another page than the site's${v._framePage ? ` ("${v._framePage}")` : ''}, loaded again and still so` : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : 'its frame shows the page without the draft');
   async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const orig = pvOrigSections(base); const all = new Set(orig.flatMap((x) => [...x]));
     const om = pvWin(base)?.document.querySelector('main'); await pvPicturesSettled(om); await pvGrown(base); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
     for (const v of vs) { const doc = await pvDrawnDoc(v); const it = bad.get(v.slug) || { looks: new Map(), blocks: new Set(), sections: new Set(), why: [], undrawn: false }; const mine = pvMadeFor(v, made); const inPiece = [];
@@ -5712,7 +5716,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // server kept is used. Read once per block and tab
   const CVE = new Map();
   function cvEvidence(block) { if (CVE.has(block)) return CVE.get(block); const p = (async () => { await cvBlockItems().catch(() => null); const where = (CV.where?.[block] || []).slice(0, 30);
-      let here = true; if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) { here = false; await api('block/evidence/keep', { block, findings: r.findings, nearby: r.nearby || [], pages: r.pages, views: r.views }).catch(() => null); } }
+      let here = true; if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r?.error) console.warn('[stardust live] block evidence', r.error); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) { here = false; await api('block/evidence/keep', { block, findings: r.findings, nearby: r.nearby || [], pages: r.pages, views: r.views }).catch(() => null); } }
       // (no extension, or no key there: the server reads it when it holds the site's key)
       return api('block/evidence', { block, ...(here ? { read: true } : {}) }).catch(() => null); })(); CVE.set(block, p); return p; }
   // the block's changes on this site as its code would hold them: its new looks (class, CSS, behaviour) and its revisions (CSS at block reach)
