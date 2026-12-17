@@ -5235,7 +5235,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
     const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
     const findings = []; for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); }
-    fr.style.width = '1440px'; return { instances: inst.length, findings: [...new Set(findings)] }; }
+    fr.style.width = '1440px'; await pause(300); try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
+    return { instances: inst.length, findings: [...new Set(findings)] }; }
   async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
