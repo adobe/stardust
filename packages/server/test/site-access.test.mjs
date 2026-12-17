@@ -155,6 +155,10 @@ describe('a person\'s own store', () => {
     await mine.put(`views:${PID}`, [1]); assert.deepEqual(await base.get(`views:${PID}:${me}`), [1]); assert.equal(await base.get(`views:${PID}`), null); assert.deepEqual(await mine.get(`views:${PID}`), [1]);
     await mine.delete(`views:${PID}`); assert.equal(await base.get(`views:${PID}:${me}`), null);
     assert.equal(personalStore(base, { me: '' }), base); assert.equal(personalStore(mine, { me }), mine, 'not wrapped twice');
+    // a host that names its keys otherwise (files, with _ for :): a name it listed is read and deleted by that name, as retention does
+    const files = new Map([[`threads_${PID}_sp_ben001`, '[1]'], ['authsess_as_1', '{}']]); const lossy = { lossy: true, get: async (n) => (files.has(n) ? JSON.parse(files.get(n)) : null), put: async (n, v) => { files.set(n, JSON.stringify(v)); }, delete: async (n) => { files.delete(n); }, list: async () => [...files.keys()] };
+    const view = personalStore(lossy, { me, space: 'sp_ben001' }); assert.equal(await view.get(`threads_${PID}_sp_ben001`), null, 'not before the store listed it'); const names = await view.list('');
+    assert.deepEqual(await view.get(names[0]), [1]); await view.delete(names[0]); await view.delete(names[1]); assert.equal(files.size, 0);
   });
   test('a space named to look like a page, a block or a device gives no way into a shared key', async () => {
     const me = await personalId('U_BEN');

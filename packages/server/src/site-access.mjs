@@ -75,9 +75,14 @@ export const GLOBAL = /^(authsess|img|board|ref|figma|figma-page|figma-img|figma
 const OWN_SPACE = /^sp_[a-z0-9]{4,37}$/i;
 export function personalStore(store, { me, space = '' } = {}) { if (!store || !PERSONAL_ID.test(me || '')) return store; if (store.personal === me) return store;
   const tail = `:${me}`; const mine = OWN_SPACE.test(space) ? `:${space}` : null;
-  const k = (key) => { const s = String(key); return GLOBAL.test(s) || s.endsWith(tail) || (mine && s.endsWith(mine)) ? s : `${s}${tail}`; };
+  // (a name the store itself listed is the store's own name for a key, which a host may write otherwise than the key, the Node host's files
+  // for one: read or deleted by that name, it is taken as it is. Only what deletes or lists a person's own does that: retention.mjs, which
+  // keeps to the names of the person's own browsers and id)
+  const listed = new Set();
+  const k = (key) => { const s = String(key); return GLOBAL.test(s) || s.endsWith(tail) || (mine && s.endsWith(mine)) || listed.has(s) ? s : `${s}${tail}`; };
   const view = { ...store, personal: me, shared: store, keyOf: k, get: (key) => store.get(k(key)), put: (key, v, o) => store.put(k(key), v, o),
-    ...(typeof store.delete === 'function' ? { delete: (key) => store.delete(k(key)) } : {}) };
+    ...(typeof store.delete === 'function' ? { delete: (key) => store.delete(k(key)) } : {}),
+    ...(typeof store.list === 'function' ? { list: async (...a) => { const names = await store.list(...a); for (const n of names) listed.add(n); return names; } } : {}) };
   view.mine = view; return view; } // (mine: the view itself, so a copy of it made elsewhere is not taken for it: unscoped)
 // the store under a request's views of it (a person's own, a retained one: retention.mjs), for a host or a test that hands the same ctx to
 // more than one request: each request's view is made from the store itself, never from the last request's
