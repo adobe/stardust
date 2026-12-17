@@ -66,6 +66,23 @@ export function codeFiles({ blocks = [], looks = [], revisions = [] } = {}) { co
   for (const l of ls) { files.add(`blocks/${l.block}/${l.block}.css`); files.add(`design/components/${l.block}.json`); files.add(`design/components/${l.block}.md`); }
   return [...files]; }
 
+// What that code is, part by part, for the person to read before they say yes (the confirmation card): each file with what it gets (a new
+// file whole; for a file the site has, what is added to it) and whether it is a script, code that runs in the browser of everyone who
+// opens a page that uses it. Made from the same blocks, looks and revisions the write is pinned to, in the order codeFiles lists them; a
+// long text is cut, and said so
+export const PART_MAX = 20000; const PARTS_MAX = 300000;
+const partText = (t) => { const x = String(t ?? ''); return x.length > PART_MAX ? `${x.slice(0, PART_MAX)}\n… (${x.length - PART_MAX} more characters)` : x; };
+export function codeParts({ blocks = [], looks = [], revisions = [] } = {}) { const made = madeOf(blocks); const ls = looksOf(looks); const parts = new Map();
+  const add = (path, state, text, script = false) => { const had = parts.get(path); if (had) { had.text = partText(`${had.text}\n\n${text}`); had.script = had.script || script; } else parts.set(path, { path, state, script, text: partText(text) }); };
+  for (const r of revisionsOf(revisions)) { if (r.css.trim()) add(`blocks/${r.block}/${r.block}.css`, 'changed', r.css.trimEnd());
+    if (r.ops?.length) { const scripts = r.ops.filter((o) => o.op === 'script').map((o) => String(o.js || '').trimEnd()); const plain = r.ops.filter((o) => o.op !== 'script');
+      add(`blocks/${r.block}/${r.block}.js`, 'changed', [...scripts, plain.length ? `/* changes made on the decorated block, replayed after it is decorated */\n${JSON.stringify(plain, null, 2)}` : ''].filter(Boolean).join('\n\n'), true); } }
+  for (const b of made) { add(`blocks/${b.name}/${b.name}.js`, 'new', b.js.trimEnd(), true); if (b.css) add(`blocks/${b.name}/${b.name}.css`, 'new', b.css.trimEnd()); add(`design/components/${b.name}.json`, 'new', madeContract(b).trimEnd()); if (b.md) add(`design/components/${b.name}.md`, 'new', b.md.trimEnd()); }
+  for (const l of ls) { add(`blocks/${l.block}/${l.block}.css`, 'changed', l.css.trimEnd()); add(`design/components/${l.block}.json`, 'changed', `the ${l.class} look, declared`); add(`design/components/${l.block}.md`, 'changed', `the ${l.class} look, described`); }
+  let room = PARTS_MAX; return [...parts.values()].map((x) => { const text = x.text.length > room ? `${x.text.slice(0, Math.max(0, room))}\n… (cut)` : x.text; room -= text.length; return { ...x, text }; }); }
+// the scripts among them: { path, state: new | changed }
+export const codeScripts = (parts) => (Array.isArray(parts) ? parts : []).filter((x) => x?.script).map((x) => ({ path: x.path, state: x.state }));
+
 // A version of a page (a changed page, docs/VERSIONS.md "Versions in EDS"): its branch sl-<slug> and its document in the DA folder /<slug>/,
 // the page itself untouched until promoted; it opens at https://sl-<slug>--<site>--<org>.aem.page/<slug>/<the page's path>
 export function versionOf(site, name, page) { const b = branchOf(site, name); const doc = !page || page === '/' ? '/index' : String(page).replace(/\.html$/, '').replace(/\/$/, '/index');
