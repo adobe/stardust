@@ -99,14 +99,34 @@ describe('the data view of a copy, said in its own blocks', () => {
   test('its findings name the block and its words; the devices are said where they differ; nothing says "0% of views saw it"', () => {
     const fs = findingsOfData({ ...d, source: { domain: 'www.example.com', path: '/loans' } }); assert.deepEqual(checkFindings(fs), []); const reach = fs.filter((f) => f.kind === 'reach');
     assert.equal(reach[0].says, 'hero-loans ("Home loans"): 100% of views saw it, 0% clicked in it');
-    assert.equal(reach[1].says, 'rate-cards ("Rates that reward you"): 12% of views saw it, 12% clicked in it; on phones 4% saw it, 4% clicked in it, on desktops 23% saw it, 23% clicked in it');
+    // (4 views clicked something that could not be placed: it may lie in the rates, so 12% is a floor, 16% the most, and it is estimated)
+    assert.equal(reach[1].says, 'rate-cards ("Rates that reward you"): between 12% and 16% of views saw it, 12% clicked in it; on phones 4% saw it, 4% clicked in it, on desktops 23% saw it, 23% clicked in it');
+    assert.deepEqual([reach[0].strength, reach[1].strength], ['measured', 'estimated']); assert.ok(reach[1].numbers.some((x) => x.name === 'saw at most' && x.value === 0.16));
     assert.deepEqual(reach[1].where, { site: 'www.example.com', page: '/loans', block: 'rate-cards', text: 'Rates that reward you', selector: 'main > div:nth-child(2) > .rate-cards-wrapper > .rate-cards' });
-    assert.ok(reach[1].numbers.some((x) => x.name === 'saw' && x.label === 'phones' && x.value === 0.04 && x.sampled === 56) && reach[1].numbers.some((x) => x.name === 'saw the block above' && x.value === 1));
+    assert.ok(reach[1].numbers.some((x) => x.name === 'saw' && x.label === 'phones' && x.value === 0.04 && x.sampled === 56));
+    // where visitors stop is said of the block they see, at its surest: the fewest that saw it against the most that may have gone on
+    const stop = reach.find((f) => f.says.startsWith('Few visitors')); assert.equal(stop.says, 'Few visitors go on past hero-loans ("Home loans"): 100% of views saw it, between 12% and 16% saw anything below it');
+    assert.equal(stop.where.block, 'hero-loans'); assert.equal(stop.strength, 'estimated'); assert.deepEqual(stop.measure.locate, { block: 'rate-cards' });
     assert.doesNotMatch(said(fs), /[^0-9]0% of views saw it/); assert.ok(fs.some((f) => f.kind === 'audience' && f.who.device === 'mobile'), 'a device is a dimension of a finding'); });
   test('where the visits saw pictures this page does not have, a block\'s reach is the least it can be, and said so', () => {
     const some = dataView(packFor([...times(8, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg'] })), ...times(2, () => view([], { media: ['a-picture-the-copy-lost.jpeg', 'logo.svg'] }))]), { page: index });
-    assert.equal(some.facts.unseen, 0.2); const f = findingsOfData({ ...some, source: { domain: 'www.example.com', path: '/loans' } }).find((x) => x.kind === 'reach');
+    assert.equal(some.facts.unseen, 0.2); assert.deepEqual([some.sections[0].saw, some.sections[0].most], [0.8, 1]); const f = findingsOfData({ ...some, source: { domain: 'www.example.com', path: '/loans' } }).find((x) => x.kind === 'reach');
     assert.equal(f.strength, 'estimated'); assert.match(f.says, /^hero-loans \("Home loans"\): at least 80% of views saw it/); });
+  test('a block with no reading of its own is not listed: its number would be another block\'s', () => {
+    // (the questions are seen by nobody on record and clicked by nobody; the legal block below them is clicked: the questions are passed, not read)
+    const page = pageIndexOf({ blocks: [...PAGE().blocks.slice(0, 3), { block: 'legal', text: 'Important information', selector: 'main .legal', links: [{ to: '/terms', text: 'Terms' }], media: [], heads: [] }] });
+    const v = dataView(packFor([...times(20, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg'] })), ...times(5, () => view([['a.terms', '/terms.html']], { media: ['couple-outside-their-new-house-16-9.jpeg', 'woman-reading-on-a-sofa-4-3.jpeg'] }))]), { page });
+    assert.deepEqual(v.sections.map((x) => [x.block, x.saw, x.most]), [['hero-loans', 1, undefined], ['rate-cards', 0.2, undefined], ['legal', null, undefined]], 'the questions between them have no row; nothing is recorded as seen as far down as the legal block, only clicked'); });
+  test('a part that could not be placed widens only the blocks it may lie in: one seen by every view that saw an earlier block\'s part comes before it', () => {
+    // (a second hero picture the copy does not describe, seen by every view that saw the rates' picture and by more: it lies above the rates)
+    const views = [...times(60, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg'] })), ...times(30, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg', 'second-slide-of-the-hero.jpeg'] })),
+      ...times(10, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg', 'second-slide-of-the-hero.jpeg', 'woman-reading-on-a-sofa-4-3.jpeg'] }))];
+    const page = pageIndexOf({ blocks: [PAGE().blocks[0], { ...PAGE().blocks[1], media: [{ file: 'm1.jpg', alt: 'Woman reading on a sofa' }, { file: 'm2.jpg', alt: 'A chart of rates over time' }] }] });
+    // without anything that says where it is, the lost picture may be in the rates: 10% is a floor, 40% the most
+    assert.deepEqual(dataView(packFor(views), { page }).sections.map((x) => [x.saw, x.most]), [[1, undefined], [0.1, 0.4]]);
+    // a part of the hero that only its viewers saw (a link clicked there by views that had all seen the lost picture): the lost picture comes before it
+    const more = [...views, ...times(6, () => view([['"Apply now"', '/loans/apply.html']], { media: ['couple-outside-their-new-house-16-9.jpeg', 'second-slide-of-the-hero.jpeg'] }))];
+    assert.deepEqual(dataView(packFor(more), { page }).sections.map((x) => [x.saw, x.most]), [[1, undefined], [0.09, undefined]], 'the rates\' number is certain'); });
   test('a view the browser made passes the server\'s check as it is; what does not hold in it is trimmed', () => {
     const kept = dataViewOf(JSON.parse(said(d)), { domain: 'www.example.com', path: '/loans', mapped: true }); assert.deepEqual(kept.sections, d.sections); assert.equal(kept.facts.unplaced, 0.4);
     const bad = dataViewOf({ facts: { views: 10, sampled: 10, unplaced: 7 }, sections: [{ block: 'hero', at: -4, text: 'x'.repeat(500), selector: 5, saw: null, clicked: 0.2, devices: { mobile: { saw: 3, clicked: 0.1, sampled: 5.4 }, tv: { saw: 1 } } }] });
@@ -127,9 +147,15 @@ describe('friction and what could be better, on the page\'s own blocks', () => {
   test('a block is proposed for its reach only where most visitors stop; its words name it; a reading with nothing in it is no opportunity', () => {
     const d = { ...dataView(packFor(VISITS()), { page: index }), source: { domain: 'www.example.com', path: '/loans' } }; const fs = findingsOfData(d);
     const ops = opportunitiesOf(fs, { pid: 'p1', page: '/loans' }); const blocks = ops.filter((o) => o.where.block && !o.who);
-    assert.deepEqual(blocks.map((o) => o.where.block), ['rate-cards'], 'the hero, seen by every view, is what the page is'); 
-    assert.equal(blocks[0].says, 'More visitors get as far as the rate-cards block ("Rates that reward you"): 12% do today, 100% see the block above it.');
-    assert.equal(blocks[0].size.visits, 0.88); assert.equal(blocks[0].where.text, 'Rates that reward you'); assert.match(blocks[0].where.selector, /rate-cards$/);
+    assert.deepEqual(blocks.map((o) => o.where.block), ['hero-loans'], 'said of the block visitors see, not of the one they do not reach');
+    assert.equal(blocks[0].says, 'More visitors go on past the hero-loans block ("Home loans"): 100% see it, between 12% and 16% see anything below it.');
+    assert.equal(blocks[0].size.visits, 0.84, 'its size at its surest'); assert.equal(blocks[0].where.text, 'Home loans'); assert.match(blocks[0].where.selector, /hero-loans$/); assert.equal(blocks[0].strength, 'estimated');
+    assert.match(blocks[0].baseline.label, /rate-cards/); assert.equal(blocks[0].baseline.now, 0.12);
+    // a floor proposes nothing: many views saw a picture that could not be placed, which may lie in the rates (10% saw them for sure, up to 90%)
+    const floor = { ...dataView(packFor([...times(10, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg', 'woman-reading-on-a-sofa-4-3.jpeg'] })), ...times(80, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg', 'a-picture-the-copy-lost.jpeg'] })), ...times(10, () => view([], { media: ['couple-outside-their-new-house-16-9.jpeg'] }))]), { page: index }), source: { domain: 'www.example.com', path: '/loans' } };
+    assert.deepEqual(floor.sections.map((x) => [x.block, x.saw, x.most]), [['hero-loans', 1, undefined], ['rate-cards', 0.1, 0.9]]); const ff = findingsOfData(floor);
+    assert.ok(ff.some((f) => f.says.startsWith('rate-cards ("Rates that reward you"): between 10% and 90% of views saw it')) && !ff.some((f) => f.says.startsWith('Few visitors')), 'shown as it is, no stop said');
+    assert.deepEqual(opportunitiesOf(ff, { pid: 'p1', page: '/loans' }).filter((o) => o.where.block && !o.who), [], 'and nothing proposed from it');
     assert.ok(ops.some((o) => o.who?.label === 'Phone visitors from Facebook'), 'a group that behaves unlike the page stays an opportunity');
     const none = opportunitiesOf([{ id: 'f_zero0001', source: { kind: 'optel', id: 'x' }, kind: 'reach', says: 'old: 0% of views saw it, 0% clicked in it', where: { block: 'old' }, strength: 'measured', numbers: [{ name: 'saw', value: 0, of: 'views', sampled: 10 }, { name: 'clicked', value: 0, of: 'views', sampled: 10 }] }], { pid: 'p1' });
     assert.deepEqual(none, []); });
