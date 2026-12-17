@@ -2175,7 +2175,7 @@
       : run.output === 'changed-page' ? [{ key: `todo:${Date.now().toString(36)}:${i}`, run: i, name: run.name, what: 'A changed page' }]
         : [{ key: `todo:block:${run.block}`, run: i, block: run.block, name: run.name, what: `The ${run.block} block, on every page that uses it: open its board to make it`, href: href(run) }]));
     PV.todo = [...(PV.todo || []).filter((t) => t.block && !fresh.some((f) => f.key === t.key)), ...fresh]; pvTodoKeep();
-    for (const a of ticked) { a.tick = false; a.chosen = true; } AC.split = null; pvActsDraw(); cvPropsSet(true); bdRender(); if (BD.fit) { bdFitTo(); bdApply(); }
+    for (const a of ticked) { a.tick = false; a.chosen = true; } AC.split = null; AC.sel = null; pvActMark(); pvActsDraw(); cvPropsSet(true); bdRender(); if (BD.fit) { bdFitTo(); bdApply(); }
     try { for (const [i, run] of r.runs.entries()) { if (run.output === 'block' || forwardedOut) continue; PV.doing = i;
       await pvRun({ text: run.text, ...(run.n ? { n: run.n } : {}), ...(run.output === 'changed-page' ? { output: 'changed-page' } : {}), intents: run.intents, only: run.findings });
       PV.todo = (PV.todo || []).filter((t) => t.block || t.run !== i); PV.doing = null; bdRender(); } }
