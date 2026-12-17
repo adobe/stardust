@@ -111,6 +111,24 @@ any draft; the site's documents are never written.
   words in the tooltip; its tools: Open (in a tab of its own, `?sl-mig=<draft>:<path>`, the page drawn as migrated), Approve, Delete. A page
   type's tools add "Migrate its page". On a page, with a project open, the menu has "Migrate this page": migrated, then drawn there.
 
-## Still to come
+## Pushed
 
-The push to a design branch with the approved examples, and the prompt for the whole-site run.
+When the draft is right, someone with GitHub access to the site pushes it (`packages/server/src/push.mjs`, `site-write.mjs` `writeDesign`,
+the routes `design/draft/push/plan`, `design/draft/pushed` and `design/draft/prompt`): from the Design system dialog ("Push to a design
+branch") or the project's board (the system node's tool).
+
+- **Who**: the server's own access check (the site's memory: push access to the site's repository, checked with GitHub with the token the
+  extension sends); without it the plan is refused in plain words. Everyone on the site sees the prompt.
+- **What the branch holds**: the draft's `design/` (its text files: DESIGN.md, tokens, contracts, context), the CSS it drives added to the
+  site's stylesheets (its tokens' custom properties and its part of `styles/styles.css`, then each block's stylesheet it adds to: the site's
+  own CSS kept, the draft's part after it, marked with the draft's name and version), and each approved example as
+  `design/examples/<page type>.html`. Nothing that runs: no script, no picture in `design/`, no example or CSS that runs or loads something.
+- **Where**: one commit on `sl-design-<name>`, from the site's ref, with a pull request for the site's code owner. Pushed again, the branch is
+  written again from the ref (still one commit) and its pull request kept; a branch of that name Stardust did not make is refused.
+- **How**: the extension's background writes it, with the person's GitHub token, once they say yes in its card (the branch, the files, the
+  examples, as whom; the grant pins the files); without the extension's write path, a deployment's server writes it with the token sent
+  on that call. The server then keeps the push (D1 `draft_pushes`): the branch, its pull request, the version, who, which way.
+- **The prompt for the whole site**: the rest of the site is migrated with the stardust skills, a long task Stardust Live does not run itself.
+  The prompt is filled with the project's facts (the site, the design branch, the page types with the page that stands for each, the
+  approved one first) and shown in the dialog for copying into Claude Code or another agent. Its setup lines are the default's, or a
+  deployment's own (a module's `promptSetup`).

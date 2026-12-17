@@ -83,6 +83,21 @@ describe('the background\'s write operations', () => {
     assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'rules', rules: ['', '#'] } })).code, 'bad_plan');
     const d = await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.equal((await run(w, 'writeRules', { grant: d.grant, rules: ['No sticky bars on phones'] })).code, 'not_confirmed'); });
 
+  test('a redesign pushed: the card shows its branch, files and examples, GitHub only, the files pinned; a branch Stardust did not make refused', async () => {
+    const files = [{ path: 'design/DESIGN.md', content: '# Warm\n' }, { path: 'styles/styles.css', content: ':root { --x: 1px; }\n', append: true }, { path: 'design/examples/home.html', content: '<body><header></header><main><div>Hi</div></main><footer></footer></body>\n' }];
+    const plan = { kind: 'design', name: 'Warmer', version: 3, files, examples: [{ type: 'Home', path: '/' }] }; const base = net.f; let taken = false;
+    net.f = async (url, init = {}) => { const u = new URL(url); if (!taken && u.hostname === 'api.github.com' && u.pathname.includes('/git/ref/heads/sl-design-warmer')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET', auth: init.headers?.authorization || null }); return json({ message: 'Not Found' }, 404); } return base(url, init); };
+    await session.remove('adobe'); const w = writes();
+    const c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-design-warmer');
+    assert.deepEqual(said[0].plan.code, { branch: 'sl-design-warmer', files: ['design/DESIGN.md', 'styles/styles.css (added to)', 'design/examples/home.html'], pr: true }); assert.deepEqual(said[0].plan.examples, [{ type: 'Home', path: '/' }]); assert.equal(said[0].plan.github, 'octo');
+    assert.equal((await run(w, 'writeDesign', { grant: c.grant, files: [...files, { path: 'design/x.md', content: 'more' }] })).code, 'not_confirmed', 'only the files the card showed');
+    assert.equal((await run(w, 'writeRules', { grant: c.grant, rules: ['x y z'] })).code, 'not_confirmed', 'a design grant writes no rules');
+    const r = await run(w, 'writeDesign', { grant: c.grant, files, title: 'Design system: Warmer', body: 'b' }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r)); assert.equal(r.branch, 'sl-design-warmer');
+    const tree = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/trees')).body).tree; assert.deepEqual(tree.map((t) => t.path), files.map((f) => f.path)); assert.equal(tree[1].content, ':root { --x: 1px; }\n');
+    assert.ok(net.calls.every((x) => x.host === 'api.github.com'), 'GitHub only'); assert.ok(net.calls.filter((x) => x.auth).every((x) => x.auth === `Bearer ${GH}`));
+    taken = true; const again = await run(w, 'confirmWrites', { plan }); assert.match((await run(w, 'writeDesign', { grant: again.grant, files })).error, /was not made by Stardust Live/);
+    assert.equal((await run(w, 'confirmWrites', { plan: { ...plan, files: [{ path: 'scripts/scripts.js', content: '' }] } })).code, 'bad_plan'); });
+
   test('a target that is not the tab\'s site is refused', async () => {
     const w = writes();
     assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan }, { id: 5, url: 'https://www.example.com/products/' })).code, 'no_site', 'a page off an Edge Delivery site');
