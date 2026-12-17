@@ -5734,7 +5734,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       fr.style.transform = `scale(${z})`; ph.replaceChildren(fr); ph.style.height = ph.style.height || '120px'; }
     return ph; }
   function cvLayout() { if (!CV.stage || !BD.model.length) return; const W = cvW();
-    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.sys) { sysSize(el, n); continue; } if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue;
+    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.sys) { sysSize(el, n); continue; } if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent && !(CV.page && n.pending) ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue; /* (a page's board: a skeleton is as wide as the page frame it becomes) */
       if (n.frame) { const f = n.frame; const h = cvExtent(f); f.h = h; bdSizeBox(cvBox(f), W, w, h);
         if (!n.parent) for (const a of CV.asm || []) bdSizeBox(a.box, W, w, a.h); } }
     bdPlace(); bdApply(); }
