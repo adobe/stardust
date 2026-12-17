@@ -14,7 +14,7 @@
 // of the site's repository keeps the new code (its new blocks and looks), with a pull request for the site's code owner when it is a set's.
 // Plain JavaScript: every request goes through a function the caller hands in (gh, sync), so this module never holds a token. The code a write
 // takes from a client is checked here too (change-checks.mjs codeFindings): whoever writes, nothing is written that would run unchecked.
-import { codeFindings } from './change-checks.mjs';
+import { codeFindings, cssRuns } from './change-checks.mjs';
 import { moduleFindings } from './block.mjs';
 
 export const DA = 'https://admin.da.live'; export const HLX = 'https://admin.hlx.page'; export const GH = 'https://api.github.com';
@@ -249,4 +249,31 @@ export async function writeRules({ site, rules, gh, label = LABEL, day = new Dat
     try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `Design rules: ${next.added.join('; ')}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
     catch (e) { left.push(`the rules are on ${branch}; no pull request could be opened for them (${String(e?.message || e).slice(0, 120)})`); } }
   return { branch, pr, file: DESIGN_MD, added: next.added, left };
+}
+
+// ---------- a redesign's draft design system pushed to a design branch (docs/REDESIGN.md, "Pushed") ----------
+// The draft's design/ (its files as kept), the CSS it drives added to the site's own stylesheets (appended, each part said whose), and the
+// approved examples of its page types as design/examples/<page type>.html, in one commit on Stardust's branch sl-design-<name>, with a pull
+// request for the site's code owner. files: [{ path, content, append }] as the server composed them (push.mjs designFiles), pinned by the
+// card that showed them. A branch of that name Stardust did not make is refused; one it made is written again from the site's ref.
+// design/ holds text a person or an agent reads (no picture, no script: the branch's preview serves them from the site's own address), and an
+// example page holds nothing that runs
+const PUSH_PATH = /^(design\/[A-Za-z0-9_/-]{1,200}\.(md|json|css|html|txt|ya?ml)|styles\/[a-z0-9-]{1,40}\.css|blocks\/([a-z0-9-]{1,60})\/\3\.css)$/;
+export const designPathOk = (p) => PUSH_PATH.test(String(p || '')) && !String(p).includes('..') && !String(p).includes('//');
+const runs = (f) => (/\.html$/.test(f.path) && /<script\b|\son[a-z]+\s*=|javascript:/i.test(f.content)) || (/\.css$/.test(f.path) && cssRuns(f.content));
+export const designFilesOk = (files) => Array.isArray(files) && files.length > 0 && files.length <= 400 && files.every((f) => f && designPathOk(f.path) && typeof f.content === 'string' && f.content.length <= 1_500_000 && !runs(f)) && files.reduce((n, f) => n + f.content.length, 0) <= 6e6;
+export async function writeDesign({ site, name, files, title, body, gh, label = LABEL, day = new Date().toISOString().slice(0, 10) }) {
+  if (!gh) return { error: 'Pushing a design system needs your GitHub token.', status: 428 }; if (!designFilesOk(files)) return { error: 'Those are not files a design system pushes (or something in them runs).', status: 400 };
+  const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const b = branchOf(site, `design ${name}`); if (!b) return { error: 'The design branch has no name.', status: 400 }; const { branch } = b; const left = [];
+  let head = null; try { head = (await gh('GET', `/repos/${repo}/git/ref/heads/${branch}`)).object.sha; } catch (e) { if (e.status !== 404) throw e; }
+  if (head && !MADE_MARK.test((await gh('GET', `/repos/${repo}/git/commits/${head}`)).message || '')) return { error: `The branch ${branch} exists and was not made by ${label}.`, status: 409 };
+  const base = (await gh('GET', `/repos/${repo}/git/ref/heads/${site.ref}`)).object.sha; const baseTree = (await gh('GET', `/repos/${repo}/git/commits/${base}`)).tree.sha;
+  // a stylesheet the draft adds to: the site's own, then the draft's part after it (a stylesheet the site has not: the draft's part alone)
+  const tree = []; for (const f of files) { let content = f.content; if (f.append) { const cur = await ghFile(gh, repo, f.path, base); content = cur ? `${cur.trimEnd()}\n\n${f.content.trim()}\n` : `${f.content.trim()}\n`; } tree.push({ path: f.path, mode: '100644', type: 'blob', content }); }
+  const t = await gh('POST', `/repos/${repo}/git/trees`, { base_tree: baseTree, tree });
+  const commit = (await gh('POST', `/repos/${repo}/git/commits`, { message: `${String(title || `Design system: ${name}`).slice(0, 200)}\n\nSaved from ${label} (${day})`, tree: t.sha, parents: [base] })).sha;
+  if (head) await gh('PATCH', `/repos/${repo}/git/refs/heads/${branch}`, { sha: commit, force: true }); else await gh('POST', `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit });
+  let pr = null; try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: String(title || `Design system: ${name}`).slice(0, 200), head: branch, base: site.ref, body: String(body || '') })).html_url; }
+  catch (e) { if (e.status === 422) { const open = await gh('GET', `/repos/${repo}/pulls?head=${org}:${branch}&state=open`).catch(() => []); pr = open?.[0]?.html_url || null; } if (!pr) left.push(`the design system is on ${branch}; no pull request could be opened for it (${String(e?.message || e).slice(0, 120)})`); }
+  return { branch, pr, files: tree.map((f) => f.path), left };
 }

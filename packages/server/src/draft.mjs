@@ -122,6 +122,8 @@ export const DRAFT_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS draft_coverage (site TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))',
   // the pages migrated to a draft (migrate.mjs): one row per page, its latest migration (the site's own documents are never written)
   'CREATE TABLE IF NOT EXISTS draft_pages (site TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER, status TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id, path))',
+  // the draft's pushes to a design branch (push.mjs): one row each, newest the one that counts
+  'CREATE TABLE IF NOT EXISTS draft_pushes (site TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (site, id, at))',
 ];
 export const FILE_MAX = 1_500_000;
 const hashOf = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -172,6 +174,8 @@ function sqlDrafts(db) {
     async page(site, id, path) { await ensure(db); const r = await q('SELECT data FROM draft_pages WHERE site = ? AND id = ? AND path = ?', site, id, path).first(); return r ? parseJ(r.data, null) : null; },
     async savePage(site, id, m) { await ensure(db); await q('INSERT INTO draft_pages (site, id, path, version, status, at, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site, id, path) DO UPDATE SET version = excluded.version, status = excluded.status, at = excluded.at, data = excluded.data', site, id, m.path, m.version, m.status, m.at, JSON.stringify(m)).run(); },
     async dropPage(site, id, path) { await ensure(db); await q('DELETE FROM draft_pages WHERE site = ? AND id = ? AND path = ?', site, id, path).run(); },
+    async pushes(site, id) { await ensure(db); return (await rows(q('SELECT data FROM draft_pushes WHERE site = ? AND id = ? ORDER BY at DESC LIMIT 20', site, id))).map((r) => parseJ(r.data, null)).filter(Boolean); },
+    async savePush(site, id, v) { await ensure(db); await q('INSERT INTO draft_pushes (site, id, at, data) VALUES (?, ?, ?, ?) ON CONFLICT(site, id, at) DO NOTHING', site, id, v.at, JSON.stringify(v)).run(); },
     async saveCoverage(site, id, v) { await ensure(db); await q('INSERT INTO draft_coverage (site, id, version, at, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(site, id) DO UPDATE SET version = excluded.version, at = excluded.at, data = excluded.data WHERE excluded.version >= draft_coverage.version', site, id, v.version, v.at, JSON.stringify(v.cells)).run(); } };
 }
 
@@ -189,6 +193,8 @@ function kvDrafts(store) {
     page: async (site, id, path) => ((await store.get(`designmig:${site}:${id}`)) || {})[path] || null,
     async savePage(site, id, m) { const k = `designmig:${site}:${id}`; const all = (await store.get(k)) || {}; all[m.path] = m; await store.put(k, all); },
     async dropPage(site, id, path) { const k = `designmig:${site}:${id}`; const all = (await store.get(k)) || {}; delete all[path]; await store.put(k, all); },
+    pushes: async (site, id) => (await store.get(`designpush:${site}:${id}`)) || [],
+    async savePush(site, id, v) { const k = `designpush:${site}:${id}`; await store.put(k, [v, ...((await store.get(k)) || [])].slice(0, 20)); },
     async saveCoverage(site, id, v) { const had = await store.get(`designcov:${site}:${id}`); if (had && had.version > v.version) return; await store.put(`designcov:${site}:${id}`, v); } };
 }
 

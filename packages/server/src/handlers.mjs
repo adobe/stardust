@@ -12,8 +12,9 @@
 // The API, independent of the host: the Node server (packages/node) and the Worker (packages/worker) both call a handler made by
 // createHandler({ auth, modules }). ctx = { store:{get,put}, assets:{json}, llm: the model client (client.mjs) | null, env, waitUntil }.
 //   auth     who is asking (auth.mjs): anonymous by default; a host can plug in its own sign-in
-//   modules  optional features outside the core, each { name, features, overlay?: [add-on scripts], route(kit), open(route), reset(ctx, where) }
-//            (see README); identify names the add-on scripts of the modules whose features are on, and the overlay loads them
+//   modules  optional features outside the core, each { name, features, overlay?: [add-on scripts], route(kit), open(route), reset(ctx, where),
+//            promptSetup?: the setup lines of the whole-site prompt (push.mjs designPrompt) } (see README); identify names the add-on scripts of
+//            the modules whose features are on, and the overlay loads them
 import { pageFor, profilesOf } from './registry.mjs';
 import { buildComments, audienceLine } from './analyse.mjs';
 import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, tunerList, suggestFor } from './llm.mjs';
@@ -42,9 +43,11 @@ import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
+import { branchOf as siteBranchOf } from './site-write.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
 import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
+import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
 import { MIGRATE_SYSTEM, migrateBrief, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
@@ -871,7 +874,7 @@ async function versionName(ctx, pid, patches, views) { const n = `Version ${view
 
 export function createHandler({ auth = anonymous(), modules = [], profiles } = {}) {
   const known = profilesOf(profiles);
-  const provided = new Set(modules.flatMap((m) => m.features || []));
+  const provided = new Set(modules.flatMap((m) => m.features || [])); const promptSetup = modules.map((m) => m.promptSetup).find((x) => typeof x === 'string' && x.trim()) || null;
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
   return async function handle(req, ctx) {
   const { method, route, body = {}, query = {} } = req; ctx.profiles = known;
@@ -1096,6 +1099,22 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
         if (route === 'design/draft/page/remove') { await drafts.dropPage(site, id, path); return ok({ removed: path }); }
         return err('No such route.', 404); }
+      // Pushed (push.mjs; decisions 15, 18, 23): with GitHub access to the site (the site's memory's check), the draft to a design branch: its
+      // design/, the CSS it drives added to the site's stylesheets, the approved examples as design/examples/<page type>.html; written by the
+      // extension's background after its card (or a deployment's server), then told here (design/draft/pushed). design/draft/prompt: the
+      // prompt for the whole-site run with the stardust skills, filled with the project's facts
+      if (route === 'design/draft/push/plan' || route === 'design/draft/pushed' || route === 'design/draft/prompt') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404);
+        const approved = (await drafts.pages(site, id)).filter((m) => m.status === 'approved' && m.type); const branch = siteBranchOf(e, `design ${d.name}`)?.branch;
+        if (route === 'design/draft/prompt') { let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
+          const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
+          return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last?.branch || branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
+        const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : access.why === 'no-push' ? `Pushing a design system needs push access to ${access.repo}: your GitHub account cannot push to it.` : `Pushing a design system needs GitHub access to ${access.repo}: give the extension a GitHub token that can push to it.`, 403);
+        if (route === 'design/draft/push/plan') { const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
+          return ok({ name: d.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
+        const pr = String(body.pr || ''); if (String(body.branch || '') !== branch || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
+        const v = { at: now(), by, branch: body.branch, pr: pr || null, version: Number(body.version) || d.version, via: body.via === 'browser' ? 'browser' : 'server', examples: approved.map((m) => m.path) }; await drafts.savePush(site, id, v);
+        if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'save', changes: [{ what: `${d.name}, version ${v.version}: pushed to ${v.branch}${v.pr ? ' with its pull request' : ''}`, kind: 'design', status: 'saved' }] });
+        return ok({ pushed: v }); }
       // a request in the project (act or ask's design-system reach, the project open): one model call answers the changes, written as a version
       if (route === 'design/draft/ask') { const text = clip(String(body.text || '').trim(), 4000); if (!text) return err('Say what you would like.'); if (!ctx.llm) return err('The project needs the model (no model key on this server).', 503);
         const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404); let answer;
