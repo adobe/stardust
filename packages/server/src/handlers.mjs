@@ -28,6 +28,7 @@ import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
+import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText } from './designer.mjs';
 import { readInput, decide, WHERE } from './intake.mjs';
@@ -120,7 +121,21 @@ async function accessOf(ctx, url) { const repo = repoOf(url); if (!repo) return 
 // what is agreed for the site (its items) and what others with access did there (their records, as the site's), for everyone on the site
 async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
   const [items, recs] = await Promise.all([mem.siteItems(key).catch(() => []), mem.sharedRecords(key, { others }).catch(() => [])]);
-  return { key, items, records: recs.map((r) => { const v = sharedView(r); return v && { ...v, by: r.by }; }).filter(Boolean) }; }
+  return { key, items: await mergedRules(ctx, url, items), records: recs.map((r) => { const v = sharedView(r); return v && { ...v, by: r.by }; }).filter(Boolean) }; }
+// a rule waiting in its pull request that the site's DESIGN.md has already, as Stardust reads it (its pull request merged): merged, said once
+// (the design system says it; the brief leaves it out, the view says it is in DESIGN.md)
+async function mergedRules(ctx, url, items) { if (!items.some((i) => i.status === 'proposed')) return items;
+  const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch(() => null); const text = Object.values(ds?.pack?.design?.sections || {}).join('\n').toLowerCase().replace(/\s+/g, ' '); if (!text) return items;
+  return items.map((i) => (i.status === 'proposed' && text.includes(String(i.says).toLowerCase().replace(/\s+/g, ' ')) ? { ...i, merged: true } : i)); }
+// ---------- taste (taste.mjs): this person's, on every site ----------
+// their signals and decisions, and the questions they answered (a decision keyed q:<question>)
+async function tasteOf(ctx) { const mem = memoryFor(ctx); const [signals, decisions] = await Promise.all([mem.tasteSignals().catch(() => []), mem.tasteDecisions().catch(() => [])]);
+  return { signals, decisions, answered: new Set(decisions.filter((d) => String(d.key).startsWith('q:')).map((d) => d.key.slice(2))) }; }
+// signals of one action kept (those of its source replaced first); a failure never stops the action
+async function keepSignals(ctx, prefix, list) { try { const mem = memoryFor(ctx); await mem.dropSignals({ prefix }); await mem.saveSignals(list); } catch (e) { console.error('[taste]', e?.message || e); } }
+// the looks a variant uses (their class in its document), from its set's looks, and their traits
+async function variantLooks(ctx, pid, set, slug) { const t = (await loadThreads(ctx, pid)).find((x) => x.id === set.threadId); const e = t && [...t.entries].reverse().find((x) => x.variant?.slug === slug);
+  const html = String(e?.variant?.html || ''); return { variant: e?.variant || null, looks: (set.made?.looks || []).filter((l) => l.class && html.includes(l.class)) }; }
 // a run's record: the facts (what was made), their words from a small model call after the run (records.mjs recordWords), the creator's
 // preferences and what they ruled out only from their own words (asked)
 async function keepRun(ctx, page, url, { action, asked, changes, ...rest }) { if (!changes.length) return null;
@@ -162,14 +177,16 @@ async function memoryBrief(ctx, page, url, scope = {}, { since = null, comments 
     const nameOf = (c) => (typeof c.block === 'string' ? c.block : c.block?.name); const all = since ? [] : await siteChanges(ctx, url);
     const site = siteChangesText(reach === 'block' ? all.filter((c) => blocks.includes(nameOf(c))) : all, scope.newPage ? null : page.id);
     const outcomes = (await mem.findings(page.id).catch(() => [])).filter((f) => (f.source?.kind === 'outcome' || f.kind === 'outcome') && (reach !== 'block' || blocks.includes(f.where?.block)));
-    const sm = await siteMemoryOf(ctx, url); const sb = siteBrief({ items: sm.items, records: sm.records, scope: { reach, page: page.id, blocks } });
-    return briefText({ scope: { reach, page: page.id, path: scope.path || pathOf(url), blocks, newPage: !!scope.newPage }, records, since, ledger: led, siteChanges: site, outcomes, siteRules: sb.rules, siteFacts: sb.facts });
+    const sm = await siteMemoryOf(ctx, url); const sb = siteBrief({ items: sm.items.filter((i) => !i.merged), records: sm.records, scope: { reach, page: page.id, blocks } });
+    const tt = await tasteOf(ctx); const taste = tasteLines(tt.signals, tt.decisions, tt.answered, { blocks });
+    return briefText({ scope: { reach, page: page.id, path: scope.path || pathOf(url), blocks, newPage: !!scope.newPage }, records, since, ledger: led, siteChanges: site, outcomes, siteRules: sb.rules, siteFacts: sb.facts, taste });
   } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
 // A comment's part of the brief (its own ledger, the site's pages and changes are the comment memory's, above): the other actions' work on this
 // page and on the element's block (variants, new pages, the board), where each stands now, and what they ruled out or preferred there
 async function actionsBrief(ctx, page, url, block) { try { const records = (await siteRecords(ctx, page, url)).filter((r) => r.action !== 'comment');
-  const sm = await siteMemoryOf(ctx, url); const sb = siteBrief({ items: sm.items, records: sm.records, scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] } });
-  return records.length || sb.rules.length || sb.facts.length ? briefText({ scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] }, records, rules: false, siteRules: sb.rules, siteFacts: sb.facts }) : ''; } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
+  const sm = await siteMemoryOf(ctx, url); const sb = siteBrief({ items: sm.items.filter((i) => !i.merged), records: sm.records, scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] } });
+  const tt = await tasteOf(ctx); const taste = tasteLines(tt.signals, tt.decisions, tt.answered, { blocks: block ? [block] : [] });
+  return records.length || sb.rules.length || sb.facts.length || taste.length ? briefText({ scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] }, records, rules: false, siteRules: sb.rules, siteFacts: sb.facts, taste }) : ''; } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
 // the paths a request names that the site does not have (act or ask: something it cannot read), with the site's closest pages; a path
 // whose page cannot be fetched for another reason (a login, a timeout) is not called unread
 async function unreadPaths(ctx, url, paths = []) { if (!paths.length) return { unread: [], near: [] }; let origin; try { origin = new URL(url).origin; } catch { return { unread: [], near: [] }; }
@@ -875,12 +892,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const eid = String(body.entryId || ''), prid = String(body.proposalId || ''); if (!/^ed[a-z0-9]{4,24}$/.test(eid) || !/^pe[a-z0-9]{4,24}$/.test(prid)) return err('the edit needs its ids');
     const lines = (Array.isArray(body.lines) ? body.lines : []).map((l) => clip(l, 160)).slice(0, 40); const held = t.entries.find((x) => x.id === eid)?.proposal?.ops; const reach = reachOf(body.reach); const cl = keptOps(ctx, req, body.ops, held, !!reach); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, reach);
     const site = (add) => siteEdit(ctx, body.url, (l) => [...l.filter((c) => c.proposalId !== prid), ...add]);
-    if (!ops.length) { t.entries = t.entries.filter((x) => x.id !== eid); await saveThreads(ctx, pid, threads); await site([]); return ok({ thread: t, entry: null }); }
+    if (!ops.length) { t.entries = t.entries.filter((x) => x.id !== eid); await saveThreads(ctx, pid, threads); await site([]); await keepSignals(ctx, `edit:${eid}:`, []); return ok({ thread: t, entry: null }); }
     let e = t.entries.find((x) => x.id === eid); if (!e) { e = { id: eid, author: 'designer', at: now() }; t.entries.push(e); }
     e.text = lines.join('\n') || 'Edited on the page'; e.updatedAt = now(); e.edit = { lines, edits: Math.max(1, Number(body.edits) || lines.length), live: !!body.live };
     e.proposal = { id: prid, ops, note: `Edited on the page: ${lines.slice(0, 3).join('; ')}`, kind: 'edit', shown: e.proposal?.shown ?? true, ...(reach ? { reach } : {}) };
     await saveThreads(ctx, pid, threads);
     await site(reach ? [{ proposalId: prid, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(reach), ops, note: e.proposal.note, shown: e.proposal.shown, at: now() }] : []);
+    // the person's own edit says something of their taste (taste.mjs): each property's before and after, in the edited part's block
+    await keepSignals(ctx, `edit:${eid}:`, signalsOf({ traits: traitsOfLines(lines), source: 'edit', ref: eid, block: t.block || reach?.block || null, site: siteOf(url, ctx.profiles), page: pid }));
     return ok({ thread: t, entry: e }); }
   // tuners (TUNERS.md): the designer tuned a change by hand. The proposal's ops are replaced in place (the first tuning keeps Stardust's ops as
   // `base`), the tuner set keeps its values, the entry its "tuned" lines; never a new entry. A tuners-only answer gets its proposal here, with the
@@ -1126,6 +1145,28 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (route === 'memory/mine') return ok(await mem.mine()); if (method !== 'POST') return err('Forget with a POST.', 405);
     const r = await mem.forget({ all: body.all === true, page: typeof body.page === 'string' ? clip(body.page, 200) : null, kind: body.kind, id: typeof body.id === 'string' ? body.id : null });
     return r.error ? err(r.error) : ok(r); }
+  // Taste (taste.mjs), this person's own on every site: memory/taste → { tendencies, questions }; memory/taste/decide { key, decision: confirm |
+  // decline | edit | delete, says } (confirm: theirs, in the brief as a default; decline: "not me", never proposed again; delete: it and its
+  // signals gone); memory/taste/answer { key, pick: a tendency's key | neither } (a question answered once: the kept one confirmed, the other
+  // retired). Their own preferences and things ruled out (in their records): memory/prefs/edit { record, kind, says, to }, memory/prefs/forget
+  if (route === 'memory/taste') { const tt = await tasteOf(ctx); return ok(tasteView(tt.signals, tt.decisions, tt.answered)); }
+  if (route === 'memory/taste/decide') { if (method !== 'POST') return err('Decide with a POST.', 405); const key = String(body.key || ''); if (!tasteKeyOk(key)) return err('No such tendency.', 404); const mem = memoryFor(ctx); const at = now();
+    const [trait, blk] = key.split('@'); const block = blk === '*' ? null : blk; const tt = await tasteOf(ctx); const had = tt.decisions.find((d) => d.key === key);
+    if (body.decision === 'delete') { await mem.dropTaste(key); await mem.dropSignals({ trait, block }); }
+    else if (body.decision === 'confirm' || body.decision === 'decline') { const now0 = tendencies(tt.signals, tt.decisions).find((x) => x.key === key);
+      await mem.decideTaste({ key, status: body.decision === 'confirm' ? 'confirmed' : 'declined', at, counter: now0?.counter || 0, ...(had?.says ? { says: had.says } : {}) }); }
+    else if (body.decision === 'edit') { const says = String(body.says || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (says.length < 3) return err('Say it in a few words.'); if (had?.status !== 'confirmed') return err('Only your confirmed taste is put in your words.', 409);
+      await mem.decideTaste({ ...had, says }); }
+    else return err('Decide one of: confirm, decline, edit, delete.');
+    const n = await tasteOf(ctx); return ok(tasteView(n.signals, n.decisions, n.answered)); }
+  if (route === 'memory/taste/answer') { if (method !== 'POST') return err('Answer with a POST.', 405); const tt = await tasteOf(ctx); const q = tasteView(tt.signals, tt.decisions, tt.answered).questions.find((x) => x.key === body.key);
+    if (!q) return err('That question is not waiting.', 404); const ds = answerOf(q, String(body.pick || '')); if (!ds) return err('Pick one of its options.'); const mem = memoryFor(ctx); const at = now();
+    const now0 = new Map(tendencies(tt.signals, tt.decisions).map((x) => [x.key, x.counter])); for (const d of ds) await mem.decideTaste({ ...(tt.decisions.find((x) => x.key === d.key) || {}), ...d, counter: now0.get(d.key) || 0 }); await mem.decideTaste({ key: `q:${q.key}`, status: 'answered', at, pick: String(body.pick) });
+    if (page) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: q.key.replace(/[^a-z0-9-]/g, '-').slice(0, 40), says: q.says, answer: { id: String(body.pick).slice(0, 40), title: q.options.find((o) => o.id === body.pick)?.title || '' }, changes: [] });
+    const n = await tasteOf(ctx); return ok(tasteView(n.signals, n.decisions, n.answered)); }
+  if (route === 'memory/prefs/edit' || route === 'memory/prefs/forget') { if (method !== 'POST') return err('Change it with a POST.', 405); const mem = memoryFor(ctx); if (!mem.db) return err('This server keeps no memory database: its memory stays under each browser\'s space.', 409);
+    const to = route === 'memory/prefs/edit' ? String(body.to || '').replace(/\s+/g, ' ').trim().slice(0, 300) : null; if (to != null && to.length < 3) return err('Say it in a few words.');
+    const n = await mem.editPref({ record: String(body.record || ''), kind: body.kind === 'ruled-out' ? 'ruled-out' : 'preference', says: String(body.says || ''), to }); return n ? ok({ changed: n }) : err('No such preference of yours.', 404); }
   if (route === 'views' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ views: await loadViews(ctx, pid) }); }
   // reset = this page from scratch: threads, views, the kept OpTel reads, and the cached pull (the next read pulls the visits again)
   if (route === 'reset') { const bad = needPage(); if (bad) return bad; await saveThreads(ctx, pid, []); await saveViews(ctx, pid, []); await memoryFor(ctx).clearDecisions(pid); await ctx.store.put(`fixes:${sp(ctx, pid)}`, null);
@@ -1314,6 +1355,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const path = v.path.replace(/[^/]+$/, slug); const nv = { ...e.variant, slug, path, title: `${v.title || v.slug} (copy)`, callId: mkId('c') }; delete nv.replacedBy;
     t.entries.push({ id: mkId('e'), author: 'stardust', text: `${nv.title}: a copy of ${v.slug}.`, at: now(), variant: nv, node: `variant:${path}`, from: e.from || null }); await saveThreads(ctx, pid, threads);
     set.variants.push({ ...(({ html, callId, plan, ...x }) => x)(nv), draft: true }); await ctx.store.put(varKey(ctx, pid), sets); return ok({ sets: sets.map(({ doc, ...st }) => st), slug, path }); }
+  // the one optional tap after a draft is taken off the board: why (not-my-taste: a counterexample of its looks; not-now, broken: said, nothing
+  // learned of taste). Its record says why in those words; a discard without it stays a fact about that draft only
+  if (route === 'variants/why') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
+    const why = ['not-my-taste', 'not-now', 'broken'].includes(body.why) ? body.why : null; if (!why) return err('Why is one of: not-my-taste, not-now, broken.');
+    const { variant, looks } = await variantLooks(ctx, pid, set, String(body.slug || '')); if (!variant) return err('no such variant', 404); if (set.variants.some((x) => x.slug === variant.slug)) return err('It is still on the board.', 409);
+    await keepRecord(ctx, page, url, { action: 'variants', step: 'discard', intent: set.intent?.id, ref: { set: set.id, thread: set.threadId }, changes: [{ ...variantChange(variant), status: 'discarded', why: { 'not-my-taste': 'not my taste', 'not-now': 'not now', broken: 'it was broken' }[why] }] });
+    if (why === 'not-my-taste') for (const l of looks) await keepSignals(ctx, `not-my-taste:${set.id}:${variant.slug}:${l.class}:`, signalsOf({ traits: traitsOfCss(l.css), source: 'not-my-taste', ref: `${set.id}:${variant.slug}:${l.class}`, polarity: -1, block: l.block, site: siteOf(url, ctx.profiles), page: pid }));
+    return ok({ why, looks: looks.length }); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
     const drafts = new Set(set.variants.filter((v) => v.draft).map((v) => v.path)); // to record the ones this call saves
     // saved: no longer a draft; who wrote it (the extension's background with the person's tokens, or this server), its code's branch and
@@ -1334,6 +1383,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       ...(body.code === true ? [...(set.made?.looks || []).map(lookChange), ...(set.made?.blocks || []).map(blockChange)].map((c) => ({ ...c, status: 'saved', why: set.branch ? `its code on ${set.branch}` : '' })) : [])];
     await keepStatus(ctx, page, url, { action: set.output === 'changed-page' ? 'changed-page' : 'variants', step: 'save', intent: set.intent?.id, ref: { set: set.id, thread: set.threadId },
       changes: ver ? saved.map((c) => ({ ...c, why: c.why || `a version of the page, on ${ver.branch}` })) : saved });
+    // a choice between variants (one saved out of several) says something of the person's taste: the looks of the one they saved
+    if (set.variants.length > 1 && !ver) for (const v of set.variants.filter((x) => drafts.has(x.path) && !x.draft)) { const { looks } = await variantLooks(ctx, pid, set, v.slug);
+      for (const l of looks) await keepSignals(ctx, `choice:${set.id}:${v.slug}:${l.class}:`, signalsOf({ traits: traitsOfCss(l.css), source: 'choice', ref: `${set.id}:${v.slug}:${l.class}`, block: l.block, site: siteOf(url, ctx.profiles), page: pid })); }
     return ok({ sets, ...(ver ? { views: await loadViews(ctx, pid) } : {}) }); }
   // a variant's document as made (its last version), with what it is and the pieces made for it: a draft is drawn from it, and saved from it.
   // This space's sets, or one shared from another space (read from that space's thread)

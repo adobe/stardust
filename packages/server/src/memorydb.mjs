@@ -21,7 +21,8 @@
 // each, per space), so a host without one works as it always did. With one, a key of before is read once, copied in (imported), and
 // never read again; the keys are left as they were.
 // memoryFor(ctx) → { owner, ready, decisions, saveDecision, dropDecision, clearDecisions, notePage, sitePages, findings, saveFindings,
-// intents, saveIntent, saveRecord, records, mine, forget, access, saveAccess, siteItems, saveSiteItem, dropSiteItem, shareRecord, sharedRecords };
+// intents, saveIntent, saveRecord, records, mine, forget, access, saveAccess, siteItems, saveSiteItem, dropSiteItem, shareRecord, sharedRecords,
+// tasteSignals, saveSignals, dropSignals, tasteDecisions, decideTaste, dropTaste, editPref } (taste: taste.mjs, the person's own on every site);
 // mine and forget only with a database (null without). memoryWith({ db, store, person, space }) is the same for a host that has no request (the
 // engine's recall).
 // The site's memory (sitememory.mjs) is here too: a person's GitHub access to a repository as this server last checked it (access), what is
@@ -51,9 +52,14 @@ export const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS site_items (site TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, status TEXT, by TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))',
   'CREATE TABLE IF NOT EXISTS site_records (owner TEXT NOT NULL, id TEXT NOT NULL, site TEXT NOT NULL, at TEXT, PRIMARY KEY (owner, id))',
   'CREATE INDEX IF NOT EXISTS site_records_site ON site_records(site, at)',
+  // taste (taste.mjs): a person's signals (what they did that says something of their taste), and what they decided about a tendency
+  'CREATE TABLE IF NOT EXISTS taste_signals (owner TEXT NOT NULL, id TEXT NOT NULL, trait TEXT NOT NULL, block TEXT, site TEXT, page TEXT, polarity INTEGER NOT NULL, at TEXT, data TEXT NOT NULL, PRIMARY KEY (owner, id))',
+  'CREATE TABLE IF NOT EXISTS taste (owner TEXT NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL, at TEXT, data TEXT NOT NULL, PRIMARY KEY (owner, key))',
 ];
 // the tables a person's rows are in (what they see, export and delete)
 const OWNED = ['records', 'pages', 'findings', 'intents'];
+// a person's own rows that are not about one page (their taste): claimed with a browser's space, seen, exported and deleted with everything
+const OWNED_TOO = ['site_records', 'taste_signals', 'taste'];
 
 // who a request's memory belongs to: the signed-in person (their IMS id, else their email), else nobody ('')
 export const personOf = (user) => (!user || user.via === 'anonymous' ? '' : clip(user.userId || user.email || '', 120));
@@ -70,6 +76,7 @@ const intentsKey = (pid, space) => `intents:${sp(pid, space)}`;
 const accessKey = (owner, repo) => `access:${owner}:${repo}`;
 export const siteItemsKey = (site) => `siteitems:${site}`;
 const siteRecordsKey = (site) => `siterecords:${site}`;
+const tasteKeyOf = (owner) => `taste:${owner}`;
 
 // the memory of this request (one per ctx): the database's when the host gives one, else the store's
 export function memoryFor(ctx) {
@@ -118,7 +125,15 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
     async saveSiteItem(site, item) { const k = siteItemsKey(site); const list = (await get(k, [])).filter((x) => x.id !== item.id); list.push(item); await store.put(k, list.slice(-200)); },
     async dropSiteItem(site, id) { const k = siteItemsKey(site); const list = await get(k, []); const left = list.filter((x) => x.id !== id); if (left.length !== list.length) await store.put(k, left); return list.length - left.length; },
     async shareRecord(site, rec) { const k = siteRecordsKey(site); const list = await get(k, []); if (list.some((x) => x.owner === ownerOf(person, space) && x.rec?.id === rec.id)) return; list.push({ owner: ownerOf(person, space), rec }); await store.put(k, list.slice(-300)); },
-    async sharedRecords(site, { others = true, limit = 200 } = {}) { const me = ownerOf(person, space); return (await get(siteRecordsKey(site), [])).filter((x) => x?.rec && (!others || x.owner !== me)).map((x) => ({ ...x.rec, by: x.owner })).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit); } };
+    async sharedRecords(site, { others = true, limit = 200 } = {}) { const me = ownerOf(person, space); return (await get(siteRecordsKey(site), [])).filter((x) => x?.rec && (!others || x.owner !== me)).map((x) => ({ ...x.rec, by: x.owner })).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit); },
+    // taste, one value per owner: its signals (the last 500) and decisions
+    tasteSignals: async () => (await get(tasteKeyOf(ownerOf(person, space)), {})).signals || [],
+    async saveSignals(list) { if (!list.length) return; const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); const ids = new Set(list.map((x) => x.id)); v.signals = [...(v.signals || []).filter((x) => !ids.has(x.id)), ...list].slice(-500); await store.put(k, v); },
+    async dropSignals({ prefix = null, trait = null, block } = {}) { const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); v.signals = (v.signals || []).filter((x) => !(prefix ? x.id.startsWith(prefix) : trait && x.trait === trait && (x.block || null) === (block || null))); await store.put(k, v); },
+    tasteDecisions: async () => (await get(tasteKeyOf(ownerOf(person, space)), {})).decisions || [],
+    async decideTaste(d) { const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); v.decisions = [...(v.decisions || []).filter((x) => x.key !== d.key), d]; await store.put(k, v); },
+    async dropTaste(key) { const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); v.decisions = (v.decisions || []).filter((x) => x.key !== key); await store.put(k, v); },
+    editPref: async () => null };
 }
 
 // ---------- with a database ----------
@@ -139,7 +154,7 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     if (!person || !space || cache.spaces.get(space) === owner) return; const was = ownerOf('', space);
     await q('INSERT INTO spaces (space, owner, at) VALUES (?, ?, ?) ON CONFLICT(space) DO NOTHING', space, owner, at).run();
     const got = (await q('SELECT owner FROM spaces WHERE space = ?', space).first())?.owner; if (got) cache.spaces.set(space, got); if (got !== owner) return;
-    await db.batch([...[...OWNED, 'site_records'].flatMap((t) => [q(`UPDATE OR IGNORE ${t} SET owner = ? WHERE owner = ?`, owner, was), q(`DELETE FROM ${t} WHERE owner = ?`, was)]),
+    await db.batch([...[...OWNED, ...OWNED_TOO].flatMap((t) => [q(`UPDATE OR IGNORE ${t} SET owner = ? WHERE owner = ?`, owner, was), q(`DELETE FROM ${t} WHERE owner = ?`, was)]),
       q('UPDATE imported SET owner = ? WHERE owner = ?', owner, was)]); })();
   // a key of before, copied in once: only by the person who claimed its space (or, signed out, while nobody has)
   const mayImport = async () => { if (person && !space) return false; const c = cache.spaces.get(space) ?? (await q('SELECT owner FROM spaces WHERE space = ?', space).first())?.owner;
@@ -188,12 +203,13 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
       const got = await rows(q(`SELECT action, page, block, at, data FROM records WHERE owner = ? AND (${where}) ORDER BY at DESC LIMIT ?`, owner, ...(site ? [site] : []), ...pg, limit));
       return got.map((r) => { const d = parse(r.data); return !d ? null : r.action === 'comment' ? asRecord({ ...r, data: d }) : d; }).filter(Boolean); },
     // everything of theirs (see and export): the person, the browsers they claimed, and every row they own, its data as kept
-    async mine() { await ready; const [who, spaces, pages, records, findings, intents, access] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
+    async mine() { await ready; const [who, spaces, pages, records, findings, intents, access, signals, taste] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
       rows(q('SELECT space, at FROM spaces WHERE owner = ?', owner)), rows(q('SELECT site, page, url, name, space, at FROM pages WHERE owner = ? ORDER BY at', owner)),
       rows(q('SELECT id, site, page, thread, block, action, at, data FROM records WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT id, site, page, at, data FROM findings WHERE owner = ? ORDER BY at, ord', owner)),
-      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT repo, push, at FROM access WHERE owner = ? ORDER BY at', owner))]);
+      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT repo, push, at FROM access WHERE owner = ? ORDER BY at', owner)),
+      rows(q('SELECT data FROM taste_signals WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT data FROM taste WHERE owner = ? ORDER BY at', owner))]);
       const withData = (list) => list.map(({ data, ...r }) => ({ ...r, data: parse(data) }));
-      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents), access: access.map((a) => ({ ...a, push: !!a.push })) }; },
+      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents), access: access.map((a) => ({ ...a, push: !!a.push })), taste: { signals: dataOf(signals), decisions: dataOf(taste) } }; },
     // delete: everything (all: true), one page's, or one row (kind: record | finding | intent, id); the keys of before they came from are
     // emptied too, and stay marked as copied, so nothing comes back
     async forget({ all = false, page = null, kind = null, id = null } = {}) { await ready; const TABLE = { record: 'records', finding: 'findings', intent: 'intents' };
@@ -202,7 +218,7 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
       else if (page) { stmts = OWNED.map((t) => q(`DELETE FROM ${t} WHERE owner = ? AND page = ?`, owner, page)); keys = (await rows(q('SELECT key FROM imported WHERE owner = ? AND key LIKE ?', owner, `decisions:${page}%`))).map((r) => r.key).filter((k) => k === `decisions:${page}` || k.startsWith(`decisions:${page}:`)); }
       else if (TABLE[kind] && id) stmts = [q(`DELETE FROM ${TABLE[kind]} WHERE owner = ? AND id = ?`, owner, clip(id, 120))];
       else return { error: 'Say what to forget: all, a page, or a record, finding or intent by its id.' };
-      if (all) stmts.push(q('DELETE FROM site_records WHERE owner = ?', owner), q('DELETE FROM access WHERE owner = ?', owner));
+      if (all) stmts.push(...OWNED_TOO.map((t) => q(`DELETE FROM ${t} WHERE owner = ?`, owner)), q('DELETE FROM access WHERE owner = ?', owner));
       const out = await db.batch(stmts); for (const k of keys) await store.put(k, null);
       return { deleted: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), keys: keys.length }; },
     // ---------- the site's memory (sitememory.mjs) ----------
@@ -219,5 +235,19 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     // the site's records, newest first, each with whose it is (by): others' only (others: true, for this person's brief), or everyone's
     async sharedRecords(site, { others = true, limit = 200 } = {}) { await ready;
       const got = await rows(q(`SELECT r.owner AS owner, r.data AS data FROM site_records s JOIN records r ON r.owner = s.owner AND r.id = s.id WHERE s.site = ?${others ? ' AND s.owner != ?' : ''} ORDER BY s.at DESC LIMIT ?`, site, ...(others ? [owner] : []), limit));
-      return got.map((r) => { const d = parse(r.data); return d ? { ...d, by: r.owner } : null; }).filter(Boolean); } };
+      return got.map((r) => { const d = parse(r.data); return d ? { ...d, by: r.owner } : null; }).filter(Boolean); },
+    // ---------- taste (taste.mjs): this person's own, on every site ----------
+    async tasteSignals() { await ready; return dataOf(await rows(q('SELECT data FROM taste_signals WHERE owner = ? ORDER BY at DESC LIMIT 2000', owner))); },
+    async saveSignals(list) { await ready; if (!list.length) return; await db.batch(list.map((x) => q('INSERT INTO taste_signals (owner, id, trait, block, site, page, polarity, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET at = excluded.at, data = excluded.data',
+      owner, x.id, x.trait, x.block, x.site, x.page, x.polarity, x.at, JSON.stringify(x)))); },
+    // signals taken back: those of one source (an edit undone: its ids' prefix) or of one tendency (trait and block)
+    async dropSignals({ prefix = null, trait = null, block } = {}) { await ready; if (prefix) return q('DELETE FROM taste_signals WHERE owner = ? AND substr(id, 1, ?) = ?', owner, prefix.length, prefix).run();
+      if (trait) return q(`DELETE FROM taste_signals WHERE owner = ? AND trait = ? AND ${block ? 'block = ?' : 'block IS NULL'}`, owner, trait, ...(block ? [block] : [])).run(); return null; },
+    async tasteDecisions() { await ready; return dataOf(await rows(q('SELECT data FROM taste WHERE owner = ? ORDER BY at', owner))); },
+    async decideTaste(d) { await ready; await q('INSERT INTO taste (owner, key, status, at, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner, key) DO UPDATE SET status = excluded.status, at = excluded.at, data = excluded.data', owner, d.key, d.status, d.at, JSON.stringify(d)).run(); },
+    async dropTaste(key) { await ready; await q('DELETE FROM taste WHERE owner = ? AND key = ?', owner, key).run(); },
+    // one of the person's own preferences or things ruled out, in a record of theirs, reworded (to) or taken out (to: null); the record stays
+    async editPref({ record, kind, says, to = null }) { await ready; const r = await q('SELECT data FROM records WHERE owner = ? AND id = ?', owner, String(record).slice(0, 120)).first(); const d = r && parse(r.data); if (!d) return 0;
+      const field = kind === 'ruled-out' ? 'ruledOut' : 'prefs'; const low = (x) => String(x || '').toLowerCase().trim(); const list = Array.isArray(d[field]) ? d[field] : []; const i = list.findIndex((x) => low(x) === low(says)); if (i < 0) return 0;
+      if (to == null) list.splice(i, 1); else list[i] = to; d[field] = list; await q('UPDATE records SET data = ? WHERE owner = ? AND id = ?', JSON.stringify(d), owner, String(record).slice(0, 120)).run(); return 1; } };
 }
