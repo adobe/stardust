@@ -198,7 +198,7 @@
   const EXT_TO_SERVER = /^(no_site|no_confirm|no_token)$/;
   async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
     if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.error) return { error: c.error, code: c.code || '' };
-    return { grant: c.grant, branch: c.branch || null, op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
+    return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
   const designReady = () => Promise.race([designRead(), pause(15000)]);
@@ -1112,6 +1112,26 @@
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
+  // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document in the DA folder
+  // /<slug>/ and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
+  // With the extension its background writes it once the person says yes in its card; else the server (pages/write with version). Then the
+  // server is told (variants/written with version): the set keeps where, and the page's Versions list it
+  async function pvSaveVersion(st, v, name = null) { if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
+    const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say('Its document could not be read: nothing was saved.'); say(`Saving “${esc(name)}” as a version of the page…`);
+    const page = new URL(pageUrl()).pathname.replace(/\.html$/, '') || '/'; const made = d.made || st.made || { looks: [], blocks: [] };
+    const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || []; const again = !!st.version;
+    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}) }); let w;
+    if (ex.grant) { const ver = ex.version || {}; const doc = await ex.op('writeDocument', { path: ver.path, html: d.html }); if (doc.error) return say(`Not saved: ${esc(doc.error)}`);
+      const c = await ex.op('writeCode', { path: page, blocks, looks }); if (c.error) return say(`Not saved: ${esc(c.error)}`);
+      const pv = await ex.op('preview', { paths: [ver.path], ...(c.branch ? { branch: c.branch } : {}) });
+      w = { version: { slug: ver.slug, branch: c.branch || '', path: ver.path, url: pv.urls?.[ver.path] || ver.url, name }, left: [...(c.left || []), ...(pv.left || [])], code: !!c.branch && !!(looks.length || blocks.length), via: 'browser' }; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
+    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`);
+      w = { version: { ...w.version, name }, left: w.left || [], code: !!w.branch && !!(looks.length || blocks.length), via: 'server' }; }
+    for (const l of w.left || []) say(esc(l));
+    const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
+    if (r?.sets) PV.sets = pvMine(r.sets); if (r?.views) { S.views = r.views; } pvFrames();
+    say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
     const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
@@ -1131,6 +1151,8 @@
   window.__slPvSave = async (setId, slugs) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSave(st, st.variants.filter((v) => !slugs || slugs.includes(v.slug))); } finally { PV.say = was; } return said; }; // for tests
   window.__slPvSaveCode = async (setId) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSaveCode(st); } finally { PV.say = was; } return said; }; // for tests
   window.__slNpSave = (threadId) => npSave(threadId); // for tests
+  window.__slPvSaveVersion = async (setId, name) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { const ver = await pvSaveVersion(st, st.variants[0], name); return { said, version: ver || null }; } finally { PV.say = was; } }; // for tests
+  window.__slPvOutputOf = (text, base) => pvOutputOf(text, base); // for tests
   window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames(); return PV.sets.length; }; // for tests
   // Measures (docs/MEASURES.md): the probe a variant's intent is judged by, its number today and, once its version has had visits, what they
   // did; kept small (a caption and a figure), never on the board's nodes
@@ -1305,13 +1327,18 @@
   const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
   const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
     return BD_GEN.test(text || '') ? 0 : 1; };
+  // which output a request on the page's board makes (DESIGNER.md, Outputs): a plain change asked of the page itself, naming no number and no
+  // variants, makes a changed page (one draft, saved as a version of the page); anything else makes variants. Act or ask (step 5) will take
+  // this over: it is the one place the board picks an output
+  const PV_COUNTED = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+  const pvOutputOf = (text, base) => (!base && !PV_COUNTED.test(text || '') && !BD_GEN.test(text || '') ? 'changed-page' : 'variants');
   // A request on the page's board (the Ask bar, a page or a variant selected): variants of what is selected, made by the engine as drafts. Their
   // nodes come at once (one while Stardust plans, then one per variant it names, each drawn on the page as its plan comes); The run panel tells
   // what is done; then Stardust looks at them as written (pictures with the extension, else measures) and fixes; then the gate takes back what
   // is still broken, measured on a desktop and a phone against what they were made from.
   async function pvRun({ text, from = null, refs: more = [] }) { if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     const kn = PV.know?.() || { context: '', refs: [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
-    const n = pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original';
+    const n = pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = pvOutputOf(text, base);
     PV.running = true; PV.checking = false; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
@@ -1321,7 +1348,7 @@
       await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
       PV.made = { looks: new Map(), blocks: new Map() };
       const allRefs = [...new Set([...(kn.refs || []), ...more])];
-      await stream('variants/make', { followUp: text, context: kn.context, ...(kn.constraints ? { constraints: kn.constraints } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
+      await stream('variants/make', { followUp: text, context: kn.context, ...(kn.constraints ? { constraints: kn.constraints } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
         if (ev.type === 'thread') { PV.tid = ev.thread.id; S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
@@ -1341,7 +1368,7 @@
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
       window.__slVariants = { path: pbase, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
       PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.measured = PV.sets.find((x) => x.id === set.id) || set; PV.card?.(); PV.planned = []; PV.checking = true; pvFrames(); xrAskBarScope();
-      say('Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page' });
+      say(set.output === 'changed-page' ? 'A changed page, a draft: drawn on the page, nothing written. <b>Save as a version</b> when you are happy with it: the page itself stays as it is.' : 'Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page', output });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures); then the gate
       let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
@@ -2628,7 +2655,7 @@
   // the page settled: no change still waiting for its elements (up to 15 s)
   const settled = async () => { for (let i = 0; i < 60 && Object.keys(waiting).length; i++) await new Promise((r) => setTimeout(r, 250)); };
   function versionsMenu() { const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
-    const sub = (v) => (!v ? 'as designed' : v.kind === 'unsaved' ? 'kept automatically' : hookFirst('versionSub', v) || `${v.kind === 'redesign' ? `redesign, ${v.fixes || 0} fixes` : `${v.patches.length} change${v.patches.length === 1 ? '' : 's'}`} · ${ago(v.at).toLowerCase()}`);
+    const sub = (v) => (!v ? 'as designed' : v.kind === 'unsaved' ? 'kept automatically' : (v.kind === 'changed' ? `a changed page${v.eds?.branch ? ` on ${esc(v.eds.branch)}` : ''} · ${ago(v.at).toLowerCase()}` : '') || hookFirst('versionSub', v) || `${v.kind === 'redesign' ? `redesign, ${v.fixes || 0} fixes` : `${v.patches.length} change${v.patches.length === 1 ? '' : 's'}`} · ${ago(v.at).toLowerCase()}`);
     const row = (v) => `<div class="vr${S.vlit && S.vlit.id === (v?.id || '') && Date.now() - S.vlit.at < 1500 ? ' lit' : ''}"><button data-v="${v?.id || ''}" class="${(S.viewId || null) === (v?.id || null) ? 'on' : ''}"><span class="vn">${esc(name(v))}</span><span class="sub">${sub(v)}</span></button>${v && v.kind !== 'unsaved' ? hookHtml('versionRow', v) : ''}</div>`;
     // what Save writes over: the version open, or the one the Unsaved changes started from
     const over = base?.kind === 'unsaved' ? S.views.find((v) => v.id === base.base && v.kind !== 'unsaved') : base;
@@ -2636,7 +2663,7 @@
     const head = ed ? `<div class="vh"><span>${base?.kind === 'unsaved' ? `Unsaved changes${over ? ` since ${esc(over.name)}` : ''}` : `Edited since ${esc(name(base))}`}</span>${S.off?.has('versions') ? '' : ((dis) => `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`)(needSignIn() ? ` disabled title="${esc(signInHint())}"` : '')}</div><hr>` : '';
     openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}`, (m) => {
       // the open version's name renames it: Enter saves, Escape leaves it
-      m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
+      m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) window.open(cv.eds.url, '_blank'); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
       hooks('versionsMenu', m); }, $('.views')); }
@@ -4786,7 +4813,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     log: '<path d="M8.5 7h11M8.5 12h11M8.5 17h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4.8" cy="7" r="1.1" fill="currentColor"/><circle cx="4.8" cy="12" r="1.1" fill="currentColor"/><circle cx="4.8" cy="17" r="1.1" fill="currentColor"/>',
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>' };
   const bdSvg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${BI[k] || ''}</svg>`;
-  const BD_STATE = { live: ['live', 'Live block'], draft: ['draft', 'Draft'], made: ['draft', 'Made in Stardust, not saved'], making: ['making', 'Making'], review: ['eye', 'Needs review'], approved: ['check', 'Approved'], rejected: ['cross', 'Rejected'], saved: ['save', 'Saved to DA'] };
+  const BD_STATE = { live: ['live', 'Live block'], draft: ['draft', 'Draft'], made: ['draft', 'Made in Stardust, not saved'], making: ['making', 'Making'], review: ['eye', 'Needs review'], approved: ['check', 'Approved'], rejected: ['cross', 'Rejected'], saved: ['save', 'Saved to DA'], changed: ['draft', 'A changed page, a draft'], version: ['save', 'Saved as a version'] };
   const bdRootId = () => (CV.b || CV.id ? `block:${CV.id || 'new'}` : 'block:new');
   // where the board came from in the store's terms: the root it is opened for (positions are kept per root)
   const bdBoardRoot = () => (CV.page ? (BD.rootPage ? `variant:${BD.rootPage}` : pvRootId()) : BD.rootCls ? `look:${CV.id}:${BD.rootCls}` : bdRootId());
@@ -4825,7 +4852,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function pvModel() { const st = BD.store || { from: {}, review: {}, names: {} }; const rid = pvRootId();
     const out = [{ id: rid, kind: 'page', page: true, key: 'original', name: st.names[rid] || PV.name || 'This page', parent: null, state: 'live' }];
     for (const set of pvRuns()) for (const v of set.variants.filter(pvShown)) { const id = `variant:${v.path}`; if (out.some((x) => x.id === id)) continue;
-      out.push({ id, kind: 'variant', page: true, key: v.path, v, set, name: st.names[id] || v.name || v.title || v.slug, parent: set.from || rid, state: st.review[id] || (v.url ? 'saved' : 'draft') }); }
+      out.push({ id, kind: 'variant', page: true, key: v.path, v, set, name: st.names[id] || v.name || v.title || v.slug, parent: set.from || rid, state: st.review[id] || (set.output === 'changed-page' ? (v.url ? 'version' : 'changed') : v.url ? 'saved' : 'draft') }); }
     const from = PV.runFrom || rid;
     for (const v of PV.planned || []) out.push({ id: `plan:${v.key || v.slug}`, kind: 'making', page: true, key: `plan:${v.key || v.slug}`, plan: v, run: PV.tid, name: v.title || v.slug, parent: from, state: 'making', what: v.what || v.for || '' });
     if (PV.running && !PV.checking && !(PV.planned || []).length) out.push({ id: 'pending:pv', kind: 'making', pending: true, run: PV.tid, name: 'Planning', parent: from, state: 'making', what: PV.runText || '' });
@@ -5137,14 +5164,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const BD_TOOLS = { page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], new: ['ask', '|', 'more'] };
   const bdKind = (n) => (n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
-  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? 'It is saved to DA' : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && !n.pending ? 'It goes once made: then delete it' : '');
+  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && !n.pending ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
       t.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('aria-disabled') === 'true') return; bdAct(b.dataset.t, b); }); }
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
     const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', 'Open in a tab'),
-      review: menu('review', 'eye', 'Review'), da: btn('da', 'save', 'Save to DA'), code: btn('code', 'code', 'Save code'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
+      review: menu('review', 'eye', 'Review'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', 'Save code'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
   function bdToolsPlace() { const t = BD.tools; if (!t || t.hidden) return; const el = BD.sel && bdEl(BD.sel); if (!el) { t.hidden = true; return; } const c = bdCard(el).getBoundingClientRect(); const top = c.top;
@@ -5194,7 +5221,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   }
   // a page node's own actions: Save to DA, Delete (a draft off the board), More (rename, duplicate, why, its set's code and sharing, runs set aside)
   function pgAct(k, b, n) { const st = n.set; const say = (h) => toast(h.replace(/<[^>]+>/g, ''), 5000);
-    if (k === 'da') { if (n.v && !n.v.url) pvSave(st, [n.v]); return null; }
+    if (k === 'da') { if (n.v && !n.v.url) { if (st?.output === 'changed-page') pvSaveVersion(st, n.v); else pvSave(st, [n.v]); } return null; }
     if (k === 'del') { if (n.kind !== 'variant' || n.v.url) return null; api('variants/remove', { setId: st.id, slug: n.v.slug }).then((r) => { if (r?.error) return toast(r.error, 5000); PV.sets = pvMine(r.sets); bdSelect(null); pvFrames(); toast(`${n.name} is off the board.`, 3500); }).catch(() => {}); return null; }
     if (k !== 'more') return undefined; const runs = PV.sets.filter((x) => x.variants.some(pvShown)); const aside = runs.length - pvRuns().length;
     const code = st?.made && (st.made.looks?.length || st.made.blocks?.length) && !st.fromOthers;

@@ -201,6 +201,9 @@ async function demo(browser) {
       await page.waitForFunction(() => typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
       const got = await page.evaluate(() => ({ drawn: window.__slPvRendered().map((r) => r.block), order: window.__slPvOrder() }));
       if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the board read ${JSON.stringify(got)}`);
+      // a plain change asked of the page makes a changed page; a number, variants, or a variant selected make variants (the board's one routing)
+      const routed = await page.evaluate(() => ['make the quote bigger', 'Make 3 variants of the quote', 'try two takes on the hero', 'a new block for prices'].map((t) => window.__slPvOutputOf(t, null)).concat(window.__slPvOutputOf('make the quote bigger', 'variant:/x')));
+      if (routed.join() !== 'changed-page,variants,variants,variants,variants') throw new Error(`the board's routing: ${routed.join()}`);
       // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
       const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); const [a, b] = m.children; return { pic: !!a.querySelector('picture > img[src^="/media_0a1b2c.jpg?width=750"]'), sources: a.querySelectorAll('picture > source').length, cls: b.className, meta: !!b.querySelector('.section-metadata'), secs: [a.dataset.slSec, b.dataset.slSec] }; });
