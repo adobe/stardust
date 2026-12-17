@@ -164,11 +164,48 @@ the routes `memory/site*` in `handlers.mjs`, the view "What Stardust remembers" 
   access), what people with access saved and decided there, and the person's own preferences and things ruled out (Make it the site's, with
   access). `memory/site` answers the same.
 
+## Taste
+
+What a person tends to want, learned from what they do: private to them, on every site (`packages/server/src/taste.mjs`, the routes
+`memory/taste*`, "Your taste" in "What Stardust remembers"). No model call: traits are read from the properties themselves.
+
+- **Signals**, the strongest only, each a trait (removes borders, rounder corners, bolder or larger type, more space, uppercase, and their
+  opposites) in a context (the block, the page, the site):
+  - **their own edits** (`edit/keep`): each property's before and after, in the edited part's block; an edit undone takes its signal back;
+  - **a choice between variants**: one saved out of several (`variants/written`), the looks it uses (their CSS);
+  - **a discard they say is not their taste**: the one optional tap after a draft leaves the board ("Not my taste", `variants/why`), a
+    counterexample of its looks. A discard alone says nothing; "not now" and "broken" are said in its record, not learned from.
+- **Tendencies**, one per trait and context, with counts ("On cards blocks: removes borders, 5 times on 3 pages, 2 sites"): **proposed** only
+  after 3 times on 2 different pages, the last within 90 days, and more than its own counterexamples; **confirmed** only when the person says
+  "That's me" (then in their words, if they edit it); **"Not me"** declines it for good. Since its confirmation, one counterexample (the
+  opposite done, or a "not my taste") **weakens** it, a second **fades** it out of the brief ("Still me" confirms it again); 180 days without a
+  signal **retires** it.
+- **Contradictions become one question**: a tendency and its opposite in one context, held or proposed, are never mixed silently. The
+  question card asks once the page has settled (once a session until answered; also at the top of the memory view): the one done most lately,
+  the other, or "it depends on the page". The answer keeps one (or neither) and is not asked again (a decision `q:<key>`, and a question record).
+- **In the brief**: "Their confirmed taste, on every site (defaults, never rules)", confirmed and weakened tendencies that bear on the action
+  (anywhere, or a block it touches), with their counts; none while a question about it waits. `BRIEF_RULES` say taste orders what is
+  offered and decides a close call, and never overrides the request or the design system.
+- **Kept**: `taste_signals` and `taste` (decisions), per person; claimed with a browser's space, in `memory/mine`, deleted by
+  `memory/forget { all }` and per tendency ("Delete": it and every signal it was learned from).
+
+## What Stardust remembers
+
+The view in the menu, per site and per person: what is agreed for the site (above), what people with access did there, the person's own
+preferences and things ruled out (Edit and Delete: `memory/prefs/edit`, `memory/prefs/forget`; Make it the site's, with access), their taste
+(That's me, Not me, Edit, Delete, Still me), any question waiting, **Export everything of yours** (one JSON file: `memory/mine`, their taste,
+and the site's items they see) and **Delete everything of yours** (a second click; what is agreed for the site stays the site's).
+
+Preferences unused for long fade too: one stated more than 180 days ago is left out of the brief (its record stays as history). A rule the
+site's `DESIGN.md` already holds, as Stardust reads its design system, counts as merged: the brief leaves it to the design system and the
+view says it is in `DESIGN.md`.
+
 ## Limits
 
 - **Scope:** one site per person. Preferences that follow a designer across sites are not there yet, nor taste. The site's own memory is
   described above; comments' records are not shared with the site (only the other actions' records are).
 - **Recall** matches words, not meaning; similar requests (a vector index) come later.
 - **Records without a database** stay in their browser's list, and are not copied in when a database comes.
-- **Preferences pile up:** they can repeat or contradict each other across threads and pages, and nothing merges or retires them yet.
+- **Preferences in words** can repeat or contradict each other across threads and pages: nothing merges them, and only taste's
+  contradictions (a trait and its opposite) are asked about. Unused ones fade from the brief after 180 days.
 - **Deleting a comment** deletes its record. A reset clears the page's records.

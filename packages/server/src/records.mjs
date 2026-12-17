@@ -134,9 +134,12 @@ export const BRIEF_RULES = `What Stardust remembers of this creator's work on th
 - What the check took back was broken as drawn: do not make the same thing the same way again.
 - What they saved is what they kept: build on it, never undo it unless asked.
 - The site's rules and preferences hold for everyone working on the site, in the scope their words name. A request against one is still done as asked: name the rule it breaks in a few words.
+- Their confirmed taste is a default, never a rule: it orders what you offer and decides a close call; what they ask, and the site's design system, always come first.
 - For older or wider history (other pages, earlier runs), call recall; never guess what it holds.`;
 
 const dateOf = (at) => String(at || '').slice(0, 10);
+// how long a stated preference holds in the brief without being said again (Keeping it healthy: unused preferences fade)
+export const PREFS_FADE = 180 * 86400e3;
 const STATUS_WORDS = { made: 'made, a draft', saved: 'saved', discarded: 'discarded', 'taken-back': 'taken back by the check', promoted: 'promoted' };
 const changeLine = (c, { where = false } = {}) => `- ${c.what}${c.kind ? ` (${c.kind})` : ''}${c.cites?.length ? ` [${c.cites.join(', ')}]` : ''}${where && (c.path || c.page) ? `, on ${c.path || c.page}` : ''}: ${STATUS_WORDS[c.status] || c.status}${c.reason ? ` (${c.reason})` : ''}${c.why ? `; why: ${c.why}` : ''}${c.at ? ` [${dateOf(c.at)}]` : ''}`;
 const ACTION_WORDS = { outcome: 'an outcome measured on its visits', variants: 'variants', 'new-page': 'a new page', block: 'the block\'s board', 'changed-page': 'a changed page', 'design-system': 'the design system' };
@@ -173,13 +176,15 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   const ruled = [...new Set(all.filter((r) => r.scope?.page === scope.page || (blocks.size && blocks.has(r.scope?.block))).flatMap((r) => r.ruledOut || []))].slice(0, 10);
   if (ruled.length && !since) parts.push(`What they ruled out (here, or on these blocks):\n${ruled.map((x) => `- ${x}`).join('\n')}`);
   const onSite = new Set(siteRules.map((x) => plain(x.replace(/^- (Ruled out: )?/, '').replace(/ \(a rule of the design system[^)]*\)$/, ''))));
-  const prefs = [...new Set(all.flatMap((r) => r.prefs || []))].filter((x) => !onSite.has(plain(x))).slice(0, 12);
+  // (a preference unused for long fades: one stated more than PREFS_FADE ago is left out; its record stays as history)
+  const fresh = (r) => !r.at || Date.now() - (Date.parse(r.at) || 0) < PREFS_FADE;
+  const prefs = [...new Set(all.filter(fresh).flatMap((r) => r.prefs || []))].filter((x) => !onSite.has(plain(x))).slice(0, 12);
   if (prefs.length && !since) parts.push(`Preferences they stated on this site (each holds in the scope it names):\n${prefs.map((x) => `- ${x}`).join('\n')}`);
   const declined = all.filter((r) => r.action === 'intent' && r.step === 'declined' && r.says).slice(0, 6);
   if (declined.length && !since) parts.push(`Intents they declined (not to be proposed again):\n${declined.map((r) => `- ${r.says}${r.why ? ` (why: ${r.why})` : ''}`).join('\n')}`);
   const answered = all.filter((r) => r.action === 'question' && r.answer?.title).slice(0, 5);
   if (answered.length && !since) parts.push(`Questions they answered (not asked again):\n${answered.map((r) => `- ${r.says} They chose: ${r.answer.title}.`).join('\n')}`);
-  if (taste.length) parts.push(`Their confirmed taste (defaults, never rules):\n${taste.map((x) => `- ${x}`).join('\n')}`);
+  if (taste.length) parts.push(`Their confirmed taste, on every site (defaults, never rules):\n${taste.map((x) => (x.startsWith('- ') ? x : `- ${x}`)).join('\n')}`);
   if (outcomes.length) parts.push(`Outcomes measured:\n${outcomes.slice(0, 5).map((f) => `- ${clip(f.says, 300)}${f.about?.change ? ` The change: ${clip(f.about.change, 200)}.` : ''}`).join('\n')}`);
   return !parts.length ? '' : rules ? `${BRIEF_RULES}\n\nMemory:\n\n${parts.join('\n\n')}` : parts.join('\n\n');
 }
