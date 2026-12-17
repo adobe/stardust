@@ -12,6 +12,8 @@
 // Plugins of the background (none in the open-source build). beforeApi gets copies of url and req; it may return { reply, headers,
 // body: string, url }. A reply ends the request; headers are a plain string map, body is for non-GET/HEAD requests, and url stays under api.
 // After headers are added, later plugins may only add headers or reply. A plugin is
-// { name, setup?(ctx), beforeApi?({ api, url, req, sender }), scripts?: [files the overlay may load from the extension], options?(element) }.
+// { name, setup?(ctx), beforeApi?({ api, url, req, sender }), scripts?: [files the overlay may load from the extension], options?(element),
+// confirmWrites?({ plan, sender, api }) → { ok } (the person's yes or no to a write of writes.js, in the extension's own card; the first plugin
+// with one shows it, and without one the extension writes nothing itself: the overlay asks the server) }.
 // A build with --add takes plugins.js from the folder passed to --add, replacing this one.
 export const plugins = [];

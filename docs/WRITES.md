@@ -1,0 +1,49 @@
+# Writes: where a page and its code are written from
+
+Saving a draft to DA, saving a new page, and saving a set's new code (a branch and its pull request) write to the site as the person. With
+the extension, its background writes them with the person's own tokens; the server writes them where there is no extension (a page that
+loads the overlay itself, the viewer) or the extension cannot. Either way the server keeps the record of what was written, so shared state
+and memory stay whole.
+
+## The operations
+
+Named operations of the extension's background (`packages/extension/writes.js`), asked by the overlay through the bridge like the reads in
+`INPUTS.md`. Each takes the site of the tab that asks (its host, `<ref>--<site>--<org>.aem.page`), refuses any other, and needs a grant:
+
+| Operation | Writes | Sent to |
+|---|---|---|
+| `confirmWrites` | nothing: shows the person what will be written where, as whom, in the extension's own card; a yes gives a grant (these targets, this tab, ten minutes) | — |
+| `writeImages` | the page's attached images, into the site's DA media folder (`media/stardust-live/`, named by their content), read from the Stardust server or the page's own site only | `admin.da.live` |
+| `writeDocument` | one document at a path the grant names (a new page's only where no page is) | `admin.da.live` |
+| `preview` | the documents' preview, never published | `admin.hlx.page` |
+| `writeCode` | a set's or a new page's new blocks and looks on the branch the grant names (`sl-…`, never the site's own branch), the code the card showed (pinned by its digest); Code Sync asked for the branch | `api.github.com`, `admin.hlx.page` |
+| `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
+
+The composition is the server's own (`packages/server/src/site-write.mjs`: branch names, the files of new blocks and looks, the looks declared
+in the design system's contracts, the commit, the pull request's words), copied into the extension's `shared/` by its build: both paths write
+the same thing.
+
+## The tokens
+
+- **Adobe**: the sign-in trades the token for a Stardust session, and the background keeps the token in `chrome.storage.session` (memory
+  only, gone when the browser closes; not readable by content scripts or the page) for as long as that session. It is sent to
+  `admin.da.live` and `admin.hlx.page` only, by these operations, and dropped on sign-out or when the server no longer knows the session.
+- **GitHub**: the token the person gave the extension (in its card or options, kept in `chrome.storage.local`; or one kept for the browser
+  session only, in `chrome.storage.session`), sent to `api.github.com` only.
+- The page never holds either: it gets results (where a page opens, a branch, a pull request), never a token.
+
+## The confirmation
+
+`confirmWrites` hands what it means to write to a plugin's `confirmWrites({ plan, sender })` (`packages/extension/plugins.js`), which shows it
+in a page of the extension the site's page cannot read or click. Only a yes there gives a grant; the other operations refuse without one
+(`not_confirmed`). A build without such a plugin writes nothing itself.
+
+## The fallback, and the server told
+
+The overlay asks the server to write (`pages/write`, `pages/code`, in a deployment that has them) when the background answers `no_site` (a
+page off an Edge Delivery site), `no_confirm` (no card in this build) or `no_token` (no Adobe token kept: signed in before this, or the
+browser restarted), and when there is no extension or one without these operations. A no in the card ends the save quietly.
+
+After a write from the browser the overlay records it on the server, as after the server's own: `variants/written` (the drafts written and
+where they open; a set's branch and pull request) and `page/written` (where the new page opens, its branch), each with `via: 'browser'` or
+`'server'`. A set's code written again after a review stays on the server's path, without a card.

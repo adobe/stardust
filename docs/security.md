@@ -35,9 +35,11 @@ continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. Th
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
   IMS for a token of a visitor who has an IMS session.
 - It gets the person's IMS access token and hands it to the server (`POST /api/auth/session`), which reads the profile from IMS (a verified
-  email is required), keeps the token server-side and answers with a **Stardust session** (`as_…`). The page or the extension only ever
-  holds the session (`x-sl-session`). A stolen session reaches this Stardust server alone, never the person's account elsewhere, and it
-  ends with the token.
+  email is required), keeps the token server-side and answers with a **Stardust session** (`as_…`). The page only ever holds the session
+  (`x-sl-session`). A stolen session reaches this Stardust server alone, never the person's account elsewhere, and it ends with the token.
+- The extension's background also keeps the token, for the writes the person confirms there (`docs/WRITES.md`): in `chrome.storage.session`
+  (memory only, gone when the browser closes, readable by the extension's own pages and background, not by content scripts or the page),
+  sent to `admin.da.live` and `admin.hlx.page` only, dropped with the session (sign-out, or a 401 from the server).
 - On a page that mounts the overlay (`viewer` mode), the website returns to the page with `#sl-session=…&sl-state=…`; the overlay checks the
   state it sent, takes the session out of the address at once and keeps it in the page's storage.
 

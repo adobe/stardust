@@ -352,6 +352,9 @@ const OPS = {
     if (crawl.result.record.content[0].items[0]?.title !== 'Spring offers for everyone') throw new Error('the crawl\'s content');
     const other = await ask({ op: { name: 'crawl', url: 'https://www.example.org/' } }); if (!/own site/.test(other.error || '')) throw new Error(`another site was not refused: ${JSON.stringify(other).slice(0, 120)}`);
     const key = await ask({ url: `${API}/api/optel/access`, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' } }); if (!/extension's own/.test(key.error || '')) throw new Error(`optel/access was forwarded for the page: ${JSON.stringify(key).slice(0, 120)}`);
+    // a write asked by the page: here (no Edge Delivery site, no card in this build) the server's path; one with a made-up grant refused
+    const w = await ask({ op: { name: 'confirmWrites', url: `${fx.origin}/page`, plan: { kind: 'drafts', docs: ['/page/variants/set-a/x'], preview: [] } } }); if (w.result?.code !== 'no_site') throw new Error(`a write was not sent to the server's path: ${JSON.stringify(w).slice(0, 160)}`);
+    const d = await ask({ op: { name: 'writeDocument', url: `${fx.origin}/page`, grant: 'made-up', path: '/page/variants/set-a/x', html: '<body><header></header><main></main><footer></footer></body>' } }); if (d.result?.code !== 'not_confirmed') throw new Error(`an unconfirmed write was not refused: ${JSON.stringify(d).slice(0, 160)}`);
     await page.close(); },
   // the page's usage data read in the background with the key the server gives it (kept there): the data view for the board's Usage data
   // panel, which the server checks and keeps with its findings, and the read behind Fix the page; the key never in the page
@@ -390,7 +393,7 @@ async function extension() { const s0 = Date.now(); const label = "the extension
     steps.push({ label, ok: true, ms: Date.now() - s0 });
     for (const [k, name] of [['skill', 'the extension runs a skill in its sandbox (a Worker apart from the page, no network): its Optel reads through the background, which adds the key'],
       ['friction', 'friction read in the background from the page\'s Optel bundles, named from the page itself; the key never in the page'],
-      ['bridge', 'through the bridge: the site\'s map crawled in the tab; another site and the Optel key refused'],
+      ['bridge', 'through the bridge: the site\'s map crawled in the tab; another site, the Optel key and an unconfirmed write refused'],
       ['usage', 'the data view and Fix the page\'s read through the background, the key held there; the data view kept by the server with its findings'],
       ['measure', 'a probe read in the background on the page\'s own visits, its counts kept by the server as an outcome']]) {
       const t0 = Date.now(); try { await OPS[k]({ sw, ctx, fx }); steps.push({ label: name, ok: true, ms: Date.now() - t0 }); } catch (e) { steps.push({ label: name, ok: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0] }); } }

@@ -20,15 +20,17 @@
 //   measure   a probe (measures.mjs) read on the page's bundles since its version went live (or on the pages that use its block): its counts
 //   crawl     the site's map (usage.mjs readUsage), its pages read in the tab with the tab's own login
 //   design    the site's design/ read from GitHub with the extension's token (design-github.mjs) and sent to the server (design/read)
+// and the writes (writes.js: DA documents and images, previews, a branch and its pull request), each confirmed in the extension's own card.
 // Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
 import * as shared from './shared/shared.mjs';
+import { createWrites, WRITE_OPS } from './writes.js';
 
 const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG, measures: MS } = shared;
 const HELD = 'sl-held';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
-export function createOps({ apiBase, session, config }) {
+export function createOps({ apiBase, session, config, confirm = null }) {
   // the server, as the background asks it (the session added here, as for the overlay's calls)
   const post = async (route, body) => { const api = await apiBase(); const a = await session();
     const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify(body) });
@@ -143,17 +145,19 @@ export function createOps({ apiBase, session, config }) {
       let r = await post('design/read', { url, tree }); if (r?.need) r = await post('design/read', { url, tree, files: Object.fromEntries(await src.files()) });
       return r?.have ? { state: 'read', sha: r.sha } : { state: 'error', error: r?.error || 'not kept' }; } catch (e) { return { state: 'error', error: String(e?.message || e).slice(0, 200), code: e?.code || 'error' }; } }
 
-  const OPS = { evidence, friction, crawl, design, pack, data, measure };
+  const writes = createWrites({ apiBase, session, confirm });
+  const OPS = { evidence, friction, crawl, design, pack, data, measure, ...writes.ops };
   // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
   const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),
     probe: op.probe && typeof op.probe === 'object' && JSON.stringify(op.probe).length < 4000 ? op.probe : null, since: /^\d{4}-\d\d-\d\d/.test(op.since || '') ? String(op.since).slice(0, 40) : '',
     paths: (Array.isArray(op.paths) ? op.paths : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 30) });
+
   // an operation asked by a tab's overlay: only for that tab's own site; its progress as events, its answer at the end
   async function handle(port, m, tab) { const { id } = m; const op = m.op || {};
     try { if (!OPS[op.name]) throw new Error('No such operation.'); if (!tab?.url) throw new Error('No tab.');
       let u; try { u = new URL(String(op.url || '')); } catch { throw new Error('Not an address.'); } if (u.origin !== new URL(tab.url).origin) throw new Error('Only for the page\'s own site.');
       const progress = (ev) => port.postMessage({ id, ev: JSON.stringify({ type: 'progress', ...ev }) });
-      port.postMessage({ id, done: true, result: await OPS[op.name]({ ...argsOf(op), url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
+      port.postMessage({ id, done: true, result: await OPS[op.name]({ ...(WRITE_OPS.has(op.name) ? writes.argsOf(op) : argsOf(op)), url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
     catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } }
-  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD };
+  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD, writes };
 }

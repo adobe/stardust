@@ -1,0 +1,142 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Stardust — the background's write operations (docs/WRITES.md): the site's DA documents and their images, their preview, and the new code of a
+// page or a set on a branch of the site's repository with its pull request, written here with the person's own tokens, never in the page.
+//   confirmWrites    what the overlay means to write, shown to the person in the extension's own card (a plugin's confirmWrites); a yes gives
+//                    a grant: these targets, from this tab, for ten minutes. No card in this build, no Adobe token here, or a page off an
+//                    Edge Delivery site: refused with a code that sends the overlay to the server's path
+//   writeImages      the page's attached images into the site's DA media folder (from the Stardust server or the page's own site only)
+//   writeDocument    one document into DA at a path the grant names (a new page's only where no page is)
+//   preview          the documents' preview on the admin service (never published)
+//   writeCode        the new blocks and looks on the branch the grant names (sl-…, never the site's own branch), as the server writes them
+//   openPullRequest  that branch's pull request for the site's code owner
+// Each takes the site of the tab that asks (its host: <ref>--<site>--<org>.aem.page), refuses any other, and needs a grant of that tab.
+// The tokens: the Adobe token the sign-in kept in chrome.storage.session (memory only, gone when the browser closes), sent to admin.da.live and
+// admin.hlx.page only; the GitHub token the person gave the extension, sent to api.github.com only. Both paths run the same code: the
+// composition is the server's own (site-write.mjs, copied into ./shared by build.mjs). Answers are results: { error, code } when refused.
+import * as shared from './shared/shared.mjs';
+
+const { siteWrite: W, edsUrl: E } = shared;
+// where the tokens are kept: the Adobe token by the sign-in (chrome.storage.session); the GitHub token where the person gave it
+// (chrome.storage.local, as the save card keeps it), or for this browser session only (chrome.storage.session)
+export const ADOBE_KEY = 'adobe'; export const GH_KEY = 'gh';
+const GRANT_MS = 10 * 60e3; const grantKey = (id) => `wgrant:${id}`;
+const NAMES = ['confirmWrites', 'writeImages', 'writeDocument', 'preview', 'writeCode', 'openPullRequest'];
+export const WRITE_OPS = new Set(NAMES);
+// a refusal, as an answer: its words for the person, its code for the overlay (which goes to the server's path for no_site, no_confirm, no_token)
+const refuse = (code, error) => ({ error, code });
+const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
+const list = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
+// the page a set or its code is of: its path, '' for the site's home page; null when it is not a page's path
+const baseOf = (p) => { const s = typeof p === 'string' ? p : ''; if (/^\/?$/.test(s)) return ''; return W.pathOk(s) ? s : null; };
+const shaOf = async (x) => W.sha1(new TextEncoder().encode(JSON.stringify(x)));
+
+export function createWrites({ apiBase, session, confirm = null, fetch: get = (...a) => fetch(...a), now = () => Date.now() }) {
+  // ---------- the tokens ----------
+  // the Adobe token, while the session it was kept with is the one signed in (the same server, not about to end)
+  async function adobeToken() { const a = await session(); if (!a) return null; const { [ADOBE_KEY]: t } = await chrome.storage.session.get(ADOBE_KEY);
+    return t?.token && t.api === a.api && Number(t.exp) > now() + 60e3 ? String(t.token) : null; }
+  async function ghToken() { const { [GH_KEY]: s } = await chrome.storage.session.get(GH_KEY); if (s?.token) return { token: String(s.token), login: s.login || '' };
+    const { [GH_KEY]: l } = await chrome.storage.local.get(GH_KEY); return l?.token ? { token: String(l.token), login: l.login || '' } : null; }
+  // the Adobe token goes to DA and the admin service only, over https; nothing of the page's
+  async function adobe(url, init = {}) { const u = new URL(url); if (u.protocol !== 'https:' || !W.ADOBE_HOSTS.includes(u.hostname) || u.username || u.password) throw new Error('The Adobe token goes to DA and the admin service only.');
+    const token = await adobeToken(); if (!token) throw Object.assign(new Error('Sign in again to write from the browser.'), { code: 'no_token' });
+    return get(u.href, { method: init.method || 'GET', ...(init.body ? { body: init.body } : {}), credentials: 'omit', cache: 'no-store', headers: { authorization: `Bearer ${token}` } }); }
+  // the GitHub token goes to GitHub's API only; gh(method, path, body) answers its JSON or throws an error with its status (site-write.mjs's gh)
+  const github = (token) => async (method, p, body) => { const u = new URL(`${W.GH}${p}`); if (u.protocol !== 'https:' || u.hostname !== W.GITHUB_HOST || u.username || u.password) throw new Error('The GitHub token goes to GitHub only.');
+    const r = await get(u.href, { method, credentials: 'omit', cache: 'no-store', headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(`GitHub ${method} ${u.pathname}: ${r.status} ${j?.message || ''}`.trim()); e.status = r.status; throw e; } return j; };
+
+  // ---------- the site and the grant ----------
+  // the tab's site: an Edge Delivery page's host (<ref>--<site>--<org>), its DA folder and repository
+  const siteOf = (tab) => { const s = E.edsOf(tab?.url || ''); return s ? { org: s.org, site: s.site, ref: s.ref, ...(s.proxy ? { proxy: s.proxy } : {}) } : null; };
+  async function grantFor(id, tab) { const k = grantKey(String(id || '').slice(0, 64)); const { [k]: g } = await chrome.storage.session.get(k);
+    if (!g || g.tab !== tab?.id || !(g.exp > now())) return null; const s = siteOf(tab); return s && s.org === g.site.org && s.site === g.site.site ? g : null; }
+  const notGranted = () => refuse('not_confirmed', 'This write was not confirmed: save again.');
+  // the code a grant names: its branch (from the page's path and set, never the page's own) and what it writes, pinned by its digest
+  async function codeOf(site, { path, set, blocks, looks }, kind) { const made = W.madeOf(blocks); const ls = W.looksOf(looks);
+    const name = kind === 'page' ? W.pageBranch(path) : W.setBranch(path, set); const branch = W.branchOf(site, name).branch;
+    return { branch, name, files: W.codeFiles({ blocks: made, looks: ls }), sha: await shaOf({ blocks: made, looks: ls }), made, looks: ls }; }
+
+  // ---------- the operations ----------
+  // what the overlay means to write, confirmed by the person in the extension's own card: the kind (drafts: a set's documents; page: a new
+  // page, its images and new code; code: a set's code and pull request), the documents' paths, the images' number, the previews, the code
+  async function confirmWrites({ plan }, _progress, tab, frameId) {
+    const site = siteOf(tab); if (!site) return refuse('no_site', 'This page is not on a site the extension can write to.');
+    const p = plan && typeof plan === 'object' ? plan : {}; if (p.site && (p.site.org !== site.org || p.site.site !== site.site)) return refuse('not_this_site', 'Only for the page\'s own site.');
+    if (!confirm) return refuse('no_confirm', 'This extension has no confirmation card for writes.');
+    const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', 'The extension has no Adobe token to write with: sign in again.');
+    const kind = ['drafts', 'page', 'code'].includes(p.kind) ? p.kind : null; if (!kind) return refuse('bad_plan', 'Not a write the extension knows.');
+    const docs = list(p.docs, 6); const preview = list(p.preview, 6); const path = baseOf(p.path); if (path == null) return refuse('bad_plan', 'The page needs a path: lowercase words joined by hyphens.');
+    if (!docs.every(W.pathOk) || !preview.every((x) => docs.includes(x)) || (kind !== 'code' && !docs.length) || (kind === 'code' && docs.length)) return refuse('bad_plan', 'Those are not pages Stardust can write.');
+    if (kind === 'drafts' && !docs.every((d) => /\/variants\//.test(d))) return refuse('bad_plan', 'Those are not variants of this page.');
+    if (kind === 'page' && docs.length !== 1) return refuse('bad_plan', 'A new page is one document.');
+    const wantsCode = kind === 'code' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
+    const code = wantsCode ? await codeOf(site, { path: kind === 'page' ? docs[0] : path, set: p.set, blocks: p.blocks, looks: kind === 'code' ? p.looks : [] }, kind) : null;
+    if (kind === 'code' && !code.files.length) return refuse('bad_plan', 'There is no new code to save.');
+    const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && x.startsWith(`${path}/variants/`)) : [];
+    const gh = code ? await ghToken() : null;
+    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page', images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
+      code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' } : null, by: a.email || '', github: gh?.login || null };
+    const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
+    if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the save was not confirmed.');
+    const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, fresh: shown.fresh, images: shown.images, preview, pages,
+      code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code', exp: now() + GRANT_MS };
+    const old = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => k.startsWith(grantKey('')) && !(v?.exp > now())).map(([k]) => k); if (old.length) await chrome.storage.session.remove(old);
+    await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}) }; }
+
+  // the page's attached images ({ n, url, label }), each into the site's DA media folder, named by its content: from the Stardust server or the
+  // page's own site only; { placed: { n: its address in DA, or null } } for writeDocument
+  async function writeImages({ grant, images }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted(); const ims = list(images, 20);
+    if (ims.length > g.images) return refuse('not_confirmed', 'More images than were confirmed.'); const api = await apiBase(); const from = new Set([new URL(tab.url).origin, ...(api ? [new URL(api).origin] : [])]);
+    const folder = `/${g.site.org}/${g.site.site}`; const placed = {}; const left = [];
+    for (const im of ims) { const n = Number(im?.n); if (!Number.isInteger(n) || n < 1) continue; try { const u = new URL(String(im.url || '')); if (u.protocol !== 'https:' && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(u.origin)) throw new Error('not an address'); if (!from.has(u.origin)) throw new Error('not from Stardust or this site');
+      const r = await get(u.href, { credentials: 'omit' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const type = (r.headers.get('content-type') || '').split(';')[0]; if (!W.IMAGE_EXT[type]) throw new Error('not an image');
+      const bytes = new Uint8Array(await r.arrayBuffer()); const p = W.mediaPath(folder, await W.sha1(bytes), type); const fd = new FormData(); fd.append('data', new Blob([bytes], { type }));
+      const w = await adobe(`${W.DA}/source${p}`, { method: 'PUT', body: fd }); if (!w.ok) throw new Error(`DA answered ${w.status}`); placed[n] = W.mediaUrl(p); }
+      catch (e) { if (e.code === 'no_token') return refuse('no_token', e.message); left.push(`the image ${String(im?.label || n).slice(0, 80)}: ${String(e?.message || e)}`); placed[n] = null; } }
+    return { placed, left }; }
+  // one document, at a path the grant names; its attached images at their place (placed, from writeImages). A new page's only where no page is
+  async function writeDocument({ grant, path, html, placed }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted();
+    if (!g.docs.includes(path)) return refuse('not_confirmed', `${String(path).slice(0, 200)} was not confirmed.`);
+    const doc = W.placeImages(html, placed && typeof placed === 'object' ? placed : {}); if (!W.docOk(doc)) return refuse('bad_doc', 'That is not a page Stardust made.');
+    const where = `${W.DA}/source/${g.site.org}/${g.site.site}${path}.html`;
+    try { if (g.fresh) { const there = await adobe(where); if (there.ok) return refuse('taken', `A page is already at ${path}: choose another path.`); }
+      const fd = new FormData(); fd.append('data', new Blob([doc], { type: 'text/html' })); const r = await adobe(where, { method: 'PUT', body: fd });
+      if (r.status === 401) return refuse('no_token', 'Your Adobe sign-in has expired: sign in again, then save.'); if (r.status === 403) return refuse('forbidden', `Your Adobe account cannot edit ${g.site.org}/${g.site.site} in DA.`);
+      if (!r.ok) return refuse('da', `DA answered ${r.status} for ${path}.`); return { path, written: true }; }
+    catch (e) { return refuse(e.code || 'da', String(e?.message || e)); } }
+  // the documents' preview, never published; where each opens (a set's on the page's own address, a new page's on its code's branch)
+  async function preview({ grant, paths, branch }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted(); const ps = list(paths, 6);
+    if (!ps.every((x) => g.preview.includes(x))) return refuse('not_confirmed', 'A preview that was not confirmed.'); if (branch != null && branch !== g.code?.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');
+    const site = siteOf(tab); const urls = {}; const unpreviewed = []; const left = [];
+    for (const p of ps) { let r; try { r = await adobe(`${W.HLX}${W.previewPath(site, p)}`, { method: 'POST' }); } catch (e) { if (e.code === 'no_token') return refuse('no_token', e.message); r = { ok: false, status: 502 }; }
+      if (!r.ok) { unpreviewed.push(p); left.push(W.notPreviewed(site, p, r.status)); } urls[p] = W.pageUrlOf(site, p, { own: g.kind === 'drafts', branch: branch || null }); }
+    return { urls, ...(unpreviewed.length ? { unpreviewed } : {}), left }; }
+  // the new code on the branch the grant names, as the server writes it (site-write.mjs writeCode); its preview brought by Code Sync. With no
+  // GitHub token, nothing is written and the pieces stay in Stardust, drawn live (said in left)
+  async function writeCode({ grant, path, set, blocks, looks }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code) return notGranted(); const site = siteOf(tab);
+    const base = g.kind === 'page' ? path : baseOf(path); if (base == null) return notGranted(); const c = await codeOf(site, { path: base, set, blocks, looks }, g.kind); if (c.branch !== g.code.branch || c.sha !== g.code.sha) return refuse('not_confirmed', 'Not the code that was confirmed.');
+    const gh = await ghToken(); const sync = async (b) => !!(await adobe(`${W.HLX}/code/${site.org}/${site.site}/${b}/*`, { method: 'POST' })).ok;
+    // (a set's code is named in its commit by its first variant's place, as the server names it)
+    const named = g.kind === 'code' ? g.pages[0] || `${base}/variants` : base;
+    try { const r = await W.writeCode({ site, path: named, branchName: c.name, blocks: c.made, looks: c.looks, gh: gh ? github(gh.token) : null, sync, set: g.kind === 'code' });
+      return r.error ? refuse('code', r.error) : { branch: r.branch, files: r.files, left: r.left }; } catch (e) { return refuse(e.code || 'code', String(e?.message || e).slice(0, 300)); } }
+  // the branch's pull request, for the site's code owner (the one there is, when written again)
+  async function openPullRequest({ grant, path, branch, blocks, looks }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code || !g.pr) return notGranted(); if (branch !== g.code.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');
+    const gh = await ghToken(); if (!gh) return refuse('no_github', 'Opening a pull request needs your GitHub token.'); const site = siteOf(tab); const made = W.madeOf(blocks); const ls = W.looksOf(looks); const base = baseOf(path) ?? '';
+    try { return await W.openPullRequest({ site, path: g.pages[0] || `${base}/variants`, branch, blocks: made, looks: ls, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
+
+  // what an operation takes from the overlay: its own arguments, checked by the operation itself
+  const argsOf = (op) => ({ plan: op.plan, grant: op.grant, path: op.path, html: op.html, placed: op.placed, images: op.images, paths: op.paths, branch: op.branch, set: op.set, blocks: op.blocks, looks: op.looks });
+  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest }, argsOf, adobe, github, adobeToken, ghToken, siteOf };
+}

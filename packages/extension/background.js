@@ -16,7 +16,8 @@
 // the page (and every script of it, since the overlay runs in the page's own world) never holds a session or a token.
 //  - Sign-in, when the server asks for one (GET /api/auth/config: { required, signIn }): the toolbar's Sign in opens the server's sign-in
 //    website with this extension's id and a nonce; that website (and only its origin) hands back a token, traded at once with the server for a
-//    session and dropped. The session is added to the server's requests here.
+//    session. The session is added to the server's requests here. The token itself is kept in chrome.storage.session (memory only, gone when
+//    the browser closes; never in the page) for the writes the person confirms (writes.js), which send it to DA and the admin service only.
 //  - The network: the server's own origin only, with the session; anything else only as a plain GET for a stylesheet or an image (the board's
 //    captures), without cookies. A page cannot use the extension to reach other sites or to send its tokens elsewhere.
 //  - Plugins (plugins.js; none in the open-source build) get copies of a request to the server before it goes (beforeApi), e.g. to have the
@@ -46,7 +47,10 @@ const pub = (a) => (a ? { name: a.name, first: a.first, email: a.email } : null)
 async function tellAll(a) { for (const t of await chrome.tabs.query({})) chrome.tabs.sendMessage(t.id, { __slAuth: { me: pub(a) } }).catch(() => {}); }
 async function signIn(fromTab) { const cfg = await authConfig(); if (!cfg?.signIn) return; const state = hex(16); await chrome.storage.session.set({ signin: { state, tab: fromTab ?? null, at: Date.now() } });
   await chrome.tabs.create({ url: `${cfg.signIn}/?${new URLSearchParams({ ext: chrome.runtime.id, state })}`, ...(fromTab != null ? { openerTabId: fromTab } : {}) }); }
-async function signOut() { const { auth: a } = await chrome.storage.local.get('auth'); await chrome.storage.local.remove('auth');
+// the Adobe token, kept for the session made with it (writes.js reads it there); gone with the session
+const ADOBE = 'adobe'; chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
+const dropToken = () => chrome.storage.session.remove(ADOBE).catch(() => {});
+async function signOut() { const { auth: a } = await chrome.storage.local.get('auth'); await chrome.storage.local.remove('auth'); await dropToken();
   if (a?.session) fetch(`${a.api}/api/auth/logout`, { method: 'POST', credentials: 'omit', headers: { 'x-sl-session': a.session } }).catch(() => {}); tellAll(null); }
 // the token from the server's sign-in website (only that origin; the manifest's externally_connectable must name it), traded for a session
 chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type !== 'sl-signin') return;
@@ -56,12 +60,15 @@ chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type
     await chrome.storage.session.remove('signin'); const api = await apiBase();
     const r = await fetch(`${api}/api/auth/session`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: String(m.token || '') }) }).then((x) => x.json()).catch(() => ({ error: 'Stardust could not be reached.' }));
     if (!r.session) return reply({ error: r.error || 'Stardust could not sign you in.' });
-    const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.local.set({ auth: a }); reply({ name: r.name, email: r.email }); tellAll(a);
+    const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.local.set({ auth: a });
+    await chrome.storage.session.set({ [ADOBE]: { token: String(m.token || ''), api, exp: r.exp } }); reply({ name: r.name, email: r.email }); tellAll(a);
     if (sender.tab?.id) setTimeout(() => chrome.tabs.remove(sender.tab.id).catch(() => {}), 1200); if (signin.tab != null) chrome.tabs.update(signin.tab, { active: true }).catch(() => {}); })();
   return true; });
 // the named operations (ops.js: skills in the sandbox, friction, the site's map, the design system), their listeners registered now too; also on
 // the worker's global, for the extension's tests
-const ops = createOps({ apiBase, session: signedIn, config: () => built }); globalThis.stardustOps = ops;
+// a write's confirmation is a plugin's (confirmWrites: the extension's own card); none in this build means the server's path
+const confirmWrites = async ({ plan, sender }) => { const pl = plugins.find((x) => typeof x.confirmWrites === 'function'); return pl ? pl.confirmWrites({ plan, sender, api: await apiBase() }) : null; };
+const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null }); globalThis.stardustOps = ops;
 // routes the background asks itself and never forwards for a page: the Optel key stays here
 const OWN_ROUTES = new Set(['/api/optel/access']);
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
@@ -307,7 +314,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       // another site: a stylesheet or an image, nothing else
       if (!toApi && !(binary ? /^image\//.test(ct) : /^text\/css\b/.test(ct))) { port.postMessage({ id, done: true, status: 415, ct, text: '' }); return; }
       // the API no longer knows the session (ended, or the sign-in expired): signed out everywhere
-      if (toApi && r.status === 401 && (await signedIn())) { await chrome.storage.local.remove('auth'); tellAll(null); }
+      if (toApi && r.status === 401 && (await signedIn())) { await chrome.storage.local.remove('auth'); await dropToken(); tellAll(null); }
       if (binary) { const buf = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); port.postMessage({ id, done: true, status: r.status, ct, dataUrl: `data:${ct};base64,${btoa(bin)}` }); return; }
       if (stream && ct.includes('event-stream')) { const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
         for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2); if (line.startsWith('data: ')) port.postMessage({ id, ev: line.slice(6) }); } }
