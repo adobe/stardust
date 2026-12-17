@@ -39,6 +39,10 @@ describe('skills: an audiences skill plugged into a site', () => {
   test('the browser gets the page\'s production domain, path and key; without a key it is told so', async () => {
     const ctx = makeCtx({}); const r = await post(ctx, 'optel/access', {}); assert.equal(r.body.error, 'nokey'); assert.equal(r.body.key, undefined);
     await ctx.store.put(`optelkey:${r.body.domain}`, { key: 'k'.repeat(36) }); assert.equal((await post(ctx, 'optel/access', {})).body.key, 'k'.repeat(36)); });
+  test('the usage data key goes to the extension only: a request from a page\'s origin is refused', async () => {
+    const ctx = makeCtx({}); const r0 = await post(ctx, 'optel/access', {}); await ctx.store.put(`optelkey:${r0.body.domain}`, { key: 'k'.repeat(36) });
+    const page = await post(ctx, 'optel/access', {}, { from: 'https://main--site--org.aem.page' }); assert.equal(page.status, 403); assert.equal(page.body.key, undefined);
+    assert.equal((await post(ctx, 'optel/access', {}, { from: 'chrome-extension://abcdefghijklmnop' })).body.key, 'k'.repeat(36)); });
   test('what a browser sized is kept as the page\'s data, trimmed, and is what a run cites', async () => {
     const ctx = makeCtx({}); const r = await post(ctx, 'variants/audiences', { data: { ...SIZED, audiences: [...SIZED.audiences, { id: '', label: 'no id', share: 0.1 }, { id: 'x', label: 'bad share', share: 4 }] } });
     assert.equal(r.body.audiences, 2); const kept = await ctx.store.get(`variantsdata:${PID}`); assert.equal(kept.kind, 'audiences');

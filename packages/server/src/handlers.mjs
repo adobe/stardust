@@ -928,7 +928,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
   // (read-only telemetry, given to a signed-in creator of this site so the extension's background reads it: friction, evidence skills in its
   // sandbox). The background asks for it and keeps it; it never forwards this route for a page, so the key never reaches the page's world)
-  if (route === 'optel/access') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
+  // the usage data key goes to the extension only (its background reads Optel and keeps the key there): a browser always says where a request
+  // comes from, and a page cannot say it is the extension, so a request from a page's origin is refused
+  if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
+    const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
     return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
   // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
