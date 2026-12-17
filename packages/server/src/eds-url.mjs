@@ -17,3 +17,7 @@ export function edsOf(url) { let u; try { u = new URL(url); } catch { return nul
   return { ref: m[1], site: m[2], org: m[3], doc, ...(m[4] === 'preview.aem.new' ? { proxy: u.origin } : {}) }; }
 // the site's preview address, as its documents name its pictures (never a proxy's, which the pipeline cannot read)
 export const previewOrigin = (url) => { const e = edsOf(url); return e ? `https://${e.ref}--${e.site}--${e.org}.aem.page` : null; };
+// The site a page belongs to, as one key: an Edge Delivery site by its repository (eds:<org>/<site>: every branch of it, on .aem.page,
+// .aem.live and its login proxy), any other page by its origin; null for an address that is not a web page's. What a person turns on, or a
+// tab may ask about, is a site in this sense
+export const siteKey = (url) => { const e = edsOf(url); if (e) return `eds:${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };

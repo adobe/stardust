@@ -7,6 +7,18 @@
 <div id="auth" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
 <b>Sign-in</b> <span id="who" style="color:#6e6e73">…</span><br><button id="signin" style="margin-top:6px;padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit"></button>
 <p style="color:#6e6e73;margin:6px 0 0">This server asks you to sign in before you use it.</p></div>
+<div id="always" style="margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
+<b>Always on these sites</b>
+<p style="color:#6e6e73;margin:4px 0 6px">Stardust comes to a page when you click its icon. On a site listed here it is there on every page, without a click. Turn a site on from its own tab (right-click the Stardust icon: Always on this site), or add its address here. No page can turn itself on.</p>
+<div id="sites"></div>
+<div style="display:flex;gap:6px;margin-top:6px"><input id="site" spellcheck="false" style="flex:1;min-width:0;font:inherit;padding:6px;border:1px solid #ccc;border-radius:6px" placeholder="https://main--site--org.aem.page"><button id="siteAdd" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit">Add</button></div>
+<span id="siteSay" style="color:#d93025"></span></div>
+<div id="yours" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
+<b>What Stardust keeps of you</b>
+<p style="color:#6e6e73;margin:4px 0 6px">Everything Stardust remembers of you, on every site: what you made, saved and ruled out, your preferences and your taste. Only you can see it, and only from here: a site's page cannot ask for it.</p>
+<button id="export" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit">Export everything of yours</button>
+<button id="wipe" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit;color:#d93025">Delete everything of yours</button>
+<p id="yoursSay" style="color:#6e6e73;margin:6px 0 0"></p></div>
 <div id="plugins"></div>
 <label style="display:block;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">Inspiration board<br><input id="board" spellcheck="false" style="width:100%;font:12px ui-monospace,Menlo,monospace;padding:6px;border:1px solid #ccc;border-radius:6px" placeholder="bd_…"></label>
 <p style="color:#6e6e73;margin:4px 0 0">The same board on every site; paste another browser's id to share its board.</p>
