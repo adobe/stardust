@@ -90,10 +90,12 @@ const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm
 // from and with what, and a key shared with a site. A usage data key is entered in the extension's own page and kept here (keys.js)
 const OWN_ROUTES = new Set(['/api/optel/access', '/api/optel/key']);
 // Where a page's usage data comes from ("Data from", kept per site in this browser: keys.js) goes with what the page asks of the server, so
-// the server reads the same place when it reads; a page cannot name another through the bridge (what it sends as `from` is replaced)
+// the server reads the same place when it reads; a page cannot name another through the bridge (what it sends as `dataFrom` is replaced).
+// A field of its own: a request's `from` means other things (the draft an alternative is made from, the variant a run starts from, where
+// findings come from) and goes as the page sent it
 async function fromFirst(req) { if (req.method !== 'POST' || typeof req.body !== 'string') return; let body; try { body = JSON.parse(req.body); } catch { return; }
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.url !== 'string') return; const from = ops.keys ? await ops.keys.fromOf(body.url.split('#')[0]).catch(() => null) : null;
-  if (!from && !('from' in body)) return; const { from: _page, ...rest } = body; req.body = JSON.stringify(from ? { ...rest, from } : rest); }
+  if (!from && !('dataFrom' in body)) return; const { dataFrom: _page, ...rest } = body; req.body = JSON.stringify(from ? { ...rest, dataFrom: from } : rest); }
 // the usage data key's own page (key.html), for the tab that asks: a window of the extension, never a card in the page
 async function keyPage(tab) { if (!tab?.id) throw new Error('No tab.'); await chrome.windows.create({ url: chrome.runtime.getURL(`key.html#${tab.id}`), type: 'popup', width: 480, height: 620, focused: true }); }
 // A change the page posts is checked here first, with the server's own code (change-checks.mjs: words, styles, an image's attributes, nothing

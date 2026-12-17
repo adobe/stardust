@@ -95,6 +95,14 @@ describe('where a page\'s data comes from', () => {
     const shared = await sourceOf(ctx, URL_ATTEND); assert.deepEqual([shared.domain, shared.path, shared.given], ['www.example.com', '/attend-live', true]);
     const sibling = await sourceOf(ctx, 'https://main--demo--example.aem.page/pricing'); assert.deepEqual([sibling.domain, sibling.path, sibling.given], ['www.example.com', '/pricing', true]);
     assert.equal((await sourceOf(ctx, OTHER)).domain, 'main--shop--other.aem.page', 'another site has its own'); });
+  test('where a page\'s data comes from travels as dataFrom; a request\'s `from` means other things and never names a source', async () => {
+    const ctx = ctxWith(); ctx.user = { email: 'a@example.com' };
+    const named = await post(ctx, 'optel/access', { url: URL_ATTEND, from: PROD }, EXT); assert.equal(named.body.domain, 'www.example.com', 'the extension\'s own ask names it as before');
+    const src = async (body) => (await sourceOf({ ...ctx, profiles: { sources: [] } }, URL_ATTEND, body.dataFrom));
+    assert.equal((await src({ dataFrom: PROD })).domain, 'www.example.com'); assert.equal((await src({ from: PROD })).domain, new URL(URL_ATTEND).hostname);
+    // through a page's route: a draft's id, a variant's node or a word in `from` is not a source, and an object there is not read as one
+    for (const from of ['ds_abc123', 'friction', PROD]) { const r = await post(ctx, 'optel/source', { url: URL_ATTEND, from }); assert.equal(r.body.domain, new URL(URL_ATTEND).hostname, JSON.stringify(from)); }
+    assert.equal((await post(ctx, 'optel/source', { url: URL_ATTEND, dataFrom: PROD, from: 'ds_abc123' })).body.domain, 'www.example.com'); });
   test('naming a domain reads only with a key shared for the page\'s own site: nobody reads another company\'s data by naming it', async () => {
     const ctx = ctxWith(); ctx.user = { email: 'a@example.com' }; ctx.profiles = profiles; await shareKey(ctx, { url: URL_ATTEND, domain: 'www.example.com', key: KEY, from: PROD });
     assert.equal(await keyFor(ctx, URL_ATTEND, await sourceOf(ctx, URL_ATTEND, PROD)), KEY, 'the site it was shared for');
