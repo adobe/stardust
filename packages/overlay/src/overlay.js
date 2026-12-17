@@ -4428,6 +4428,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 :is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::after,:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::before{opacity:1;transition-delay:.35s}
 :is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) [data-tip][data-key]::after{content:attr(data-tip) "\\2003" attr(data-key)}
 :is(.sl-cv-bar,.sl-cv-nav,.sl-cv-props) [data-tip-align=end]::after,.sl-bd-cmp .x::after{left:auto;right:-4px;transform:none}
+:is(.sl-cv-bar,.sl-cv-nav,.sl-cv-props) [data-tip-align=start]::after{left:-4px;right:auto;transform:none}
 .sl-cv-stage .sl-bd-st[data-tip]::after{top:calc(100% + 9px);left:auto;right:-4px;transform:none}
 .sl-cv-stage .sl-bd-st[data-tip]::before{top:calc(100% + 5px);left:auto;right:5px}
 .sl-cv-stage .sl-bd-lbl[data-tip]::after{top:auto;bottom:calc(100% + 8px);left:-4px;transform:none}
@@ -4773,7 +4774,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const freeUp = (n) => { for (let p = n, k = 0; p && k < 50; p = bdNode(p.parent), k += 1) if (pos.get(p.id)?.kept || BD.free?.has(p.id)) return p !== root || n === root; return false; };
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const q = pos.get(n.id);
       el.style.left = `${q.x}px`; el.style.top = `${q.y}px`; el.dataset.col = q.col ?? ''; el.dataset.free = freeUp(n) ? '1' : ''; }
-    BD.lane = lane; if (!BD.touched) bdHome(); }
+    BD.lane = lane; if (!BD.touched) { bdFitTo(); BD.fit = true; } }
   // the page's board (docs/ux/board-page.js): the page on the left, its variants in a row to its right, their variants after them, all
   // top-aligned so their sections compare; spare width opens the gaps (150 to 240 px between generations, 80 to 140 between pages)
   function pgRow(P, root, bw) { const gens = []; const seen = new Set([root.id]); let cur = [root];
@@ -5057,7 +5058,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       count = [dirs ? `${dirs} direction${dirs === 1 ? '' : 's'}` : '', vars ? `${vars} variant${vars === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     const navOn = !!CV.nav && !CV.nav.classList.contains('shut'), propsOn = !!CV.props && !CV.props.classList.contains('shut');
     const navName = CV.page ? 'Usage data' : 'Blocks panel', propName = CV.page ? 'The run' : 'Properties panel';
-    const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
+    const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-tip-align="start" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
       <nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}<span class="sp"></span>
       ${CV.page ? `<label class="tog"><input type="checkbox" data-changes${PG.changes ? ' checked' : ''}>Changes</label><div class="seg" role="group" aria-label="How much of each page"><button type="button" data-first="0" aria-pressed="${!PG.first}">Whole page</button><button type="button" data-first="1" aria-pressed="${PG.first}">First screen</button></div>` : ''}
       ${CV.b || CV.page ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'} title="Real size: the selected element as it is drawn on the site">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</button></div>` : ''}
