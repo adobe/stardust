@@ -66,7 +66,7 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText } from './site-css.mjs';
-import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
+import { siteBlockList, consideredOf, pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
@@ -436,7 +436,10 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // what its plan said it would make and it does not show (a look or a new block)
       const missing = (planned?.changes || []).filter((c) => (c.kind === 'block' && c.name && !v.blocks.includes(c.name)) || ((c.kind === 'design' || c.kind === 'behaviour') && c.name && c.block && !plan.looked.some((x) => x.class === c.name && x.block === c.block))).map((c) => (c.kind === 'block' ? `the new block ${c.name}` : `the look ${c.name} on ${c.block}`));
       return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), blocks: ${d.blocks.join(', ') || 'none'}.${made.length ? ` Made in this run and shown in it: ${made.join('; ')}.` : ''}${planned ? '' : ' It is not in the plan: call plan with it first, or write it with a planned slug.'}${missing.length ? ` Its plan has ${missing.join(', ')}, which it does not show: put ${missing.length === 1 ? 'it' : 'them'} in its sections, or say why not.` : ''}${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
-    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && (!['newpage', 'variants'].includes(doc.kind) || e.proposal.block.name === args.name)); const p = await pack(doc); site = await siteCss(doc);
+    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && (!['newpage', 'variants'].includes(doc.kind) || e.proposal.block.name === args.name)); const p = await pack(doc);
+      // a new page's new block says which of the site's blocks were looked at and why none fits (newpage.mjs): kept in its note, for the creator
+      if (doc.kind === 'newpage' && !asLook) { const c = consideredOf(args.considered, doc.blocks || []); if (c.error) return { text: `${c.error} Nothing was made.` }; args = { ...args, note: c.note(args.note) }; }
+      site = await siteCss(doc);
       const b = madeBlock(args, { site, defined: site || p ? definedOf(site, p) : null, only: asLook ? asLook.css : null, taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null, prev: (({ proposal: pp } = {}) => (pp ? { ...pp.block, css: (pp.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') } : null))(mine.at(-1)) }); if (b.error) return { text: b.error };
       made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
       if (doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
@@ -890,14 +893,18 @@ async function newPage(ctx, page, body) {
   let done; const job = new Promise((res) => { done = res; }); // the run's record, after the stream
   return { job, stream: (async function* () { try { yield { type: 'thread', thread: t };
     const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
-    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    // the blocks the page may use, listed here and not by the dialog (which knows the page it was opened on): that page's, the design system's
+    // components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what it holds and where it is used
+    const pb = pageBlocks(body); const rec = await siteRecord(ctx.store, clip(body.url, 400)).catch(() => null);
+    const blockList = siteBlockList({ page: pb.blocks, components: ds.pack?.components, usage: rec?.usage, where: rec?.where, made: pb.made });
+    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, blocks: blockList.filter((b) => !b.made).map((b) => b.name), made: pb.made.filter((m) => blockList.some((b) => b.made && b.name === m.name)), blockList, packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), kept with their memory; the brief: what the memory holds for a new page here
     const site = siteOf(doc.url, ctx.profiles); const it = intentOf({ id: intentId('newpage', page.id, t.id), says: intent, reach: 'page', where: { site: site || undefined, page: path }, rests: [], source: 'stated', status: 'chosen' });
     if (!it.error) { await memoryFor(ctx).saveIntent(page.id, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
       await keepRecord(ctx, page, doc.url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, scope: { path, from: pathOf(doc.url) }, ref: { thread: t.id }, changes: [] }); }
     const brief = await memoryBrief(ctx, page, doc.url, { reach: 'page', newPage: true, path });
     const files = piInput((pk?.content || []).filter((b) => b.type === 'image' || b.type === 'text'));
-    const usage = await usageForUrl(ctx.store, doc.url); const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often); write each one with looks it uses, as read_block_examples shows:\n${usageText(usage)}` : '';
+    const usage = rec?.usage || null; const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often); write each one with looks it uses, as read_block_examples shows:\n${usageText(usage)}` : '';
     const input = [{ type: 'text', text: `The creator's request for a new page at ${path}, started from the page ${new URL(doc.url).pathname}:\n\n${intent}${how}${brief ? `\n\n${brief}` : ''}` }, ...(Array.isArray(files) ? files : [])];
     const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, intent, { kind: 'newpage', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
     // the run's record: the page it made (a draft until saved) and the blocks it made for it, its words after the run (the response's job)

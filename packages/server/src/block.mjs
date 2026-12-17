@@ -85,7 +85,7 @@ export function madeBlock(args, { taken = [], same = null, prev = null, day = ne
   if (!name) return { error: 'The block needs a name: lowercase words joined by hyphens, for what it is.' };
   if (RESERVED.has(name)) return { error: `"${name}" is a name the page already uses for something else: name the block for what it is.` };
   if (name !== same && taken.includes(name)) return { error: `The site already has a block named "${name}": name the new one for what makes it different, or change that block on its own canvas.` };
-  const note = clip(args.note, 400).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const note = clip(args.note, 800).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
   const css = scopeCss(String(args.css || ''), name); if (/<\/?script|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(css)) return { error: 'That CSS cannot be kept (a script, an expression or a binding in it). Nothing was made.' };
   const js = String(args.js || '').trim(); const why = js ? moduleFindings(js) : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
   // on the site's design (F38): the names the site defines, its own button, the weights its fonts have

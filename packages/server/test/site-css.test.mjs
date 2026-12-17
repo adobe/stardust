@@ -114,8 +114,9 @@ describe('the host: the same check wherever a block is made', () => {
     const asked = []; const get = async (u) => { const p = new URL(u).pathname; asked.push(p); return p === '/styles/styles.css' ? new Response(`${TOKENS}\n${STYLES}`, { status: 200 }) : new Response('', { status: 404 }); };
     const url = 'https://main--store--acme.aem.page/'; const pid = 'u_main_store_acme_aem_page_'; const ctx = makeCtx({ seed: { [`threads:${pid}`]: [thread()] } }); const host = engineHost(ctx.store, {}, { fetch: get });
     const doc = { threadId: 't_1', pageId: pid, url, space: '', kind: 'newpage', blocks: ['cards'], packKey: null };
-    assert.match((await host.made(doc, 'block', { ...ARGS, css: '.plans { color: var(--text-color); }' }, 'c1')).text, /this site does not define: --text-color[\s\S]*--acme-ink/); assert.ok(asked.includes('/styles/styles.css'));
-    const n = asked.length; assert.match((await host.made(doc, 'block', ARGS, 'c2')).text, /Block "plans" made/); assert.equal(asked.length, n, 'read once, kept');
+    const NP = { ...ARGS, considered: 'cards: it lists items in a grid, not plans side by side.' }; // (a new page's block says which of the site's blocks it looked at)
+    assert.match((await host.made(doc, 'block', { ...NP, css: '.plans { color: var(--text-color); }' }, 'c1')).text, /this site does not define: --text-color[\s\S]*--acme-ink/); assert.ok(asked.includes('/styles/styles.css'));
+    const n = asked.length; assert.match((await host.made(doc, 'block', NP, 'c2')).text, /Block "plans" made/); assert.equal(asked.length, n, 'read once, kept');
     assert.match(await host.siteText(doc), /--acme-accent: #0c6cce/); });
   test('a page that is not on Edge Delivery is not read by the server: what the browser saw stands in', async () => {
     let n = 0; const get = async () => { n += 1; return new Response(':root { --x: 1 }', { status: 200 }); };
