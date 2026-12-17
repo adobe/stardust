@@ -1130,7 +1130,7 @@
     for (const p of r.probes) { const set = PV.sets.find((s) => p.version?.kind === 'variant' && (s.variants || []).some((v) => v.path === p.version.id)); const v = set?.variants.find((x) => x.path === p.version.id);
       const at = v?.url || p.version?.url; if (!at || forwardedOut) continue; const k = `sl:measured:${p.id}`; let last = 0; try { last = Number(localStorage.getItem(k)) || 0; } catch {} if (Date.now() - last < 86400e3) continue;
       try { localStorage.setItem(k, String(Date.now())); } catch {}
-      const since = v?.savedAt || p.version?.since || ''; let out = null; const ext = BR ? await extOp('measure', { url: at, probe: p, since }).catch(() => null) : null;
+      const since = v?.savedAt || p.version?.since || ''; let out = null; const ext = BR ? await extOp('measure', { url: at, probe: p, since, paths: p.version?.pages || [] }).catch(() => null) : null;
       if (ext?.nokey) continue; if (ext?.count) out = await api('measures/keep', { probe: p.id, count: ext.count, days: ext.days }).catch(() => null);
       else if (!ext || EXT_NOOP.test(ext.error || '')) out = await api('measures/read', { probe: p.id }).catch(() => null);
       if (out?.outcome && PV.measures.get(p.id)) PV.measures.get(p.id).outcome = { ...out.outcome, since: String(since).slice(0, 10) }; } }

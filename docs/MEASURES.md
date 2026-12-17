@@ -21,7 +21,8 @@ is a version's own visits against the number it started from.
 - **One definition for the baseline and the outcome.** Friction's findings (`friction.mjs`) and the data view's (`findings.mjs`) carry
   their measure with the number they read; the probe reads the same number the same way, so the first read of an unchanged page gives
   the finding's figure back (tested).
-- **A block's probe is summed over the pages that use it**: each page's counts added, then one share, never an average of shares.
+- **A block's probe is summed over the pages that use it**: each page's counts added, then one share, never an average of shares. A
+  block's version carries its pages (`version.pages`): given, else the site's block map's for the block.
 - A probe that finds its place by words or a link (Fix the page's `text`, `href`) is not in the visits: it is checked on the drawn page.
 
 ## Where a probe comes from

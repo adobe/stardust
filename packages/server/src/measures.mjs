@@ -13,7 +13,8 @@
 // draft, a saved change), its baseline (now) from the findings; the same probe is read on any version once it has traffic, and what it
 // reads comes back as an outcome, a finding (kind outcome) about the intent, the version and the change, which ranks what is proposed next.
 // Serving versions and reading A/B results is not Stardust's: an outcome is a version's own traffic against the baseline it started from.
-//   probe     { id: 'pr_…', kind, locate, target, to, device, below, now, sampled, aim, intent, finding, version: { kind, id, url, since }, label, at }
+//   probe     { id: 'pr_…', kind, locate, target, to, device, below, now, sampled, aim, intent, finding, version: { kind, id, url, since, change,
+//             pages }, label, at }: a block's version reads the pages that use it (pages)
 //   kinds     reach      the share of views that see the block (viewblock), as the data view counts it
 //             fold, keep read from traffic as reach (fold: it should sit on the first screen; keep: a part that works, kept): the layout half of
 //                        fold is checked on the drawn page, as Fix the page's probes are (issues.mjs)
@@ -84,7 +85,8 @@ export function probeOf(goal, { intent = null, version = {}, findings = [], at =
   const locate = Object.fromEntries(Object.entries(m.locate || {}).filter(([k, v]) => ['block', 'part', 'selector', 'text', 'href', 'page'].includes(k) && typeof v === 'string' && v).map(([k, v]) => [k, clip(v, 300)]));
   if (locate.block && !BLOCK.test(locate.block)) return null;
   const base = baselineOf(m, findings) || (goal.from ? (() => { const f = findings.find((x) => x.id === goal.from); return f?.measure ? { id: f.id, now: share(f.measure.now), sampled: f.measure.sampled ?? null } : null; })() : null);
-  const v = { kind: clip(version.kind || 'version', 20), id: clip(version.id || '', 300), ...(version.url ? { url: clip(version.url, 600) } : {}), ...(version.since ? { since: clip(version.since, 40) } : {}), ...(version.change ? { change: clip(version.change, 300) } : {}) };
+  const v = { kind: clip(version.kind || 'version', 20), id: clip(version.id || '', 300), ...(version.url ? { url: clip(version.url, 600) } : {}), ...(version.since ? { since: clip(version.since, 40) } : {}), ...(version.change ? { change: clip(version.change, 300) } : {}),
+    ...(Array.isArray(version.pages) && version.pages.length ? { pages: version.pages.filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 30) } : {}) };
   const p = { kind: m.kind, locate, ...(m.target ? { target: clip(m.target, 200) } : {}), ...(m.to ? { to: clip(m.to, 300) } : {}), ...(['mobile', 'desktop'].includes(m.device) ? { device: m.device } : {}),
     ...(m.below?.block ? { below: { block: clip(m.below.block, 60) } } : {}) };
   const now = share(goal.now) ?? base?.now ?? null;

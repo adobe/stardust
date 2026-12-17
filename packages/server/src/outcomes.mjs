@@ -24,6 +24,7 @@ import { memoryFor } from './memorydb.mjs';
 import { dataSource, siteOf } from './optel.mjs';
 import { pageMatch, samePath } from './optel-pack.mjs';
 import { intentOf, checkIntent, findingsCard } from './findings.mjs';
+import { edsOf } from './eds-url.mjs';
 import { goalOf, probeOf, probeChecked, probeCard, probesFor, changedBlocks, readProbe, countChecked, outcomeOf, outcomeFinding } from './measures.mjs';
 
 const now = () => new Date().toISOString();
@@ -113,7 +114,10 @@ export async function measuresRoute({ route, body = {}, ctx, url, page, pid, ok,
     const findings = await mem.findings(pid).catch(() => []); const site = siteOf(url, ctx.profiles) || undefined;
     const intent = intentOf(body.intent); if (intent.error) return err(intent.error, 400); const left = checkIntent(intent, findings).filter((x) => !/not among the findings/.test(x)); if (left.length) return err(`That intent does not hold: ${left.join('; ')}`, 400);
     const goal = goalOf(intent, findings, { words: clip(body.words, 2000), outcomes: findings.filter((f) => f.kind === 'outcome') }); if (!goal) return err('That intent has no goal to measure, and none of its findings gives one.', 400);
-    const probe = probeOf(goal, { intent, version: { kind: v.kind, id: clip(v.id || v.url || '', 300), url: /^https?:\/\//.test(v.url || '') ? v.url : '', since: v.since || '', change: v.change || '' }, findings, at: now() });
+    // a block's version is read on the pages that use the block: given, else the site's block map's (where)
+    const block = goal.measure.locate?.block; const e = v.kind === 'block' && !Array.isArray(v.pages) && block ? edsOf(url) : null; const map = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
+    const pages = Array.isArray(v.pages) ? v.pages : map?.where?.[block] || [];
+    const probe = probeOf(goal, { intent, version: { kind: v.kind, id: clip(v.id || v.url || '', 300), url: /^https?:\/\//.test(v.url || '') ? v.url : '', since: v.since || '', change: v.change || '', pages }, findings, at: now() });
     if (!probe) return err('That goal cannot be measured.', 400);
     await mem.saveIntent(pid, intent, { site }).catch((e) => console.error('[intents]', e?.message || e)); await keepProbes(ctx, pid, [probe]); return ok({ probe }); }
   const probe = (await loadProbes(ctx, pid)).find((p) => p.id === body.probe); if (!probe) return err('There is no such probe on this page.', 404);
@@ -125,7 +129,7 @@ export async function measuresRoute({ route, body = {}, ctx, url, page, pid, ok,
     const f = await rememberOutcome(ctx, { pid, url: where.url || url, probe, outcome: o, since: where.since, days }); return ok({ outcome: o, finding: f ? findingsCard([f])[0] : null }); };
   if (route === 'measures/keep') { const c = countChecked(body.count); if (!c) return err('Those counts do not hold.', 400); return settle(c, Number(body.days) > 0 ? Math.min(400, Math.round(Number(body.days))) : null); }
   // measures/read: the server reads where the version is visited (its saved address), else the page as it is now
-  const r = await serverRead(ctx, { probe, url: body.baseline ? url : where.url || url, since: body.baseline ? '' : where.since, paths: Array.isArray(body.paths) ? body.paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 30) : null, fetch: ctx.optelFetch });
+  const r = await serverRead(ctx, { probe, url: body.baseline ? url : where.url || url, since: body.baseline ? '' : where.since, paths: Array.isArray(body.paths) ? body.paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 30) : probe.version?.pages || null, fetch: ctx.optelFetch });
   if (r.nokey) return ok({ nokey: true, domain: r.domain }); if (r.error) return err(r.error, 502);
   return settle(r.count, r.days);
 }
