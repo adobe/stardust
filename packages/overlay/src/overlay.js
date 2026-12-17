@@ -4433,6 +4433,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 :is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::after,:is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) :is([data-tip]:hover,[data-tip]:focus-visible)::before{opacity:1;transition-delay:.35s}
 :is(.sl-cv-bar,.sl-bd-tools,.sl-cv-stage,.sl-cv-nav,.sl-cv-props,.sl-bd-cmp) [data-tip][data-key]::after{content:attr(data-tip) "\\2003" attr(data-key)}
 :is(.sl-cv-bar,.sl-cv-nav,.sl-cv-props) [data-tip-align=end]::after,.sl-bd-cmp .x::after{left:auto;right:-4px;transform:none}
+:is(.sl-cv-bar,.sl-cv-nav,.sl-cv-props) [data-tip-align=start]::after{left:-4px;right:auto;transform:none}
 .sl-cv-stage .sl-bd-st[data-tip]::after{top:calc(100% + 9px);left:auto;right:-4px;transform:none}
 .sl-cv-stage .sl-bd-st[data-tip]::before{top:calc(100% + 5px);left:auto;right:5px}
 .sl-cv-stage .sl-bd-lbl[data-tip]::after{top:auto;bottom:calc(100% + 8px);left:-4px;transform:none}
@@ -4646,7 +4647,6 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }, { once: true }); }
     return el; }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
-  const pvChanged = (v, k) => { if (Array.isArray(v?.changed)) return !!v.changed[k]; const f = Array.isArray(v?.from) ? v.from[k] : undefined; return f === null || (v?.looks || []).some((l) => l.section === k); };
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
   // screen; its change marks beside it at the height of what changed
   function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? BD_W.phone : BD_W.root; const k = w / W;
@@ -4654,7 +4654,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(shown * k))}px`; box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; el._fold = Math.round(vh * k);
     const marks = el.querySelector(':scope > .sl-pg-marks'), below = el.querySelector(':scope > .sl-pg-below'); if (!marks) return; const v = n.v; let doc = null; try { doc = n.kind === 'variant' ? box.querySelector('iframe:last-of-type')?.contentDocument : null; } catch {}
     const secs = doc ? [...(doc.querySelector('main')?.children || [])].filter((x) => x.localName === 'div') : []; const out = []; let further = 0;
-    secs.forEach((sec, i) => { const k2 = sec.dataset.slSec != null ? Number(sec.dataset.slSec) : i; if (!pvChanged(v, k2)) return; const a = sec.offsetTop, b = a + sec.offsetHeight; if (b <= a) return;
+    // a section's place in the variant's plan: numbered when drawn as a draft; a saved page drops empty sections, so its sections map through
+    // the plan's drawn ones (v.drawn), or one to one when as many are drawn as planned; a new look marks the section that carries it, wherever it is
+    const lookEls = doc ? (v?.looks || []).flatMap((l) => { try { return [...doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)]; } catch { return []; } }) : [];
+    const planned = Array.isArray(v?.changed) ? v.changed.length : Array.isArray(v?.from) ? v.from.length : null;
+    const placeOf = (sec, i) => (sec.dataset.slSec != null ? Number(sec.dataset.slSec) : Array.isArray(v?.drawn) ? v.drawn[i] ?? null : planned === secs.length ? i : null);
+    const marked = (sec, i) => { if (lookEls.some((x) => sec.contains(x))) return true; const k2 = placeOf(sec, i); if (k2 == null) return false; return Array.isArray(v?.changed) ? !!v.changed[k2] : Array.isArray(v?.from) && v.from[k2] === null; };
+    secs.forEach((sec, i) => { if (!marked(sec, i)) return; const a = sec.offsetTop, b = a + sec.offsetHeight; if (b <= a) return;
       if (PG.first && a >= vh) { further += 1; return; } out.push([a, PG.first ? Math.min(b, vh) : b]); });
     const key = `${out.map((x) => x.join('-')).join()}|${k}|${box.offsetTop}`; if (marks.dataset.k !== key) { marks.dataset.k = key; marks.innerHTML = out.map(([a, b]) => `<span class="mark-ch" tabindex="0" role="img" aria-label="Changed here" data-tip="Changed here" style="top:${Math.round(box.offsetTop + a * k)}px;height:${Math.max(4, Math.round((b - a) * k))}px"></span>`).join(''); }
     if (below) { below.hidden = !PG.first || n.kind !== 'variant' || !doc; below.textContent = further ? `${further} more change${further > 1 ? 's' : ''} further down` : 'No other changes'; } }
@@ -4778,7 +4784,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const freeUp = (n) => { for (let p = n, k = 0; p && k < 50; p = bdNode(p.parent), k += 1) if (pos.get(p.id)?.kept || BD.free?.has(p.id)) return p !== root || n === root; return false; };
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const q = pos.get(n.id);
       el.style.left = `${q.x}px`; el.style.top = `${q.y}px`; el.dataset.col = q.col ?? ''; el.dataset.free = freeUp(n) ? '1' : ''; }
-    BD.lane = lane; if (!BD.touched) bdHome(); }
+    BD.lane = lane; if (!BD.touched) { bdFitTo(); BD.fit = true; } }
   // the page's board (docs/ux/board-page.js): the page on the left, its variants in a row to its right, their variants after them, all
   // top-aligned so their sections compare; spare width opens the gaps (150 to 240 px between generations, 80 to 140 between pages)
   function pgRow(P, root, bw) { const gens = []; const seen = new Set([root.id]); let cur = [root];
@@ -5062,7 +5068,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       count = [dirs ? `${dirs} direction${dirs === 1 ? '' : 's'}` : '', vars ? `${vars} variant${vars === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     const navOn = !!CV.nav && !CV.nav.classList.contains('shut'), propsOn = !!CV.props && !CV.props.classList.contains('shut');
     const navName = CV.page ? 'Usage data' : 'Blocks panel', propName = CV.page ? 'The run' : 'Properties panel';
-    const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
+    const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-tip-align="start" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
       <nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}<span class="sp"></span>
       ${CV.page ? `<label class="tog"><input type="checkbox" data-changes${PG.changes ? ' checked' : ''}>Changes</label><div class="seg" role="group" aria-label="How much of each page"><button type="button" data-first="0" aria-pressed="${!PG.first}">Whole page</button><button type="button" data-first="1" aria-pressed="${PG.first}">First screen</button></div>` : ''}
       ${CV.b || CV.page ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'} title="Real size: the selected element as it is drawn on the site">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</button></div>` : ''}

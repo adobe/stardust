@@ -103,7 +103,11 @@ async function demo(browser) {
     await step('the properties panel: the block\'s variants, one picked from it', async () => { await page.locator('.sl-cv-bar .sl-cv-proptg').click(); await page.waitForFunction(() => !document.querySelector('.sl-cv-props').classList.contains('shut'));
       const rows = await page.locator('.sl-cv-props button.row').allInnerTexts(); if (rows.length !== 2) throw new Error(`variants: ${rows}`);
       await page.locator('.sl-cv-props button.row', { hasText: 'Wide' }).click(); await page.waitForFunction(() => document.querySelector('.sl-bd-node[data-id="block:teaser"] [data-block-name="teaser"]')?.classList.contains('wide'), null, { timeout: 10000 }); });
-    await step('Fit: the board whole beside the open panels; 100%: real size, the panels over it', async () => { await page.locator('.sl-cv-bar [data-zoom="fit"]').click(); await page.waitForTimeout(400);
+    await step('Fit: the board whole beside the open panels; 100%: real size, the panels over it', async () => {
+      // Fit is the default: with the panels opened since, the board was fitted again beside them without asking
+      const f0 = await frame(); const edges = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').getBoundingClientRect().right, r: document.querySelector('.sl-cv-props').getBoundingClientRect().left, fit: document.querySelector('.sl-cv-bar [data-zoom="fit"]')?.classList.contains('on') }));
+      if (!edges.fit || f0.x < edges.l || f0.right > edges.r) throw new Error(`by default the board sits at ${f0.x}–${f0.right}, the panels end at ${edges.l} and start at ${edges.r}, Fit ${edges.fit ? 'on' : 'off'}`);
+      await page.locator('.sl-cv-bar [data-zoom="fit"]').click(); await page.waitForTimeout(400);
       const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').getBoundingClientRect().right, r: document.querySelector('.sl-cv-props').getBoundingClientRect().left, vw: innerWidth }));
       if (f.x < l || f.right > r) throw new Error(`fitted at ${f.x}–${f.right}, the panels end at ${l} and start at ${r} (${vw} wide)`);
       // 100%: the block at its real size (as wide as the site draws it), and the zoom says so; the board's own layout says a fraction of it
