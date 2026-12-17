@@ -1379,7 +1379,8 @@
     host.querySelector('.sl-pv-connect .link')?.addEventListener('click', async (e) => { const p = e.target.closest('p');
       if (!BR) { p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))} needs its key, which is added with the Stardust extension (or shared for this site by someone who has it).</span>`; return; }
       p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: give its key in Stardust's own window, which has just opened.</span>`; if (await keyAsk()) pvData(); });
-    PV.know = () => ({ context: know.value.trim(), constraints: host.querySelector('.keep').value.trim(), refs: S.attach[T.id] || [], refsAs: refsAsOf(S.attach[T.id], 'variants'), findings: [...(PV.evPicked || [])], pending: attached().some((f) => f.pending) });
+    // (own: the person wrote or changed what the box holds; untouched, it holds only what the usage data put there)
+    PV.know = () => ({ context: know.value.trim(), own: know.dataset.edited === '1', constraints: host.querySelector('.keep').value.trim(), refs: S.attach[T.id] || [], refsAs: refsAsOf(S.attach[T.id], 'variants'), findings: [...(PV.evPicked || [])], pending: attached().some((f) => f.pending) });
     drawFiles(); }
   // Evidence skills (DESIGNER.md, decided 1 and 2): the site's own ways of reading evidence into findings, on an install screen of their
   // own in the Usage data panel. Everyone on the site sees the ones there; a person who can push to the site's repository adds one (a GitHub
@@ -1462,7 +1463,9 @@
       await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base || SERVER_ONLY ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
       PV.made = { looks: new Map(), blocks: new Map() };
       const allRefs = [...new Set([...(kn.refs || []), ...more])];
-      const given = [kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)
+      // (a changed page is a plain change for everyone: what the usage data put in the box, untouched, is not sent as what the person gave;
+      // the run has the data as its findings. What they wrote there is sent; for variants the box is where their groups start, as shown)
+      const given = [output === 'changed-page' && kn.own === false ? '' : kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)
       await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(intents?.length ? { intents } : {}), ...(only ? { only } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
         if (ev.type === 'thread') { PV.tid = ev.thread.id; S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
@@ -1488,7 +1491,7 @@
       let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
       const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
-    finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; pvFrames(); xrAskBarScope(); } }
+    finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; PV.shownRun = set?.id || null; /* (the panel holds this run as it was told: selecting its drafts keeps it) */ pvFrames(); xrAskBarScope(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
   const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe:last-of-type'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
@@ -5791,7 +5794,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
         card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); CV.frames.delete(f.key); f.cell.remove(); cvShow(); }; f.cell.insertBefore(card, f.cell.querySelector(':scope > .sl-bd-port')); } else if (!bad && card) card.remove(); }
     bdRender(); render(); }
   // ---------- the pointer: a node selects and drags (by its card, or by its label while Select picks parts); the board pans; ⌘/pinch zooms ----------
-  function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar) xrAskBarScope(); }
+  function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar) xrAskBarScope(); if (CV.page && BD.sel) pvRunOf(bdNode(BD.sel)); }
   function bdWire() { const st = CV.stage; if (!st || st.dataset.wired) return; st.dataset.wired = '1';
     st.addEventListener('pointerdown', (e) => { if (e.button !== 0 || forwardedOut) return; const el = e.target.closest?.('.sl-bd-node'); const onLabel = !!e.target.closest?.('.sl-bd-lbl');
       if (e.target.closest?.('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
@@ -5983,11 +5986,30 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     run.innerHTML = `<div class="hd"><b>The run</b><button type="button" class="ib" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="sl-pv-card" hidden></div><ul class="sl-pv-log" aria-live="polite"></ul><p class="muted sl-pg-empty">Ask for variants of the page, or of a variant you select: what Stardust does shows here.</p>`;
     document.body.append(run); CV.props = run; run.querySelector('.hd .ib').onclick = () => cvPropsSet(false); if (cvPropsOpen()) host.setAttribute('data-props', ''); }
   // a run told in its panel: the request on top (what it plans, once it does), then each step; the latest stays in sight
-  function pvRunPanel(text) { const run = CV.props; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); log.innerHTML = ''; run.querySelector('.sl-pg-empty')?.remove(); PV.measured = null;
+  function pvRunPanel(text) { const run = CV.props; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); log.innerHTML = ''; run.querySelector('.sl-pg-empty')?.remove(); PV.measured = null; PV.shownRun = null;
     const say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; PV.say = say;
     PV.card = () => { const plan = PV.planned || []; const withM = plan.filter((v) => v.moments?.length); card.hidden = false;
       card.innerHTML = `<b>${plan.length ? `${plan.length} variant${plan.length === 1 ? '' : 's'}` : 'Variants'}${PV.runFrom ? ` of ${esc(bdNode(PV.runFrom)?.name || 'a variant')}` : ''}</b><span>${esc(plan.length ? plan.map((v) => v.title || v.slug).join(' · ') : text)}</span>${withM.length ? `<ul class="sl-pv-moments">${withM.map((v) => `<li><b>${esc(v.title || v.slug)}</b>${v.moments.map((m) => `<span>✦ ${esc(pvMoment(m))}${m.why ? ` <i>${esc(m.why)}</i>` : ''}</span>`).join('')}</li>`).join('')}</ul>` : ''}${pvMeasuresHtml(PV.measured)}`; };
     PV.card(); return say; }
+  // With no run under way, the panel tells the run of the draft selected on the board (a variant, a changed page): what was asked, in the
+  // person's words, what was planned and what Stardust said as it made it, from the draft's set and its thread. So a draft selected after
+  // the page was loaded again, or a draft of an earlier run, has its run there (it stayed empty: FEEDBACK.md F28). A run that starts takes
+  // the panel back (pvRunPanel)
+  function pvRunOf(n) { const run = CV.props; const set = n?.kind === 'variant' ? n.set : null; if (!CV.page || !run || !set?.id || PV.running || PV.checking || PV.shownRun === set.id) return;
+    const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = set.id; PV.card = null; PV.say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; /* (what is said of it from here on, a save, joins its log) */
+    const changed = set.output === 'changed-page'; const k = set.variants?.length || 0; const asked = String(set.intent?.says || set.followUp || '').split('\n')[0]; const from = set.from && bdNode(set.from)?.name;
+    card.hidden = false; card.innerHTML = `<b>${changed ? 'A changed page' : `${k} variant${k === 1 ? '' : 's'}`}${from ? ` of ${esc(from)}` : ''}</b><span>${esc(asked)}</span>${pvMeasuresHtml(set)}`;
+    const lines = []; const bold = (x) => esc(x).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    for (const e of S.threads.find((x) => x.id === set.threadId)?.entries || []) { if (e.author !== 'stardust') continue;
+      if (e.plans?.items) { lines.push(`Planned: ${esc(e.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
+        for (const v of e.plans.items) { const nm = esc(v.title || v.slug); if (v.intent) lines.push(`<b>${nm}</b>: ${esc(v.intent)}`); for (const c of (v.changes || []).slice(0, 5)) lines.push(`<b>${nm}</b> · ${esc(PV_KIND[c.kind] || c.kind)}: ${esc(c.what)}${c.choice ? ' <span class="muted">a design choice</span>' : ''}`); } }
+      else if (e.variant) lines.push(`Variant <b>${esc(e.variant.slug)}</b>: ${esc(e.variant.intent || '')}`);
+      else if (e.proposal?.reach?.look?.class && e.proposal.reach.block) lines.push(`New look <b>${esc(e.proposal.reach.look.class)}</b> of ${esc(e.proposal.reach.block)}: ${esc(e.proposal.reach.look.note || e.proposal.note || '')}`);
+      else if (e.proposal?.block) lines.push(`New block <b>${esc(e.proposal.block.name)}</b>${e.proposal.block.note ? `: ${esc(e.proposal.block.note)}` : ''}`);
+      else if (e.text) lines.push(bold(e.text)); }
+    const saved = (set.variants || []).filter((v) => v.url).length;
+    lines.push(`${changed ? `<b>A changed page made</b>${saved ? ': saved as a version of the page' : ': a draft, nothing written yet'}` : `<b>${k} variant${k === 1 ? '' : 's'} made</b>${saved ? `: ${saved} saved to DA` : `: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}`}${set.at ? `, ${esc(ago(set.at).toLowerCase())}` : ''}.`);
+    log.innerHTML = lines.map((h, i) => `<li${i === lines.length - 1 ? ' class="done"' : ''}>${h}</li>`).join(''); run.scrollTop = 0; }
   addEventListener('keydown', (e) => { if (!CV.on || !CV.page || e.metaKey || e.ctrlKey || e.altKey || e.composedPath().some((x) => x?.matches?.('input, textarea, select, [contenteditable]'))) return;
     const k = e.key.toLowerCase(); if (k === 'd') { e.preventDefault(); cvNavSet(CV.nav?.classList.contains('shut')); } else if (k === 'l') { e.preventDefault(); cvPropsSet(CV.props?.classList.contains('shut')); } }, true);
   // the view of a node: desktop, or its element at a phone's width (DESIGN.md, the selection toolbar's view); kept for this board in this tab
