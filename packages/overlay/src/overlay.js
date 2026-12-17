@@ -4941,6 +4941,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-measures p{margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:12px;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
 .sl-pg-panel .sl-pv-measures p b{flex:none;font:600 12px/1.4 var(--bd-font);font-variant-numeric:tabular-nums;color:#f2f4fb}
 .sl-pg-panel ul.sl-pv-log{list-style:none;margin:0;padding:10px 14px 14px;display:flex;flex-direction:column;gap:6px;font:400 12px/1.45 var(--bd-font);color:#aeb7da}
+/* (a line keeps the log's own type on a site whose stylesheet sizes every li) */
+.sl-pg-panel .sl-pv-log li{font:inherit;color:inherit;margin:0;padding:0;list-style:none}
 .sl-pg-panel .sl-pv-log b{color:#f2f4fb;font-weight:600}
 .sl-pg-panel .sl-pv-log a{color:#c4d0ff}
 .sl-pg-panel .sl-pv-log li.done{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb;font-size:13px}

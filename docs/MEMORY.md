@@ -124,7 +124,8 @@ and reach, after the request in the message (nothing is added when nothing is re
 - **A comment**: its own memory as above, plus the other actions' work on the page and on the element's block.
 
 `BRIEF_RULES` are the rules for using it, `MEMORY_RULES` generalised: work at the reach asked for, nothing wider (memory never widens a
-change); a preference holds in the scope it was stated in; never offer again what was ruled out; a discard is a fact about that one; what
+change); who a request is for is the request's to say (memory never narrows a change to a group of visitors or a device: `AGENT.md`, "Who a
+request is for"); a preference holds in the scope it was stated in; never offer again what was ruled out; a discard is a fact about that one; what
 the check took back was broken as drawn; what was saved is kept. The site's rules (agreed with access to the site) and the person's
 confirmed taste have their places in the brief, empty until they exist.
 
