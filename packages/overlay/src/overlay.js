@@ -268,7 +268,7 @@
     :host{all:initial;
       --sl-bg:rgba(28,28,30,.96);--sl-bg-soft:rgba(28,28,30,.9);--sl-fg:#f5f5f7;--sl-muted:#9a9aa0;--sl-line:rgba(255,255,255,.12);--sl-hover:rgba(255,255,255,.1);--sl-field:rgba(255,255,255,.07);--sl-accent:#6b8cff;--sl-accent-fg:#fff;--sl-tint:rgba(107,140,255,.2);--sl-btn:#f5f5f7;--sl-btn-fg:#1d1d1f;
       --sl-chrome:#151e42;--sl-edge:rgba(255,255,255,.16);--sl-faint:#737ea9;--sl-gold:#ffd98a;--sl-gold-edge:rgba(255,217,138,.55);--sl-blue:#4f69f2;--sl-blue-ink:#3550d8;--sl-link:#c4d0ff;--sl-deep:#0d1330;--sl-tip:#fff;--sl-tip-fg:#141a33;--sl-tip-edge:rgba(20,26,51,.16);
-      --sl-bar:rgba(21,30,66,.8);--sl-bar-fg:#d2d2d7;--sl-bar-on:#fff;--sl-bar-on-fg:#1d1d1f;--sl-bar-line:rgba(130,150,230,.22);--sl-chip:#ffd98a;--sl-shadow:0 8px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);--sl-pin-shadow:0 2px 8px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.1)}
+      --sl-bar:#151e42;--sl-bar-fg:#d2d2d7;--sl-bar-on:#fff;--sl-bar-on-fg:#1d1d1f;--sl-bar-line:rgba(255,255,255,.16);--sl-chip:#ffd98a;--sl-shadow:0 8px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);--sl-pin-shadow:0 2px 8px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.1)}
     :host(.t-light){--sl-bg:#fff;--sl-bg-soft:rgba(255,255,255,.94);--sl-fg:#1d1d1f;--sl-muted:#86868b;--sl-line:rgba(0,0,0,.08);--sl-hover:#f2f2f4;--sl-field:#fff;--sl-accent:#3b63fb;--sl-accent-fg:#fff;--sl-tint:#eef2ff;--sl-btn:#1d1d1f;--sl-btn-fg:#fff;
       --sl-chrome:#fff;--sl-edge:rgba(20,26,51,.12);--sl-faint:#8e8e96;--sl-gold:#a66d00;--sl-gold-edge:rgba(166,109,0,.5);--sl-link:#3550d8;--sl-tip:#141a33;--sl-tip-fg:#fff;--sl-tip-edge:rgba(255,255,255,.16);
       --sl-bar:rgba(255,255,255,.8);--sl-bar-fg:#3a3a3c;--sl-bar-on:#1d1d1f;--sl-bar-on-fg:#fff;--sl-bar-line:rgba(0,0,0,.12);--sl-chip:#9a6b00;--sl-shadow:0 8px 30px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.06);--sl-pin-shadow:0 2px 8px rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.08)}
@@ -4184,8 +4184,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-wires path{fill:none;stroke:#9eacf3;stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .sl-bd-wires path.sel{stroke:#4f69f2}
 .sl-bd-wires path.pending{stroke:#ccd2e8}
-.sl-bd-node{position:absolute;left:0;top:0;width:200px;box-sizing:border-box;user-select:none;-webkit-user-select:none;font:12px/1.35 var(--bd-font);letter-spacing:0;text-transform:none;color:#353c5c}
-.sl-bd-node .sl-bd-lbl{position:relative;display:flex;align-items:center;gap:6px;height:18px;margin:0 0 calc(3px * var(--bdi,1));width:calc(100% * var(--bds,1));transform:scale(var(--bdi,1));transform-origin:0 100%;box-sizing:border-box;padding:0;font:600 12px/18px var(--bd-font);color:#353c5c;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:grab}
+.sl-bd-node{position:absolute;left:0;top:0;width:200px;z-index:1;box-sizing:border-box;user-select:none;-webkit-user-select:none;font:12px/1.35 var(--bd-font);letter-spacing:0;text-transform:none;color:#353c5c}
+.sl-bd-node .sl-bd-lbl{position:relative;z-index:4;display:flex;align-items:center;gap:6px;height:18px;margin:0 0 calc(3px * var(--bdi,1));width:calc(100% * var(--bds,1));transform:scale(var(--bdi,1));transform-origin:0 100%;box-sizing:border-box;padding:0;font:600 12px/18px var(--bd-font);color:#353c5c;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:grab}
 .sl-bd-node .sl-bd-lbl > svg{width:14px;height:14px;flex:none;color:#5d6584}
 .sl-bd-node .sl-bd-lbl .name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sl-bd-node .sl-bd-lbl .sp{flex:1}
@@ -4230,7 +4230,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-cv-stage.hide-changes .sl-pg-marks,.sl-cv-stage.hide-changes .sl-pg-below{display:none}
 .sl-bd-node .sl-pg-below{margin:calc(8px * var(--bdi,1)) 0 0;font:400 12px/1.35 var(--bd-font);color:#5d6584;transform:scale(var(--bdi,1));transform-origin:0 0;white-space:nowrap}
 .sl-bd-node .sl-pg-below[hidden]{display:none}
-.sl-bd-node .sl-bd-lbl.stuck{z-index:3;background:rgba(236,238,244,.94);box-shadow:0 0 0 4px rgba(236,238,244,.94),0 6px 14px rgba(20,26,51,.10);border-radius:4px}
+.sl-bd-node:has(.sl-bd-lbl :is(:hover,:focus-visible)){z-index:6}
+.sl-bd-node .sl-bd-lbl.stuck{z-index:5;background:rgba(236,238,244,.94);box-shadow:0 0 0 4px rgba(236,238,244,.94),0 6px 14px rgba(20,26,51,.10);border-radius:4px}
 @media (prefers-reduced-motion:reduce){.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.fresh .box{animation:none}}
 .sl-cv-bar .tog{display:inline-flex;align-items:center;gap:7px;margin-right:14px;color:#aeb7da;font:500 13px/1 var(--bd-font);cursor:pointer;white-space:nowrap}
 .sl-cv-bar .tog input{all:revert;margin:0;width:14px;height:14px;accent-color:#4f69f2;cursor:pointer}
@@ -4259,10 +4260,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-blocks td{padding:5px 4px 5px 0;border-bottom:1px solid rgba(180,196,255,.16);vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i{display:inline-block;height:6px;border-radius:3px;background:#9eacf3;vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i.c{background:#ffd98a}
-.sl-pg-panel textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:96px;max-height:320px;overflow:auto;padding:2px 0 8px;font:400 13px/1.45 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:break-word;caret-color:#ffd98a;field-sizing:content}
-.sl-pg-panel textarea.keep{min-height:48px}
+.sl-pg-panel textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:96px;max-height:320px;overflow:auto;padding:9px 11px;border-radius:0;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);transition:box-shadow .12s;font:400 13px/1.45 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:break-word;caret-color:#ffd98a;field-sizing:content}
+.sl-pg-panel textarea.keep{min-height:64px}
+/* a field is a control: its own ground and edge at rest, a brighter edge under the pointer, the lineage blue when it is where you type */
+.sl-pg-panel :is(textarea,.sl-pv-row input):hover{box-shadow:inset 0 0 0 1px rgba(180,196,255,.42)}
+.sl-pg-panel :is(textarea,.sl-pv-row input):focus{outline:none;box-shadow:inset 0 0 0 1px #4f69f2,0 0 0 3px rgba(79,105,242,.30)}
+.sl-pg-panel :is(textarea,.sl-pv-row input):disabled{opacity:.55;cursor:not-allowed}
 .sl-pg-panel textarea::placeholder{color:#737ea9}
-.sl-pg-panel button.attach{all:unset;display:inline-flex;align-items:center;gap:6px;margin-top:6px;color:#c4d0ff;font:600 12px/1.3 var(--bd-font);cursor:pointer}
+.sl-pg-panel button.attach{all:unset;display:inline-flex;align-items:center;gap:6px;margin-top:10px;color:#c4d0ff;font:600 12px/1.3 var(--bd-font);cursor:pointer}
 .sl-pg-panel button.attach svg{width:14px;height:14px}
 .sl-pg-panel .sl-pv-files{display:flex;flex-wrap:wrap;gap:6px 10px;font:400 12px/1.35 var(--bd-font);color:#aeb7da}
 .sl-pg-panel .sl-pv-files:empty{display:none}
@@ -4273,10 +4278,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-found:empty{display:none}
 .sl-pg-panel .sl-pv-found label{display:flex;gap:6px;align-items:flex-start}
 .sl-pg-panel .sl-pv-found p{margin:0;color:#aeb7da}
-.sl-pg-panel .sl-pv-connect{margin:10px 0 0;display:block;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
-.sl-pg-panel .sl-pv-connect button{all:unset;color:#c4d0ff;font-weight:600;cursor:pointer}
+.sl-pg-panel .sl-pv-connect{margin:14px 0 0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
+.sl-pg-panel .sl-pv-connect button{all:unset;box-sizing:border-box;height:32px;padding:0 14px;border-radius:9px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);color:#f2f4fb;font:600 12px/32px var(--bd-font);cursor:pointer}
+.sl-pg-panel .sl-pv-connect button:hover{background:rgba(180,196,255,.14)}
+.sl-pg-panel .sl-pv-connect button:focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
+.sl-pg-panel .sl-pv-connect .muted{margin:0}
 .sl-pg-panel .sl-pv-row{display:flex;gap:8px;align-items:center}
-.sl-pg-panel .sl-pv-row input{all:unset;flex:1;min-width:0;padding:6px 0;border-bottom:1px solid rgba(180,196,255,.3);color:#f2f4fb;font:400 13px/1.3 var(--bd-font)}
+.sl-pg-panel .sl-pv-row input{all:unset;box-sizing:border-box;flex:1;min-width:0;height:34px;padding:0 11px;border-radius:0;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);transition:box-shadow .12s;color:#f2f4fb;font:400 13px/34px var(--bd-font)}
 .sl-pg-panel .sl-pv-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-bottom:1px solid rgba(180,196,255,.16)}
 .sl-pg-panel .sl-pv-card[hidden]{display:none}
 .sl-pg-panel .sl-pv-card b{font:600 13px/1.35 var(--bd-font);color:#f2f4fb}
@@ -4288,7 +4296,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-log b{color:#f2f4fb;font-weight:600}
 .sl-pg-panel .sl-pv-log a{color:#c4d0ff}
 .sl-pg-panel .sl-pv-log li.done{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb;font-size:13px}
-.sl-pg-panel .sl-pg-empty{margin:12px 14px}
+.sl-pg-panel p.sl-pg-empty{margin:12px 14px}
 .sl-pv-why{position:fixed;z-index:2147482998;right:24px;top:calc(var(--cv-top,46px) + 16px);width:min(360px,calc(100vw - 48px));max-height:calc(100vh - 120px);overflow:auto;box-sizing:border-box;padding:16px;border-radius:12px;background:#1d2a63;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 34px rgba(13,19,48,.26);color:#f2f4fb;font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left}
 .sl-pv-why h3{all:unset;display:block;margin:0 28px 6px 0;font:700 17px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.01em}
 .sl-pv-why h4{all:unset;display:block;margin:12px 0 4px;font:400 12px/1.35 -apple-system,BlinkMacSystemFont,sans-serif;color:#aeb7da}
@@ -4362,10 +4370,18 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-cv-bar .crumbs .sep svg{width:14px;height:14px}
 .sl-cv-bar .count{flex:none;margin-left:6px;height:22px;padding:0 9px;border-radius:999px;background:rgba(255,255,255,.07);color:#aeb7da;font:600 12px/22px var(--bd-font);font-variant-numeric:tabular-nums}
 .sl-cv-bar .sp{flex:1}
-.sl-cv-bar .zoom{display:flex;align-items:center;gap:2px;margin-right:6px;font-variant-numeric:tabular-nums}
-.sl-cv-bar .zoom button{all:unset;box-sizing:border-box;height:30px;padding:0 8px;border-radius:8px;cursor:pointer;color:#aeb7da;font:500 13px/30px var(--bd-font)}
-.sl-cv-bar .zoom button:hover{color:#f2f4fb;background:rgba(180,196,255,.10)}
-.sl-cv-bar .zoom button.on{color:#f2f4fb;font-weight:700}
+.sl-cv-bar .zoom{display:flex;align-items:center;gap:0;height:32px;margin-right:8px;padding:2px;box-sizing:border-box;border-radius:9px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.18);font-variant-numeric:tabular-nums}
+.sl-cv-bar .zoom button{all:unset;position:relative;box-sizing:border-box;height:28px;padding:0 10px;border-radius:7px;cursor:pointer;color:#aeb7da;font:600 12px/28px var(--bd-font)}
+.sl-cv-bar .zoom button:hover{color:#f2f4fb;background:rgba(180,196,255,.12)}
+.sl-cv-bar .zoom button.on{color:#151e42;background:#fff}
+.sl-cv-bar .zoom button:focus-visible{outline:2px solid #4f69f2;outline-offset:1px}
+.sl-cv-bar .zoom button[data-zoom="in"],.sl-cv-bar .zoom button[data-zoom="out"]{width:28px;padding:0;display:inline-grid;place-items:center}
+.sl-cv-bar .zoom button svg{width:15px;height:15px}
+.sl-cv-bar .zoom .pct{min-width:40px;text-align:center;color:#f2f4fb;font:500 12px/28px var(--bd-font)}
+.sl-cv-bar .zoom .div{width:1px;height:16px;margin:0 4px;background:rgba(180,196,255,.22)}
+.sl-bd-node .sl-bd-lbl .full{all:unset;position:relative;flex:none;width:20px;height:18px;border-radius:5px;display:grid;place-items:center;color:#5d6584;cursor:pointer}
+.sl-bd-node .sl-bd-lbl .full:hover{color:#141a33;background:rgba(20,26,51,.06)}
+.sl-bd-node .sl-bd-lbl .full svg{width:13px;height:13px}
 .sl-cv-bar :focus-visible,.sl-bd-tools :focus-visible,.sl-bd-menu :focus-visible,.sl-cv-nav :focus-visible,.sl-cv-props :focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
 .sl-bd-tools{position:fixed;z-index:2147482995;display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 28px rgba(13,19,48,.28);color:#f2f4fb;white-space:nowrap}
 .sl-bd-tools[hidden]{display:none}
@@ -4547,7 +4563,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // per site on the server (elements.mjs). Every action on the selection is in one navy toolbar above it. A generation shows its nodes at once
   // as skeletons: one while Stardust plans, then one per look the plan names, each filled when made.
   const BD_W = { root: 288, node: 200, phone: 150 }; const BD_PHONE = 390; // a phone node: 150 px wide, the page laid out at 390
-  const BD_PAD = 48, BD_BELOW = 120, BD_G = [170, 260], BD_CG = [90, 150], BD_RG = 56;
+  // the board's gaps, kept tight (Fit makes the elements larger to fill the room, rather than spreading them): between generations, columns, rows
+  const BD_PAD = 48, BD_BELOW = 120, BD_G = [110, 110], BD_CG = [64, 64], BD_RG = 44;
   const BI = { // the board's icons: one drawn set, 1.6 px strokes on a 24 px grid (docs/ux)
     mark: '<path d="M12 2.5c.6 4.9 2.4 7.4 9.5 9.5-7.1 2.1-8.9 4.6-9.5 9.5-.6-4.9-2.4-7.4-9.5-9.5 7.1-2.1 8.9-4.6 9.5-9.5Z" fill="currentColor"/>',
     ask: '<path d="M12 3.5c.5 4.1 2 6.2 8 8-6 1.8-7.5 3.9-8 8-.5-4.1-2-6.2-8-8 6-1.8 7.5-3.9 8-8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
@@ -4575,6 +4592,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     alert: '<path d="M12 4 21 19.5H3L12 4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10v4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="17" r=".9" fill="currentColor"/>',
     search: '<circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15 15 4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
     plus: '<path d="M12 5.5v13M5.5 12h13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    minus: '<path d="M5.5 12h13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    full: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
     page: '<path d="M6.5 3.5h7.5l4.5 4.5v12a.5.5 0 0 1-.5.5h-11.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.5 3.5V8h5M9 12.5h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
     send: '<path d="M12 18.5V6m0 0-5 5m5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -4680,7 +4699,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdIcon = (n) => { if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
     const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
-    lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span><span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
+    lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span>${n.state === 'making' ? '' : `<button type="button" class="full" aria-label="View at 100%" data-tip="View at 100%">${bdSvg('full')}</button>`}<span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
+    lbl.querySelector('.full')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    lbl.querySelector('.full')?.addEventListener('click', (e) => { e.stopPropagation(); BD.touched = true; bdRealSize(n.id); bdApply(); bdSettled(); track('board', { zoom: 'node-real' }); });
     requestAnimationFrame(() => { const nm = lbl.querySelector('.name'); if (nm && nm.scrollWidth > nm.clientWidth + 1) lbl.dataset.tip = n.name; else delete lbl.dataset.tip; }); }
   // the out-port's badge: a bare number, its words in the tooltip ("3 directions", "2 variants, 1 being made")
   const bdNoun = (n, kids) => { const k = kids.filter((x) => !x.pending && x.state !== 'making').length, m = kids.length - k; const what = CV.b?.made && !n.parent && !CV.page ? 'direction' : 'variant';
@@ -4790,7 +4811,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function pgRow(P, root, bw) { const gens = []; const seen = new Set([root.id]); let cur = [root];
     while (cur.length) { const next = []; for (const n of cur) for (const k of bdKids(n.id).sort((a, b) => (bdKids(a.id).length ? 1 : 0) - (bdKids(b.id).length ? 1 : 0))) if (!seen.has(k.id)) { seen.add(k.id); next.push(k); } if (next.length) gens.push(next); cur = next; }
     const all = gens.flat(); const need = 2 * BD_PAD + bdW(root.id) + gens.length * 150 + all.reduce((t, n) => t + bdW(n.id), 0) + Math.max(0, all.length - gens.length) * 80; const spare = Math.max(0, bw - need);
-    const g = Math.min(240, 150 + (spare * 0.5) / Math.max(1, gens.length)), cg = Math.min(140, 80 + (spare * 0.5) / Math.max(1, all.length - 1));
+    const g = 110, cg = 64;
     P.set(root.id, { x: 0, y: 0 }); let x = bdW(root.id); for (const gen of gens) { x += g; gen.forEach((n, i) => { if (i) x += cg; P.set(n.id, { x, y: 0 }); x += bdW(n.id); }); }
     return { page: true, y: -26 }; }
   // the board's extent, its nodes' boxes
@@ -4803,14 +4824,20 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdRef = () => (BD.sel && bdNode(BD.sel) ? BD.sel : BD.model[0]?.id);
   const bdMaxS = () => 2 * Math.max(1, ...BD.model.map((n) => bdReal(n.id)));
   // a node at its real size, centred in the room beside the panels, its top under the bar
-  function bdRealSize(id = bdRef()) { const el = id && bdEl(id); if (!el) return; const room = bdRoom(); const s = bdReal(id); const c = bdCard(el); const w = c.offsetWidth * s;
-    const aw = room.w - room.l - room.r; BD.fit = false; BD.view = { s, x: room.l + Math.max(24, (aw - w) / 2) - (el.offsetLeft + c.offsetLeft) * s, y: 32 - el.offsetTop * s }; }
+  function bdRealSize(id = bdRef()) { const el = id && bdEl(id); if (!el) return; const room = bdRoom(); const s = bdReal(id); const c = bdCard(el);
+    const L = el.offsetLeft + c.offsetLeft, T = el.offsetTop + c.offsetTop, w = c.offsetWidth * s, h = c.offsetHeight * s; const n = bdNode(id); BD.fit = false; BD.sel = id;
+    const x = w >= room.w - 2 ? 0 : (room.w - w) / 2; const page = CV.page && n && n.kind !== 'block' && n.kind !== 'look';
+    const y = page ? 0 : Math.max(24, (room.h - BD_BELOW - h) / 2);
+    BD.view = { s, x: x - L * s, y: y - T * s }; BD.lockX = true; for (const [k, e] of BD.els) e.classList.toggle('sel', k === id); bdTools(); }
   function bdHome() { const b = bdBox(); if (!b) return; const room = bdRoom(); const usable = room.h - BD_PAD - BD_BELOW; const w = b.x1 - b.x0, h = b.y1 - b.y0;
     if (CV.page) { const aw = room.w - room.l - room.r; const fold = Math.max(0, ...BD.model.map((n) => bdEl(n.id)?._fold || 0)); BD.fit = false;
       BD.view = { s: 1, x: room.l + (w + 2 * BD_PAD <= aw ? (aw - w) / 2 : BD_PAD) - b.x0, y: (PG.first ? Math.max(76, (room.h - 210 - 21 - fold) / 2) : 76) - b.y0 }; BD.homeY = BD.view.y; return; }
     const aw = room.w - room.l - room.r; BD.fit = false; BD.view = { s: 1, x: room.l + (w + 2 * BD_PAD + 60 <= aw ? (aw - w) / 2 : BD_PAD + 30) - b.x0, y: (h <= usable ? BD_PAD + (usable - h) / 2 : BD_PAD) - b.y0 }; }
   // Fit: all of it, beside the open panels and above the toolbar, never larger than real size
-  function bdFitTo(ids, max = 1) { const b = bdBox(ids); if (!b) return; const room = bdRoom(); const pad = 40, w = room.w - room.l - room.r - 2 * pad, h = room.h - BD_BELOW - 2 * 24;
+  // zoom by a step around the middle of the room (− and +), up to twice the elements' real size
+  function bdZoomBy(f) { BD.lockX = false; const room = bdRoom(); const cx = room.l + (room.w - room.l - room.r) / 2, cy = (room.h - BD_BELOW) / 2; const v = BD.view; const s = Math.min(bdMaxS(), Math.max(0.05, v.s * f));
+    BD.fit = false; BD.view = { s, x: cx - (cx - v.x) * s / v.s, y: cy - (cy - v.y) * s / v.s }; bdApply(); bdSettled(); }
+  function bdFitTo(ids, max = bdReal(BD.model[0]?.id)) { BD.lockX = false; const b = bdBox(ids); if (!b) return; const room = bdRoom(); const pad = 40, w = room.w - room.l - room.r - 2 * pad, h = room.h - BD_BELOW - 2 * 24;
     const bw = b.x1 - b.x0 + 60, bh = b.y1 - b.y0 + 24; const s = Math.max(0.05, Math.min(max, w / bw, h / bh));
     BD.view = { s, x: room.l + pad + (w - bw * s) / 2 - (b.x0 - 30) * s, y: 24 + 21 * s + Math.max(0, (h - bh * s) / 2) - b.y0 * s }; }
   const bdSkelCard = (what) => { const c = document.createElement('div'); c.className = 'sl-bd-card'; c.dataset.slChrome = ''; c.dataset.what = what; c.innerHTML = `<div class="sl-bd-skel" aria-label="Being made"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>`; return c; };
@@ -4835,7 +4862,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (CV.page) pgStick();
     const sel = BD.sel; CV.stage.querySelector('.sl-bd-wires').innerHTML = BD.model.filter((n) => n.parent && bdEl(n.parent)).map((n) => { const p = bdNode(n.parent);
       const cls = n.state === 'making' ? 'pending' : sel === p.id ? 'sel' : ''; return `<path class="${cls}" d="${bdPath(p, n)}"/>`; }).join('');
-    const z = CV.bar?.querySelector('.zoom [data-zoom="real"]'); if (z) { z.textContent = `${Math.round((v.s / bdReal(bdRef())) * 100)}%`; z.title = 'Real size: the selected element as it is drawn on the site'; z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }
+    const z = CV.bar?.querySelector('.zoom .pct'); if (z) { z.textContent = `${Math.round((v.s / bdReal(bdRef())) * 100)}%`; const real = Math.abs(v.s - bdReal(bdRef())) < 0.01; CV.bar.querySelector('.zoom [data-zoom="real"]')?.classList.toggle('on', !BD.fit && real); z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }
     bdToolsPlace(); }
   // a name whose page runs past the top of the board stays at its top until its page ends (not while pictures are taken)
   function pgStick() { const bt = CV.stage.getBoundingClientRect().top; const s = BD.view.s; for (const n of BD.model) { const el = bdEl(n.id); const l = el?.querySelector(':scope > .sl-bd-lbl'); if (!l || !n.page) continue;
@@ -4910,13 +4937,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       if (el) return;
       // the board: it pans; a click on it (no move) clears the selection
       const sx = e.clientX, sy = e.clientY, ox = BD.view.x, oy = BD.view.y; let moved = false; st.setPointerCapture(e.pointerId);
-      const move = (m) => { if (!moved && Math.abs(m.clientX - sx) + Math.abs(m.clientY - sy) > 3) { moved = true; st.classList.add('panning'); } if (!moved) return; BD.touched = true; BD.fit = false; BD.view.x = ox + m.clientX - sx; BD.view.y = oy + m.clientY - sy; bdApply(); };
+      const move = (m) => { if (!moved && Math.abs(m.clientX - sx) + Math.abs(m.clientY - sy) > 3) { moved = true; st.classList.add('panning'); } if (!moved) return; BD.touched = true; BD.fit = false; BD.view.x = BD.lockX ? ox : ox + m.clientX - sx; BD.view.y = oy + m.clientY - sy; bdApply(); };
       const up = () => { st.classList.remove('panning'); if (!moved) bdSelect(null); else bdSettled(); st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up); };
       st.addEventListener('pointermove', move); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); });
     st.addEventListener('wheel', (e) => { if (forwardedOut) return; e.preventDefault(); BD.touched = true; BD.fit = false;
-      if (e.ctrlKey || e.metaKey) { const b = st.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; const s = Math.min(bdMaxS(), Math.max(0.05, BD.view.s * Math.exp(-e.deltaY * 0.01)));
+      if (e.ctrlKey || e.metaKey) { BD.lockX = false; const b = st.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; const s = Math.min(bdMaxS(), Math.max(0.05, BD.view.s * Math.exp(-e.deltaY * 0.01)));
         BD.view.x = px - (px - BD.view.x) * s / BD.view.s; BD.view.y = py - (py - BD.view.y) * s / BD.view.s; BD.view.s = s; }
-      else { BD.view.x -= e.deltaX; BD.view.y -= e.deltaY; if (CV.page) { const bottom = Math.max(...BD.model.map((n) => { const el = bdEl(n.id); return el ? el.offsetTop + el.offsetHeight : 0; })) * BD.view.s, room = st.clientHeight - 210;
+      else { if (!BD.lockX) BD.view.x -= e.deltaX; BD.view.y -= e.deltaY; if (CV.page) { const bottom = Math.max(...BD.model.map((n) => { const el = bdEl(n.id); return el ? el.offsetTop + el.offsetHeight : 0; })) * BD.view.s, room = st.clientHeight - 210;
         BD.view.y = Math.min(Math.max(BD.view.y, room - bottom), Math.max(BD.homeY ?? 76, 76)); } }
       bdApply(); bdSettled(); }, { passive: false });
     // a link inside a frame does not leave the board
@@ -5001,7 +5028,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     PV.sets = pvMine(r.sets); track('board', { duplicate: 'variant' }); BD.touched = true; pvFrames();
     const id = `variant:${r.path}`; setTimeout(() => { if (bdNode(id)) { bdSelect(id); bdReveal([id]); bdApply(); } }, 300); }
   // the page's board, started: the page and its runs' variants as nodes, then its usage data read into its panel
-  async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); try { PG.first = localStorage.getItem('sl:pg-first') === '1'; PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
+  async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); PG.first = false; try { PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
     CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
     PV.siteRead = pvSiteRead().catch(() => {}); PV.friction = pvFriction(); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return;
     try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData(); }
@@ -5070,12 +5097,12 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const navName = CV.page ? 'Usage data' : 'Blocks panel', propName = CV.page ? 'The run' : 'Properties panel';
     const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-tip-align="start" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
       <nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}<span class="sp"></span>
-      ${CV.page ? `<label class="tog"><input type="checkbox" data-changes${PG.changes ? ' checked' : ''}>Changes</label><div class="seg" role="group" aria-label="How much of each page"><button type="button" data-first="0" aria-pressed="${!PG.first}">Whole page</button><button type="button" data-first="1" aria-pressed="${PG.first}">First screen</button></div>` : ''}
-      ${CV.b || CV.page ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real"${BD.fit ? '' : ' class="on"'} title="Real size: the selected element as it is drawn on the site">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</button></div>` : ''}
+      ${CV.page ? `<label class="tog"><input type="checkbox" data-changes${PG.changes ? ' checked' : ''}>Changes</label>` : ''}
+      ${CV.b || CV.page ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real" data-tip="The selected element at its real size, placed as on the site">100%</button><span class="div"></span><button type="button" data-zoom="out" aria-label="Zoom out" data-tip="Zoom out" data-key="−">${bdSvg('minus')}</button><span class="pct" aria-live="polite">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</span><button type="button" data-zoom="in" aria-label="Zoom in" data-tip="Zoom in" data-key="+">${bdSvg('plus')}</button></div>` : ''}
       <button type="button" class="ib sl-cv-navtg sl-cv-proptg${propsOn ? ' on' : ''}" aria-label="${propName}" data-tip="${propName}" data-key="${CV.page ? 'L' : `${CV_MAC ? '⌘' : 'Ctrl'}.`}" data-tip-align="end" aria-expanded="${propsOn}">${bdSvg(CV.page ? 'log' : 'panelR')}</button>`;
     if (bar.dataset.html === html) return; bar.dataset.html = html; bar.innerHTML = html;
     bar.querySelector('.sl-cv-navtg:not(.sl-cv-proptg)').onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.querySelector('.sl-cv-proptg').onclick = () => cvPropsSet(CV.props?.classList.contains('shut'));
-    bar.querySelectorAll('[data-zoom]').forEach((z) => { z.onclick = () => { BD.touched = true; if (z.dataset.zoom === 'fit') { bdFitTo(); BD.fit = true; } else { bdRealSize(); } track('board', { zoom: z.dataset.zoom }); bdApply(); bdSettled(); }; });
+    bar.querySelectorAll('[data-zoom]').forEach((z) => { z.onclick = () => { BD.touched = true; if (z.dataset.zoom === 'in' || z.dataset.zoom === 'out') { bdZoomBy(z.dataset.zoom === 'in' ? 1.25 : 0.8); return; } if (z.dataset.zoom === 'fit') { bdFitTo(); BD.fit = true; } else { bdRealSize(); } track('board', { zoom: z.dataset.zoom }); bdApply(); bdSettled(); }; });
     bar.querySelectorAll('[data-root]').forEach((a) => { a.onclick = (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); bdRoot(a.dataset.root || null); }; });
     // the page's board: its change marks shown or not, each page whole or its first screen
     bar.querySelector('[data-changes]')?.addEventListener('change', (e) => { PG.changes = e.target.checked; try { localStorage.setItem('sl:pg-changes', PG.changes ? '1' : '0'); } catch {} CV.stage?.classList.toggle('hide-changes', !PG.changes); bdBar(); });

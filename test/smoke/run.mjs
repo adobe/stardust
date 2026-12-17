@@ -111,10 +111,10 @@ async function demo(browser) {
       const f = await frame(); const { l, r, vw } = await page.evaluate(() => ({ l: document.querySelector('.sl-cv-nav').getBoundingClientRect().right, r: document.querySelector('.sl-cv-props').getBoundingClientRect().left, vw: innerWidth }));
       if (f.x < l || f.right > r) throw new Error(`fitted at ${f.x}–${f.right}, the panels end at ${l} and start at ${r} (${vw} wide)`);
       // 100%: the block at its real size (as wide as the site draws it), and the zoom says so; the board's own layout says a fraction of it
-      const before = await page.locator('.sl-cv-bar [data-zoom="real"]').innerText();
+      const before = await page.locator('.sl-cv-bar .zoom .pct').innerText();
       await page.locator('.sl-cv-bar [data-zoom="real"]').click(); await page.waitForTimeout(400); const g = await frame();
       const W = await page.evaluate(() => parseFloat(document.querySelector('.sl-bd-node[data-id="block:teaser"] .sl-cv-scaler')?.style.width || '0'));
-      const said = await page.locator('.sl-cv-bar [data-zoom="real"]').innerText();
+      const said = await page.locator('.sl-cv-bar .zoom .pct').innerText();
       if (Math.abs(g.w - W) > 2 || said !== '100%' || before === '100%') throw new Error(`at 100% the block is ${g.w} wide (it is drawn ${W} wide), the zoom says ${said} (before: ${before})`); });
     // asked from the selected node, a new variant is a node connected to it (a variant of that variant, to its; each records what it came from);
     // the selection's toolbar holds its actions; a node dragged stays where it was put when the board opens again
@@ -176,9 +176,6 @@ async function demo(browser) {
       const marks = await page.evaluate((id) => document.querySelectorAll(`.sl-bd-node[data-id="${id}"] .sl-pg-marks .mark-ch`).length, qf.id); if (marks !== 2) throw new Error(`${marks} change marks beside Quote first`);
       const port = await page.evaluate((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return { port: el.querySelector('.sl-bd-port.in').offsetTop, fold: el._fold, box: el.querySelector('.box').offsetHeight }; }, qf.id);
       if (!(port.box > port.fold && port.port < port.fold)) throw new Error(`its in-port is not level with its first screen: ${JSON.stringify(port)}`);
-      await page.locator('.sl-cv-bar [data-first="1"]').click(); await page.waitForTimeout(400);
-      const first = await page.evaluate((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return { h: el.querySelector('.box').offsetHeight, fold: el._fold, below: el.querySelector('.sl-pg-below:not([hidden])')?.textContent }; }, qf.id);
-      if (first.h > first.fold || first.below !== '1 more change further down') throw new Error(`First screen: ${JSON.stringify(first)}`); await page.locator('.sl-cv-bar [data-first="0"]').click();
       await page.evaluate((id) => window.__slBoard.select(id), qf.id); const tools = await page.locator('.sl-bd-tools button[data-tip]:not(.chev)').evaluateAll((b) => b.map((x) => x.dataset.tip));
       if (['Ask', 'Desktop view', 'Compare with what it came from', 'Open in a tab', 'Review', 'Save to DA', 'Delete', 'More'].join() !== tools.join()) throw new Error(`a variant's tools: ${tools}`);
       await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="phone"]').click();
