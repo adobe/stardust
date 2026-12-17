@@ -61,12 +61,16 @@ const OWNED = ['records', 'pages', 'findings', 'intents'];
 // a person's own rows that are not about one page (their taste): claimed with a browser's space, seen, exported and deleted with everything
 const OWNED_TOO = ['site_records', 'taste_signals', 'taste'];
 
-// who a request's memory belongs to: the signed-in person (their IMS id, else their email), else nobody (''). A person of a named IMS
-// environment (realm: forwardedAuth gives one only as [a-z0-9-]{1,32}) is <realm>:<id>, the whole cut to 120 as before: the same id or email in
-// another environment, or in none, is someone else (nothing promises that two environments' user ids differ). A realm and its colon begin
-// no IMS user id and no email address, so that is never the name of a person without a realm, who is named as before (every key kept stays
-// theirs). This is the only place a person's name is made: nothing else in the core builds a person's key on its own (ownerOf takes this)
-export const personOf = (user) => { const id = !user || user.via === 'anonymous' ? '' : user.userId || user.email || ''; return clip(id && user.realm ? `${user.realm}:${id}` : id, 120); };
+// who a request's memory belongs to: the signed-in person (their IMS id, else their email, cut to 120), else nobody (''). A person of a named
+// IMS environment (realm: forwardedAuth gives one only as [a-z0-9-]{1,32}) is <realm>:<id>, the id cut as before and the realm not counted:
+// the same id or email in another environment, or in none, is someone else (nothing promises that two environments' user ids differ). A
+// person without a realm is named as before, except when their id, after any leading colons, begins as a realm and its colon do: then a
+// colon goes in front. A realm's person's name begins so and with no colon; any other name begins with a colon or not so: the two never
+// meet, whatever an id holds. No IMS user id and no email address begins so, so nobody's name changes (every key kept stays theirs). This
+// is the only place a person's name is made: nothing else in the core builds a person's key on its own (ownerOf takes this)
+const REALM_LIKE = /^:*[a-z0-9-]{1,32}:/;
+export const personOf = (user) => { const id = !user || user.via === 'anonymous' ? '' : user.userId || user.email || ''; if (!id) return '';
+  return user.realm ? `${user.realm}:${clip(id, 120)}` : `${REALM_LIKE.test(id) ? ':' : ''}${clip(id, 120)}`; };
 export const ownerOf = (person, space) => (person ? `p:${person}` : `s:${space || ''}`);
 // the keys of before (one value per page, per space)
 const sp = (p, space) => (space ? `${p}:${space}` : p);

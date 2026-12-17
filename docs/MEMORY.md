@@ -70,8 +70,9 @@ on a Worker, a D1 database bound as `SL_MEMORY`; on the Node server, a SQLite fi
 | `people`, `spaces` | who signed in; which browser's space went to whom |
 | `imported` | the keys of before already copied in |
 
-- **Who owns a row**: `p:<IMS user id>` (else the email) when someone is signed in, else `s:<space>`. The memory follows the person: on
-  another browser they get the site's other pages they worked on, read from the browser where those threads are.
+- **Who owns a row**: `p:<IMS user id>` (else the email; for a person of a named IMS environment, its realm before it,
+  `p:<realm>:<IMS user id>`: `docs/security.md`, "Signing people in") when someone is signed in, else `s:<space>`. The memory follows the
+  person: on another browser they get the site's other pages they worked on, read from the browser where those threads are.
 - **Before sign-in**: a browser's records (under the keys of before, `decisions:<page>:<space>` and `sitepages:<site>:<space>`, and any
   written signed out) go to the first person who signs in on that browser, never to anyone after.
 - **The keys of before** are read once, when first needed, copied in and left as they were; reads fall back to them until then.

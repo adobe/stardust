@@ -16,6 +16,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
 import { memoryFor, kvMemory, personOf, ownerOf } from '../src/memorydb.mjs';
+import { recordOf } from '../src/records.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post, URL_ATTEND, PID, seedThread } from './helpers.mjs';
 
@@ -39,9 +40,23 @@ describe('memory store: who owns the memory', () => {
     const id = { userId: 'U1', email: 'a@example.com', via: 'forwarded' }, email = { email: 'a@example.com', via: 'forwarded' };
     const names = [personOf(id), personOf({ ...id, realm: 'stage' }), personOf({ ...id, realm: 'production' }), personOf(email), personOf({ ...email, realm: 'stage' })];
     assert.deepEqual(names, ['U1', 'stage:U1', 'production:U1', 'a@example.com', 'stage:a@example.com']); assert.equal(new Set(names).size, names.length);
-    assert.equal(personOf({ email: `${'x'.repeat(200)}@example.com`, via: 'forwarded', realm: 'stage' }), `stage:${'x'.repeat(114)}`, 'the whole cut to 120, as before');
+    assert.equal(personOf({ email: `${'x'.repeat(200)}@example.com`, via: 'forwarded', realm: 'stage' }), `stage:${'x'.repeat(120)}`, 'the id cut to 120 as before, the realm not counted');
     assert.equal(personOf({ email: `${'x'.repeat(200)}@example.com`, via: 'forwarded' }), 'x'.repeat(120));
+    const near = [`${'x'.repeat(116)}@a.b`, `${'x'.repeat(116)}@a.c`]; // (two ids of 120 that differ only at the end: two people with a realm, as without one)
+    for (const realm of [undefined, 'stage']) assert.notEqual(personOf({ email: near[0], via: 'forwarded', realm }), personOf({ email: near[1], via: 'forwarded', realm }), String(realm));
     assert.equal(personOf({ email: '', via: 'forwarded', realm: 'stage' }), '', 'no id and no email: nobody, as before'); assert.equal(personOf({ email: '', via: 'anonymous', realm: 'stage' }), '');
+  });
+  test('the names of people with a realm and without one never meet, whatever an id holds: an id without a realm that begins as a realm\'s name gets a colon in front', () => {
+    const ids = [{ userId: 'u1' }, { userId: 'stage:u1' }, { userId: ':stage:u1' }, { userId: '::stage:u1' }, { email: 'a@example.com' }];
+    const table = ids.map((id) => [undefined, 'stage', 'prod'].map((realm) => personOf({ ...id, via: 'forwarded', ...(realm ? { realm } : {}) })));
+    assert.deepEqual(table, [
+      ['u1', 'stage:u1', 'prod:u1'],
+      [':stage:u1', 'stage:stage:u1', 'prod:stage:u1'],
+      ['::stage:u1', 'stage::stage:u1', 'prod::stage:u1'],
+      [':::stage:u1', 'stage:::stage:u1', 'prod:::stage:u1'],
+      ['a@example.com', 'stage:a@example.com', 'prod:a@example.com']]);
+    const names = table.flat(); assert.equal(new Set(names).size, names.length, 'one name per person');
+    assert.equal(personOf({ userId: `stage:${'x'.repeat(200)}`, via: 'forwarded' }), `:stage:${'x'.repeat(114)}`, 'the name it had (the id cut to 120), with the colon in front');
   });
   test('one email address and IMS user id at two IMS environments, one named by its realm: two people, each with their own records', async () => {
     const ctx = withDb(); const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }, stage = { ...cy, realm: 'stage' };
@@ -51,6 +66,22 @@ describe('memory store: who owns the memory', () => {
     const [a, b] = [await mem(cy, 'sp_cy1').mine(), await mem(stage, 'sp_stage1').mine()];
     assert.deepEqual([a.owner, b.owner], ['p:U_CY', 'p:stage:U_CY']); assert.deepEqual([a.records.map((r) => r.thread), b.records.map((r) => r.thread)], [['t_cy'], ['t_stage']]);
     assert.deepEqual([a.spaces.map((s) => s.space), b.spaces.map((s) => s.space)], [['sp_cy1'], ['sp_stage1']]);
+  });
+  test('one browser used by a person with a realm and by the same id and email without one: with a database each has only their own; without one they share what is kept per browser, and only their access and taste are their own', async () => {
+    const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }; const twins = { cy, stage: { ...cy, realm: 'stage' } }; const pageOf = { stage: PID, cy: OTHER_PID };
+    for (const db of [true, false]) { const ctx = db ? withDb() : makeCtx({}); const at = `db: ${db}`;
+      const mem = (who) => { ctx.user = twins[who]; ctx.space = 'sp_shared'; ctx.memory = null; return memoryFor(ctx); };
+      for (const who of ['stage', 'cy']) { const m = mem(who); await m.ready;
+        await m.saveDecision(PID, { site: SITE, rec: REC(`t_${who}`) }); await m.notePage(SITE, { pid: pageOf[who], url: URL_ATTEND, name: who });
+        await m.saveRecord(PID, recordOf({ action: 'variants', step: 'run', scope: { site: SITE, page: PID, path: '/attend' }, changes: [{ on: `variant:/attend/variants/${who}/a`, what: `${who}'s variant`, kind: 'page', status: 'made' }] }));
+        await m.saveFindings(PID, { site: SITE, list: [{ id: `f_${who}`, kind: 'friction', source: { kind: 'test' } }] }); await m.saveIntent(PID, { id: `i_${who}`, status: 'stated', source: 'creator', says: who }, { site: SITE });
+        await m.saveAccess('example/demo', who === 'stage'); await m.saveSignals([{ id: `sg_${who}`, trait: 'border:less', block: 'cards', site: 'x', page: PID, polarity: 1, at: '2026-12-01T10:00:00.000Z' }]); }
+      const seen = async (who) => { const m = mem(who); const ids = (list) => list.map((x) => x.id).sort();
+        return { comments: Object.keys(await m.decisions(PID)).sort(), records: (await m.records({ site: SITE })).filter((r) => r.action === 'variants').map((r) => r.changes[0].what).sort(),
+          pages: (await m.sitePages(SITE)).map((p) => p.pid).sort(), findings: ids(await m.findings(PID)), intents: ids(await m.intents(PID)), access: (await m.access('example/demo'))?.push, taste: ids(await m.tasteSignals()) }; };
+      const own = (who) => ({ comments: [`t_${who}`], records: [`${who}'s variant`], pages: [pageOf[who]], findings: [`f_${who}`], intents: [`i_${who}`] });
+      const shared = { comments: ['t_cy', 't_stage'], records: ["cy's variant", "stage's variant"], pages: [PID, OTHER_PID].sort(), findings: ['f_cy', 'f_stage'], intents: ['i_cy', 'i_stage'] };
+      for (const who of ['stage', 'cy']) assert.deepEqual(await seen(who), { ...(db ? own(who) : shared), access: who === 'stage', taste: [`sg_${who}`] }, `${at}, ${who}`); }
   });
 });
 

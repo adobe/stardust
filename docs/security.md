@@ -114,16 +114,21 @@ trusted service that has signed the person in already:
 - `profileUrl` may also be a function, for a service that signs people in at more than one IMS environment (a production one and a stage
   one) and one deployment that serves both. It gets the token and answers where to check it: an address; or `{ url, realm }`, the address
   and a name for its environment (1 to 32 of `a-z 0-9 -`), which the checked person then carries as `realm` and `auth/me` answers; or `null`
-  or `undefined`: the token is not taken (the forwarded 401, no request). It answers at once: a promise, a throw or any other answer is
-  `503 Could not check your sign-in: try again.`, with no request, and nothing is remembered. It is asked only for a token neither
-  remembered nor already being looked up. `tokenIssuer(token)` (`packages/server/src/auth-ims.mjs`) reads the environment a token names (its
-  payload's `as`, for example `ims-na1` or `ims-na1-stg1`), else `null`:
+  or `undefined`: the token is not taken (the forwarded 401, no request). It answers at once: a promise (its rejection, if it rejects, is
+  caught), a throw or any other answer is `503 Could not check your sign-in: try again.`, with no request, and nothing is remembered. It is
+  asked only for a token neither remembered nor already being looked up. `tokenIssuer(token)` (`packages/server/src/auth-ims.mjs`) reads the
+  environment a token names (its payload's `as`, for example `ims-na1` or `ims-na1-stg1`), else `null`:
 
   ```js
-  const ims = new Map([['ims-na1', { url: 'https://ims-na1.adobelogin.com/ims/profile/v1', realm: 'production' }],
+  const ims = new Map([['ims-na1', 'https://ims-na1.adobelogin.com/ims/profile/v1'],
     ['ims-na1-stg1', { url: 'https://ims-na1-stg1.adobelogin.com/ims/profile/v1', realm: 'stage' }]]);
   forwardedAuth({ profileUrl: (token) => ims.get(tokenIssuer(token)) });
   ```
+
+  Give a realm only to the environment you add (the stage one here), never to one whose people the deployment already serves (the
+  production one here, or the one `imsAuth`'s own sign-in uses): a realm given to an environment whose people it knew before without one
+  makes them new people. What the server kept of them is then no longer theirs to see, export or delete, their limits start again, and a
+  delete of everything of theirs no longer ends their sessions.
 
   That field is read, not verified: it only chooses whom to ask. The IMS asked must still accept the token, so a token whose `as` names
   another environment than the one that issued it is refused there; with the address and the realm taken together from one table, the realm
@@ -131,16 +136,23 @@ trusted service that has signed the person in already:
   address made from the token, from a table that answers nothing for a name it does not hold (a `Map`, not a plain object). The function
   sees the token: it must not keep or log it.
 - The same email address in two environments is two people (whoever holds an address in a stage environment is not the production
-  account of it), and nothing promises that their `userId`s differ. Stardust keeps the people of different realms apart in everything it
-  keeps or counts per person (their memory records, pages and findings, access and taste, their model use and its limits, their engine
-  runs, and a delete of everything of theirs): a person with a realm is `<realm>:<userId>` to it, else `<realm>:<email>`, and a person
-  without one is their `userId`, else their email address, as before, so what it kept of them stays theirs. A realm given to an
-  environment whose people it knew before without one (for example the one `imsAuth`'s own sign-in uses) makes them new people: what was
-  kept of them before, and that sign-in's sessions, are not theirs. Sessions are made only by that sign-in, whose people carry no realm, so
-  a delete of everything of a person with a realm ends none. What a deployment still has to do is the same for the keys of its own:
-  wherever its own code decides by who the person is or keeps something per person (a module, a wrapper, a store of its own), an email
-  address or a domain says nothing of the environment, and `realm` is there to tell the people apart. A person without a realm (a string
-  `profileUrl`, none, or an answer without one) has no `realm` key, as before.
+  account of it), and nothing promises that their `userId`s differ. Stardust keeps the people of different realms apart in what it keys by
+  person: a person with a realm is `<realm>:<userId>` to it, else `<realm>:<email>`, and a person without one is their `userId`, else their
+  email address, as before, so what it kept of them stays theirs (an id that itself begins as a realm and its colon do, which no IMS user id
+  or email address does, gets a `:` in front, so the two never meet). Keyed by person, and so kept apart: where the server has a database,
+  their memory's records, pages, findings and intents (and so what an engine run recalls); with or without one, their access and taste,
+  and their model use (an engine run's too) and its limits. Keyed by the browser's space, and so not kept apart: threads, versions and
+  variant sets, with or without a database, and, without one, the memory's records, pages, findings and intents too (and what a run
+  recalls). Two people who use one browser share those, with or without realms, as two people without a realm do. A delete of everything
+  of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are made only by
+  `imsAuth`'s own sign-in, whose people carry no realm, so a delete of everything of a person with a realm ends none. Without a database,
+  what is kept by person is in the host's store under the person's name, and the Node host's file store names a key's `:` and `/` as `_`:
+  there the name of a person with a realm can be the file of another person whose id holds a `_` at that place (`stage:x@example.com`, of
+  the realm `stage`, and `stage_x@example.com`), as two ids that differ only so already share files. A deployment that takes more than one
+  IMS environment needs a store that keeps keys as they are, or a database. What a deployment still has to do is the same for the keys of
+  its own: wherever its own code decides by who the person is or keeps something per person (a module, a wrapper, a store of its own), an
+  email address or a domain says nothing of the environment, and `realm` is there to tell the people apart. A person without a realm (a
+  string `profileUrl`, none, or an answer without one) has no `realm` key, as before.
 - `forwarded: true` on `startServer` or `makeWorker` enables the host check. No other present value is usable. The host reads
   `SL_FORWARD_SECRET` and, when present, `SL_FORWARD_SECRET_NEXT`; the option cannot name another entry. The primary entry is required.
   Every present value must be 32 to 256 characters and contain only `A-Z a-z 0-9 . _ ~ + / = -`. Length is not strength: make the

@@ -1010,6 +1010,27 @@ describe('forwardedAuth', () => {
       assert.equal((await auth.user(makeCtx(), { bearer: t })).email, 'user@example.com', what); assert.equal(given, 2, what); assert.deepEqual(asked, [[STAGE, t]], what);
     }
   });
+  test('a profileUrl function whose promise rejects is a sign-in that could not be checked: the rejection is caught, no IMS is asked, nothing is remembered', async () => {
+    const now = 1760000000000; const unhandled = []; const note = (e) => unhandled.push(e); process.on('unhandledRejection', note);
+    try {
+      for (const [what, bad] of [['a rejected promise', () => Promise.reject(new Error('no table'))], ['an async function that throws', async () => { throw new Error('no table'); }]]) {
+        const t = token(now + 20 * 60e3); const asked = imsAt({ [STAGE]: { [t]: profile } }); let given = 0;
+        const auth = forwardedAuth({ clock: () => now, profileUrl: (x) => { given += 1; return given === 1 ? bad(x) : STAGE; } });
+        assert.deepEqual(await auth.user(makeCtx(), { bearer: t }), { error: 'Could not check your sign-in: try again.', status: 503 }, what); assert.deepEqual(asked, [], what);
+        await new Promise((ok) => { setImmediate(ok); }); // (a rejection nobody handles is told once this turn is over)
+        assert.equal((await auth.user(makeCtx(), { bearer: t })).email, 'user@example.com', what); assert.equal(given, 2, what); assert.deepEqual(asked, [[STAGE, t]], what);
+      }
+      assert.deepEqual(unhandled, [], 'no unhandled rejection');
+    } finally { process.off('unhandledRejection', note); }
+  });
+  test('a remembered token keeps the realm it was checked with when the profileUrl function answers another, and takes the new one once its memory is over', async () => {
+    let now = 1760000000000; const t = token(now + 60 * 60e3); const asked = imsAt({ [STAGE]: { [t]: profile }, [PROD]: { [t]: profile } }); let answer = { url: STAGE, realm: 'stage' }; let given = 0;
+    const auth = forwardedAuth({ clock: () => now, profileUrl: () => { given += 1; return answer; } }); const h = createHandler({ auth });
+    const realm = async () => [(await auth.user(makeCtx(), { bearer: t })).realm, (await ask(h, makeCtx(), 'auth/me', { bearer: t })).body.realm];
+    assert.deepEqual(await realm(), ['stage', 'stage']); answer = { url: PROD, realm: 'production' };
+    now += 5 * 60e3 - 1; assert.deepEqual(await realm(), ['stage', 'stage'], 'remembered: the realm it was checked with'); assert.equal(given, 1); assert.deepEqual(asked, [[STAGE, t]]);
+    now += 1; assert.deepEqual(await realm(), ['production', 'production'], 'the memory is over: checked again, where the function now says'); assert.equal(given, 2); assert.deepEqual(asked, [[STAGE, t], [PROD, t]]);
+  });
   test('tokens of two environments are each checked at their own IMS and remembered apart with their realm; the token\'s as only chooses whom to ask', async () => {
     const now = 1760000000000; const end = now + 20 * 60e3; const a = issued(end, 'ims-na1'), b = issued(end, 'ims-na1-stg1'), claims = issued(end, 'ims-na1'), elsewhere = issued(end, 'ims-elsewhere');
     const places = new Map([['ims-na1', { url: PROD, realm: 'production' }], ['ims-na1-stg1', { url: STAGE, realm: 'stage' }]]); let given = 0;

@@ -53,11 +53,13 @@ async function profileOf(token, profileUrl, message, timeout) {
 }
 // Where a token is checked: profileUrl, or what profileUrl(token) answers when it is a function (one deployment, several IMS environments;
 // tokenIssuer reads the one a token names, unverified): an address, or { url, realm } (realm names that environment and the person carries
-// it), or null/undefined (the token is not taken: 401, no request). A throw or any other answer: unavailable, and nothing is remembered
+// it), or null/undefined (the token is not taken: 401, no request). A throw or any other answer: unavailable, and nothing is remembered; an
+// answer with a then (a promise) is one too, its rejection caught first, so a promise that rejects takes no host down
 const REALM = /^[a-z0-9-]{1,32}$/;
 function placeOf(token, profileUrl, message) {
   if (typeof profileUrl !== 'function') return { url: profileUrl };
-  try { const a = profileUrl(token); if (a == null) return refused(message); const url = typeof a === 'string' ? a : typeof a === 'object' ? a.url : undefined, realm = typeof a === 'object' ? a.realm : undefined;
+  try { const a = profileUrl(token); if (a == null) return refused(message); if (typeof a.then === 'function') { Promise.resolve(a).catch(() => {}); return unavailable(); }
+    const url = typeof a === 'string' ? a : typeof a === 'object' ? a.url : undefined, realm = typeof a === 'object' ? a.realm : undefined;
     if (typeof url !== 'string' || !url || (realm !== undefined && (typeof realm !== 'string' || !REALM.test(realm)))) return unavailable(); return realm === undefined ? { url } : { url, realm }; } catch { return unavailable(); }
 }
 

@@ -226,4 +226,19 @@ describe('one person\'s memory, not another\'s', () => {
     await variantsRun(ctx, (c, route, body) => post(c, route, { ...body, space: 'sp_a' }));
     assert.ok((await ctx.store.get(`records:${SITE}:sp_a`)).some((r) => r.step === 'run'));
     assert.deepEqual(await kvMemory(ctx.store, { space: 'sp_b' }).records({ site: SITE }), []); });
+  test('a person of a named IMS environment (realm): the engine\'s recall reads their own records and their run\'s model calls are their own use, never those of the same id and email without one', async () => {
+    const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }; const twins = { cy, stage: { ...cy, realm: 'stage' } };
+    const h = createHandler({ auth: { config: { required: true, signIn: null }, user: async (ctx, req) => twins[req.body?.who] || null } });
+    const ctx = { ...makeCtx({ seed: { [`${THREADS_KEY}:sp_cy1`]: [], [`${THREADS_KEY}:sp_stage1`]: [], ...USAGE } }), db: nodeDb(':memory:') }; const { host, engine } = withEngine(ctx, VARIANTS);
+    for (const who of ['cy', 'stage']) await memoryFor({ ...ctx, user: twins[who], space: `sp_${who}1`, memory: null }).saveRecord(OTHER_PID, recordOf({ action: 'variants', step: 'run', scope: { site: SITE, page: OTHER_PID, path: '/other' }, changes: [{ on: `variant:/other/variants/set-1/${who}`, what: `${who}'s own variant`, kind: 'page', status: 'made' }] }));
+    const runCalls = { stage: [{ id: 1, at: Date.UTC(2026, 11, 17, 10), model: 'test-model', usage: { input: 2, output: 100 } }], cy: [{ id: 2, at: Date.UTC(2026, 11, 17, 11), model: 'test-model', usage: { input: 2, output: 200 } }] };
+    for (const who of ['stage', 'cy']) { engine.usage = async () => runCalls[who]; // (each run's calls, read where the engine settles it)
+      await variantsRun(ctx, (c, route, body) => h({ method: 'POST', route, body: { url: URL_ATTEND, who, space: `sp_${who}1`, ...body }, query: {} }, { ...c, memory: null })); }
+    const [stage, plain] = engine.calls.map((c) => c.doc);
+    assert.deepEqual([stage.memory.person, stage.usage.owner, plain.memory.person, plain.usage.owner], ['stage:U_CY', 'p:stage:U_CY', 'U_CY', 'p:U_CY'], 'the run\'s document carries the person');
+    const recalled = async (doc) => host.recall(doc, { about: 'own variant' });
+    assert.match(await recalled(stage), /stage's own variant/); assert.doesNotMatch(await recalled(stage), /cy's own variant/);
+    assert.match(await recalled(plain), /cy's own variant/); assert.doesNotMatch(await recalled(plain), /stage's own variant/);
+    const rows = (await ctx.db.prepare('SELECT id, owner, output FROM usage_calls WHERE source = \'engine\' ORDER BY id').all()).results;
+    assert.deepEqual(rows.map((r) => [r.id, r.owner, r.output]), [['e_7_1', 'p:stage:U_CY', 100], ['e_7_2', 'p:U_CY', 200]]); });
 });
