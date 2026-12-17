@@ -38,7 +38,7 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   anyone signed in). With no key in the browser and a shared copy on the server, the background leaves the read to the server (the
   overlay takes the server's path, as without the extension).
 - **Where a page's data comes from** ("Data from", in the same page): a copy of a site says the production domain it stands for, and a
-  page its path there. Kept per site in the extension and sent with what is asked (`from`), so a copy needs no profile on the server; the
+  page its path there. Kept per site in the extension and sent with what a page asks (`dataFrom`, a field of its own: a page's own `from` means other things and is left as it is), so a copy needs no profile on the server; the
   server's own profiles come first, and a shared key carries the site's "data from" for the paths with no extension. A domain a page
   names is read only with a key shared for that page's own site: naming a domain never reads another company's data.
 - **Without the extension** a page cannot add a key (nothing secret is typed in a page): it reads with a copy shared for its site. On a
