@@ -95,6 +95,13 @@ or attachments, and the repair round after the page check, still take the one-ca
   site's own address, and measured there; only its top on a branch's address), after a new branch's code has reached its preview, and
   the set's conversation fixes what is off (`variants/review`), the fixed pages written again. The thread shows the review as Stardust's
   own step.
+- **A run's thread is the board's, not one of the page's comments.** The thread of a run made on a page's board (variants, a changed
+  page: its `variants.setId`) keeps what was asked and made, and the looks made in the run as proposals. The overlay keeps such threads
+  apart from the page's comments: on the page itself nothing of a run is listed, pinned, switched or applied. Its drafts are on the board,
+  each in its node, and a draft's looks are drawn only where the draft is: its node's frame, the draft opened in a tab of its own
+  (`?sl-draft=<set>:<slug>`), its saved page. The page shows the page as it is, plus what its comments changed. The board's run panel
+  reads the thread to tell a selected draft's run. Its first entry is the request in the person's words only (a run's title); what they
+  gave with it (the usage data's box, their notes) is kept beside it (`given`) and reaches the run as the content given.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine

@@ -174,6 +174,17 @@ async function demo(browser) {
     // variant where it changed, a variant's variants after it; First screen cuts every page at the fold; the selection's tools on a page (its
     // view on a phone, Compare, Duplicate, Delete); the gate measures the drafts as drawn on the board; opened on a variant, that is the root.
     // It reads the page as drawn too: its blocks with their markup, what a run's looks are written on
+    // The page itself shows the page as it is, plus what its comments changed: nothing of a run (its drafts live on the board)
+    await step('the page as it is: a run\'s look is not drawn on it and the run is not among its comments; a comment\'s change is', async () => {
+      await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/blocks`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => typeof window.__slShown === 'function' && window.__slShown().length > 0, null, { timeout: 20000 }); await page.waitForTimeout(800); if (!(await $('.bar .cmt.on').count())) await $('.bar .cmt').click(); await page.waitForTimeout(600);
+      const got = await page.evaluate(() => ({ shown: window.__slShown().map((x) => x.id), run: getComputedStyle(document.querySelector('main')).getPropertyValue('--sl-run-look').trim(), comment: getComputedStyle(document.querySelector('main')).getPropertyValue('--sl-comment-change').trim() }));
+      const cards = await $('.cards > *').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
+      if (got.shown.includes(SEEDED.runLook) || got.run) throw new Error(`a run's look is drawn on the page: ${JSON.stringify(got)}`);
+      if (!got.shown.includes(SEEDED.commentChange) || got.comment !== '1') throw new Error(`a comment's change is not drawn: ${JSON.stringify(got)}`);
+      if (cards.some((c) => /Make 3 variants|Make a variant of it|a look made in the run/.test(c)) || !cards.some((c) => /More air around the page/.test(c))) throw new Error(`the page's comments: ${JSON.stringify(cards)}`);
+      await page.screenshot({ path: path.join(OUT, 'page-as-it-is.png') });
+    });
     await step('the page\'s board: whole pages top-aligned, change marks, a variant\'s variants, First screen, its tools, the gate', async () => {
       await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
       await page.waitForFunction(() => (window.__slBoard?.nodes() || []).length === 5 && [...document.querySelectorAll('.sl-pv-frame .box iframe')].every((f) => f.contentDocument?.querySelector('main > div')), null, { timeout: 20000 }); await page.waitForTimeout(1500);
@@ -217,9 +228,11 @@ async function demo(browser) {
       const routed = await page.evaluate(async () => { const r = (t, sel = null) => window.__slActOrAsk.route(t, [], 'board-page', sel).then((x) => x?.act?.output || `ask:${x?.ask?.key}`);
         return Promise.all([r('make the quote bigger'), r('Make 3 variants of the quote'), r('try two takes on the hero'), r('a new block for prices'), r('make the quote bigger', { kind: 'variant', id: 'variant:/x' }), r('try a bolder quote'), r('what should I improve here?')]); });
       if (routed.join() !== 'changed-page,variants,variants,block,variants,ask:explore,define') throw new Error(`the board's routing: ${routed.join()}`);
-      // the define stage asked for (no findings on the demo: nothing stands out, so no panel: the Ask bar, ready for what to improve), and closed
-      await page.evaluate(() => window.__slDefine.open()); await page.waitForSelector('#stardust-host .xaskbar textarea[placeholder="What would you like better on this page?"]', { timeout: 30000 });
-      if (await page.locator('#stardust-host .xdef').count()) throw new Error('the define stage opened with nothing to choose');
+      // asked what to improve (no findings on the demo: nothing stands out): the Usage data panel says so beside the page, never a card over
+      // it, and the Ask bar is ready for what to improve; closed
+      await page.evaluate(() => window.__slActs.open('ask')); await page.waitForSelector('#stardust-host .xaskbar textarea[placeholder="What would you like better on this page?"]', { timeout: 30000 });
+      if (await page.locator('.xdef').count() || await page.locator('#stardust-host .xdef').count()) throw new Error('a card opened over the page');
+      const said = await page.locator('.sl-cv-nav:not(.shut) .sl-pg-acts').innerText(); if (!/Nothing stands out/.test(said) || await page.locator('.sl-pg-acts .go:not([hidden])').count()) throw new Error(`the panel's suggestions with nothing to suggest: ${said.slice(0, 160)}`);
       await page.locator('#stardust-host .xaskbar textarea').press('Escape'); await page.waitForTimeout(200);
       // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
       const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
@@ -242,12 +255,12 @@ async function demo(browser) {
       await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1); });
     // a file given to the variants (the board's Usage data panel) is evidence by default (read into findings before the run), content with a
     // click on its chip (DESIGNER.md, decided 8)
-    await step('Improve this page from the menu (no Variants item): the define stage on the page\'s findings, else the Ask bar ready for what to improve', async () => {
+    await step('Improve this page from the menu (no Variants item): the Usage data panel with what is suggested, beside the page; with nothing to suggest, the Ask bar ready for what to improve', async () => {
       if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); const items = await $('.menu').textContent();
       if (!/Improve this page/.test(items) || /Variants of this page/.test(items) || /The page's board/.test(items)) throw new Error(`the menu: ${items.slice(0, 200)}`); await $('.menu [data-a="improve"]').click();
-      await page.waitForFunction(() => { const r = document.querySelector('#stardust-host')?.shadowRoot; return document.querySelector('.xdef') || r?.querySelector('.xdef') || r?.querySelector('.xaskbar textarea[placeholder="What would you like better on this page?"]'); }, null, { timeout: 30000 });
-      await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, 'improve.png') });
-      if (await $('.xdef [data-df=cancel]').count()) await $('.xdef [data-df=cancel]').click(); else await $('.xaskbar textarea').press('Escape');
+      await page.waitForFunction(() => { const r = document.querySelector('#stardust-host')?.shadowRoot; return document.querySelector('.sl-cv-nav:not(.shut) .sl-pg-acts') && r?.querySelector('.xaskbar textarea[placeholder="What would you like better on this page?"]'); }, null, { timeout: 30000 });
+      await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, 'improve.png') }); if (await page.locator('.xdef').count()) throw new Error('a card opened over the page');
+      await $('.xaskbar textarea').press('Escape');
       await page.waitForTimeout(300); });
     await step('a file given to the variants: evidence by default, content with a click', async () => { const input = page.locator('.sl-pg-know input[type=file]'); await input.waitFor({ state: 'attached', timeout: 15000 });
       await input.setInputFiles({ name: 'survey.txt', mimeType: 'text/plain', buffer: Buffer.from('Q: what was hard?\nA: finding the rates (4 of 30)') });
