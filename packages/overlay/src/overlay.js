@@ -191,6 +191,14 @@
   // (what an extension answers when it has no such operation, or there is none: the server's path then)
   const EXT_NOOP = /^(no extension|No such operation\.)$/;
   const extOp = (name, args = {}, onEvent = null) => (BR ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
+  // Writes from the extension (docs/WRITES.md): its background writes with the person's own tokens once they say yes in the extension's own
+  // card, and the server is told afterwards (variants/written, page/written: where, which branch, which pull request). The server writes
+  // instead (pages/write, pages/code) without the extension, with one that has not these operations or no card for them, with no Adobe token
+  // there (signed in before this, or the browser restarted), or on a page off an Edge Delivery site. A no in the card ends it quietly
+  const EXT_TO_SERVER = /^(no_site|no_confirm|no_token)$/;
+  async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
+    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.error) return { error: c.error, code: c.code || '' };
+    return { grant: c.grant, branch: c.branch || null, op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
   const designReady = () => Promise.race([designRead(), pause(15000)]);
@@ -1095,11 +1103,17 @@
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
     const base = drafts[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
-    const w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
-    const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
+    // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
+    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths }); let w;
+    if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
+      w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(`Not saved: ${esc(e)}`); if (!done.length) return; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
+    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); }
+    for (const l of w.left || []) say(esc(l));
+    const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
-    const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say); }
+    const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
     nx.addEventListener('load', () => { pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }, { once: true }); }
@@ -1114,6 +1128,9 @@
   // where each frame goes at the zoom: side by side, its header unscaled above it, the page scaled inside its box
   function pvLayout() { if (CV.on && CV.page && CV.stage) cvLayout(); }
   window.__slPieceFindings = (made) => pvPieces(document, made || PV.explain?.made || { looks: [], blocks: [] }).flatMap((pc) => pvPieceFindings(pc, 'this page', innerWidth < 700 ? 'phone' : 'desktop')); // for tests
+  window.__slPvSave = async (setId, slugs) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSave(st, st.variants.filter((v) => !slugs || slugs.includes(v.slug))); } finally { PV.say = was; } return said; }; // for tests
+  window.__slPvSaveCode = async (setId) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSaveCode(st); } finally { PV.say = was; } return said; }; // for tests
+  window.__slNpSave = (threadId) => npSave(threadId); // for tests
   window.__slVariantsWritten = async (setId, urls, branch) => { const r = await api('variants/written', { setId, urls, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames(); return PV.sets.length; }; // for tests
   // the explain card (C8): what a variant is for, who it is for, the facts it rests on with their numbers, the rules it bends
   function pvWhy(v) { if (!v) return; document.querySelector('.sl-pv-why')?.remove(); const d = document.createElement('div'); d.className = 'sl-pv-why'; d.dataset.slChrome = ''; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Why this variant');
@@ -1542,10 +1559,19 @@
     say('Looked again after the fix: the new looks still have something off, one more round…'); const second = await pvReviewRun(setId, base, folder, branch, say, { images, findings: findings.slice(0, 20) });
     return `${first}; looked again, ${String(second || 'stopped').replace(/^looked at, /, '')}`; }
   // a set's new code written again (its looks or blocks revised): the set's branch, from the page's ref, and its pull request
-  async function pvCode(setId, base, folder, made, say) { const st = PV.sets.find((x) => x.id === setId);
-    const w = await api('pages/code', { path: base, set: folder, pages: (st?.variants || []).map((v) => v.path), blocks: made.blocks || [], looks: (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })) }).catch((e) => ({ error: String(e?.message || e) }));
-    if (!w?.error) await api('variants/written', { setId, urls: {}, code: true, ...(w?.branch ? { branch: w.branch } : {}), ...(w?.pr ? { pr: w.pr } : {}) }).catch(() => null); // its code saved: the memory's record
-    if (w?.error) say(`Fixed, but its code not written again: ${esc(w.error)}`); else if (w?.branch) say(`Their code written again on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> updated` : ''}.`); }
+  // (Save code: with the extension, its background writes the branch and opens the pull request once the person says yes in its card; after a
+  // review the set's code is written again on the server's path, without asking)
+  async function pvCode(setId, base, folder, made, say, saving = false) { const st = PV.sets.find((x) => x.id === setId);
+    const pages = (st?.variants || []).map((v) => v.path); const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || [];
+    const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages }) : { server: true }; let w;
+    if (ex.grant) { w = await ex.op('writeCode', { path: base, set: folder, blocks, looks }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { path: base, set: folder, branch: w.branch, blocks, looks }); if (p.error) w.left = [...(w.left || []), p.error]; else { w.pr = p.pr; w.left = [...(w.left || []), ...(p.left || [])]; } } w.via = 'browser'; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
+    else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) return say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    // the server told where the code is (its branch, its pull request, who wrote it; code: true, the memory's record of its code saved), so
+    // the set's record stays whole
+    if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, code: true, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
+    if (w?.branch) say(`${saving ? 'Their code saved' : 'Their code written again'} on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a>${saving ? '' : ' updated'}` : ''}.`); }
   // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
   async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
     let revised = null; await stream('variants/review', { setId, review: { images, findings: findings.slice(0, 20) } }, (ev) => { if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result' && ev.entry.variant) say(`Fixed <b>${esc(ev.entry.variant.slug)}</b>: ${esc(ev.entry.variant.intent)}`); else if (ev.type === 'result' && !ev.entry.review && ev.entry.author === 'stardust' && !ev.entry.plans) say(esc(ev.entry.text)); else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') say(`The look stopped: ${esc(ev.message)}`); });
@@ -1593,11 +1619,20 @@
   // A new page's draft (its thread keeps it): opened on the page it was started from (?sl-np=<thread>), drawn as the new page; written to DA on
   // request (pages/write: the document, its attached images, its new blocks on a branch of their own), and the writing recorded (page/written)
   const npDraftHref = (threadId) => { const u = new URL(location.href); for (const k of ['sl-variants', 'sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(k); u.hash = ''; u.searchParams.set('sl-np', threadId); return u.href; };
+  // (with the extension: its background writes the images, the document, the new blocks' branch and the preview once the person says yes in its
+  // card; a no answers { cancelled }, quietly)
+  async function npSaveExt(ex, x) { const ims = x.images || []; const im = ims.length ? await ex.op('writeImages', { images: ims }) : { placed: {}, left: [] }; if (im.error) return im;
+    const d = await ex.op('writeDocument', { path: x.path, html: x.html, placed: im.placed }); if (d.error) return d;
+    const c = (x.blocks || []).length ? await ex.op('writeCode', { path: x.path, blocks: x.blocks }) : { branch: null, left: [] }; if (c.error) return c;
+    const p = await ex.op('preview', { paths: [x.path], ...(c.branch ? { branch: c.branch } : {}) }); if (p.error) return p;
+    return { url: p.urls?.[x.path], branch: c.branch || null, left: [...(im.left || []), ...(c.left || []), ...(p.left || [])], via: 'browser' }; }
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
-    const w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return w;
-    const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}) }).catch(() => null);
+    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [] }); let w;
+    if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : ex;
+    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return w; }
+    const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server' }).catch(() => null);
     const t = S.threads.find((y) => y.id === threadId); const e = t && [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy); if (e && r?.written) { e.newPage.written = r.written; render(); }
-    track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch }); return w; }
+    track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
   // in the new page's thread: its draft, opened or saved from there; once written, where
   const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
     return np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
@@ -1629,7 +1664,7 @@
       // a draft: nothing is written until the creator saves it (its thread keeps it: it can be opened and saved from there later)
       window.__slNewPage = { path: np.path, threadId: th?.id || null }; // for tests
       const acts = d.querySelector('.np-acts'); const draftActs = () => { acts.innerHTML = `<p class="np-done">A draft, not written to DA yet.</p><span class="sp"></span><button type="button" data-np="open">Open draft ↗</button><button type="button" data-np="close">Close</button><button type="button" class="go" data-np="save">Save to DA</button>`;
-        acts.querySelector('[data-np=open]').onclick = () => window.open(npDraftHref(th.id), '_blank', 'noopener'); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return;
+        acts.querySelector('[data-np=open]').onclick = () => window.open(npDraftHref(th.id), '_blank', 'noopener'); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return; if (w?.cancelled) { ev.target.disabled = false; return; }
           if (w?.error) { say(`Not written: ${esc(w.error)}`); ev.target.disabled = false; return; } for (const l of w.left || []) say(esc(l));
           acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
           acts.querySelector('[data-np=close]').onclick = close; }; };
@@ -1833,7 +1868,7 @@
       b.onmouseenter = () => { if (touched()) return; S.reachHl = { tid: t.id, level: b.dataset.reach }; render(); }; b.onmouseleave = () => { if (S.reachHl?.tid === t.id) { S.reachHl = null; render(); } }; });
     c.querySelectorAll('[data-use]').forEach((b) => { b.onclick = () => use(t, b.dataset.use); });
     c.querySelectorAll('[data-sug]').forEach((b) => { b.onclick = () => reply(t, b.dataset.sug); });
-    c.querySelectorAll('[data-npsave]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Writing…'; const w = await npSave(b.dataset.npsave); if (w?.error) { b.disabled = false; b.textContent = 'Save to DA'; toast(`Not written: ${w.error}`, 6000); } else toast(`Written and previewed: ${w.url}`, 5000); }; });
+    c.querySelectorAll('[data-npsave]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Writing…'; const w = await npSave(b.dataset.npsave); if (w?.cancelled) { b.disabled = false; b.textContent = 'Save to DA'; return; } if (w?.error) { b.disabled = false; b.textContent = 'Save to DA'; toast(`Not written: ${w.error}`, 6000); } else toast(`Written and previewed: ${w.url}`, 5000); }; });
     c.querySelectorAll('[data-show]').forEach((b) => { b.onclick = (ev) => { if (c.classList.contains('min') && !ev.target.closest('.tgl')) { openThread(t); return; } setShown({ [b.dataset.show]: !P[b.dataset.show] }); }; });
     c.querySelectorAll('img[data-src]').forEach(async (im) => { const src = await imgUrl(im.dataset.src); if (src && (!forwardedOut || !apiAddress(src))) setImageSrc(im, src); });
     const en = c.querySelector('.entries'); en.addEventListener('scroll', () => { S.scroll[t.id] = en.scrollTop; if (Date.now() - (en._user || 0) < 800) (S.stuck = S.stuck || {})[t.id] = en.scrollHeight - en.scrollTop - en.clientHeight < 48; }, { passive: true });

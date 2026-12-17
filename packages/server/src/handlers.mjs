@@ -1137,8 +1137,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     set.variants.push({ ...(({ html, callId, plan, ...x }) => x)(nv), draft: true }); await ctx.store.put(varKey(ctx, pid), sets); return ok({ sets: sets.map(({ doc, ...st }) => st), slug, path }); }
   if (route === 'variants/written') { const bad = needPage(); if (bad) return bad; const sets = (await ctx.store.get(varKey(ctx, pid))) || []; const set = sets.find((x) => x.id === body.setId); if (!set) return err('no such set of variants', 404);
     const drafts = new Set(set.variants.filter((v) => v.draft).map((v) => v.path)); // to record the ones this call saves
-    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { v.url = urls[v.path]; delete v.draft; } // saved: no longer a draft
-    if (typeof body.branch === 'string') set.branch = clip(body.branch, 80); if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr; // its code, for the site's code owner
+    // saved: no longer a draft; who wrote it (the extension's background with the person's tokens, or this server), its code's branch and
+    // pull request for the site's code owner
+    const via = body.via === 'browser' ? 'browser' : 'server';
+    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { v.url = urls[v.path]; v.via = via; delete v.draft; }
+    if (typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,80}$/.test(body.branch)) { set.branch = body.branch; set.codeVia = via; } if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr;
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set);
     // saved: the drafts this call wrote to DA, and, when it says their code was written (code: true, Save code), the set's looks and blocks
     const saved = [...set.variants.filter((v) => drafts.has(v.path) && !v.draft).map((v) => ({ ...variantChange(v), why: '', status: 'saved' })),
@@ -1164,7 +1167,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const { html, ...rest } = np.e.newPage; return ok({ threadId: np.t.id, ...rest, html, blocks: newPageBlocks(np.t, np.e) }); }
   if (route === 'page/written') { const bad = needPage(); if (bad) return bad; if (!/^https:\/\/[^\s"'<>]{4,600}$/.test(String(body.href || ''))) return err('Where the page was written: its address (href).');
     const threads = await loadThreads(ctx, pid); const np = newPageIn(threads, body.threadId); if (!np) return err('That new page is not there any more.', 404);
-    np.e.newPage.written = { url: String(body.href), ...(typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(body.branch) ? { branch: body.branch } : {}), at: now() }; await saveThreads(ctx, pid, threads);
+    np.e.newPage.written = { url: String(body.href), ...(typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(body.branch) ? { branch: body.branch } : {}), via: body.via === 'browser' ? 'browser' : 'server', at: now() }; await saveThreads(ctx, pid, threads);
     // saved: the page (written to DA), and its new blocks when their branch was written
     const p0 = np.e.newPage.path; await keepStatus(ctx, page, url, { action: 'new-page', step: 'save', scope: { path: p0, from: pathOf(url) }, ref: { thread: np.t.id },
       changes: [{ on: `page:${p0}`, what: `the new page ${p0}${np.e.newPage.title ? `, "${np.e.newPage.title}"` : ''}`, kind: 'page', status: 'saved' }, ...(np.e.newPage.written.branch ? (np.e.newPage.blocks || []).map((b) => ({ ...blockChange({ name: b }), what: '', status: 'saved', why: `its code on ${np.e.newPage.written.branch}` })) : [])] });
