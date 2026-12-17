@@ -77,6 +77,7 @@ export function forwardedAuth({ profileUrl = IMS_PROFILE, message = 'Sign in to 
     config: otherwise ? otherwise.config : { required: true, signIn: null },
     message: otherwise?.message ?? message,
     open: (route) => otherwise?.open?.(route),
+    forget: (ctx, user) => otherwise?.forget?.(ctx, user) ?? 0,
     async route(req, ctx) {
       if (!isForwarded(req)) return otherwise?.route ? otherwise.route(req, ctx) : null;
       if (req.route === 'auth/logout') return { status: 200, body: { ok: true } };

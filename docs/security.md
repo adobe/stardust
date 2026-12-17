@@ -28,6 +28,13 @@ A server opened to others spends its model key for them. Each model call is kept
 upload (10 MB) and of a person's uploads together (200 MB), and, when `SL_DAILY_CAP_USD` is set, a day's estimated cost for everyone
 together, after which model work is refused until midnight UTC.
 
+## What is kept, and for how long
+
+Uploads are kept 30 days. What holds the content of a site behind a login (threads, versions, variant sets, drafts, captures, the site's
+map and design files, migrated pages) is kept 7 days from its last write; a site is behind a login when this server's own read of its
+page is refused or sent to a sign-in. A person deletes everything this server holds of them with `memory/forget { all: true }`, and is
+told what they wrote to sites, which only their own access can remove (`docs/RETENTION.md`).
+
 ## Signing people in
 
 An auth is `{ config, user(ctx, req), route?, open?, message?, forwarded? }`. `user` returns a person, `null`, an `Error`, or an object or

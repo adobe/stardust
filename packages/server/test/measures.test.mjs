@@ -156,7 +156,7 @@ describe('the routes', () => {
     const b = await post(ctx, 'measures/attach', { version: { kind: 'variant', id: '/attend/variants/set-x/a' }, intent: { ...INTENT, id: 'i_reach001', goal: { measure: { kind: 'reach', locate: { block: 'hero' } } } } });
     assert.equal(b.body.probe.now ?? null, null); const base = await post(ctx, 'measures/read', { probe: b.body.probe.id, baseline: true }); assert.equal(base.body.outcome.verdict, 'baseline'); assert.equal(base.body.probe.now, 1);
     // a block's version: read on the pages that use the block (the site's block map), summed
-    ctx.store.put('blockusage2:example/demo', { where: { cards: ['/attend', '/news'] } }); const seen = [];
+    await ctx.store.put('blockusage2:example/demo', { where: { cards: ['/attend', '/news'] } }); const seen = [];
     ctx.optelFetch = async (u) => { seen.push(u); const at = (pth) => BUNDLES.map((x) => ({ ...x, url: `https://main--demo--example.aem.page${pth}`, time: new Date(Date.now() - 2 * 86400e3).toISOString() }));
       return new Response(JSON.stringify({ rumBundles: [...at('/attend'), ...at('/news'), ...at('/elsewhere')] }), { status: 200 }); };
     const bk = await post(ctx, 'measures/attach', { version: { kind: 'block', id: 'cards' }, intent: { ...INTENT, id: 'i_block001', goal: { measure: { kind: 'nowhere', locate: { block: 'cards' } }, now: 0.6 } } });

@@ -91,6 +91,11 @@ export function requestToken(user, given) { if (given == null || given === '' ||
   return { token: given }; }
 export async function endSession(ctx, sid) { if (typeof sid === 'string' && SID.test(sid)) await ctx.store.put(key(sid), null, { ttl: 60 }); }
 
+// every session of a person, ended (for a person who deletes everything of theirs): the number. Needs a store that lists its keys
+export async function endSessionsOf(ctx, user) { const store = ctx.store; if (typeof store?.list !== 'function' || !user) return 0; let n = 0; const id = String(user.userId || ''); const email = String(user.email || '').toLowerCase();
+  for (const k of await store.list('authsess:')) { const s = await store.get(k).catch(() => null); if (!s || typeof s !== 'object') continue; if (!(id ? s.userId === id : email && s.email === email)) continue;
+    if (typeof store.delete === 'function') await store.delete(k); else await store.put(k, null, { ttl: 60 }); n += 1; } return n; }
+
 export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use Stardust.', profileUrl = IMS_PROFILE, streams = [], allow = null, denied = SIGNIN_DENIED } = {}) {
   if (!signIn) throw new Error('imsAuth needs signIn: the address of your sign-in website');
   const devUsers = new Map(); // the developer's token, read from IMS once per server run and token
@@ -102,6 +107,7 @@ export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use S
       if (route === 'auth/me') { const s = await sessionOf(ctx, sessionId); return s ? { status: 200, body: { name: s.name, first: s.first, email: s.email, exp: s.exp } } : { status: 401, body: { error: 'signed out' } }; }
       if (route === 'auth/logout') { await endSession(ctx, sessionId); return { status: 200, body: { ok: true } }; }
       return null; },
+    forget: (ctx, user) => endSessionsOf(ctx, user),
     async user(ctx, req) {
       // an EventSource cannot send headers: the streams named at setup may carry the session in the address instead (?sls=)
       const sid = req.sessionId || (streams.includes(req.route) ? req.query?.sls : null);
