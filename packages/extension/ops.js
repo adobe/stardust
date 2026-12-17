@@ -154,7 +154,9 @@ export function createOps({ apiBase, session, config, confirm = null }) {
     const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain };
     const copyOf = BE.livePaths(new URL(url).pathname, acc.path, paths); if (!copyOf.size) return { findings: [], nearby: [], pages: [], views: {} };
     const ep = await endpoint(); const here = (p) => copyOf.has(BE.pathOfView({ url: `https://${acc.domain}${p}` })); const f = asResponse(bundleFetch(acc, ep, here)); let views = []; let days = 30;
-    try { for (const [last, n] of [['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => here(O.pathOf(b)),
+    // (the last day first, then a week, then the month, until there are enough views: a site with heavy traffic has them in a day, and a
+    // week of its hourly files is more than a read can hold)
+    try { for (const [last, n] of [['24h', 1], ['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => here(O.pathOf(b)),
         onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; } }
     catch (e) { return { error: e?.status === 403 ? 'The usage data key no longer works for this site.' : String(e?.message || e).slice(0, 200) }; }
     return BE.blockRead(views, { block, domain: acc.domain, copyOf, days, at: new Date().toISOString() }); }

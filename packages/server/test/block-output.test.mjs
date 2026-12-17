@@ -132,7 +132,8 @@ describe('the block output in real use (the series\' dry run)', () => {
     const b = [...live('/a', '.cmp-teaser .cmp-teaser__image img', 12), ...live('/a', '#home-signin-panel .option__item', 12)];
     const r = blockFriction(b, { block: 'teaser', domain: HOST, paths: ['/a'] }); assert.equal(r.findings.length, 1, JSON.stringify(r.findings.map((f) => f.says))); assert.equal(r.findings[0].where.block, 'teaser');
     assert.equal(r.nearby.length, 1); assert.notEqual(r.nearby[0].where.block, 'teaser'); assert.match(r.nearby[0].says, /the live site's markup names it otherwise/);
-    assert.deepEqual([...livePaths('/', '/en/', ['/', '/x'])], [['/en', '/'], ['/en/x', '/x']], 'the copy\'s pages on the live site, as its page is mapped'); });
+    assert.deepEqual([...livePaths('/', '/en/', ['/', '/x'])], [['/en', '/'], ['/en/x', '/x']], 'the copy\'s pages on the live site, as its page is mapped');
+    assert.deepEqual([...livePaths('/', '/en-us', ['/en-us/a/b', '/c'])], [['/en-us/a/b', '/en-us/a/b'], ['/en-us/c', '/c']], 'a page that already carries the production\'s prefix keeps it once'); });
   test('without the extension, the server reads the block\'s evidence with the key it holds; nearby findings kept beside its own', async () => {
     const ctx = makeCtx({ seed: { [`optelkey:${HOST}`]: { key: 'k' }, 'blockusage2:example/demo': { usage: { teaser: { total: 2 } }, where: { teaser: ['/a', '/b'] }, at: T } } }); const was = globalThis.fetch;
     globalThis.fetch = async () => new Response(JSON.stringify({ rumBundles: [...live('/a', '.cmp-teaser .cmp-teaser__image img', 12), ...live('/b', '#home-signin-panel .option__item', 12)] }), { status: 200, headers: { 'content-type': 'application/json' } });
