@@ -102,7 +102,22 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 When the creator asks what to improve ("What should I improve here?", "Where are we losing visitors?") or brings data with no intent (a
 figure, a file of evidence, nothing asked), act or ask's first rule (`define`) opens the define stage, on the page's board (asked from the
 page itself, the board opens on it). Never in front of a clear request; not in a comment or on a block's board. The Usage data panel opens
-it too ("What could be better").
+it too ("What could be better"). When nothing stands out in the page's findings (none yet), the Ask bar opens instead, ready for what the
+creator wants better ("What would you like better on this page?"); the board's usage data is waited for first, a while.
+
+## The entry points
+
+Shortcuts, never gates: the Ask bar or a comment can lead to every output.
+
+- **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
+  through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
+  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
+- **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
+  output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
+  chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page
+  is Improve this page: the define stage on the page's findings.
+- **Redesign from a direction** (a prepared run, replayed): the direction the creator gives is kept as the page's stated intent, recorded
+  (`POST /api/direct/intent`). On a page without a prepared run, a direction is a request in the Ask bar like any other.
 
 - **Opportunities** (`define.mjs` `opportunitiesOf`, `POST /api/define/opportunities`): the page's findings grouped by where they are (a
   block, else the page) and whom they affect (a group, else everyone); each with an intent in plain words, its findings and their

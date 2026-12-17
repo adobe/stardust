@@ -16,6 +16,7 @@
 import { params } from './models.mjs';
 import { threadText, usedIds, shownOf } from './memory.mjs';
 import { words } from './text.mjs';
+import { findingOf, findingId, intentOf, intentId } from './findings.mjs';
 
 // The site's own rules come from its catalog (rules); the authoring format from how the site renders a redesign: a frame
 // renderer takes one section's content per <section>; a site with units (catalog.renderer 'units') takes whole DA
@@ -239,3 +240,18 @@ export function fixRun(ctx, page, { read: readIn, id, threads, decisions }) {
     yield { type: 'done', id, ms: res.ms, sections: res.sections.length, blocks: res.blocks.length, edits: res.edits.length, usage: res.usage || null };
   })() };
 }
+
+// ---------- Fix the page onto findings and intents (DESIGNER.md, step 11) ----------
+// The prepared run stays (its catalogue, its renderer), but what it rests on is kept as the other outputs keep theirs: the issues the creator
+// kept to fix become findings of the page (source optel, kind friction, one id per issue's section and title, so a read again keeps the same
+// ids), the run's purpose a chosen intent resting on them, and what the run made a record. The define stage and recall see them.
+export const FIX_SOURCE = 'fix-the-page';
+export function issuesAsFindings(issues, { path = '/', site = null, at = new Date().toISOString() } = {}) {
+  return (Array.isArray(issues) ? issues : []).filter((i) => i && i.fix && i.title && ['red', 'yellow'].includes(i.status)).slice(0, 10).map((i) => findingOf({
+    id: findingId(FIX_SOURCE, site, path, i.section, i.title), source: { kind: 'optel', id: FIX_SOURCE, at, label: 'Real Usage Data' }, kind: 'friction',
+    says: words(`${i.title}${i.text ? `: ${i.text}` : ''}`, 60), where: { site: site || undefined, page: path, part: Number.isFinite(+i.section) ? `section ${+i.section}` : undefined },
+    strength: 'estimated' })).filter((f) => !f.error);
+}
+// the intent of a Fix the page run: to fix the issues kept, resting on their findings
+export const fixIntent = (findings, { pid, path = '/', site = null }) => intentOf({ id: intentId(FIX_SOURCE, pid, ...findings.map((f) => f.id).sort()), says: `Fix the page for ${findings.length} issue${findings.length === 1 ? '' : 's'} its visitors show: ${findings.map((f) => f.says.split(':')[0]).join('; ')}`.slice(0, 600),
+  reach: 'page', where: { site: site || undefined, page: path }, rests: findings.map((f) => f.id), source: 'proposed', status: 'chosen' });
