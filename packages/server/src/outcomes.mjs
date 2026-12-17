@@ -17,21 +17,21 @@
 //   measures/attach   a version and the intent it answers: the probe its goal leaves (the goal its own, else one its findings give)
 //   measures/keep     what the creator's browser read for a probe (its counts only), checked, its outcome kept
 //   measures/read     the server's own read of a probe (no extension), its outcome kept
-// rememberOutcome is the memory's writer for an outcome: the records of every action (MEMORY-PLAN, step 4) may take it over; until then it
-// writes its record itself (the memory's database, else the store).
+// rememberOutcome writes an outcome into the memory: its finding, and its record through the records of every action (records.mjs recordOf,
+// memorydb.mjs saveRecord: a row of the person's, else the site's key), so the brief, recall and memory/mine see it.
 import * as O from './vendor/optel-client.js';
 import { memoryFor } from './memorydb.mjs';
 import { dataSource, siteOf } from './optel.mjs';
 import { pageMatch, samePath } from './optel-pack.mjs';
 import { intentOf, checkIntent, findingsCard } from './findings.mjs';
 import { edsOf } from './eds-url.mjs';
+import { recordOf } from './records.mjs';
 import { goalOf, probeOf, probeChecked, probeCard, probesFor, changedBlocks, readProbe, countChecked, outcomeOf, outcomeFinding } from './measures.mjs';
 
 const now = () => new Date().toISOString();
 const clip = (s, n) => String(s ?? '').slice(0, n);
 const sp = (ctx) => (ctx.space ? `:${ctx.space}` : '');
 export const probesKey = (ctx, pid) => `probes:${pid}${sp(ctx)}`;
-const outcomesKey = (ctx, pid) => `outcomes:${pid}${sp(ctx)}`;
 const DAY = 86400e3;
 
 // ---------- the probes of a page ----------
@@ -59,30 +59,26 @@ async function whereRead(ctx, pid, probe, body = {}) {
 }
 
 // ---------- the memory: the outcome as a finding, and the record of the change it measures ----------
-// the record (MEMORY-PLAN, "Records for every action"): the intent, the outcome finding, the change with what it did
-export function outcomeRecord({ probe, outcome, finding, site = '', pid = '', by = '', at = now() }) {
-  return { id: `r_out_${probe.id.slice(3)}`, at, by, scope: { ...(site ? { site } : {}), ...(pid ? { page: pid } : {}), ...(finding?.where?.block ? { block: finding.where.block } : {}) }, action: 'outcome',
+// the node a version is (the board's ids, records.mjs): a variant, a block, else the page at its path
+const nodeOf = (v = {}) => (v.kind === 'variant' && v.id ? `variant:${v.id}` : v.kind === 'block' && /^[a-z0-9-]{1,60}$/.test(v.id || '') ? `block:${v.id}` : v.kind === 'look' && /^[a-z0-9-]+:[a-z0-9-]+$/.test(v.id || '') ? `look:${v.id}` : (() => { try { return `page:${new URL(v.url || '').pathname}`; } catch { return v.id?.startsWith('/') ? `page:${v.id}` : undefined; } })());
+// the record (records.mjs, action outcome): the intent, the outcome finding, the change it measures (its node, its status: a variant saved,
+// a version of the page promoted) with the outcome in words (why) and in numbers (outcome); a record of the person's, history like any other
+export function outcomeRecord({ probe, outcome, finding, by = '', at = now() }) {
+  return { action: 'outcome', at, by, scope: { ...(finding?.where?.block ? { block: finding.where.block } : {}), ...(probe.version?.kind === 'variant' ? { from: probe.version.id } : {}) },
     ...(probe.intent ? { intent: probe.intent } : {}), findings: finding ? [finding.id] : [],
-    changes: [{ what: probe.version?.change || `the ${probe.version?.kind || 'version'} ${probe.version?.id || ''}`.trim(), version: probe.version?.url || probe.version?.id || '', status: probe.version?.kind === 'variant' ? 'saved' : 'promoted',
+    changes: [{ what: probe.version?.change || `the ${probe.version?.kind || 'version'} ${probe.version?.id || ''}`.trim(), on: nodeOf(probe.version), block: finding?.where?.block, status: probe.version?.kind === 'variant' ? 'saved' : 'promoted', why: finding?.says,
       outcome: { probe: probe.id, measure: probe.label, before: outcome.before ?? null, after: outcome.after ?? null, sampled: outcome.sampled ?? 0, verdict: outcome.verdict, sure: !!outcome.sure } }] };
 }
-// the record written: in the memory's database when the host gives one (a row of the person's, action outcome), else under a key of the
-// page's (per space), the last of each probe kept
-async function writeRecord(ctx, mem, pid, site, rec) {
-  if (mem.db && ctx.db) { await mem.ready;
-    await ctx.db.prepare(`INSERT INTO records (owner, id, space, site, page, thread, block, action, at, data) VALUES (?, ?, ?, ?, ?, NULL, ?, 'outcome', ?, ?)
-      ON CONFLICT(owner, id) DO UPDATE SET space = excluded.space, at = excluded.at, data = excluded.data`).bind(mem.owner, rec.id, mem.space || '', site || null, pid, rec.scope.block || null, rec.at, JSON.stringify(rec)).run(); return; }
-  const k = outcomesKey(ctx, pid); const list = ((await ctx.store.get(k)) || []).filter((r) => r?.id !== rec.id); list.push(rec); await ctx.store.put(k, list.slice(-60));
-}
-export async function outcomeRecords(ctx, pid) { const mem = memoryFor(ctx);
-  if (mem.db && ctx.db) { await mem.ready; const r = await ctx.db.prepare('SELECT data FROM records WHERE owner = ? AND page = ? AND action = \'outcome\' ORDER BY at').bind(mem.owner, pid).all(); return (r?.results || []).map((x) => JSON.parse(x.data)); }
-  return (await ctx.store.get(outcomesKey(ctx, pid))) || []; }
-// an outcome kept: its finding in place of the probe's earlier one, and its record
+// the person's outcome records on the page's site (the memory's records: its database, else the site's key)
+export async function outcomeRecords(ctx, pid, url) { const site = siteOf(url, ctx.profiles) || null;
+  return (await memoryFor(ctx).records({ site, pages: [pid] })).filter((r) => r.action === 'outcome'); }
+// an outcome kept: its finding in place of the probe's earlier one, and its record (the records of every action: recordOf, saveRecord)
 export async function rememberOutcome(ctx, { pid, url, probe, outcome, since = '', days = null, at = now() }) {
   const site = siteOf(url, ctx.profiles) || ''; const page = (() => { try { return new URL(url).pathname; } catch { return ''; } })();
   const finding = outcomeFinding(probe, outcome, { at, since, days, site, page }); if (!finding || finding.error) return null;
   const mem = memoryFor(ctx); await mem.saveFindings(pid, { site, replace: ['outcome'], sourceIds: [probe.id], list: [finding] });
-  await writeRecord(ctx, mem, pid, site, outcomeRecord({ probe, outcome, finding, site, pid, by: mem.owner, at }));
+  const base = outcomeRecord({ probe, outcome, finding, by: mem.owner, at }); const rec = recordOf({ ...base, scope: { site: site || undefined, page: pid, path: page, ...base.scope } });
+  if (!rec.error) await mem.saveRecord(pid, rec).catch((e) => console.error('[records]', e?.message || e));
   return finding;
 }
 

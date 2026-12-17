@@ -5,7 +5,8 @@ if it were the only one. The memory makes them one design: what the designer dec
 same page and on the other pages of the site.
 
 Code: `packages/server/src/memory.mjs`; wired in `handlers.mjs` (`remembered`, `stardustReply`) and `llm.mjs` (`MEMORY_RULES`, `elsewhere`). Where it
-is kept: `memorydb.mjs` (see Storage).
+is kept: `memorydb.mjs` (see Storage). What the other actions leave, and the brief every action reads: `records.mjs` (see Records for every
+action).
 
 ## Three parts
 
@@ -79,8 +80,62 @@ on a Worker, a D1 database bound as `SL_MEMORY`; on the Node server, a SQLite fi
   and export; `memory/forget` deletes everything (`{ all: true }`), a page's (`{ page }`) or one row (`{ kind, id }`), and empties the keys
   of before those rows came from, so nothing comes back. Both need the database.
 
+## Records for every action
+
+Comments are not the only work that leaves something for the next request. A variants run, its review, New page and a block's board each
+write **records** (`packages/server/src/records.mjs`), kept with the person's memory (the same `records` table, by action; without a
+database, one list per site under `records:<site>:<space>`):
+
+```json
+{ "id": "r_…", "at": "…", "by": "p:<person>", "scope": { "site": "…", "page": "<page id>", "path": "/attend", "block": "cards", "from": "/" },
+  "action": "variants | new-page | block | intent", "step": "run | review | save | discard | gate | show | chosen",
+  "intent": "i_…", "findings": ["f_…"],
+  "changes": [{ "what": "…", "kind": "content | structure | design | behaviour | page", "status": "made | saved | discarded | taken-back | promoted", "why": "…", "on": "variant:/attend/variants/set-1/members", "block": "hero" }],
+  "ruledOut": ["…"], "prefs": ["…"], "open": "…", "ref": { "set": "vs_…", "thread": "t_…" } }
+```
+
+- **A record per event**, never rewritten: a run's record says what it made (each a draft); later ones say a draft was saved, discarded,
+  taken back by the gate. A change is named by its node on the board (`on`), and where it stands now is its last record's status
+  (`fold`). A status already recorded is not recorded again.
+- **Statuses are facts** the server writes from what the action did. Only the words (what, why, ruled out, preferences, still wants) come
+  from a small model call after a run (`recordWords`, the `stardust.memory` task), with the comment memory's rules: only the creator's
+  own words make preferences and things ruled out, their scope kept. Without a model, the facts' own words stand and no preference is
+  made up.
+- **A discard is a fact about that draft**, never a dislike of its kind: its `why` is only the creator's own words, when they give them.
+- **Chosen intents are records too** (`action: intent`): a variants run's request and a new page's.
+
+| Action | Made | Saved | Discarded | Taken back |
+|---|---|---|---|---|
+| Variants (`variants/make`; its review, `variants/review`) | each variant (kind `page`), each look and block its variants use | a draft written (`variants/written`); its looks and blocks when their code is written (`code: true`) | a draft deleted (`variants/remove`) | what the gate takes back (`variants/revert`), with the gate's why |
+| New page (`page/new`) | the page and the blocks made for it | written (`page/written`), its blocks with their branch | its thread deleted before it was written | |
+| A block's board (`reply` on a canvas) | each look (a new block's directions) and block, in the words of the thread's own record | kept in a saved version (`views/save`) | taken off the board (`show`, off), or its thread deleted | |
+
+## The memory brief and `recall`
+
+Every action gets one **brief**, built by the server (`briefText`) from the person's records on the site, filtered by the action's scope
+and reach, after the request in the message (nothing is added when nothing is remembered):
+- **A page** (variants, their review, a changed page): the page's earlier work and where each piece stands; its comments (the ledger);
+  the blocks it has as worked on elsewhere on the site, as **precedents** made for those pages, not rules; what was made for every page;
+  what was ruled out here or on these blocks; the preferences stated on the site, as stated. A review gets only what changed since the run.
+- **A new page**: the new pages made before on the site and where each stands; the rest as for a page.
+- **A block's board**: the block's history across the site, its comments elsewhere, what was made for every page of that block.
+- **A comment**: its own memory as above, plus the other actions' work on the page and on the element's block.
+
+`BRIEF_RULES` are the rules for using it, `MEMORY_RULES` generalised: work at the reach asked for, nothing wider (memory never widens a
+change); a preference holds in the scope it was stated in; never offer again what was ruled out; a discard is a fact about that one; what
+the check took back was broken as drawn; what was saved is kept. The site's rules (agreed with access to the site) and the person's
+confirmed taste have their places in the brief, empty until they exist.
+
+Older and wider history (other pages, earlier runs) is not pasted: the agent calls **`recall`** (a tool of every engine run: `about`,
+`page`, `block`), which reads the person's records on the run's site where the engine runs (the run's document says whose: `memory`),
+ranked by the words asked about. The same as `POST /api/memory/recall {url, about, page, block}`; `POST /api/memory/brief {url, action,
+blocks}` gives the brief an action would get.
+
 ## Limits
 
-- **Scope:** one site per person. Preferences that follow a designer across sites are not there yet.
+- **Scope:** one site per person. Preferences that follow a designer across sites are not there yet; the site's own rules and taste
+  neither.
+- **Recall** matches words, not meaning; similar requests (a vector index) come later.
+- **Records without a database** stay in their browser's list, and are not copied in when a database comes.
 - **Preferences pile up:** they can repeat or contradict each other across threads and pages, and nothing merges or retires them yet.
 - **Deleting a comment** deletes its record. A reset clears the page's records.

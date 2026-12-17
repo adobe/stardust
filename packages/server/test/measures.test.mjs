@@ -21,6 +21,7 @@ import { dataView } from '../src/signals.mjs';
 import { packOf } from '../src/optel-pack.mjs';
 import { rememberOutcome, outcomeRecords, loadProbes, probesKey } from '../src/outcomes.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
+import { fold, recallText } from '../src/records.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { makeCtx, post, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -115,13 +116,17 @@ describe('the outcome', () => {
   test('in the memory: the finding (replacing the probe\'s earlier one) and the record of the change it measures, with a database and without', async () => {
     const p = { ...probe(), sampled: 400 }; const url = URL_ATTEND;
     for (const ctx of [{ ...makeCtx(), space: 'sp_one' }, { ...makeCtx(), space: 'sp_one', db: nodeDb(':memory:') }]) {
-      await rememberOutcome(ctx, { pid: PID, url, probe: p, outcome: outcomeOf(p, { hits: 300, of: 1000, sampled: 300 }), since: '2026-12-05', at: T2 });
+      await rememberOutcome(ctx, { pid: PID, url, probe: p, outcome: outcomeOf(p, { hits: 300, of: 1000, sampled: 300 }), since: '2026-12-05', at: '2026-12-11T10:00:00.000Z' });
       await rememberOutcome(ctx, { pid: PID, url, probe: p, outcome: outcomeOf(p, { hits: 100, of: 1000, sampled: 300 }), since: '2026-12-05', at: T2 });
       const fs = (await memoryFor(ctx).findings(PID)).filter((f) => f.kind === 'outcome'); assert.equal(fs.length, 1, 'one per probe'); assert.equal(fs[0].measure.now, 0.1);
-      const recs = await outcomeRecords(ctx, PID); assert.equal(recs.length, 1); const r = recs[0]; assert.equal(r.action, 'outcome'); assert.equal(r.intent, INTENT.id); assert.deepEqual(r.findings, [fs[0].id]);
-      assert.deepEqual(r.changes[0].outcome, { probe: p.id, measure: p.label, before: 0.5, after: 0.1, sampled: 300, verdict: 'better', sure: true }); assert.equal(r.changes[0].what, 'the whole card links to its page'); assert.equal(r.changes[0].status, 'saved');
+      // the records of every action (records.mjs): history, one per read, the newest first
+      const recs = await outcomeRecords(ctx, PID, url); assert.equal(recs.length, 2); const r = recs[0]; assert.equal(r.action, 'outcome'); assert.equal(r.intent, INTENT.id); assert.deepEqual(r.findings, [fs[0].id]);
+      assert.deepEqual(r.changes[0].outcome, { probe: p.id, measure: p.label, before: 0.5, after: 0.1, sampled: 300, verdict: 'better', sure: true }); assert.equal(r.changes[0].what, 'the whole card links to its page');
+      assert.equal(r.changes[0].status, 'saved'); assert.equal(r.changes[0].on, 'variant:/variants/set-1/a', 'the board\'s node it measures'); assert.equal(r.changes[0].why, fs[0].says); assert.equal(r.scope.page, PID);
+      assert.equal(fold(recs).length, 0, 'an outcome changes no status');
+      const rc = recallText(recs, { about: 'cards nowhere' }); assert.equal(rc.records.length, 2); assert.match(rc.text, /an outcome measured on its visits/); assert.match(rc.text, /12%|10%/, 'recall says what it did');
       if (ctx.db) { const row = await ctx.db.prepare('SELECT owner, page, action, block FROM records').first(); assert.deepEqual({ ...row }, { owner: 's:sp_one', page: PID, action: 'outcome', block: 'cards' });
-        assert.equal((await memoryFor(ctx).mine()).records.length, 1, 'the person sees it among their records'); } } });
+        assert.equal((await memoryFor(ctx).mine()).records.length, 2, 'the person sees them among their records'); } } });
 });
 
 describe('the routes', () => {
@@ -179,11 +184,12 @@ describe('a variants run leaves its probes', () => {
     const set = await run(ctx, { sections: '[{"from": 1}, {"from": 0}]', followUp: 'One variant, calmer.' }); assert.equal(set.probes, undefined); assert.equal(set.variants.length, 1);
     const named = await run(makeCtx({ seed: { [THREADS_KEY]: [] } }), { sections: '[{"from": 1}]' }); assert.equal(named.probes, undefined, 'no findings: no probe'); });
   test('the outcomes of earlier changes come with the next run\'s brief', async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); await post(ctx, 'findings/keep', { from: 'friction', findings: findings() }); const { body: { probe } } = await post(ctx, 'measures/attach', { version: { kind: 'page', url: 'https://www.example.com/', since: '2026-12-10' }, intent: { ...INTENT, goal: { measure: { kind: 'nowhere', locate: { block: 'cards' } }, now: 0.5 } } });
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); await post(ctx, 'findings/keep', { from: 'friction', findings: findings() }); const { body: { probe } } = await post(ctx, 'measures/attach', { version: { kind: 'page', url: 'https://www.example.com/', since: '2026-12-10', change: 'the cards link as a whole' }, intent: { ...INTENT, goal: { measure: { kind: 'nowhere', locate: { block: 'cards' } }, now: 0.5 } } });
     await post(ctx, 'measures/keep', { probe: probe.id, count: { hits: 50, of: 1000, sampled: 200 } }); let doc = null; const host = engineHost(ctx.store, {}, { fetch: async () => new Response(PLAIN) });
-    ctx.engine = { async start(o) { doc = o.doc; host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'x', progress: (k, s) => host.progress(k, s) }; host.attach(ctx.engine); ctx.waitUntil = () => {};
+    let input = null; ctx.engine = { async start(o) { doc = o.doc; input = JSON.stringify(o.input); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'x', progress: (k, s) => host.progress(k, s) }; host.attach(ctx.engine); ctx.waitUntil = () => {};
     await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', n: 1, blocks: ['hero', 'cards'], rendered: DRAWN, plain: PLAIN }); for await (const _ of r.stream); });
-    assert.match(doc.signals, /From what a saved change did:\n- Since 2026-12-10, 5% of the cards block's clicks that go nowhere, from 50% before/); });
+    // one path: the memory brief's outcomes (records.mjs briefText), with the change it measured; not again among the run's findings
+    assert.match(input, /Outcomes measured:\\n- Since 2026-12-10, 5% of the cards block's clicks that go nowhere, from 50% before.*The change: the cards link as a whole\./); assert.doesNotMatch(doc.signals, /saved change did/); });
   test('probe cards and counts from the browser hold their shape', () => { assert.equal(countChecked({ hits: -1, of: 2, sampled: 1 }), null); assert.deepEqual(countChecked({ hits: '2', of: 4, sampled: 3 }), { hits: 2, of: 4, sampled: 3, views: 0 });
     const p = probeOf({ measure: { kind: 'clicks-to', locate: { block: 'cards' }, device: 'mobile', target: 'the card\'s link' }, now: 0.59 }, { version: { kind: 'variant', id: '/v' } }); assert.equal(probeLabel(p), 'the cards block\'s clicks on phones that reach the card\'s link');
     assert.deepEqual(Object.keys(probeCard(p)), ['id', 'label', 'kind', 'now', 'aim']); assert.ok(probesKey({ space: 'sp' }, PID).endsWith(':sp')); });

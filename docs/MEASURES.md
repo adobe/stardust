@@ -47,10 +47,13 @@ finding bears on it: no probe, and nothing else changes.
 
 - **A finding** (`kind: outcome`, `source.kind: outcome`, `source.id` the probe): what the visits did, in words and figures with their
   sample, the probe as its measure, and `about`: the intent, the version, the change, the probe, the verdict (better, worse, the same, or
-  the first number). One per probe: a later read takes the place of the earlier one. A run's brief reads the page's outcomes under their
-  own heading ("From what a saved change did").
-- **A record** of the change it measures, in the person's memory (`action: outcome`; in the memory's database, else the store), with the
-  outcome's numbers. `rememberOutcome` (`outcomes.mjs`) writes both; the records of every action can take its record over.
+  the first number). One per probe: a later read takes the place of the earlier one.
+- **A record** of the change it measures, through the records of every action (`records.mjs` `recordOf`, `memorydb.mjs` `saveRecord`:
+  a row of the person's, else the site's records key): `action: outcome`, its change named by the board's node (`variant:<path>`,
+  `block:<name>`, `page:<path>`), its why the outcome in words, its `outcome` the numbers. It is history (one per read) and changes no
+  status (`fold` leaves it out); `recall` and `memory/mine` return it.
+- **One path into the brief**: the memory brief's outcomes slot (`briefText`) reads the page's outcome findings, each with the change
+  it measured; they are not added again to the run's findings.
 
 ## The card
 
