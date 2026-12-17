@@ -58,7 +58,7 @@ const nowhere = goesNowhere;
 // The views friction is read from, whatever they came as: { w, dev, clicks: [{ src, target, dead }] }, consent clicks left out.
 //   from bundles (a site-wide read, a block's evidence), each click as Optel recorded it
 //   from a page's pack (optel-pack.mjs: the one read of all its visits, both devices), whose click targets carry no host any more
-const viewsOfBundles = (bundles, pageUrl) => (bundles || []).filter(optel.isHumanView).map((b) => ({ w: b.weight || 0, dev: optel.device(b),
+const viewsOfBundles = (bundles, pageUrl) => (bundles || []).filter(optel.isHumanView).map((b) => ({ w: b.weight || 0, dev: optel.device(b), url: b.url,
   clicks: optel.events(b, 'click').map((e) => ({ src: String(e.source || '').trim(), target: e.target ? String(e.target) : '', dead: nowhere(e, pageUrl) })).filter((c) => !optel.classifyConsent(c.src)) }));
 const viewsOfPack = (pack, pageUrl) => ['mobile', 'desktop'].flatMap((dev) => { const d = pack?.byDevice?.[dev]; const D = d?.dict || []; const abs = (t) => (t && t.startsWith('/') && pack.domain ? `https://${pack.domain}${t}` : t);
   return (d?.views || []).map((r) => ({ w: r.w || 0, dev, clicks: (r.c || []).filter((c) => !c[2]).map(([si, ti]) => { const src = String(D[si] || '').trim(); const target = String(D[ti] || '');
@@ -70,15 +70,23 @@ export function frictionOf(bundles, { page = {}, days = null } = {}) { const pag
 // the block of the page that carries what was clicked, named by its words there; a click that cannot be placed is left out
 export function frictionOfPack(pack, { page = {}, index = null } = {}) { const at = { domain: page.domain || pack?.domain || '', path: page.path || pack?.path || '/' }; const pageUrl = at.domain ? `https://${at.domain}${at.path}` : '';
   return readFriction(viewsOfPack(pack, pageUrl), { page: at, days: pack?.days || null, placer: index?.blocks?.length ? placerOf(index, { path: at.path }) : null }); }
-function readFriction(views, { page = {}, days = null, placer = null } = {}) {
+// Several pages' views read together (a block's evidence across a site, block-evidence.mjs): placerFor(view) gives the placer of the page
+// that view was on (view.url), when that page's own blocks are known. Its clicks are then placed on those blocks, the blocks summed by name
+// across the pages and a part by what was clicked (one that cannot be placed is left out, as on one page); a view of a page whose blocks
+// are not known is read by its selector's own names, as frictionOf reads it. limit: how many groups, the strongest first
+export function frictionOfPages(bundles, { page = {}, days = null, placerFor = null, limit = 12 } = {}) { const pageUrl = page.domain ? `https://${page.domain}${page.path || '/'}` : '';
+  return readFriction(viewsOfBundles(bundles, pageUrl), { page, days, placer: typeof placerFor === 'function' ? placerFor : null, limit }); }
+function readFriction(views, { page = {}, days = null, placer = null, limit = 12 } = {}) {
+  const per = typeof placer === 'function'; // (a placer for each view's own page)
   const W = views.reduce((a, v) => a + v.w, 0) || 0;
   const byDevice = { mobile: 0, desktop: 0 }; for (const v of views) if (v.dev in byDevice) byDevice[v.dev] += v.w;
   const parts = new Map(); const blocks = new Map();
   const at = (m, k, mk) => { if (!m.has(k)) m.set(k, mk()); return m.get(k); };
-  for (const v of views) { const w = v.w; const dev = v.dev; const seenPart = new Set(); const seenBlock = new Set(); const counts = new Map();
+  for (const v of views) { const w = v.w; const dev = v.dev; const seenPart = new Set(); const seenBlock = new Set(); const counts = new Map(); const pl = per ? placer(v) : placer;
     for (const c of v.clicks) { const src = c.src; let block; let bk0; let key; let on = null; let text = '';
       // (placed: the block is one of the page's own, a part is one thing clicked there, a link by where it goes)
-      if (placer) { const p = placer.click(src, c.target); if (!p || p === CHROME) continue; const b = placer.blocks[p.i]; block = b.block; bk0 = `#${p.i}`; on = { text: b.text, selector: b.selector }; text = p.text; key = `${bk0}\u0000${src}\u0000${c.dead ? '' : linkKey(c.target)}`; }
+      if (pl && per) { const p = pl.click(src, c.target); if (!p || p === CHROME) continue; const b = pl.blocks[p.i]; block = b.block; bk0 = `=${block}`; on = { text: '', selector: '' }; text = p.text; key = `${bk0}\u0000${src}`; }
+      else if (pl) { const p = pl.click(src, c.target); if (!p || p === CHROME) continue; const b = pl.blocks[p.i]; block = b.block; bk0 = `#${p.i}`; on = { text: b.text, selector: b.selector }; text = p.text; key = `${bk0}\u0000${src}\u0000${c.dead ? '' : linkKey(c.target)}`; }
       else { block = blockOf(src); if (!block) continue; bk0 = block; key = `${block}\u0000${src}`; }
       const part = partOf(src, block); const dead = c.dead;
       counts.set(key, (counts.get(key) || 0) + 1);
@@ -91,7 +99,7 @@ function readFriction(views, { page = {}, days = null, placer = null } = {}) {
   const groups = [];
   for (const pt of parts.values()) { const bk = blocks.get(pt.bk0); if (!bk?.clicks) continue;
     // (a placed part says which block of the page it is in, and the words clicked)
-    const more = pt.on ? { on: pt.on, ...(pt.text ? { text: pt.text } : {}), ...(pt.target ? { to: linkKey(pt.target) } : {}) } : {};
+    const more = pt.on ? { on: pt.on, ...(pt.text ? { text: pt.text } : {}), ...(pt.target && !per ? { to: linkKey(pt.target) } : {}) } : {};
     // nowhere: a part whose clicks go nowhere, a good share of its block's clicks
     if (pt.dead && pt.sampled >= MIN_SAMPLED && pt.dead / bk.clicks >= NOWHERE_SHARE) groups.push({ kind: 'nowhere', block: pt.block, part: pt.part, selector: pt.selector, ...more, share: +(pt.dead / bk.clicks).toFixed(3), views: +(pt.views / (W || 1)).toFixed(3), sampled: pt.sampled, blockLinked: +(bk.linked / bk.clicks).toFixed(3), blockSampled: bk.sampled });
     // repeated: views that click the same part three times or more, of the views that click it
@@ -103,7 +111,7 @@ function readFriction(views, { page = {}, days = null, placer = null } = {}) {
         reached: bk.mobile ? +(pt.mobileOk / bk.mobile).toFixed(3) : null, blockMobileSampled: bk.mobileSampled }); } }
   const rank = (g) => (g.kind === 'nowhere' ? g.share * (g.views || 0.01) : g.kind === 'repeated' ? g.share * 0.5 : (g.desktop - g.mobile));
   groups.sort((a, b) => rank(b) - rank(a));
-  return { page: { domain: page.domain || '', path: page.path || '/' }, days, views: Math.round(W), sampled: views.length, placed: !!placer, groups: groups.slice(0, 12), selectors: [...new Set(groups.slice(0, 12).map((g) => g.selector))] };
+  return { page: { domain: page.domain || '', path: page.path || '/' }, days, views: Math.round(W), sampled: views.length, placed: !!placer, groups: groups.slice(0, limit), selectors: [...new Set(groups.slice(0, limit).map((g) => g.selector))] };
 }
 
 // a part as a person says it: the words the page shows for it (from the browser, when given), its part and its block
