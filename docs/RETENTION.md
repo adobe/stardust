@@ -47,6 +47,11 @@ variant sets and their data, the changes kept for the site there), on every host
 to a site ends: whatever checks access calls it. Their memory of the site stays theirs; what everyone on the site shares stays for those
 who still have access. It needs a store that lists and deletes (`{ keys: 0, unsupported: true }` otherwise).
 
+What a person keeps of a site as their own (a personal reach: `docs/security.md`, "Who sees a site's data") is named with their own id
+as a browser space's keys are with the space: it goes with the site's content dropped here, and with everything of theirs below (the
+design drafts and what is "agreed for the site" that a database keeps as theirs too). The access check calls this when a yes kept for a
+person becomes a no (`site/access`), for a site behind a login.
+
 ## Everything of a person, deleted
 
 `POST /api/memory/forget { all: true }` (`forgetEverything`) removes what this server holds of the signed-in person and answers what was

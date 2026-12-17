@@ -12,7 +12,7 @@ Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.m
   CSS it drives. It starts from the site's design system as Stardust reads it (the repository with the person's token, what their browser
   read, or the one uploaded for the site), or from an empty one when the site has none (asked first).
 - **Kept in the memory database** (D1 on a Worker, SQLite on a Node host: the tables `drafts`, `draft_versions`, `draft_blobs`), **shared by
-  everyone signed in on the site**. A version is a row, never rewritten: a change inserts the next one, and when two changes take the same
+  everyone signed in on the site** who can read it (`docs/security.md`, "Who sees a site's data"; otherwise a person's drafts are their own). A version is a row, never rewritten: a change inserts the next one, and when two changes take the same
   number at once, the second is made again on the first, so none is lost; the draft is its newest version. A version names its files by the
   hash of their content (one row per distinct file: a change to one token stores only `tokens/tokens.json` again); a file is at most 1.5 MB, as
   a D1 row holds 2 MB. Without a database, the store's keys (`designdrafts:<org>/<site>`, one value per draft): on a Worker's KV a read can

@@ -51,7 +51,12 @@ async function authConfig(api) { api = api || (await apiBase()); if (!api) retur
   const signIn = typeof c?.signIn === 'string' && /^https:\/\//.test(c.signIn) ? c.signIn.replace(/\/$/, '') : null; const cfg = { required: !!c?.required, signIn };
   if (c) await chrome.storage.session.set({ [k]: cfg }); return cfg; }
 // the session, for the server it was made with, until shortly before it ends
-async function signedIn() { const { auth: a } = await chrome.storage.local.get('auth'); if (!a?.session) return null; if (a.api !== (await apiBase()) || !(a.exp > Date.now() + 60e3)) return null; return a; }
+// (a session whose Adobe token is gone, the browser having been closed since the sign-in, counts as signed out: the token is what proves to the
+// server that the person can read a site, and what their saves are written with; without it their shared work would only seem to be gone.
+// The session is ended at the server, every tab is told, and one click signs in again)
+async function signedIn() { const { auth: a } = await chrome.storage.local.get('auth'); if (!a?.session) return null; if (a.api !== (await apiBase()) || !(a.exp > Date.now() + 60e3)) return null;
+  const { adobe: t } = await chrome.storage.session.get('adobe'); if (t?.token && t.api === a.api) return a;
+  await chrome.storage.local.remove('auth'); fetch(`${a.api}/api/auth/logout`, { method: 'POST', credentials: 'omit', headers: { 'x-sl-session': a.session } }).catch(() => {}); tellAll(null); return null; }
 const pub = (a) => (a ? { name: a.name, first: a.first, email: a.email } : null);
 async function tellAll(a) { for (const t of await chrome.tabs.query({})) chrome.tabs.sendMessage(t.id, { __slAuth: { me: pub(a) } }).catch(() => {}); }
 async function signIn(fromTab) { const cfg = await authConfig(); if (!cfg?.signIn) return; const state = hex(16); await chrome.storage.session.set({ signin: { state, tab: fromTab ?? null, at: Date.now() } });
@@ -69,8 +74,9 @@ chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type
     await chrome.storage.session.remove('signin'); const api = await apiBase();
     const r = await fetch(`${api}/api/auth/session`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: String(m.token || '') }) }).then((x) => x.json()).catch(() => ({ error: 'Stardust could not be reached.' }));
     if (!r.session) return reply({ error: r.error || 'Stardust could not sign you in.' });
-    const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.local.set({ auth: a });
-    await chrome.storage.session.set({ [ADOBE]: { token: String(m.token || ''), api, exp: r.exp } }); reply({ name: r.name, email: r.email }); tellAll(a);
+    // (the token first: a session is one only with its token, signedIn)
+    const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.session.set({ [ADOBE]: { token: String(m.token || ''), api, exp: r.exp } });
+    await chrome.storage.local.set({ auth: a }); reply({ name: r.name, email: r.email }); tellAll(a);
     if (sender.tab?.id) setTimeout(() => chrome.tabs.remove(sender.tab.id).catch(() => {}), 1200); if (signin.tab != null) chrome.tabs.update(signin.tab, { active: true }).catch(() => {}); })();
   return true; });
 // the named operations (ops.js: skills in the sandbox, friction, the site's map, the design system), their listeners registered now too; also on
@@ -99,11 +105,25 @@ async function accessFirst(route, req, tab) { if (route !== ACCESS_ROUTE || req.
 // make there) needs the token with that request: on the routes a plugin names (adobeRoutes; none in the open-source build), for a POST about
 // the tab's own site, the one kept here for the session goes along (x-sl-adobe-token). The server uses it for that request only, after
 // checking it is this session's person's. No other call carries it, and a page's own header of that name never goes
-const ADOBE_ROUTES = new Set(plugins.flatMap((pl) => pl.adobeRoutes || []));
+const READ_ROUTE = '/api/site/access'; // (core's own: the server asks the site's content store whether this person can read the site)
+const ADOBE_ROUTES = new Set([READ_ROUTE, ...plugins.flatMap((pl) => pl.adobeRoutes || [])]);
 async function adobeFirst(route, req, tab) { if (!ADOBE_ROUTES.has(route) || req.method !== 'POST' || typeof req.body !== 'string') return;
   let body; try { body = JSON.parse(req.body); } catch { return; } const site = gate.siteOf(String(body?.url || '')); if (!site || site !== gate.siteOf(String(tab?.url || ''))) return; // (the tab's own site, as the gate names sites)
   const a = await signedIn(); const { [ADOBE]: t } = a ? await chrome.storage.session.get(ADOBE) : {}; // (as writes.js reads it)
   if (t?.token && t.api === a.api && Number(t.exp) > Date.now() + 60e3) req.headers['x-sl-adobe-token'] = String(t.token); }
+// Who sees a site's data is the server's to know (site-access.mjs): what a site shares is for the people who can read it. So before a tab's
+// first call about an Edge Delivery site goes, the server is asked once whether this person can read that site (site/access, with their
+// Adobe token: it asks the site's content store and keeps only the answer), and the overlay's first reads are already in the right reach,
+// whatever it asks first. Remembered for the browser session, per sign-in and site: an hour for a yes (asked again then, so a yes never
+// runs out while the person works and one taken away is noticed), ten minutes for a no. A page's own call cannot skip or forge it
+const proving = new Map();
+async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(pageUrl || '')); if (!a || !site || !site.startsWith('eds:')) return; const k = `read:${site}`;
+  const { [k]: had } = await chrome.storage.session.get(k); if (had && had.session === a.session && Date.now() - had.at < (had.shared ? 3600e3 : 600e3)) return;
+  if (proving.has(k)) return proving.get(k);
+  const p = (async () => { const { [ADOBE]: t } = await chrome.storage.session.get(ADOBE); if (!t?.token || t.api !== a.api) return;
+    const r = await fetch(`${api}/api/site/access`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-sl-session': a.session, 'x-sl-adobe-token': String(t.token) }, body: JSON.stringify({ url: String(pageUrl).split('#')[0] }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    if (r && typeof r.shared === 'boolean') await chrome.storage.session.set({ [k]: { session: a.session, at: Date.now(), shared: r.shared } }); })().finally(() => proving.delete(k));
+  proving.set(k, p); return p; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
 for (const pl of plugins) pl.setup?.({ apiBase, hex });
 const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
@@ -395,6 +415,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api }); if (bad) throw new Error(bad); }
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
         req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
+        if (rt !== READ_ROUTE && !rt.startsWith('/api/auth/')) await readFirst(api, a, port.sender?.url || me?.url || '').catch(() => {});
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
       const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';
