@@ -130,7 +130,7 @@ export async function measuresRoute({ route, body = {}, ctx, url, page, pid, ok,
     const f = await rememberOutcome(ctx, { pid, url: where.url || url, probe, outcome: o, since: where.since, days }); return ok({ outcome: o, finding: f ? findingsCard([f])[0] : null }); };
   if (route === 'measures/keep') { const c = countChecked(body.count); if (!c) return err('Those counts do not hold.', 400); return settle(c, Number(body.days) > 0 ? Math.min(400, Math.round(Number(body.days))) : null); }
   // measures/read: the server reads where the version is visited (its saved address), else the page as it is now
-  const r = await serverRead(ctx, { probe, url: body.baseline ? url : where.url || url, since: body.baseline ? '' : where.since, paths: Array.isArray(body.paths) ? body.paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 30) : probe.version?.pages || null, fetch: ctx.optelFetch, from: body.from });
+  const r = await serverRead(ctx, { probe, url: body.baseline ? url : where.url || url, since: body.baseline ? '' : where.since, paths: Array.isArray(body.paths) ? body.paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 30) : probe.version?.pages || null, fetch: ctx.optelFetch, from: body.dataFrom });
   if (r.nokey) return ok({ nokey: true, domain: r.domain }); if (r.error) return err(r.error, 502);
   return settle(r.count, r.days);
 }
