@@ -83,10 +83,61 @@ export function codeParts({ blocks = [], looks = [], revisions = [] } = {}) { co
 // the scripts among them: { path, state: new | changed }
 export const codeScripts = (parts) => (Array.isArray(parts) ? parts : []).filter((x) => x?.script).map((x) => ({ path: x.path, state: x.state }));
 
-// A version of a page (a changed page, docs/VERSIONS.md "Versions in EDS"): its branch sl-<slug> and its document in the DA folder /<slug>/,
-// the page itself untouched until promoted; it opens at https://sl-<slug>--<site>--<org>.aem.page/<slug>/<the page's path>
-export function versionOf(site, name, page) { const b = branchOf(site, name); const doc = !page || page === '/' ? '/index' : String(page).replace(/\.html$/, '').replace(/\/$/, '/index');
-  const path = `/${b.slug}${doc}`; return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path.replace(/\/index$/, '/')}` }; }
+// Where drafts are kept on a site (docs/VERSIONS.md "Where drafts are kept"): everything Stardust writes that is not yet a page is under
+// /drafts/stardust/, mirroring the page's path, apart from the site's own tree (the boilerplate's index leaves /drafts out of the query
+// index, search, lists and the sitemap; no collision with a real page; one folder for permissions and cleanup):
+//   /drafts/stardust/<page path>/variants/<set>/<name>   a variant of the page
+//   /drafts/stardust/<page path>/versions/<name>         a version of the page (the home page's: /drafts/stardust/versions/<name>)
+// A new page still goes to its final path. What was saved before these (variants at <page>/variants/<set>/<name>, a version at
+// /<name>/<page path>) stays where it is: read, listed and removed there, never written again.
+export const DRAFTS = '/drafts/stardust';
+// a page's path as a folder: '' for the home page ('/', '/index'), else its path without .html, /index or a trailing slash
+export const pageFolder = (page) => String(page || '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, '');
+export const variantsFolder = (page) => `${DRAFTS}${pageFolder(page)}/variants`;
+export const versionsFolder = (page) => `${DRAFTS}${pageFolder(page)}/versions`;
+export const versionPath = (slug, page) => `${versionsFolder(page)}/${slug}`;
+// a version's document where it was kept before: /<slug>/<the page's path> (the home page's: /<slug>/index)
+export const versionPathBefore = (slug, page) => `/${slug}${!page || page === '/' ? '/index' : String(page).replace(/\.html$/, '').replace(/\/$/, '/index')}`;
+// What a draft's path says: what it is and the page it is of (its path, '/' for the home page). Both places are read: under
+// /drafts/stardust (now) and beside the page (a variant from before: before true). A version from before cannot be told from a page by its
+// path (/<slug>/<page>): whoever holds its record names it. null: not a draft's path.
+export function draftOf(path) { const p = String(path || '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/\/+$/, ''); const own = p.startsWith(`${DRAFTS}/`); const rest = own ? p.slice(DRAFTS.length) : p;
+  const v = /^(.*)\/variants\/(?:(set-[a-z0-9]+)\/)?([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(rest); if (v) return { kind: 'variant', page: v[1] || '/', set: v[2] || null, name: v[3], ...(own ? {} : { before: true }) };
+  const n = own ? /^(.*)\/versions\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(rest) : null; return n ? { kind: 'version', page: n[1] || '/', name: n[2] } : null; }
+// the page a set's code is of, from one of its variants' paths or its folder (either place)
+export const pageOfSet = (path) => draftOf(path)?.page || String(path || '').replace(/\/variants(\/.*)?$/, '').replace(/^\/drafts\/stardust(?=\/|$)/, '') || '/';
+// a variant's document of this page, at either place
+export const variantOfPage = (path, page) => { const d = draftOf(path); return !!d && d.kind === 'variant' && pageFolder(d.page) === pageFolder(page); };
+
+// What a draft keeps of its page's metadata, to be drawn like the page where the page's own path no longer decides (the overlay reads it
+// from the page: the metadata in its head, which is its own and what the site's bulk metadata gives its path, and the nav and footer it
+// loaded): how the site draws the page (its template, theme, nav, footer, locale, breadcrumb…), not what is the page's own (its title,
+// description, indexing, social cards)
+const OWN_META = /^(title|description|keywords|robots|canonical|viewport|og:.*|twitter:.*|image|image-alt)$/;
+export const drawnMetaOf = (m) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => /^[a-z][a-z0-9-]{0,40}$/.test(k) && !OWN_META.test(k) && typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v)).slice(0, 24));
+// A document (as DA keeps it) with those as rows of its metadata block, for the names the block does not have: a row the document has is
+// its author's and stays as it is. A document without the block gets one, in a section of its own at the end of its main
+export function withDrawnMeta(html, meta) { const doc = String(html || ''); const all = Object.entries(drawnMetaOf(meta)); if (!all.length) return doc;
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const rows = (list) => list.map(([k, v]) => `<div><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join('');
+  const open = /<div\s+class\s*=\s*["']metadata["']\s*>/i.exec(doc);
+  if (!open) { const at = doc.lastIndexOf('</main>'); return at < 0 ? doc : `${doc.slice(0, at)}<div><div class="metadata">${rows(all)}</div></div>${doc.slice(at)}`; }
+  // the block's rows (its top-level <div>s), each named by its first cell; then where the block ends
+  const have = new Set(); let depth = 0, end = -1, rowAt = -1; const tags = /<(\/?)div\b[^>]*>/gi; tags.lastIndex = open.index;
+  for (let t; (t = tags.exec(doc));) { if (!t[1]) { depth += 1; if (depth === 2) rowAt = t.index + t[0].length; }
+    else { depth -= 1; if (depth === 2 && rowAt >= 0) { have.add(doc.slice(rowAt, t.index).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim().toLowerCase().replace(/\s+/g, '-')); rowAt = -1; } if (!depth) { end = t.index; break; } } }
+  if (end < 0) return doc; const add = all.filter(([k]) => !have.has(k)); return add.length ? `${doc.slice(0, end)}${rows(add)}${doc.slice(end)}` : doc; }
+
+// A version of a page (a changed page, docs/VERSIONS.md "Versions in EDS"): its branch sl-<slug> and its document among the page's versions
+// (/drafts/stardust/<page path>/versions/<slug>), the page itself untouched until promoted; it opens on its branch's host at that path
+export function versionOf(site, name, page) { const b = branchOf(site, name); const path = versionPath(b.slug, page);
+  return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path}` }; }
+// the same version where one saved before is: its document in the DA folder /<slug>/ (an extension from before writes there still; a
+// record from before names it)
+export function versionOfBefore(site, name, page) { const b = branchOf(site, name); const path = versionPathBefore(b.slug, page);
+  return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path.replace(/\/index$/, '/')}` }; }
+// a version's record names a place Stardust keeps versions at: its own slug, now or before
+export const versionPlaceOk = (ver) => !!ver && typeof ver.slug === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(ver.slug) && typeof ver.path === 'string' && (ver.path.startsWith(`/${ver.slug}/`) || (draftOf(ver.path)?.kind === 'version' && draftOf(ver.path).name === ver.slug));
 
 // ---------- DA: documents, their images, the preview ----------
 export const IMAGE_EXT = Object.freeze({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' });
@@ -216,7 +267,7 @@ export async function openPullRequest({ site, path, branch, blocks = [], looks =
   const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const made = madeOf(blocks); const ls = looksOf(looks); const revs = revisionsOf(revisions); let pr = null;
   const what = [whatOf(made, ls), revs.length ? `${revs.length === 1 ? 'a revision' : `${revs.length} revisions`}` : ''].filter(Boolean).join('; ');
   // a block's own code: what it changes, where it was checked, and that a new look waits for authors (no page's document changed)
-  const body = block ? `${label} made these for the \`${block}\` block, checked on its instances across the site${pages.length ? ` and drawn as drafts on the pages it changes most:\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}` : '.'}\n\n${[...revs.map((r) => `- a revision of \`${block}\`${r.note ? `: ${r.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\n${ls.length ? 'A new look is for authors to apply: no page\'s document is changed. ' : ''}A revision applies to every page that uses the block once this is merged; until then ${label} draws it live.` : `${label} made these for a set of variants of ${path.replace(/\/variants\/.*$/, '') || '/'} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
+  const body = block ? `${label} made these for the \`${block}\` block, checked on its instances across the site${pages.length ? ` and drawn as drafts on the pages it changes most:\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}` : '.'}\n\n${[...revs.map((r) => `- a revision of \`${block}\`${r.note ? `: ${r.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\n${ls.length ? 'A new look is for authors to apply: no page\'s document is changed. ' : ''}A revision applies to every page that uses the block once this is merged; until then ${label} draws it live.` : `${label} made these for a set of variants of ${pageOfSet(path)} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
   try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `${block ? `The ${block} block` : 'Page variants'}: ${what}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
   catch (e) { if (e.status === 422) { const open = await gh('GET', `/repos/${repo}/pulls?head=${org}:${branch}&state=open`).catch(() => []); pr = open?.[0]?.html_url || null; }
     if (!pr) left.push(`the code is on ${branch}; no pull request could be opened for it (${String(e?.message || e).slice(0, 120)})`); }

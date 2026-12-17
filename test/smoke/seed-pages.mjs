@@ -19,20 +19,22 @@ const SEC = { teaser: '<div class="teaser"><div><div><h2>A teaser</h2><p>Its wor
 const long = (n) => Array.from({ length: n }, (_, i) => `<div><h2>Section ${i + 4}</h2><p>${'Words that make the page long. '.repeat(30)}</p></div>`).join('');
 const doc = (secs, n) => `<body><header></header><main>${secs.map((x) => `<div>${x}</div>`).join('')}${long(n)}</main><footer></footer></body>`;
 const AT = '2026-12-16T10:00:00.000Z', AT2 = '2026-12-16T11:00:00.000Z';
-function variant(setId, folder, slug, title, secs, from, changed, extra = 0) {
-  return { setId, path: `/blocks/variants/${folder}/${slug}`, slug, title, description: title, intent: `${title}.`, audience: 'Everyone', signals: '', bends: '', html: doc(secs, extra), plan: '[]', blocks: [], looks: [],
+// (the first set is one from before, beside its page; the second is kept among the site's drafts, where sets are written now: site-write.mjs)
+const BESIDE = '/blocks/variants', DRAFTS = '/drafts/stardust/blocks/variants';
+function variant(setId, folder, slug, title, secs, from, changed, extra = 0, base = BESIDE) {
+  return { setId, path: `${base}/${folder}/${slug}`, slug, title, description: title, intent: `${title}.`, audience: 'Everyone', signals: '', bends: '', html: doc(secs, extra), plan: '[]', blocks: [], looks: [],
     from: [...from, ...Array(extra).fill(null)], changed: [...changed, ...Array(extra).fill(false).map((_, i) => i === 4)], callId: `c_${slug}` }; }
-export const SEEDED = { quoteFirst: '/blocks/variants/set-aaaaa1/quote-first', bolder: '/blocks/variants/set-bbbbb2/quote-first-bold' };
+export const SEEDED = { quoteFirst: `${BESIDE}/set-aaaaa1/quote-first`, bolder: `${DRAFTS}/set-bbbbb2/quote-first-bold` };
 export async function seedPages(dir, { port, space }) {
   const pid = `u_127_0_0_1_${port}_blocks`; const file = (k) => path.join(dir, `${k.replace(/[:/]/g, '_')}.json`);
   const A = [variant('vs_aaaaa1', 'set-aaaaa1', 'quote-first', 'Quote first', [SEC.quote, SEC.teaser.replace('A teaser', 'The teaser, sharper'), SEC.wide], [2, 0, 1], [false, true, false], 10),
     variant('vs_aaaaa1', 'set-aaaaa1', 'short', 'Short page', [SEC.teaser, SEC.wide.replace('Its words.', 'Fewer words.')], [0, 1], [false, true]),
     variant('vs_aaaaa1', 'set-aaaaa1', 'wide-only', 'Wide only', [SEC.wide.replace('A wide teaser', 'Only the wide one'), SEC.quote], [1, 2], [true, false], 10)];
-  const B = [variant('vs_bbbbb2', 'set-bbbbb2', 'quote-first-bold', 'Quote first, bolder', [SEC.quote.replace('A quote.', 'A bolder quote.'), SEC.teaser, SEC.wide], [0, 1, 2], [true, false, false], 10)];
+  const B = [variant('vs_bbbbb2', 'set-bbbbb2', 'quote-first-bold', 'Quote first, bolder', [SEC.quote.replace('A quote.', 'A bolder quote.'), SEC.teaser, SEC.wide], [0, 1, 2], [true, false, false], 10, DRAFTS)];
   const entry = (v, from) => ({ id: `e_${v.slug}`, author: 'stardust', text: v.title, at: AT, variant: v, node: `variant:${v.path}`, from });
   const thread = (id, setId, at, text, vs, from) => ({ id, kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, engine: { conv: 1, sub: 1, done: true }, entries: [{ id: `e_${id}`, author: 'designer', text, at }, ...vs.map((v) => entry(v, from))] });
   const draft = ({ html, callId, plan, ...v }) => ({ ...v, draft: true });
-  const set = (id, at, threadId, followUp, vs, from) => ({ id, folder: `/blocks/variants/${id.replace('vs_', 'set-')}`, at, threadId, ...(from ? { from } : {}), doc: { kind: 'variants', url: `http://127.0.0.1:${port}/blocks`, path: '/blocks' }, followUp, variants: vs.map(draft), made: { looks: [], blocks: [] } });
+  const set = (id, at, threadId, followUp, vs, from) => ({ id, folder: vs[0].path.replace(/\/[^/]+$/, ''), at, threadId, ...(from ? { from } : {}), doc: { kind: 'variants', url: `http://127.0.0.1:${port}/blocks`, path: '/blocks' }, followUp, variants: vs.map(draft), made: { looks: [], blocks: [] } });
   await writeFile(file(`threads:${pid}:${space}`), JSON.stringify([thread('t_a', 'vs_aaaaa1', AT, 'Make 3 variants', A, 'page:/blocks'), thread('t_b', 'vs_bbbbb2', AT2, 'Make a variant of it', B, `variant:${A[0].path}`)]));
   await writeFile(file(`variants:${pid}:${space}`), JSON.stringify([set('vs_aaaaa1', AT, 't_a', 'Make 3 variants', A), set('vs_bbbbb2', AT2, 't_b', 'Make a variant of it', B, `variant:${A[0].path}`)]));
 }
