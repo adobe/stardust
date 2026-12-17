@@ -1824,8 +1824,9 @@
     const file = { exported: new Date().toISOString(), page: pageUrl(), mine, taste, site: MEM.data && !MEM.data.error ? { repo: MEM.data.repo, items: MEM.data.items } : null };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`; a.dataset.slChrome = '';
     xl.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); track('memory', { export: true, ok: !mine?.error }); memDraw(mine?.error ? `Not exported: ${mine.error}` : 'Exported: everything of yours, as one file.'); }
-  async function memChange(route, body, said) { const r = await api(route, body).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !MEM.el) return; MEM.edit = null; MEM.sure = null;
-    track('memory', { change: route.split('/').pop(), ok: !r?.error }); await memLoad(r?.error ? r.error : said); }
+  /* (everything of theirs deleted: a server with much to delete answers more: true and is asked again; the usage log's rows are gone with the rest, so that call is not told to it) */
+  async function memChange(route, body, said) { const ask = () => api(route, body).catch((e) => ({ error: String(e?.message || e) })); let r = await ask(); for (let i = 0; i < 40 && r?.more && !r.error; i += 1) r = await ask(); if (forwardedOut || !MEM.el) return; MEM.edit = null; MEM.sure = null;
+    if (!(route === 'memory/forget' && body?.all)) track('memory', { change: route.split('/').pop(), ok: !r?.error }); await memLoad(r?.error ? r.error : said); }
   // a site's item made a rule of its design system: the extension's background writes it once the person says yes in its card (else the server's
   // deployment, with the token the extension gives it), then the server marks the item as waiting in that pull request
   async function memRule(it, btn) { if (btn) btn.disabled = true; let r; let via = 'browser';

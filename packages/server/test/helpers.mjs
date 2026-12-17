@@ -19,14 +19,18 @@ export const THREADS_KEY = `threads:${PID}`;
 export const SITE_KEY = 'sitechanges:example/demo';
 
 // a store like the server's: values are copied in and out (JSON), so a test never shares an object with what is "on disk"
-export function memStore(seed = {}) {
-  const m = new Map(Object.entries(seed).map(([k, v]) => [k, JSON.stringify(v)]));
-  return { map: m, puts: [], raw: (k) => m.get(k) ?? null,
-    get: async (k) => (m.has(k) && m.get(k) !== 'null' ? JSON.parse(m.get(k)) : null),
-    async put(k, v) { this.puts.push(k); m.set(k, JSON.stringify(v ?? null)); } };
+// (a value kept for a time, put's { ttl } in seconds, is gone past it by the clock given; delete and list as a host's store has them)
+export function memStore(seed = {}, { clock = Date.now } = {}) {
+  const m = new Map(Object.entries(seed).map(([k, v]) => [k, JSON.stringify(v)])); const ends = new Map();
+  const gone = (k) => { const e = ends.get(k); if (!e || e > clock()) return false; m.delete(k); ends.delete(k); return true; };
+  return { map: m, ends, puts: [], raw: (k) => (gone(k) ? null : m.get(k) ?? null),
+    get: async (k) => (!gone(k) && m.has(k) && m.get(k) !== 'null' ? JSON.parse(m.get(k)) : null),
+    async put(k, v, o) { this.puts.push(k); m.set(k, JSON.stringify(v ?? null)); if (o?.ttl > 0) ends.set(k, clock() + o.ttl * 1000); else ends.delete(k); },
+    async delete(k) { m.delete(k); ends.delete(k); }, async list(prefix = '') { return [...m.keys()].filter((k) => k.startsWith(prefix) && !gone(k)); } };
 }
-export function makeCtx({ seed = {}, env = {}, llm = null } = {}) {
-  return { store: memStore(seed), env, llm, skillFetch: async () => new Response(null, { status: 200 }), assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
+// (siteFetch: this server's own read of a page, asked to learn whether its site is behind a login: here every site answers, so it is open)
+export function makeCtx({ seed = {}, env = {}, llm = null, clock = undefined } = {}) {
+  return { store: memStore(seed, clock ? { clock } : {}), env, llm, ...(clock ? { clock } : {}), siteFetch: async () => new Response('', { status: 200 }), skillFetch: async () => new Response(null, { status: 200 }), assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
 }
 export const post = (ctx, route, body = {}, extra = {}) => handle({ method: 'POST', route, body: { url: URL_ATTEND, ...body }, query: {}, ...extra }, ctx);
 

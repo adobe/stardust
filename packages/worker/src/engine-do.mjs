@@ -17,11 +17,11 @@
 //   "durable_objects": { "bindings": [{ "name": "SL_ENGINE_DO", "class_name": "StardustEngine" }] },
 //   "migrations": [{ "tag": "engine-v1", "new_sqlite_classes": ["StardustEngine"] }]
 import { DurableObject } from 'cloudflare:workers';
-import { createEngine, durableStorage } from '../../server/src/engine.mjs';
+import { createEngine, durableStore } from '../../server/src/engine.mjs';
 import { engineHost, engineResume } from '../../server/src/handlers.mjs';
-import { sharedStore } from './engine-proxy.mjs';
+import { sharedStore, sweepShared, kvStore as kvOf } from './engine-proxy.mjs';
 
-export const kvStore = (env) => ({ get: (k) => env.SL_STATE.get(k, 'json'), put: (k, v, o) => env.SL_STATE.put(k, JSON.stringify(v), o?.ttl ? { expirationTtl: Math.max(60, Math.round(o.ttl)) } : undefined) });
+export const kvStore = (env) => kvOf(env.SL_STATE);
 const AWAKE_MS = 30000;
 // baseEnv: what the host adds under the deployment's own bindings and secrets (as the Worker's fetch does)
 export function engineDurableObject(baseEnv = {}) {
@@ -32,9 +32,12 @@ export function engineDurableObject(baseEnv = {}) {
     // threads in the object's own storage, the rest in KV (engine-proxy.mjs, sharedStore): the requests read and write threads through it
     get stateStore() { return sharedStore(kvStore(this.envAll), this.ctx.storage); }
     async stateGet(k) { return this.stateStore.get(k); }
-    async statePut(k, v, o) { await this.stateStore.put(k, v, o || undefined); }
+    async statePut(k, v, o) { await this.stateStore.put(k, v, o || undefined); this.sweepSoon(); }
+    async stateDelete(k) { await this.stateStore.delete(k); }
+    // the threads kept for a time and past it leave the object's storage: looked for once an hour, while the object is in use
+    sweepSoon() { if (Date.now() - (this.swept || 0) < 3600e3) return; this.swept = Date.now(); this.ctx.waitUntil(sweepShared(this.ctx.storage).catch((e) => console.error('[stardust] sweep', e?.message || e))); }
     engine() { if (!this.ready) this.ready = (async () => { const env = this.envAll; const store = this.stateStore; const runs = this.runsStore;
-        const e = await createEngine({ storage: await durableStorage(this.ctx.storage), env, host: engineHost(store, env, { runs }) }); if (!e) throw new Error('the engine needs a Claude key');
+        const e = await createEngine({ ...(await durableStore(this.ctx.storage)), env, host: engineHost(store, env, { runs }) }); if (!e) throw new Error('the engine needs a Claude key');
         await engineResume(store, env, e, { runs }); await this.keepAwake(); return e; })().catch((err) => { this.ready = null; throw err; });
       return this.ready; }
     async keepAwake() { const runs = (await this.runsStore.get('engine:runs')) || []; if (runs.length) await this.ctx.storage.setAlarm(Date.now() + AWAKE_MS); }
@@ -46,6 +49,7 @@ export function engineDurableObject(baseEnv = {}) {
     async progress(key, since) { return (await this.engine()).progress(key, since); }
     async relay(id, answer) { return (await this.engine()).relay(id, answer); }
     async stop(conv) { return (await this.engine()).stop(conv); }
+    async forget(convs) { return (await this.engine()).forget(convs); }
     async alarm() { await this.engine(); await this.keepAwake(); }
   };
 }
