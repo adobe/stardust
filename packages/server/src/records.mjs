@@ -29,9 +29,9 @@ import { words } from './text.mjs';
 // (outcome: what a change did, read on its version's visits: measures.mjs, outcomes.mjs)
 export const ACTIONS = ['comment', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'intent', 'outcome'];
 export const STATUSES = ['made', 'saved', 'discarded', 'taken-back', 'promoted'];
-// the kinds of change (DESIGNER.md, The designer agent); a whole page made at once (a variant, a new page) is a page until the agent tags
-// each of its changes (D4)
-export const CHANGE_KINDS = ['content', 'structure', 'design', 'behaviour', 'page'];
+// the kinds of change (DESIGNER.md, The designer agent: designer.mjs KINDS, a new block last); a whole page made at once (a variant, a new
+// page) is a page, the element its changes are in (their `in`)
+export const CHANGE_KINDS = ['content', 'structure', 'design', 'behaviour', 'block', 'page'];
 export const STEPS = ['run', 'review', 'save', 'discard', 'gate', 'show', 'chosen', 'declined'];
 const ON = /^(block|look|page|variant):[a-z0-9/][a-z0-9/:._-]{0,158}$/;
 
@@ -45,16 +45,18 @@ export const recordId = () => `r_${Date.now().toString(36)}${Math.random().toStr
 export function changeOf(c) {
   if (!c || typeof c !== 'object' || !STATUSES.includes(c.status)) return null; const on = ON.test(c.on || '') && !c.on.includes('..') ? c.on : undefined;
   const what = str(c.what, 200); if (!what && !on) return null;
+  const inn = ON.test(c.in || '') && !c.in.includes('..') ? c.in : undefined; const cites = (Array.isArray(c.cites) ? c.cites : []).filter((f) => /^f_[a-z0-9]{4,40}$/.test(f || '')).slice(0, 12);
   const o = c.outcome && typeof c.outcome === 'object' ? c.outcome : null; const sh = (v) => (v != null && Number.isFinite(+v) && +v >= 0 && +v <= 1 ? +v : undefined);
   const outcome = o && ['better', 'worse', 'same', 'baseline'].includes(o.verdict) ? obj({ probe: str(o.probe, 60), measure: str(o.measure, 200), before: sh(o.before), after: sh(o.after), sampled: Number.isFinite(+o.sampled) ? Math.round(+o.sampled) : undefined, verdict: o.verdict, sure: o.sure === true || undefined }) : undefined;
-  return obj({ what: what || on, kind: CHANGE_KINDS.includes(c.kind) ? c.kind : undefined, status: c.status, why: str(c.why, 300), on, block: /^[a-z0-9-]{1,60}$/.test(c.block || '') ? c.block : undefined, outcome });
+  return obj({ what: what || on, kind: CHANGE_KINDS.includes(c.kind) ? c.kind : undefined, status: c.status, why: str(c.why, 300), on, in: inn, block: /^[a-z0-9-]{1,60}$/.test(c.block || '') ? c.block : undefined,
+    intent: /^i_[a-z0-9]{4,40}$/.test(c.intent || '') ? c.intent : undefined, cites: cites.length ? cites : undefined, choice: c.choice === true || undefined, outcome });
 }
 // one record, checked and trimmed to its shape, else { error }
 export function recordOf(x) {
   if (!x || typeof x !== 'object') return { error: 'No record.' };
   if (!ACTIONS.includes(x.action) || x.action === 'comment') return { error: `A record is for one of: ${ACTIONS.filter((a) => a !== 'comment').join(', ')}.` };
   const s = x.scope && typeof x.scope === 'object' ? x.scope : {};
-  const changes = (Array.isArray(x.changes) ? x.changes : []).map(changeOf).filter(Boolean).slice(0, 24);
+  const changes = (Array.isArray(x.changes) ? x.changes : []).map(changeOf).filter(Boolean).slice(0, 48);
   if (!changes.length && x.action !== 'intent') return { error: 'A record says what changed.' };
   return obj({ id: /^r_[a-z0-9]{6,40}$/.test(x.id || '') ? x.id : recordId(), at: str(x.at, 40) || new Date().toISOString(), by: str(x.by, 200),
     scope: obj({ site: str(s.site, 160), page: str(s.page, 300), path: str(s.path, 300), block: /^[a-z0-9-]{1,60}$/.test(s.block || '') ? s.block : undefined, from: str(s.from, 300) }),
@@ -81,12 +83,15 @@ const norm = (r) => (r?.data || r?.threadId ? asRecord(r) : r);
 export function fold(records) {
   const out = new Map();
   for (const r of [...(records || [])].filter((x) => x && x.action !== 'comment' && x.action !== 'outcome').sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
-    for (const c of r.changes || []) { const key = c.on || `${r.id}:${c.what}`; const was = out.get(key);
-      const st = was || { on: c.on, what: c.what, kind: c.kind, block: c.block || r.scope?.block, why: c.why, made: r.at, action: r.action, page: r.scope?.page, path: r.scope?.path, ref: r.ref };
+    for (const c of r.changes || []) { const key = c.on || `${c.in || r.id}:${c.what}`; const was = out.get(key);
+      const st = was || { on: c.on, in: c.in, what: c.what, kind: c.kind, block: c.block || r.scope?.block, why: c.why, intent: c.intent, cites: c.cites, made: r.at, action: r.action, page: r.scope?.page, path: r.scope?.path, ref: r.ref };
       // a run's words are the change's (a later run that makes it again rewrites them); any other step's why is the reason for its status
       if (was && r.step === 'run' && c.what) { st.what = c.what; if (c.why) st.why = c.why; }
       st.status = c.status; st.at = r.at; st.reason = r.step === 'run' ? undefined : c.why; if (!st.block && c.block) st.block = c.block;
       out.set(key, st); } }
+  // a change inside a page (a variant's words, its sections) stands where its page stands once the page has moved on (saved, discarded)
+  const nodes = new Map([...out.values()].filter((c) => c.on).map((c) => [c.on, c]));
+  for (const c of out.values()) { const box = c.in && nodes.get(c.in); if (box && box.status !== 'made' && String(box.at) >= String(c.at)) Object.assign(c, { status: box.status, at: box.at, reason: box.reason }); }
   return [...out.values()];
 }
 export const lastStatus = (records, on) => fold((records || []).filter((r) => (r.changes || []).some((c) => c.on === on))).find((c) => c.on === on)?.status || null;
@@ -130,7 +135,7 @@ export const BRIEF_RULES = `What Stardust remembers of this creator's work on th
 
 const dateOf = (at) => String(at || '').slice(0, 10);
 const STATUS_WORDS = { made: 'made, a draft', saved: 'saved', discarded: 'discarded', 'taken-back': 'taken back by the check', promoted: 'promoted' };
-const changeLine = (c, { where = false } = {}) => `- ${c.what}${c.kind ? ` (${c.kind})` : ''}${where && (c.path || c.page) ? `, on ${c.path || c.page}` : ''}: ${STATUS_WORDS[c.status] || c.status}${c.reason ? ` (${c.reason})` : ''}${c.why ? `; why: ${c.why}` : ''}${c.at ? ` [${dateOf(c.at)}]` : ''}`;
+const changeLine = (c, { where = false } = {}) => `- ${c.what}${c.kind ? ` (${c.kind})` : ''}${c.cites?.length ? ` [${c.cites.join(', ')}]` : ''}${where && (c.path || c.page) ? `, on ${c.path || c.page}` : ''}: ${STATUS_WORDS[c.status] || c.status}${c.reason ? ` (${c.reason})` : ''}${c.why ? `; why: ${c.why}` : ''}${c.at ? ` [${dateOf(c.at)}]` : ''}`;
 const ACTION_WORDS = { outcome: 'an outcome measured on its visits', variants: 'variants', 'new-page': 'a new page', block: 'the block\'s board', 'changed-page': 'a changed page', 'design-system': 'the design system' };
 
 // The brief for one action, as text (empty when nothing is remembered). scope: { reach: 'element' | 'page' | 'block', page (its id), path,
@@ -146,7 +151,10 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   // this page's work, where it stands now (a new page: the new pages made before on the site)
   let mine = scope.newPage ? states.filter((c) => c.action === 'new-page') : scope.reach === 'block' ? [] : states.filter((c) => c.page === scope.page && c.action !== 'new-page'); // (a new page started here is its own page's)
   if (since) mine = mine.filter((c) => String(c.at) > String(since) && c.status !== 'made');
-  if (mine.length) parts.push(`${since ? 'Since this work was made' : scope.newPage ? 'New pages made before on this site' : 'Earlier work on this page (variants, new pages, the board)'}, where each stands now:\n${mine.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, max).map((c) => changeLine(c, { where: !!scope.newPage })).join('\n')}`);
+  // (a page's own changes, a variant's words and sections, under it)
+  const inside = (c) => (c.on ? mine.filter((x) => x.in === c.on).slice(0, 4).map((x) => `  · ${x.kind ? `${x.kind}: ` : ''}${x.what}${x.choice ? ' (a design choice)' : ''}${x.cites?.length ? ` [${x.cites.join(', ')}]` : ''}`) : []);
+  const top = mine.filter((c) => !c.in || !mine.some((x) => x.on === c.in));
+  if (top.length) parts.push(`${since ? 'Since this work was made' : scope.newPage ? 'New pages made before on this site' : 'Earlier work on this page (variants, new pages, the board)'}, where each stands now:\n${top.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, max).flatMap((c) => [changeLine(c, { where: !!scope.newPage }), ...(since ? [] : inside(c))]).join('\n')}`);
   if (ledger && !since) parts.push(ledger);
   // the blocks' history across the site: on the board (block reach) it is the block's own; elsewhere, precedents
   if (blocks.size && !since) {

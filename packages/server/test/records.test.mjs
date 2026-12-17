@@ -187,7 +187,7 @@ describe('the memory brief: filtered by scope and reach, never widening a change
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [], ...USAGE } }); const { engine } = withEngine(ctx, VARIANTS); await variantsRun(ctx);
     assert.doesNotMatch(engine.calls[0].input[0]?.text || engine.calls[0].input, /Memory:/);
     await variantsRun(ctx, post, { followUp: 'one for students' }); const text = engine.calls[1].input[0]?.text || engine.calls[1].input;
-    assert.match(text, /The creator's intent for the variants:\none for students[\s\S]*Memory:[\s\S]*Earlier work on this page[\s\S]*- Members first \(page\): made, a draft/);
+    assert.match(text, /^The intent \(i_[a-z0-9]+, stated by the creator\):\none for students[\s\S]*Memory:[\s\S]*Earlier work on this page[\s\S]*- Members first \(page\): made, a draft[\s\S]*The output: 2 variants of the page \/attend/);
     assert.equal(engine.calls[1].doc.memory.site, SITE); assert.equal(engine.calls[1].doc.memory.page, PID); });
 });
 

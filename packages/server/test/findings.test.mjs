@@ -122,14 +122,14 @@ describe('findings in the memory\'s store, read by a run', () => {
   test('a run\'s brief reads the page\'s findings; its set keeps them for the card, with the creator\'s request as its intent', async () => {
     const ctx = { ...makeCtx({ seed: { [`${THREADS_KEY}:sp_one`]: [] } }), db: nodeDb(':memory:') }; await post(ctx, 'variants/audiences', { data: SIZED, space: 'sp_one' });
     const { call, set } = await run(ctx); const fs = findingsOfData(audiencesOf(SIZED));
-    assert.equal(call.doc.signals, findingsText(fs)); assert.doesNotMatch(call.input, /There is no usage data/);
+    assert.deepEqual(call.doc.findings, fs.map((f) => f.id)); for (const f of fs) assert.ok(call.input.includes(`- ${f.id} (${f.kind}, ${f.strength}`), `${f.id} with its id to cite`); assert.doesNotMatch(call.input, /The findings it rests on: none/);
     assert.deepEqual(set.findings, findingsCard(fs)); assert.equal(set.intent.says, 'One variant per audience.'); assert.match(set.intent.id, /^i_/);
     const row = await ctx.db.prepare('SELECT owner, page, status, source, data FROM intents').first(); assert.deepEqual({ ...row, data: undefined }, { owner: 's:sp_one', page: PID, status: 'chosen', source: 'stated', data: undefined });
     assert.deepEqual(JSON.parse(row.data).rests, fs.map((f) => f.id));
   });
   test('a page whose data was read before findings were kept: converted when the run starts; none: the run says so', async () => {
     const ctx = makeCtx({ seed: { [`${THREADS_KEY}:sp_one`]: [], [`variantsdata:${PID}:sp_one`]: VIEW } }); const { call, set } = await run(ctx);
-    assert.equal(call.doc.signals, signalsText(VIEW)); assert.equal(set.findings.length, 6); assert.equal(set.data.facts.views, VIEW.facts.views);
-    const none = await run(makeCtx({ seed: { [`${THREADS_KEY}:sp_one`]: [] } })); assert.equal(none.call.doc.signals, ''); assert.match(none.call.input, /There is no usage data for this page/); assert.deepEqual(none.set.findings, []);
+    assert.equal(call.doc.findings.length, 6); assert.match(call.input, /hero: 100% of views saw it, 8% clicked in it/); assert.equal(set.findings.length, 6); assert.equal(set.data.facts.views, VIEW.facts.views);
+    const none = await run(makeCtx({ seed: { [`${THREADS_KEY}:sp_one`]: [] } })); assert.deepEqual(none.call.doc.findings, []); assert.match(none.call.input, /The findings it rests on: none \(there is no usage data or evidence for this page\)/); assert.deepEqual(none.set.findings, []);
   });
 });

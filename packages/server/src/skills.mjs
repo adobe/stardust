@@ -15,6 +15,8 @@
 // never in the page, and what they return becomes the page's findings (findings.mjs).
 //   audiences  who visits a page, from its real traffic: the first slot, kept for the skills installed in it
 //   evidence   anything a team writes that reads evidence into findings
+//   instructions  how the site wants Stardust to work at a point of the flow: its remedies for friction (kind remedies, a Markdown file
+//              read by the server at install, never run), which extend the agent's catalogue, or replace it (front matter `mode: replace`)
 // A kind is how Stardust runs a skill, not what it is about:
 //   browser-module  a module of the skill's ({ files: { module } }) exporting run({ page, optel }) → { findings }: `optel` is the Optel client
 //                   (optel-client.js, plain) whose loadBundles reads the page's site through the background, the domain key held there
@@ -23,11 +25,11 @@
 // Stardust keeps the flow and its checks; a skill informs a run, it never bypasses them.
 import { findingOf, checkFindings } from './findings.mjs';
 
-export const SLOTS = ['audiences', 'evidence'];
-export const KINDS = ['optel-cohorts', 'browser-module'];
+export const SLOTS = ['audiences', 'evidence', 'instructions'];
+export const KINDS = ['optel-cohorts', 'browser-module', 'remedies'];
 // the files each kind runs, as paths in the skill's repository
-export const FILES = { 'optel-cohorts': ['client', 'size', 'rules'], 'browser-module': ['module'] };
-const REPO = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,80}$/; const REF = /^[0-9a-f]{7,40}$/; const FILE = /^[A-Za-z0-9_./-]{1,160}\.m?js$/; const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
+export const FILES = { 'optel-cohorts': ['client', 'size', 'rules'], 'browser-module': ['module'], remedies: ['text'] };
+const REPO = /^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,80}$/; const REF = /^[0-9a-f]{7,40}$/; const FILE = /^[A-Za-z0-9_./-]{1,160}\.m?js$/; const MD = /^[A-Za-z0-9_./-]{1,160}\.md$/; const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const clip = (s, n) => String(s ?? '').slice(0, n);
 // a click a brief can use: consent, cookie and dialog clicks, undefined, a picture's path and generated class names are left out (the same rule as the canvas)
 const BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select)(\s+(a|button|nav|header|footer|main|div|span|li|ul|ol|section|article|aside|img|picture|svg|p|h[1-6]|form|input|label|select))*$/i;
@@ -46,8 +48,9 @@ export function skillOf(x) {
   if (x.kind === 'optel-cohorts' && x.slot !== 'audiences') return { error: 'An optel-cohorts skill plugs into the audiences slot.' };
   // (the audiences slot runs the cohorts kind only: a browser module installed there would never run)
   if (x.kind === 'browser-module' && x.slot !== 'evidence') return { error: 'A browser module plugs into the evidence slot.' };
+  if ((x.kind === 'remedies') !== (x.slot === 'instructions')) return { error: 'An instruction skill is a remedies file, in the instructions slot.' };
   if (!REPO.test(x.repo || '') || !REF.test(x.ref || '')) return { error: 'A skill comes from a GitHub repository (owner/name) pinned to a commit.' };
-  const files = x.files && typeof x.files === 'object' ? x.files : {}; for (const k of FILES[x.kind]) if (!FILE.test(files[k] || '') || files[k].includes('..')) return { error: `The skill's ${k} file is a path in its repository.` };
+  const files = x.files && typeof x.files === 'object' ? x.files : {}; for (const k of FILES[x.kind]) if (!(x.kind === 'remedies' ? MD : FILE).test(files[k] || '') || files[k].includes('..')) return { error: `The skill's ${k} file is a path in its repository.` };
   return { id, slot: x.slot, kind: x.kind, repo: x.repo, ref: x.ref, label: clip(x.label || id, 80), files: Object.fromEntries(FILES[x.kind].map((k) => [k, files[k]])) };
 }
 // How many of each slot run on a page (the extension's evidence operation): one audiences skill, up to four evidence skills.
@@ -63,9 +66,14 @@ export function installSkill(list, sk, { by = '', at = '' } = {}) {
   const have = (Array.isArray(list) ? list : []).filter((x) => x?.id !== sk.id); const replaced = (list || []).some((x) => x?.id === sk.id) ? [sk.id] : [];
   const same = have.filter((x) => x.slot === sk.slot);
   if (sk.slot === 'evidence' && same.length >= RUNS.evidence) return { error: `A page runs up to ${RUNS.evidence} evidence skills: remove one of ${same.map((x) => x.label || x.id).join(', ')} first.` };
-  const out = sk.slot === 'audiences' ? have.filter((x) => x.slot !== 'audiences') : have; if (sk.slot === 'audiences') replaced.push(...same.map((x) => x.id));
+  const one = sk.slot === 'audiences' || sk.slot === 'instructions'; // (one audiences skill sizes the audiences; one set of the site's remedies)
+  const out = one ? have.filter((x) => x.slot !== sk.slot) : have; if (one) replaced.push(...same.map((x) => x.id));
   return { list: [...out, { ...sk, by: clip(by, 120), at: clip(at, 40) }], replaced };
 }
+// an instruction skill's text as kept (read at install, where the browser would load it): its front matter's mode (replace, else extend)
+// and its body, at most 8000 characters; null when there is nothing to read
+export function instructionsOf(md) { const s = String(md || ''); const fm = /^---\s*\n([\s\S]*?)\n---\s*\n?/.exec(s); const body = (fm ? s.slice(fm[0].length) : s).trim();
+  if (!body) return null; return { mode: /^mode:\s*replace\s*$/im.test(fm?.[1] || '') ? 'replace' : 'extend', text: body.slice(0, 8000) }; }
 // where the extension's sandbox loads a skill's files from: its repository at the pinned commit, as jsDelivr serves GitHub
 export const skillBase = (sk, cdn = 'https://cdn.jsdelivr.net/gh/') => `${cdn}${sk.repo}@${sk.ref}/`;
 // what a browser module returned, as findings: each checked and given the skill as its source (a skill cannot claim another source), the

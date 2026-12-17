@@ -41,11 +41,14 @@ export async function keepProbes(ctx, pid, list) { if (!list?.length) return; co
 
 // a set of variants as made: the probes each variant leaves (its set's intent, the run's findings, the blocks it changed, the request's
 // words), kept with the page's probes; set.probes: { [variant path]: [cards] } (a set's field: a review that writes the variants again keeps it)
-export async function measureSet(ctx, pid, { set, intent, findings = [], entries = [], words = '' }) {
-  if (!set?.variants?.length || !intent?.id) return set; const html = new Map(); for (const e of entries || []) if (e.variant && !e.variant.replacedBy) html.set(e.variant.slug, e.variant);
+// intents: { [slug]: the variant's own intent } (the designer's plan: what it answers, the findings it cites, its goal when the plan gives one);
+// a variant without one is judged by the run's intent
+export async function measureSet(ctx, pid, { set, intent, intents = {}, findings = [], entries = [], words = '' }) {
+  if (!set?.variants?.length || (!intent?.id && !Object.keys(intents).length)) return set; const html = new Map(); for (const e of entries || []) if (e.variant && !e.variant.replacedBy) html.set(e.variant.slug, e.variant);
   const outcomes = (findings || []).filter((f) => f?.kind === 'outcome'); const kept = []; const cards = {};
   for (const v of set.variants) { const made = html.get(v.slug) || v;
-    const ps = probesFor({ intents: [intent], findings, version: { kind: 'variant', id: v.path }, blocks: changedBlocks(made), words, outcomes, at: set.at || now() });
+    const it = intents[v.slug]?.id ? intents[v.slug] : intent; if (!it?.id) continue;
+    const ps = probesFor({ intents: [it], findings, version: { kind: 'variant', id: v.path }, blocks: changedBlocks(made), words, outcomes, at: set.at || now() });
     if (ps.length) { kept.push(...ps); cards[v.path] = ps.map((p) => probeCard(p)); } }
   if (kept.length) { await keepProbes(ctx, pid, kept); set.probes = cards; }
   return set;

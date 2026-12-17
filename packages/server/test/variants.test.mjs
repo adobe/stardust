@@ -105,17 +105,17 @@ describe('a store that reads stale right after a run', () => {
 });
 
 describe('variants made from what the creator knows', () => {
-  test('the plan of every variant, at once; the request says when there is no usage data', async () => {
+  test('the plan of every variant, at once (designer.mjs planOf); the request says when there is no usage data', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
-    const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'Young Families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.' }, { slug: '', title: 'nameless' }]) }, 'p1');
-    assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', what: 'Leads with life insurance basics.', moments: [] }]);
-    assert.match(r.text, /young-families has no signature moment/);
+    const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'Young Families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2 }] }, { slug: '', title: 'nameless' }]) }, 'p1');
+    assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1);
+    assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', what: 'Parents find life insurance basics first.', cites: [], changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2, cites: [] }], moments: [] }]);
     assert.match((await host.made(DOC, 'plans', { variants: 'not json' }, 'p2')).text, /not a JSON array/);
     const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host2 = engineHost(ctx2.store); const calls = [];
     const engine = { async start(o) { calls.push(o); host2.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host2.progress(k, s) };
     host2.attach(engine); ctx2.engine = engine; ctx2.waitUntil = () => {};
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per group', context: 'Group A: 40% of members', n: 2 }); for await (const _ of res.stream); });
-    assert.match(calls[0].input, /given from elsewhere[\s\S]*Group A: 40% of members/); assert.match(calls[0].input, /There is no usage data for this page/); assert.equal(calls[0].doc.n, 2);
+    assert.match(calls[0].input, /Content and context the creator gave[^\n]*:\nGroup A: 40% of members/); assert.match(calls[0].input, /The findings it rests on: none/); assert.equal(calls[0].doc.n, 2);
     // no count given: Stardust makes one for each audience it finds in what the creator gave
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
 });
@@ -151,15 +151,16 @@ describe('the usage check: a look made in the run is new design, not a way the s
     assert.ok(pageDocOf(page, { known: new Set(['hero']), usage, fresh: [{ block: 'hero', class: 'member-welcome' }] }).html); });
 });
 
-describe('the host: a variants run makes its signature moments', () => {
+describe('the host: a variants run makes its looks and blocks', () => {
   const setup = () => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'blockusage2:example/demo': { usage: { hero: { total: 4, combos: { '': 4 }, examples: {} }, cards: { total: 3, combos: { '': 3 }, examples: {} } }, content: [], pages: 3, where: {}, at: new Date().toISOString() } } });
     return { ctx, host: engineHost(ctx.store, {}, { fetch: plainFetch }) }; };
-  test('plan_variants keeps each variant\'s moments, shown in the plan\'s words', async () => {
+  test('the plan keeps each variant\'s design changes as the board\'s moments (a look of a block, a new block), shown in the plan\'s words', async () => {
     const { ctx, host } = setup();
-    const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'members', title: 'Members', for: 'existing members', what: 'Leads with member benefits.', moments: [{ section: 0, kind: 'look', block: 'hero', name: 'Member Welcome', what: 'A welcome-back hero with a member card', why: 'members see themselves first' }, { kind: 'block', name: 'member-strip', what: 'Shortcuts to benefits' }, { what: 'a third' }, { what: 'a fourth' }] }]) }, 'p1');
-    assert.match(r.text, /^Shown/); assert.doesNotMatch(r.text, /no signature moment/); const e = (await stored(ctx))[0].entries.at(-1);
-    assert.deepEqual(e.plans.items[0].moments[0], { section: 0, kind: 'look', block: 'hero', name: 'member-welcome', what: 'A welcome-back hero with a member card', why: 'members see themselves first' }); assert.equal(e.plans.items[0].moments.length, 3);
-    assert.match(e.text, /member-welcome look of hero: A welcome-back hero/); assert.match(e.text, /new block member-strip/); });
+    const r = await host.made({ ...DOC, n: 1 }, 'plans', { variants: JSON.stringify([{ slug: 'members', title: 'Members', for: 'existing members', intent: 'Members find their benefits first.', changes: [{ section: 0, kind: 'design', block: 'hero', name: 'Member Welcome', what: 'A welcome-back hero with a member card', choice: true }, { kind: 'block', name: 'member-strip', what: 'Shortcuts to benefits', why: 'no block lists shortcuts' }, { kind: 'content', what: 'The hero line speaks to members', choice: true }] }]) }, 'p1');
+    assert.match(r.text, /^Shown/); assert.doesNotMatch(r.text, /Check:/); const e = (await stored(ctx))[0].entries.at(-1);
+    assert.deepEqual(e.plans.items[0].changes.map((c) => c.kind), ['content', 'design', 'block'], 'in a designer\'s order');
+    assert.deepEqual(e.plans.items[0].moments[0], { section: 0, kind: 'look', block: 'hero', name: 'member-welcome', what: 'A welcome-back hero with a member card', why: '' }); assert.equal(e.plans.items[0].moments.length, 2);
+    assert.match(e.text, /Members \(Members find their benefits first\.\)/); });
   test('make_look in a variants run: a look of the block named, scoped to it and checked; then a variant puts it on that block and passes the usage check', async () => {
     const { ctx, host } = setup();
     const r = await host.made(DOC, 'look', { block: 'hero', class: 'member-welcome', note: 'A welcome for members.', css: '.member-welcome h1 { color: red; } .hero.member-welcome { padding: 2rem; }' }, 'l1');
@@ -167,10 +168,10 @@ describe('the host: a variants run makes its signature moments', () => {
     const pr = (await stored(ctx))[0].entries.at(-1).proposal; assert.equal(pr.reach.block, 'hero'); assert.equal(pr.reach.look.class, 'member-welcome');
     assert.ok(pr.ops.every((o) => o.op !== 'style' || o.css.split('}').filter((x) => x.includes('{')).every((rule) => /\.hero\.member-welcome/.test(rule))), 'every rule scoped to the look');
     const v = await host.made(DOC, 'variant', { slug: 'members', title: 'Attend', intent: 'For members.', signals: 'Given: members', sections: JSON.stringify([{ from: 0, look: { block: 'hero', class: 'member-welcome' } }, { from: 1 }]) }, 'v1');
-    assert.match(v.text, /Variant "members" written/); assert.match(v.text, /Its signature moments: the look member-welcome on hero \(section 0\)/);
+    assert.match(v.text, /Variant "members" written/); assert.match(v.text, /Made in this run and shown in it: the look member-welcome on hero \(section 0\)/);
     const ve = (await stored(ctx))[0].entries.at(-1).variant; assert.match(ve.html, /class="hero member-welcome"/); assert.deepEqual(ve.looks, [{ block: 'hero', class: 'member-welcome', section: 0 }]);
-    // a variant with no moment is written, and told it has none
-    assert.match((await host.made(DOC, 'variant', { slug: 'plain', title: 'Attend', intent: 'x', signals: 'y', sections: '[{"from": 1}, {"from": 0}]' }, 'v2')).text, /It has no signature moment/); });
+    // a variant that is not in the plan is written, and told so
+    assert.match((await host.made(DOC, 'variant', { slug: 'plain', title: 'Attend', intent: 'x', signals: 'y', sections: '[{"from": 1}, {"from": 0}]' }, 'v2')).text, /It is not in the plan/); });
   test('a look is of one of the site\'s blocks, never of one made in the run, never a look the block has; its script finds it by its class', async () => {
     const { ctx, host } = setup();
     assert.match((await host.made(DOC, 'look', { block: 'carousel', class: 'x', note: 'n', css: '.carousel.x{}' }, 'l1')).text, /"carousel" is not one of the site's blocks/);

@@ -55,7 +55,7 @@ describe('attachments as evidence or content', () => {
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
     const plain = '<div><div class="hero"><div><div><h1>Rates</h1></div></div></div></div>';
     await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', n: 1, refs: ['r_survey001'], findings: [keep], blocks: ['hero'], rendered: [{ block: 'hero', classes: [], html: '<div class="hero block"></div>', css: '' }], plain }); for await (const _ of r.stream); });
-    assert.match(calls[0].doc.signals, /From a file the creator attached \(survey\.csv\):\n- Members cannot find the rates\./); assert.doesNotMatch(calls[0].doc.signals, /long form/, 'not picked: not in the run');
+    const asked = calls[0].input[0].text; assert.ok(calls[0].doc.findings.includes(keep)); assert.match(asked, new RegExp(`- ${keep} \\(sentiment, [a-z]+[^)]*\\): Members cannot find the rates\\.`)); assert.doesNotMatch(asked, /long form/, 'not picked: not in the run');
     const files = JSON.stringify(calls[0].input); assert.match(files, /It is evidence: it says why/);
     const set = (await ctx.store.get('variants:u_main_demo_example_aem_page_attend'))?.at(-1); assert.ok(set.findings.some((f) => f.id === keep)); });
 });
