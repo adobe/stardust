@@ -22,7 +22,7 @@ import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, FORWARDED_UNCONFIGURED, f
 import { ADOBE_TOKEN_HEADER, pageHeaders } from '../../server/src/auth-ims.mjs';
 import { client } from '../../server/src/client.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../../server/src/proxy.mjs';
-import { engineProxy, requestStore } from './engine-proxy.mjs';
+import { engineProxy, requestStore, kvStore } from './engine-proxy.mjs';
 
 const withoutForwardedHeader = (request) => { const headers = new Headers(request.headers); headers.delete(FORWARDED_HEADER); return new Request(request, { headers }); };
 
@@ -52,7 +52,7 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
       if (api) {
         const route = url.pathname.slice(5); const body = request.method === 'POST' ? await shownRequest.json().catch(() => ({})) : {};
         const query = Object.fromEntries(url.searchParams); if (trusted) delete query.sls; const bearer = trusted ? (hasAuthorization ? bearerOf(request.headers.get('authorization')) : '') : undefined;
-        const store = requestStore(shownEnv, { get: (k) => shownEnv.SL_STATE.get(k, 'json'), put: (k, v, o) => shownEnv.SL_STATE.put(k, JSON.stringify(v), o?.ttl ? { expirationTtl: Math.max(60, Math.round(o.ttl)) } : undefined) });
+        const store = requestStore(shownEnv, kvStore(shownEnv.SL_STATE));
         const assets = { json: async (p) => { const r = await shownEnv.ASSETS.fetch(new URL(p, request.url)); if (!r.ok) throw new Error(`asset ${p}: ${r.status}`); return r.json(); } };
         const llm = await client(shownEnv); const waitUntil = (job) => ctx.waitUntil(job);
         const handed = { method: request.method, route, body, query, ...(trusted ? { bearer } : { sessionId: request.headers.get('x-sl-session') }), local: false, from: request.headers.get('origin') || '', checked: request.headers.get('x-sl-checked') === '1', ...(await requestExtras(shownRequest, shownEnv)), ...(trusted ? {} : { adobeToken: request.headers.get(ADOBE_TOKEN_HEADER) || undefined }) };

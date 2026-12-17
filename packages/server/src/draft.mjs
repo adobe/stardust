@@ -131,6 +131,15 @@ const schemaDone = new WeakMap();
 const ensure = (db) => { if (!schemaDone.has(db)) schemaDone.set(db, db.batch(DRAFT_SCHEMA.map((s) => db.prepare(s))).catch((e) => { schemaDone.delete(db); throw e; })); return schemaDone.get(db); };
 const parseJ = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
 
+// A site's drafts not written since `before` (an ISO time), deleted whole: the draft, its versions, migrated pages, coverage and pushes,
+// then the files no draft names any more. For a site behind a login, whose content is kept a limited time (retention.mjs). The rows deleted.
+export async function sweepDrafts(db, site, before) { await ensure(db); const q = (sql, ...a) => db.prepare(sql).bind(...a); const last = (t) => `COALESCE((SELECT MAX(at) FROM ${t} x WHERE x.site = d.site AND x.id = d.id), '')`;
+  const ds = ((await q(`SELECT d.id id, MAX(COALESCE(d.at, ''), ${last('draft_versions')}, ${last('draft_pages')}, ${last('draft_coverage')}, ${last('draft_pushes')}) last FROM drafts d WHERE d.site = ?`, site).all())?.results || []).filter((d) => String(d.last) < before);
+  if (!ds.length) return 0; const TABLES = ['draft_versions', 'draft_pages', 'draft_coverage', 'draft_pushes', 'drafts'];
+  const out = await db.batch([...ds.flatMap((d) => TABLES.map((t) => q(`DELETE FROM ${t} WHERE site = ? AND id = ?`, site, d.id))),
+    q('DELETE FROM draft_blobs WHERE sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.files) j) AND sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.css) j)')]);
+  return out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0); }
+
 // draftStore(ctx) → { db, list(site), get(site, id), create(draft), commit(site, id, make), rename(site, id, name), remove(site, id) }; commit's
 // make(draft) answers { draft } (the draft with its new version last, as changeDraft and restoreDraft make it) or { error }
 // (commit's { versions: true } reads every kept version's files first: restoreDraft needs them, changeDraft does not)

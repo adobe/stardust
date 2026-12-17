@@ -15,3 +15,6 @@
 import { createRequire } from 'node:module';
 export const piVersion = () => createRequire(import.meta.url)('@earendil-works/pi-durable/package.json').version;
 export async function nodeStorage(file) { const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node'); return openNodeSqliteStorage(file); }
+// the same, with the SQL it is kept in (for createEngine's database, which deletes a conversation's rows): { storage, database }
+export async function nodeStore(file) { const [{ openNodeSqliteDatabase }, { SqliteStorage }] = await Promise.all([import('@earendil-works/pi-durable/storage/sqlite/node'), import('@earendil-works/pi-durable/storage/sqlite')]);
+  const database = await openNodeSqliteDatabase(file); return { storage: await SqliteStorage.open(database), database }; }
