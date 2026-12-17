@@ -18,7 +18,7 @@ import { pageFor, profilesOf } from './registry.mjs';
 import { buildComments, audienceLine } from './analyse.mjs';
 import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, tunerList, suggestFor } from './llm.mjs';
 import { id as mkId, words, pct, suggestions } from './text.mjs';
-import { fixRun, fixList } from './fix.mjs';
+import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
 import { dataSource, siteOf, hasKey, saveKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
@@ -1416,7 +1416,19 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (!page.data?.catalog) return ok({ needsAgent: true });
     if (!ctx.llm) return err('Redesign needs the model (no model key on this server).', 503); if (!body.read?.issues) return err('Read the page\'s real usage data first.');
     const [threads, decisions] = await Promise.all([loadThreads(ctx, pid), loadDecisions(ctx, pid)]);
-    return fixRun(ctx, page, { read: body.read, id: mkId('rd'), threads, decisions }); }
+    // (step 11) the kept issues as the page's findings, the run's purpose a chosen intent on them, what it made a record: as every output keeps them
+    const site = siteOf(url, ctx.profiles); const path = pathOf(url); const mem = memoryFor(ctx); const fs = issuesAsFindings(body.read.issues, { path, site }); const it = fs.length ? fixIntent(fs, { pid, path, site }) : null;
+    try { await mem.saveFindings(pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FIX_SOURCE], list: fs });
+      if (it && !it.error) { await mem.saveIntent(pid, it, { site }); await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: it.rests, changes: [] }); } } catch (e) { console.error('[fix]', e?.message || e); }
+    const run = fixRun(ctx, page, { read: body.read, id: mkId('rd'), threads, decisions });
+    return { stream: (async function* () { for await (const ev of run.stream) { yield ev;
+      if (ev.type === 'done' && ev.sections) await keepRecord(ctx, page, url, { action: 'changed-page', step: 'run', ...(it && !it.error ? { intent: it.id, findings: it.rests } : {}), ref: { set: ev.id },
+        changes: [{ on: `page:${path || '/'}`, what: `Fix the page: the page redesigned in its own design for ${fs.length} issue${fs.length === 1 ? '' : 's'} (${ev.sections} sections)`, kind: 'page', status: 'made', ...(it && !it.error ? { intent: it.id, cites: it.rests } : {}) }] }); } })() }; }
+  // Redesign from a direction (a prepared run, replayed): the direction the creator gives is kept as a stated intent for the page, with its record
+  if (route === 'direct/intent') { const bad = needPage(); if (bad) return bad; const says = words(clip(body.says, 600), 80); if (says.length < 3) return err('Say the direction in a few words.');
+    const site = siteOf(url, ctx.profiles); const it = intentOf({ id: intentId('direction', pid, says.toLowerCase()), says, reach: 'page', where: { site: site || undefined, page: pathOf(url) }, rests: [], source: 'stated', status: 'chosen' }); if (it.error) return err(it.error);
+    await memoryFor(ctx).saveIntent(pid, it, { site }).catch((e) => console.error('[direct]', e?.message || e)); await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, changes: [] });
+    return ok({ intent: it }); }
   // a redesign kept as a view: Original ↔ Redesign N, switched in place
   // versions (the overlay's Versions menu): named snapshots of which changes are on (and the redesign under them), saved as new or over the one
   // they came from; the work in progress is kept as one Unsaved entry when the designer opens another version. A new version is named by Stardust.

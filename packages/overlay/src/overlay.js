@@ -893,7 +893,7 @@
     const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; xrDismiss(); delete S.attach[XC.id];
     await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) S.attach[t.id] = refs; await reply(t, v, refs); } }
   /* ---------- page variants (GENERATION.md use case 5), on the board ----------
-     The page's board (?sl-variants, or the menu's "Variants of this page"): the page and its variants as whole pages, what the page's visitors
+     The page's board (?sl-variants, the toolbar's board, or the menu's "Improve this page"): the page and its variants as whole pages, what the page's visitors
      do (C3: the flow as a Sankey, its blocks, the groups worth a variant) in the Usage data panel with what the creator knows, then N variants
      made by the engine from what the Ask bar asks, each a whole page written beside the page (<page>/variants/<slug>, never indexed, pointing at
      the page; their new blocks on one branch), drafts until saved; a variant's own variants made from it. Its run is told in The run panel. */
@@ -1877,9 +1877,9 @@
     if (has) { send.dataset.tip = b.querySelector('.err') ? 'Send again' : 'Send'; send.dataset.key = '↵'; } else { send.dataset.tip = 'Write a request first'; delete send.dataset.key; }
     const at = b.querySelector('.files'); const files = (S.attach[XB.id] || []).map((id) => S.files?.[id]).filter(Boolean); at.hidden = !files.length; at.textContent = files.map((f) => f.label).join(', '); }
   function xrAskBarClose() { XR.bar?.remove(); XR.bar = null; $('.ask')?.classList.remove('on'); }
-  function xrAskBar() { if (forwardedOut) return; if (XR.bar) return xrAskBarClose(); xrDismiss();
+  function xrAskBar(o = {}) { if (forwardedOut) return; if (XR.bar) { if (o.placeholder) { XR.bar.querySelector('textarea')?.setAttribute('placeholder', o.placeholder); XR.bar.querySelector('textarea')?.focus(); return; } return xrAskBarClose(); } xrDismiss();
     const b = document.createElement('div'); b.className = 'xaskbar'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Ask');
-    const ph = CV.on && CV.fresh && !CV.b ? 'Say what the new block is for, what it shows, how it behaves…' : 'Ask for a change, a variant, a new block…';
+    const ph = o.placeholder || (CV.on && CV.fresh && !CV.b ? 'Say what the new block is for, what it shows, how it behaves…' : 'Ask for a change, a variant, a new block…');
     b.innerHTML = `<textarea class="txt" rows="2" placeholder="${esc(ph)}" spellcheck="true"></textarea><p class="files" hidden></p><div class="row2"><button type="button" class="ic at" aria-label="Attach files" data-tip="Attach files">${bdSvg('plus')}</button><span class="scope"></span><span class="sp"></span><span class="hintkey" aria-hidden="true">${CV_MAC ? '⌘K' : 'Ctrl K'}</span><button type="button" class="send" disabled></button></div><input type="file" class="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.markdown,.csv,.json,.css,.html,.htm,.svg,.xml,.yaml,.yml" hidden><i class="progress" aria-hidden="true"></i>`;
     const ta = b.querySelector('textarea'), send = b.querySelector('.send'), file = b.querySelector('.file');
     const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, Math.max(48, ta.scrollHeight))}px`; xrAskBarScope(); xrAskBarPlace(); };
@@ -1943,7 +1943,20 @@
   // the findings behind it. Choose one or more (a ring), merge the chosen into one, drop one (with why, if they like). The findings a run rests
   // on, ticked (about a dozen) and left out, to tick. Then: one chosen makes a changed page; several, variants (one for each).
   const DF = { el: null, ops: [], only: null };
-  async function pvDefine({ only = null } = {}) { if (forwardedOut || !CV.page) return; pvDefineClose(); const r = await api('define/opportunities', only ? { only } : {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+  // Improve this page (DESIGNER.md step 11: the menu's Variants as it is now): the one routing, act or ask (intake.mjs), with the words a creator
+  // would use. It opens the define stage on the page's board (opportunities from its findings to choose from), and when nothing stands out
+  // there, the Ask bar ready for what they want better. Variants, a changed page, New page and the board stay a request or a shortcut away.
+  const IMPROVE = 'Improve this page';
+  async function improveOpen(from = 'menu') { if (forwardedOut || (CV.on && !CV.page)) return; track('improve', { from, board: !!CV.page });
+    const d = await askRoute(IMPROVE, [], askWhere(), null); if (forwardedOut) return; if (d?.act && (await xrAct({ ...d.act, via: `improve-${from}` }))) return;
+    if (CV.page) pvDefine(); else pvHandTo(IMPROVE, { output: 'define' }); }
+  async function pvDefine({ only = null } = {}) { if (forwardedOut || !CV.page) return; pvDefineClose();
+    // (the board reads its usage data as it opens: its findings are waited for, a while, before the opportunities are read)
+    if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(20000)]); if (forwardedOut) return;
+    const r = await api('define/opportunities', only ? { only } : {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+    // nothing stands out in the findings (none yet): the Ask bar, ready for what the creator wants better (act or ask takes it from there)
+    if (!r?.error && !(r?.opportunities || []).length && !only) { track('define', { open: true, n: 0, ask: true }); xrAskBar({ placeholder: 'What would you like better on this page?' });
+      toast('Nothing stands out in this page\'s findings yet: say what you would like better.', 5000); return; }
     DF.ops = (r?.opportunities || []).map((o) => ({ ...o, pick: false, drop: false, why: '', text: o.says })); DF.findings = r?.findings || { ticked: [], left: [] }; DF.only = only || DF.findings.ticked.map((f) => f.id); DF.declined = r?.declined || 0;
     const d = document.createElement('div'); d.className = 'xdef'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'What could be better'); d.dataset.slChrome = ''; DF.el = d; xl.append(d); pvDefineDraw(r?.error); track('define', { open: true, n: DF.ops.length }); }
   function pvDefineClose() { DF.el?.remove(); DF.el = null; }
@@ -3125,8 +3138,8 @@
   window.__slTour = { start: () => tourStart(), next: () => tourGo(TOUR.i + 1), end: () => tourEnd(false), get state() { return { on: TOUR.on, i: TOUR.i, steps: TOUR.steps.map((x) => ({ t: x.t, page: !!x.page, bar: !!x.bar, tag: x.tag || '' })) }; } };
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;
-    openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="design">Design system<span class="sub">what Stardust follows on this site; add one</span></button><button data-a="memory">What Stardust remembers<span class="sub">agreed for this site, and yours</span></button>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button>'}${CV.on || PV.on || S.off?.has('variants') ? '' : '<button data-a="variants">Variants of this page<span class="sub">from what its visitors do</span></button>'}${PV.explain ? '<button data-a="why">Why this variant<span class="sub">its intent and the data behind it</span></button>' : ''}<hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
-      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { npOpen(); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'variants') { pvMount(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
+    openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="design">Design system<span class="sub">what Stardust follows on this site; add one</span></button><button data-a="memory">What Stardust remembers<span class="sub">agreed for this site, and yours</span></button>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button>'}${(CV.on && !CV.page) || S.off?.has('variants') ? '' : '<button data-a="improve">Improve this page<span class="sub">what could be better, from what its visitors do; or say what you want</span></button>'}${PV.explain ? '<button data-a="why">Why this variant<span class="sub">its intent and the data behind it</span></button>' : ''}<hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
+      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { npOpen(); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
           // the page from scratch: no read, no tints, no run card, the original page back
           try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
           render(); boot(true); } }; }), $('.more')); };
@@ -3678,8 +3691,9 @@
   $('.op').innerHTML = BARS.replace('width="12" height="12"', 'width="16" height="16"').replace('fill="#ffd98a"', 'fill="currentColor"');
   $('.op').onclick = () => optelStatus();
   $('.opm').onclick = () => { if (S.menu) return closeMenu(); const n = openIssues().length; const here = typeof window.slRedesign === 'function';
-    openMenu(`<button data-o="read">Read<span class="sub">real visits to this page</span></button><button data-o="fix"${RD.canRedesign && here ? '' : ' disabled'}>Fix the page<span class="sub">${!RD.canRedesign ? 'not prepared for this page' : !here ? 'on the site\'s own page' : n ? `${n} open issue${n > 1 ? 's' : ''}` : 'your comments'}</span></button>`,
-      (m) => m.querySelectorAll('[data-o]').forEach((b) => { b.onclick = () => { closeMenu(); if (b.dataset.o === 'read') optelStatus(); else fixesCard(); }; }), $('.opm')); };
+    openMenu(`<button data-o="read">Read<span class="sub">real visits to this page</span></button><button data-o="fix"${!RD.canRedesign || here ? '' : ' disabled'}>Fix the page<span class="sub">${!RD.canRedesign ? 'what could be better, from this page\'s findings' : !here ? 'on the site\'s own page' : n ? `${n} open issue${n > 1 ? 's' : ''}` : 'your comments'}</span></button>`,
+      // (a page with no prepared redesign: Fix the page is Improve this page, the define stage on the page's findings)
+      (m) => m.querySelectorAll('[data-o]').forEach((b) => { b.onclick = () => { closeMenu(); if (b.dataset.o === 'read') optelStatus(); else if (!RD.canRedesign) improveOpen('fix'); else fixesCard(); }; }), $('.opm')); };
   $('.rdz').onclick = () => { if (isDirect()) return S.off?.has('direct') ? closeMenu() : directToggle(); if (S.page?.redesign?.draftUrl) return redesignCard(); if (S.page?.draft && S.page?.run) return directToggle(); closeMenu(); const w = $('.runwrap');
     if ($('.startwrap [data-kind="stardust"]')) return startCard('');
     if (w.firstElementChild) { w.replaceChildren(); return; }
@@ -4285,6 +4299,7 @@
     return new Promise((res) => { const ended = () => { FORWARDED_ENDED_HANDLERS.delete(ended); li.remove(); res(t0); }; if (FORWARDED) FORWARDED_ENDED_HANDLERS.add(ended);
       li.querySelector('[data-sd]').onclick = () => { FORWARDED_ENDED_HANDLERS.delete(ended); li.remove(); const t = t0 + (performance.now() - paused); drClock(c, t); res(t); }; }); }
   async function directRun(ask) { if (forwardedOut || DR.busy) return; DR.busy = true; startCard(''); localStorage.setItem('sl:direct:ask', ask);
+    api('direct/intent', { says: ask }).catch(() => {}); /* (step 11) the direction kept as the page's stated intent, whatever the run replays */
     const r = await api('direct/run', {}).catch((e) => ({ error: e.message })); if (forwardedOut) { DR.busy = false; return; } if (!r.run) { DR.busy = false; return toast(r.error || 'No redesign is prepared for this page.', 4000); }
     const run = r.run;
     // this page keeps only the run; the redesign opens beside it (split view) when the build starts
@@ -5531,7 +5546,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); PG.first = false; try { PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
     CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
     PV.siteRead = pvSiteRead().catch(() => {}); PV.friction = pvFriction(); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return; pvMeasures().catch(() => {});
-    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData();
+    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); PV.dataDone = false; PV.dataP = pvData().finally(() => { PV.dataDone = true; });
     // a request handed from the page (act or ask chose variants): sent once, taken out of the address so a reload does not send it again
     const q = new URLSearchParams(location.search); const handed = (q.get('sl-ask') || '').trim().slice(0, 2000); if (handed) { const n = Number.parseInt(q.get('sl-n') || '', 10) || null; const output = q.get('sl-out') === 'changed-page' ? 'changed-page' : q.get('sl-out') === 'define' ? 'define' : null;
       try { const u = new URL(location.href); for (const k of ['sl-ask', 'sl-n', 'sl-out']) u.searchParams.delete(k); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}${u.hash}`); } catch {}
