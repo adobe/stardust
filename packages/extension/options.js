@@ -67,11 +67,49 @@ $('export').onclick = async () => { say('Reading…'); const [mine, taste] = awa
   const file = { exported: new Date().toISOString(), mine, taste: taste?.error ? null : taste };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); say('Exported: everything of yours, as one file.'); };
-// Delete asks with a second click (within 4 s), as it does everywhere else
+// Delete asks with a second click (within 4 s), as it does everywhere else. Then, when the person wrote things to sites through Stardust
+// (memory/written: drafts and pages in a site's content, branches and pull requests in its code), it shows them and asks once more: remove
+// those too (the background does, with the person's own tokens: writes.js removeWritten), delete only what Stardust holds, or cancel.
+// Everything Stardust holds goes last (memory/forget { all }, asked again while it says there is more), since the list is read from it.
+const el = (tag, text, css) => { const x = document.createElement(tag); if (text != null) x.textContent = text; if (css) x.style.cssText = css; return x; };
+const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+const KIND = { variant: 'a variant', 'new-page': 'a new page', version: 'a version of a page' };
+function showWritten(list) { const box = $('writtenList'); box.replaceChildren();
+  for (const s of list.sites) { box.appendChild(el('div', s.site, 'font-weight:600;margin-top:6px')); const lines = [...s.documents.map((d) => `${d.path} (${KIND[d.kind] || 'a page'})`), ...s.branches.map((b) => `the branch ${b.branch}${b.pr ? ', with its pull request' : ''}`)];
+    for (const t of lines.slice(0, 40)) box.appendChild(el('div', t, 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap')); if (lines.length > 40) box.appendChild(el('div', `and ${lines.length - 40} more`, 'color:#6e6e73')); }
+  $('written').style.display = ''; }
+// what was removed on the sites and what was left there, in words
+function sitesSaid(r) { const out = []; for (const s of r.sites || []) { const docs = s.documents.filter((d) => d.removed).length; const brs = s.branches.filter((b) => b.removed); const pulls = brs.reduce((a, b) => a + (b.pulls || 0), 0);
+    const did = [docs ? n(docs, 'document') : '', brs.length ? n(brs.length, 'branch', 'branches') : '', pulls ? `${n(pulls, 'pull request')} closed` : ''].filter(Boolean);
+    out.push({ site: s.site, text: did.length ? `removed ${did.join(', ')}` : 'nothing removed', left: [...s.documents.filter((d) => d.left).map((d) => `${d.path}: ${d.left}`), ...s.branches.filter((b) => b.left).map((b) => `${b.branch}: ${b.left}`)] }); } return out; }
+function done(lines, bad) { const box = $('wipeDone'); box.replaceChildren(); for (const [t, css] of lines) box.appendChild(el('div', t, css || '')); box.style.display = lines.length ? '' : 'none'; if (bad != null) say(bad, true); }
+// everything Stardust holds, deleted: asked again while the server says there is more; then signed out here too (the server ended the sessions)
+async function forgetAll() { const { board } = await chrome.storage.local.get('board'); let r = null; const sum = {};
+  for (let i = 0; i < 60; i += 1) { r = await ask('memory/forget', { all: true, ...(board ? { board } : {}) }); if (r?.error) return r; for (const [k, v] of Object.entries(r.removed || {})) sum[k] = (sum[k] || 0) + Number(v || 0); if (!r.more) break; }
+  if (r?.more) return { error: 'There was more to delete than one go takes: delete again.' }; chrome.runtime.sendMessage({ type: 'sl-options-auth', signin: false }).catch(() => {}); return { removed: sum }; }
+const heldSaid = (rm = {}) => { const parts = [[rm.threads, 'thread'], [rm.versions, 'list of versions', 'lists of versions'], [rm.sets, 'list of variant sets', 'lists of variant sets'], [rm.memory, 'row of memory', 'rows of memory'], [rm.uploads, 'upload'], [rm.captures, 'capture'], [rm.conversations, 'conversation of a run', 'conversations of runs'], [rm.sessions, 'sign-in'], [rm.browsers, 'browser']]
+  .filter(([k]) => k > 0).map(([k, one, many]) => n(k, one, many)); return parts.length ? parts.join(', ') : 'nothing was kept'; };
+let listShown = null;
+const closeWritten = () => { $('written').style.display = 'none'; listShown = null; };
+async function wipe({ sites }) { for (const b of ['wipeSites', 'wipeOnly', 'wipeCancel', 'wipe']) $(b).disabled = true; const lines = [];
+  try { if (sites) { say('Removing what you wrote to sites…'); const r = await chrome.runtime.sendMessage({ type: 'sl-options-remove-written', shown: listShown }).catch((e) => ({ error: String(e?.message || e) }));
+      if (r?.error) { done([], `Nothing was removed or deleted: ${r.error}`); return; }
+      for (const s of sitesSaid(r)) { lines.push([`On ${s.site}: ${s.text}.`, 'font-weight:600;margin-top:6px']); for (const t of s.left) lines.push([`Left there: ${t}`, 'color:#d93025']); }
+      // a sign-in or a token that is missing stops here, with nothing of Stardust's own deleted: the list is still there to try again
+      if (r.needs?.length) { const why = [r.needs.includes('adobe') ? 'sign in again (Stardust keeps your Adobe sign-in only while the browser is open)' : '', r.needs.includes('github') ? 'give the extension your GitHub token' : ''].filter(Boolean).join(', and ');
+        const again = await ask('memory/written'); if (Array.isArray(again?.sites) && again.sites.length) { listShown = again; showWritten(again); }
+        done(lines, `Not everything could be removed on the sites: ${why}, then remove again; or delete only what Stardust holds. Nothing Stardust holds was deleted yet.`); return; } }
+    say('Deleting what Stardust holds…'); const f = await forgetAll(); if (f.error) { done(lines, `Not deleted: ${f.error}`); return; }
+    closeWritten(); lines.push([`In Stardust: ${heldSaid(f.removed)}, deleted. What is agreed for a site stays the site's.`, 'font-weight:600;margin-top:6px']);
+    done(lines); say(sites ? 'Everything of yours is deleted, and what you wrote to sites is removed as said below. You are signed out.' : 'Everything Stardust holds of you is deleted. You are signed out.'); }
+  finally { for (const b of ['wipeSites', 'wipeOnly', 'wipeCancel', 'wipe']) $(b).disabled = false; } }
 let sure = 0; let sureT = 0;
 $('wipe').onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.now(); $('wipe').textContent = 'Delete everything of yours: sure?'; clearTimeout(sureT); sureT = setTimeout(() => { sure = 0; $('wipe').textContent = 'Delete everything of yours'; }, 4000); return; }
-  sure = 0; clearTimeout(sureT); $('wipe').textContent = 'Delete everything of yours'; say('Deleting…'); const r = await ask('memory/forget', { all: true });
-  say(r?.error ? `Not deleted: ${r.error}` : 'Everything of yours is deleted. What is agreed for a site stays the site\'s.', !!r?.error); };
+  sure = 0; clearTimeout(sureT); $('wipe').textContent = 'Delete everything of yours'; done([]); say('Reading what you wrote to sites…'); const list = await ask('memory/written');
+  // (a server from before this list existed, or one that cannot tell: what Stardust holds is deleted, as before)
+  if (!Array.isArray(list?.sites) || !list.sites.length) { if (list?.error && /sign in/i.test(list.error)) { say(`Not deleted: ${list.error}`, true); return; } await wipe({ sites: false }); return; }
+  listShown = list; showWritten(list); say('Nothing is deleted yet: say what goes.'); };
+$('wipeSites').onclick = () => wipe({ sites: true }); $('wipeOnly').onclick = () => wipe({ sites: false }); $('wipeCancel').onclick = () => { closeWritten(); done([]); say('Nothing was deleted.'); };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.auth) yours(); }); yours();
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });

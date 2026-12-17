@@ -43,7 +43,7 @@ import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
-import { branchOf as siteBranchOf } from './site-write.mjs';
+import { branchOf as siteBranchOf, versionOf as siteVersionOf } from './site-write.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
 import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
@@ -163,7 +163,21 @@ async function keepStatus(ctx, page, url, { changes, ...rest }) { if (!changes.l
 // path under its folder, and its address on that branch (site-write.mjs versionOf)
 const versionOfBody = (x) => { if (!x || typeof x !== 'object') return null; const slug = String(x.slug || ''), branch = String(x.branch || ''), path = String(x.path || ''), url = String(x.url || '');
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || branch !== `sl-${slug}` && branch !== '' || !path.startsWith(`/${slug}/`) || !/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.page\//.test(url)) return null;
-  return { slug, branch: branch || null, path: clip(path, 300), url: clip(url, 400), ...(typeof x.site === 'string' ? { site: clip(x.site, 120) } : {}) }; };
+  return { slug, branch: branch || null, path: clip(path, 300), url: clip(url, 400) }; };
+// What a client says was written to a site is kept only when the server itself knows it to be the place: the request's own site (the same
+// organisation and site, on any of its branches or hosts), and the document the set, the thread or the version itself names. What a script
+// of the page says is never taken for where something was written: "Delete everything of yours" later removes what is recorded here
+// (retention.mjs writtenBy), with the person's own access.
+export const docPathOf = (p) => { const s = String(p || ''); return s.endsWith('/') ? `${s}index` : s.replace(/\.html$/, ''); };
+export const writtenAt = (url, href, doc) => { const a = edsOf(String(url || '')); const b = /^https:\/\//.test(String(href || '')) ? edsOf(String(href)) : null; return !!a && !!b && a.org === b.org && a.site === b.site && b.doc === docPathOf(doc); };
+// a branch named as Stardust names its own; a pull request of the request's own site's repository
+const OWN_BRANCH = /^sl-[A-Za-z0-9._-]{1,77}$/;
+const ownPull = (url, pr) => { const e = edsOf(String(url || '')); return !!e && typeof pr === 'string' && new RegExp(`^https://github\\.com/${e.org}/${e.site}/pull/\\d+$`).test(pr); };
+// a version's place as the server derives it, from the version's name and the request's page (site-write.mjs versionOf, which names it for
+// whoever writes it): what the body says must be that place, on the request's own site
+const versionAt = (url, body, v) => { const here = edsOf(String(url || '')); const said = versionOfBody(body); if (!here || !said) return null; let page = '/'; try { page = new URL(url).pathname.replace(/\.html$/, '') || '/'; } catch {}
+  const name = String(body.name || v?.title || v?.slug || ''); const is = (want) => want.slug === said.slug && want.path === said.path && (!said.branch || said.branch === want.branch);
+  return [name, name.trim()].some((n) => is(siteVersionOf(here, clip(n, 80) || 'a changed page', page))) && writtenAt(url, said.url, said.path) ? said : null; }; /* the name cut as the extension cuts it, or as a server's own write does */
 // a look's or a block's plan on a block's board, as D4's plan says a change: its kind, and the findings it cites (only the run's own; none
 // with findings given: a design choice)
 const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
@@ -1445,7 +1459,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const bad = timed(ctx, 'codeFindings', () => codeFindings({ revisions: [{ block, ops }] })); if (bad.length) return err(`This behaviour cannot be drawn or saved: ${bad.slice(0, 3).join('; ')}.`, 400);
     return ok({ js: replaySnippet(block, ops) }); }
   if (route === 'block/written') { const site = url ? siteOf(url, ctx.profiles) : null; const block = String(body.block || ''); if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
-    if (typeof body.branch !== 'string' || !/^sl-[a-z0-9-]{1,60}$/.test(body.branch)) return err('The block\'s branch (sl-…).'); const pr = typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr) ? body.pr : null;
+    if (typeof body.branch !== 'string' || !/^sl-[a-z0-9-]{1,60}$/.test(body.branch)) return err('The block\'s branch (sl-…).');
+    if (body.pr != null && body.pr !== '' && !ownPull(url, body.pr)) return err('That is not a pull request of this page\'s site: nothing was recorded.', 400); const pr = typeof body.pr === 'string' && body.pr ? body.pr : null;
     const via = body.via === 'browser' ? 'browser' : 'server'; const key = `blockcode:${site}:${block}`; await ctx.store.put(key, { branch: body.branch, ...(pr ? { pr } : {}), via, at: now() });
     const looks = (Array.isArray(body.looks) ? body.looks : []).filter((c) => typeof c === 'string' && LOOK.test(c)).slice(0, 12); const why = `its code on ${body.branch}${pr ? ', a pull request for the site\'s code owner' : ''}`;
     const changes = [...looks.map((c) => ({ ...lookChange({ block, class: c }), status: 'saved', why })), ...(Array.isArray(body.revisions) && body.revisions.length ? [{ on: `block:${block}`, what: `the ${block} block, revised`, kind: 'design', block, status: 'saved', why }] : [])];
@@ -1558,14 +1573,21 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     // saved: no longer a draft; who wrote it (the extension's background with the person's tokens, or this server), its code's branch and
     // pull request for the site's code owner
     const via = body.via === 'browser' ? 'browser' : 'server';
-    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { if (v.url !== urls[v.path]) v.savedAt = now(); v.url = urls[v.path]; v.via = via; delete v.draft; }
-    if (typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,80}$/.test(body.branch)) { set.branch = body.branch; set.codeVia = via; } if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr;
+    // (where: only an address on this request's own site, at the variant's own path, a branch named as Stardust's, a pull request of the
+    // site's repository; anything else is refused, and nothing of the call is recorded)
+    const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; const here = edsOf(url);
+    for (const v of set.variants) if (urls[v.path] != null && !writtenAt(url, urls[v.path], v.path)) return err(`That is not where ${clip(v.path, 200)} is on this page's site: nothing was recorded.`, 400);
+    if (body.branch != null && body.branch !== '' && !(here && typeof body.branch === 'string' && OWN_BRANCH.test(body.branch))) return err('That is not a branch Stardust makes on this page\'s site: nothing was recorded.', 400);
+    if (body.pr != null && body.pr !== '' && !ownPull(url, body.pr)) return err('That is not a pull request of this page\'s site: nothing was recorded.', 400);
+    const ver = set.output === 'changed-page' && body.version != null ? versionAt(url, body.version, set.variants[0]) : null;
+    if (set.output === 'changed-page' && body.version != null && !ver) return err('That is not where a version of this page is kept on its site: nothing was recorded.', 400);
+    for (const v of set.variants) if (typeof urls[v.path] === 'string') { if (v.url !== urls[v.path]) v.savedAt = now(); v.url = urls[v.path]; v.via = via; delete v.draft; }
+    if (typeof body.branch === 'string' && body.branch) { set.branch = body.branch; set.codeVia = via; } if (typeof body.pr === 'string' && body.pr) set.pr = body.pr; if (here) set.site = `${here.org}/${here.site}`;
     // a changed page saved as a version of the page (its sl-* branch and DA folder): the set keeps where, and the page's versions list it
-    const ver = set.output === 'changed-page' ? versionOfBody(body.version) : null;
     if (ver) { const v = set.variants[0]; if (v) { if (v.url !== ver.url) v.savedAt = now(); v.url = ver.url; v.via = via; delete v.draft; } set.version = { ...ver, via, at: now() };
       const views = await loadViews(ctx, pid); const was = views.find((x) => x.kind === 'changed' && x.setId === set.id);
       const view = was || { id: mkId('v'), kind: 'changed', setId: set.id, name: clip(body.version.name || v?.title || 'A changed page', 60), patches: [] };
-      Object.assign(view, { at: now(), eds: { status: 'done', url: ver.url, slug: ver.slug, branch: ver.branch, site: ver.site, at: now(), save: mkId('s') } });
+      Object.assign(view, { at: now(), eds: { status: 'done', url: ver.url, slug: ver.slug, branch: ver.branch, at: now(), save: mkId('s') } });
       if (!was) views.push(view); await saveViews(ctx, pid, views); }
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set);
     // saved: the drafts this call wrote to DA, and, when it says their code was written (code: true, Save code), the set's looks and blocks
@@ -1596,7 +1618,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const { html, ...rest } = np.e.newPage; return ok({ threadId: np.t.id, ...rest, html, blocks: newPageBlocks(np.t, np.e) }); }
   if (route === 'page/written') { const bad = needPage(); if (bad) return bad; if (!/^https:\/\/[^\s"'<>]{4,600}$/.test(String(body.href || ''))) return err('Where the page was written: its address (href).');
     const threads = await loadThreads(ctx, pid); const np = newPageIn(threads, body.threadId); if (!np) return err('That new page is not there any more.', 404);
-    np.e.newPage.written = { url: String(body.href), ...(typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(body.branch) ? { branch: body.branch } : {}), via: body.via === 'browser' ? 'browser' : 'server', at: now() }; await saveThreads(ctx, pid, threads);
+    // (only at the path this server planned the new page at, on this request's own site; its branch one named as Stardust's)
+    if (!writtenAt(url, body.href, np.e.newPage.path)) return err(`That is not where the new page ${clip(np.e.newPage.path, 200)} is on this page's site: nothing was recorded.`, 400);
+    if (body.branch != null && body.branch !== '' && !(typeof body.branch === 'string' && OWN_BRANCH.test(body.branch))) return err('That is not a branch Stardust makes on this page\'s site: nothing was recorded.', 400);
+    { const here = edsOf(url); np.e.newPage.written = { url: String(body.href), ...(typeof body.branch === 'string' && body.branch ? { branch: body.branch } : {}), site: `${here.org}/${here.site}`, via: body.via === 'browser' ? 'browser' : 'server', at: now() }; } await saveThreads(ctx, pid, threads);
     // saved: the page (written to DA), and its new blocks when their branch was written
     const p0 = np.e.newPage.path; await keepStatus(ctx, page, url, { action: 'new-page', step: 'save', scope: { path: p0, from: pathOf(url) }, ref: { thread: np.t.id },
       changes: [{ on: `page:${p0}`, what: `the new page ${p0}${np.e.newPage.title ? `, "${np.e.newPage.title}"` : ''}`, kind: 'page', status: 'saved' }, ...(np.e.newPage.written.branch ? (np.e.newPage.blocks || []).map((b) => ({ ...blockChange({ name: b }), what: '', status: 'saved', why: `its code on ${np.e.newPage.written.branch}` })) : [])] });

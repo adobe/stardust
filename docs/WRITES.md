@@ -29,6 +29,14 @@ The composition is the server's own (`packages/server/src/site-write.mjs`: branc
 in the design system's contracts, the commit, the pull request's words), copied into the extension's `shared/` by its build: both paths write
 the same thing.
 
+## Removing what was written
+
+The same background removes what a person wrote, when they delete everything of theirs and say so (`removeWritten`, asked by the
+extension's options page only; `RETENTION.md`, "Removed by the extension"): a draft's preview and document, a Stardust branch and its pull
+request, with the same two tokens going to the same hosts. Nothing published is touched, and no branch Stardust did not make. A document
+is removed only when its address is on the site it is listed under and is the document its listed path names; a pair that does not match
+is left, with why.
+
 ## The tokens
 
 - **The server keeps no Adobe token**: a session says who, nothing more. Where a deployment's server writes as the person (the fallback
@@ -47,6 +55,17 @@ the same thing.
 in a page of the extension the site's page cannot read or click. Only a yes there gives a grant; the other operations refuse without one
 (`not_confirmed`). A build without such a plugin writes nothing itself.
 
+For new code the plan carries what each file gets (`plan.code.parts`, from `site-write.mjs` `codeParts`: a new file whole, for a file the
+site has what is added to it, and whether it is a script), made from the very blocks, looks and revisions the grant's digest pins. A card
+can so flag every script the save adds or changes, new ones told from changed ones, and let the person read what will be written before
+they say yes: a script runs in the browser of everyone who opens a page that uses it.
+
+## Nothing merges itself
+
+A write to a site's repository is a commit on a branch of Stardust's own (`sl-…`, made, or moved only when Stardust made it) and, for a
+set's code, a block's, rules and a design system, a pull request for the site's code owner. No write merges a pull request, asks for one
+to merge itself, or moves the site's own branch: `packages/server/test/code-parts.test.mjs` pins the calls each write makes to GitHub.
+
 ## The fallback, and the server told
 
 The overlay asks the server to write (`pages/write`, `pages/code`, in a deployment that has them) when the background answers `no_site` (a
@@ -58,3 +77,7 @@ to sign in again and offers the way. A server asked to write with a session alon
 After a write from the browser the overlay records it on the server, as after the server's own: `variants/written` (the drafts written and
 where they open; a set's branch and pull request) and `page/written` (where the new page opens, its branch), each with `via: 'browser'` or
 `'server'`. A set's code written again after a review stays on the server's path, without a card.
+
+The server keeps of these only what it knows to be the place: an address on the request's own site, at the variant's own path, the new
+page's planned path or the version's derived place; a branch named `sl-…`; a pull request of the site's repository. Another address, path,
+branch or pull request is refused with a 400 and nothing of the call is recorded (`RETENTION.md`, "What a person wrote to sites").
