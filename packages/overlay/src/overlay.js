@@ -1236,7 +1236,8 @@
       const k = set.variants.length; say(`<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
     finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; pvFrames(); xrAskBarScope(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
-  const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
+  // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
+  const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe:last-of-type'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
   const pvMeasured = (key, label) => { const w = pvWin(key); return w ? measureArea(w.document.querySelector('main') || w.document.body, label) : []; };
   // what is measured on a variant and not on the original (what the original shows too is the site's own, not the variant's)
   const pvNew = (findings, slug) => { const own = new Set(pvMeasured('original', slug)); return findings.filter((f) => !own.has(f)); };
