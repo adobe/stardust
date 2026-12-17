@@ -91,6 +91,26 @@ a model's reading (`packages/server/src/coverage.mjs`, `design/draft/coverage`, 
   (measured, to look at, in the system itself, on no page type); the top bar counts what there is to look at. The words in full are in the
   menu's Design system: each draft's Coverage lists the counts, the system's own checks, the blocks on no page type and each thing to look at.
 
+## A page migrated
+
+Any page the creator opens, and each page type's example, migrated by Stardust Live itself (`packages/server/src/migrate.mjs`, the routes
+`design/draft/migrate` and `design/draft/page*`): its document rewritten for the draft, drawn as a draft with the draft's code, checked like
+any draft; the site's documents are never written.
+
+- **The rewrite**: one model call (task `stardust.migrate`, streamed: a whole page is a long answer) reads the draft (its `DESIGN.md`, its
+  blocks' contracts and their looks), the site's blocks and the page's document as authored (read by the browser in the page's own site,
+  else by the server), and answers the document rewritten in the site's authoring format (blocks replaced or renamed, the looks and section
+  styles it must name, content recomposed where the system needs it) and a line for each thing it changed.
+- **Checked in code**: the shape of a page Stardust writes (nothing in it that runs), the blocks it names are the system's or the site's,
+  the page's sentences, pictures and links all still there, at most a tenth of its words new. Where it is drawn on the board, measured as
+  coverage measures (decorated, nothing spilling, text readable on its ground).
+- **Kept with the draft** (D1 `draft_pages`, the store's keys without a database): one per page, for the draft's version it was made for
+  (said when the draft has moved on), a draft until the creator **approves** it; an approved example goes with the design branch (below).
+- **Drawn**: on the project's board, under its page type (its own band, between the page types and the blocks), the page's frame with the
+  migrated document drawn in it by the site's code and the draft's CSS after it; its state an icon (approved, needs review, draft), its
+  words in the tooltip; its tools: Open (in a tab of its own, `?sl-mig=<draft>:<path>`, the page drawn as migrated), Approve, Delete. A page
+  type's tools add "Migrate its page". On a page, with a project open, the menu has "Migrate this page": migrated, then drawn there.
+
 ## Still to come
 
-Pages migrated as drafts, and the push to a design branch with the approved examples and the prompt for the whole-site run.
+The push to a design branch with the approved examples, and the prompt for the whole-site run.

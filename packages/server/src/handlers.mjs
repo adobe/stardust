@@ -45,6 +45,7 @@ import { scopeOps } from './scope.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
 import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
+import { MIGRATE_SYSTEM, migrateBrief, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
@@ -1060,6 +1061,36 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           await drafts.saveCoverage(site, id, { version: v, at: now(), cells: body.cells.slice(0, 600).map(cellOf).filter(Boolean) }); }
         let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
         const where = rec?.where || {}; return ok({ coverage: coverageOf({ draft: d, types: pageTypesOf({ context, site: rec }).types, siteBlocks: Object.keys(where).filter((n) => !/^(section-)?metadata$/.test(n) && where[n]?.length), measured: await drafts.coverage(site, id) }) }); }
+      // A page migrated to the draft (migrate.mjs; decision 19): design/draft/migrate { id, path, html? } (html: the page's document as the
+      // browser read it, else read here) → its document rewritten for the draft by one model call, checked in code, kept with the draft (never
+      // written to the site); design/draft/pages { id } → the pages migrated (no documents); design/draft/page { id, path } → one, with its
+      // document; design/draft/page/approve { id, path, approved }; design/draft/page/drawn { id, path, version, findings } (the board's
+      // measure where it is drawn); design/draft/page/remove { id, path }
+      if (route.startsWith('design/draft/page') || route === 'design/draft/migrate') { const path = String(body.path || '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/';
+        if (route === 'design/draft/pages') { return ok({ pages: (await drafts.pages(site, id)).map(migrationMeta) }); }
+        if (!MIG_PATH.test(path) || path.length > 200) return err('A page of the site, by its path.', 400);
+        if (route === 'design/draft/migrate') { if (!ctx.llm) return err('Migrating a page needs the model (no model key on this server).', 503); const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404);
+          let original = typeof body.html === 'string' && body.html.length < 400000 ? body.html : null;
+          if (!original) { try { const r = await globalThis.fetch(`${new URL(url).origin}${path === '/' ? '/index' : path}.plain.html`, { signal: AbortSignal.timeout(8000) }); if (r.ok) original = await r.text(); } catch {} }
+          if (!original || !/<div/i.test(original)) return err(`The page ${path} could not be read: open it and migrate it from there.`, 409);
+          const rec = await siteRecord(ctx.store, url).catch(() => null); const siteBlocks = Object.keys(rec?.where || {}); const systemBlocks = Object.keys(d.files).filter((f) => /^components\/[a-z0-9-]+\.json$/.test(f)).map((f) => f.slice(11, -5));
+          // (streamed: a whole page's document is a long answer, which the model's API asks to be streamed)
+          let answer; try { const req = { ...params(ctx, 'stardust.migrate'), system: MIGRATE_SYSTEM, messages: [{ role: 'user', content: migrateBrief({ draft: d, html: original, path, siteBlocks }) }] }; let text = '';
+            if (typeof ctx.llm.messages.stream === 'function') { for await (const e of ctx.llm.messages.stream(req)) if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') text += e.delta.text; }
+            else { const r = await ctx.llm.messages.create(req); text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); }
+            answer = migrationOf(text); } catch (er) { return err(`Stardust could not migrate the page: ${clip(er?.message || er, 200)}`, 502); }
+          if (answer.error) return err(answer.error, 502); let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {}
+          const type = pageTypesOf({ context, site: rec }).types.find((t) => t.example === path)?.name;
+          const m = { path, version: d.version, at: now(), by, status: 'draft', html: answer.html, notes: answer.notes, checks: migrationChecks({ original, html: answer.html, systemBlocks, siteBlocks }), drawn: [], ...(type ? { type } : {}) };
+          await drafts.savePage(site, id, m); if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: [{ what: `${d.name}: ${path} migrated, a draft${type ? ` (the ${type} example)` : ''}`, kind: 'page', status: 'made' }] });
+          return ok({ page: { ...migrationMeta(m), html: m.html } }); }
+        const m = await drafts.page(site, id, path); if (!m) return err('That page is not migrated to this draft.', 404);
+        if (route === 'design/draft/page') return ok({ page: { ...migrationMeta(m), html: m.html } });
+        if (route === 'design/draft/page/approve') { const n = { ...m, status: body.approved === false ? 'draft' : 'approved', approvedBy: body.approved === false ? undefined : by, at: now() }; await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
+        if (route === 'design/draft/page/drawn') { if (Number(body.version) !== m.version) return ok({ page: migrationMeta(m), stale: true }); const n = { ...m, drawn: (Array.isArray(body.findings) ? body.findings : []).map((f) => clip(String(f), 300)).slice(0, 20) };
+          await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
+        if (route === 'design/draft/page/remove') { await drafts.dropPage(site, id, path); return ok({ removed: path }); }
+        return err('No such route.', 404); }
       // a request in the project (act or ask's design-system reach, the project open): one model call answers the changes, written as a version
       if (route === 'design/draft/ask') { const text = clip(String(body.text || '').trim(), 4000); if (!text) return err('Say what you would like.'); if (!ctx.llm) return err('The project needs the model (no model key on this server).', 503);
         const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404); let answer;
