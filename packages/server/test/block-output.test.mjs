@@ -76,6 +76,19 @@ describe('the block output on its board', () => {
     assert.equal((await post(ctx, 'block/written', { block: 'cards', branch: 'main' })).status, 400, 'never the site\'s own branch'); });
 });
 
+describe('a block\'s behaviour asked on its board', () => {
+  const runWith = async (args, level) => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, [{ kind: 'change', args }]);
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {}; const said = [];
+    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'tapping a card follows its link', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level, block: 'cards', canvas: 'cards', own: [], looks: [] } })));
+    for (const e of (await stored(ctx)).find((x) => x.id === 't_1').entries) said.push(e); return said; };
+  const js = "document.querySelectorAll('.cards li').forEach((li) => { const a = li.querySelector('a'); if (a) li.addEventListener('click', () => a.click()); });";
+  test('a revision\'s behaviour (change with js) at every block of the name: a script op beside its CSS, checked; at one instance, or not finding its blocks, refused', async () => {
+    let es = await runWith({ note: 'The whole card follows its link', css: '', js }, 'block'); const pr = es.find((e) => e.proposal)?.proposal; assert.ok(pr, JSON.stringify(es.map((e) => e.text)));
+    assert.deepEqual(pr.ops.map((o) => o.op), ['script']); assert.equal(pr.ops[0].js, js);
+    es = await runWith({ note: 'x', css: '', js }, 'element'); assert.ok(!es.some((e) => e.proposal), 'one instance: a behaviour is for every block of the name');
+    es = await runWith({ note: 'x', css: '', js: "document.querySelectorAll('li').forEach(() => {});" }, 'block'); assert.ok(!es.some((e) => e.proposal), 'it must find its blocks by their class'); });
+});
+
 describe('a block\'s code', () => {
   const files = { 'blocks/cards/cards.css': '.cards { display: grid; }\n', 'design/components/cards.json': JSON.stringify({ name: 'cards', looks: [] }), 'design/components/cards.md': '# Cards\n' };
   const gh = (asked) => async (m, p, body) => { asked.push([m, p, body]); if (p.endsWith('/git/ref/heads/main')) return { object: { sha: 'base1' } }; if (p.endsWith('/git/commits/base1')) return { tree: { sha: 'tree0' } };

@@ -357,7 +357,12 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const ids = [...new Set(String(args.replaces || '').match(/\bc\d+\b/g) || [])].map((l) => (doc.mine || []).find((m) => m.label === l)?.id).filter(Boolean);
       same = t.entries.filter((e) => e.proposal && ids.includes(e.proposal.id) && !e.proposal.replacedBy);
       if (args.title) { const tt = clip(String(args.title).replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; } }
-    else { reach = doc.reach || null; ops = scopeOps([{ op: 'style', css }], reach); }
+    else { reach = doc.reach || null; ops = css.trim() || !args.js ? scopeOps([{ op: 'style', css }], reach) : [];
+      // a behaviour of the block (the block output: a revision's JS), for every block of the name: checked as a look's script is; it is replayed in
+      // the block's own module when its code is saved (site-write.mjs)
+      const js = String(args.js || '').trim(); if (js) { if (reach?.level !== 'block') return { text: 'A behaviour is made for every block of the name: choose that reach on the card. Nothing changed.' };
+        const why = scriptFindings(js); if (why.length) return { text: `The behaviour cannot run: ${why.join('; ')}. Nothing changed.` };
+        if (!new RegExp(`\\.${String(doc.block || '').replace(/[-.]/g, (m) => `\\${m}`)}(?![\\w-])`).test(js)) return { text: `The behaviour must find its blocks by .${doc.block}. Nothing changed.` }; ops = [...ops, { op: 'script', js }]; } }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
     const ck = checkOps(ops, await pack(doc), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
