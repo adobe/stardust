@@ -21,6 +21,7 @@ import { memoryWith } from '../src/memorydb.mjs';
 import { recordOf } from '../src/records.mjs';
 import { contentRead, readNow, personalId, personalStore, siteKey, checkable, reachOf, reachWords, GLOBAL, READ_FRESH, READ_RECHECK } from '../src/site-access.mjs';
 import { dropSiteContent, forgetEverything } from '../src/retention.mjs';
+import { sharedKeyOk, keyFor } from '../src/optel.mjs';
 import { makeCtx, memStore, seedThread, URL_ATTEND, PID } from './helpers.mjs';
 
 const REPO = 'example/demo'; const HOST = 'main--demo--example.aem.page';
@@ -134,6 +135,15 @@ describe('the reach of a request', () => {
   });
 });
 
+describe('a shared usage data key is for the request\'s reach (optel.mjs sharedKeyOk)', () => {
+  test('two people: the one in the shared reach may read with it and share one; the one in a personal reach may not', async () => {
+    assert.equal(await sharedKeyOk({ user: PEOPLE.ana, reach: { shared: true, me: 'me~a' } }, URL_ATTEND), true); assert.equal(await sharedKeyOk({ user: PEOPLE.ben, reach: { shared: false, me: 'me~b' } }, URL_ATTEND), false);
+    assert.equal(await sharedKeyOk({ user: { via: 'anonymous' }, reach: { shared: true, why: 'no-people', me: '' } }, URL_ATTEND), true, 'with no people, as before');
+    assert.equal(await sharedKeyOk({ user: PEOPLE.ana }, URL_ATTEND), true, 'a host outside a request: someone is signed in'); assert.equal(await sharedKeyOk({}, URL_ATTEND), false);
+    assert.equal(await sharedKeyOk({ user: PEOPLE.ben, reach: { shared: false }, sharedKeyOk: async () => true }, URL_ATTEND), true, 'a context\'s own answer (a test\'s) stands');
+  });
+});
+
 describe('a person\'s own store', () => {
   test('every key of a site\'s data is kept as the person\'s; what is not a site\'s data, and their own browser space\'s keys, stay as they are', async () => {
     const me = await personalId('U_BEN'); assert.match(me, /^me~[0-9a-f]{32}$/); assert.notEqual(me, await personalId('U_ANA')); assert.equal(await personalId(''), '');
@@ -210,9 +220,11 @@ for (const db of [false, true]) describe(`who sees a site's data (${db ? 'with a
     assert.equal((await body(ctx, 'cy', 'design/state')).from, 'upload'); assert.notEqual((await body(ctx, 'ben', 'design/state')).from, 'upload');
     assert.equal((await body(ctx, 'cy', 'site/read')).record?.content?.length ?? (await body(ctx, 'cy', 'site/read')).content?.length ?? 1, 1);
     assert.deepEqual((await body(ctx, 'cy', 'skills')).skills.map((s) => s.id), ['survey']); assert.deepEqual((await body(ctx, 'ben', 'skills')).skills, []);
-    assert.equal((await body(ctx, 'ana', 'optel/access')).key, 'k'.repeat(36)); const nokey = await body(ctx, 'ben', 'optel/access'); assert.equal(nokey.key, undefined); assert.equal(nokey.error, 'nokey');
-    // a key is kept only for the page's own data source, whoever asks
-    assert.equal((await as(ctx, 'ana', 'optel/key', { domain: 'www.another-site.example', key: 'k'.repeat(36) })).status, 400);
+    // the usage data key shared with the site: there for those who can read the site (sharedKeyOk is the request's reach), not for Ben
+    assert.equal((await body(ctx, 'ana', 'optel/source')).hasKey, true); assert.equal((await body(ctx, 'cy', 'optel/source')).hasKey, true); assert.equal((await body(ctx, 'ben', 'optel/source')).hasKey, false);
+    assert.equal(await keyFor({ store: ctx.store.shared || ctx.store, reach: { shared: true, me: 'x' }, user: PEOPLE.ana }, URL_ATTEND, { domain: HOST }), 'k'.repeat(36));
+    assert.equal(await keyFor({ store: ctx.store.shared || ctx.store, reach: { shared: false, me: 'x' }, user: PEOPLE.ben }, URL_ATTEND, { domain: HOST }), null, 'even over the shared store, a personal reach reads with no shared copy');
+    assert.equal((await as(ctx, 'ben', 'optel/key', { domain: HOST, key: 'k'.repeat(36) }, { from: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' })).status, 403, 'and Ben cannot share one with the site');
   });
   test('a redesign\'s drafts: the site\'s for those who can read it; Ben\'s list is empty, he cannot open theirs by its id, and his own stays his', async () => {
     const ctx = await start(); await as(ctx, 'ana', 'design/upload', { files: FILES });
