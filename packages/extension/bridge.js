@@ -19,6 +19,8 @@
   // from the background: the split partner's messages, and this page's zoom
   chrome.runtime.onMessage.addListener((m) => { if (m?.__slBoard) window.postMessage({ __sl: 'board' }, '*'); if (m?.__slFollowed) window.postMessage({ __sl: 'followed', data: m.__slFollowed }, '*'); if (m?.__slFrameSaved) window.postMessage({ __sl: 'frame-saved', data: m.__slFrameSaved }, '*'); if (m?.__slRelay) window.postMessage({ __sl: 'relay', data: m.__slRelay }, '*'); if (m?.__slZoom) window.postMessage({ __sl: 'zoom', z: m.__slZoom }, '*'); if (m?.__slSplit != null) window.postMessage({ __sl: 'split', on: !!m.__slSplit }, '*'); if (m?.__slAuth) window.postMessage({ __sl: 'auth', me: m.__slAuth.me || null }, '*'); if (m?.__slConfirm) window.postMessage({ __sl: 'confirm', src: m.__slConfirm.src || '', close: !!m.__slConfirm.close }, '*');
     // the usage data key's page is done (a key kept, shared or removed for this page's data): the overlay reads again; never the key itself
+    // what the extension has to say to the person on this page (a site it was not given): a toast of the overlay's
+    if (typeof m?.__slNotice === 'string') window.postMessage({ __sl: 'notice', text: m.__slNotice.slice(0, 400) }, '*');
     if (m?.__slKey) window.postMessage({ __sl: 'key', domain: String(m.__slKey.domain || '').slice(0, 253), removed: !!m.__slKey.removed, cancelled: !!m.__slKey.cancelled }, '*'); });
   // a save on this page: every other tab with the overlay rereads the board
   window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'board-changed') return; if (!port) connect(); port.postMessage({ boardChanged: true }); });
