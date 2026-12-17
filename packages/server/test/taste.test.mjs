@@ -22,7 +22,9 @@ import { recordOf } from '../src/records.mjs';
 import { traitsOfChange, traitsOfLines, traitsOfCss, tendencies, contradictions, tasteLines, answerOf, signalsOf, PROPOSE, UNUSED } from '../src/taste.mjs';
 import { makeCtx, URL_ATTEND, PID, seedThread } from './helpers.mjs';
 
-const DAY = 86400e3; const at = (daysAgo) => new Date(Date.now() - daysAgo * DAY).toISOString();
+// (one clock for the whole file: signals made a moment apart would otherwise differ by a millisecond now and then, and tendencies are
+// listed by their latest signal, so two meant to be of the same instant came out in either order)
+const DAY = 86400e3; const NOW = Date.now(); const at = (daysAgo) => new Date(NOW - daysAgo * DAY).toISOString();
 const sig = (trait, page, { block = 'cards', polarity = 1, site = 'a.example', daysAgo = 1, n = page } = {}) => signalsOf({ traits: [trait], source: 'edit', ref: `e_${n}_${Math.random().toString(36).slice(2, 6)}`, block, site, page, polarity, at: at(daysAgo) })[0];
 
 describe('taste: traits read from what the person did', () => {

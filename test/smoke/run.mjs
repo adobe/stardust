@@ -344,17 +344,55 @@ async function demo(browser) {
       const rel = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="./media_0a1b2c.jpg" alt="a"></p></div><div><p><img src="media_0d0e0f.png" alt="b"></p></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); return [...m.querySelectorAll('picture > img')].map((i) => i.getAttribute('src')); });
       if (rel.length !== 2 || !rel[0].startsWith('/media_0a1b2c.jpg?width=750') || !rel[1].startsWith('/media_0d0e0f.png?width=750')) throw new Error(`relative pictures drawn as ${JSON.stringify(rel)}`); });
-      // a thin page: no audience large and certain enough is said, the few listed as few; a brief's clicks are only readable ones
+    await step('a thin page: no audience large and certain enough is said, the few listed as few; a brief\'s clicks are only readable ones', async () => {
       const brief = await page.evaluate(() => window.__slPvBrief({ source: { domain: 'www.example.com', path: '/sg' }, facts: { sampled: 100, views: 1000 }, skill: { id: 'cohorts' },
         audiences: [{ id: 'first', label: 'First visit on a phone', share: 0.6, lowSample: true, topClicks: [{ label: '#ensAcceptAll', share: 0.3 }, { label: 'Find a station', share: 0.2 }] }, { id: 'none', label: 'Everyone else', share: 0.4 }] }));
-      if (!/^Too few visits to size audiences here \(100 sampled in 30 days\)/.test(brief || '') || !/First visit on a phone \(few\)/.test(brief) || /ensAcceptAll/.test(brief) || !/Find a station/.test(brief)) throw new Error(`the brief on a thin page: ${brief}`);
+      if (!/^Too few visits to size audiences here \(100 sampled in 30 days\)/.test(brief || '') || !/First visit on a phone \(few\)/.test(brief) || /ensAcceptAll/.test(brief) || !/Find a station/.test(brief)) throw new Error(`the brief on a thin page: ${brief}`); });
+    // The pill's single keys (FEEDBACK F22; DESIGN.md, Tooltips): each does what its button does; none while a field has the focus, a
+    // modifier is held or Stardust is closed; a key Stardust takes does not reach the page's own listeners
+    await step('the pill\'s keys: Select V, Comments C, The board B, Usage data D, Close Esc; not in a field, not with a modifier, not when closed; the page keeps its own keys then', async () => {
+      const open = async (url) => { await page.goto(url); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.bar').waitFor({ timeout: 15000 });
+        await page.evaluate(() => { window.__pageKeys = []; for (const t of ['keydown', 'keypress', 'keyup']) document.addEventListener(t, (e) => window.__pageKeys.push(`${t}:${e.key}`)); if (!document.getElementById('site-field')) { const i = document.createElement('input'); i.id = 'site-field'; i.style.cssText = 'position:fixed;left:8px;top:8px;z-index:5'; document.body.append(i); const d = document.createElement('div'); d.id = 'site-edit'; d.contentEditable = 'true'; d.style.cssText = 'position:fixed;left:8px;top:40px;width:80px;height:20px;z-index:5'; document.body.append(d); } }); };
+      const on = (q) => $(q).evaluate((b) => b.classList.contains('on')); const pageKeys = () => page.evaluate(() => { const k = window.__pageKeys.join(' '); window.__pageKeys = []; return k; }); const blur = () => page.evaluate(() => document.activeElement?.blur());
+      const shown = () => page.evaluate(() => getComputedStyle(document.getElementById('stardust-host')).display !== 'none');
+      await open(`${API}/blocks`); await blur();
+      // the tooltips carry the keys, a name and its key an em space apart
+      const tips = await page.evaluate(() => Object.fromEntries(['ask', 'sel', 'cmt', 'op', 'x'].map((c) => { const b = document.querySelector('#stardust-host').shadowRoot.querySelector(`.bar .${c}`); return [c, `${b.dataset.tip} ${b.dataset.key}`]; })));
+      if (JSON.stringify(tips) !== JSON.stringify({ ask: 'Ask ⌘K', sel: 'Select V', cmt: 'Comments C', op: 'Usage data D', x: 'Close Stardust Esc' })) throw new Error(`the keys on the pill's buttons: ${JSON.stringify(tips)}`);
+      const tip = async (q) => { await $(q).hover(); await page.waitForTimeout(500); const t = await $('.bartip.on').textContent().catch(() => ''); const r = await $('.bartip.on').boundingBox().catch(() => null); const b = await $(q).boundingBox(); return { t, above: !!r && r.y + r.height <= b.y + 1 && Math.abs(r.x + r.width / 2 - (b.x + b.width / 2)) < 3 }; };
+      const st = await tip('.bar .sel'); await page.screenshot({ path: path.join(OUT, 'keys-tooltip.png') }); const xt = await tip('.bar .x'); await page.mouse.move(5, 300); await page.waitForTimeout(150);
+      if (st.t !== 'Select\u2003V' || !st.above || xt.t !== 'Close Stardust\u2003Esc' || !xt.above || await $('.bartip.on').count()) throw new Error(`the tooltips: ${JSON.stringify([st, xt])}`);
+      // V and C: what their buttons do, on and off; the page hears nothing of them
+      for (const [key, q, name] of [['v', '.bar .sel', 'Select'], ['c', '.bar .cmt', 'Comments']]) { const was = await on(q); await page.keyboard.press(key); if ((await on(q)) === was) throw new Error(`${key.toUpperCase()} did not switch ${name}`); await page.keyboard.press(key); if ((await on(q)) !== was) throw new Error(`${key.toUpperCase()} did not switch ${name} back`); }
+      const sel0 = await on('.bar .sel'), cmt0 = await on('.bar .cmt');
+      let heard = await pageKeys(); if (heard) throw new Error(`the page heard keys Stardust took: ${heard}`);
+      // a modifier held: not Stardust's; the page hears it
+      for (const combo of ['Shift+v', 'Alt+c', 'Control+d']) await page.keyboard.press(combo); if ((await on('.bar .sel')) !== sel0 || (await on('.bar .cmt')) !== cmt0 || !/keydown:v .*keydown:c .*keydown:d/.test(heard = await pageKeys())) throw new Error(`a key with a modifier was taken: ${heard}`);
+      // a field of the site's, something editable of the site's, Stardust's own Ask bar: the keys are typed there
+      await page.focus('#site-field'); await page.keyboard.type('vcbd'); await page.focus('#site-edit'); await page.keyboard.type('vd');
+      const typed = await page.evaluate(() => [document.getElementById('site-field').value, document.getElementById('site-edit').textContent]); if (typed.join('|') !== 'vcbd|vd' || (await on('.bar .sel')) !== sel0 || (await on('.bar .cmt')) !== cmt0 || /sl-variants/.test(page.url())) throw new Error(`typing in the site's fields: ${typed.join('|')}`);
+      await blur(); await pageKeys(); await $('.bar .ask').click(); await $('.xaskbar textarea').waitFor(); await page.keyboard.type('vcd'); if ((await $('.xaskbar textarea').inputValue()) !== 'vcd' || (await on('.bar .sel')) !== sel0) throw new Error('typing in the Ask bar set a key off');
+      // Esc: the nearest thing first (the Ask bar, then a menu), and only then Stardust itself
+      await page.keyboard.press('Escape'); if (await $('.xaskbar').count() || !(await shown())) throw new Error('Esc in the Ask bar did not close just the Ask bar'); await blur();
+      await $('.bar .more').click(); await $('.menu').waitFor(); const menu = await $('.menu').textContent(); if (!/The page's board.*· B/.test(menu)) throw new Error(`the menu does not say the board's key: ${menu.slice(0, 200)}`);
+      await page.keyboard.press('v'); if ((await on('.bar .sel')) !== sel0) throw new Error('a key acted behind an open menu'); await page.keyboard.press('Escape'); if (await $('.menu').count() || !(await shown())) throw new Error('Esc with the menu open did not close just the menu');
+      await pageKeys(); await page.keyboard.press('Escape'); if (await shown()) throw new Error('Esc with nothing open did not close Stardust');
+      // closed: Stardust takes no key, the page has them all
+      await page.keyboard.press('v'); await page.keyboard.press('d'); heard = await pageKeys(); if (!/keydown:v keypress:v keyup:v keydown:d keypress:d keyup:d/.test(heard) || /sl-variants/.test(page.url())) throw new Error(`closed, the page did not get its keys: ${heard}`);
+      // D from the page: the page's board with its Usage data panel; D there closes and opens the panel; B goes back to the page, and to the board again
+      await open(`${API}/blocks`); await blur(); await page.keyboard.press('d'); await page.waitForURL(/sl-variants/, { timeout: 15000 }); await open(page.url()); await page.locator('.sl-cv-nav').waitFor({ timeout: 20000 }); await blur();
+      const panel = () => page.evaluate(() => !document.querySelector('.sl-cv-nav').classList.contains('shut')); const was = await panel(); await page.keyboard.press('d'); await page.waitForTimeout(300); const then = await panel(); await page.keyboard.press('d'); await page.waitForTimeout(300);
+      if (was === then || (await panel()) !== was) throw new Error(`D on the page's board: ${was} → ${then} → ${await panel()}`); if (!(await panel())) { await page.keyboard.press('d'); await page.waitForTimeout(300); } await page.screenshot({ path: path.join(OUT, 'keys-usage-panel.png') });
+      await page.keyboard.press('b'); await page.waitForURL((u) => !/sl-variants/.test(u.href), { timeout: 15000 }); await open(page.url()); await blur(); await page.keyboard.press('b'); await page.waitForURL(/sl-variants/, { timeout: 15000 });
+      // (the board reads the page's usage data, and this page has no key: said by the board, not a failure here)
+      await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1); });
     await step('a direct-flow page: ready() once its comments are loaded, then the direction card', async () => { const url = `${API}/demo?direct`;
       const space = await page.evaluate(() => localStorage.getItem('sl:space')); // the comment is made in the space this browser reads
       const made = await page.request.post(`${API}/api/threads`, { data: { url, space, selector: '.hero h1', label: 'Heading', text: 'A comment from before' } }); if (!made.ok()) throw new Error(`the comment was not made (${made.status()})`);
       await page.addInitScript(() => { window.__slReady = []; (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-ready', setup: (kit) => ({ ready: () => window.__slReady.push([kit.state.threads.length, !!kit.$('.startwrap .dir')]) }) }); });
       await page.goto(url); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.startwrap .dir').waitFor({ timeout: 15000 });
       const told = await page.evaluate(() => window.__slReady); if (JSON.stringify(told) !== '[[1,false]]') throw new Error(`the add-on was told ${JSON.stringify(told)}, not once with the one comment and before the direction card`); });
-  } catch {}
+  } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });
   await ctx.close();
 }
