@@ -49,13 +49,25 @@ continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. Th
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
   IMS for a token of a visitor who has an IMS session.
 - It gets the person's IMS access token and hands it to the server (`POST /api/auth/session`), which reads the profile from IMS (a verified
-  email is required), keeps the token server-side and answers with a **Stardust session** (`as_…`). The page only ever holds the session
-  (`x-sl-session`). A stolen session reaches this Stardust server alone, never the person's account elsewhere, and it ends with the token.
+  email is required) and answers with a **Stardust session** (`as_…`). The page only ever holds the session (`x-sl-session`). The session
+  record says who (IMS id, email, name) and when it ends, never the token: **the server keeps no IMS token**. A stolen session, or a read
+  of the store, reaches this Stardust server alone, never the person's account elsewhere. A session ends when the token it was made with
+  would.
+- What the server does as the person elsewhere needs their token **with that request**: `x-sl-adobe-token` (`req.adobeToken`), taken for
+  that request only when its payload names the session's own person and it has not ended (`requestToken`; `403 not_your_token` else), and
+  handed to the route as `user.token`. The extension's background sends it only on the routes a plugin names, for the tab's own site; a
+  page cannot send it (the bridge drops a page's headers, and a preflight is never allowed it). Nothing stores or logs it.
 - The extension's background also keeps the token, for the writes the person confirms there (`docs/WRITES.md`): in `chrome.storage.session`
   (memory only, gone when the browser closes, readable by the extension's own pages and background, not by content scripts or the page),
   sent to `admin.da.live` and `admin.hlx.page` only, dropped with the session (sign-out, or a 401 from the server).
 - On a page that mounts the overlay (`viewer` mode), the website returns to the page with `#sl-session=…&sl-state=…`; the overlay checks the
   state it sent, takes the session out of the address at once and keeps it in the page's storage.
+- **Who may sign in** is the deployment's to say: `imsAuth({ allow, denied })`. `allow(profile, { token, ctx })` is asked when a session
+  is made, after IMS has said who the token is (and for the developer's own token on a local server): `true` signs the person in, `false`
+  refuses them (`403` with `denied`, no session), `{ error, status }` says it could not be checked. `allowList(entries)` makes such a rule
+  from a list of email addresses, domains (`@example.com`) and IMS organisations (`org:<id>@AdobeOrg`: the account is that organisation's
+  own, the profile's `ownerOrg`, or the person belongs to it, read from IMS with their token only when needed). Without `allow`, anyone
+  with a verified email signs in. A session already made is not checked again.
 
 `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })` (`packages/server/src/auth-forwarded.mjs`) is for an API behind a
 trusted service that has signed the person in already:
@@ -195,6 +207,30 @@ trusted service that has signed the person in already:
 
 The overlay runs in the page's own JavaScript world (its changes must see the page's scripts), so **any script on the page can drive the
 overlay**. The extension is built so that this gives a page nothing it did not already have:
+
+- **A page never starts the overlay** (`packages/extension/gate.js`). It comes on the person's click on the toolbar icon (or its shortcut),
+  on a site they turned on, or in a tab the background itself opened or sent on. Nothing a page says and nothing in its address brings it:
+  a content script that asks for it (a deployment's own, for a site that installs the overlay itself) gets the gate's answer, and a no is
+  said back to the page (`stardust:extension-declined`), where the site's own copy then mounts.
+  - **"Always on this site"** is the person's own switch, in the icon's menu (right-click the icon) and in the options page ("Always on
+    these sites", with Remove), kept in `chrome.storage.local`. Neither place can be reached by a page.
+  - **A tab's mark is for one site** (`chrome.storage.session`, `on:<tab>`: the site it was clicked or opened on). A page of that site
+    loading in the tab gets the overlay back; a page of another site does not, and the mark goes. A frame gets the overlay only where it
+    shows the tab's own site.
+  - **A site** is an Edge Delivery repository (every branch of it, on `.aem.page`, `.aem.live` and its login proxy) or, for any other page,
+    its origin (`eds-url.mjs` `siteKey`).
+  - **Tabs the background opens** at the overlay's asking are marked on its side: a canvas, a variant or a page beside this one, for the
+    asking page's own site; and two kinds of page that are another site's by nature, a reference opened to pick from and a redesign's
+    draft. There the overlay reaches that site only (the next point), never the one it came from.
+- **A page asks the server about its own site only.** A request through the bridge that names a page (`url`, in its JSON body or its
+  query) of another site than the frame it comes from is refused in the background, as the named operations already were. A page on
+  localhost may name the page it stands for (a site's own development server), and a hosted copy stands for the host it copies.
+- **What is the person's own across sites is never asked for a page.** `memory/mine` and `memory/forget` are refused to the bridge; the
+  options page ("What Stardust keeps of you": Export everything of yours, Delete everything of yours) asks them from the extension itself.
+  The overlay's two buttons in "What Stardust remembers" open that page. Taste (traits, no content) and the inspiration board (one board on
+  every site, by design) stay reachable from a page that has the overlay.
+- **Between the panes of a split view** only a run's steps and the scroll position pass; a change to the page is never passed from one tab
+  to another.
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
   this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.

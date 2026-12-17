@@ -13,10 +13,10 @@
 // requests are local; a Worker never is (it fails closed); imsAuth signs people in with Adobe IMS through a sign-in website of the deployment's.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { mkdtemp } from 'node:fs/promises';
+import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { mkdtemp, writeFile, readdir } from 'node:fs/promises';
 import { createHandler, handle } from '../src/handlers.mjs';
-import { imsAuth } from '../src/auth-ims.mjs';
-import { startServer } from '../../node/server.mjs';
+import { imsAuth, allowList, SIGNIN_DENIED, sessionOf, requestToken, pageHeaders } from '../src/auth-ims.mjs';
+import { startServer, sweepSessions } from '../../node/server.mjs';
 import { makeWorker } from '../../worker/src/index.mjs';
 import { makeCtx, memStore, URL_ATTEND } from './helpers.mjs';
 
@@ -104,5 +104,122 @@ describe('imsAuth', () => {
     assert.equal((await get(plain, 'threads')).status, 401);
     const streams = createHandler({ auth: imsAuth({ signIn: 'https://signin.example', streams: ['threads'] }) });
     assert.equal((await get(streams, 'threads')).status, 200);
+  });
+});
+
+describe('imsAuth limited to a list (allow)', () => {
+  let n = 0; const tok = () => `h.${Buffer.from(JSON.stringify({ created_at: String(Date.now()), expires_in: String(20 * 3600e3) })).toString('base64url')}.a${n += 1}`;
+  const realFetch = globalThis.fetch; after(() => { globalThis.fetch = realFetch; });
+  // a fake IMS: a profile per token, and each person's organisations (asked only when the rule needs them); it counts the organisation reads
+  const asked = { orgs: 0 };
+  const ims = (people) => { asked.orgs = 0; globalThis.fetch = async (u, init) => { const t = String(init?.headers?.authorization || '').replace(/^Bearer /, ''); const p = people[t]; if (!p) return new Response('', { status: 401 });
+    if (String(u).includes('/organizations/')) { asked.orgs += 1; if (p.orgs === 'down') return new Response('', { status: 500 }); return Response.json((p.orgs || []).map((id) => ({ orgName: 'An organisation', orgRef: { ident: id.split('@')[0], authSrc: id.split('@')[1] } }))); }
+    return Response.json(p.profile); }; };
+  const ORG = 'ABCDEF0123456789@AdobeOrg';
+  const signIn = (h, ctx, token) => call(h, ctx, 'auth/session', { token });
+  const handlerFor = (list, more = {}) => createHandler({ auth: imsAuth({ signIn: 'https://signin.example', allow: allowList(list), ...more }) });
+
+  test('no entry is no rule; entries are addresses, domains and organisations', () => {
+    assert.equal(allowList(''), null); assert.equal(allowList([]), null); assert.equal(allowList(' , '), null);
+    assert.equal(typeof allowList('ada@example.com, @example.org org:' + ORG), 'function');
+  });
+  test('by address and by domain: one person in, one out; the one refused gets no session', async () => {
+    const ada = tok(), sam = tok(), eve = tok();
+    ims({ [ada]: { profile: { email: 'Ada@Example.com', userId: 'u-ada' } }, [sam]: { profile: { email: 'sam@team.example', userId: 'u-sam' } }, [eve]: { profile: { email: 'eve@elsewhere.example', userId: 'u-eve' } } });
+    const h = handlerFor('ada@example.com, @team.example'); const ctx = makeCtx();
+    const a = await signIn(h, ctx, ada); assert.equal(a.status, 200); assert.equal((await call(h, ctx, 'threads', { selector: 'h1' }, { sessionId: a.body.session })).status, 200);
+    assert.equal((await signIn(h, ctx, sam)).status, 200);
+    const e = await signIn(h, ctx, eve); assert.equal(e.status, 403); assert.equal(e.body.error, SIGNIN_DENIED); assert.equal(e.body.session, undefined);
+    assert.equal([...ctx.store.map.keys()].filter((k) => k.startsWith('authsess:')).length, 2, 'only the two allowed people have a session');
+    assert.equal(asked.orgs, 0, 'no organisation on the list: IMS is not asked for any');
+  });
+  test('by organisation: the account is the organisation\'s own (ownerOrg), or the person belongs to it', async () => {
+    const own = tok(), member = tok(), other = tok(), none = tok();
+    ims({ [own]: { profile: { email: 'own@corp.example', ownerOrg: ORG }, orgs: [] }, [member]: { profile: { email: 'member@agency.example', ownerOrg: 'FFFF@AdobeOrg' }, orgs: ['FFFF@AdobeOrg', ORG] },
+      [other]: { profile: { email: 'other@agency.example', ownerOrg: 'FFFF@AdobeOrg' }, orgs: ['FFFF@AdobeOrg'] }, [none]: { profile: { email: 'none@free.example' }, orgs: [] } });
+    const h = handlerFor(`org:${ORG}`, { denied: 'This Stardust is limited to one organisation.' }); const ctx = makeCtx();
+    assert.equal((await signIn(h, ctx, own)).status, 200); assert.equal(asked.orgs, 0, 'ownerOrg is enough');
+    assert.equal((await signIn(h, ctx, member)).status, 200); assert.equal(asked.orgs, 1);
+    const o = await signIn(h, ctx, other); assert.equal(o.status, 403); assert.equal(o.body.error, 'This Stardust is limited to one organisation.');
+    assert.equal((await signIn(h, ctx, none)).status, 403);
+    assert.equal([...ctx.store.map.keys()].filter((k) => k.startsWith('authsess:')).length, 2);
+  });
+  test('organisations that cannot be read: try again (503), no session, not a refusal for good', async () => {
+    const t = tok(); ims({ [t]: { profile: { email: 'x@agency.example' }, orgs: 'down' } }); const ctx = makeCtx();
+    const r = await signIn(handlerFor(`org:${ORG}`), ctx, t); assert.equal(r.status, 503); assert.match(r.body.error, /try again/); assert.equal(ctx.store.map.size, 0);
+  });
+  test('a rule of the deployment\'s own gets the profile, the token and the request\'s ctx; without a rule anyone verified signs in', async () => {
+    const t = tok(); ims({ [t]: { profile: { email: 'x@agency.example' } } }); const seen = [];
+    const h = createHandler({ auth: imsAuth({ signIn: 'https://signin.example', allow: (profile, { token, ctx }) => { seen.push([profile.email, token === t, ctx.env.WHO]); return ctx.env.WHO === 'in'; } }) });
+    assert.equal((await signIn(h, makeCtx({ env: { WHO: 'out' } }), t)).status, 403); assert.equal((await signIn(h, makeCtx({ env: { WHO: 'in' } }), t)).status, 200);
+    assert.deepEqual(seen, [['x@agency.example', true, 'out'], ['x@agency.example', true, 'in']]);
+    assert.equal((await signIn(createHandler({ auth: imsAuth({ signIn: 'https://signin.example' }) }), makeCtx(), t)).status, 200);
+  });
+  test('the developer\'s own token passes the same rule', async () => {
+    const dev = tok(), out = tok(); ims({ [dev]: { profile: { email: 'dev@team.example' } }, [out]: { profile: { email: 'dev@elsewhere.example' } } });
+    const h = handlerFor('@team.example');
+    assert.equal((await call(h, makeCtx(), 'threads', { selector: 'h1' }, { devToken: dev })).status, 200);
+    const r = await call(h, makeCtx(), 'threads', { selector: 'h1' }, { devToken: out }); assert.equal(r.status, 403); assert.equal(r.body.error, SIGNIN_DENIED);
+  });
+});
+
+// A session says who and until when, never the token: the server keeps no IMS token. What a request does as the person elsewhere needs
+// their token with that request (req.adobeToken, the header x-sl-adobe-token), taken only when it is that session's own person's.
+describe('imsAuth: no token in a session; the person\'s own with a request', () => {
+  let n = 0; const tok = (userId, ms = 20 * 3600e3, at = Date.now()) => `h.${Buffer.from(JSON.stringify({ user_id: userId, created_at: String(at), expires_in: String(ms) })).toString('base64url')}.f${n += 1}`;
+  const realFetch = globalThis.fetch; after(() => { globalThis.fetch = realFetch; });
+  const ADA = tok('u-ada'), SAM = tok('u-sam');
+  const ims = () => { globalThis.fetch = async (u, init) => { const t = String(init?.headers?.authorization || '').replace(/^Bearer /, '');
+    const p = { [ADA]: { email: 'ada@example.com', displayName: 'Ada', first_name: 'Ada', userId: 'u-ada' }, [SAM]: { email: 'sam@example.com', displayName: 'Sam', first_name: 'Sam', userId: 'u-sam' } }[t]; return p ? Response.json(p) : new Response('', { status: 401 }); }; };
+  // a module's route that says what it was handed of the person (as a deployment's write route reads user.token)
+  const probe = { name: 'probe', route: ({ route, user, ctx, ok }) => (route === 'probe' ? ok({ who: user.email, token: user.token || null, same: ctx.user === user }) : null) };
+  const h = createHandler({ auth: imsAuth({ signIn: 'https://signin.example' }), modules: [probe] });
+  const two = async () => { ims(); const ctx = makeCtx(); const ada = (await call(h, ctx, 'auth/session', { token: ADA })).body.session; const sam = (await call(h, ctx, 'auth/session', { token: SAM })).body.session; return { ctx, ada, sam }; };
+
+  test('a session record holds who and its end, nothing else; the store holds no token', async () => {
+    const { ctx, ada } = await two(); const rec = await ctx.store.get(`authsess:${ada}`);
+    assert.deepEqual(Object.keys(rec).sort(), ['at', 'email', 'exp', 'first', 'name', 'userId']);
+    const all = [...ctx.store.map.values()].join(' '); assert.ok(!all.includes(ADA) && !all.includes(SAM), 'no token anywhere in the store');
+    assert.equal((await sessionOf(ctx, ada)).token, undefined);
+  });
+  test('a call with the session alone has no token; with the person\'s own token it has it for that call only', async () => {
+    const { ctx, ada, sam } = await two();
+    assert.deepEqual((await call(h, ctx, 'probe', {}, { sessionId: ada })).body, { who: 'ada@example.com', token: null, same: true });
+    assert.deepEqual((await call(h, ctx, 'probe', {}, { sessionId: ada, adobeToken: ADA })).body, { who: 'ada@example.com', token: ADA, same: true });
+    assert.equal((await call(h, ctx, 'probe', {}, { sessionId: ada })).body.token, null, 'the next call has none again');
+    assert.equal((await call(h, ctx, 'probe', {}, { sessionId: sam, adobeToken: SAM })).body.token, SAM);
+    const all = [...ctx.store.map.values()].join(' '); assert.ok(!all.includes(ADA) && !all.includes(SAM), 'still no token in the store');
+  });
+  test('another person\'s token with a session is refused, whoever sends it; so is one that is not a token, or has ended', async () => {
+    const { ctx, ada, sam } = await two();
+    const other = await call(h, ctx, 'probe', {}, { sessionId: ada, adobeToken: SAM }); assert.equal(other.status, 403); assert.equal(other.body.code, 'not_your_token'); assert.equal(other.body.token, undefined);
+    assert.equal((await call(h, ctx, 'probe', {}, { sessionId: sam, adobeToken: ADA })).status, 403);
+    assert.equal((await call(h, ctx, 'probe', {}, { sessionId: ada, adobeToken: 'not a token' })).body.code, 'not_your_token');
+    assert.equal((await call(h, ctx, 'probe', {}, { sessionId: ada, adobeToken: { toString: () => ADA } })).body.code, 'not_your_token');
+    const ended = await call(h, ctx, 'probe', {}, { sessionId: ada, adobeToken: tok('u-ada', 3600e3, Date.now() - 2 * 3600e3) }); assert.equal(ended.status, 403); assert.equal(ended.body.code, 'no_token');
+    assert.equal(requestToken({ via: 'session', userId: '' }, ADA).code, 'not_your_token', 'a session that names no person takes no token');
+    assert.equal(requestToken({ via: 'anonymous' }, ADA), null); assert.equal(requestToken({ via: 'session', userId: 'u-ada' }, undefined), null);
+  });
+  test('a record from before, still holding a token, is no session, and is removed when met', async () => {
+    ims(); const sid = `as_${'c'.repeat(48)}`; const ctx = makeCtx({ seed: { [`authsess:${sid}`]: { token: ADA, email: 'ada@example.com', name: 'Ada', first: 'Ada', userId: 'u-ada', exp: Date.now() + 3600e3 } } });
+    assert.equal((await call(h, ctx, 'probe', {}, { sessionId: sid })).status, 401); assert.equal(await ctx.store.get(`authsess:${sid}`), null); assert.ok(![...ctx.store.map.values()].join(' ').includes(ADA));
+  });
+  test('the hosts hand the header to the handler for that request, never allow it to a page\'s preflight', async () => {
+    assert.equal(pageHeaders('content-type, X-SL-Adobe-Token, x-sl-session'), 'content-type, x-sl-session');
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sd-token-')); let handed = null;
+    const server = await startServer({ env: { PORT: '0', SL_STATE: dir }, llm: null, log: false, wrap: () => async (req) => { handed = req; return { status: 200, body: {} }; } }); const base = `http://127.0.0.1:${server.address().port}`;
+    try { await realFetch(`${base}/api/probe`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sl-adobe-token': ADA }, body: '{}' }); assert.equal(handed.adobeToken, ADA);
+      await realFetch(`${base}/api/probe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); assert.equal(handed.adobeToken, undefined);
+      const pre = await realFetch(`${base}/api/probe`, { method: 'OPTIONS', headers: { 'access-control-request-headers': 'content-type, x-sl-adobe-token, x-sl-session' } }); assert.equal(pre.headers.get('access-control-allow-headers'), 'content-type, x-sl-session');
+    } finally { server.close(); }
+    const worker = makeWorker({ wrap: () => async (req) => { handed = req; return { status: 200, body: {} }; } }); const env = { SL_STATE: { get: async () => null, put: async () => {} } };
+    await worker.fetch(new Request('https://w.example/api/probe', { method: 'POST', headers: { 'content-type': 'application/json', 'x-sl-adobe-token': SAM }, body: '{}' }), env, { waitUntil: () => {} }); assert.equal(handed.adobeToken, SAM);
+    const pre = await worker.fetch(new Request('https://w.example/api/probe', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'x-sl-adobe-token, content-type' } }), env, { waitUntil: () => {} }); assert.equal(pre.headers.get('access-control-allow-headers'), 'content-type');
+  });
+  test('the Node host removes ended sessions and records holding a token when it starts', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sd-sweep-')); const f = (c) => path.join(dir, `authsess_as_${c.repeat(48)}.json`);
+    await writeFile(f('a'), JSON.stringify({ email: 'a@example.com', exp: Date.now() + 3600e3 })); await writeFile(f('b'), JSON.stringify({ token: ADA, email: 'b@example.com', exp: Date.now() + 3600e3 }));
+    await writeFile(f('c'), JSON.stringify({ email: 'c@example.com', exp: Date.now() - 1000 })); await writeFile(f('d'), 'null'); await writeFile(path.join(dir, 'threads_x.json'), '[]');
+    assert.equal(await sweepSessions(dir), 3); assert.deepEqual((await readdir(dir)).sort(), [`authsess_as_${'a'.repeat(48)}.json`, 'threads_x.json']);
   });
 });

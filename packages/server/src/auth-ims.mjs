@@ -11,34 +11,84 @@
  */
 // Sign-in with Adobe IMS, for a deployment that runs a sign-in website of its own (packages/server/src/auth.mjs has the auth interface).
 // The sign-in website, on an origin the IMS client allows and that runs nothing else, gets the person's IMS access token and hands it to
-// this API (POST auth/session), which reads the profile from IMS, keeps the token server-side and answers with a Stardust session: the only
-// thing the page or the extension ever holds (x-sl-session). A stolen session reaches this Stardust alone, never the person's account
-// elsewhere. Sessions end with the token. On a local server the host may also pass the developer's own IMS token (req.devToken).
+// this API (POST auth/session), which reads the profile from IMS and answers with a Stardust session: the only thing the page ever holds
+// (x-sl-session). The session record says who (id, email, name) and when it ends, never the token: the server keeps no IMS token. A stolen
+// session reaches this Stardust alone, never the person's account elsewhere. Sessions end when the token they were made with would.
+// What the server does as the person elsewhere (a write to their site) needs their token with that request: the extension's background,
+// which keeps it for the browser session, adds it (x-sl-adobe-token → req.adobeToken) on the calls that name it; the handler takes it for
+// that one request only when it is the session's own person's (requestToken), and nothing stores or logs it.
+// On a local server the host may also pass the developer's own IMS token (req.devToken).
 //   imsAuth({ signIn, label?, message?, profileUrl? })
 //     signIn      the sign-in website's address (required: the overlay and the extension send people there; GET /api/auth/config)
 //     label       the sign-in button's words (default "Sign in")
 //     message     the API's answer to a request without a person (401)
 //     profileUrl  the IMS profile endpoint (default: production IMS)
 //     streams     routes an EventSource reads (it cannot send headers): they may name the session in the address (?sls=); none by default
+//     allow       who may sign in: (profile, { token, ctx }) => true | false | { error, status } (it could not be checked). Checked when a
+//                 session is made, after IMS has said who the token is, and for the developer's own token; none: any verified account
+//     denied      the answer to someone the rule refuses (403)
+// allowList(entries) makes such a rule from a list: an email address, a domain (@example.com), or an IMS organisation (org:<id>@AdobeOrg).
 export const IMS_PROFILE = 'https://ims-na1.adobelogin.com/ims/profile/v1';
 // the person behind a token, read from IMS: { profile } | { error, status }
 export async function imsProfile(token, profileUrl = IMS_PROFILE) {
   if (typeof token !== 'string' || !token || token.length > 10000) return { error: 'Sign in to use Stardust.', status: 401 };
   try { const r = await fetch(profileUrl, { headers: { authorization: `Bearer ${token}` } }); if (r.status === 401 || r.status === 403) return { error: 'Your sign-in has expired: sign in again.', status: 401 };
     if (!r.ok) throw new Error(`IMS ${r.status}`); return { profile: await r.json() }; } catch { return { error: 'Could not check your sign-in: try again.', status: 503 }; } }
+// A sign-in limited to a list (the rule imsAuth's `allow` takes). An entry is an email address, a domain (@example.com) or an IMS organisation
+// (org:<id>@AdobeOrg): the account is that organisation's own (the profile's ownerOrg), or the person belongs to it (IMS's list of their
+// organisations, read with their token only when an organisation is on the list and ownerOrg is not it). A string of entries is split at
+// commas and white space. No entry: null (no rule, anyone with a verified email).
+export const IMS_ORGS = 'https://ims-na1.adobelogin.com/ims/organizations/v6';
+export const SIGNIN_DENIED = 'This Stardust is limited to the people on its list, and this account is not on it.';
+export function allowList(entries, { orgsUrl = IMS_ORGS } = {}) {
+  const list = (Array.isArray(entries) ? entries : String(entries || '').split(/[\s,]+/)).map((x) => String(x || '').trim()).filter(Boolean);
+  const emails = new Set(), domains = new Set(), orgs = new Set();
+  for (const e of list) { if (/^org:/i.test(e)) orgs.add(e.slice(4).trim().toLowerCase()); else if (e.startsWith('@')) domains.add(e.slice(1).toLowerCase()); else if (e.includes('@')) emails.add(e.toLowerCase()); }
+  if (!emails.size && !domains.size && !orgs.size) return null;
+  return async (profile, { token } = {}) => { const pr = profile || {}; const email = String(pr.email || '').trim().toLowerCase();
+    if (email && (emails.has(email) || domains.has(email.slice(email.lastIndexOf('@') + 1)))) return true;
+    if (!orgs.size) return false; if (orgs.has(String(pr.ownerOrg || '').toLowerCase())) return true;
+    let r; try { r = await fetch(orgsUrl, { headers: { authorization: `Bearer ${token}` } }); } catch { return { error: 'Could not check your sign-in: try again.', status: 503 }; }
+    if (r.status === 401 || r.status === 403) return false; if (!r.ok) return { error: 'Could not check your sign-in: try again.', status: 503 };
+    let mine; try { mine = await r.json(); } catch { return { error: 'Could not check your sign-in: try again.', status: 503 }; }
+    return (Array.isArray(mine) ? mine : []).some((o) => orgs.has(`${o?.orgRef?.ident || ''}@${o?.orgRef?.authSrc || ''}`.toLowerCase())); };
+}
+// the rule's answer for a person IMS has named: null when they may sign in, else the refusal
+async function allowed(allow, denied, profile, token, ctx) { if (!allow) return null; let a; try { a = await allow(profile, { token, ctx }); } catch { a = { error: 'Could not check your sign-in: try again.', status: 503 }; }
+  if (a === true) return null; if (a && typeof a === 'object' && typeof a.error === 'string' && a.error) return { error: a.error, status: Number.isInteger(a.status) ? a.status : 503 };
+  return { error: typeof denied === 'function' ? denied(ctx) : denied, status: 403 }; }
 const SID = /^as_[a-f0-9]{48}$/;
 const key = (sid) => `authsess:${sid}`;
 // an IMS access token's end (its payload carries created_at and expires_in, in ms)
 export const tokenEnd = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); const end = Number(c.created_at) + Number(c.expires_in); return Number.isFinite(end) && end > 0 ? end : null; } catch { return null; } };
-export async function createSession(ctx, token, { profileUrl = IMS_PROFILE } = {}) {
+export async function createSession(ctx, token, { profileUrl = IMS_PROFILE, allow = null, denied = SIGNIN_DENIED } = {}) {
   const p = await imsProfile(token, profileUrl); if (p.error) return p; const pr = p.profile || {};
   const email = String(pr.email || '').trim().toLowerCase(); if (!email || pr.emailVerified === false || pr.emailVerified === 'false') return { error: 'This account has no verified email.', status: 403 };
+  { const no = await allowed(allow, denied, pr, token, ctx); if (no) return no; }
   const exp = Math.min(tokenEnd(token) || Date.now() + 20 * 3600e3, Date.now() + 24 * 3600e3); if (exp - Date.now() < 5 * 60e3) return { error: 'Your sign-in has expired: sign in again.', status: 401 };
   const sid = `as_${Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
   const name = String(pr.displayName || [pr.first_name, pr.last_name].filter(Boolean).join(' ') || email).slice(0, 120); const first = String(pr.first_name || name.split(/\s+/)[0] || '').slice(0, 60);
-  await ctx.store.put(key(sid), { token, email, name, first, userId: String(pr.userId || '').slice(0, 80), exp, at: new Date().toISOString() }, { ttl: Math.ceil((exp - Date.now()) / 1000) });
+  await ctx.store.put(key(sid), { email, name, first, userId: String(pr.userId || '').slice(0, 80), exp, at: new Date().toISOString() }, { ttl: Math.ceil((exp - Date.now()) / 1000) });
   return { session: sid, name, first, email, exp }; }
-export async function sessionOf(ctx, sid) { if (typeof sid !== 'string' || !SID.test(sid)) return null; const s = await ctx.store.get(key(sid)); return s?.token && s.exp > Date.now() + 60e3 ? s : null; }
+// a session: who, until when. A record from before sessions stopped holding a token is no session: it is removed when met (its person signs
+// in again), so no token stays in the store
+export async function sessionOf(ctx, sid) { if (typeof sid !== 'string' || !SID.test(sid)) return null; const s = await ctx.store.get(key(sid)); if (!s) return null;
+  if (Object.hasOwn(s, 'token')) { await ctx.store.put(key(sid), null, { ttl: 60 }).catch(() => {}); return null; }
+  return s.exp > Date.now() + 60e3 ? s : null; }
+// The person's own IMS token, handed with one request (the header x-sl-adobe-token, req.adobeToken) for what that request does as them: taken
+// only for a session's person, only when its payload names that person (user_id) and it has not ended. The payload is read, not verified: a
+// token made up to pass this is refused by the service it is sent to. { token } | { error, status, code } | null (none sent)
+export const ADOBE_TOKEN_HEADER = 'x-sl-adobe-token';
+// a page never holds that token, so no page may send the header: a preflight that asks for it is answered without it (the extension's
+// background is not a page, and a process on the server's own computer sends what it likes)
+export const pageHeaders = (asked) => String(asked || '').split(',').map((h) => h.trim()).filter((h) => h && h.toLowerCase() !== ADOBE_TOKEN_HEADER).join(', ');
+const TOKEN = /^[A-Za-z0-9\-._~+/=]{20,10000}$/;
+export const tokenUser = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return typeof c.user_id === 'string' ? c.user_id : null; } catch { return null; } };
+export function requestToken(user, given) { if (given == null || given === '' || user?.via !== 'session') return null;
+  const no = { error: 'That Adobe sign-in is not the one this session was made with: sign in again.', status: 403, code: 'not_your_token' };
+  if (typeof given !== 'string' || !TOKEN.test(given) || !user.userId || tokenUser(given) !== user.userId) return no;
+  const end = tokenEnd(given); if (!end || end < Date.now()) return { error: 'Your Adobe sign-in has expired: sign in again.', status: 403, code: 'no_token' };
+  return { token: given }; }
 export async function endSession(ctx, sid) { if (typeof sid === 'string' && SID.test(sid)) await ctx.store.put(key(sid), null, { ttl: 60 }); }
 
 // every session of a person, ended (for a person who deletes everything of theirs): the number. Needs a store that lists its keys
@@ -46,14 +96,14 @@ export async function endSessionsOf(ctx, user) { const store = ctx.store; if (ty
   for (const k of await store.list('authsess:')) { const s = await store.get(k).catch(() => null); if (!s || typeof s !== 'object') continue; if (!(id ? s.userId === id : email && s.email === email)) continue;
     if (typeof store.delete === 'function') await store.delete(k); else await store.put(k, null, { ttl: 60 }); n += 1; } return n; }
 
-export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use Stardust.', profileUrl = IMS_PROFILE, streams = [] } = {}) {
+export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use Stardust.', profileUrl = IMS_PROFILE, streams = [], allow = null, denied = SIGNIN_DENIED } = {}) {
   if (!signIn) throw new Error('imsAuth needs signIn: the address of your sign-in website');
   const devUsers = new Map(); // the developer's token, read from IMS once per server run and token
   return {
     config: (ctx) => ({ required: true, signIn: ctx?.env?.SL_SIGNIN || signIn, label }),
     message,
     async route(req, ctx) { const { route, method, body = {}, sessionId } = req;
-      if (route === 'auth/session' && method === 'POST') { const r = await createSession(ctx, body.token, { profileUrl }); return r.error ? { status: r.status, body: { error: r.error } } : { status: 200, body: r }; }
+      if (route === 'auth/session' && method === 'POST') { const r = await createSession(ctx, body.token, { profileUrl, allow, denied }); return r.error ? { status: r.status, body: { error: r.error } } : { status: 200, body: r }; }
       if (route === 'auth/me') { const s = await sessionOf(ctx, sessionId); return s ? { status: 200, body: { name: s.name, first: s.first, email: s.email, exp: s.exp } } : { status: 401, body: { error: 'signed out' } }; }
       if (route === 'auth/logout') { await endSession(ctx, sessionId); return { status: 200, body: { ok: true } }; }
       return null; },
@@ -61,9 +111,11 @@ export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use S
     async user(ctx, req) {
       // an EventSource cannot send headers: the streams named at setup may carry the session in the address instead (?sls=)
       const sid = req.sessionId || (streams.includes(req.route) ? req.query?.sls : null);
-      const s = sid ? await sessionOf(ctx, sid) : null; if (s) return { email: s.email, name: s.name, first: s.first, userId: s.userId, token: s.token, via: 'session' };
+      const s = sid ? await sessionOf(ctx, sid) : null; if (s) return { email: s.email, name: s.name, first: s.first, userId: s.userId, via: 'session' };
       if (!req.devToken) return null; if (devUsers.has(req.devToken)) return devUsers.get(req.devToken);
       const p = await imsProfile(req.devToken, profileUrl); if (p.error) return null; const pr = p.profile || {};
+      // the developer's own account passes the same rule as everyone's; a rule that could not be checked is asked again next time
+      { const no = await allowed(allow, denied, pr, req.devToken, ctx); if (no) { if (no.status === 403) devUsers.set(req.devToken, no); return no; } }
       const u = { email: String(pr.email || '').toLowerCase(), name: pr.displayName || pr.email, first: pr.first_name || '', userId: pr.userId || '', token: req.devToken, via: 'dev' }; devUsers.set(req.devToken, u); return u; },
   };
 }

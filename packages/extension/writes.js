@@ -37,8 +37,11 @@ export const ADOBE_KEY = 'adobe'; export const GH_KEY = 'gh';
 const GRANT_MS = 10 * 60e3; const grantKey = (id) => `wgrant:${id}`;
 const NAMES = ['confirmWrites', 'writeImages', 'writeDocument', 'preview', 'writeCode', 'openPullRequest', 'writeRules', 'writeDesign'];
 export const WRITE_OPS = new Set(NAMES);
-// a refusal, as an answer: its words for the person, its code for the overlay (which goes to the server's path for no_site, no_confirm, no_token)
+// a refusal, as an answer: its words for the person, its code for the overlay (which goes to the server's path for no_site and no_confirm, and
+// offers to sign in again for no_token: the server keeps no Adobe token either)
 const refuse = (code, error) => ({ error, code });
+// (its words must not begin "Sign in": the overlay takes those for an ended session)
+const NO_TOKEN = 'To save, sign in again: Stardust keeps your Adobe sign-in only while the browser is open.';
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 const list = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
 // the page a set or its code is of: its path, '' for the site's home page; null when it is not a page's path
@@ -54,7 +57,7 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const { [GH_KEY]: l } = await chrome.storage.local.get(GH_KEY); return l?.token ? { token: String(l.token), login: l.login || '' } : null; }
   // the Adobe token goes to DA and the admin service only, over https; nothing of the page's
   async function adobe(url, init = {}) { const u = new URL(url); if (u.protocol !== 'https:' || !W.ADOBE_HOSTS.includes(u.hostname) || u.username || u.password) throw new Error('The Adobe token goes to DA and the admin service only.');
-    const token = await adobeToken(); if (!token) throw Object.assign(new Error('Sign in again to write from the browser.'), { code: 'no_token' });
+    const token = await adobeToken(); if (!token) throw Object.assign(new Error(NO_TOKEN), { code: 'no_token' });
     return get(u.href, { method: init.method || 'GET', ...(init.body ? { body: init.body } : {}), credentials: 'omit', cache: 'no-store', headers: { authorization: `Bearer ${token}` } }); }
   // the GitHub token goes to GitHub's API only; gh(method, path, body) answers its JSON or throws an error with its status (site-write.mjs's gh)
   const github = (token) => async (method, p, body) => { const u = new URL(`${W.GH}${p}`); if (u.protocol !== 'https:' || u.hostname !== W.GITHUB_HOST || u.username || u.password) throw new Error('The GitHub token goes to GitHub only.');
@@ -101,7 +104,7 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const bad = code ? C.codeFindings({ blocks: code.made, looks: code.looks, revisions: code.revisions }) : []; if (bad.length) return refuse('bad_code', `This code cannot be saved: ${bad.slice(0, 4).join('; ')}.`);
     const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && x.startsWith(`${path}/variants/`)) : kind === 'block' ? list(p.pages, 3).filter((x) => x === '/' || W.pathOk(x)) : [];
     // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
-    const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', 'The extension has no Adobe token to write with: sign in again.');
+    const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', NO_TOKEN);
     const gh = code ? await ghToken() : null;
     const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null };

@@ -19,6 +19,7 @@
 // and forwarded: true when a trusted service sends its secret and the signed-in person's token.
 import { createHandler } from '../../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, FORWARDED_UNCONFIGURED, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../../server/src/auth-forwarded.mjs';
+import { ADOBE_TOKEN_HEADER, pageHeaders } from '../../server/src/auth-ims.mjs';
 import { client } from '../../server/src/client.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../../server/src/proxy.mjs';
 import { engineProxy, requestStore, kvStore } from './engine-proxy.mjs';
@@ -46,7 +47,7 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
       const shownRequest = forwarding.on && hasForwarding ? withoutForwardedHeader(request) : request;
       // Without forwarding, a preflight gets back the headers it asks for. With forwarding, it gets only the configured allowed headers,
       // never the service's authorization or forwarding header.
-      if (request.method === 'OPTIONS') { const asked = request.headers.get('access-control-request-headers'); return new Response(null, { status: 204, headers: { ...cors, ...(!setup.on && asked ? { 'access-control-allow-headers': asked } : {}) } }); }
+      if (request.method === 'OPTIONS') { const asked = request.headers.get('access-control-request-headers'); return new Response(null, { status: 204, headers: { ...cors, ...(!setup.on && asked ? { 'access-control-allow-headers': pageHeaders(asked) } : {}) } }); }
       if (routes) { const r = await routes(shownRequest, shownEnv, ctx, { cors, json }); if (r) return r; }
       if (api) {
         const route = url.pathname.slice(5); const body = request.method === 'POST' ? await shownRequest.json().catch(() => ({})) : {};
@@ -54,7 +55,7 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
         const store = requestStore(shownEnv, kvStore(shownEnv.SL_STATE));
         const assets = { json: async (p) => { const r = await shownEnv.ASSETS.fetch(new URL(p, request.url)); if (!r.ok) throw new Error(`asset ${p}: ${r.status}`); return r.json(); } };
         const llm = await client(shownEnv); const waitUntil = (job) => ctx.waitUntil(job);
-        const handed = { method: request.method, route, body, query, ...(trusted ? { bearer } : { sessionId: request.headers.get('x-sl-session') }), local: false, from: request.headers.get('origin') || '', checked: request.headers.get('x-sl-checked') === '1', ...(await requestExtras(shownRequest, shownEnv)) };
+        const handed = { method: request.method, route, body, query, ...(trusted ? { bearer } : { sessionId: request.headers.get('x-sl-session') }), local: false, from: request.headers.get('origin') || '', checked: request.headers.get('x-sl-checked') === '1', ...(await requestExtras(shownRequest, shownEnv)), ...(trusted ? {} : { adobeToken: request.headers.get(ADOBE_TOKEN_HEADER) || undefined }) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         // A forwarded module uses ctx.user.token. It does not get the raw request, which also carries the page's session header and sls.
         const r = await handle(handed, { store, db: shownEnv.SL_MEMORY || null, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil, engine: engineProxy(shownEnv) });

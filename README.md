@@ -30,7 +30,7 @@ Try it on the demo page: open http://127.0.0.1:4330/demo?overlay (a fictional pr
 Then, on your own pages, either:
 
 - **Extension**: `npm run build --workspace @adobe/stardust-extension`, open `chrome://extensions`, turn on Developer mode, *Load unpacked*
-  → `packages/extension/dist`. In the extension's options set the API to `http://127.0.0.1:4330`. Click the icon on any page (or Alt+Shift+S).
+  → `packages/extension/dist`. In the extension's options set the API to `http://127.0.0.1:4330`. Click the icon on any page (or Alt+Shift+S). The overlay comes only on that click, or on a site you turned on (right-click the icon: Always on this site); a page cannot start it.
 - **A page of your own**: add the overlay with a script tag:
 
   ```html
@@ -80,7 +80,7 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
 - **auth**: who is asking. The default is anonymous (threads are still kept per browser), for this computer only unless opened with
   `SL_CODE` or `SL_OPEN=1`; a website open in the same browser cannot use your local server. `imsAuth({ signIn, label })`
   (`packages/server/src/auth-ims.mjs`) signs people in with Adobe IMS through a sign-in website you run (it trades their IMS token for a
-  Stardust session; the page only ever holds the session). `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })`
+  Stardust session; the page only ever holds the session; `allow` limits who may sign in, e.g. `allowList('@example.com, org:<id>@AdobeOrg')`). `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })`
   (`packages/server/src/auth-forwarded.mjs`) checks an IMS token added by a trusted forwarding service. The default timeout is 10 seconds.
   Set `forwarded: true` on a host and use the marked auth:
 

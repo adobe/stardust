@@ -58,7 +58,10 @@ A second `mount()` toggles the overlay, as a second click on the extension's ico
 
 A site that installs the overlay with a script tag steps aside for the Stardust extension. When the extension has marked the page
 (`data-stardust-extension` on `<html>`, set before the page's scripts run), the site's copy does not mount and dispatches
-`stardust:extension-wanted` on `document`. The extension answers by putting in its own overlay, which already holds the person's sign-in.
+`stardust:extension-wanted` on `document`. On a site the person turned on in the extension ("Always on this site"), or in a tab the
+extension opened, the extension answers by putting in its own overlay, which already holds the person's sign-in. Anywhere else it answers
+no (`stardust:extension-declined` on `document`) and the site's copy mounts as it does without the extension: a page never starts the
+extension's overlay.
 An app that calls `mount()` itself is not affected. A script tag with `data-auth="forwarded"` also keeps the page's copy: its forwarded API
 path is the one the host signs in, so replacing it with the extension would lose that identity. If the forwarded copy mounted first, a later
 click on the extension's icon shows and hides that copy, including its sign-in gate. If another, non-forwarded overlay mounted first, the

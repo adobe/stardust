@@ -31,6 +31,7 @@ import { readFile, writeFile, rename, stat, mkdir, unlink, readdir } from 'node:
 import { pipeline } from 'node:stream/promises';
 import { createHandler } from '../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../server/src/auth-forwarded.mjs';
+import { ADOBE_TOKEN_HEADER, pageHeaders } from '../server/src/auth-ims.mjs';
 import { client, describe } from '../server/src/client.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../server/src/proxy.mjs';
 
@@ -73,6 +74,10 @@ const forwardedClaim = (req) => { const authorizations = [], values = [];
 const removeForwardedHeader = (req) => { const distinct = req.headersDistinct; delete req.headers[FORWARDED_HEADER]; delete distinct[FORWARDED_HEADER];
   for (let i = req.rawHeaders.length - 2; i >= 0; i -= 2) if (req.rawHeaders[i].toLowerCase() === FORWARDED_HEADER) req.rawHeaders.splice(i, 2); };
 
+export async function sweepSessions(dir) { let n = 0;
+  for (const f of await readdir(dir).catch(() => [])) { if (!/^authsess_as_[a-f0-9]{48}\.json$/.test(f)) continue; const file = path.join(dir, f);
+    let s = null; try { s = JSON.parse(await readFile(file, 'utf8')); } catch {} if (!s || Object.hasOwn(s, 'token') || !(s.exp > Date.now())) { await unlink(file).catch(() => {}); n += 1; } }
+  return n; }
 export async function startServer({ auth, modules = [], profiles, llm: given, wrap = (h) => h, requestExtras = async () => ({}), routes = null, assets: assetDirs = [], headers: allow = [], forwarded = false, env = process.env, log = true, skillFetch = null } = {}) {
   const forwarding = forwardingOf(forwarded, env); if (forwarding.on && !forwarding.valid) throw new Error(forwarding.error);
   if (forwarding.on && auth?.forwarded !== true) throw new Error('forwarded needs an auth marked forwarded: true');
@@ -82,6 +87,9 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   const disk = fileStore(STATE); const store = { get: disk.get, put: disk.put, delete: disk.delete, list: disk.list, lossy: true };
   // what was kept for a time and is past it goes from the disk: now, and every hour while the server runs
   { const sweep = () => disk.sweep().then((n) => { if (n) console.log(`[store] ${n} expired key${n === 1 ? '' : 's'} deleted`); }, (e) => console.error('[store] sweep', e?.message || e)); sweep(); setInterval(sweep, 3600e3).unref?.(); }
+  // sessions written before the store kept a value's end have none on disk: those that ended or were signed out, and any record from before
+  // sessions stopped holding a token, are removed when the server starts, so no ended session and no token stay in the state folder
+  sweepSessions(STATE).catch(() => {});
   // the memory's database: records, pages, findings and intents per person (SQLite here; D1 on a Worker)
   const db = shownEnv.SL_MEMORY === 'off' || typeof process.getBuiltinModule !== 'function' ? null : (await import('../server/src/db-node.mjs')).nodeDb(shownEnv.SL_MEMORY || path.join(STATE, 'memory.sqlite'));
   // JSON the registry names (site profiles), from the host's asset folders
@@ -122,13 +130,13 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
     const api = p.startsWith('/api/');
     // Without forwarding, a preflight gets back the headers it asks for. With forwarding, it gets only the configured allowed headers,
     // never the service's authorization or forwarding header.
-    if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, ...(!forwarding.on && req.headers['access-control-request-headers'] ? { 'access-control-allow-headers': req.headers['access-control-request-headers'] } : {}) }); return res.end(); }
+    if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, ...(!forwarding.on && req.headers['access-control-request-headers'] ? { 'access-control-allow-headers': pageHeaders(req.headers['access-control-request-headers']) } : {}) }); return res.end(); }
     if (routes && await routes(req, res, url, tools)) return;
     if (api) {
       const body = req.method === 'POST' ? await readBody(req) : {};
       const query = Object.fromEntries(url.searchParams); if (trusted) delete query.sls;
       const bearer = trusted ? bearerOf(claim.authorization) : undefined;
-      let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), from: req.headers.origin || '', checked: req.headers['x-sl-checked'] === '1', ...(await requestExtras(req)) };
+      let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), from: req.headers.origin || '', checked: req.headers['x-sl-checked'] === '1', ...(await requestExtras(req)), ...(trusted ? {} : { adobeToken: req.headers[ADOBE_TOKEN_HEADER] }) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         r = await handle(handed,
         { store, db, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine, ...(skillFetch ? { skillFetch } : {}) }); }
