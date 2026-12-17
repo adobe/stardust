@@ -180,23 +180,28 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
   // A block's evidence across the site (block-evidence.mjs): the domain's bundles of the pages that use it (the site's map gives them; their
   // production paths as the page's own is mapped), read here with the key, their views counted per page, the 30 most viewed kept, and the
   // block's friction summed over them. Only the block's pages' views go back into the read; only findings and counts go to the overlay
-  async function blockEvidence({ url, block, paths }, progress) { if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(String(block || ''))) return { error: 'A block, by its name.' };
+  // (the site's hourly files newest first, each read as it comes and only the block's pages' views kept, within a time that fits a run:
+  // block-evidence.mjs readHours. A production site with heavy traffic writes tens of MB an hour: what was read by then is the evidence,
+  // and how much that was goes with it (window). index: the pages' own blocks, as the overlay lists them, for placing what was clicked)
+  async function blockEvidence({ url, block, paths, index }, progress) { if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(String(block || ''))) return { error: 'A block, by its name.' };
     const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; // (the overlay then has the server read it, when it holds a copy)
-    const copyOf = BE.livePaths(new URL(url).pathname, acc.path, paths); if (!copyOf.size) return { findings: [], nearby: [], pages: [], views: {} };
-    const ep = await endpoint(); const here = (p) => copyOf.has(BE.pathOfView({ url: `https://${acc.domain}${p}` })); const f = asResponse(bundleFetch(acc, ep, here)); let views = []; let days = 30;
-    // (the last day first, then a week, then the month, until there are enough views: a site with heavy traffic has them in a day, and a
-    // week of its hourly files is more than a read can hold)
-    try { for (const [last, n] of [['24h', 1], ['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => here(O.pathOf(b)),
-        onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; } }
-    catch (e) { return { error: e?.status === 403 ? 'The usage data key no longer works for this site.' : String(e?.message || e).slice(0, 200) }; }
-    return BE.blockRead(views, { block, domain: acc.domain, copyOf, days, at: new Date().toISOString() }); }
+    const copyOf = BE.livePaths(new URL(url).pathname, acc.path, paths); if (!copyOf.size) return { error: 'the block is on no page that could be read' };
+    const ep = await endpoint(); let w;
+    try { w = await BE.readHours({ url: (date) => O.bundleUrl({ domain: acc.domain, domainKey: acc.key, date, granularity: 'hour', endpoint: ep }), wanted: (u) => copyOf.has(BE.pathOfView({ url: u })),
+      onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); }
+    catch (e) { const said = String(e?.message || e).split(acc.key).join('…').slice(0, 200); console.warn(`[stardust] block evidence, ${block}: ${said}`); return { error: said }; }
+    const window = BE.windowOf(w); if (['time', 'size', 'key'].includes(w.ended) || w.failed) console.warn(`[stardust] block evidence, ${block} on ${acc.domain}: ${window.says} (${Math.round(w.ms / 1000)} s)`);
+    if (w.ended === 'key') return { error: 'The usage data key no longer works for this site.', window };
+    return { ...BE.blockRead(w.views, { block, domain: acc.domain, copyOf, days: BE.windowDays(w), at: new Date().toISOString(), indexes: index && typeof index === 'object' ? index : null }), window }; }
   const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, keyState, see: seeing.see, ...writes.ops };
   // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
   const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),
     probe: op.probe && typeof op.probe === 'object' && JSON.stringify(op.probe).length < 4000 ? op.probe : null, since: /^\d{4}-\d\d-\d\d/.test(op.since || '') ? String(op.since).slice(0, 40) : '',
     paths: (Array.isArray(op.paths) ? op.paths : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)).slice(0, 30), ...(typeof op.block === 'string' ? { block: op.block.slice(0, 60) } : {}),
     // (the page's own blocks, for placing what the visits saw and clicked: checked and trimmed where it is used, place.mjs pageIndexOf)
-    ...(op.page && typeof op.page === 'object' && JSON.stringify(op.page).length < 400000 ? { page: op.page } : {}) });
+    ...(op.page && typeof op.page === 'object' && JSON.stringify(op.page).length < 400000 ? { page: op.page } : {}),
+    // (a block's pages, each with its own blocks: for placing its evidence, the same way)
+    ...(op.index && typeof op.index === 'object' && JSON.stringify(op.index).length < 600000 ? { index: op.index } : {}) });
 
   // an operation asked by a tab's overlay: only for that tab's own site; its progress as events, its answer at the end
   async function handle(port, m, tab) { const { id } = m; const op = m.op || {};

@@ -18,7 +18,7 @@
 //                    declined before is not proposed again; one already chosen is marked so.
 //   decideOf         what the creator chose: one intent → a changed page; several → variants, one for each (competing intents); none → nothing.
 // Findings of the page's traffic and flow are context (a baseline, a size), not opportunities; outcomes weigh the ranking.
-import { intentId } from './findings.mjs';
+import { intentId, STOP } from './findings.mjs';
 import { rankByOutcomes, probeLabel } from './measures.mjs';
 
 const clip = (s, n = 300) => String(s ?? '').slice(0, n);
@@ -30,21 +30,22 @@ export const MAX_OPPORTUNITIES = 8;
 // an opportunity's id: where and for whom (the same page read again gives the same ids, so a declined one stays declined)
 export const opportunityId = (pid, block, who) => intentId('opportunity', pid, block || 'page', who || 'everyone');
 
-// A block's reach (a usage read's finding: how many views saw it, how many the block above it) is an opportunity only where most visitors
-// stop: a block seen by far fewer views than the one above it. A block most views see, the first block, one whose reach is not recorded:
-// what the page is, not something to change
-export const CLIFF = 0.25;
+// A block's reach (a usage read's finding: how many views saw it) is what the page is, not something to change. What could be better is
+// where visitors stop (findings.mjs: a block far more views see than anything below it, counted at its surest: the fewest that saw the
+// block against the most that may have seen what comes next). So nothing is proposed from a number that is only a floor, nor for a block
+// with no reading of its own
+export const CLIFF = STOP;
 const figure = (f, name) => f.numbers?.find((n) => n.name === name && !n.label)?.value;
-const cliffOf = (f) => { if (f.kind !== 'reach' || f.source?.kind !== 'optel') return null; const saw = share(figure(f, 'saw')); const above = share(figure(f, 'saw the block above')); if (saw == null || above == null || above - saw < CLIFF) return null;
-  return { saw, above, drop: +(above - saw).toFixed(3), least: f.strength === 'estimated' }; };
+const cliffOf = (f) => { if (f.kind !== 'reach' || f.source?.kind !== 'optel') return null; const saw = share(figure(f, 'saw')); const below = share(figure(f, 'went on below')); if (saw == null || below == null) return null;
+  const most = share(figure(f, 'went on below at most')) ?? below; return saw - most < CLIFF ? null : { saw, below, most, drop: +(saw - most).toFixed(3) }; };
 const justReach = (f) => f.kind === 'reach' && f.source?.kind === 'optel' && !cliffOf(f);
 // what an opportunity's findings ask for, as an intent in plain words (the creator rewords it)
 function intentWords(fs, block, who) {
-  const m = fs.find((f) => f.measure)?.measure; const text = fs.map((f) => f.where?.text).find(Boolean); const where = block ? `the ${block} block${text ? ` ("${clip(text, 60)}")` : ''}` : 'the page'; const them = who ? who.toLowerCase().replace(/^visitors /, 'visitors ') : 'visitors';
+  const m = (fs.find((f) => cliffOf(f) && f.measure) || fs.find((f) => f.measure))?.measure; const text = fs.map((f) => f.where?.text).find(Boolean); const where = block ? `the ${block} block${text ? ` ("${clip(text, 60)}")` : ''}` : 'the page'; const them = who ? who.toLowerCase().replace(/^visitors /, 'visitors ') : 'visitors';
   if (m?.kind === 'nowhere') return `Clicks in ${where} reach where ${them} meant to go, instead of going nowhere (${m.target || 'its parts'}).`;
   if (m?.kind === 'clicks-to') return `More of ${where}'s clicks${m.device === 'mobile' ? ' on phones' : ''} reach ${m.target || 'its link'}.`;
   const cliff = fs.map(cliffOf).find(Boolean);
-  if (cliff) return `More ${them} get as far as ${where}: ${cliff.least ? 'at least ' : ''}${pct(cliff.saw)}% do today, ${pct(cliff.above)}% see the block above it.`;
+  if (cliff) return `More ${them} go on past ${where}: ${pct(cliff.saw)}% see it, ${cliff.most > cliff.below ? `between ${pct(cliff.below)}% and ${pct(cliff.most)}%` : `${pct(cliff.below)}%`} see anything below it.`;
   if (m?.kind === 'fold' || m?.kind === 'reach' || m?.kind === 'after') return `More ${them} see ${where}.`;
   const f = fs[0]; if (!f) return '';
   if (f.kind === 'audience') return `${who || 'This group'} find what they came for on this page${f.numbers?.find((n) => n.name === 'reach its goal')?.target ? ` (${f.numbers.find((n) => n.name === 'reach its goal').target})` : ''}.`;
@@ -77,8 +78,9 @@ export function opportunitiesOf(findings = [], { pid = '', page = '/', outcomes 
     const k = `${block}\u0000${who}`; if (!groups.has(k)) groups.set(k, { block, who, fs: [] }); groups.get(k).fs.push(f); }
   const out = [];
   for (const { block, who, fs } of groups.values()) { const id = opportunityId(pid, block, who); if (declined.has(id) || fs.every(justReach)) continue;
-    const ordered = [...fs].sort((a, b) => (STRENGTH[b.strength] || 0) - (STRENGTH[a.strength] || 0)); const best = ordered[0];
-    const m = ordered.find((f) => f.measure)?.measure; const size = sizeOf(ordered, traffic, widest);
+    // (where visitors stop comes first: it is what the opportunity says, and as sure as it is)
+    const ordered = [...fs].sort((a, b) => (cliffOf(b) ? 1 : 0) - (cliffOf(a) ? 1 : 0) || (STRENGTH[b.strength] || 0) - (STRENGTH[a.strength] || 0)); const best = ordered[0];
+    const m = (ordered.find((f) => cliffOf(f) && f.measure) || ordered.find((f) => f.measure))?.measure; const size = sizeOf(ordered, traffic, widest);
     const at = ordered.find((f) => f.where?.text || f.where?.selector)?.where || {};
     out.push({ id, says: intentWords(ordered, block, who), where: { page, ...(block ? { block } : {}), ...(at.text ? { text: clip(at.text, 120) } : {}), ...(at.selector ? { selector: clip(at.selector, 300) } : {}) }, ...(who ? { who: { label: who, ...(size.visits != null && fs.some((f) => f.who?.share != null) ? { share: size.visits } : {}) } } : {}),
       findings: ordered.slice(0, 6).map((f) => ({ id: f.id, kind: f.kind, says: clip(f.says, 240), strength: f.strength })), strength: best.strength,

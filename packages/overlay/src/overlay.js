@@ -955,23 +955,33 @@
   // heading), where it is, the links it carries, its pictures with what describes them, its headings. A page's usage data may be recorded on
   // another markup (a copy reads its production page's visits): what the visits saw and clicked is found here by what both pages share, and
   // said in this page's blocks. Default content between blocks counts as a block of its own (default-content).
-  function uxIndex() { const main = document.querySelector('main'); if (!main) return null; const ours = (el) => !!el.closest('[data-sl-chrome], [data-sl-frame], #stardust-host');
+  // (root, base: another page's document as authored, parsed here, its links read against that page's address: uxPlainIndex)
+  function uxIndex(root = null, base = '') { const main = root || document.querySelector('main'); if (!main) return null; const doc = main.ownerDocument || document; const ours = (el) => !!el.closest('[data-sl-chrome], [data-sl-frame], #stardust-host');
+    const hrefIn = (a) => { if (!base) return a.href; try { return new URL(a.getAttribute('href'), base).href; } catch { return ''; } };
     // (words as a person reads them: each piece of text apart, as the elements draw them, no zero-width characters)
-    const txt = (el, n) => { if (!el) return ''; const out = []; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let len = 0; for (let t = w.nextNode(); t && len < n + 40; t = w.nextNode()) { if (t.parentElement?.closest('script, style, noscript')) continue; const v = t.nodeValue.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); if (v) { out.push(v); len += v.length + 1; } }
+    const txt = (el, n) => { if (!el) return ''; const out = []; const w = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT); let len = 0; for (let t = w.nextNode(); t && len < n + 40; t = w.nextNode()) { if (t.parentElement?.closest('script, style, noscript')) continue; const v = t.nodeValue.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); if (v) { out.push(v); len += v.length + 1; } }
       return out.join(' ').slice(0, n); };
     const els = [...main.querySelectorAll('[data-block-name], .default-content-wrapper')].filter((el) => !ours(el) && !el.parentElement.closest('[data-block-name]') && (el.dataset.blockName ? BLOCK_RE.test(el.dataset.blockName) : true));
     const said = (m) => m.getAttribute('alt') || m.getAttribute('aria-label') || m.getAttribute('title') || txt(m.closest('figure'), 160) || '';
     // (a block with no heading: its first words, cut at a word)
     const first = (el) => { const t = txt(el, 80); if (t.length <= 44) return t; const cut = t.slice(0, 44); return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : 44)}…`; };
-    const blocks = els.slice(0, 80).map((el) => ({ block: el.dataset.blockName || 'default-content', text: txt(el.querySelector('h1, h2, h3, h4'), 120) || first(el), selector: selectorFor(el),
-      links: [...el.querySelectorAll('a[href]')].slice(0, 60).map((a) => ({ to: a.href, text: txt(a, 80) || a.getAttribute('title') || a.getAttribute('aria-label') || '' })),
-      media: [...el.querySelectorAll('img, video')].slice(0, 40).map((m) => ({ file: fileOf(m.currentSrc || m.src || m.poster), alt: said(m) })).filter((m) => m.file || m.alt),
+    const blocks = els.slice(0, 80).map((el) => ({ block: el.dataset.blockName || 'default-content', text: txt(el.querySelector('h1, h2, h3, h4'), 120) || first(el), selector: base ? '' : selectorFor(el),
+      links: [...el.querySelectorAll('a[href]')].slice(0, 60).map((a) => ({ to: hrefIn(a), text: txt(a, 80) || a.getAttribute('title') || a.getAttribute('aria-label') || '' })),
+      media: [...el.querySelectorAll('img, video')].slice(0, 40).map((m) => ({ file: fileOf(base ? m.getAttribute('src') || m.getAttribute('poster') || '' : m.currentSrc || m.src || m.poster), alt: said(m) })).filter((m) => m.file || m.alt),
       heads: [...el.querySelectorAll('h1, h2, h3, h4, h5, button')].slice(0, 20).map((h) => txt(h, 80)).filter(Boolean),
       ids: [...(el.id ? [el] : []), ...el.querySelectorAll('[id]')].slice(0, 60).map((x) => x.id).filter((x) => x && x.length <= 80) }))
       // (an empty piece of default content, a spacer, is no block of the page)
       .filter((b) => b.block !== 'default-content' || b.text || b.links.length || b.media.length);
     return blocks.length ? { blocks } : null; }
-  window.__slUxIndex = () => uxIndex(); // for tests
+  // Another page of this site, from its document as authored (<path>.plain.html: sections, each holding blocks, a block a div named by its
+  // first class, and default content between them): the same list of blocks, for placing what that page's visits clicked (a block's evidence
+  // across the site reads up to 30 pages). The document is parsed here and never drawn
+  function uxPlainIndex(html, path) { const doc = new DOMParser().parseFromString(`<main>${String(html || '')}</main>`, 'text/html'); const main = doc.querySelector('main'); if (!main) return null;
+    for (const sec of [...main.children]) { if (sec.localName !== 'div') continue; let run = null;
+      for (const el of [...sec.children]) { const name = el.localName === 'div' ? (el.classList[0] || '') : ''; if (name && BLOCK_RE.test(name)) { run = null; if (/^(section-)?metadata$/.test(name)) el.remove(); else el.dataset.blockName = name; continue; }
+        if (!run) { run = doc.createElement('div'); run.className = 'default-content-wrapper'; sec.insertBefore(run, el); } run.appendChild(el); } }
+    return uxIndex(main, `${location.origin}${path}`); }
+  window.__slUxIndex = () => uxIndex(); window.__slUxPlainIndex = (html, path) => uxPlainIndex(html, path); // for tests
   // The page's usage data, one read of all its visits (whichever device they came from), placed on the page's own blocks: the data view,
   // read by the extension's background (the key stays there) and checked and kept by the server with its findings; without the extension (or
   // one without this operation) the server reads it. One data view: the board's Usage data panel and Real Usage Data on the toolbar read this.
@@ -1319,10 +1329,12 @@
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
-      <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td class="nm">${esc(x.block)}${x.text ? `<span class="muted">${esc(x.text)}</span>` : ''}</td>${data.sections.some((y) => y.saw) ? `<td>${x.saw == null ? '<span class="muted">not recorded</span>' : `<i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw`}</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table>${uxPlacedNote(data)}</details>`;
+      <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td class="nm">${esc(x.block)}${x.text ? `<span class="muted">${esc(x.text)}</span>` : ''}</td>${data.sections.some((y) => y.saw) ? `<td>${x.saw == null ? '<span class="muted">not recorded</span>' : `<i style="width:${Math.round(x.saw * 90)}px"></i> ${uxSaw(x)} saw`}</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table>${uxPlacedNote(data)}</details>`;
     pvKnow(data); }
   // what could not be placed on the page's own blocks, said once under them (nothing is guessed: it is left out of every block's numbers)
-  const uxPlacedNote = (data) => { const f = data?.facts || {}; const said = [f.unseen >= 0.1 ? 'Some pictures the visits saw are not on this page as it is: a block may have been seen by more views than its number says' : '', f.unplaced >= 0.2 ? `${pvPct(f.unplaced)} of the clicks on the page could not be placed on one of its blocks and are left out` : ''].filter(Boolean);
+  // how many views saw a block, as sure as it is: a number, or from the fewest to the most it can be (something a view saw or clicked could not be placed)
+  const uxSaw = (x) => (x.most == null ? pvPct(x.saw) : x.most >= 1 ? `at least ${pvPct(x.saw)}` : `${pvPct(x.saw)} to ${pvPct(x.most)}`);
+  const uxPlacedNote = (data) => { const f = data?.facts || {}; const said = [(data?.sections || []).some((x) => x.most != null) ? 'Some of what the visits saw or clicked is not on this page as it is: where that leaves open how many saw a block, it says from how many to how many' : '', f.unplaced >= 0.2 ? `${pvPct(f.unplaced)} of the clicks on the page could not be placed on one of its blocks and are left out` : ''].filter(Boolean);
     return said.length ? `<p class="muted">${esc(said.join('. '))}.</p>` : ''; };
   // a click as a brief can use it: named by its words, its label or the page it leads to; consent, cookie and dialog clicks, undefined,
   // a picture's path and generated class names left out
@@ -2675,7 +2687,8 @@
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const madeHere = new Set(); // looks (their class) and made blocks ('*') this run made: looked at once it is over
-    if (cvb && !nbr) await cvEvidence(cvb).catch(() => null); // (the block's evidence across the site, read before its first run here: block/evidence)
+    // (the block's evidence across the site, read before its first run here: block/evidence; the read is bounded, and the card says it while it waits)
+    if (cvb && !nbr) { CVE.line = (x) => line(String(x).slice(0, 120)); if (!CVE.done?.has(cvb)) line(`Reading how visitors use the ${cvb} block…`, true); await cvEvidence(cvb).catch(() => null); CVE.line = null; (CVE.done = CVE.done || new Set()).add(cvb); }
     await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
@@ -4239,7 +4252,7 @@
   // what was read, as the board's panel has it: the visits, the devices, the blocks with a reading (the page's own, by their words), and
   // what could be better (the define stage, on the page's board)
   function usageCard() { const d = RD.ux?.data; if (!d) return; const f = d.facts; const dev = (k) => f.devices?.find((x) => x.device === k)?.share; const n = RD.ux.better;
-    const blocks = d.sections.slice(0, 5).map((x) => ({ html: `<b>${esc(x.block)}</b>${x.text ? ` ${esc(x.text.length > 34 ? `${x.text.slice(0, 33)}…` : x.text)}` : ''}: ${x.saw == null ? '' : `${pctOf(x.saw)} saw it, `}${pctOf(x.clicked)} clicked`, cls: 'done' }));
+    const blocks = d.sections.slice(0, 5).map((x) => ({ html: `<b>${esc(x.block)}</b>${x.text ? ` ${esc(x.text.length > 34 ? `${x.text.slice(0, 33)}…` : x.text)}` : ''}: ${x.saw == null ? '' : `${uxSaw(x)} saw it, `}${pctOf(x.clicked)} clicked`, cls: 'done' }));
     readCard([{ text: `Read ${ago(RD.ux.at).toLowerCase()} from ${d.source.domain}${d.source.mapped ? d.source.path : ''}`, cls: 'done' },
       { text: `${(f.views || 0).toLocaleString('en-US')} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''} (${f.sampled} sampled)${dev('mobile') != null && dev('desktop') != null ? `: ${pctOf(dev('mobile'))} on phones, ${pctOf(dev('desktop'))} on desktop` : ''}`, cls: 'done' },
       { text: `${pctOf(f.bounce)} of visits leave without a click`, cls: 'done' }, ...blocks],
@@ -5918,10 +5931,23 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // usage data key (operation blockEvidence) and kept by the server at block reach (block/evidence/keep); without the extension, what the
   // server kept is used. Read once per block and tab
   const CVE = new Map();
+  // (its pages' own blocks go with the read, so what was clicked on the live site is placed on this site's blocks: cvPageIndexes; a read
+  // that keeps nothing says why, to the console here and through the server to the run: block/evidence's note. CVE.line: where a waiting
+  // request shows the read's progress)
+  async function cvPageIndexes(paths) { const out = {}; const end = Date.now() + 6000; const queue = paths.slice(0, 30);
+    const lean = (ix) => (ix ? { blocks: ix.blocks.map((b) => ({ block: b.block, text: b.text, links: b.links.slice(0, 40), heads: b.heads.slice(0, 10), ids: b.ids.slice(0, 20) })) } : null);
+    const one = async (p) => { try { const r = await fetch(`${p === '/' ? '/index' : p.replace(/\/$/, '/index')}.plain.html`, { credentials: 'same-origin', signal: AbortSignal.timeout(Math.max(500, end - Date.now())) }); if (!r.ok) return; const ix = lean(uxPlainIndex(await r.text(), p)); if (ix) out[p] = ix; } catch {} };
+    await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length && Date.now() < end) await one(queue.shift()); })); return Object.keys(out).length ? out : null; }
   function cvEvidence(block) { if (CVE.has(block)) return CVE.get(block); const p = (async () => { await cvBlockItems().catch(() => null); const where = (CV.where?.[block] || []).slice(0, 30);
-      let here = true; if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r?.error) console.warn('[stardust live] block evidence', r.error); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) { here = false; await api('block/evidence/keep', { block, findings: r.findings, nearby: r.nearby || [], pages: r.pages, views: r.views }).catch(() => null); } }
-      // (no extension, or no key there: the server reads it when it holds the site's key)
-      return api('block/evidence', { block, ...(here ? { read: true } : {}) }).catch(() => null); })(); CVE.set(block, p); return p; }
+      const index = where.length ? await cvPageIndexes(where).catch(() => null) : null; let here = true; let said = '';
+      if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where, ...(index ? { index } : {}) }, (ev) => { if (ev?.text) CVE.line?.(ev.text); });
+        if (r?.error && r.error !== 'no extension') { console.warn('[stardust live] block evidence:', r.error); said = String(r.error).slice(0, 160); }
+        if (r && !r.error && !r.nokey && Array.isArray(r.findings)) { const k = await api('block/evidence/keep', { block, findings: r.findings, nearby: r.nearby || [], pages: r.pages, views: r.views, ...(r.window ? { window: r.window } : {}) }).catch((e) => ({ error: String(e?.message || e) }));
+          if (k?.error) { console.warn('[stardust live] block evidence, not kept:', k.error); said = `what it read was not kept: ${String(k.error).slice(0, 120)}`; } else here = false; } }
+      // (no extension, or no key there, or its read failed: the server reads it when it holds the site's key, and says why when it cannot)
+      const e = await api('block/evidence', { block, ...(here ? { read: true, ...(index ? { index } : {}), ...(said ? { browser: said } : {}) } : {}) }).catch((er) => { console.warn('[stardust live] block evidence:', String(er?.message || er)); return null; });
+      if (e && e.note && (!e.read || /too large|could not be read/.test(e.note))) console.warn(`[stardust live] block evidence, ${block}: ${e.note}`);
+      return e; })(); CVE.set(block, p); return p; }
   // the block's changes on this site as its code would hold them: its new looks (class, CSS, behaviour) and its revisions (CSS at block reach)
   function cvCodeOf(block) { const site = (S.site || []).filter((c) => c.block === block && c.shown !== false); const seen = new Set(site.map((c) => c.proposalId));
     // (this page's own changes at the block's reach too, before the site's list is read again)
