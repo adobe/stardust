@@ -131,7 +131,10 @@ const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
 // the options page's Sign in / Sign out
 chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.url || '').startsWith(chrome.runtime.getURL('options.html'))) return;
   if (m?.type === 'sl-options-auth') { if (m.signin) signIn(null); else signOut(); return; }
-  if (m?.type === 'sl-options-authcfg') { chrome.storage.session.remove(`authcfg:${m.api || ''}`).then(() => authConfig(m.api)).then((c) => reply(c)); return true; } });
+  if (m?.type === 'sl-options-authcfg') { chrome.storage.session.remove(`authcfg:${m.api || ''}`).then(() => authConfig(m.api)).then((c) => reply(c)); return true; }
+  // "Delete everything of yours", when the person says to remove what they wrote to sites too (writes.js removeWritten): done here, with the
+  // tokens only the background holds, for the options page alone (the listener above answers no other sender)
+  if (m?.type === 'sl-options-remove-written') { ops.writes.removeWritten({ shown: m.shown }).then(reply, (e) => reply({ error: String(e?.message || e).slice(0, 300) })); return true; } });
 // The overlay stays on its tab across reloads and pages of the same site until the designer closes it (its ×, or the icon): the tabs it is on
 // are kept for the session, each with the site it is on for (gate.js), and a page of that site loading in one gets it back; a page of another
 // site does not, and the tab's mark goes. A site the person turned on gets it on every page. A restore never toggles an overlay already there.

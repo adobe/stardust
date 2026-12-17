@@ -89,6 +89,40 @@ their pull requests (a set's new blocks, a new page's, a version's, a block's ow
 must be asked before everything is deleted. Stardust cannot remove those: they are in the site's content and repository, written with
 the person's own access, and only that access removes them.
 
+The list holds only what the server itself knows to be the place. When a write is recorded (`variants/written`, `page/written`,
+`block/written`), an address is kept only when it is on the request's own site (the same organisation and site, any branch or host) and
+at the document the server names: a variant's own path, the new page's path as its thread planned it, a version's place as derived from
+its name and the page (`/<slug>/…`, the branch `sl-<slug>`). A branch is kept only when it is named as Stardust names its own (`sl-…`), a
+pull request only when it is of the site's repository. Anything else is refused (400, "nothing was recorded") and nothing of that call
+is kept. `memory/written` applies the same test again when it lists: a record that holds an address on another site, or at another path
+than its set, thread or version names, is left out, so it is never offered for removal.
+
+### Removed by the extension, with the person's own tokens
+
+"Delete everything of yours" is on the extension's options page ("What Stardust keeps of you"). After its second click the page reads
+`memory/written`; when it lists anything, the page shows it (per site: the documents, the branches and their pull requests) and asks once
+more, with three ways on: **Remove these too, then delete**, **Delete only what Stardust holds**, **Cancel**. Nothing is deleted while it asks.
+
+Removing is the background's (`packages/extension/writes.js` `removeWritten`), asked by the options page alone: it is no operation a page can
+ask for through the bridge. It reads the list from the server itself and removes only what the page showed and the server lists:
+
+- **A document**: its state is read at the admin service first. One that is **published is left as it is** (Stardust writes and removes
+  drafts and previews only, and never unpublishes); so is one whose state is not told. Otherwise its preview is removed, then the document
+  is deleted in DA.
+- **A branch**: only one named as Stardust names its own (`sl-…`), never the repository's own branch, and only when its last commit is one
+  Stardust made (the mark `site-write.mjs` writes into its commits). Its open pull requests are closed, then the branch is deleted.
+- **The tokens** are the person's own, as for the writes (`WRITES.md`): the Adobe token to `admin.da.live` and `admin.hlx.page` only, the
+  GitHub token to `api.github.com` only.
+- **Each failure is said, for the thing it is about**, and nothing is tried twice: published, not Stardust's, no right on the site. A
+  missing sign-in or token (the Adobe sign-in is kept only while the browser is open; no GitHub token given) stops there: the page says
+  what to do, and **nothing Stardust holds is deleted yet**, since the list would go with it.
+
+Then everything Stardust holds is deleted (`memory/forget { all: true }`, asked again while it answers `more`), the extension signs out,
+and the page says in counts what was removed on each site, what was left there and why, and what Stardust held. A server that lists
+nothing, or does not know the list, gets the server's part only.
+
+Not removed: the pictures a new page brought into the site's media folder (they are named by their content and may be shared).
+
 ## What a host's store must do
 
 `get(key)`, `put(key, value, { ttl })`, `delete(key)`, `list(prefix)` → the keys' names. A store that names its keys without their
