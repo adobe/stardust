@@ -264,6 +264,8 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
       return (m?.content || []).filter((x) => x.type === 'text').map((x) => x.text).join(' ').trim(); },
     // what a thread's run wrote so far, where it runs (the host's feed)
     progress: (key, since) => host.progress?.(key, since) ?? null,
+    // the creator stops a run (Stop making): its queued input withdrawn and the run aborted; it settles as stopped, what it made so far kept
+    async stop(convId) { const conv = await conversationOf(convId); if (!conv) return false; await conv.abort(BG); return true; },
     // the creator's browser answers a run's read of a site behind a login (engineHost's relay)
     relay: (id, answer) => host.relayAnswer?.(id, answer) ?? false,
     close: () => harness.close(BG),

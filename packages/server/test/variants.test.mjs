@@ -67,6 +67,7 @@ describe('variant.mjs: a variant made from the page', () => {
     assert.match(original[1], /<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>id<\/div>|<div class="section-metadata"><div><div>Style<\/div><div>dark<\/div><\/div><div><div>anchor/); });
   test('every step checked: words found once, as written (a curly apostrophe for a straight one); structure never changed by an edit; items of the same shape', async () => {
     const ok = await composeVariant([{ from: 0, edits: [{ find: 'Join us for the day.', replace: "It's on." }] }], { original, read }); assert.equal(ok.sections, 1); assert.deepEqual(ok.cut, [1]);
+    assert.deepEqual((await composeVariant([{ from: 1 }, { from: 0, edits: [{ find: 'Join us for the day.', replace: 'Come.' }] }, { page: '/other', section: 0 }], { original, read })).changed, [false, true, true], 'a section changed: no source, or words of its own');
     assert.deepEqual((await composeVariant([{ from: 1 }, { from: 0 }, { page: '/other', section: 0 }], { original, read })).from, [1, 0, null], 'each section\'s source on the page, null for one copied or made new');
     const curly = sectionsOf('<div><p>We’re here.</p></div>'); assert.ok((await composeVariant([{ from: 0, edits: [{ find: "We're here.", replace: 'Here.' }] }], { original: curly })).html);
     assert.match((await composeVariant([{ from: 0, edits: [{ find: 'nowhere', replace: 'x' }] }], { original, read })).error, /is not in it, written exactly so/);
@@ -312,6 +313,14 @@ describe('a site behind a login: read by the creator\'s browser', () => {
     const pages = [{ path: '/attend', html: PLAIN['/attend'] }, { path: '/other', html: PLAIN['/other'] }];
     const r = await post(ctx, 'site/read', { pages }); assert.deepEqual(r.body, { have: true, pages: 2 }); assert.equal((await post(ctx, 'site/read', {})).body.have, true);
     assert.equal((await post(ctx, 'engine/relay', { id: 'nope', status: 200, body: 'x' })).body.ok, false); });
+  test('Stop making: the thread\'s run aborted where the engine runs it; a run already done, an unknown thread, an engine that cannot stop', async () => {
+    const t = { ...thread(), engine: { conv: 7, sub: 2 } }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [t, { ...thread(), id: 't_done', engine: { conv: 8, sub: 3, done: true } }] } }); const stopped = [];
+    ctx.engine = { stop: async (c) => { stopped.push(c); return true; } };
+    assert.deepEqual((await post(ctx, 'engine/stop', { threadId: 't_v' })).body, { stopped: true }); assert.deepEqual(stopped, [7]);
+    assert.deepEqual((await post(ctx, 'engine/stop', { threadId: 't_done' })).body, { stopped: false, done: true }); assert.deepEqual(stopped, [7]);
+    assert.equal((await post(ctx, 'engine/stop', { threadId: 'nope' })).status, 404);
+    ctx.engine = { stop: async () => null }; assert.equal((await post(ctx, 'engine/stop', { threadId: 't_v' })).status, 409);
+    ctx.engine = {}; assert.equal((await post(ctx, 'engine/stop', { threadId: 't_v' })).status, 409); });
 });
 
 describe('variants are drafts until saved', () => {
@@ -504,4 +513,31 @@ describe('reading in the browser first', () => {
     assert.deepEqual((await post(ctx, 'site/read', { record: bad })).body, { have: true, pages: 2 }); assert.deepEqual((await post(ctx, 'site/read', { fresh: true })).body, { have: true, pages: 2 });
     assert.equal((await post(ctx, 'site/read', { record: { pages: 0, usage: {} } })).status, 400);
     assert.equal((await ctx.store.get('blockusage2:example/demo')).content[0].path, '/attend'); });
+});
+describe('variants on the board', () => {
+  test('variants of a variant start from its document; their lineage and the set name it; a draft duplicated beside it, or taken off', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const calls = [];
+    const engine = { async start(o) { calls.push(o); const first = calls.length === 1; await host.made(o.doc, 'variant', first ? { slug: 'for-search', title: 'A', intent: 'i', signals: 's', sections: '[{"from": 1}, {"from": 0, "edits": [{"find": "Join us for the day.", "replace": "Come along."}]}]' } : { slug: 'bolder', title: 'B', intent: 'j', signals: 's', sections: '[{"from": 0}, {"from": 1, "edits": [{"find": "Come along.", "replace": "Come."}]}]' }, `c${calls.length}`);
+      host.started(o.doc, { conv: calls.length, sub: calls.length }); return { convId: calls.length, subId: calls.length }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Done.', progress: (k, s2) => host.progress(k, s2) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const run = async (body) => quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], rendered: DRAWN, ...body }); if (r.status) return r; const out = []; for await (const x of r.stream) out.push(x); return out.at(-1).set; });
+    const a = await run({}); const va = a.variants[0]; assert.deepEqual(va.changed, [false, true]); assert.equal(a.from, undefined);
+    const b = await run({ from: `variant:${va.path}` }); const vb = b.variants[0]; assert.equal(b.from, `variant:${va.path}`); assert.deepEqual(vb.from, [0, 1]); assert.deepEqual(vb.changed, [false, true]);
+    assert.match(calls[1].doc.ownPlain, /Come along\./, 'the run reads the variant as its page'); assert.match(calls[1].input, /made from a variant of the page, "A"/);
+    const e = (await stored(ctx)).flatMap((t) => t.entries).find((x) => x.variant?.slug === 'bolder'); assert.equal(e.from, `variant:${va.path}`); assert.equal(e.node, `variant:${vb.path}`);
+    assert.equal((await run({ from: 'variant:/attend/variants/none' })).status, 404);
+    const d = await post(ctx, 'variants/duplicate', { setId: a.id, slug: 'for-search' }); assert.equal(d.status, 200); assert.equal(d.body.slug, 'for-search-copy');
+    const copy = d.body.sets.find((x) => x.id === a.id).variants.find((x) => x.slug === 'for-search-copy'); assert.equal(copy.draft, true); assert.equal(copy.title, 'A (copy)'); assert.equal(copy.path, va.path.replace(/for-search$/, 'for-search-copy'));
+    const doc = await post(ctx, 'variants/doc', { setId: a.id, slug: 'for-search-copy' }); assert.match(doc.body.html, /Come along\./, 'the copy\'s document is the one it copies');
+    const r = await post(ctx, 'variants/remove', { setId: a.id, slug: 'for-search-copy' }); assert.deepEqual(r.body.sets.find((x) => x.id === a.id).variants.map((x) => x.slug), ['for-search']);
+    assert.equal((await post(ctx, 'variants/remove', { setId: a.id, slug: 'nope' })).status, 404);
+  });
+  test('variants of a variant another space shared (or of one made before lineage was kept) start from its document too', async () => {
+    const shared = { id: 'vs_sh', space: 'sp_other', threadId: 't_o', at: 'x', variants: [{ path: '/attend/variants/set-sh/sh', slug: 'sh', url: 'https://main--demo--example.aem.page/attend/variants/set-sh/sh' }] };
+    const other = [{ id: 't_o', kind: 'designer', selector: 'main', label: 'V', createdAt: 'x', entries: [{ id: 'e_o', author: 'stardust', text: 'x', at: 'x', variant: { path: '/attend/variants/set-sh/sh', slug: 'sh', html: '<body><header></header><main><div><p>Shared words.</p></div></main><footer></footer></body>' } }] }];
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [], [`variants-shared:${PID}`]: [shared], [`threads:${PID}:sp_other`]: other } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const calls = [];
+    ctx.engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 1, sub: 1 }); return { convId: 1, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s2) => host.progress(k, s2) }; host.attach(ctx.engine); ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', n: 1, blocks: ['hero'], rendered: DRAWN, from: 'variant:/attend/variants/set-sh/sh' }); for await (const _ of r.stream); });
+    assert.match(calls[0].doc.ownPlain, /Shared words\./); assert.equal(calls[0].doc.from, 'variant:/attend/variants/set-sh/sh');
+  });
 });
