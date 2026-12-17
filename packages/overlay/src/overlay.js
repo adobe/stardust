@@ -190,7 +190,11 @@
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
   // (what an extension answers when it has no such operation, or there is none: the server's path then)
   const EXT_NOOP = /^(no extension|No such operation\.)$/;
-  const extOp = (name, args = {}, onEvent = null) => (BR ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
+  // a test switch for measuring the browser move (BROWSER.md step 7): localStorage sl:path = server makes this page take the server's path for
+  // every read and write the extension would do (as without the extension), and no relay; the extension's bridge stays for the API itself.
+  // Only ever more of the server's own, checked, path: nothing a page could not already have by not having the extension
+  const SERVER_ONLY = (() => { try { return localStorage.getItem('sl:path') === 'server'; } catch { return false; } })();
+  const extOp = (name, args = {}, onEvent = null) => (BR && !SERVER_ONLY ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
   // Writes from the extension (docs/WRITES.md): its background writes with the person's own tokens once they say yes in the extension's own
   // card, and the server is told afterwards (variants/written, page/written: where, which branch, which pull request). The server writes
   // instead (pages/write, pages/code) without the extension, with one that has not these operations or no card for them, with no Adobe token
@@ -258,7 +262,7 @@
   function slRelay(ev) { const path = String(ev?.path || ''); if (!/^\/(?!\/)/.test(path)) return;
     fetch(new URL(path, location.origin).href, { credentials: 'include' }).then(async (r) => (r.redirected && new URL(r.url).origin !== location.origin ? { status: 401, body: '' } : { status: r.status, type: r.headers.get('content-type') || '', body: (await r.text()).slice(0, 800000) }))
       .catch(() => ({ status: 502, body: '' })).then((a) => api('engine/relay', { id: ev.id, ...a }).catch(() => {})); }
-  async function stream(route, body, onEvent0) { const onEvent = (ev) => (ev?.type === 'relay' ? slRelay(ev) : onEvent0(ev)); const url = `${API}/api/${route}`; const init = { method: 'POST', headers: { 'content-type': 'application/json', ...authHdr() }, body: JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...(BR ? { relay: true } : {}), ...body }) };
+  async function stream(route, body, onEvent0) { const onEvent = (ev) => (ev?.type === 'relay' ? slRelay(ev) : onEvent0(ev)); const url = `${API}/api/${route}`; const init = { method: 'POST', headers: { 'content-type': 'application/json', ...authHdr() }, body: JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...(BR && !SERVER_ONLY ? { relay: true } : {}), ...body }) };
     if (BR) { const r = await viaBridge(url, init, true, onEvent); if (r.error) return onEvent({ type: 'error', message: r.error }); if (r.text) { let j = {}; try { j = JSON.parse(r.text); } catch {} if (j.error) { if (isSignIn(j.error)) signedOut(); onEvent({ type: 'error', message: j.error === 'passcode' ? 'Live changes need the passcode.' : j.error }); } } return; }
     const r = await apiFetch(url, init); if (await forwardedRefused(r)) return onEvent({ type: 'error', message: FORWARDED_ENDED }); if (forwardedOut) { await r.body?.cancel().catch(() => {}); return; }
     if (!r.headers.get('content-type')?.includes('event-stream')) { const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (isSignIn(j.error)) signedOut(); onEvent({ type: 'error', message: j.error === 'passcode' ? 'Live changes need the passcode.' : j.error || `HTTP ${r.status}` }); return; }
@@ -1189,6 +1193,15 @@
   function pvLayout() { if (CV.on && CV.page && CV.stage) cvLayout(); }
   window.__slPieceFindings = (made) => pvPieces(document, made || PV.explain?.made || { looks: [], blocks: [] }).flatMap((pc) => pvPieceFindings(pc, 'this page', innerWidth < 700 ? 'phone' : 'desktop')); // for tests
   window.__slPvSave = async (setId, slugs) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSave(st, st.variants.filter((v) => !slugs || slugs.includes(v.slug))); } finally { PV.say = was; } return said; }; // for tests
+  // the reads the browser move changes, one at a time, for measuring them both ways (sl:path): the site's map, the usage data's view, friction,
+  // the design system, a block's evidence (for tests)
+  window.__slMeasure = { path: SERVER_ONLY ? 'server' : BR ? 'browser' : 'server',
+    siteRead: () => pvSiteRead(),
+    data: async () => { const r = await extOp('data', { blocks: [] }); if (r?.data) return api('variants/data/keep', { data: r.data }); if (r?.nokey) return { nokey: true }; let out = null; await stream('variants/data', { blocks: [] }, (ev) => { if (ev.type === 'data') out = { data: ev.data }; else if (ev.type === 'error') out = { error: ev.message }; }); return out; },
+    friction: () => pvFriction(),
+    design: async () => { designAt = 0; designP = null; await designRead(); return api('design/state', {}); },
+    blocks: async () => { await cvBlockItems().catch(() => null); return Object.entries(CV.where || {}).sort((a, b) => b[1].length - a[1].length).map(([b]) => b); },
+    blockEvidence: async (b) => { CVE.delete(b); return cvEvidence(b); } };
   window.__slPvSaveCode = async (setId) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSaveCode(st); } finally { PV.say = was; } return said; }; // for tests
   window.__slNpSave = (threadId) => npSave(threadId); // for tests
   window.__slPvSaveVersion = async (setId, name) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { const ver = await pvSaveVersion(st, st.variants[0], name); return { said, version: ver || null }; } finally { PV.say = was; } }; // for tests
@@ -1379,7 +1392,7 @@
     const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
     try {
       const outline = base ? [] : pvOutline(); const pictures = await pvSeeOriginal(say, baseKey).catch(() => []);
-      await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
+      await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base || SERVER_ONLY ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
       PV.made = { looks: new Map(), blocks: new Map() };
       const allRefs = [...new Set([...(kn.refs || []), ...more])];
       const given = [kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)

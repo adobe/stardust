@@ -137,6 +137,16 @@ describe('a design system read by the browser', () => {
     await post(ctx, 'design/upload', { url, files: { 'DESIGN.md': '---\nname: "Uploaded"\n---\n' } }); assert.equal((await post(ctx, 'design/state', { url })).body.name, 'Acme');
     const src = sourceFor(ctx, url, 'ghp_abcdefghijklmnopqrstuvwxyz0123'); assert.equal(src.id, 'gh:acme/web-code');
     assert.equal((await post(ctx, 'design/read', { url: 'https://example.com/' })).status, 400); });
+  test('a token\'s read of the tree the browser read: one call for the SHA, the browser\'s files not read again', async () => {
+    const { makeCtx, post } = await import('./helpers.mjs'); const ctx = makeCtx(); const url = 'https://main--web--acme.aem.page/';
+    await post(ctx, 'design/read', { url, tree: TREE, files: FILES });
+    const calls = []; const real = globalThis.fetch; let oid = TREE;
+    globalThis.fetch = async (u, init) => { const q = JSON.parse(init.body).query; calls.push(/entries/.test(q) ? 'files' : 'sha');
+      if (/entries/.test(q)) return new Response(JSON.stringify({ data: { repository: { object: { oid, entries: [{ name: 'DESIGN.md', type: 'blob', object: { text: '---\nname: "Repo"\n---\n', byteSize: 20, isBinary: false } }] } } } }));
+      return new Response(JSON.stringify({ data: { repository: { object: { oid } } } })); };
+    try { const same = await designOf(ctx, sourceFor(ctx, url, 'ghp_abcdefghijklmnopqrstuvwxyz0123')); assert.equal(same.state, 'read'); assert.equal(same.via, 'browser'); assert.match(same.pack.design.frontMatter, /Acme/); assert.deepEqual(calls, ['sha']);
+      oid = 'b'.repeat(40); calls.length = 0; const moved = await designOf(ctx, sourceFor(ctx, url, 'ghp_abcdefghijklmnopqrstuvwxyz0123')); assert.equal(moved.via, undefined); assert.match(moved.pack.design.frontMatter, /Repo/, 'the repository moved on: read from it'); assert.deepEqual(calls, ['sha', 'files']);
+    } finally { globalThis.fetch = real; } });
   test('kept a week: an older read is not used', async () => {
     const { makeCtx } = await import('./helpers.mjs'); const { browserKey } = await import('../src/design.mjs'); const ctx = makeCtx();
     await ctx.store.put(browserKey('acme/web', 'main'), { tree: TREE, sha: 'f'.repeat(40), at: new Date(Date.now() - 8 * 864e5).toISOString() });

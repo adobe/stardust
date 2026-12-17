@@ -263,6 +263,10 @@ export const variantsMade = (entries) => ({ looks: runLooks(entries), blocks: ru
 // a run with the creator's browser behind it (the extension streams it and answers its reads: BROWSER.md, "Reads during a run"): its reads
 // of the page's own site go to that browser first, the server's own read the fallback
 export const relayOf = (body) => (body?.relay === true ? { relay: true } : {});
+// The relays of this server's runs, counted (BROWSER.md step 7, what the browser move changes): asked of the browser, answered, refused (the
+// server then tried), and timed out (relayMs, the run went on without that page), with the time the runs waited for them. A host reads it to
+// measure a run before and after (the Node host's meter)
+export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, waitMs: 0 };
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
@@ -274,8 +278,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   // login, reads it for the run. The read waits here; the request following the run sees it in progress and streams it to the overlay, which
   // fetches the path and answers on engine/relay. relayMs at most, then nothing (the run goes on without that page).
   const relays = new Map();
-  const relay = (doc, path) => new Promise((resolve) => { const id = mkId('rl'); const t = setTimeout(() => { relays.delete(id); resolve(null); }, relayMs);
-    relays.set(id, { key: keyOf(doc), path, resolve: (a) => { clearTimeout(t); relays.delete(id); resolve(a); } }); });
+  const relay = (doc, path) => new Promise((resolve) => { const id = mkId('rl'); const t0 = Date.now(); relayMeter.asked += 1;
+    const t = setTimeout(() => { relays.delete(id); relayMeter.timedOut += 1; relayMeter.waitMs += Date.now() - t0; resolve(null); }, relayMs);
+    relays.set(id, { key: keyOf(doc), path, resolve: (a) => { clearTimeout(t); relays.delete(id); relayMeter.waitMs += Date.now() - t0; if (a && a.status !== 401 && a.status !== 403 && a.status < 500) relayMeter.answered += 1; else relayMeter.refused += 1; resolve(a); } }); });
   const relayAnswer = (id, a) => { const r = relays.get(String(id || '')); if (!r) return false;
     r.resolve(a && typeof a.body === 'string' ? { status: Number(a.status) || 200, body: a.body.slice(0, 800000), type: String(a.type || 'text/html').slice(0, 100) } : null); return true; };
   const blocked = (r, origin) => !r || r.status === 401 || r.status === 403 || (r.redirected && !!r.url && new URL(r.url).origin !== origin);
