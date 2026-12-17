@@ -5133,6 +5133,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-cmp .div .h svg{width:18px;height:18px}
 .sl-bd-cmp .tag{position:absolute;z-index:2;bottom:12px;max-width:40%;padding:4px 9px;border-radius:6px;background:#151e42;color:#f2f4fb;font:600 12px/1.3 var(--bd-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.16)}
 .sl-bd-cmp .tag.l{left:12px}.sl-bd-cmp .tag.r{right:12px}
+.sl-bd-cmp .note{position:absolute;z-index:2;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:4px 9px;border-radius:6px;background:#151e42;color:#aeb7da;font:500 12px/1.3 var(--bd-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.16)}
 .sl-bd-port{position:absolute;z-index:2;top:0;width:26px;height:26px;transform:scale(var(--bdi,1));box-sizing:border-box;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #eceef4,inset 0 0 0 1px rgba(20,26,51,.16);display:grid;place-items:center;color:#353c5c}
 .sl-bd-port[hidden]{display:none}
 .sl-bd-port > svg{width:13px;height:13px}
@@ -5717,8 +5718,12 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // The element as drawn now (a block's frame, a page's document), with the site's styles and the changes applied to it, written as a still
   // document: in a frame of its own it is laid out again at any width by the site's CSS (its scripts do not run again: what they drew stays)
   const bdCss = (d) => { let out = ''; for (const sh of d.adoptedStyleSheets || []) { try { out += [...sh.cssRules].map((r) => r.cssText).join('\n'); } catch {} } return out; };
+  // A page's draft is drawn in its frame with its run's looks and new blocks (pvDressDoc: their CSS in the frame's own style, sl-pv-made):
+  // the still is taken once they are drawn, and carries that CSS, so a draft is drawn in a still as in its node (the other styles Stardust
+  // puts in a frame, its marks and the canvas's own, stay out). A draft whose document is not drawn in its frame yet has no still.
   function bdSnapHtml(id) { const n = bdNode(id); if (!n) return null; const pg = n.frame ? null : bdPageDoc(n); const d = pg || document;
-    const keepHead = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].filter((x) => !/^sl-(cv|pv)-/.test(x.id || '') && !x.closest('[data-sl-chrome]')).map((x) => x.outerHTML).join('');
+    if (pg) { const el = bdEl(n.id); if (el?._it?.draft && !pg.__slDrawn) return null; if (el?._it) { const made = pvMadeOf(el); if (made.looks.length || made.blocks.length) pvDressDoc(pg, made); } }
+    const keepHead = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].filter((x) => (x.id === 'sl-pv-made' || !/^sl-(cv|pv)-/.test(x.id || '')) && !x.closest('[data-sl-chrome]')).map((x) => x.outerHTML).join('');
     const cls = (x) => [...x.classList].filter((c) => !/^sl-/.test(c)).join(' '); let body = '';
     if (pg) { const b = d.body.cloneNode(true); b.querySelectorAll('script, [data-sl-chrome], #stardust-host, iframe').forEach((x) => x.remove()); body = `<body class="${esc(cls(d.body))}">${b.innerHTML}</body>`; }
     else if (n.frame?.area) { const a = n.frame.area.cloneNode(true); a.querySelectorAll('script, [data-sl-chrome]').forEach((x) => x.remove()); body = `<body class="${esc(cls(document.body))}"><main>${a.innerHTML}</main></body>`; }
@@ -6160,18 +6165,27 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function bdCompare(n) { const from = n?.parent && bdNode(n.parent); if (!from) return; bdCompareClose(); const W = n.page ? pvW(bdDev(n.id)) : bdDev(n.id) === 'phone' ? BD_PHONE : cvW();
     const L = document.createElement('div'); L.className = 'sl-bd-cmp'; L.dataset.slChrome = ''; L.setAttribute('role', 'dialog'); L.setAttribute('aria-label', `Compare ${n.name} with ${from.name}`);
     L.innerHTML = `<div class="modes" role="group" aria-label="How to compare">${[['slider', 'Slider'], ['side', 'Side by side'], ['toggle', 'Toggle'], ['overlay', 'Overlay']].map(([k, t]) => `<button type="button" data-m="${k}" aria-pressed="${k === 'slider'}">${t}</button>`).join('')}</div><button type="button" class="x" aria-label="Close" data-tip="Close" data-key="Esc">${bdSvg('close')}</button>
-      <div class="frame" data-m="slider"><div class="sc"><div class="pair"><div class="side a"></div><div class="side b"></div></div></div><div class="div" aria-hidden="true"><span class="h">${bdSvg('compare')}</span></div><span class="tag l">${esc(from.name)}</span><span class="tag r">${esc(n.name)}</span></div>`;
+      <div class="frame" data-m="slider"><div class="sc"><div class="pair"><div class="side a"></div><div class="side b"></div></div></div><div class="div" aria-hidden="true"><span class="h">${bdSvg('compare')}</span></div><span class="tag l">${esc(from.name)}</span><span class="tag r">${esc(n.name)}</span>${[from, n].some(bdBehaves) ? '<span class="note">Behaviour is not shown here: these are stills. Open it in a tab to try it.</span>' : ''}</div>`;
     document.body.append(L); BD.cmp = L; const fr = L.querySelector('.frame'), pair = L.querySelector('.pair'), a = L.querySelector('.side.a'), b = L.querySelector('.side.b'); let x = 0.5, hs = [0, 0];
     const fit = () => { const side = fr.dataset.m === 'side'; const fw = fr.clientWidth; const z = Math.min(1, (side ? (fw - 16) / 2 : fw) / W); for (const [i, s2] of [a, b].entries()) { const f = s2.querySelector('iframe'); if (f) { f.style.transform = `scale(${z})`; } s2.style.width = `${W * z}px`; s2.style.height = `${(hs[i] || 600) * z}px`; }
       pair.style.width = side ? `${2 * W * z + 16}px` : `${W * z}px`; pair.style.height = `${Math.max(hs[0], hs[1], 200) * z}px`;
       // (as tall as what it shows, at most the room there is)
       fr.style.bottom = 'auto'; fr.style.height = `${Math.max(160, Math.min(L.clientHeight - 92, pair.offsetHeight))}px`; place(); };
     const place = () => { const side = fr.dataset.m === 'side'; b.style.clipPath = fr.dataset.m === 'slider' ? `inset(0 0 0 ${x * 100}%)` : ''; const pw = pair.offsetWidth; L.querySelector('.div').style.left = `${pair.offsetLeft + x * pw}px`; L.querySelector('.div').hidden = side || fr.dataset.m !== 'slider'; };
-    for (const [i, [nd, side]] of [[from, a], [n, b]].entries()) { const html = bdSnapHtml(nd.id); if (!html) { side.textContent = 'Not drawn yet'; continue; } const f = bdStill(html, W, (h) => { hs[i] = h; fit(); }, n.page ? pvVh(bdDev(n.id)) : 0); f.style.transformOrigin = '0 0'; side.append(f); }
+    // (a side whose node is not drawn yet, a draft still being put in its frame, is taken once it is: asked again for a while)
+    for (const [i, [nd, side]] of [[from, a], [n, b]].entries()) { const take = (left) => { if (BD.cmp !== L) return; const html = bdSnapHtml(nd.id); if (!html) { side.textContent = 'Not drawn yet'; if (left > 0) setTimeout(() => take(left - 1), 600); return; }
+      side.textContent = ''; const f = bdStill(html, W, (h) => { hs[i] = h; fit(); }, n.page ? pvVh(bdDev(n.id)) : 0); f.style.transformOrigin = '0 0'; side.append(f); fit(); }; take(25); }
     const drag = (e) => { const r = pair.getBoundingClientRect(); x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); place(); };
     fr.addEventListener('pointerdown', (e) => { if (fr.dataset.m === 'toggle') { fr.classList.toggle('flip'); return; } if (fr.dataset.m !== 'slider') return; fr.setPointerCapture(e.pointerId); drag(e); const mv = (m) => drag(m); const up = () => { fr.removeEventListener('pointermove', mv); fr.removeEventListener('pointerup', up); }; fr.addEventListener('pointermove', mv); fr.addEventListener('pointerup', up); });
     L.querySelectorAll('.modes button').forEach((m) => { m.onclick = () => { fr.dataset.m = m.dataset.m; fr.classList.remove('flip'); L.querySelectorAll('.modes button').forEach((y) => y.setAttribute('aria-pressed', String(y === m))); fit(); track('board', { compare: m.dataset.m }); }; });
     L.querySelector('.x').onclick = bdCompareClose; fit(); addEventListener('resize', fit); BD.cmpFit = fit; track('board', { compare: 'open' }); }
+  // A node has behaviour when what it draws runs a script of its own: a draft using a look with a script or a new block (a page's board),
+  // a look whose changes have a script (a block's board). A still shows what such a script drew, never what it does: Compare says so
+  function bdBehaves(n) { if (!n) return false;
+    if (n.page) { const el = bdEl(n.id); const doc = bdPageDoc(n); if (!el?._it || el._it.original || !doc) return false; const made = pvMadeOf(el);
+      return made.looks.some((l) => l.js && doc.querySelector(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) || made.blocks.some((bk) => doc.querySelector(`main [data-block-name="${bk.name}"], main .${CSS.escape(bk.name)}`)); }
+    if (n.kind !== 'look') return false; const cls = n.cls || String(n.id).split(':')[2]; if (!cls) return false; const ids = bdLookChanges(cls); const ops = [...proposals().filter((pr) => ids.own.includes(pr.id)).flatMap((pr) => pr.ops || []), ...(S.site || []).filter((c) => ids.site.includes(c.proposalId)).flatMap((c) => c.ops || [])];
+    return ops.some((o) => o?.op === 'script'); }
   function bdCompareClose() { if (!BD.cmp) return; BD.cmp.remove(); BD.cmp = null; removeEventListener('resize', BD.cmpFit); }
   addEventListener('keydown', (e) => { if (BD.cmp && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); bdCompareClose(); } }, true);
   // the rename field: Enter keeps the name
@@ -6611,7 +6625,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     track('canvas', { block: CV.id }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); }
   window.__slCanvas = { state: CV, show: async (picked) => { if (Array.isArray(picked)) CV.picked = picked.filter((i) => CV.b.instances[i]); cvBar(); await cvShow(); return CV.shown?.map((f) => ({ i: f.i, vals: f.vals, cls: f.cls, failed: f.failed, h: f.area.offsetHeight })); } };
   // the board, for tests: its nodes as drawn, the view, a node selected
-  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), render: () => bdRender(),
+  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
     // the page's board: its state, and the gate run on a set as drawn on the board (for tests)
     pages: { state: PV, gate: async (setId) => { const said = []; const r = await pvGate(setId, (h) => said.push(h)); return { r, said, gate: window.__slGate || null }; } } };
   // a normal page of the site: the comment card of a block's part links to the block's component page (the page it came from is the way back)

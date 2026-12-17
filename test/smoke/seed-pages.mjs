@@ -24,17 +24,20 @@ const BESIDE = '/blocks/variants', DRAFTS = '/drafts/stardust/blocks/variants';
 function variant(setId, folder, slug, title, secs, from, changed, extra = 0, base = BESIDE) {
   return { setId, path: `${base}/${folder}/${slug}`, slug, title, description: title, intent: `${title}.`, audience: 'Everyone', signals: '', bends: '', html: doc(secs, extra), plan: '[]', blocks: [], looks: [],
     from: [...from, ...Array(extra).fill(null)], changed: [...changed, ...Array(extra).fill(false).map((_, i) => i === 4)], callId: `c_${slug}` }; }
-export const SEEDED = { quoteFirst: `${BESIDE}/set-aaaaa1/quote-first`, bolder: `${DRAFTS}/set-bbbbb2/quote-first-bold`, runLook: 'p_runlook1', commentChange: 'p_comment1' };
+// the looks made in the seeded runs, kept with their sets: one of CSS only, one with behaviour (a script that marks its blocks)
+const LOOKS = [{ block: 'quote', class: 'bold-quote', note: 'A bolder quote', css: '.quote.bold-quote p { letter-spacing: 3px; }', js: '' },
+  { block: 'teaser', class: 'clicky', note: 'A teaser that opens', css: '.teaser.clicky h2 { letter-spacing: 2px; }', js: "(function(){document.querySelectorAll('.teaser.clicky').forEach(function(b){b.dataset.clicky='1';});})()" }];
+export const SEEDED = { quoteFirst: `${BESIDE}/set-aaaaa1/quote-first`, bolder: `${DRAFTS}/set-bbbbb2/quote-first-bold`, runLook: 'p_runlook1', commentChange: 'p_comment1', short: `${BESIDE}/set-aaaaa1/short` };
 export async function seedPages(dir, { port, space }) {
   const pid = `u_127_0_0_1_${port}_blocks`; const file = (k) => path.join(dir, `${k.replace(/[:/]/g, '_')}.json`);
   const A = [variant('vs_aaaaa1', 'set-aaaaa1', 'quote-first', 'Quote first', [SEC.quote, SEC.teaser.replace('A teaser', 'The teaser, sharper'), SEC.wide], [2, 0, 1], [false, true, false], 10),
-    variant('vs_aaaaa1', 'set-aaaaa1', 'short', 'Short page', [SEC.teaser, SEC.wide.replace('Its words.', 'Fewer words.')], [0, 1], [false, true]),
+    variant('vs_aaaaa1', 'set-aaaaa1', 'short', 'Short page', [SEC.teaser.replace('class="teaser"', 'class="teaser clicky"'), SEC.wide.replace('Its words.', 'Fewer words.')], [0, 1], [true, true]),
     variant('vs_aaaaa1', 'set-aaaaa1', 'wide-only', 'Wide only', [SEC.wide.replace('A wide teaser', 'Only the wide one'), SEC.quote], [1, 2], [true, false], 10)];
-  const B = [variant('vs_bbbbb2', 'set-bbbbb2', 'quote-first-bold', 'Quote first, bolder', [SEC.quote.replace('A quote.', 'A bolder quote.'), SEC.teaser, SEC.wide], [0, 1, 2], [true, false, false], 10, DRAFTS)];
+  const B = [variant('vs_bbbbb2', 'set-bbbbb2', 'quote-first-bold', 'Quote first, bolder', [SEC.quote.replace('A quote.', 'A bolder quote.').replace('class="quote"', 'class="quote bold-quote"'), SEC.teaser, SEC.wide], [0, 1, 2], [true, false, false], 10, DRAFTS)];
   const entry = (v, from) => ({ id: `e_${v.slug}`, author: 'stardust', text: v.title, at: AT, variant: v, node: `variant:${v.path}`, from });
   const thread = (id, setId, at, text, vs, from) => ({ id, kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, engine: { conv: 1, sub: 1, done: true }, entries: [{ id: `e_${id}`, author: 'designer', text, at }, ...vs.map((v) => entry(v, from))] });
   const draft = ({ html, callId, plan, ...v }) => ({ ...v, draft: true });
-  const set = (id, at, threadId, followUp, vs, from) => ({ id, folder: vs[0].path.replace(/\/[^/]+$/, ''), at, threadId, ...(from ? { from } : {}), doc: { kind: 'variants', url: `http://127.0.0.1:${port}/blocks`, path: '/blocks' }, followUp, variants: vs.map(draft), made: { looks: [], blocks: [] } });
+  const set = (id, at, threadId, followUp, vs, from) => ({ id, folder: vs[0].path.replace(/\/[^/]+$/, ''), at, threadId, ...(from ? { from } : {}), doc: { kind: 'variants', url: `http://127.0.0.1:${port}/blocks`, path: '/blocks' }, followUp, variants: vs.map(draft), made: { looks: LOOKS.filter((l) => vs.some((v) => v.html.includes(l.class))), blocks: [] } });
   // (the first run also made a look, kept in its thread as shown, and a comment of the page changed it: the page draws the comment's change
   // and nothing of the run, which lives on the board)
   const runs = [thread('t_a', 'vs_aaaaa1', AT, 'Make 3 variants', A, 'page:/blocks'), thread('t_b', 'vs_bbbbb2', AT2, 'Make a variant of it', B, `variant:${A[0].path}`)];
