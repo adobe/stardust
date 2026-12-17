@@ -13,9 +13,9 @@
 // findings a page's evidence gave (findings.mjs) and the intents a run answered, each owned by the person signed in, in a database a host
 // gives as ctx.db (a Worker's D1 binding, SL_MEMORY; on a Node host a SQLite file beside the state, db-node.mjs). Rows per site and per
 // person, written one at a time (two replies at once never lose one), queried across pages.
-//   owner   whose a row is: 'p:<person>' (the IMS user id, else the email) when someone is signed in, else 's:<space>' (the browser's space,
-//           as before sign-in existed). A space's rows, and its records kept under the old keys, go to the first person who signs in on
-//           that browser (spaces: the claim), never to anyone after.
+//   owner   whose a row is: 'p:<person>' (personOf: the IMS user id, else the email; a named IMS environment's realm before it) when someone
+//           is signed in, else 's:<space>' (the browser's space, as before sign-in existed). A space's rows, and its records kept under the
+//           old keys, go to the first person who signs in on that browser (spaces: the claim), never to anyone after.
 //   space   on every row, the browser it was written in: the threads and versions stay there (the store), and a record is read with them.
 // Without a database (ctx.db absent) the same calls read and write the keys of before (decisions:<page>, sitepages:<site>, one value
 // each, per space), so a host without one works as it always did. With one, a key of before is read once, copied in (imported), and
@@ -61,8 +61,12 @@ const OWNED = ['records', 'pages', 'findings', 'intents'];
 // a person's own rows that are not about one page (their taste): claimed with a browser's space, seen, exported and deleted with everything
 const OWNED_TOO = ['site_records', 'taste_signals', 'taste'];
 
-// who a request's memory belongs to: the signed-in person (their IMS id, else their email), else nobody ('')
-export const personOf = (user) => (!user || user.via === 'anonymous' ? '' : clip(user.userId || user.email || '', 120));
+// who a request's memory belongs to: the signed-in person (their IMS id, else their email), else nobody (''). A person of a named IMS
+// environment (realm: forwardedAuth gives one only as [a-z0-9-]{1,32}) is <realm>:<id>, the whole cut to 120 as before: the same id or email in
+// another environment, or in none, is someone else (nothing promises that two environments' user ids differ). A realm and its colon begin
+// no IMS user id and no email address, so that is never the name of a person without a realm, who is named as before (every key kept stays
+// theirs). This is the only place a person's name is made: nothing else in the core builds a person's key on its own (ownerOf takes this)
+export const personOf = (user) => { const id = !user || user.via === 'anonymous' ? '' : user.userId || user.email || ''; return clip(id && user.realm ? `${user.realm}:${id}` : id, 120); };
 export const ownerOf = (person, space) => (person ? `p:${person}` : `s:${space || ''}`);
 // the keys of before (one value per page, per space)
 const sp = (p, space) => (space ? `${p}:${space}` : p);

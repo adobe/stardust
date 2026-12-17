@@ -18,6 +18,7 @@ import { inspect } from 'node:util';
 import { createHandler } from '../src/handlers.mjs';
 import { bearerOf, forwardedAuth } from '../src/auth-forwarded.mjs';
 import { imsAuth, tokenIssuer } from '../src/auth-ims.mjs';
+import { nodeDb } from '../src/db-node.mjs';
 import { PROVIDERS } from '../src/client.mjs';
 import { startServer } from '../../node/server.mjs';
 import { makeWorker } from '../../worker/src/index.mjs';
@@ -1024,6 +1025,16 @@ describe('forwardedAuth', () => {
     const auth = forwardedAuth({ clock: () => now, profileUrl: () => { given += 1; return { url: STAGE, realm: 'stage' }; } });
     const people = Array.from({ length: 5 }, () => auth.user(makeCtx(), { bearer: t })); release({ body: profile });
     const found = await Promise.all(people); assert.equal(given, 1); assert.equal(calls.get(t), 1); assert.deepEqual(found.map((u) => u.realm), Array(5).fill('stage'));
+  });
+  test('one email address and user id at two environments, one named by its realm, are two people to what the core keeps; the realm\'s person ends no session of the sign-in', async () => {
+    const now = 1760000000000; const end = now + 20 * 60e3; const prod = issued(end, 'ims-na1'), stage = issued(end, 'ims-na1-stg1'); imsAt({ [PROD]: { [prod]: profile }, [STAGE]: { [stage]: profile } });
+    const places = new Map([['ims-na1', PROD], ['ims-na1-stg1', { url: STAGE, realm: 'stage' }]]); const sid = `authsess:as_${'cd'.repeat(24)}`;
+    const h = createHandler({ auth: forwardedAuth({ clock: () => now, profileUrl: (t) => places.get(tokenIssuer(t)), otherwise: imsAuth({ signIn: 'https://signin.example' }) }) });
+    const ctx = { ...makeCtx({ seed: { [sid]: { email: 'user@example.com', name: 'Example User', first: 'Example', userId: 'u1', exp: end } }, clock: () => now }), db: nodeDb(':memory:') };
+    const owner = async (t) => (await ask(h, ctx, 'memory/mine', { bearer: t })).body.owner; assert.deepEqual([await owner(prod), await owner(stage)], ['p:u1', 'p:stage:u1']);
+    const forget = async (t) => (await ask(h, ctx, 'memory/forget', { bearer: t, body: { url: URL_ATTEND, all: true } })).body.removed.sessions;
+    assert.equal(await forget(stage), 0); assert.ok(await ctx.store.get(sid), 'the session is of the person without a realm');
+    assert.equal(await forget(prod), 1); assert.equal(await ctx.store.get(sid), null);
   });
 });
 

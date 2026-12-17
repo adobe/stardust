@@ -145,8 +145,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     for (const name of names) { const sp = spaceOfKey(name, spaces, store.lossy, boards); if (!sp) continue; const fam = familyOf(name);
       if (fam === 'threads') { const ts = await store.get(name).catch(() => null); for (const t of Array.isArray(ts) ? ts : []) if (t?.engine?.conv != null) convs.add(t.engine.conv); }
       if (!(await drop(name))) break; removed.keys += 1; if (fam === 'threads') removed.threads += 1; else if (fam === 'views') removed.versions += 1; else if (fam === 'variants') removed.sets += 1; else if (fam === 'board' || fam === 'ref') removed.board += 1; }
-    // what the memory keeps where there is no database, under their own id
-    { const sep = store.lossy ? '_' : ':'; const pre = `access${sep}p${sep}${person}${sep}`; const taste = `taste${sep}p${sep}${person}`;
+    // what the memory keeps where there is no database, under their own owner id (a store that names keys without their separators names
+    // a person's own ':' so too: a realm's)
+    { const named = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); const pre = named(`access:${owner}:`); const taste = named(`taste:${owner}`);
       for (const name of names) if ((name.startsWith(pre) || name === taste) && (await drop(name))) removed.keys += 1; }
     // their captures (a capture names the space it was made in)
     for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && spaces.has(c.space) && (await drop(name))) removed.captures += 1; }

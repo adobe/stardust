@@ -130,12 +130,17 @@ trusted service that has signed the person in already:
   is that of the IMS that accepted the token, never the token's word. Answer only the fixed addresses of the environments you take, never an
   address made from the token, from a table that answers nothing for a name it does not hold (a `Map`, not a plain object). The function
   sees the token: it must not keep or log it.
-- A deployment that takes more than one environment must keep their people apart: the same email address in two environments is two
-  people (whoever holds an address in a stage environment is not the production account of it), and nothing promises that their `userId`s
-  differ. Stardust keeps a person's data under their `userId`, else their email address, without the realm, and an email address or a
-  domain says nothing of the environment. `realm` is there to tell them apart, wherever the deployment decides by who the person is or keeps
-  something per person (for example an auth that wraps this one and gives the people of one realm a `userId` of their own; it then takes the
-  mark's promise over). A person without a realm (a string `profileUrl`, none, or an answer without one) has no `realm` key, as before.
+- The same email address in two environments is two people (whoever holds an address in a stage environment is not the production
+  account of it), and nothing promises that their `userId`s differ. Stardust keeps the people of different realms apart in everything it
+  keeps or counts per person (their memory records, pages and findings, access and taste, their model use and its limits, their engine
+  runs, and a delete of everything of theirs): a person with a realm is `<realm>:<userId>` to it, else `<realm>:<email>`, and a person
+  without one is their `userId`, else their email address, as before, so what it kept of them stays theirs. A realm given to an
+  environment whose people it knew before without one (for example the one `imsAuth`'s own sign-in uses) makes them new people: what was
+  kept of them before, and that sign-in's sessions, are not theirs. Sessions are made only by that sign-in, whose people carry no realm, so
+  a delete of everything of a person with a realm ends none. What a deployment still has to do is the same for the keys of its own:
+  wherever its own code decides by who the person is or keeps something per person (a module, a wrapper, a store of its own), an email
+  address or a domain says nothing of the environment, and `realm` is there to tell the people apart. A person without a realm (a string
+  `profileUrl`, none, or an answer without one) has no `realm` key, as before.
 - `forwarded: true` on `startServer` or `makeWorker` enables the host check. No other present value is usable. The host reads
   `SL_FORWARD_SECRET` and, when present, `SL_FORWARD_SECRET_NEXT`; the option cannot name another entry. The primary entry is required.
   Every present value must be 32 to 256 characters and contain only `A-Z a-z 0-9 . _ ~ + / = -`. Length is not strength: make the

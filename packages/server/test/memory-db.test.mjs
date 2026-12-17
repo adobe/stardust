@@ -35,6 +35,23 @@ describe('memory store: who owns the memory', () => {
     assert.equal(personOf({ email: '', via: 'anonymous' }), ''); assert.equal(personOf(null), '');
     assert.equal(ownerOf('U1', 'space1'), 'p:U1'); assert.equal(ownerOf('', 'space1'), 's:space1');
   });
+  test('a person of a named IMS environment (realm) is named with it: the same id or email in another realm, or in none, is someone else; without one, as before', () => {
+    const id = { userId: 'U1', email: 'a@example.com', via: 'forwarded' }, email = { email: 'a@example.com', via: 'forwarded' };
+    const names = [personOf(id), personOf({ ...id, realm: 'stage' }), personOf({ ...id, realm: 'production' }), personOf(email), personOf({ ...email, realm: 'stage' })];
+    assert.deepEqual(names, ['U1', 'stage:U1', 'production:U1', 'a@example.com', 'stage:a@example.com']); assert.equal(new Set(names).size, names.length);
+    assert.equal(personOf({ email: `${'x'.repeat(200)}@example.com`, via: 'forwarded', realm: 'stage' }), `stage:${'x'.repeat(114)}`, 'the whole cut to 120, as before');
+    assert.equal(personOf({ email: `${'x'.repeat(200)}@example.com`, via: 'forwarded' }), 'x'.repeat(120));
+    assert.equal(personOf({ email: '', via: 'forwarded', realm: 'stage' }), '', 'no id and no email: nobody, as before'); assert.equal(personOf({ email: '', via: 'anonymous', realm: 'stage' }), '');
+  });
+  test('one email address and IMS user id at two IMS environments, one named by its realm: two people, each with their own records', async () => {
+    const ctx = withDb(); const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }, stage = { ...cy, realm: 'stage' };
+    const mem = (user, space) => { ctx.user = user; ctx.space = space; ctx.memory = null; return memoryFor(ctx); };
+    await mem(cy, 'sp_cy1').saveDecision(PID, { site: SITE, rec: REC('t_cy') }); await mem(stage, 'sp_stage1').saveDecision(PID, { site: SITE, rec: REC('t_stage') });
+    assert.deepEqual(Object.keys(await mem(cy, 'sp_cy1').decisions(PID)), ['t_cy']); assert.deepEqual(Object.keys(await mem(stage, 'sp_stage1').decisions(PID)), ['t_stage']);
+    const [a, b] = [await mem(cy, 'sp_cy1').mine(), await mem(stage, 'sp_stage1').mine()];
+    assert.deepEqual([a.owner, b.owner], ['p:U_CY', 'p:stage:U_CY']); assert.deepEqual([a.records.map((r) => r.thread), b.records.map((r) => r.thread)], [['t_cy'], ['t_stage']]);
+    assert.deepEqual([a.spaces.map((s) => s.space), b.spaces.map((s) => s.space)], [['sp_cy1'], ['sp_stage1']]);
+  });
 });
 
 describe('memory store: without a database, the keys of before', () => {
