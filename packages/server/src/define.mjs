@@ -112,7 +112,8 @@ export const opportunityLine = (o) => [o.who?.label, o.where?.block ? `the ${o.w
 //             an action for everyone that competes with no other ticked change goes into the page (all of them together, one changed
 //             page); one aimed at an audience (who: a segment of the visitors), or competing with another on the same part of the page,
 //             is a variant tested against the page; one routed to a block for every page is a block fix. A side the person chose stays.
-// runsOf      what "Do these" starts: one changed page for the page's side, one run of variants (one each), the block fixes.
+// runsOf      what "Do these" starts: one changed page for the page's side, one run of variants (one each), the block fixes. Each
+//             request starts with the action's own words, as the person left them: what it makes is called by them.
 const unquote = (x) => String(x ?? '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
 const lowerFirst = (x) => (x ? x[0].toLowerCase() + x.slice(1) : x);
 export const blockSaid = (w) => (w?.block ? `${w.block === 'default-content' ? 'the text' : `the ${w.block} block`}${w.text ? ` (${unquote(clip(w.text, 60))})` : ''}` : 'the page');
@@ -126,7 +127,8 @@ function actionWords(o, fs) { const w = blockSaid(o.where); const cliff = fs.map
   if (f.kind === 'friction' && f.where?.part) return { does: `Make the ${unquote(f.where.part)} in ${w} do what it seems to promise, or look like what it is.`, because: unquote(f.says), aim: 'click', part: f.where.part };
   return { does: unquote(o.says), because: '', aim: 'other' };
 }
-// issues: the page's open issues, each { id, title, fix, text, selector }; route(text) → the output act or ask gives those words
+// issues: the page's open issues, each { id, title, fix, text, selector, block } (selector: its section; block: the block that section
+// holds, when the read that found the issue says); route(text) → the output act or ask gives those words
 export function actionsOf(findings = [], { pid = '', page = '/', outcomes = [], intents = [], issues = [], route = null, max = MAX_OPPORTUNITIES } = {}) {
   const byId = new Map((findings || []).filter(Boolean).map((f) => [f.id, f])); const own = (issues || []).filter((i) => i && i.fix && i.title).slice(0, 6);
   const ops = opportunitiesOf(findings, { pid, page, outcomes, intents, max })
@@ -138,14 +140,15 @@ export function actionsOf(findings = [], { pid = '', page = '/', outcomes = [], 
     // (an audience's action is for the whole page: the block its clicks go to most is part of its why, not where it applies)
     return { id: o.id, does: w.does, because: w.because, aim: w.aim, ...(w.part ? { part: w.part } : {}), where: w.aim === 'audience' ? { page: o.where.page } : o.where, ...(o.who ? { who: o.who } : {}), findings: o.findings, strength: o.strength, size: o.size, baseline: o.baseline, output: routed(w.does), ...(o.chosen ? { chosen: true } : {}) }; });
   const fromIssues = own.map((i) => { const id = intentId('issue', pid, i.id || i.title); const does = /[.!]$/.test(unquote(i.fix)) ? unquote(i.fix) : `${unquote(i.fix)}.`;
-    return { id, does, because: unquote(`${i.title}${i.text ? `: ${i.text}` : ''}`), aim: 'issue', issue: true, where: { page, ...(i.selector ? { selector: clip(i.selector, 300) } : {}) }, findings: [], strength: 'estimated', size: { visits: null, pages: 1 }, baseline: null, output: routed(does), ...(done.has(id) ? { chosen: true } : {}) }; }).filter((a) => !declined.has(a.id));
+    return { id, does, because: unquote(`${i.title}${i.text ? `: ${i.text}` : ''}`), aim: 'issue', issue: true, where: { page, ...(typeof i.block === 'string' && /^[a-z][a-z0-9-]{0,60}$/.test(i.block) ? { block: i.block } : {}), ...(i.selector ? { selector: clip(i.selector, 300) } : {}) }, findings: [], strength: 'estimated', size: { visits: null, pages: 1 }, baseline: null, output: routed(does), ...(done.has(id) ? { chosen: true } : {}) }; }).filter((a) => !declined.has(a.id));
   // an action's sides: the page itself and a variant always; a block fix where it is about one of the page's blocks
   return [...fromOps, ...fromIssues].slice(0, max + 4).map((a) => ({ ...a, sides: a.where?.block && a.where.block !== 'default-content' && !a.who ? SIDES : SIDES.slice(0, 2), side: splitOf([a]).sides[a.id].side }));
 }
 // two changes for everyone compete when they are on the same block of the page (the same one: its place) and the same part of it (a change
 // of the whole block competes with any change in it), or when both are about the whole page
+// (an issue is pinned to its section, not to the block in it: where it names the block, it is that block's, whichever its selector)
 const samePlace = (a, b) => { const x = a.where || {}; const y = b.where || {}; if (!x.block && !y.block) return (x.selector || '') === (y.selector || '') && !!(x.selector || a.aim === b.aim);
-  return !!x.block && x.block === y.block && (x.selector || '') === (y.selector || '') && (!a.part || !b.part || a.part === b.part); };
+  return !!x.block && x.block === y.block && (a.issue || b.issue || (x.selector || '') === (y.selector || '')) && (!a.part || !b.part || a.part === b.part); };
 export function splitOf(ticked = []) { const list = (ticked || []).filter((a) => a && a.id); const sides = {};
   for (const a of list) { if (SIDES.includes(a.forced)) sides[a.id] = { side: a.forced, why: 'chosen' };
     else if (a.output === 'block' && a.where?.block) sides[a.id] = { side: 'block', why: 'every page' };
@@ -168,9 +171,11 @@ export function splitSays(list, sides) { const of = (side) => list.filter((a) =>
 export function runsOf(ticked = [], split = splitOf(ticked)) { const by = new Map(ticked.map((a) => [a.id, a])); const words = (id) => unquote(by.get(id)?.says || by.get(id)?.does || ''); const rests = (ids) => [...new Set(ids.flatMap((id) => (by.get(id)?.findings || []).map((f) => f.id || f)))].slice(0, 24);
   const runs = [];
   if (split.page.length) { const ids = split.page; runs.push({ output: 'changed-page', ids, name: ids.length === 1 ? words(ids[0]) : clip(ids.map((id) => words(id).replace(/\.$/, '')).join('; '), 200), findings: rests(ids),
-    text: ids.length === 1 ? words(ids[0]) : `Change this page, all of these together, in one changed page:\n${ids.map((id, i) => `${i + 1}. ${words(id)}`).join('\n')}` }); }
+    text: ids.length === 1 ? words(ids[0]) : `${ids.map((id) => words(id).replace(/[.!]+$/, '')).join('; ')}.\n\nAll of these together, in one changed page:\n${ids.map((id, i) => `${i + 1}. ${words(id)}`).join('\n')}` }); }
   if (split.variants.length) { const ids = split.variants.slice(0, 6); const one = (id) => { const who = by.get(id)?.who?.label; return `${who ? `For ${lowerFirst(unquote(who))}: ` : ''}${words(id)}`; };
-    runs.push({ output: 'variants', n: ids.length, ids, names: ids.map(words), findings: rests(ids),
+    // (one variant for an audience: the run is given who it is for, as the routing's own: never read from memory or the findings)
+    const only = ids.length === 1 ? unquote(by.get(ids[0])?.who?.label || '') : '';
+    runs.push({ output: 'variants', n: ids.length, ids, names: ids.map(words), findings: rests(ids), ...(only ? { audience: only } : {}),
       text: ids.length === 1 ? `Make a variant of this page, tested against it. ${one(ids[0])}` : `Make ${ids.length} variants of this page, one for each of these, each tested against the page:\n${ids.map((id, i) => `${i + 1}. ${one(id)}`).join('\n')}` }); }
   for (const id of split.blocks) { const a = by.get(id); runs.push({ output: 'block', ids: [id], block: a.where.block, name: words(id), findings: rests([id]), text: `${words(id)} For the ${a.where.block} block on every page that uses it.` }); }
   return runs; }
