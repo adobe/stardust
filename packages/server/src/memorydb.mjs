@@ -144,6 +144,14 @@ const cacheOf = (db) => { if (!claims.has(db)) claims.set(db, { spaces: new Map(
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const rows = async (q) => ((await q.all())?.results || []);
 
+// who a person is and which browsers are theirs, deleted (retention.mjs forgetEverything, once their rows are): their name and email, the
+// claims of their browsers' spaces, the marks of the keys of before that were copied in. → { rows, spaces }
+export async function dropPerson(db, person) { await ensure(db); const owner = ownerOf(person, ''); const q = (sql, ...a) => db.prepare(sql).bind(...a);
+  const spaces = (await rows(q('SELECT space FROM spaces WHERE owner = ?', owner))).map((r) => r.space);
+  const out = await db.batch([q('DELETE FROM people WHERE person = ?', person), q('DELETE FROM spaces WHERE owner = ?', owner), q('DELETE FROM imported WHERE owner = ?', owner)]);
+  const cache = cacheOf(db); cache.people.delete(person); for (const sp of spaces) cache.spaces.delete(sp);
+  return { rows: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), spaces: spaces.length }; }
+
 export function sqlMemory(db, store, { person = '', space = '', user = null } = {}) {
   const owner = ownerOf(person, space); const q = (sql, ...a) => db.prepare(sql).bind(...a); const cache = cacheOf(db);
   // the person, noted once; a space is claimed by the first person signed in on it, and its rows of before sign-in become theirs
@@ -219,7 +227,7 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
       else if (TABLE[kind] && id) stmts = [q(`DELETE FROM ${TABLE[kind]} WHERE owner = ? AND id = ?`, owner, clip(id, 120))];
       else return { error: 'Say what to forget: all, a page, or a record, finding or intent by its id.' };
       if (all) stmts.push(...OWNED_TOO.map((t) => q(`DELETE FROM ${t} WHERE owner = ?`, owner)), q('DELETE FROM access WHERE owner = ?', owner));
-      const out = await db.batch(stmts); for (const k of keys) await store.put(k, null);
+      const out = await db.batch(stmts); for (const k of keys) await (typeof store.delete === 'function' ? store.delete(k) : store.put(k, null));
       return { deleted: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), keys: keys.length }; },
     // ---------- the site's memory (sitememory.mjs) ----------
     // this person's GitHub access to a repository, as this server last checked it ({ push, at }), else null

@@ -1,0 +1,91 @@
+# How long things are kept, and deleting a person's
+
+Stardust keeps what people work on so the work goes on tomorrow. Some of it should not be kept forever: what people upload, and what is
+read from a site only they can open. And a person can have everything of theirs deleted. Code: `packages/server/src/retention.mjs`; the
+hosts' stores (`packages/node/server.mjs` `fileStore`, `packages/worker/src/engine-proxy.mjs` `kvStore`, `sharedStore`).
+
+## What is kept how long
+
+| What | Kept | Counted from |
+|---|---|---|
+| An uploaded image (`img:<hash>`), a file attached to a message (`ref:<board>:<id>`), an image swapped in Figma | 30 days (`SL_UPLOAD_TTL_S`) | when it was last given: given again, it is kept from then |
+| What holds the content of a **site behind a login**: threads, versions, variant sets and their data, drafts, the changes kept for the site, captures, the site's map, its design files as read, a redesign's drafts and migrated pages | 7 days (`SL_PROTECTED_TTL_S`) | its last write |
+| The same of an open site | kept | |
+| A person's memory (records, preferences, taste), what is agreed for a site, skills, usage data keys | kept (the memory until the person deletes it) | |
+| A person's model use (`MODEL-USAGE.md`) | kept; after they delete everything, the week's totals only, until the week is over | |
+
+An upload past its time no longer counts toward the person's 200 MB (`MODEL-USAGE.md`).
+
+**How.** A host's store keeps a value for a time: `put(key, value, { ttl: seconds })`. A Worker's KV ends the key itself; a thread, which a
+Worker also keeps in its Durable Object, has its end beside it there and is deleted when read past it or by an hourly look; the Node
+host's file store keeps the ends in `_expires.json` and deletes the files when read past them and every hour. What a database holds of a
+site behind a login (a redesign's drafts with their versions, migrated pages, coverage and pushes) is deleted by `sweepRetention`, looked
+for once an hour while requests come, with the uploads' rows past their time.
+
+## Is a site behind a login?
+
+Known per host, with when and why (`protectionOf`), kept a day:
+
+- its host is a login proxy's (`<ref>--<site>--<org>.preview.aem.new`): yes, by its name;
+- else this server reads the page once, with no credentials: answered `401` or `407`, or sent to a sign-in on another host (a
+  redirect whose address reads as a login), it is; answered otherwise, it is not. A `403` alone does not count: sites that keep automated
+  readers out answer it to a server and open to a person's browser, and their threads must not get an end;
+- a read that fails (no answer, a server error) says nothing: what was known stands;
+- a run whose own read was refused that way (`401`, `407`, a sign-in) and answered by the person's browser instead marks the site (`markProtected`);
+- this computer's own pages (`localhost`) are never asked about; a deployment names hosts that refuse it for another reason than a login in
+  `SL_OPEN_HOSTS` (comma-separated).
+
+A request's store (and a run's) is made for its page (`storeFor`): when the site is behind a login, every key it writes gets its end,
+except what is not the site's content (`isContentKey`: sessions, usage, access as checked, usage data keys, skills, what is agreed for a
+site, a person's memory and taste, uploads and the board, which have their own time). The site is asked about only when something is
+written.
+
+## One site's content of one person, dropped at once
+
+`dropSiteContent(ctx, { url, person })` deletes what the store keeps of the site in that person's browsers' spaces (threads, versions,
+variant sets and their data, the changes kept for the site there), on every host and branch of the site. It is for when a person's access
+to a site ends: whatever checks access calls it. Their memory of the site stays theirs; what everyone on the site shares stays for those
+who still have access. It needs a store that lists and deletes (`{ keys: 0, unsupported: true }` otherwise).
+
+## Everything of a person, deleted
+
+`POST /api/memory/forget { all: true }` (`forgetEverything`) removes what this server holds of the signed-in person and answers what was
+removed, in counts:
+
+| | What goes |
+|---|---|
+| `memory`, `browsers` | their records, pages, findings, intents, taste, access as checked; their name and email; the claims of their browsers' spaces |
+| `keys` (`threads`, `versions`, `sets`, `board` among them) | every key written in their browsers' spaces: threads, versions, variant sets and their data, drafts, the changes kept for a site there, their inspiration board and the files on it |
+| `uploads` | their uploads (an image somebody else gave too stays for them) and the account of them |
+| `captures` | captures made in their browsers |
+| `conversations` | the engine's conversations of their threads (below) |
+| `usage` | the rows of their model use |
+| `sessions` | every session of theirs, this one too: they are signed out |
+
+- **What they made the site's stays the site's**: what is agreed for a site, a draft design system, a site's skills.
+- **Usage totals stay for the week**, under a one-way hash of who they are (`hashOwner`; `SL_HASH_SALT` salts it): the day's total (the
+  day's cap for everyone reads it), this week's per day, and the requests of the last hour. So a delete never frees a limit. They hold no
+  content, and go when the week is over.
+- **A store with many keys**: a call deletes up to 500 and answers `more: true`; the client calls again until it does not.
+- **The engine's conversations.** The engine's library keeps conversations as rows of its own tables and has no call to delete one:
+  `engine.forget(ids)` deletes a conversation's rows (entries, runs, documents and their revisions, what it started) in one transaction,
+  through the same database handle the library uses. A conversation with a run still going is stopped and waits; so do all of them when
+  the engine cannot delete yet (a Durable Object still on the code from before a deploy). Those wait in the store (`engine:forget`) and are
+  deleted when the engine next starts.
+- **A deployment's own**: an auth ends the person's sessions (`auth.forget`); whatever a deployment keeps beside core (a usage log) it
+  deletes itself, around this route.
+- Without a database only the browser the request came from can be tied to the person: its space's keys go, others stay.
+
+## What a person wrote to sites
+
+`POST /api/memory/written` lists what the person wrote to sites through Stardust, per site: the documents saved to its content (a
+variant, a new page, a version saved as a page: their address, path and how they were written) and the branches written to its code with
+their pull requests (a set's new blocks, a new page's, a version's, a block's own). It reads the state of every browser of theirs, so it
+must be asked before everything is deleted. Stardust cannot remove those: they are in the site's content and repository, written with
+the person's own access, and only that access removes them.
+
+## What a host's store must do
+
+`get(key)`, `put(key, value, { ttl })`, `delete(key)`, `list(prefix)` → the keys' names. A store that names its keys without their
+separators (the Node host's files: `lossy: true`) is matched by how a name starts and ends; there a browser's space is found at the end
+of a file's name.

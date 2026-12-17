@@ -56,6 +56,13 @@ One row per model call (`usage_calls`, in the memory's database: `MEMORY.md`, "S
 - **The limits fail open**: when their own store cannot be read, the request goes on (and the failure is logged).
 - The clock is the host's (`ctx.clock`), so a test turns the hour and the day.
 
+## After a person deletes everything of theirs
+
+Their rows go (`RETENTION.md`). What the limits read stays, under a one-way hash of who they are (`usage_kept`, `hashOwner`): each day's
+totals of this week, and their requests of the last hour, so a delete never frees a limit; the day's cap reads the kept totals too.
+`usage/mine` shows them as one kind, `before-delete`. They go when the week is over. An upload is kept 30 days from when it was last
+given, and counts toward the person's total as long.
+
 ## Without a database
 
 Where a host gives no database (`ctx.db` absent), the store keeps sums only: per day (`usage:day:<day>`) and per person and day

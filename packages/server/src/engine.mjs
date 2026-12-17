@@ -243,7 +243,9 @@ const CANVAS_PROMPT = `You are Stardust, the design agent: the hands of a senior
 - When you are done, answer in one or two plain sentences: what you made, along which axes, and any rule you bent. No lists, no headings.`;
 
 // The engine: one per host process (its storage: SQLite on the Node host, a Durable Object on a Worker).
-export async function createEngine({ storage, env, host, onReport = (r) => console.error('[engine]', r.kind, r.error?.message || '') }) {
+// database: the SQL the engine's storage is kept in (durableStore, engine-node.mjs nodeStore), for the one thing the engine's library has
+// no call for: deleting a conversation (forget). Without it, forget answers that it cannot.
+export async function createEngine({ storage, database = null, env, host, onReport = (r) => console.error('[engine]', r.kind, r.error?.message || '') }) {
   const models = await piModels(env); if (!models) return null;
   const canvas = canvasExtension(host), pageExt = pageExtension(host), newExt = newPageExtension(host), varExt = variantsExtension(host); const registry = createRegistry(); for (const x of [canvas, pageExt, newExt, varExt]) registry.install(x);
   const harness = await Harness.open(storage, { models, registry, settings: { toolExecution: 'parallel' }, onReport }, BG);
@@ -274,6 +276,22 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
         for (const e of items || []) { if (e.kind === 'pi.user') { end = true; break; } const m = e.model?.[0]; if (e.kind === 'pi.assistant' && m?.usage) out.push({ id: e.id, at: m.timestamp || null, model: m.model || '', usage: { input: m.usage.input, output: m.usage.output, cacheRead: m.usage.cacheRead, cacheWrite: m.usage.cacheWrite, cacheWrite1h: m.usage.cacheWrite1h } }); }
         if (end) break; cursor = next; }
       return out.reverse(); },
+    // Conversations deleted with everything they hold (their entries, runs, documents and what they started), for a person who deletes
+    // everything of theirs. The library keeps them as rows of its own tables and has no call to delete one: the rows are deleted here, in one
+    // transaction, by the conversation's id (the adapter is pinned to one version of the library for this too). One with a run still going is
+    // stopped and left: → { removed, waiting: [ids to ask again for] }
+    async forget(convIds) { const ids = [...new Set((convIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))]; if (!ids.length) return { removed: 0, waiting: [] }; if (!database) return { removed: 0, waiting: ids, unsupported: true };
+      const waiting = []; let removed = 0;
+      for (const id of ids) { const busy = await database.get('SELECT 1 x FROM tasks WHERE conversation_id = ? AND status != \'terminal\' LIMIT 1', id);
+        if (busy) { waiting.push(id); const conv = await conversationOf(id).catch(() => null); await conv?.abort(BG).catch(() => {}); continue; }
+        removed += await database.transaction(async (tx) => { const convs = [id, ...(await tx.all('SELECT id FROM conversations WHERE owner_conversation_id = ?', id)).map((r) => r.id)]; let n = 0;
+          for (const c of convs) { if (!(await tx.get('SELECT 1 x FROM conversations WHERE id = ?', c))) continue;
+            const docs = 'SELECT id FROM documents WHERE (scope_kind = \'conversation\' AND owner_id = ?) OR (scope_kind = \'task\' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))';
+            await tx.run(`DELETE FROM record_ids WHERE id = ? OR id IN (SELECT id FROM entries WHERE conversation_id = ?) OR id IN (SELECT id FROM tasks WHERE conversation_id = ?) OR id IN (SELECT id FROM submissions WHERE conversation_id = ?) OR id IN (${docs})`, c, c, c, c, c, c);
+            await tx.run(`DELETE FROM document_revisions WHERE document_id IN (${docs})`, c, c); await tx.run(`DELETE FROM documents WHERE id IN (${docs})`, c, c);
+            for (const t of ['entries', 'submissions', 'tasks']) await tx.run(`DELETE FROM ${t} WHERE conversation_id = ?`, c); await tx.run('DELETE FROM conversations WHERE id = ?', c); n += 1; }
+          return n ? 1 : 0; }); }
+      return { removed, waiting }; },
     // a submission settled: { status: 'done' | 'unanswered' | …, answer (entry id), reason }; null when unknown
     async wait(subId) { const sub = await harness.submission(subId, BG); if (!sub) return null; const s = await sub.wait(BG); return { status: s.status, answer: s.answer ?? null, reason: s.reason ?? null }; },
     // the tool calls the model is writing right now, with their arguments so far (Pi keeps a throttled partial of the answer being written)
@@ -295,3 +313,6 @@ export async function createEngine({ storage, env, host, onReport = (r) => conso
 export { BG };
 // For a Worker: Pi's storage on a SQLite-backed Durable Object (a Node host's is in engine-node.mjs, kept out of a Worker's bundle).
 export async function durableStorage(storage) { const { openDurableObjectSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/cloudflare'); return openDurableObjectSqliteStorage(storage); }
+// the same, with the SQL it is kept in (for createEngine's database): { storage, database }
+export async function durableStore(storage) { const [{ DurableObjectSqliteDatabase }, { SqliteStorage }] = await Promise.all([import('@earendil-works/pi-durable/storage/sqlite/cloudflare'), import('@earendil-works/pi-durable/storage/sqlite')]);
+  const database = new DurableObjectSqliteDatabase(storage); return { storage: await SqliteStorage.open(database), database }; }
