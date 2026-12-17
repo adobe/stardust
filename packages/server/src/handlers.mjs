@@ -37,7 +37,8 @@ import { readInput, decide, WHERE } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
-import { SOURCE_ID as FRICTION } from './friction.mjs';
+import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
+import { pageIndexOf } from './place.mjs';
 import { BLOCK_PAGES, livePaths, blockRead, pathOfView } from './block-evidence.mjs';
 import * as optelClient from './vendor/optel-client.js';
 import { replaySnippet } from './site-write.mjs';
@@ -651,9 +652,14 @@ async function keepFindings(ctx, url, pid, data) { const list = findingsOfData(d
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
 // the default follow-up; kept for the generation that follows
 async function variantsData(ctx, page, url, body) { const src = await sourceOf(ctx, url, body.dataFrom); if (!src) return err('no page');
-  return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60);
+  return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60); const index = pageIndexOf(body.page);
     for await (const ev of optelRead(ctx, { ...src, url, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
-      const data = { ...dataView(ev.pack, { blocks: order }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data); yield { type: 'data', data }; } })() }; }
+      // (index: the page's own blocks, as its browser lists them: the view and the friction are placed on them and said in their words)
+      const data = { ...dataView(ev.pack, { blocks: order, page: index }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data);
+      // friction, from the same read (with the extension its background reads it and sends it: findings/keep)
+      if (index) try { const list = frictionFindings(frictionOfPack(ev.pack, { page: { domain: src.domain, path: src.path }, index }), { at: now() });
+        await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); } catch (e) { console.error('[friction]', e?.message || e); }
+      yield { type: 'data', data }; } })() }; }
 // N variants (3 by default) in a thread of the page: the creator's follow-up and context, the data's facts; the blocks they need, then each variant
 // What a run wrote, as it streamed it. A thread read from the store right after a run can be the thread as it was before (a Worker's KV
 // serves a stale copy for up to a minute), so what the run streamed is added to what the store reads: nothing it made goes missing.
