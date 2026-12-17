@@ -34,7 +34,7 @@ import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLine
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE } from './intake.mjs';
-import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
+import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
@@ -1328,6 +1328,31 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const card = (f) => ({ id: f.id, kind: f.kind, says: clip(f.says, 300), strength: f.strength, ...(f.who?.label ? { who: f.who.label } : {}) });
     const opportunities = opportunitiesOf(usable.filter((f) => !Array.isArray(body.only) || ['traffic', 'flow'].includes(f.kind) || body.only.includes(f.id)), { pid: page.id, page: pathOf(url), outcomes: findings.filter((f) => f.kind === 'outcome'), intents });
     return ok({ opportunities, findings: { ticked: cut.ticked.map(card), left: cut.left.map(card) }, declined: intents.filter((i) => i.status === 'declined').length }); }
+  // Suggested actions (define.mjs actionsOf): the page's opportunities and its open issues, each as what to do in plain words, with its
+  // findings as the why, where it applies, and the output act or ask routes its words to (run in advance, here). define/split: what goes
+  // into the page itself and what becomes a variant, for the ones ticked (forced: a side the person chose). define/do: the ticked ones
+  // kept as chosen intents (in the person's words), and the runs they start: one changed page, the variants, the block fixes
+  if (route === 'define/actions' || route === 'define/split' || route === 'define/do') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles);
+    const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
+    const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
+    const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
+    const issues = threads.filter((t) => t.kind === 'issue' && t.fix && !t.resolved && ['red', 'yellow'].includes(t.status) && t.fixText).map((t) => ({ id: t.sourceId || t.id, title: t.title, fix: t.fixText, text: t.entries?.[0]?.text || '', selector: t.selector || '' }));
+    const usable = findings.filter((f) => f.kind !== 'outcome'); const actions = actionsOf(usable, { pid: page.id, page: pathOf(url), outcomes: findings.filter((f) => f.kind === 'outcome'), intents, issues, route: routeOf });
+    if (route === 'define/actions') { const f0 = usable.find((f) => f.kind === 'traffic'); return ok({ actions, traffic: f0 ? clip(f0.says, 300) : '', declined: intents.filter((i) => i.status === 'declined').length }); }
+    // the ticked ones: an action of the list, in the person's words (says), on the side they chose (forced), if they did
+    const byId = new Map(actions.map((a) => [a.id, a]));
+    const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => { const a = byId.get(String(t.id)); const says = clip(t.says, 600).trim();
+      return { ...a, says: says || a.does, ...(['page', 'variant', 'block'].includes(t.forced) && a.sides.includes(t.forced) ? { forced: t.forced } : {}) }; });
+    const split = splitOf(ticked); if (route === 'define/split') return ok({ split });
+    if (!ticked.length) return err('Tick what to do first.');
+    const have = new Set(findings.map((f) => f.id)); const kept = [];
+    for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const m = findings.find((f) => r.includes(f.id) && f.measure)?.measure;
+      const it = intentOf({ id: a.id, says: a.says, ...(a.who?.label && split.sides[a.id].side === 'variant' ? { who: { label: clip(a.who.label, 160) } } : {}), reach: split.sides[a.id].side === 'block' ? 'block' : 'page',
+        where: { site: site || undefined, page: pathOf(url), ...(a.where?.block && /^[a-z0-9-]{1,60}$/.test(a.where.block) ? { block: a.where.block } : {}) }, rests: r, ...(m ? { goal: { measure: m, ...(m.now != null ? { now: m.now } : {}) } } : {}), source: r.length ? 'proposed' : 'stated', status: 'chosen' });
+      if (it.error || checkIntent(it, findings).length) continue; await mem.saveIntent(page.id, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
+      await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
+    // (a block fix opens on the block's board: on the most viewed page that uses it when this page does not carry it, as a named block does)
+    return ok({ split, chosen: kept, runs: runsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
   if (route === 'define/decide') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const findings = await mem.findings(page.id).catch(() => []); const have = new Set(findings.map((f) => f.id));
     const list = (x) => (Array.isArray(x) ? x : []).filter((c) => c && typeof c === 'object').slice(0, 8);
     const rests = (c) => (Array.isArray(c.findings) ? c.findings : []).map(String).filter((id) => have.has(id)).slice(0, 12);
