@@ -111,6 +111,31 @@ trusted service that has signed the person in already:
   `forwardedAuth`'s own `user` and `route`, never another auth, so every identity it accepts is checked with IMS. The host can require the
   mark but cannot check the promise. Spreading `forwardedAuth()` into another object carries the mark; code that then replaces `user` or
   `route` takes the promise over.
+- `profileUrl` may also be a function, for a service that signs people in at more than one IMS environment (a production one and a stage
+  one) and one deployment that serves both. It gets the token and answers where to check it: an address; or `{ url, realm }`, the address
+  and a name for its environment (1 to 32 of `a-z 0-9 -`), which the checked person then carries as `realm` and `auth/me` answers; or `null`
+  or `undefined`: the token is not taken (the forwarded 401, no request). It answers at once: a promise, a throw or any other answer is
+  `503 Could not check your sign-in: try again.`, with no request, and nothing is remembered. It is asked only for a token neither
+  remembered nor already being looked up. `tokenIssuer(token)` (`packages/server/src/auth-ims.mjs`) reads the environment a token names (its
+  payload's `as`, for example `ims-na1` or `ims-na1-stg1`), else `null`:
+
+  ```js
+  const ims = new Map([['ims-na1', { url: 'https://ims-na1.adobelogin.com/ims/profile/v1', realm: 'production' }],
+    ['ims-na1-stg1', { url: 'https://ims-na1-stg1.adobelogin.com/ims/profile/v1', realm: 'stage' }]]);
+  forwardedAuth({ profileUrl: (token) => ims.get(tokenIssuer(token)) });
+  ```
+
+  That field is read, not verified: it only chooses whom to ask. The IMS asked must still accept the token, so a token whose `as` names
+  another environment than the one that issued it is refused there; with the address and the realm taken together from one table, the realm
+  is that of the IMS that accepted the token, never the token's word. Answer only the fixed addresses of the environments you take, never an
+  address made from the token, from a table that answers nothing for a name it does not hold (a `Map`, not a plain object). The function
+  sees the token: it must not keep or log it.
+- A deployment that takes more than one environment must keep their people apart: the same email address in two environments is two
+  people (whoever holds an address in a stage environment is not the production account of it), and nothing promises that their `userId`s
+  differ. Stardust keeps a person's data under their `userId`, else their email address, without the realm, and an email address or a
+  domain says nothing of the environment. `realm` is there to tell them apart, wherever the deployment decides by who the person is or keeps
+  something per person (for example an auth that wraps this one and gives the people of one realm a `userId` of their own; it then takes the
+  mark's promise over). A person without a realm (a string `profileUrl`, none, or an answer without one) has no `realm` key, as before.
 - `forwarded: true` on `startServer` or `makeWorker` enables the host check. No other present value is usable. The host reads
   `SL_FORWARD_SECRET` and, when present, `SL_FORWARD_SECRET_NEXT`; the option cannot name another entry. The primary entry is required.
   Every present value must be 32 to 256 characters and contain only `A-Z a-z 0-9 . _ ~ + / = -`. Length is not strength: make the
@@ -223,7 +248,8 @@ trusted service that has signed the person in already:
 - Each `forwardedAuth` has its own memory. It remembers up to 300 tokens and drops the oldest first. An entry is used for at most five
   minutes and never into the token's last minute. An entry past that time stays in the map, with its token, until that token comes again or
   300 newer tokens push it out. It remembers no failure. Calls for the same token share one IMS lookup. Every call gets its own copy of the
-  person. The person has `via: 'forwarded'`.
+  person. The person has `via: 'forwarded'`, and the `realm` a `profileUrl` function answered when it answered one; the memory keeps the
+  realm with the person.
 - The memory never uses the store. After the service secret matches, `req.bearer` is the token for an authorization header in the form
   above; it is `''` when that header is absent, unusable or repeated. An open route receives it even when IMS refused it or could not be
   asked. A module or wrapper can read its copy of the checked person from `ctx.user`, including `ctx.user.token`; a refused or unavailable
@@ -232,7 +258,8 @@ trusted service that has signed the person in already:
   do not replace a forwarded person or refusal.
 - A forwarded call never creates, reads, or ends a session. `POST auth/session` with a usable token reaches no auth route and answers
   `404 no such api`; a refused or unavailable token answers its 401 or 503 first. `auth/me` returns `{ name, first, email, exp }` for a
-  checked person, or the forwarded 401/503. `auth/logout` returns `{ ok: true }`, asks IMS nothing, and ends no session.
+  checked person, with `realm` when the person has one, or the forwarded 401/503. `auth/logout` returns `{ ok: true }`, asks IMS nothing,
+  and ends no session.
 - The Node host keeps post-response jobs until they settle. `server.jobsDone()` waits for them. A job that never settles keeps it waiting.
   The host logs a rejected job's message once and consumes the rejection.
 

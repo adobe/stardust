@@ -51,6 +51,15 @@ async function profileOf(token, profileUrl, message, timeout) {
   let profile; try { profile = await r.json(); } catch { return unavailable(); }
   return { profile };
 }
+// Where a token is checked: profileUrl, or what profileUrl(token) answers when it is a function (one deployment, several IMS environments;
+// tokenIssuer reads the one a token names, unverified): an address, or { url, realm } (realm names that environment and the person carries
+// it), or null/undefined (the token is not taken: 401, no request). A throw or any other answer: unavailable, and nothing is remembered
+const REALM = /^[a-z0-9-]{1,32}$/;
+function placeOf(token, profileUrl, message) {
+  if (typeof profileUrl !== 'function') return { url: profileUrl };
+  try { const a = profileUrl(token); if (a == null) return refused(message); const url = typeof a === 'string' ? a : typeof a === 'object' ? a.url : undefined, realm = typeof a === 'object' ? a.realm : undefined;
+    if (typeof url !== 'string' || !url || (realm !== undefined && (typeof realm !== 'string' || !REALM.test(realm)))) return unavailable(); return realm === undefined ? { url } : { url, realm }; } catch { return unavailable(); }
+}
 
 // The host supplies bearer only after it trusts the forwarding service. Only this grammar supplies a usable token.
 export const bearerOf = (header) => (header == null ? undefined : /^Bearer +([A-Za-z0-9\-._~+/]+=*) *$/i.exec(String(header))?.[1] || '');
@@ -62,11 +71,11 @@ export function forwardedAuth({ profileUrl = IMS_PROFILE, message = 'Sign in to 
     const now = clock(); if (typeof token !== 'string' || !token || token.length > 10000) return refused(message);
     const held = memory.get(token); if (held?.until > now) return { ...held.user }; if (held) memory.delete(token);
     if (pending.has(token)) { const found = await pending.get(token); return found.error ? found : { ...found }; }
-    const lookup = (async () => { const p = await profileOf(token, profileUrl, message, timeout); if (p.error) return p; const checked = clock();
+    const lookup = (async () => { const at = placeOf(token, profileUrl, message); if (at.error) return at; const p = await profileOf(token, at.url, message, timeout); if (p.error) return p; const checked = clock();
       const end = tokenEnd(token); const exp = Math.min(end || checked + 20 * 3600e3, checked + 24 * 3600e3); if (exp - checked < 60e3) return refused(message); const pr = p.profile || {};
       const email = String(pr.email || '').trim().toLowerCase(); if (!email || pr.emailVerified === false || pr.emailVerified === 'false') return refused(message);
       const name = String(pr.displayName || [pr.first_name, pr.last_name].filter(Boolean).join(' ') || email).slice(0, 120);
-      const user = { email, name, first: String(pr.first_name || name.split(/\s+/)[0] || '').slice(0, 60), userId: String(pr.userId || '').slice(0, 80), token, via: 'forwarded', exp };
+      const user = { email, name, first: String(pr.first_name || name.split(/\s+/)[0] || '').slice(0, 60), userId: String(pr.userId || '').slice(0, 80), token, via: 'forwarded', exp, ...(at.realm ? { realm: at.realm } : {}) };
       while (memory.size >= 300) memory.delete(memory.keys().next().value); memory.set(token, { user: { ...user }, until: Math.min(checked + 5 * 60e3, exp - 60e3) }); return user;
     })().finally(() => pending.delete(token));
     pending.set(token, lookup); if (ctx?.waitUntil) ctx.waitUntil(lookup); const found = await lookup; return found.error ? found : { ...found };
@@ -82,7 +91,7 @@ export function forwardedAuth({ profileUrl = IMS_PROFILE, message = 'Sign in to 
       if (!isForwarded(req)) return otherwise?.route ? otherwise.route(req, ctx) : null;
       if (req.route === 'auth/logout') return { status: 200, body: { ok: true } };
       if (req.route === 'auth/me') { const u = await user(ctx, req); ctx.user = u?.error ? null : u;
-        return u?.error ? { status: u.status, body: { error: u.error } } : { status: 200, body: { name: u.name, first: u.first, email: u.email, exp: u.exp } }; }
+        return u?.error ? { status: u.status, body: { error: u.error } } : { status: 200, body: { name: u.name, first: u.first, email: u.email, exp: u.exp, ...(u.realm ? { realm: u.realm } : {}) } }; }
       return null;
     },
     user,
