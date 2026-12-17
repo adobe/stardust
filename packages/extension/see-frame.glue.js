@@ -84,7 +84,10 @@ const API = {
     const inst = [...document.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of made.looks) x.classList.add(l.class);
     if (js) { const sc = document.createElement('script'); const nonce = document.querySelector('script[nonce]')?.nonce || document.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(window);
       try { sc.textContent = tp ? tp.createScript(js) : js; document.body.append(sc); } catch {} await pause(400); }
-    await drawnOut(); const findings = []; for (const pc of pvPieces(document, { looks: made.looks, blocks: [] })) findings.push(...pvPieceFindings(pc, label, dev));
+    // (only the block's own pictures are asked for and waited for: the rest of the page is not what is checked)
+    try { for (const a of document.getAnimations()) { try { a.finish(); } catch {} } } catch {} const pics = inst.flatMap((x) => [...x.querySelectorAll('img')]); for (const im of pics) im.loading = 'eager';
+    await Promise.race([Promise.allSettled(pics.map((im) => (im.complete ? null : im.decode()))), pause(4000)]); await Promise.race([document.fonts?.ready, pause(1500)]);
+    const findings = []; for (const pc of pvPieces(document, { looks: made.looks, blocks: [] })) findings.push(...pvPieceFindings(pc, label, dev));
     return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings }; },
 };
 

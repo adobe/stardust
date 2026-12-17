@@ -51,7 +51,8 @@ async function runBlock(b, env, say) { const out = {};
   for (const pg of b.pages) { const got = { instances: 0, replayed: 0, findings: [] }; say(`Checking the ${b.name} block on ${pg.label || 'its page'}…`);
     for (const dev of ['desktop', 'phone']) { const f = await env.open(pg.url, dev);
       try { let st = await f.call('state', {}, 20000); if (!st.site) { await new Promise((ok) => setTimeout(ok, 3000)); await f.reload(); st = await f.call('state', {}, 20000); } if (!st.site) throw new Blocked(`the hidden frame shows another page than the site's${st.title ? ` ("${st.title}")` : ''}`);
-        const r = await f.call('blockCheck', { block: b.name, looks: b.looks, revisions: b.revisions, js: b.js, dev, label: pg.label || '' }, 90000);
+        // (a screen 900 px high at both widths, as the frame the Save code card checks on when there is no extension)
+        await f.grow(900); const r = await f.call('blockCheck', { block: b.name, looks: b.looks, revisions: b.revisions, js: b.js, dev, label: pg.label || '' }, 90000);
         if (dev === 'desktop') { got.instances = r.instances; got.replayed = r.replayed; } got.findings.push(...(r.findings || [])); }
       finally { await f.close().catch(() => {}); } }
     got.findings = [...new Set(got.findings)]; out[pg.url] = got; }
