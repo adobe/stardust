@@ -19,6 +19,11 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 | `writeCode` | a set's or a new page's new blocks and looks on the branch the grant names (`sl-…`, never the site's own branch), the code the card showed (pinned by its digest); Code Sync asked for the branch | `api.github.com`, `admin.hlx.page` |
 | `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
 
+A changed page saved as a version uses kind `version` (`docs/VERSIONS.md`); a block's own code (Save code on its board) uses kind `block`:
+its new looks and revisions on `sl-block-<name>` with a pull request, no document written (a new look is for authors to apply), the server
+told after (`block/written`). Before that card, the overlay draws the change as drafts on the pages it changes most (the most viewed that
+use the block, from its evidence) and checks it there on a desktop and a phone.
+
 The composition is the server's own (`packages/server/src/site-write.mjs`: branch names, the files of new blocks and looks, the looks declared
 in the design system's contracts, the commit, the pull request's words), copied into the extension's `shared/` by its build: both paths write
 the same thing.

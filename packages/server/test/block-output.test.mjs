@@ -1,0 +1,123 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// D10, a block, new or changed (DESIGNER.md, Outputs; decisions 12, 21, 22): its evidence across the site (block-evidence.mjs: the 30 most
+// viewed pages that use it, its friction summed over them, kept at block reach), a request on its board as the block output (D4's brief, the
+// plan's kinds and citations, the records with its intent), and its code (site-write.mjs: revisions and new looks on its branch, its pull
+// request; block/written records it saved).
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { engineHost } from '../src/handlers.mjs';
+import { memoryFor } from '../src/memorydb.mjs';
+import { nodeDb } from '../src/db-node.mjs';
+import { fold } from '../src/records.mjs';
+import { viewsByPath, blockPagesOf, blockFriction, BLOCK_PAGES } from '../src/block-evidence.mjs';
+import { writeCode, openPullRequest, codeFiles } from '../src/site-write.mjs';
+import { usageRecordOf } from '../src/usage.mjs';
+import { makeCtx, post, stored, quiet, THREADS_KEY } from './helpers.mjs';
+
+const T = new Date().toISOString(); const DOMAIN = 'www.example.com';
+const view = (path, clicks, ua = 'mobile:ios') => ({ id: Math.random().toString(36).slice(2), url: `https://${DOMAIN}${path}`, time: T, timeSlot: T, userAgent: ua, weight: 100,
+  events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target]) => ({ checkpoint: 'click', source, ...(target ? { target } : {}) }))] });
+// the cards block's pictures clicked and nothing happens, on three pages; another block's clicks, and a page that does not use cards
+const BUNDLES = [...['/a', '/b', '/c'].flatMap((p, k) => Array.from({ length: 4 + k * 2 }, () => view(p, [['.cards .cards-card-image img'], ['.cards .cards-card-body a', `https://${DOMAIN}/x`]]))),
+  ...Array.from({ length: 12 }, () => view('/d', [['.hero img']])), ...Array.from({ length: 30 }, () => view('/other', [['.cards .cards-card-image img']]))];
+
+describe('a block\'s evidence across the site', () => {
+  test('its pages: the ones the site\'s map has it on, the most viewed first, 30 at most; the map keeps 30 a block', () => {
+    const v = viewsByPath(BUNDLES); assert.equal(v['/c'], 800); assert.deepEqual(blockPagesOf({ cards: ['/a', '/b', '/c'] }, 'cards', v), ['/c', '/b', '/a']);
+    assert.equal(blockPagesOf({ cards: Array.from({ length: 40 }, (_, i) => `/p${i}`) }, 'cards', {}).length, BLOCK_PAGES);
+    const rec = usageRecordOf(Array.from({ length: 35 }, (_, i) => ({ path: `/p${i}`, html: '<main><div><div class="cards"></div></div></main>' }))); assert.equal(rec.where.cards.length, 30); });
+  test('its friction summed over its pages: only its own block, only its pages, at block reach (no page of its own)', () => {
+    const r = blockFriction(BUNDLES, { block: 'cards', domain: DOMAIN, paths: ['/a', '/b', '/c'], days: 7 }); assert.equal(r.sampled, 18, 'the views of its three pages only');
+    const f = r.findings.find((x) => x.measure?.kind === 'nowhere'); assert.ok(f, JSON.stringify(r.findings.map((x) => x.says))); assert.equal(f.where.block, 'cards'); assert.equal(f.where.page, undefined);
+    assert.match(f.says, /on 3 pages that use it\.$/); assert.ok(r.findings.every((x) => x.where.block === 'cards'));
+    assert.deepEqual(blockFriction(BUNDLES, { block: 'cards', domain: DOMAIN, paths: ['/d'] }).findings, [], 'a page without the block\'s clicks gives nothing'); });
+});
+
+// a fake engine: start() runs the tools through the real host, then settles (as records.test.mjs)
+function fakeEngine(host, plan) { let n = 0; const subs = new Map();
+  return { calls: [], async start(o) { this.calls.push(o); const id = ++n; const done = (async () => { for (const [i, a] of plan.entries()) await host.made(o.doc, a.kind, a.args, `b${id}_${i}`); return { status: 'done', answer: 9 }; })(); subs.set(id, done);
+      host.started(o.doc, { conv: 7, sub: id }); return { convId: 7, subId: id }; },
+    tools: async () => [], wait: async (id) => subs.get(id) ?? null, answer: async () => 'Done.', progress: (k, s) => host.progress(k, s) }; }
+const drain = async (r) => { const out = []; for await (const x of r.stream) out.push(x); await r.job; return out; };
+const llm = () => ({ messages: { async create() { return { content: [{ type: 'text', text: JSON.stringify({ target: 'the cards', changes: [], ruledOut: [], prefs: [], open: '' }) }], usage: {} }; } } });
+const thread = () => ({ id: 't_1', kind: 'designer', selector: '#sl-cv-0 .cards', label: 'Cards', createdAt: T, entries: [] });
+
+describe('the block output on its board', () => {
+  test('its evidence kept at block reach; a request there: the intent at block reach, D4\'s brief with its findings, the plan\'s kind and citations in the records', async () => {
+    const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') };
+    const ev = blockFriction(BUNDLES, { block: 'cards', domain: DOMAIN, paths: ['/a', '/b', '/c'], days: 7 }); const fid = ev.findings[0].id;
+    const bad = await post(ctx, 'block/evidence/keep', { block: 'cards', findings: [{ ...ev.findings[0], where: { block: 'hero' } }] }); assert.equal(bad.status, 400, 'another block\'s findings');
+    const kept = await post(ctx, 'block/evidence/keep', { block: 'cards', findings: ev.findings, pages: ['/c', '/b', '/a', 'not a path'], views: { '/c': 800, '/b': 600 } }); assert.equal(kept.status, 200); assert.deepEqual(kept.body.pages, ['/c', '/b', '/a']);
+    const got = await post(ctx, 'block/evidence', { block: 'cards' }); assert.equal(got.body.findings.length, ev.findings.length); assert.deepEqual(got.body.pages, ['/c', '/b', '/a']);
+    const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, [
+      { kind: 'plan', args: { name: 'tap-cards', title: 'Tappable cards', what: 'The whole card leads to its link', kind: 'behaviour', cites: `${fid}, f_notthisrun` } },
+      { kind: 'look', args: { class: 'tap-cards', note: 'The whole card leads to its link.', css: '.cards.tap-cards li { cursor: pointer; }' } }]);
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'make the cards easier to use: people tap the pictures', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level: 'block', block: 'cards', canvas: 'cards', own: [], looks: [] } })));
+    const input = engine.calls[0].input; assert.match(input, /^The intent \(i_[a-z0-9]+, stated by the creator\):\nmake the cards easier to use/); assert.ok(input.includes(fid), 'its findings by id to cite');
+    assert.match(input, /The output:[\s\S]*a revision of the cards block[\s\S]*no page's document changes/); assert.match(input, /the cards block, on every page of the site that uses it/);
+    const t = (await stored(ctx)).find((x) => x.id === 't_1'); assert.equal(t.intent.reach, 'block'); const plan = t.entries.find((e) => e.plan).plan; assert.equal(plan.kind, 'behaviour'); assert.deepEqual(plan.cites, [fid], 'only the run\'s own findings');
+    const recs = await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page', pages: ['u_main_demo_example_aem_page_attend'] }).catch(() => []);
+    const run = (recs.length ? recs : await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page' })).find((r) => r.action === 'block' && r.step === 'run');
+    assert.equal(run.intent, t.intent.id); const c = run.changes.find((x) => x.on === 'look:cards:tap-cards'); assert.equal(c.kind, 'behaviour'); assert.deepEqual(c.cites, [fid]); assert.equal(c.intent, t.intent.id);
+    // its code saved: recorded saved, where
+    const w = await post(ctx, 'block/written', { block: 'cards', branch: 'sl-block-cards', pr: 'https://github.com/example/demo/pull/9', looks: ['tap-cards'], via: 'browser' }); assert.equal(w.status, 200);
+    const all = await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page' }); assert.equal(fold(all).find((x) => x.on === 'look:cards:tap-cards').status, 'saved');
+    assert.equal((await post(ctx, 'block/written', { block: 'cards', branch: 'main' })).status, 400, 'never the site\'s own branch'); });
+});
+
+describe('a block\'s behaviour asked on its board', () => {
+  const runWith = async (args, level) => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, [{ kind: 'change', args }]);
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {}; const said = [];
+    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'tapping a card follows its link', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level, block: 'cards', canvas: 'cards', own: [], looks: [] } })));
+    for (const e of (await stored(ctx)).find((x) => x.id === 't_1').entries) said.push(e); return said; };
+  const js = "document.querySelectorAll('.cards li').forEach((li) => { const a = li.querySelector('a'); if (a) li.addEventListener('click', () => a.click()); });";
+  test('a revision\'s behaviour (change with js) at every block of the name: a script op beside its CSS, checked; at one instance, or not finding its blocks, refused', async () => {
+    let es = await runWith({ note: 'The whole card follows its link', css: '', js }, 'block'); const pr = es.find((e) => e.proposal)?.proposal; assert.ok(pr, JSON.stringify(es.map((e) => e.text)));
+    assert.deepEqual(pr.ops.map((o) => o.op), ['script']); assert.equal(pr.ops[0].js, js);
+    es = await runWith({ note: 'x', css: '', js }, 'element'); assert.ok(!es.some((e) => e.proposal), 'one instance: a behaviour is for every block of the name');
+    es = await runWith({ note: 'x', css: '', js: "document.querySelectorAll('li').forEach(() => {});" }, 'block'); assert.ok(!es.some((e) => e.proposal), 'it must find its blocks by their class'); });
+});
+
+describe('a block\'s code', () => {
+  const files = { 'blocks/cards/cards.css': '.cards { display: grid; }\n', 'design/components/cards.json': JSON.stringify({ name: 'cards', looks: [] }), 'design/components/cards.md': '# Cards\n' };
+  const gh = (asked) => async (m, p, body) => { asked.push([m, p, body]); if (p.endsWith('/git/ref/heads/main')) return { object: { sha: 'base1' } }; if (p.endsWith('/git/commits/base1')) return { tree: { sha: 'tree0' } };
+    if (p.includes('/contents/')) { const f = decodeURIComponent(p.split('/contents/')[1].split('?')[0]); if (f in files) return { content: Buffer.from(files[f]).toString('base64') }; throw Object.assign(new Error('nf'), { status: 404 }); }
+    if (p.endsWith('/git/trees')) return { sha: 'tree1' }; if (p.endsWith('/git/commits')) return { sha: 'c1' }; if (p.endsWith('/pulls')) return { html_url: 'https://github.com/example/demo/pull/9' }; return {}; };
+  test('a revision and a new look: the block\'s stylesheet written once with both, the look declared, its branch named for the block, its pull request says authors apply a look', async () => {
+    const asked = []; const site = { org: 'example', site: 'demo', ref: 'main' }; const looks = [{ block: 'cards', class: 'tap-cards', css: '.cards.tap-cards li { cursor: pointer; }', note: 'Tappable.' }]; const revisions = [{ block: 'cards', css: '.cards img { border-radius: 4px; }', note: 'Rounder pictures.' }];
+    assert.deepEqual(codeFiles({ looks, revisions }).sort(), ['blocks/cards/cards.css', 'design/components/cards.json', 'design/components/cards.md']);
+    const r = await writeCode({ site, path: '', branchName: 'block cards', looks, revisions, block: 'cards', gh: gh(asked) }); assert.equal(r.branch, 'sl-block-cards');
+    const tree = asked.find(([, p]) => p.endsWith('/git/trees'))[2].tree; const css = tree.filter((f) => f.path === 'blocks/cards/cards.css'); assert.equal(css.length, 1, 'one write of the stylesheet');
+    assert.match(css[0].content, /^\.cards \{ display: grid; \}\n\n\/\* Stardust Live: a revision of cards, Rounder pictures\. \*\/\n\.cards img[\s\S]*\/\* Stardust Live: the tap-cards look, Tappable\. \*\//);
+    assert.match(asked.find(([m, p]) => m === 'POST' && p.endsWith('/git/commits'))[2].message, /^The cards block: new look tap-cards \(cards\); a revision of cards/);
+    const pr = await openPullRequest({ site, path: '', branch: r.branch, looks, revisions, block: 'cards', pages: ['/c', '/b'], gh: gh(asked) }); assert.ok(pr.pr);
+    const body = asked.find(([m, p]) => m === 'POST' && p.endsWith('/pulls'))[2]; assert.match(body.title, /^The cards block:/); assert.match(body.body, /A new look is for authors to apply: no page's document is changed/); assert.match(body.body, /main--demo--example\.aem\.page\/c/);
+    const bad = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', css: '@import url(x.css);' }], block: 'cards', gh: gh([]) }); assert.equal(bad.status, 400); });
+
+  test('a revision\'s behaviour: replayed in the block\'s own module after its decorate(), checked; refused with why where it cannot be written; the same replay for the drafts', async () => {
+    const site = { org: 'example', site: 'demo', ref: 'main' }; files['blocks/cards/cards.js'] = "export default function decorate(block) {\n  block.classList.add('ready');\n}\n";
+    const ops = [{ op: 'script', js: "block.querySelectorAll('li').forEach((li) => { const a = li.querySelector('a'); if (a) li.addEventListener('click', () => a.click()); });" }, { op: 'attr', target: ':scope li', set: { 'data-tap': 'card' } }];
+    assert.deepEqual(codeFiles({ revisions: [{ block: 'cards', css: '', ops }] }), ['blocks/cards/cards.js']);
+    const asked = []; const r = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', css: '', ops, note: 'Whole card taps' }], block: 'cards', gh: gh(asked) }); assert.equal(r.branch, 'sl-block-cards', JSON.stringify(r));
+    const js = asked.find(([, p]) => p.endsWith('/git/trees'))[2].tree.find((f) => f.path === 'blocks/cards/cards.js').content;
+    assert.match(js, /^function decorate\(block\) \{\n  block\.classList\.add\('ready'\);/); assert.match(js, /const SL_SCRIPTS = \[/); assert.match(js, /export default async function decorateWithChanges\(block\) \{\n  await decorate\(block\);\n  slApply\(block, SL_OPS, "cards"\);/);
+    assert.match(asked.find(([m, p]) => m === 'POST' && p.endsWith('/git/commits'))[2].message, /a new behaviour of cards/);
+    delete files['blocks/cards/cards.js']; let no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops }], block: 'cards', gh: gh([]) }); assert.equal(no.status, 409); assert.match(no.error, /no module \(blocks\/cards\/cards\.js\)/);
+    files['blocks/cards/cards.js'] = 'const x = 1;\n'; no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops }], block: 'cards', gh: gh([]) }); assert.match(no.error, /no default export function/);
+    files['blocks/cards/cards.js'] = 'export default function decorate(b) {}\n'; no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops: [{ op: 'script', js: 'eval(location.hash)' }] }], block: 'cards', gh: gh([]) }); assert.equal(no.status, 400);
+    no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops: [{ op: 'insert', parent: ':scope', html: '<img src=x onerror=alert(1)>' }] }], block: 'cards', gh: gh([]) }); assert.match(no.error, /markup that runs/);
+    delete files['blocks/cards/cards.js'];
+    const ctx = makeCtx({ seed: {} }); const ok = await post(ctx, 'block/replay', { block: 'cards', ops }); assert.match(ok.body.js, /slApply\(b, SL_OPS, "cards"\); b\.setAttribute\('data-sl-replayed', ''\)/);
+    assert.equal((await post(ctx, 'block/replay', { block: 'cards', ops: [{ op: 'script', js: 'document.cookie' }] })).status, 400); });
+});

@@ -18,7 +18,7 @@ import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post } from './helpers.mjs';
 
-const run = (text, scope = { where: 'page' }, ctx = {}) => decide(readInput({ text }), scope, { base: '/cargo', ...ctx });
+const run = (text, scope = { where: 'page' }, ctx = {}) => decide(readInput({ text }), scope, { base: '/cargo', blocks: ['cards', 'discover-more', 'hero'], ...ctx });
 // [input, where it came from (and what is selected), act or ask, the output (or the question's key), more]
 const TABLE = [
   ['Why do people leave this page?', { where: 'page' }, 'act', 'answer'],
@@ -38,6 +38,13 @@ const TABLE = [
   ['A landing page at /spring-sale for the sale', { where: 'page' }, 'act', 'new-page', { path: '/spring-sale' }],
   ['Make a new block comparing our plans', { where: 'page' }, 'act', 'block'],
   ['3 directions, bolder each time', { where: 'board-block', selected: { kind: 'block', name: 'cards' } }, 'act', 'block'],
+  // an existing block named, for every page that uses it: that block's board (a new block stays new; without the reach words, the page)
+  ["Make the cards block's whole card clickable everywhere", { where: 'page' }, 'act', 'block', { block: 'cards', named: true, fresh: null }],
+  ['The discover-more block on every page: visitors tap its pictures and nothing happens', { where: 'board-page' }, 'act', 'block', { block: 'discover-more' }],
+  ['Make the discover more block calmer wherever it is used', { where: 'page' }, 'act', 'block', { block: 'discover-more' }],
+  ['Make a new block like the cards block, for every page', { where: 'page' }, 'act', 'block', { fresh: true, block: null }],
+  ['Make the cards block bigger', { where: 'page' }, 'act', 'changed-page'],
+  ['Make the gallery block lighter everywhere', { where: 'page' }, 'act', 'changed-page'], // (a block the site's map does not have: not routed to a board)
   ['Remove the border', { where: 'comment', selected: { kind: 'element', selector: '.cards' } }, 'act', 'element'],
   ['Make 3 variants of this card', { where: 'comment', selected: { kind: 'element', selector: '.cards' } }, 'act', 'variants', { n: 3 }],
   ['Use the site blue on every page', { where: 'page' }, 'act', 'design-system', { assumed: /made on this page first/ }],

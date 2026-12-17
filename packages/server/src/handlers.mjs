@@ -34,13 +34,15 @@ import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
+import { BLOCK_PAGES } from './block-evidence.mjs';
+import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
-import { cleanHtml, cleanCss, cleanOps, browserChecked, timed } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
 // reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
@@ -122,6 +124,12 @@ async function keepStatus(ctx, page, url, { changes, ...rest }) { if (!changes.l
 const versionOfBody = (x) => { if (!x || typeof x !== 'object') return null; const slug = String(x.slug || ''), branch = String(x.branch || ''), path = String(x.path || ''), url = String(x.url || '');
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || branch !== `sl-${slug}` && branch !== '' || !path.startsWith(`/${slug}/`) || !/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.page\//.test(url)) return null;
   return { slug, branch: branch || null, path: clip(path, 300), url: clip(url, 400), ...(typeof x.site === 'string' ? { site: clip(x.site, 120) } : {}) }; };
+// a look's or a block's plan on a block's board, as D4's plan says a change: its kind, and the findings it cites (only the run's own; none
+// with findings given: a design choice)
+const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
+  const cites = String(args.cites || '').split(/[,\s]+/).filter((x) => have.has(x)).slice(0, 8); return { ...(kind ? { kind } : {}), ...(have.size ? (cites.length ? { cites } : { choice: true }) : {}) }; };
+// a block's evidence at block reach: its findings under the block's own key in the person's memory, its pages (the most viewed that use it)
+const blockAt = (site, block) => ({ pid: `block:${site}:${block}`, pages: `blockpages:${site}:${block}` });
 // the outputs a page's run makes (DESIGNER.md, Outputs): variants of the page, or a changed page
 const OUTPUTS = ['variants', 'changed-page'];
 const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.title || v.slug}${v.audience ? `, for ${v.audience}` : ''}`, why: v.intent || '', kind: 'page' });
@@ -251,7 +259,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const swatches = String(args.colors || '').split(/[,;]+/).map((c) => c.trim()).filter(Boolean).slice(0, 8).map((c) => { const key = c.startsWith('--') || /^[a-z]/i.test(c) && !/^(#|rgb|hsl|oklch|color-mix)/i.test(c) ? c : null; const v = key ? resolve(toks.get(key) ?? toks.get(`--${key.replace(/^--/, '')}`)) : c;
         return { name: c.replace(/^--(color-)?/, ''), value: /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\(|color-mix\()/i.test(v || '') ? v : null }; }).filter((x) => x.value);
       const name = String(args.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-      const e = { id: mkId('e'), author: 'stardust', text: words(`${clip(args.title, 60) || name}: ${clip(args.what, 300)}`, 40), at: now(), plan: { name, title: clip(args.title, 60), what: clip(args.what, 300), swatches, ...(args.block ? { block: clip(args.block, 60) } : {}), ...(args.bends ? { bends: clip(args.bends, 300) } : {}), callId } };
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${clip(args.title, 60) || name}: ${clip(args.what, 300)}`, 40), at: now(), plan: { name, title: clip(args.title, 60), what: clip(args.what, 300), swatches, ...(args.block ? { block: clip(args.block, 60) } : {}), ...(args.bends ? { bends: clip(args.bends, 300) } : {}), ...blockPlan(args, doc), callId } };
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t); return { text: 'Shown to the designer; a frame is set for it. Now make it.' }; }
     // a look of a block made in Stardust: added to that block (its CSS after the block's, marked with the look's name so a later layer takes its
     // place; the look declared in the block's contract), the rest of the block as it is: the model writes only the look
@@ -286,7 +294,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const plan = await composeVariant(args.sections, { original, read: (pth) => sectionsFor(doc, pth), made: madeHere, looks, linkOk }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), fresh: looks, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
       // its plan (the plan tool): the intent it answers, the findings it cites, its changes by kind
-      const planned = t.entries.filter((x) => x.plans).at(-1)?.plans.items.find((x) => x.slug === slug) || null;
+      // (a changed page has one draft: its plan's one item, whatever slug the variant was written under)
+      const items = t.entries.filter((x) => x.plans).at(-1)?.plans.items || []; const planned = items.find((x) => x.slug === slug) || (doc.output === 'changed-page' && items.length === 1 ? items[0] : null);
       const v = { setId: doc.setId, path, slug, title: d.title, description: d.description, intent: clip(args.intent, 600), audience: clip(args.audience, 160), signals: clip(args.signals, 1500), bends: clip(args.bends, 600), html: d.html, plan: clip(String(args.sections || ''), 60000), blocks: d.blocks.filter((b) => madeHere.includes(b)), looks: plan.looked, from: plan.from, changed: plan.changed, drawn: drawnOf(d.html), callId,
         ...(planned ? { ...(planned.title ? { name: planned.title } : {}), answers: planned.intent, cites: planned.cites, changes: planned.changes, ...(planned.goal ? { goal: planned.goal } : {}) } : {}) };
       for (const x of t.entries) if (x.variant?.slug === slug && !x.variant.replacedBy) x.variant.replacedBy = callId;
@@ -350,7 +359,12 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const ids = [...new Set(String(args.replaces || '').match(/\bc\d+\b/g) || [])].map((l) => (doc.mine || []).find((m) => m.label === l)?.id).filter(Boolean);
       same = t.entries.filter((e) => e.proposal && ids.includes(e.proposal.id) && !e.proposal.replacedBy);
       if (args.title) { const tt = clip(String(args.title).replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; } }
-    else { reach = doc.reach || null; ops = scopeOps([{ op: 'style', css }], reach); }
+    else { reach = doc.reach || null; ops = css.trim() || !args.js ? scopeOps([{ op: 'style', css }], reach) : [];
+      // a behaviour of the block (the block output: a revision's JS), for every block of the name: checked as a look's script is; it is replayed in
+      // the block's own module when its code is saved (site-write.mjs)
+      const js = String(args.js || '').trim(); if (js) { if (reach?.level !== 'block') return { text: 'A behaviour is made for every block of the name: choose that reach on the card. Nothing changed.' };
+        const why = scriptFindings(js); if (why.length) return { text: `The behaviour cannot run: ${why.join('; ')}. Nothing changed.` };
+        if (!new RegExp(`\\.${String(doc.block || '').replace(/[-.]/g, (m) => `\\${m}`)}(?![\\w-])`).test(js)) return { text: `The behaviour must find its blocks by .${doc.block}. Nothing changed.` }; ops = [...ops, { op: 'script', js }]; } }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
     const ck = checkOps(ops, await pack(doc), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
@@ -467,11 +481,27 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null, ...(nodeId(body.from) ? { from: body.from } : {}) };
     const given = [ds.pack ? `The site's design system and this block's contract (already read for you):\n${designFor(ds.pack, { block: o.canvas, task: 'generate' })}` : '', doc.html ? `The ${o.canvas} block as rendered (instance classes: ${(o.own || []).join(' ') || 'default'}; looks it has: ${(o.looks || []).join(', ') || 'none besides the default'}):\n${clip(doc.html, 6000)}\nIts CSS:\n${clip(doc.css, 6000)}` : ''].filter(Boolean).join('\n\n');
     const brief = await memoryBrief(ctx, page, body.url, { reach: 'block', blocks: [o.canvas] }); // the block's history across the site, the person's preferences
-    const input = `${o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text}${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;
+    // the block output (DESIGNER.md, Outputs: a block, new or changed): the request is an intent at block reach, resting on the block's findings
+    // across the site (block/evidence), given in D4's brief (designBrief) with the output it makes; the plan says each change's kind and cites
+    const blk = body.output === 'block' ? await blockBrief(ctx, page, body, t, text, o, brief) : null; if (blk) { doc.findings = blk.findings; doc.intent = blk.intent; }
+    const ask = o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text;
+    const input = blk ? `${blk.text}${o.reach?.level === 'new' ? '\n\n(The designer chose "New variant" on the card: make new looks.)' : ''}${given ? `\n\nThe block as it is, the material:\n${given}` : ''}` : `${ask}${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;
     const rv = reviewOf(body.review);
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input: rv ? reviewInput(input, rv) : input, target: { selector: t.selector, html: doc.html, css: '' } });
   })() };
 }
+// The block output's brief: the request kept as an intent at block reach (the block, the site), resting on the block's findings across the site
+// (kept at block reach by block/evidence/keep), and D4's brief around it: the findings to cite by id, the memory, the output and its reach.
+// The thread keeps the intent, so its records say what each change answers
+async function blockBrief(ctx, page, body, t, text, o, memory) { const url = clip(body.url, 400); const site = siteOf(url, ctx.profiles); const mem = memoryFor(ctx);
+  const findings = site ? await mem.findings(blockAt(site, o.canvas).pid).catch(() => []) : [];
+  const it = intentOf({ id: intentId('block', page.id, t.id), says: text, reach: 'block', where: { site: site || undefined, block: o.canvas }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
+  const ok = !it.error && !checkIntent(it, findings).length; if (ok) { await mem.saveIntent(page.id, it, { site }).catch(() => {});
+    const threads = await loadThreads(ctx, page.id); const tt = threads.find((x) => x.id === t.id); if (tt) { tt.intent = { id: it.id, says: it.says, reach: 'block', block: o.canvas }; await saveThreads(ctx, page.id, threads); }
+    await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: it.rests, scope: { block: o.canvas }, ref: { thread: t.id }, changes: [] }).catch(() => {}); }
+  const db = designBrief({ intent: ok ? { id: it.id, says: text, source: 'stated' } : { says: text, source: 'stated' }, findings, memory,
+    output: { what: `a revision of the ${o.canvas} block (its CSS or JS, for every page that uses it) or new looks of it (a look is for authors to apply: no page's document changes), checked on its instances across the site; a plan call for each, with its kind and the findings it cites`, reach: `the ${o.canvas} block, on every page of the site that uses it: no page's content, no other block, no design system` } });
+  return { text: db.text, findings: findings.map((f) => f.id), intent: ok ? it.id : null }; }
 // the canvas of a new block: what the thread made so far (its last block, its CSS from the change) and the site's blocks a new name must not be
 function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
   return { stream: (async function* () {
@@ -583,7 +613,7 @@ async function variantsMake(ctx, page, body) {
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
   async function* run() { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
-    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(fromNode ? { from: fromNode } : {}), findings: findings.map((f) => f.id), pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), findings: findings.map((f) => f.id), pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), resting on the findings: kept with the person's memory, named in the set
     // (an intent chosen in the define stage is the run's own, as kept; else the creator's request is, stated)
     const site = siteOf(url, ctx.profiles); const kept0 = Array.isArray(body.intents) && body.intents.length === 1 ? (await mem.intents(page.id).catch(() => [])).find((x) => x.id === String(body.intents[0]) && x.status === 'chosen') : null;
@@ -622,6 +652,8 @@ async function variantsMake(ctx, page, body) {
     // the set as made: each variant's last version (a later one of the same name takes its place), kept for the page canvas and the explain card
     // (each a draft: nothing is written to DA until the creator saves it, variants/written)
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
+    // (a changed page's one draft answers its plan's one item, whatever slug it was written under: its probe and records find it by that slug)
+    if (changed) { const its = all.filter((e) => e.plans).at(-1)?.plans.items; if (its?.length === 1 && vs.size === 1) its[0].slug = [...vs.keys()][0]; }
     // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
     const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) });
     // each variant's probes: the measure its intent is judged by, its number today (docs/MEASURES.md)
@@ -924,7 +956,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     // every block of the site: the design system's (its contracts) and those its pages use (the site's map), each with the pages it is on
     const comps = ds.pack?.components || {}; const e = edsOf(url); const rec = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`) : null; const where = rec?.where || {};
     const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
-    return ok({ state: ds.state, site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 4) })) }); }
+    return ok({ state: ds.state, site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })) }); }
   // the site's design system as Stardust reads it here, and the one uploaded for the site, if any (the menu's Design system)
   if (route === 'design/state') { if (!url) return err('no page'); const e = edsOf(url); const site = e ? `${e.org}/${e.site}` : null;
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); const up = site ? await ctx.store.get(uploadKey(site)) : null;
@@ -1007,7 +1039,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}) };
     const records = await siteRecords(ctx, page, url); const answers = {}; for (const r of records) if (r.action === 'question' && r.key && r.answer && !answers[r.key]) answers[r.key] = r.answer;
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
-    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
+    // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
+    const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
+    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     return ok(out || { act: { output: 'changed-page', text: input.text, parts: input.parts, assumed: [] } }); }
   // The define stage (define.mjs): the page's opportunities from its findings, ranked, with the findings a run would rest on (about a dozen
@@ -1111,6 +1145,32 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
   // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
   // take the place of the ones it gave before, and only those
+  // A block's evidence across the site (DESIGNER.md decision 21, block-evidence.mjs): its friction read on the 30 most viewed pages that use it
+  // (in the extension's background, the key held there), kept here at block reach (the block and the site, no page), each finding checked
+  // again; the pages it was read on, most viewed first, kept with it for its probes (outcomes.mjs) and its drafts on the pages it affects most
+  if (route === 'block/evidence/keep' || route === 'block/evidence') { const site = url ? siteOf(url, ctx.profiles) : null; const block = String(body.block || query.block || '');
+    if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.'); const mem = memoryFor(ctx); const at = blockAt(site, block);
+    if (route === 'block/evidence') { const kept = await ctx.store.get(at.pages).catch(() => null); const e = edsOf(url); const map = !kept && e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
+      return ok({ findings: await mem.findings(at.pid).catch(() => []), pages: kept?.pages || (map?.where?.[block] || []).slice(0, BLOCK_PAGES), views: kept?.views || null, read: kept?.at || null }); }
+    const raw = Array.isArray(body.findings) ? body.findings.slice(0, 24) : []; const list = raw.map(findingOf).filter((f) => !f.error && f.kind === 'friction' && f.source.kind === 'optel' && f.source.id === FRICTION && f.where?.block === block);
+    const left = checkFindings(list); if (list.length < raw.length) left.unshift(`${raw.length - list.length} of them are not friction of the ${block} block`); if (left.length) return err(`Those findings do not hold: ${left.slice(0, 3).join('; ')}`, 400);
+    const pages = [...new Set((Array.isArray(body.pages) ? body.pages : []).filter((x) => typeof x === 'string' && /^\/[^\s?#]{0,300}$/.test(x)))].slice(0, BLOCK_PAGES);
+    const views = body.views && typeof body.views === 'object' ? Object.fromEntries(pages.filter((x) => Number.isFinite(body.views[x])).map((x) => [x, Math.round(body.views[x])])) : {};
+    await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); await ctx.store.put(at.pages, { pages, views, at: now() }); return ok({ kept: list.length, pages }); }
+  // a block's code saved (Save code on its board: the extension's background, or this deployment's own route): where (its branch, its pull
+  // request), who wrote it; its new looks and revisions recorded saved (action block). A new look is for authors to apply: no page changed
+  // a revision's behaviour drawn on the drafts before its code is saved: the same replay the block's module will run (site-write.mjs), checked
+  // as that code is, given as a script for the drafts' frames (they are the site's own pages, in the creator's browser)
+  if (route === 'block/replay') { const block = String(body.block || ''); if (!BLOCK_NAME.test(block)) return err('A block, by its name.'); const ops = Array.isArray(body.ops) ? body.ops.slice(0, 200) : [];
+    const bad = timed(ctx, 'codeFindings', () => codeFindings({ revisions: [{ block, ops }] })); if (bad.length) return err(`This behaviour cannot be drawn or saved: ${bad.slice(0, 3).join('; ')}.`, 400);
+    return ok({ js: replaySnippet(block, ops) }); }
+  if (route === 'block/written') { const site = url ? siteOf(url, ctx.profiles) : null; const block = String(body.block || ''); if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
+    if (typeof body.branch !== 'string' || !/^sl-[a-z0-9-]{1,60}$/.test(body.branch)) return err('The block\'s branch (sl-…).'); const pr = typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr) ? body.pr : null;
+    const via = body.via === 'browser' ? 'browser' : 'server'; const key = `blockcode:${site}:${block}`; await ctx.store.put(key, { branch: body.branch, ...(pr ? { pr } : {}), via, at: now() });
+    const looks = (Array.isArray(body.looks) ? body.looks : []).filter((c) => typeof c === 'string' && LOOK.test(c)).slice(0, 12); const why = `its code on ${body.branch}${pr ? ', a pull request for the site\'s code owner' : ''}`;
+    const changes = [...looks.map((c) => ({ ...lookChange({ block, class: c }), status: 'saved', why })), ...(Array.isArray(body.revisions) && body.revisions.length ? [{ on: `block:${block}`, what: `the ${block} block, revised`, kind: 'design', block, status: 'saved', why }] : [])];
+    if (page) await keepStatus(ctx, page, url, { action: 'block', step: 'save', scope: { block }, changes }).catch(() => {});
+    return ok({ saved: changes.length, branch: body.branch, ...(pr ? { pr } : {}) }); }
   if (route === 'findings/keep') { const bad = needPage(); if (bad) return bad; const site = siteOf(url, ctx.profiles); const mem = memoryFor(ctx); const raw = Array.isArray(body.findings) ? body.findings.slice(0, 60) : [];
     if (body.from === 'friction') { const list = raw.map(findingOf).filter((f) => !f.error && f.kind === 'friction' && f.source.kind === 'optel' && f.source.id === FRICTION); const left = checkFindings(list);
       if (list.length < raw.length) left.unshift(`${raw.length - list.length} of them are not friction from Optel`); if (left.length) return err(`Those findings do not hold: ${left.slice(0, 3).join('; ')}`, 400);
@@ -1321,8 +1381,10 @@ function remembered(ctx, page, url, threadId, r, { canvas = null } = {}) { if (!
     if (rec && site) await mem.notePage(site, { pid, url: clip(url, 400), name: clip(page.name, 120) });
     if (canvas && t) { const last = t.entries.findLastIndex((e) => e.author === 'designer'); const fresh = t.entries.slice(last + 1); const byId = new Map((rec?.changes || []).map((c) => [c.proposal, c]));
       const said = (on) => byId.get(fresh.find((e) => e.proposal && (e.node === on || `block:${e.proposal.block?.name}` === on))?.proposal.id);
-      const made = canvasMade(fresh).map((c) => ({ ...c, what: said(c.on)?.what || c.what, why: said(c.on)?.intent || '', status: 'made' }));
-      if (made.length) await keepRecord(ctx, page, url, { action: 'block', step: 'run', scope: { block: canvas.block || made.find((c) => c.block)?.block }, ref: { thread: threadId }, changes: made }); } };
+      // (a block output's run: each change answers the thread's intent, with the kind and citations its plan gave)
+      const plans = fresh.filter((e) => e.plan).map((e) => e.plan); const planOfC = (c) => plans.find((pl) => pl.name && (c.on === `look:${c.block}:${pl.name}` || c.on === `block:${pl.name}`));
+      const made = canvasMade(fresh).map((c) => { const pl = planOfC(c); return { ...c, what: said(c.on)?.what || c.what, why: said(c.on)?.intent || '', status: 'made', ...(t.intent?.id ? { intent: t.intent.id } : {}), ...(pl?.kind ? { kind: pl.kind } : {}), ...(pl?.cites ? { cites: pl.cites } : {}), ...(pl?.choice ? { choice: true } : {}) }; });
+      if (made.length) await keepRecord(ctx, page, url, { action: 'block', step: 'run', ...(t.intent?.id ? { intent: t.intent.id } : {}), scope: { block: canvas.block || made.find((c) => c.block)?.block }, ref: { thread: threadId }, changes: made }); } };
   return { ...r, job, stream: (async function* () { try { yield* r.stream; } finally { done(write().catch((e) => console.error('[memory]', threadId, e?.message || e))); } })() }; }
 
 async function reply(ctx, page, body) {

@@ -722,6 +722,13 @@
 :is(.xaskbar,.card,.xchip) textarea:focus-visible{outline:none}
 .npdlg{position:fixed;left:50%;top:calc(50% - 44px);transform:translate(-50%,-50%);width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 136px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);color:var(--sl-fg);box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);pointer-events:auto;z-index:5;font-size:13px}
 .npdlg h2{margin:0;font-size:15px;font-weight:600}
+/* a block's Save code: the pages it changes most, drawn as drafts (a page's first screen, a desktop 1440 px wide at a fraction of its size) */
+.npdlg .cvs-pages{display:flex;gap:10px}
+.npdlg .cvs-pages figure{margin:0;flex:1;min-width:0}
+.npdlg .cvs-fr{position:relative;width:190px;height:119px;overflow:hidden;border-radius:8px;background:#fff;outline:1px solid rgba(180,196,255,.35)}
+.npdlg .cvs-fr iframe{position:absolute;left:0;top:0;pointer-events:none}
+.npdlg .cvs-pages figcaption{margin-top:6px;font-size:12px;color:var(--sl-fg)}
+.npdlg .cvs-pages figcaption small{display:block;color:var(--sl-muted);font-size:11px}
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
 .npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -1869,6 +1876,10 @@
     if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
       pvHandTo(a.text, { n: a.n }); return true; }
     if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
+    // an existing block named for every page that uses it: its own board, the request sent there (the block output); on that board already,
+    // today's path takes it. A new block: a new block's board
+    if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
+      u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
     if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
     if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
     return false; }
@@ -2305,7 +2316,8 @@
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const madeHere = new Set(); // looks (their class) and made blocks ('*') this run made: looked at once it is over
-    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
+    if (cvb && !nbr) await cvEvidence(cvb).catch(() => null); // (the block's evidence across the site, read before its first run here: block/evidence)
+    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
@@ -5293,6 +5305,67 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdHref = (id) => { if (CV.page) { const u = new URL(location.href); u.hash = ''; u.searchParams.delete('sl-root'); const n = bdNode(id) || BD.up?.find((x) => x.id === id); if (n?.kind === 'variant') u.searchParams.set('sl-root', n.key); return `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-at', 'sl-new-block', 'sl-for', 'sl-ask', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-component', CV.id);
     const n = bdNode(id); const cls = n?.cls || (id.startsWith('look:') ? id.split(':')[2] : null); if (cls) u.searchParams.set('sl-root', cls); return `${u.pathname}${u.search}`; };
+  // ---------- a block, new or changed (DESIGNER.md, Outputs; decisions 12, 21, 22) ----------
+  // Its evidence across the site: the pages that use it (the site's map), the 30 most viewed, read in the extension's background with the
+  // usage data key (operation blockEvidence) and kept by the server at block reach (block/evidence/keep); without the extension, what the
+  // server kept is used. Read once per block and tab
+  const CVE = new Map();
+  function cvEvidence(block) { if (CVE.has(block)) return CVE.get(block); const p = (async () => { await cvBlockItems().catch(() => null); const where = (CV.where?.[block] || []).slice(0, 30);
+      if (BR && where.length) { const r = await extOp('blockEvidence', { block, paths: where }); if (r && !r.error && !r.nokey && Array.isArray(r.findings)) await api('block/evidence/keep', { block, findings: r.findings, pages: r.pages, views: r.views }).catch(() => null); }
+      return api('block/evidence', { block }).catch(() => null); })(); CVE.set(block, p); return p; }
+  // the block's changes on this site as its code would hold them: its new looks (class, CSS, behaviour) and its revisions (CSS at block reach)
+  function cvCodeOf(block) { const site = (S.site || []).filter((c) => c.block === block && c.shown !== false); const seen = new Set(site.map((c) => c.proposalId));
+    // (this page's own changes at the block's reach too, before the site's list is read again)
+    const own = proposals().filter((p) => p.reach?.block === block && /^(block|variant)$/.test(p.reach.level) && shownOf(p) && !seen.has(p.id)).map((p) => ({ proposalId: p.id, block, level: p.reach.level, ...(p.reach.look ? { look: p.reach.look } : {}), ops: p.ops, note: p.note }));
+    const mine = [...site, ...own]; const style = (c) => (c.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
+    const looks = mine.filter((c) => c.look?.class).map((c) => ({ block, class: c.look.class, css: style(c), js: (c.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n'), note: c.look.note || c.note || '' }));
+    // a revision's DOM changes and behaviours: planned as a version's are (sitePlan: relative to the block, a behaviour as its block's), for its
+    // module; what cannot be planned refuses the save, with why, rather than being left out
+    const refused = []; const opsOf = (c) => { if (!(c.ops || []).some((o) => o.op !== 'style')) return [];
+      try { const pl = sitePlan({ patches: [{ id: c.proposalId, ops: c.ops, reach: { level: 'block', block } }] }); for (const l of pl.left || []) refused.push(`${c.note || 'a revision'}: ${l}`); return pl.code?.[block]?.ops || []; }
+      catch (e) { refused.push(`${c.note || 'a revision'}: its behaviour could not be read (${String(e?.message || e).slice(0, 80)})`); return []; } };
+    const revisions = mine.filter((c) => !c.look?.class && (c.level === 'block' || c.reach?.level === 'block')).map((c) => { const ops = opsOf(c); return { block, id: c.proposalId, css: style(c), ...(ops.length ? { ops } : {}), note: c.note || '' }; }).filter((r) => r.css || r.ops);
+    return { looks, revisions, refused: [...new Set(refused)] }; }
+  // Before its code is saved (decision 22): drawn on the pages it changes most (the most viewed that use it), as drafts: each page in a frame
+  // of this site with the change on (a new look put on the block's instances there, as an author would), checked on a desktop and on a phone
+  // (the gate's measures). Then Save code: its branch and pull request, written by the extension's background once the person says yes in
+  // its card (writes.js, kind block), else by the server (blocks/code); a new look is for authors to apply: no page's document changes
+  async function cvSaveCode(block) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
+    const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
+    const close = () => { d.remove(); XR.cvSave = null; }; const what = [code.looks.length ? `${code.looks.length} new look${code.looks.length === 1 ? '' : 's'} (${code.looks.map((l) => l.class).join(', ')})` : '', code.revisions.length ? `${code.revisions.length} revision${code.revisions.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+    d.innerHTML = `<h2>Save the ${esc(cvWords(block))} block's code</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
+      <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>Save code</button></div>`;
+    const box = d.querySelector('.cvs-pages'), log = d.querySelector('.np-log'), go = d.querySelector('[data-cs=save]'); const say = (h) => { const li = document.createElement('li'); li.innerHTML = h; log.append(li); };
+    d.querySelector('[data-cs=cancel]').onclick = close; d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
+    const found = []; const rep = []; if (!pages.length) say('No other page of the site is known to use it: checked here only.');
+    // its behaviour, as the block's module will run it (block/replay: the same replay, checked as the code is), drawn on each draft
+    const ops = code.revisions.flatMap((r) => r.ops || []); const replay = ops.length ? await api('block/replay', { block, ops }).catch((e) => ({ error: String(e?.message || e) })) : null;
+    if (replay?.error) { say(`Its behaviour cannot be drawn: ${esc(replay.error)}`); code.refused.push(replay.error); }
+    for (const p of pages) { const fig = document.createElement('figure'); fig.innerHTML = `<div class="cvs-fr"></div><figcaption>${esc(cvPageName(p))}<small>checking…</small></figcaption>`; box.append(fig);
+      const r = await cvDraftOn(fig.querySelector('.cvs-fr'), p, block, code, replay?.js || '').catch((e) => ({ error: String(e?.message || e) })); if (!XR.cvSave) return; rep.push({ page: p, replayed: r.replayed || 0 });
+      fig.querySelector('small').textContent = r.error ? `not drawn: ${r.error}` : r.findings.length ? `${r.findings.length} to look at` : r.instances ? `${r.instances} instance${r.instances === 1 ? '' : 's'}, desktop and phone: nothing broken` : 'the block is not on it now';
+      found.push(...(r.findings || [])); }
+    for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found, replayed: rep }; // for tests
+    if (code.refused.length) { say(`Its code cannot be saved: ${esc(code.refused.slice(0, 3).join('; '))}.`); go.textContent = 'Cannot be saved'; return; }
+    go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
+  // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
+  async function cvDraftOn(holder, path, block, code, js = '') { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
+    await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
+    const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
+    const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
+    // the revision's behaviour running on the instances, as the block's module will run it after decorate()
+    if (js) { const sc = doc.createElement('script'); sc.textContent = js; doc.body.append(sc); await pause(400); }
+    const findings = []; for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); }
+    fr.style.width = '1440px'; await pause(300); try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
+    return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings: [...new Set(findings)] }; }
+  async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
+    if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
+    else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) { say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
+    await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
+    say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
+  window.__slCvSaveCode = (block) => cvSaveCode(block || CV.id); window.__slCvCodeOf = (block) => cvCodeOf(block || CV.id); window.__slCvEvidence = (block) => cvEvidence(block || CV.id); // for tests
   // the changes that make a look of one of the site's blocks: this page's and the site's
   const bdLookChanges = (cls) => ({ own: proposals().filter((p) => p.reach?.look?.class === cls && p.reach.block === CV.id && shownOf(p)).map((p) => p.id), site: (S.site || []).filter((c) => c.look?.class === cls && c.block === CV.id && c.shown !== false).map((c) => c.proposalId) });
   // the run a node being made comes from (its request's thread)
@@ -5313,7 +5386,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!window.open(href, '_blank')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
-    if (k === 'code') { bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
+    if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
     if (k === 'del') { if (n.pending) { BD.asked.delete(n.tid); bdSelect(null); bdRender(); return; } if (n.kind !== 'look') return; const ch = bdLookChanges(n.cls);
       const map = Object.fromEntries(ch.own.map((id) => [id, false])); for (const c of S.site || []) if (ch.site.includes(c.proposalId) && !map[c.proposalId]) { c.shown = false; removePatch(c.proposalId); }
       if (ch.own.length) setShown(map); if (ch.site.length) api('show', { shown: Object.fromEntries(ch.site.map((id) => [id, false])) }).catch(() => {});
@@ -5406,8 +5479,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     let name = '', count = '';
     if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
-      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const made = all.filter((x) => x.kind === 'variant').length, making = all.length - made;
-      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : 'No variants yet', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
+      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, making = all.length - vs.length;
+      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     else if (!CV.b && CV.fresh) { name = 'New block'; count = 'Not made yet'; }
     else if (!CV.b && CV.id) { name = cvWords(CV.id); count = 'Reading this page…'; }
     else if (!CV.b) { name = CV.data ? 'Components' : 'Blocks'; count = CV.data ? `${Object.keys(CV.data.blocks).length} components` : ''; }
@@ -5803,7 +5876,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       // opened from a part of the page: on that instance (its variant, its content)
       { const at = Number.parseInt(new URLSearchParams(location.search).get('sl-at') ?? '', 10); const el = Number.isInteger(at) ? cvRendered(CV.id)[at] : null; const k = el ? v.b.instances.findIndex((x) => x.live === el) : -1; if (k >= 0) CV.picked = [k]; }
       cvBar(); cvDocs();
-      track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); return; }
+      track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow();
+      // handed from a page's request naming this block for every page (act or ask): sent here as the block output, once, then out of the address
+      { const ask = (new URLSearchParams(location.search).get('sl-ask') || '').trim().slice(0, 2000); if (ask) { try { const u = new URL(location.href); u.searchParams.delete('sl-ask'); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } catch {}
+        track('canvas', { handed: true, block: CV.id }); await cvKnown().catch(() => null); if (!forwardedOut) await askHere(ask, []); } }
+      return; }
     if (!r?.blocks) { toast('The components did not load.', 5000); return; } CV.data = r; CV.navReload?.();
     if (!CV.id) { cvBar(); cvBlockList(); cvDocs(); CV.navDraw?.(); track('canvas', { list: true }); return; }
     CV.b = r.blocks[CV.id]; if (!CV.b) { cvBar(); toast(`No component “${CV.id}”.`, 5000); return; }

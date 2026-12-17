@@ -113,9 +113,11 @@ export async function measuresRoute({ route, body = {}, ctx, url, page, pid, ok,
     const findings = await mem.findings(pid).catch(() => []); const site = siteOf(url, ctx.profiles) || undefined;
     const intent = intentOf(body.intent); if (intent.error) return err(intent.error, 400); const left = checkIntent(intent, findings).filter((x) => !/not among the findings/.test(x)); if (left.length) return err(`That intent does not hold: ${left.join('; ')}`, 400);
     const goal = goalOf(intent, findings, { words: clip(body.words, 2000), outcomes: findings.filter((f) => f.kind === 'outcome') }); if (!goal) return err('That intent has no goal to measure, and none of its findings gives one.', 400);
-    // a block's version is read on the pages that use the block: given, else the site's block map's (where)
+    // a block's version is read on the pages that use the block: given, else the 30 most viewed its evidence was read on (block/evidence/keep),
+    // else the site's block map's (where)
     const block = goal.measure.locate?.block; const e = v.kind === 'block' && !Array.isArray(v.pages) && block ? edsOf(url) : null; const map = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
-    const pages = Array.isArray(v.pages) ? v.pages : map?.where?.[block] || [];
+    const read = e ? await ctx.store.get(`blockpages:${siteOf(url, ctx.profiles)}:${block}`).catch(() => null) : null;
+    const pages = Array.isArray(v.pages) ? v.pages : read?.pages?.length ? read.pages : map?.where?.[block] || [];
     const probe = probeOf(goal, { intent, version: { kind: v.kind, id: clip(v.id || v.url || '', 300), url: /^https?:\/\//.test(v.url || '') ? v.url : '', since: v.since || '', change: v.change || '', pages }, findings, at: now() });
     if (!probe) return err('That goal cannot be measured.', 400);
     await mem.saveIntent(pid, intent, { site }).catch((e) => console.error('[intents]', e?.message || e)); await keepProbes(ctx, pid, [probe]); return ok({ probe }); }
