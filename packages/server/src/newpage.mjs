@@ -20,6 +20,40 @@ export const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // blocks every document may carry that are not the site's code
 const DOC_BLOCKS = new Set(['section-metadata', 'metadata']);
+// the site's own frame, which no page's document places
+const CHROME_BLOCKS = new Set(['header', 'footer']);
+
+// The blocks a new page may use, listed by the server (the dialog only knows the page it was opened on): the blocks of that page, the design
+// system's components, the blocks the site's pages use (the site's map: usage and where) and the ones made in Stardust and not in the site's
+// code yet. Each { name, title (its contract's, when it has one), uses (on the site's pages read), on (a page that uses it), design, made },
+// the most used first, the ones made in Stardust last.
+const LIST_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/; const one = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+// what a contract says a block holds, in a few words: its parts (else its author fields) and its looks
+const holdsOf = (c) => { const parts = (Array.isArray(c?.anatomy) ? c.anatomy.map((a) => a?.part) : []).concat(Array.isArray(c?.properties) ? c.properties.map((x) => x?.name) : []).filter((x) => typeof x === 'string' && x).map((x) => one(x, 24));
+  const looks = (Array.isArray(c?.looks) ? c.looks : []).map((l) => (typeof l === 'string' ? l : l?.class || l?.name)).filter((x) => typeof x === 'string' && x && x !== 'default').map((x) => one(x, 24));
+  return { parts: [...new Set(parts)].slice(0, 8), looks: [...new Set(looks)].slice(0, 6) }; };
+export function siteBlockList({ page = [], components = {}, usage = {}, where = {}, made = [] } = {}, max = 200) {
+  const out = new Map(); const add = (name, x) => { if (typeof name !== 'string' || !LIST_NAME.test(name) || DOC_BLOCKS.has(name) || CHROME_BLOCKS.has(name)) return; out.set(name, { name, title: '', parts: [], looks: [], uses: 0, on: '', design: false, made: false, ...out.get(name), ...x }); };
+  for (const n of page || []) add(n, {});
+  for (const [n, c] of Object.entries(components || {})) add(n, { design: true, title: one(c?.contract?.title, 80), ...holdsOf(c?.contract) });
+  for (const [n, u] of Object.entries(usage || {})) add(n, { uses: Number(u?.total) || 0, ...(out.get(n)?.looks?.length ? {} : { looks: [...new Set(Object.keys(u?.combos || {}).flatMap((k) => k.split(' ')).filter(Boolean))].slice(0, 6) }) });
+  for (const [n, ps] of Object.entries(where || {})) if (out.has(n) && Array.isArray(ps) && typeof ps[0] === 'string') add(n, { on: ps[0].slice(0, 120) });
+  // (a block made in Stardust is not the site's until its code is saved, whether or not the page it was started from draws it)
+  for (const m of made || []) if (m?.name && !components?.[m.name] && !usage?.[m.name]) add(m.name, { made: true, title: one(m.title, 80) });
+  return [...out.values()].sort((a, b) => (a.made - b.made) || (b.uses - a.uses) || (b.design - a.design) || a.name.localeCompare(b.name)).slice(0, max);
+}
+// the list as the agent reads it: a line a block: what it is, what it holds, how often the site's pages use it and a page to read it on
+export function blockListText(list) { const site = (list || []).filter((b) => !b.made), made = (list || []).filter((b) => b.made); if (!site.length && !made.length) return "The site's blocks: none known.";
+  const line = (b) => `- ${b.name}${b.title && b.title.toLowerCase() !== b.name.replace(/-/g, ' ') ? `: ${b.title}` : ''}${b.parts?.length ? ` · holds ${b.parts.join(', ')}` : ''}${b.looks?.length ? ` · looks ${b.looks.join(', ')}` : ''}${b.uses ? ` · ${b.uses} use${b.uses === 1 ? '' : 's'}${b.on ? `, e.g. on ${b.on}` : ''}` : b.design ? ' · in the design system, on no page read' : ' · on the page the request was started from'}`;
+  return `${site.length ? `The site's blocks (${site.length}; name: what it is · what it holds · its looks · how often the site's pages use it, and a page that does):\n${site.map(line).join('\n')}` : "The site's blocks: none known."}${made.length ? `\nMade in Stardust before, not in the site's code yet (usable: the creator is told the page rests on them): ${made.map((m) => `${m.name}${m.title ? ` ("${m.title}")` : ''}`).join(', ')}.` : ''}`; }
+
+// A new block in a new page's run says which of the site's blocks were looked at for the part and why none fits (the creator reads it in the
+// block's note). considered: the agent's words; blocks: the site's block names. { note(n) } or { error }: on a site that has blocks, the
+// words must name at least one of them.
+export function consideredOf(considered, blocks = []) { const text = one(considered, 500); const names = (blocks || []).filter((b) => typeof b === 'string' && b);
+  const named = names.filter((b) => new RegExp(`(^|[^a-z0-9-])${b.replace(/[-]/g, '\\-')}(?![a-z0-9-])`, 'i').test(text));
+  if (names.length && !named.length) return { error: `Say in "considered" which of the site's blocks you looked at for this part, by name (the site has ${names.slice(0, 12).join(', ')}${names.length > 12 ? '…' : ''}), and why none of them fits: read the contract or the examples of the closest ones first. The creator reads it.` };
+  return { named, note: (n) => `${one(n, 240)}${text ? `${/[.!?]$/.test(one(n, 240)) || !one(n, 240) ? '' : '.'} Site blocks considered: ${text}`.replace(/^ /, one(n, 240) ? ' ' : '') : ''}` }; }
 
 // the top-level <div>s of a fragment, each with its markup
 export function topDivs(html) { const out = []; let depth = 0, start = -1; for (const t of html.matchAll(/<(\/?)div\b[^>]*>/gi)) { if (!t[1]) { if (!depth) start = t.index; depth += 1; } else if (depth) { depth -= 1; if (!depth) out.push(html.slice(start, t.index + t[0].length)); } } return out; }
