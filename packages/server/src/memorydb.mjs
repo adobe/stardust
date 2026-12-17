@@ -13,9 +13,9 @@
 // findings a page's evidence gave (findings.mjs) and the intents a run answered, each owned by the person signed in, in a database a host
 // gives as ctx.db (a Worker's D1 binding, SL_MEMORY; on a Node host a SQLite file beside the state, db-node.mjs). Rows per site and per
 // person, written one at a time (two replies at once never lose one), queried across pages.
-//   owner   whose a row is: 'p:<person>' (personOf: the IMS user id, else the email; a named IMS environment's realm before it) when someone
-//           is signed in, else 's:<space>' (the browser's space, as before sign-in existed). A space's rows, and its records kept under the
-//           old keys, go to the first person who signs in on that browser (spaces: the claim), never to anyone after.
+//   owner   whose a row is: 'p:<person>' (personOf: the IMS user id, else the email; for a named IMS environment, realm:<realm>: before it)
+//           when someone is signed in, else 's:<space>' (the browser's space, as before sign-in existed). A space's rows, and its records kept
+//           under the old keys, go to the first person who signs in on that browser (spaces: the claim), never to anyone after.
 //   space   on every row, the browser it was written in: the threads and versions stay there (the store), and a record is read with them.
 // Without a database (ctx.db absent) the same calls read and write the keys of before (decisions:<page>, sitepages:<site>, one value
 // each, per space), so a host without one works as it always did. With one, a key of before is read once, copied in (imported), and
@@ -62,15 +62,21 @@ const OWNED = ['records', 'pages', 'findings', 'intents'];
 const OWNED_TOO = ['site_records', 'taste_signals', 'taste'];
 
 // who a request's memory belongs to: the signed-in person (their IMS id, else their email, cut to 120), else nobody (''). A person of a named
-// IMS environment (realm: forwardedAuth gives one only as [a-z0-9-]{1,32}) is <realm>:<id>, the id cut as before and the realm not counted:
-// the same id or email in another environment, or in none, is someone else (nothing promises that two environments' user ids differ). A
-// person without a realm is named as before, except when their id, after any leading colons, begins as a realm and its colon do: then a
-// colon goes in front. A realm's person's name begins so and with no colon; any other name begins with a colon or not so: the two never
-// meet, whatever an id holds. No IMS user id and no email address begins so, so nobody's name changes (every key kept stays theirs). This
-// is the only place a person's name is made: nothing else in the core builds a person's key on its own (ownerOf takes this)
-const REALM_LIKE = /^:*[a-z0-9-]{1,32}:/;
-export const personOf = (user) => { const id = !user || user.via === 'anonymous' ? '' : user.userId || user.email || ''; if (!id) return '';
-  return user.realm ? `${user.realm}:${clip(id, 120)}` : `${REALM_LIKE.test(id) ? ':' : ''}${clip(id, 120)}`; };
+// IMS environment (realm: forwardedAuth gives one only of REALM's shape) is realm:<realm>:<id>, the id cut as before and nothing else
+// counted: the same id or email in another environment, or in none, is someone else (nothing promises that two environments' user ids
+// differ). A realm that is there (neither undefined nor null) and not of that shape is a TypeError: an auth of someone's own can give any
+// value, and the request fails plainly rather than name one person as another ('', 0 or false are not "none"). A person without a realm is
+// named as before, except when their id, after any leading colons, begins realm:, a realm and a colon: then a colon goes in front. A
+// realm's person's name begins realm:<realm>: with no colon before it; any other name begins with a colon or not so: the two never meet,
+// whatever an id holds. No IMS user id or email address begins so, nor an id another auth gives as <word>:<id> with any other word, so
+// nobody else's name changes (every key kept stays theirs). This is the only place a person's name is made: nothing else in the core builds
+// a person's key on its own (ownerOf takes this)
+export const REALM = /^[a-z0-9-]{1,32}$/; // a realm's shape: what forwardedAuth gives and personOf takes (docs/security.md, "Signing people in")
+const REALM_NAMED = /^:*realm:[a-z0-9-]{1,32}:/;
+const NOT_A_REALM = 'A person\'s realm names the IMS environment they signed in at: 1 to 32 of a-z 0-9 -, or none (undefined or null). This sign-in gave another value.';
+export const personOf = (user) => { if (user?.realm != null && (typeof user.realm !== 'string' || !REALM.test(user.realm))) throw new TypeError(NOT_A_REALM);
+  const id = !user || user.via === 'anonymous' ? '' : user.userId || user.email || ''; if (!id) return '';
+  return user.realm != null ? `realm:${user.realm}:${clip(id, 120)}` : `${REALM_NAMED.test(id) ? ':' : ''}${clip(id, 120)}`; };
 export const ownerOf = (person, space) => (person ? `p:${person}` : `s:${space || ''}`);
 // the keys of before (one value per page, per space)
 const sp = (p, space) => (space ? `${p}:${space}` : p);

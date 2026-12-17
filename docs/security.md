@@ -126,6 +126,15 @@ the default text; an `Error`'s message is not shown. A protected route answers w
 continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. The overlay and the extension read `GET /api/auth/config`
 (`{ required, signIn, label }`) to know whether to show a sign-in, and where.
 
+The server names a person by their `userId`, else their `email` (cut to 120 characters). A person may carry `realm`, the IMS environment
+they signed in at: a string of 1 to 32 of `a-z 0-9 -`, or nothing (absent, `undefined` or `null`). Any other value (`''`, `0`, `false`, a
+capital, a `:`) fails the request where the server first names the person, before anything is kept: the handler throws a `TypeError` that
+says what a realm is (the Node host answers `500` with it). A person with a realm is someone else than the same `userId` or email without
+one or with another realm: their name is `realm:<realm>:` before their `userId` or email. A person without a realm keeps the name they
+had, with one exception: an id that, after any leading `:`, begins `realm:`, a realm and a `:` (`realm:stage:42`) gets a `:` in front
+(`:realm:stage:42`), so that nobody without a realm is named as someone with one. An auth of your own whose ids begin so would find those
+people renamed, and what was kept under their old names left behind; an id such as `team:42` keeps its name.
+
 `imsAuth({ signIn, label })` (`packages/server/src/auth-ims.mjs`) signs people in with **Adobe IMS** through a sign-in website you run:
 
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
@@ -179,27 +188,34 @@ trusted service that has signed the person in already:
   makes them new people. What the server kept of them is then no longer theirs to see, export or delete, their limits start again, and a
   delete of everything of theirs no longer ends their sessions.
 
-  That field is read, not verified: it only chooses whom to ask. The IMS asked must still accept the token, so a token whose `as` names
-  another environment than the one that issued it is refused there; with the address and the realm taken together from one table, the realm
-  is that of the IMS that accepted the token, never the token's word. Answer only the fixed addresses of the environments you take, never an
-  address made from the token, from a table that answers nothing for a name it does not hold (a `Map`, not a plain object). The function
-  sees the token: it must not keep or log it.
+  That field is read, not verified: it only chooses whom to ask. Stardust does not check which environment issued a token: it relies on
+  each IMS accepting only the tokens it issued. The realm a person carries is the one your table gives for the address that accepted their
+  token, never the token's word, which is why the address and the realm belong in one table and are answered together. Answer only the
+  fixed addresses of the environments you take, never an address made from the token, from a table that answers nothing for a name it does
+  not hold (a `Map`, not a plain object). The function sees the token: it must not keep or log it.
 - The same email address in two environments is two people (whoever holds an address in a stage environment is not the production
   account of it), and nothing promises that their `userId`s differ. Stardust keeps the people of different realms apart in what it keys by
-  person: a person with a realm is `<realm>:<userId>` to it, else `<realm>:<email>`, and a person without one is their `userId`, else their
-  email address, as before, so what it kept of them stays theirs (an id that itself begins as a realm and its colon do, which no IMS user id
-  or email address does, gets a `:` in front, so the two never meet). Keyed by person, and so kept apart: where the server has a database,
-  their memory's records, pages, findings and intents (and so what an engine run recalls); with or without one, their access and taste,
-  and their model use (an engine run's too) and its limits. Keyed by the browser's space, and so not kept apart: threads, versions and
-  variant sets, with or without a database, and, without one, the memory's records, pages, findings and intents too (and what a run
-  recalls). Two people who use one browser share those, with or without realms, as two people without a realm do. A delete of everything
-  of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are made only by
-  `imsAuth`'s own sign-in, whose people carry no realm, so a delete of everything of a person with a realm ends none. Without a database,
-  what is kept by person is in the host's store under the person's name, and the Node host's file store names a key's `:` and `/` as `_`:
-  there the name of a person with a realm can be the file of another person whose id holds a `_` at that place (`stage:x@example.com`, of
-  the realm `stage`, and `stage_x@example.com`), as two ids that differ only so already share files. A deployment that takes more than one
-  IMS environment needs a store that keeps keys as they are, or a database. What a deployment still has to do is the same for the keys of
-  its own: wherever its own code decides by who the person is or keeps something per person (a module, a wrapper, a store of its own), an
+  person: a person with a realm is `realm:<realm>:<userId>` to it, else `realm:<realm>:<email>`, and a person without one is their
+  `userId`, else their email address, as before, so what it kept of them stays theirs (an id that, after any leading `:`, itself begins
+  `realm:`, a realm and a `:`, which no IMS user id or email address does, gets a `:` in front, so the two never meet: see `realm` above).
+  Keyed by person, and so kept apart: where the server has a database, their memory's records, pages, findings and intents (and so what
+  an engine run recalls); with or without one, their access and taste, their model use (an engine run's too) and its limits, and their
+  uploads' account. What is keyed by a browser's space (threads, versions and variant sets, and, without a database, the memory's records,
+  pages, findings and intents, and so what a run recalls) follows the request's reach ("Who sees a site's data"). A forwarded person's is
+  always personal: a key is kept as written, and so shared with whoever else uses that browser, only when it ends in a space the overlay
+  made (`sp_…`); in another space (one a page's address names, `#space=team-review`) or none it is written as the person's own
+  (`<key>:me~<a hash of their name>`), and so kept apart, by realm too. A person signed in with a session has a personal reach too unless
+  the site's read holds; in a shared reach every key is kept as written, so what is kept in a browser's space, whatever its name, is
+  shared by whoever uses that browser, and what is kept in none by everyone who can read the site (such a person has no realm). A delete
+  of everything of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are
+  made only by `imsAuth`'s own sign-in, whose people carry no realm, so a delete of everything of a person with a realm ends none. Without
+  a database, the host's store keeps under the person's name only their access as checked, taste, model use and uploads' account; a
+  personal reach's site data is under their own id (`me~<hash>`) instead. The Node host's file store names a key's `:` and `/` as `_`, so
+  there the first are one file for two people whose names differ only where one has `:` and the other `_` or `/`: two ids that differ only
+  so, or a person with a realm and one without whose id is so (`realm:stage:x@example.com`, of the realm `stage`, and
+  `realm_stage_x@example.com`); the second never are, since each one's `me~` id differs. A deployment that takes more than one IMS
+  environment needs a store that keeps keys as they are, or a database. What a deployment still has to do is the same for the keys of its
+  own: wherever its own code decides by who the person is or keeps something per person (a module, a wrapper, a store of its own), an
   email address or a domain says nothing of the environment, and `realm` is there to tell the people apart. A person without a realm (a
   string `profileUrl`, none, or an answer without one) has no `realm` key, as before.
 - `forwarded: true` on `startServer` or `makeWorker` enables the host check. No other present value is usable. The host reads

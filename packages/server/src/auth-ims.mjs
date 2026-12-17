@@ -97,7 +97,7 @@ export async function endSession(ctx, sid) { if (typeof sid === 'string' && SID.
 // every session of a person, ended (for a person who deletes everything of theirs): the number. Needs a store that lists its keys. A person of
 // a named IMS environment (realm, forwardedAuth's) has none, and the store is not read: a session is made only by this auth's own sign-in, whose
 // people carry no realm, so the same id or email there is someone else's
-export async function endSessionsOf(ctx, user) { const store = ctx.store; if (typeof store?.list !== 'function' || !user || user.realm) return 0; let n = 0; const id = String(user.userId || ''); const email = String(user.email || '').toLowerCase();
+export async function endSessionsOf(ctx, user) { const store = ctx.store; if (typeof store?.list !== 'function' || !user || user.realm != null) return 0; let n = 0; const id = String(user.userId || ''); const email = String(user.email || '').toLowerCase();
   for (const k of await store.list('authsess:')) { const s = await store.get(k).catch(() => null); if (!s || typeof s !== 'object') continue; if (!(id ? s.userId === id : email && s.email === email)) continue;
     if (typeof store.delete === 'function') await store.delete(k); else await store.put(k, null, { ttl: 60 }); n += 1; } return n; }
 

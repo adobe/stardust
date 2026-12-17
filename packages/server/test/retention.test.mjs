@@ -18,7 +18,8 @@ import { mkdtemp, rm, readdir } from 'node:fs/promises'; import os from 'node:os
 import { createHandler } from '../src/handlers.mjs';
 import { fileStore } from '../../node/server.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { memoryWith, memoryFor } from '../src/memorydb.mjs';
+import { memoryWith, memoryFor, personOf } from '../src/memorydb.mjs';
+import { personalId } from '../src/site-access.mjs';
 import { recordOf } from '../src/records.mjs';
 import { endSessionsOf } from '../src/auth-ims.mjs';
 import { forwardedAuth } from '../src/auth-forwarded.mjs';
@@ -181,11 +182,11 @@ describe('everything of a person deleted', () => {
   test('every session of a person ends, the others stay; a forwarding auth hands it on', async () => {
     const ctx = await world(); assert.equal(await endSessionsOf(ctx, PEOPLE.ben), 1); assert.deepEqual((await ctx.store.list('authsess:')).map((k) => k.slice(12, 15)).sort(), ['ana', 'ana']); assert.equal(await endSessionsOf(ctx, null), 0);
     assert.equal(await forwardedAuth({ otherwise: auth }).forget(ctx, PEOPLE.ana), 2); assert.equal(await forwardedAuth().forget(ctx, PEOPLE.ana), 0); });
-  test('a person of a named IMS environment (realm) has no session of this sign-in: none ends, and the store is not read', async () => {
-    const ctx = ctxOf({ seed: { [`authsess:as_${'a'.repeat(48)}`]: { email: 'ana@example.com', userId: 'U_ANA', exp: T0 + DAY } } }); const read = [];
+  test('a person of a named IMS environment (realm) has no session of this sign-in: none ends, and the store is not read; a realm that is there but empty, 0 or false is no "none"', async () => {
+    const session = () => ({ [`authsess:as_${'a'.repeat(48)}`]: { email: 'ana@example.com', userId: 'U_ANA', exp: T0 + DAY } }); const ctx = ctxOf({ seed: session() }); const read = [];
     for (const f of ['list', 'get']) { const was = ctx.store[f]; ctx.store[f] = async (k) => { read.push(`${f} ${k}`); return was(k); }; }
-    for (const realm of ['stage', 'production']) assert.equal(await endSessionsOf(ctx, { ...PEOPLE.ana, via: 'forwarded', realm }), 0, realm); assert.deepEqual(read, []);
-    assert.equal(await endSessionsOf(ctx, { ...PEOPLE.ana, via: 'forwarded' }), 1, 'without a realm, the same id is the same person, as before'); });
+    for (const realm of ['stage', 'production', '', 0, false]) assert.equal(await endSessionsOf(ctx, { ...PEOPLE.ana, via: 'forwarded', realm }), 0, JSON.stringify(realm)); assert.deepEqual(read, []);
+    for (const realm of [undefined, null]) assert.equal(await endSessionsOf(ctxOf({ seed: session() }), { ...PEOPLE.ana, via: 'forwarded', realm }), 1, `${realm}: without a realm, the same id is the same person, as before`); });
   test('one email address and IMS user id at two IMS environments, one named by its realm: a delete of everything of one leaves the other\'s records, use and sessions as they were, both ways', async () => {
     const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }; const twins = { cy, stage: { ...cy, realm: 'stage' } }; const sid = `authsess:as_${'c'.repeat(48)}`;
     const h = createHandler({ auth: { ...auth, user: async (ctx, req) => twins[req.body?.who] || null } });
@@ -196,7 +197,7 @@ describe('everything of a person deleted', () => {
         await ctx.store.put(sid, { email: cy.email, name: 'Cy', first: 'Cy', userId: cy.userId, exp: T0 + DAY }); // (a session of the sign-in's own, whose people have no realm)
         for (const who of ['cy', 'stage']) { assert.equal((await ask(who, 'suggest', { part: 'Hero', html: '<h1>Fly</h1>' })).body.suggest.length, 3, at); await ctx.usage.settled();
           const mem = memOf(who); await mem.ready; await mem.saveAccess('example/demo', true); await mem.saveSignals([{ id: `sg_${who}`, trait: 'border:less', block: 'cards', site: 'x', page: PID, polarity: 1, at: new Date(T0).toISOString() }]);
-          if (db) await mem.saveRecord(PID, recordOf({ action: 'variants', step: 'run', by: mem.owner, scope: { site: 'main--demo--example.aem.page', page: PID, path: '/attend' }, changes: [{ what: `${who}'s variant`, status: 'made', on: `variant:/attend/variants/${who}/a` }] })); }
+          if (db) await mem.saveRecord(PID, recordOf({ action: 'variants', step: 'run', by: mem.owner, scope: { site: 'example.com', page: PID, path: '/attend' }, changes: [{ what: `${who}'s variant`, status: 'made', on: `variant:/attend/variants/${who}/a` }] })); }
         const own = async (who) => { const mem = memOf(who); const got = { access: await mem.access('example/demo'), taste: await mem.tasteSignals() };
           return { ...got, use: (await ask(who, 'usage/mine')).body, ...(db ? { mine: (await ask(who, 'memory/mine')).body } : {}) }; };
         const before = await own(kept); const sessions = await ctx.store.list('authsess:'); assert.equal(sessions.length, 1, at); if (db) assert.equal(before.mine.records.length, 1, at);
@@ -205,6 +206,26 @@ describe('everything of a person deleted', () => {
         assert.deepEqual([r.body.removed.sessions, await ctx.store.list('authsess:')], gone === 'cy' ? [1, []] : [0, sessions], `${at}: only the person without a realm has the sign-in's session`);
         const left = await own(gone); assert.deepEqual([left.access, left.taste, left.use.week.byKind.map((k) => k.kind)], [null, [], ['before-delete']], `${at}: theirs are gone`); if (db) assert.deepEqual(left.mine.records, [], at); }
       finally { if (dir) await rm(dir, { recursive: true, force: true }); } } });
+  test('the Node host\'s files, without a database: a person with a realm and one without whose id is that person\'s name with a _ for its colons share what is kept under a person\'s name (access, taste, model use, the uploads\' account), never a personal reach\'s site data, which is under each one\'s own id', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-realm-files-'));
+    try { const twins = { stage: { email: 'cy@example.com', name: 'Cy', userId: 'u1', via: 'forwarded', realm: 'stage' }, plain: { email: 'cy@example.com', name: 'Cy', userId: 'realm_stage_u1', via: 'forwarded' } };
+      const ctx = ctxOf({ db: false, llm: stubLlm() }); const files = fileStore(dir, { clock: ctx.clock }); ctx.store = files; const memOf = (who) => memoryWith({ store: files, person: personOf(twins[who]) });
+      const h = createHandler({ auth: { ...auth, user: async (c, req) => twins[req.body?.who] || null } });
+      const ask = (who, route, body = {}, method = 'POST') => quiet(() => h({ method, route, body: { url: OPEN, who, ...body }, query: {} }, ctx));
+      // the person with the realm: a model call, an upload, their access as checked and taste, a comment in no browser space and one in a space the overlay did not make
+      assert.equal((await ask('stage', 'suggest', { part: 'Hero', html: '<h1>Fly</h1>' })).body.suggest.length, 3); await ctx.usage.settled();
+      assert.equal((await ask('stage', 'image', { hash: 'a'.repeat(32), data: png(1000) })).status, 200);
+      await memOf('stage').saveAccess('example/demo', true); await memOf('stage').saveSignals([{ id: 'sg_stage', trait: 'border:less', block: 'cards', site: 'x', page: PID, polarity: 1, at: new Date(T0).toISOString() }]);
+      for (const space of ['', 'team-review']) assert.equal((await ask('stage', 'threads', { space, selector: 'h1', text: 'stage' })).status, 200);
+      // the one without: what is kept under a person's name is the same files, and so is theirs too
+      const use = (await ask('plain', 'usage/mine')).body; assert.deepEqual([use.week.calls, use.uploads.bytes], [1, 1000], 'model use and the uploads\' account');
+      assert.equal((await memOf('plain').access('example/demo'))?.push, true); assert.deepEqual((await memOf('plain').tasteSignals()).map((s) => s.id), ['sg_stage']);
+      // a personal reach's site data is under each one's own id (me~…): never the other's file
+      for (const space of ['', 'team-review']) { assert.deepEqual((await ask('plain', 'threads', { space }, 'GET')).body.threads, [], space || 'no space');
+        assert.equal((await ask('plain', 'threads', { space, selector: 'h1', text: 'plain' })).status, 200); assert.deepEqual((await ask('stage', 'threads', { space }, 'GET')).body.threads.map((t) => t.entries[0].text), ['stage'], space || 'no space'); }
+      const theirs = async (who, space) => `threads_${PID}${space ? `_${space}` : ''}_${await personalId(personOf(twins[who]))}`;
+      assert.deepEqual((await files.list('threads:')).sort(), (await Promise.all(['stage', 'plain'].flatMap((who) => ['', 'team-review'].map((space) => theirs(who, space))))).sort()); }
+    finally { await rm(dir, { recursive: true, force: true }); } });
 });
 
 describe('one site\'s content of one person, dropped at once', () => {

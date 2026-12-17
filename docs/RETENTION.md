@@ -128,7 +128,8 @@ Not removed: the pictures a new page brought into the site's media folder (they 
 `get(key)`, `put(key, value, { ttl })`, `delete(key)`, `list(prefix)` → the keys' names. A store that names its keys without their
 separators (the Node host's files: `lossy: true`) is matched by how a name starts and ends; there a browser's space is found at the end
 of a file's name. There two keys that differ only where one has `:` or `/` and the other `_` are one file. So without a database, what is
-kept there under a person's name (access as checked, taste, model use) is one for two people whose names differ only so: two ids that
-differ only so, or a person with a realm and one without whose id has a `_` at the realm's colon (`stage:x@example.com`, of the realm
-`stage`, and `stage_x@example.com`: `docs/security.md`, "Signing people in"). A deployment that takes more than one IMS environment needs
-a store that keeps keys as they are, or a database.
+kept there under a person's name (access as checked, taste, model use, the uploads' account) is one for two people whose names differ only
+so: two ids that differ only so, or a person with a realm and one without whose id is so (`realm:stage:x@example.com`, of the realm
+`stage`, and `realm_stage_x@example.com`: `docs/security.md`, "Signing people in"). A personal reach's site data is not: it is kept under
+the person's own id (`me~<hash>`), which differs for any two people. A deployment that takes more than one IMS environment needs a store
+that keeps keys as they are, or a database.

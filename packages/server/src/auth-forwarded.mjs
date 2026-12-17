@@ -13,6 +13,7 @@
 // (authorization); the host checks the secret and passes only the token here (req.bearer).
 // The token is checked with IMS and remembered only in this auth instance. A page call may use another auth, for example a session.
 import { IMS_PROFILE, tokenEnd } from './auth-ims.mjs';
+import { REALM } from './memorydb.mjs';
 
 export const FORWARDED_HEADER = 'x-sl-forwarded';
 export const FORWARDED_DENIED = 'This request was not forwarded by the trusted service.';
@@ -54,8 +55,8 @@ async function profileOf(token, profileUrl, message, timeout) {
 // Where a token is checked: profileUrl, or what profileUrl(token) answers when it is a function (one deployment, several IMS environments;
 // tokenIssuer reads the one a token names, unverified): an address, or { url, realm } (realm names that environment and the person carries
 // it), or null/undefined (the token is not taken: 401, no request). A throw or any other answer: unavailable, and nothing is remembered; an
-// answer with a then (a promise) is one too, its rejection caught first, so a promise that rejects takes no host down
-const REALM = /^[a-z0-9-]{1,32}$/;
+// answer with a then (a promise) is one too, its rejection caught first, so a promise that rejects takes no host down. A realm has the shape
+// personOf takes (REALM, memorydb.mjs), and no other
 function placeOf(token, profileUrl, message) {
   if (typeof profileUrl !== 'function') return { url: profileUrl };
   try { const a = profileUrl(token); if (a == null) return refused(message); if (typeof a.then === 'function') { Promise.resolve(a).catch(() => {}); return unavailable(); }

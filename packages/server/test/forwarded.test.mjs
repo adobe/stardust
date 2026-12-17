@@ -1052,7 +1052,7 @@ describe('forwardedAuth', () => {
     const places = new Map([['ims-na1', PROD], ['ims-na1-stg1', { url: STAGE, realm: 'stage' }]]); const sid = `authsess:as_${'cd'.repeat(24)}`;
     const h = createHandler({ auth: forwardedAuth({ clock: () => now, profileUrl: (t) => places.get(tokenIssuer(t)), otherwise: imsAuth({ signIn: 'https://signin.example' }) }) });
     const ctx = { ...makeCtx({ seed: { [sid]: { email: 'user@example.com', name: 'Example User', first: 'Example', userId: 'u1', exp: end } }, clock: () => now }), db: nodeDb(':memory:') };
-    const owner = async (t) => (await ask(h, ctx, 'memory/mine', { bearer: t })).body.owner; assert.deepEqual([await owner(prod), await owner(stage)], ['p:u1', 'p:stage:u1']);
+    const owner = async (t) => (await ask(h, ctx, 'memory/mine', { bearer: t })).body.owner; assert.deepEqual([await owner(prod), await owner(stage)], ['p:u1', 'p:realm:stage:u1']);
     const forget = async (t) => (await ask(h, ctx, 'memory/forget', { bearer: t, body: { url: URL_ATTEND, all: true } })).body.removed.sessions;
     assert.equal(await forget(stage), 0); assert.ok(await ctx.store.get(sid), 'the session is of the person without a realm');
     assert.equal(await forget(prod), 1); assert.equal(await ctx.store.get(sid), null);
