@@ -12,6 +12,7 @@
 // The memory's store (memorydb.mjs): records and pages per signed-in person in a database (node:sqlite here, D1 on a Worker), the keys of
 // before read once and copied in, a browser's space claimed by the first person who signs in on it, and everything of a person's to see,
 // export and delete. Without a database, the keys of before, as always.
+import { systemText } from '../src/cache.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
@@ -151,7 +152,7 @@ describe('memory store: a reply remembers in the database', () => {
   const ANSWER = `<note>Made the title bigger.</note>\n<patch>${JSON.stringify({ ops: [{ op: 'style', css: '.ev-hero h1 { font-size: 72px; }' }] })}</patch>`;
   const llm = { providers: { claude: { via: 'stub' } }, messages: {
     stream() { return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: ANSWER } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; },
-    async create(p) { const sys = typeof p.system === 'string' ? p.system : ''; if (/"changes"|ruledOut/.test(sys)) return text('{"target":"the title","changes":[],"ruledOut":[],"prefs":["no sticky bars on phones"],"open":""}'); return text('{"tuners":[]}'); } } };
+    async create(p) { const sys = systemText(p.system); if (/"changes"|ruledOut/.test(sys)) return text('{"target":"the title","changes":[],"ruledOut":[],"prefs":["no sticky bars on phones"],"open":""}'); return text('{"tuners":[]}'); } } };
   test('the thread\'s record and the page land as the signed-in person\'s rows', async () => {
     const ctx = { ...withDb({ [`threads:${PID}:sp_ana1`]: [{ ...seedThread(), entries: [] }] }), llm }; const { log, error } = console; console.log = () => {}; console.error = () => {};
     try { const r = await as(ctx, 'ana', 'reply', { space: 'sp_ana1', threadId: 't_seed1', text: 'Make the title bigger', target: { html: '<h1>Attend</h1>', css: '' } });

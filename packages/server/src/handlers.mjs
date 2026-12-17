@@ -21,6 +21,7 @@ import { system, userMessage, impactMessage, events, parseParts, matchCandidate,
 import { id as mkId, words, pct, suggestions } from './text.mjs';
 import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
+import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent } from './agents.mjs';
@@ -44,11 +45,11 @@ import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { branchOf as siteBranchOf, versionOf as siteVersionOf } from './site-write.mjs';
-import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
+import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf } from './draft.mjs';
 import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
-import { MIGRATE_SYSTEM, migrateBrief, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
+import { MIGRATE_SYSTEM, migrateContent, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
@@ -1164,7 +1165,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           if (!original || !/<div/i.test(original)) return err(`The page ${path} could not be read: open it and migrate it from there.`, 409);
           const rec = await siteRecord(ctx.store, url).catch(() => null); const siteBlocks = Object.keys(rec?.where || {}); const systemBlocks = Object.keys(d.files).filter((f) => /^components\/[a-z0-9-]+\.json$/.test(f)).map((f) => f.slice(11, -5));
           // (streamed: a whole page's document is a long answer, which the model's API asks to be streamed)
-          let answer; try { const req = { ...params(ctx, 'stardust.migrate'), system: MIGRATE_SYSTEM, messages: [{ role: 'user', content: migrateBrief({ draft: d, html: original, path, siteBlocks }) }] }; let text = '';
+          let answer; try { const req = { ...params(ctx, 'stardust.migrate'), system: MIGRATE_SYSTEM, messages: [{ role: 'user', content: migrateContent({ draft: d, html: original, path, siteBlocks }) }] }; let text = '';
             if (typeof ctx.llm.messages.stream === 'function') { for await (const e of ctx.llm.messages.stream(req)) if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') text += e.delta.text; }
             else { const r = await ctx.llm.messages.create(req); text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); }
             answer = migrationOf(text); } catch (er) { return err(`Stardust could not migrate the page: ${clip(er?.message || er, 200)}`, 502); }
@@ -1199,7 +1200,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       // a request in the project (act or ask's design-system reach, the project open): one model call answers the changes, written as a version
       if (route === 'design/draft/ask') { const text = clip(String(body.text || '').trim(), 4000); if (!text) return err('Say what you would like.'); if (!ctx.llm) return err('The project needs the model (no model key on this server).', 503);
         const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404); let answer;
-        try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.system'), system: SYSTEM_ASK, messages: [{ role: 'user', content: `${draftBrief(d0)}\n\nThe designer asks:\n${text}` }] });
+        try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.system'), system: stableSystem(SYSTEM_ASK), messages: [{ role: 'user', content: askContent(d0, text) }] });
           answer = askAnswerOf((r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
         if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
         const r = await drafts.commit(site, id, (d) => changeDraft(d, answer.changes, { by, note: clip(text, 200) })); if (r.error) return ok({ say: `${answer.say} (It could not be written: ${r.error})`, changed: false, ...shown(d0) });
@@ -1876,10 +1877,15 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   const mine = t.entries.filter((e) => e.proposal && e !== repair?.entry && active.includes(e.proposal.id)).slice(-6).map((e, i) => ({ label: `c${i + 1}`, id: e.proposal.id, note: clip(e.proposal.note || e.text, 200), ops: e.proposal.ops }));
   const [views, decisions] = await Promise.all([loadViews(ctx, pid), loadDecisions(ctx, pid)]); const elsewhere = [ledger({ threads, decisions, views, current: t.id }), await siteMemory(ctx, page, body.url, t.block), siteChangesText(await siteChanges(ctx, body.url), pid), await actionsBrief(ctx, page, body.url, t.block)].filter(Boolean).join('\n\n');
   const before = repair ? t.entries.slice(0, t.entries.indexOf(repair.request)) : t.entries.slice(0, -1);
-  const asked = withScreen(userMessage({ thread: { entries: before }, reply: text, target, region, lessons, candidate, map, elsewhere, mine, reach: reach && { ...reach, css: reachCss }, canvas: canvas && { block: canvas, css: clip(body.reach?.blockCss, 12000) }, repair: repair && { findings: repair.findings, note: repair.entry.proposal?.note || repair.entry.text, ops: repair.entry.proposal?.ops || [] } }), body.screen);
+  const said = { thread: { entries: before }, reply: text, target, region, lessons, candidate, map, elsewhere, mine, reach: reach && { ...reach, css: reachCss }, canvas: canvas && { block: canvas, css: clip(body.reach?.blockCss, 12000) }, repair: repair && { findings: repair.findings, note: repair.entry.proposal?.note || repair.entry.text, ops: repair.entry.proposal?.ops || [] } };
+  const asked = withScreen(userMessage(said), body.screen);
   // infusion: the references come first (pictures + what makes them), then the designer's screen and request
   const pk = refs.length ? await boardPack(ctx, body.board, refs) : null; if (refs.length && !pk.refs.length) return err('Those references are no longer on the board.', 404);
   const user = pk ? [...pk.content, ...(typeof asked === 'string' ? [{ type: 'text', text: asked }] : asked)] : asked;
+  // The one call (no engine, a repair, references): the page's own code first, marked, then the screen and what changes, so the next
+  // request in the thread reads that code from cache (cache.mjs). With references the message stays as it was: they come first, as the
+  // instructions say, and are this request's alone.
+  const single = () => { if (pk) return user; const u = userMessage({ ...said, code: true }); if (!u.code) return user; const rest = withScreen(u.rest, body.screen); return [stable(u.code), ...(typeof rest === 'string' ? [{ type: 'text', text: rest }] : rest)]; };
   return { stream: (async function* () { let out = '', stop = '';
     // a page built in a Stardust design system: the system's rules come with every request, so changes stay in it (the signature, the palette's roles)
     const design = page.data?.design ? await ctx.assets.json(page.data.design).catch(() => null) : null; const t0 = performance.now();
@@ -1891,7 +1897,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
       const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), block: dsBlock, reach: reach && reach.level !== 'new' ? siteReach(reach) : null, packKey: ds.key || null,
         mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body) };
       if ((yield* engineStream(ctx, pid, t, text, { kind: 'page', doc: { ...doc, kind: 'page' }, input: piInput(user), target, fallback: true })) !== 'fallback') return; }
-    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
+    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user: single() })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} (from cache ${ev.usage?.cache_read_input_tokens || 0}, kept ${ev.usage?.cache_creation_input_tokens || 0}) · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
       const { title, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
       // the thread's name in its card's header (as AWT's request title): the latest answer's
       if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; }

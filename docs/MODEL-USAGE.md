@@ -30,6 +30,36 @@ One row per model call (`usage_calls`, in the memory's database: `MEMORY.md`, "S
 - **The estimate** prices input, output, cache reads and cache writes each at the model's price (`PRICES` in `models.mjs`, dollars per
   million tokens: the provider's list prices). `SL_PRICES` (JSON, merged over them) sets a deployment's own. It is an estimate, not a bill.
 
+## What is read from cache
+
+The provider keeps the beginning of a request, up to a mark, for five minutes (each read starts the five minutes again); a later request
+that begins with the very same bytes reads that part for a fraction of the input price (on the default model a twentieth; writing it costs
+a quarter more than plain input, once). So each single call is built with what does not change first, a mark where that ends, and what
+changes after it. Code: `packages/server/src/cache.mjs` (the marks and their rules); the tests in `test/prompt-caching.test.mjs` ask each
+kind twice and hold the unchanging part to the same bytes. A row's `cache_write` and `cache_read` say what a call wrote and read; `input`
+is only what was neither.
+
+| Call (`task`) | What is kept, in order | Read again by |
+|---|---|---|
+| A comment's reply off the engine (`stardust.reply`) | the instructions that are the same for every page; then the page's own (its name, the memory's rules, the site's design system, the design it was built in); then what the request chose (its reach, the canvas, references); in the message, the page's own code first (the blocks' scripts, the sections' CSS as the site serves it, the page's custom properties) | any reply (the first part); a reply on the same page; the next reply in the thread |
+| The tuners after an answer (`stardust.tuners`) | the instructions | every tuner call |
+| A question to the usage data (`optel.answer`) | the tools and the instructions; then the conversation so far, marked at its end each turn | every question (tools and instructions); the next turn of the same question's tool loop |
+| A page's issues (`optel.issues`) | the instructions; a design that replaces a live page adds its own part after them | every page read |
+| Fix the page (`stardust.fix`) | the instructions (with the device most visitors use and the site's rules); as before | the same site's pages fixed again |
+| A page's migration (`stardust.migrate`) | the instructions and the draft system (its DESIGN.md, its blocks' contracts) | the next page migrated to that version of the draft |
+| A request in a redesign project (`stardust.system`) | the instructions; then the draft in three parts: DESIGN.md, the tokens, the contracts and stylesheets (its name and version are said last, with the request) | the next request: every part up to the first one the last request changed |
+
+- **Four marks at most** in a request (the provider's limit), and nothing that changes with each request (a date, an id, the person's
+  words) before a mark: one byte of difference and nothing after it is read.
+- **A minimum size**: under the model's minimum (512 tokens on the default model) nothing is kept, and no error says so. The calls whose
+  unchanging part is shorter carry no mark and are left as they are: the router, the candidate match, the suggestions, a thread's record
+  and an action's record (`stardust.memory`), the fixes list, an estimate of a change's effect, the evidence read from files, the board's
+  reads. Their instructions are 100 to 450 tokens and everything after them is the request's own.
+- **What starts a cache anew**: another model, fast mode against standard (a model's fast deployment keeps its own), another effort. The
+  designer's model or effort pick (`models.mjs`) therefore reads nothing the default wrote.
+- **An engine run** caches by itself (the engine marks its conversation); the table is about the single calls.
+- **The other provider** (`openai.mjs`) ignores the marks and keeps a request's beginning by itself; the same order serves it.
+
 ## Reading it
 
 - `POST /api/usage/mine`: the person's own: this week (calls, tokens, cost, and by kind of output), today, their uploads, and the limits
