@@ -15,15 +15,16 @@
 // ({ op: { name, url, … } }) and gets results only: findings, a site's map, a design system's state.
 //   evidence  the site's skills (skills.mjs: audiences, evidence) run in the sandbox (sandbox.js), their Optel reads fetched here
 //   friction  the page's Optel bundles read here and turned into friction findings (friction.mjs), its parts named from the page
+//   pack      the page's Optel read (optel-pack.mjs: what each view saw and clicked, per device), for Fix the page
+//   data      the page's data view (signals.mjs dataView) from that read, for the board's Usage data panel; the server checks and keeps it
 //   crawl     the site's map (usage.mjs readUsage), its pages read in the tab with the tab's own login
 //   design    the site's design/ read from GitHub with the extension's token (design-github.mjs) and sent to the server (design/read)
 // Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
 import * as shared from './shared/shared.mjs';
 
-const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O } = shared;
+const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG } = shared;
 const HELD = 'sl-held';
 const DAY = 86400e3;
-const same = (p) => O.normalizePath(p).replace(/\.html$/, '');
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
 export function createOps({ apiBase, session, config }) {
@@ -35,13 +36,13 @@ export function createOps({ apiBase, session, config }) {
   // what the page's real traffic is read with: its production domain and path, and the key (kept here a few minutes, never sent on)
   const accessFor = new Map();
   async function access(url) { const k = String(url).split(/[?#]/)[0]; const had = accessFor.get(k); if (had && Date.now() - had.at < 5 * 60e3) return had.acc;
-    const r = await post('optel/access', { url }); const acc = r?.key ? { domain: r.domain, path: r.path, key: r.key } : { nokey: true, domain: r?.domain || '', error: r?.error && r.error !== 'nokey' ? r.error : '' };
+    const r = await post('optel/access', { url }); const acc = r?.key ? { domain: r.domain, path: r.path, key: r.key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 } : { nokey: true, domain: r?.domain || '', error: r?.error && r.error !== 'nokey' ? r.error : '' };
     accessFor.set(k, { at: Date.now(), acc }); return acc; }
   // a bundle file of the page's own domain, fetched with the key added here; only the page's own views go back
   const bundleFetch = (acc, base) => async (url) => { let u; try { u = new URL(url); } catch { return { status: 400, text: '' }; } const b = new URL(base);
     if (u.origin !== b.origin || !u.pathname.startsWith(`${b.pathname.replace(/\/$/, '')}/bundles/${acc.domain}/`) || u.searchParams.get('domainkey') !== HELD) return { status: 403, text: '' };
     u.searchParams.set('domainkey', acc.key); const r = await fetch(u.href, { credentials: 'omit' }).catch(() => null); if (!r) return { status: 502, text: '' }; if (!r.ok) return { status: r.status, text: '' };
-    const j = await r.json().catch(() => null); const keep = (j?.rumBundles || []).filter((x) => same(O.pathOf(x)) === acc.path); return { status: 200, text: JSON.stringify({ rumBundles: keep }) }; };
+    const j = await r.json().catch(() => null); const here = OP.pageMatch(acc); const keep = (j?.rumBundles || []).filter((x) => here(O.pathOf(x))); return { status: 200, text: JSON.stringify({ rumBundles: keep }) }; };
   const asResponse = (f) => async (u) => { const a = await f(u); return new Response(a.text, { status: a.status, headers: { 'content-type': 'application/json' } }); };
 
   // ---------- the sandbox: an offscreen document, opened for a job and closed after it; one job at a time ----------
@@ -88,7 +89,7 @@ export function createOps({ apiBase, session, config }) {
   async function frictionRead(acc, progress, tab) {
     const k = `fr:${acc.domain}${acc.path}`; const { [k]: kept } = await chrome.storage.local.get(k); if (kept?.findings && Date.now() - kept.at < DAY) return { ...kept, kept: true };
     const ep = await endpoint(); const f = asResponse(bundleFetch(acc, ep)); let views = []; let days = 30;
-    for (const [last, n] of [['1d', 1], ['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => same(O.pathOf(b)) === acc.path,
+    for (const [last, n] of [['1d', 1], ['7d', 7], ['30d', 30]]) { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, last, granularity: 'hour', fetch: f, endpoint: ep, filter: (b) => OP.pageMatch(acc)(O.pathOf(b)),
       onProgress: (d, t) => progress?.({ text: `Reading how visitors use this page… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; }
     const read = FR.frictionOf(views, { page: { domain: acc.domain, path: acc.path }, days });
     const names = read.selectors.length && tab ? await namesOn(tab, read.selectors) : {};
@@ -98,6 +99,23 @@ export function createOps({ apiBase, session, config }) {
   async function namesOn(tab, selectors) { const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [selectors.slice(0, 20)],
     func: (sels) => Object.fromEntries(sels.map((s) => { let t = ''; try { const el = document.querySelector(s); t = (el?.innerText || el?.getAttribute?.('alt') || el?.getAttribute?.('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 80); } catch {} return [s, t]; }).filter(([, t]) => t)) }).catch(() => []);
     return result || {}; }
+  // the page's Optel read, here with the key (the server's read is the fallback without the extension): kept a few hours (a day for a site
+  // read hour by hour), at most a few pages' at a time; its progress as the server's read streams it
+  const PACKS = 'pk:index'; const packTtl = (p) => (p?.hourly ? 24 : 6) * 3600e3;
+  async function packRead(acc, { force } = {}, progress) {
+    const k = `pk:${acc.domain}${acc.path}`; const { [k]: kept } = await chrome.storage.local.get(k);
+    if (!force && kept?.pack && Date.now() - kept.at < packTtl(kept.pack)) { progress?.({ type: 'cached', at: kept.pack.at }); return { pack: kept.pack }; }
+    const ep = await endpoint(); const g = OP.readPack({ domain: acc.domain, path: acc.path, locales: acc.locales, hourly: acc.hourly, minDays: acc.minDays, domainKey: HELD, fetch: asResponse(bundleFetch(acc, ep)), endpoint: ep });
+    let r; while (!(r = await g.next()).done) progress?.(r.value);
+    if (r.value.error) return { error: r.value.status === 403 ? 'The usage data key no longer works for this site.' : r.value.error };
+    const { [PACKS]: index = [] } = await chrome.storage.local.get(PACKS); const keep = [k, ...index.filter((x) => x !== k)]; await chrome.storage.local.remove(keep.slice(4));
+    await chrome.storage.local.set({ [k]: { at: Date.now(), pack: r.value.pack }, [PACKS]: keep.slice(0, 4) }); return { pack: r.value.pack }; }
+  // Fix the page: the read itself (the overlay places the views on the page)
+  async function pack({ url, force }, progress) { const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) }; return packRead(acc, { force }, progress); }
+  // the board's Usage data panel: the data view, in the order the page has its blocks
+  async function data({ url, force, blocks }, progress) { const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
+    const r = await packRead(acc, { force }, progress); if (!r.pack) return r;
+    return { data: { ...SG.dataView(r.pack, { blocks }), source: { domain: acc.domain, path: acc.path } } }; }
   // the site's map, its pages read in the tab (with its login), the record made here as the server makes it
   async function crawl({ url }, progress, tab, frameId) { const origin = new URL(tab.url).origin; let n = 0;
     const get = async (u) => { const x = new URL(u); if (x.origin !== origin) return { ok: false, status: 403, redirected: false, url: u, text: async () => '' };
@@ -113,13 +131,15 @@ export function createOps({ apiBase, session, config }) {
       let r = await post('design/read', { url, tree }); if (r?.need) r = await post('design/read', { url, tree, files: Object.fromEntries(await src.files()) });
       return r?.have ? { state: 'read', sha: r.sha } : { state: 'error', error: r?.error || 'not kept' }; } catch (e) { return { state: 'error', error: String(e?.message || e).slice(0, 200), code: e?.code || 'error' }; } }
 
-  const OPS = { evidence, friction, crawl, design };
+  const OPS = { evidence, friction, crawl, design, pack, data };
+  // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order
+  const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60) });
   // an operation asked by a tab's overlay: only for that tab's own site; its progress as events, its answer at the end
   async function handle(port, m, tab) { const { id } = m; const op = m.op || {};
     try { if (!OPS[op.name]) throw new Error('No such operation.'); if (!tab?.url) throw new Error('No tab.');
       let u; try { u = new URL(String(op.url || '')); } catch { throw new Error('Not an address.'); } if (u.origin !== new URL(tab.url).origin) throw new Error('Only for the page\'s own site.');
       const progress = (ev) => port.postMessage({ id, ev: JSON.stringify({ type: 'progress', ...ev }) });
-      port.postMessage({ id, done: true, result: await OPS[op.name]({ url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
+      port.postMessage({ id, done: true, result: await OPS[op.name]({ ...argsOf(op), url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
     catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } }
-  return { handle, ...OPS, runSkill, frictionRead, access, bundleFetch, HELD };
+  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD };
 }

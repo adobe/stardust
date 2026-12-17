@@ -188,6 +188,8 @@
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
   // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
+  // (what an extension answers when it has no such operation, or there is none: the server's path then)
+  const EXT_NOOP = /^(no extension|No such operation\.)$/;
   const extOp = (name, args = {}, onEvent = null) => (BR ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
@@ -1128,7 +1130,14 @@
     const sk = ev?.audiences?.skill; const r = ev?.audiences;
     if (r?.data) { await api('variants/audiences', { data: r.data }).catch(() => {}); PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvKnow(r.data); return; }
     if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`;
-    await stream('variants/data', { blocks: pvOrder() }, (ev) => { if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; });
+    // the data view: read by the extension's background (the key stays there), then checked and kept by the server; without the extension
+    // (or one without this operation) the server reads it, as it always did
+    const onData = (ev) => { if (!PV.on) return; if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; };
+    const viaExt = BR ? await extOp('data', { blocks: pvOrder() }, onData) : null; if (forwardedOut || !PV.on) return;
+    if (viaExt?.data) { const kept = await api('variants/data/keep', { data: viaExt.data }).catch((e) => ({ error: String(e?.message || e) })); data = kept?.data || null; if (!data) failed = { type: 'error', message: kept?.error || 'The usage data could not be kept.' }; }
+    else if (viaExt?.nokey) failed = viaExt.error ? { type: 'error', message: viaExt.error } : { type: 'error', code: 'nokey', domain: viaExt.domain, message: `There is no usage data key for ${viaExt.domain} yet.` };
+    else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) failed = { type: 'error', message: viaExt.error };
+    else await stream('variants/data', { blocks: pvOrder() }, onData);
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
@@ -3559,12 +3568,16 @@
       if (!src.hasKey) { const ok = await askKey(src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return startCard(''); } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
       const dev = RD.dev; put(`Reading ${src.domain}: the real visits to this page on ${devName(dev)}`, 'now');
       let pack = null; let fail = null;
-      await stream('optel/read', { force: !!force }, (ev) => {
+      // the read: by the extension's background (the key stays there); without the extension (or one without this operation), by the server
+      const onRead = (ev) => {
         if (ev.type === 'progress') last(ev.unit === 'hour' ? `Reading ${src.domain} hour by hour: day ${ev.days}, ${ev.done} of ${ev.total} hours${ev.views ? `, ${ev.views.toLocaleString('en-US')} views so far` : ''}` : `Pulling ${ev.days} days of visits: ${ev.done} of ${ev.total} days`, 'now');
         else if (ev.type === 'widen') put(`Only ${ev.views} views in 30 days: widening to 90`, 'now');
         else if (ev.type === 'cached') put('Using the visits pulled in the last hours', '');
         else if (ev.type === 'pack') pack = ev.pack;
-        else if (ev.type === 'error') fail = ev.message === 'nokey' ? 'No domain key for this site.' : ev.message; }); if (forwardedOut) { RD.busy = false; return; }
+        else if (ev.type === 'error') fail = ev.message === 'nokey' ? 'No domain key for this site.' : ev.message; };
+      const viaExt = BR ? await extOp('pack', { force: !!force }, onRead) : null; if (forwardedOut) { RD.busy = false; return; }
+      if (viaExt?.pack) pack = viaExt.pack; else if (viaExt?.nokey) fail = viaExt.error || 'No domain key for this site.'; else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) fail = viaExt.error;
+      else await stream('optel/read', { force: !!force }, onRead); if (forwardedOut) { RD.busy = false; return; }
       if (fail) throw new Error(fail); if (!pack?.byDevice) throw new Error('No visits came back.');
       const all = pack; pack = { ...all.byDevice[dev], domain: all.domain, path: all.path, days: all.days }; const other = all.byDevice[dev === 'mobile' ? 'desktop' : 'mobile'];
       lines.forEach((l) => { l.cls = 'done'; });
