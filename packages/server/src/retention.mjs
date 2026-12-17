@@ -66,7 +66,7 @@ export async function markProtected(ctx, url, why = 'a run read it through the p
 // ---------- a store that gives the content of such a site its end ----------
 // What is not a site's content keeps no end: who is signed in, what is counted and bounded, access as checked, usage data keys and sources,
 // a site's skills, what is agreed for a site, a person's memory and taste, the engine's list of runs, uploads and the board (their own time).
-const NOT_CONTENT = /^(authsess|usage|access|optelkey|optelsite|skills|siteitems|siterecords|taste|engine|siteguard|img|board|ref|decisions|sitepages|findings|records|intents|probes|creator-site|creator-copy):/;
+const NOT_CONTENT = /^(authsess|attempts|usage|access|optelkey|optelsite|skills|siteitems|siterecords|taste|engine|siteguard|img|board|ref|decisions|sitepages|findings|records|intents|probes|creator-site|creator-copy):/;
 export const isContentKey = (k) => !NOT_CONTENT.test(String(k));
 // guard: () => protectionOf(…), asked once, and only when something is written
 export function retainedStore(store, { guard, ttl }) { let known = null; const ask = () => (known ||= Promise.resolve().then(guard).catch(() => ({ protected: false })));

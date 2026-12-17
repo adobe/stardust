@@ -64,7 +64,7 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
 | `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_FOUNDRY_RESOURCE` | Claude in Microsoft Foundry. |
 | `OPENAI_API_KEY` | OpenAI, behind the same request shape. |
 | `SL_MODELS` | Which model does which task, JSON over the defaults in `packages/server/src/models.mjs`. |
-| `SL_CODE` | A passcode the overlay must send for every model call. With no sign-in, it also opens the server to requests from anywhere. |
+| `SL_CODE` | A passcode the overlay must send for every model call. With no sign-in, it also opens the server to requests from anywhere. Wrong values are bounded per caller address; `SL_CODE_NEXT` is accepted too while the passcode is being changed (`docs/security.md`). |
 | `SL_OPEN=1` | With no sign-in, answer requests from anywhere. Without it (or `SL_CODE`) the Node server answers only this computer (its localhost pages, the extension, local processes) and a Worker answers nobody. |
 | `SL_FORWARD_SECRET` | The forwarding service's primary secret, 32 to 256 characters in the forwarded-sign-in grammar. Read only by a host given `forwarded: true`; the shipped server and Worker are not. |
 | `SL_FORWARD_SECRET_NEXT` | Its next secret during replacement. Read only by a host given `forwarded: true`; leave it out otherwise, not empty. |
