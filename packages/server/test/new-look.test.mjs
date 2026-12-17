@@ -11,6 +11,7 @@
  */
 // A new look of a block (handlers.mjs newLook, llm.mjs REACH.new): the request comes at the "new" reach, the answer names the look
 // (<look class>), and the change becomes that look's variant: its rules kept to the one class, CSS only, the thread going on in it.
+import { systemText } from '../src/cache.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCtx, post, stored, quiet, THREADS_KEY, SITE_KEY } from './helpers.mjs';
@@ -19,7 +20,7 @@ const text = (s) => ({ content: [{ type: 'text', text: s }], model: 'stub', usag
 function stubLlm(answer) { const calls = { requests: [] };
   return { calls, providers: { claude: { via: 'stub' } }, messages: {
     stream(p) { calls.requests.push(p); return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; },
-    async create(p) { const sys = typeof p.system === 'string' ? p.system : ''; if (/^You pick the hand controls \(tuners\)/.test(sys)) return text('{"tuners":[],"none":"nothing to tune"}'); return text('{"target":"the cards","changes":[],"ruledOut":[],"prefs":[],"open":""}'); } } }; }
+    async create(p) { const sys = systemText(p.system); if (/^You pick the hand controls \(tuners\)/.test(sys)) return text('{"tuners":[],"none":"nothing to tune"}'); return text('{"target":"the cards","changes":[],"ruledOut":[],"prefs":[],"open":""}'); } } }; }
 const thread = () => ({ id: 't_1', sourceId: null, kind: 'designer', selector: '#sl-cv-0 > div > div.cards.four', label: 'Cards', quiet: false, createdAt: '2026-12-11T10:00:00.000Z', resolved: false, entries: [] });
 const NEW = { level: 'new', block: 'cards', classes: ['four'], looks: ['four', 'three', 'picks'], css: '.cards picture { border-radius: 10px; }' };
 const CSS = '.cards h3 { font-size: 28px; } .cards picture { display: none; } .cards > ul > li { border-radius: 0; }';

@@ -14,6 +14,7 @@
 // tools over the whole site's data (30 days, or 3 hour by hour on a very large site; pulled once and kept), its figures checked against what the tools returned.
 import { noteLlm } from './trace.mjs';
 import { params } from './models.mjs';
+import { stableSystem, stableTail } from './cache.mjs';
 import { siteRead } from './optel.mjs';
 import { suggestions } from './text.mjs';
 
@@ -101,7 +102,9 @@ export async function* optelAgent(ctx, { url, given = false, domain, path, hourl
   let site = null; const seen = [JSON.stringify(thread.entries || [])];
   const messages = [{ role: 'user', content: `The designer is on ${path} (site ${domain}).\n\nThread so far:\n${(thread.entries || []).map((e) => `${e.author}: ${e.text}`).join('\n') || '(empty)'}\n\nDesigner now asks: ${text}` }];
   for (let turn = 0; turn < 6; turn += 1) {
-    const stream = ctx.llm.messages.stream({ ...params(ctx, 'optel.answer'), system: SYSTEM, tools: TOOLS, messages }, { restart: true });
+    // the tools and the instructions are the same for every question on every site: marked where they end; and the conversation grows with
+    // each tool call: its end marked, so a turn reads what the turn before sent (cache.mjs)
+    const stream = ctx.llm.messages.stream({ ...params(ctx, 'optel.answer'), system: stableSystem(SYSTEM), tools: TOOLS, messages: stableTail(messages) }, { restart: true });
     for await (const e of stream) if (e.type === 'content_block_delta' && e.delta.type === 'thinking_delta') yield { type: 'thinking', text: e.delta.thinking };
     const m = await stream.finalMessage(); noteLlm(ctx, m); messages.push({ role: 'assistant', content: m.content });
     const calls = m.content.filter((b) => b.type === 'tool_use');

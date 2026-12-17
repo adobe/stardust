@@ -52,3 +52,5 @@ export function seedThread({ proposal = true, tuners = true, reach = null, id = 
 export const stored = async (ctx, key = THREADS_KEY) => ctx.store.get(key);
 // the server logs each reply and tuner call: silent while a test runs
 export async function quiet(fn) { const { log, error } = console; console.log = () => {}; console.error = () => {}; try { return await fn(); } finally { console.log = log; console.error = error; } }
+// a message's words as one text, whether it was sent as a text or as blocks (a call's unchanging part is a block of its own: cache.mjs)
+export const wordsOf = (content) => (typeof content === 'string' ? content : (content || []).map((b) => b.text || '').join('\n\n'));
