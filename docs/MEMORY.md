@@ -92,7 +92,7 @@ database, one list per site under `records:<site>:<space>`):
 { "id": "r_…", "at": "…", "by": "p:<person>", "scope": { "site": "…", "page": "<page id>", "path": "/attend", "block": "cards", "from": "/" },
   "action": "variants | new-page | block | intent", "step": "run | review | save | discard | gate | show | chosen",
   "intent": "i_…", "findings": ["f_…"],
-  "changes": [{ "what": "…", "kind": "content | structure | design | behaviour | page", "status": "made | saved | discarded | taken-back | promoted", "why": "…", "on": "variant:/attend/variants/set-1/members", "block": "hero" }],
+  "changes": [{ "what": "…", "kind": "content | structure | design | behaviour | page", "status": "made | saved | discarded | taken-back | promoted", "why": "…", "on": "variant:/drafts/stardust/attend/variants/set-1/members", "block": "hero" }],
   "ruledOut": ["…"], "prefs": ["…"], "open": "…", "ref": { "set": "vs_…", "thread": "t_…" } }
 ```
 

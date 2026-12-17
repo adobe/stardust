@@ -922,9 +922,18 @@
   /* ---------- page variants (GENERATION.md use case 5), on the board ----------
      The page's board (?sl-variants, the toolbar's board, or the menu's "Improve this page"): the page and its variants as whole pages, what the page's visitors
      do (C3: the flow as a Sankey, its blocks, the groups worth a variant) in the Usage data panel with what the creator knows, then N variants
-     made by the engine from what the Ask bar asks, each a whole page written beside the page (<page>/variants/<slug>, never indexed, pointing at
+     made by the engine from what the Ask bar asks, each a whole page kept among the site's drafts (/drafts/stardust/<page path>/variants/<set>/<slug>, never indexed, pointing at
      the page; their new blocks on one branch), drafts until saved; a variant's own variants made from it. Its run is told in The run panel. */
   const PV = { on: false, explain: null, sets: [], data: null, force: null };
+  // What the page's own address decides for it, which a draft kept among the site's drafts (/drafts/stardust/…, site-write.mjs "Where drafts
+  // are kept") carries as its metadata to be drawn like the page: the metadata in the page's head (its own, and what the site's bulk metadata
+  // gives its path: template, theme, locale…), and the nav and the footer it loaded, named when no metadata names them (a site that finds
+  // them from the address would look beside the draft). The server keeps of these how the site draws the page, not what is the page's own
+  function pageMetaNow() { const m = {}; const loaded = (what) => { try { for (const e of performance.getEntriesByType('resource')) { const u = new URL(e.name, location.href); const x = u.origin === location.origin && new RegExp(`^((?:/[A-Za-z0-9._-]+)*/${what})\\.plain\\.html$`).exec(u.pathname); if (x) return x[1]; } } catch {} return null; };
+    const head = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((x) => [x.name.toLowerCase(), x.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k)));
+    for (const k of ['nav', 'footer']) { const v = head[k] || loaded(k); if (v) m[k] = v; } return { ...m, ...head, ...m }; }
+  // the page a variant's path is of ('' for the home page): among the site's drafts now, beside the page before
+  const pvPageOf = (path) => String(path || '').replace(/\/variants\/.+$/, '').replace(/^\/drafts\/stardust(?=\/|$)/, '');
   const pvPct = (x) => `${Math.round((x || 0) * 100)}%`;
   // the flow as a Sankey: where visits come from → where they first click (or not) → where that click goes; columns by the node's kind
   function pvSankey(flow, W = 368, H = 260) { const col = (n) => (n.startsWith('from ') ? 0 : n.startsWith('to ') ? 2 : 1); const cols = [[], [], []]; for (const n of flow.nodes) cols[col(n)].push(n);
@@ -1200,7 +1209,7 @@
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
-    const base = drafts[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
+    const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
     const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths }); let w;
@@ -1211,8 +1220,8 @@
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
-  // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document in the DA folder
-  // /<slug>/ and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
+  // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document among the page's
+  // versions in the site's drafts (/drafts/stardust/<page path>/versions/<slug>) and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
   // With the extension its background writes it once the person says yes in its card; else the server (pages/write with version). Then the
   // server is told (variants/written with version): the set keeps where, and the page's Versions list it
   async function pvSaveVersion(st, v, name = null) { if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
@@ -1232,7 +1241,7 @@
     PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || (r?.sets ? pvMine(r.sets) : PV.sets); if (r?.views) { S.views = r.views; } pvFrames();
     say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
-    const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
+    const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
     let first = true; nx.addEventListener('load', () => { if (!first) { if (el._it?.draft && pvDoc(el) === nx.contentDocument) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
@@ -1447,7 +1456,7 @@
     PV.running = true; PV.checking = false; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
-    const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
+    const pageMeta = pageMetaNow(); // the server keeps how the site draws the page
     try {
       const outline = base ? [] : pvOutline(); const pictures = await pvSeeOriginal(say, baseKey).catch(() => []);
       await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base || SERVER_ONLY ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
@@ -1470,7 +1479,7 @@
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); return; }
       // drafts: nothing is written to DA; each is drawn on the original page in its node, from its document. Saved on request (Save to DA)
-      const pbase = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
+      const pbase = pvPageOf(set.variants[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
       window.__slVariants = { path: pbase, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
       PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.measured = PV.sets.find((x) => x.id === set.id) || set; PV.card?.(); PV.planned = []; PV.checking = true; pvFrames(); xrAskBarScope();
@@ -3055,14 +3064,22 @@
   const menuOpen = () => !!(S.menu && $('.menu .vm')); const lit = (id) => { S.vlit = { id: id || '', at: Date.now() }; }; const redraw = (id) => { if (id !== undefined) lit(id); if (menuOpen()) versionsMenu(); };
   // the page settled: no change still waiting for its elements (up to 15 s)
   const settled = async () => { for (let i = 0; i < 60 && Object.keys(waiting).length; i++) await new Promise((r) => setTimeout(r, 250)); };
-  function versionsMenu() { const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
+  // The page's versions kept among the site's drafts (/drafts/stardust/<page path>/versions/, site-write.mjs "Where drafts are kept"), as DA
+  // lists that folder for the person (the extension's listVersions, with their own Adobe sign-in): listed under this browser's versions, so one
+  // saved from another browser or by a teammate is there too. Asked at most once a minute, when the menu opens; without the extension or its
+  // sign-in the menu lists this browser's versions only
+  const folderVersions = () => { const known = new Set(S.views.map((v) => { try { return new URL(v.eds?.url).pathname.replace(/\/$/, ''); } catch { return ''; } }).filter(Boolean)); return (S.dvers?.list || []).filter((x) => x && typeof x.url === 'string' && !known.has(x.path)); };
+  function readFolderVersions() { if (!BR || S.dversBusy || (S.dvers && Date.now() - S.dvers.at < 60000)) return; S.dversBusy = true;
+    extOp('listVersions').then((r) => { S.dvers = { at: Date.now(), list: Array.isArray(r?.versions) ? r.versions : [] }; }, () => { S.dvers = { at: Date.now(), list: [] }; }).then(() => { S.dversBusy = false; if (menuOpen() && !$('.menu .vr input') && folderVersions().length) versionsMenu(); }); }
+  function versionsMenu() { readFolderVersions(); const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
     const sub = (v) => (!v ? 'as designed' : v.kind === 'unsaved' ? 'kept automatically' : (v.kind === 'changed' ? `a changed page${v.eds?.branch ? ` on ${esc(v.eds.branch)}` : ''} · ${ago(v.at).toLowerCase()}` : '') || hookFirst('versionSub', v) || `${v.kind === 'redesign' ? `redesign, ${v.fixes || 0} fixes` : `${v.patches.length} change${v.patches.length === 1 ? '' : 's'}`} · ${ago(v.at).toLowerCase()}`);
     const row = (v) => `<div class="vr${S.vlit && S.vlit.id === (v?.id || '') && Date.now() - S.vlit.at < 1500 ? ' lit' : ''}"><button data-v="${v?.id || ''}" class="${(S.viewId || null) === (v?.id || null) ? 'on' : ''}"><span class="vn">${esc(name(v))}</span><span class="sub">${sub(v)}</span></button>${v && v.kind !== 'unsaved' ? hookHtml('versionRow', v) : ''}</div>`;
     // what Save writes over: the version open, or the one the Unsaved changes started from
     const over = base?.kind === 'unsaved' ? S.views.find((v) => v.id === base.base && v.kind !== 'unsaved') : base;
     // a reviewer environment without versions (SL_OFF versions): the edits show, nothing offers to keep them
     const head = ed ? `<div class="vh"><span>${base?.kind === 'unsaved' ? `Unsaved changes${over ? ` since ${esc(over.name)}` : ''}` : `Edited since ${esc(name(base))}`}</span>${S.off?.has('versions') ? '' : ((dis) => `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`)(needSignIn() ? ` disabled title="${esc(signInHint())}"` : '')}</div><hr>` : '';
-    openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}`, (m) => {
+    openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}${folderVersions().map((x) => `<div class="vr"><button data-vf="${esc(x.url)}"><span class="vn">${esc(x.name)}</span><span class="sub">a version in the site’s drafts${x.at ? ` · ${ago(x.at).toLowerCase()}` : ''}</span></button></div>`).join('')}`, (m) => {
+      m.querySelectorAll('[data-vf]').forEach((b) => { b.onclick = () => openOn(b.dataset.vf, ''); });
       // the open version's name renames it: Enter saves, Escape leaves it
       m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
@@ -6485,7 +6502,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     signIn: { isSignIn, signedOut, needed: () => needSignIn(), hint: () => signInHint(), ...(FORWARDED ? {
       onEnded: (fn) => { if (typeof fn !== 'function') return () => {}; if (forwardedOut) queueMicrotask(fn); else FORWARDED_ENDED_HANDLERS.add(fn); return () => FORWARDED_ENDED_HANDLERS.delete(fn); } } : {}) },
     versions: { current: () => curView(), edited: () => edited(), apply: (id) => applyView(id), lit, redraw, settled },
-    plan: (v) => sitePlan(v),
+    plan: (v) => sitePlan(v), pageMeta: () => pageMetaNow(),
     // how far a thread's change reaches (the card's switch: { level: 'element' | 'block' | 'variant', block, classes? }), its label, and the
     // selector a change to an element is written with at a level (at block level: the kind of element at its place in the block, every instance)
     reach: { of: (t) => reachOf(t), label: (r) => reachLabel(r), sel: (el, level) => edSel(el, level === 'variant' ? 'block' : level) } }; }

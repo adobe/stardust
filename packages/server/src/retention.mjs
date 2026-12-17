@@ -19,6 +19,7 @@
 //   only they can remove there, with their own access.
 // A host's store does the keeping: put(key, value, { ttl: seconds }), delete(key), list(prefix) (the Node host's file store, a Worker's KV).
 import { edsOf } from './eds-url.mjs';
+import { versionPlaceOk } from './site-write.mjs';
 import { personOf, ownerOf, memoryFor, dropPerson } from './memorydb.mjs';
 import { usageStore, hashOwner } from './model-usage.mjs';
 import { sweepDrafts, draftSitesLike, dropDraftsLike } from './draft.mjs';
@@ -201,12 +202,12 @@ export async function writtenBy(ctx) { const person = personOf(ctx.user); const 
     const v = await store.get(name).catch(() => null);
     for (const x of Array.isArray(v) ? v : []) { if (!x || typeof x !== 'object') continue;
       if (fam === 'variants') { let site = null; if (x.output !== 'changed-page') for (const m of (x.variants || []).filter((m) => m && !m.draft && typeof m.url === 'string')) site = doc(x.site, m.url, m.path, 'variant', m.savedAt || x.at, m.via) || site;
-        const ver = x.version; const verOk = ver && typeof ver.slug === 'string' && typeof ver.path === 'string' && ver.path.startsWith(`/${ver.slug}/`); if (verOk) site = doc(x.site, ver.url, ver.path, 'version', ver.at, ver.via) || site;
+        const ver = x.version; const verOk = versionPlaceOk(ver); if (verOk) site = doc(x.site, ver.url, ver.path, 'version', ver.at, ver.via) || site;
         // (a set whose documents are not listed: its branch is listed only with the site this server recorded, or its pull request's when the key's page is of it)
         if (!site) { const e = SITE.test(x.site || '') ? { org: x.site.split('/')[0], site: x.site.split('/')[1] } : prSite(x.pr) && SITE.test(prSite(x.pr)) ? { org: prSite(x.pr).split('/')[0], site: prSite(x.pr).split('/')[1] } : null; site = e ? siteFor(x.site, e) : null; }
         if (x.branch) branch(site, x.branch, x.pr, 'variants', x.at); if (verOk && ver.branch === `sl-${ver.slug}`) branch(site, ver.branch, null, 'version', ver.at); }
       else if (fam === 'threads') for (const e of x.entries || []) { const w = e?.newPage?.written; if (!w?.url) continue; const site = doc(w.site, w.url, e.newPage.path, 'new-page', w.at, w.via); if (site && w.branch) branch(site, w.branch, null, 'new-page', w.at); }
-      else if (x.eds?.status === 'done' && x.eds.url && typeof x.eds.slug === 'string') { const e = edsOf(String(x.eds.url)); if (!e || !e.doc.startsWith(`/${x.eds.slug}/`)) continue; const site = doc(null, x.eds.url, e.doc, 'version', x.eds.at); if (site && x.eds.branch) branch(site, x.eds.branch, null, 'version', x.eds.at); } } }
+      else if (x.eds?.status === 'done' && x.eds.url && typeof x.eds.slug === 'string') { const e = edsOf(String(x.eds.url)); if (!e || !versionPlaceOk({ slug: x.eds.slug, path: e.doc })) continue; /* a version's own place: among its page's versions, or its folder /<slug>/ from before */ const site = doc(null, x.eds.url, e.doc, 'version', x.eds.at); if (site && x.eds.branch) branch(site, x.eds.branch, null, 'version', x.eds.at); } } }
   // a block's code (its branch and pull request are in the person's record of the save, with the repository this server recorded; a record
   // from before it did names its site by its host)
   const mem = memoryFor(ctx); if (mem.db) { const mine = await mem.mine().catch(() => null); for (const r of mine?.records || []) { const d = r.data; if (!d || d.step !== 'save') continue;
