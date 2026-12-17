@@ -51,13 +51,49 @@ A plain change asked of a page on its board (no number, no variants named) makes
 request, made by the variants agent with its brief and plan (`variants/make` with `output: 'changed-page'`), drawn under the page on the
 board and looked at and gated like variants. Saved, it becomes a version of the page, the page itself untouched until it is promoted:
 
-- its document in the DA folder `/<slug>/` (the page's path under it), and the branch `sl-<slug>` of the site's code with the draft's new
-  looks and blocks, or, with none, one commit of the page's code as it is, so the version's own address serves it
-  (`https://sl-<slug>--<site>--<org>.aem.page/<slug>/…`; `site-write.mjs` `versionOf`);
+- its document among the page's versions in the site's drafts (`/drafts/stardust/<page path>/versions/<slug>`, below), and the branch
+  `sl-<slug>` of the site's code with the draft's new looks and blocks, or, with none, one commit of the page's code as it is, so the
+  version's own address serves it (`https://sl-<slug>--<site>--<org>.aem.page/drafts/stardust/<page path>/versions/<slug>`;
+  `site-write.mjs` `versionOf`);
 - written by the extension's background with the person's tokens once they confirm (kind `version`, `docs/WRITES.md`), else by a
   deployment's own write route;
 - told to the server with `variants/written` (`version`): the set keeps it, and the page's versions list it as `kind: 'changed'`, which
   opens its address rather than switching changes on the page; saving changes over it makes another version.
 
-Promoting a version (its document over the page's, its branch merged) is not built: it stays an explicit action for later.
+Promoting a version (its document over the page's, its branch merged) is not built: it stays an explicit action for later. When it is,
+it copies the version's document over the page's path and must take out what the draft carries for its own place (below): the rows of the
+page's path, `Robots` and `Canonical`.
+
+## Where drafts are kept
+
+Everything Stardust writes to a site that is not yet a page is under `/drafts/stardust/`, mirroring the page's path, apart from the
+site's own tree (`site-write.mjs`: `DRAFTS`, `variantsFolder`, `versionsFolder`, `versionOf`, `draftOf`):
+
+| What | Where |
+|---|---|
+| a variant of a page | `/drafts/stardust/<page path>/variants/<set>/<name>` (the home page's: `/drafts/stardust/variants/<set>/<name>`) |
+| a version of a page | `/drafts/stardust/<page path>/versions/<name>` (the home page's: `/drafts/stardust/versions/<name>`), its code on `sl-<name>` |
+| a new page | its final path, as before |
+
+Why there: the Edge Delivery convention (the boilerplate's index leaves `/drafts/**` out of the query index, search, lists and the
+sitemap), no collision with a real page, one folder for permissions and cleanup, and promotion a copy over the page's path.
+
+**A draft carries what the page's own path decides for it.** Away from the page's path, what a site decides by path no longer reaches
+the draft: bulk metadata by path (template, theme, locale…), and a nav or footer found from the address. So a draft's document has them
+as its metadata: the overlay reads the page's head (which holds the page's own metadata and what bulk metadata gave its path) and the nav
+and footer the page loaded (named as `nav` and `footer` when no metadata names them), the server keeps of these how the site draws the
+page and not what is the page's own (its title, description, indexing, social cards: `drawnMetaOf`), and they are written as rows of the
+draft's metadata block (a variant's and a changed page's when it is made; `withDrawnMeta` adds the rows a copied document lacks). A
+variant also says `Robots: noindex, nofollow` and names the page as its `Canonical`. What a site's scripts read from the address itself
+(a language taken from the first folder, the nav item marked as the current section) cannot be carried by a document.
+
+**The Versions menu lists the folder.** With the extension, the menu also lists the page's versions as DA lists
+`/drafts/stardust/<page path>/versions/` for the person (the background's `listVersions`: read only, that folder of the tab's own site,
+their own Adobe sign-in), under this browser's own versions: one saved from another browser or by a teammate is there too, and opens on
+its branch.
+
+**What was written before stays where it is**: a variant beside its page (`<page>/variants/<set>/<name>`), a version in a folder of its
+own (`/<name>/<page path>`). Nothing is moved or removed: those are still read, listed, saved again where they are and offered for
+removal (`draftOf` reads both places of a variant; `versionPlaceOk` and `versionOfBefore` name a version's place from before, which an
+extension from before these still writes to).
 

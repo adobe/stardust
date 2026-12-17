@@ -32,7 +32,8 @@ or attachments, and the repair round after the page check, still take the one-ca
   (where they come from, where they first click, where that goes: a Sankey), its blocks, and the groups of visitors that behave
   differently enough to be worth a variant; from them, the default follow-up, which the creator edits and adds
   context to. Then a run of its own kind (`variantsExtension`, route `variants/make`) reads the page as authored, the design system and
-  the site, makes the blocks the variants need, and writes N variants (`make_variant`): each a whole page under `<page>/variants/<slug>`,
+  the site, makes the blocks the variants need, and writes N variants (`make_variant`): each a whole page among the site's drafts
+  (`/drafts/stardust/<page path>/variants/<set>/<slug>`: `VERSIONS.md`, "Where drafts are kept"),
   made from the page itself (`variant.mjs`). The request carries the page's sections, numbered, as authored; a variant is a plan of
   sections: the page's own by number, in the order its intent needs, or one copied whole from another of the site's pages
   (`read_sections`), with words replaced inside a section (a heading, a line, a button, a link, a picture) and a block's items swapped
