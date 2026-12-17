@@ -1483,7 +1483,7 @@
       // the run has the data as its findings. What they wrote there is sent; for variants the box is where their groups start, as shown)
       const given = [output === 'changed-page' && kn.own === false ? '' : kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)
       await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(intents?.length ? { intents } : {}), ...(only ? { only } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
-        if (ev.type === 'thread') { PV.tid = ev.thread.id; S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); xrAskBarScope(); }
+        if (ev.type === 'thread') { PV.tid = ev.thread.id; (S.runs ||= []).push({ ...ev.thread }); /* (a run's thread: the board's, not one of the page's comments) */ say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
           for (const v of ev.entry.plans.items) { const nm = esc(v.title || v.slug); if (v.intent) say(`<b>${nm}</b>: ${esc(v.intent)}`); for (const c of (v.changes || []).slice(0, 5)) say(`<b>${nm}</b> · ${esc(PV_KIND[c.kind] || c.kind)}: ${esc(c.what)}${c.choice ? ' <span class="muted">a design choice</span>' : ''}`);
@@ -2355,6 +2355,13 @@
   // The redesign conversation (the toolbar's Stardust, on a page with a prepared redesign): a comment card about the whole page, docked on the
   // toolbar like its other panels instead of in the column; ✕ closes it (the thread stays, and opens again from the same icon)
   const isDock = (t) => t.kind === 'redesign';
+  // A run's thread (variants of the page, a changed page: made on the page's board) is not one of the page's comments: its drafts live on
+  // the board, each in its node, and its looks are drawn only where a draft of it is (its node's frame, the draft opened in a tab of its
+  // own, its saved page), never on the page itself. So the page keeps such threads apart (S.runs: the board's run panel reads them) and
+  // S.threads holds the page's comments only: nothing of a run is listed, pinned, switched or applied on the page (FEEDBACK.md F34; the
+  // page showed a mix of looks from different runs). Nothing is deleted: the threads stay kept as they are.
+  const isRun = (t) => !!t?.variants?.setId;
+  const pageThreads = (list) => { const all = Array.isArray(list) ? list : []; S.runs = all.filter(isRun); return all.filter((t) => !isRun(t)); };
   const dockId = () => $('.startwrap > .card.docked')?._tid || null;
   function dockCard(c, t, still) { if (forwardedOut) return; c.classList.add('docked'); if (still) c.classList.add('still'); c.dataset.kind = 'stardust'; c._tid = t.id; c.classList.remove('min'); c.querySelector('.fold')?.remove(); c.querySelector('.res')?.remove();
     const x = c.querySelector('.del'); x.title = 'Close'; x.onclick = (e) => { e.stopPropagation(); startCard(''); };
@@ -3219,7 +3226,7 @@
   async function analyse() { if (S.page && (S.page.generic || !S.page.optel?.prepared)) return optelRun(true); startCard(`<p><span class="dots"><i></i><i></i><i></i></span> Reading the page with what the site knows…</p>`); const r = await api('analyse', {}); if (forwardedOut) return;
     if (r.needsAgent) return startCard('<p>There is no prepared reading for this page.</p>'), wireStart();
     if (r.error) return startCard(`<p>${esc(r.error)}</p>`), wireStart();
-    const had = new Set(S.threads.map((t) => t.id)); S.threads = r.threads.map((t) => ({ ...t, _new: !had.has(t.id) })); startCard(''); setCm('comments', true); if (r.audienceLine) toast(r.audienceLine, 6000); }
+    const had = new Set(S.threads.map((t) => t.id)); S.threads = pageThreads(r.threads).map((t) => ({ ...t, _new: !had.has(t.id) })); startCard(''); setCm('comments', true); if (r.audienceLine) toast(r.audienceLine, 6000); }
   function wireStart(prompt) { const w = $('.startwrap'); w.querySelector('[data-copy]')?.addEventListener('click', () => { navigator.clipboard.writeText(prompt); toast('Copied'); }); w.querySelector('[data-close]')?.addEventListener('click', () => startCard('')); w.querySelector('[data-analyse]')?.addEventListener('click', analyse); }
 
   /* ---------- toolbar ---------- */
@@ -6127,7 +6134,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const changed = set.output === 'changed-page'; const k = set.variants?.length || 0; const asked = String(set.intent?.says || set.followUp || '').split('\n')[0]; const from = set.from && bdNode(set.from)?.name;
     card.hidden = false; card.innerHTML = `<b>${changed ? 'A changed page' : `${k} variant${k === 1 ? '' : 's'}`}${from ? ` of ${esc(from)}` : ''}</b><span>${esc(asked)}</span>${pvMeasuresHtml(set)}`;
     const lines = []; const bold = (x) => esc(x).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-    for (const e of S.threads.find((x) => x.id === set.threadId)?.entries || []) { if (e.author !== 'stardust') continue;
+    for (const e of (S.runs || []).find((x) => x.id === set.threadId)?.entries || []) { if (e.author !== 'stardust') continue;
       if (e.plans?.items) { lines.push(`Planned: ${esc(e.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
         for (const v of e.plans.items) { const nm = esc(v.title || v.slug); if (v.intent) lines.push(`<b>${nm}</b>: ${esc(v.intent)}`); for (const c of (v.changes || []).slice(0, 5)) lines.push(`<b>${nm}</b> · ${esc(PV_KIND[c.kind] || c.kind)}: ${esc(c.what)}${c.choice ? ' <span class="muted">a design choice</span>' : ''}`); } }
       else if (e.variant) lines.push(`Variant <b>${esc(e.variant.slug)}</b>: ${esc(e.variant.intent || '')}`);
@@ -6714,7 +6721,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       let sp = null; if (/sl-split=/.test(location.hash) && firstStart) { try { sp = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-split') || '{}'); } catch { sp = {}; } history.replaceState(null, '', location.pathname + location.search); }
       if (sp) { DR.split = true; S.barOff = true; { const w = document.createElement('div'); w.className = 'wait'; w.innerHTML = MARK(44); ui.appendChild(w); } render(); relayOut({ type: 'hello', keys: [] }); }
       if (info) await directResume(info); if (forwardedOut) return;
-      S.threads = r.threads || []; S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null;
+      S.threads = pageThreads(r.threads); S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null;
       proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume();
       hooks('ready'); // as on any page (add-ons set up above saw no rows yet); before the direction card, so a card an add-on starts here gives way to it
       if (!r.page.draft && firstStart && !S.off.has('direct')) directAsk(); return; }
@@ -6726,7 +6733,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // the same run without split view: the draft took the original's tab and picks the run up
     if (/sl-reveal=/.test(location.hash) && /sl-direct=/.test(location.hash) && firstStart && r.page.run) { let info = {}; try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || '{}'); } catch {} history.replaceState(null, '', location.pathname + location.search); await directResume(runInfo(info)); if (forwardedOut) return; fromRun = true; }
     if (/sl-reveal=/.test(location.hash) && firstStart) { let prior = []; try { prior = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-run') || '[]'); } catch {} history.replaceState(null, '', location.pathname + location.search); await reveal(stepUi(runLines(prior))); if (forwardedOut) return; startCard(''); toast('Every word and image kept. This is a draft: edit it here, or in its editor.', 5000); }
-    S.threads = r.threads || []; S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null; cvKnown.go?.();
+    S.threads = pageThreads(r.threads); S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null; cvKnown.go?.();
     proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume(); hooks('ready');
     S.threads.filter((x) => x.engine && !x.engine.done).forEach(followRun); // a run still going (the page was reloaded during it)
     const savedRd = S.views.find((v) => v.id === S.viewId && v.kind === 'redesign'); if (savedRd) showRedesign(savedRd);

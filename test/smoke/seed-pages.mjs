@@ -24,7 +24,7 @@ const BESIDE = '/blocks/variants', DRAFTS = '/drafts/stardust/blocks/variants';
 function variant(setId, folder, slug, title, secs, from, changed, extra = 0, base = BESIDE) {
   return { setId, path: `${base}/${folder}/${slug}`, slug, title, description: title, intent: `${title}.`, audience: 'Everyone', signals: '', bends: '', html: doc(secs, extra), plan: '[]', blocks: [], looks: [],
     from: [...from, ...Array(extra).fill(null)], changed: [...changed, ...Array(extra).fill(false).map((_, i) => i === 4)], callId: `c_${slug}` }; }
-export const SEEDED = { quoteFirst: `${BESIDE}/set-aaaaa1/quote-first`, bolder: `${DRAFTS}/set-bbbbb2/quote-first-bold` };
+export const SEEDED = { quoteFirst: `${BESIDE}/set-aaaaa1/quote-first`, bolder: `${DRAFTS}/set-bbbbb2/quote-first-bold`, runLook: 'p_runlook1', commentChange: 'p_comment1' };
 export async function seedPages(dir, { port, space }) {
   const pid = `u_127_0_0_1_${port}_blocks`; const file = (k) => path.join(dir, `${k.replace(/[:/]/g, '_')}.json`);
   const A = [variant('vs_aaaaa1', 'set-aaaaa1', 'quote-first', 'Quote first', [SEC.quote, SEC.teaser.replace('A teaser', 'The teaser, sharper'), SEC.wide], [2, 0, 1], [false, true, false], 10),
@@ -35,6 +35,11 @@ export async function seedPages(dir, { port, space }) {
   const thread = (id, setId, at, text, vs, from) => ({ id, kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, engine: { conv: 1, sub: 1, done: true }, entries: [{ id: `e_${id}`, author: 'designer', text, at }, ...vs.map((v) => entry(v, from))] });
   const draft = ({ html, callId, plan, ...v }) => ({ ...v, draft: true });
   const set = (id, at, threadId, followUp, vs, from) => ({ id, folder: vs[0].path.replace(/\/[^/]+$/, ''), at, threadId, ...(from ? { from } : {}), doc: { kind: 'variants', url: `http://127.0.0.1:${port}/blocks`, path: '/blocks' }, followUp, variants: vs.map(draft), made: { looks: [], blocks: [] } });
-  await writeFile(file(`threads:${pid}:${space}`), JSON.stringify([thread('t_a', 'vs_aaaaa1', AT, 'Make 3 variants', A, 'page:/blocks'), thread('t_b', 'vs_bbbbb2', AT2, 'Make a variant of it', B, `variant:${A[0].path}`)]));
+  // (the first run also made a look, kept in its thread as shown, and a comment of the page changed it: the page draws the comment's change
+  // and nothing of the run, which lives on the board)
+  const runs = [thread('t_a', 'vs_aaaaa1', AT, 'Make 3 variants', A, 'page:/blocks'), thread('t_b', 'vs_bbbbb2', AT2, 'Make a variant of it', B, `variant:${A[0].path}`)];
+  runs[0].entries.push({ id: 'e_runlook', author: 'stardust', text: 'run-look: a look made in the run', at: AT, proposal: { id: SEEDED.runLook, note: 'A look made in the run', shown: true, ops: [{ op: 'style', css: '.teaser.run-look { outline: 3px solid rgb(255, 0, 0); }\nmain { --sl-run-look: 1; }' }], reach: { level: 'variant', block: 'teaser', classes: ['run-look'], look: { class: 'run-look', note: 'A look made in the run', from: [] } } } });
+  const comment = { id: 't_c', kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Page', createdAt: AT2, entries: [{ id: 'e_c1', author: 'designer', text: 'More air around the page', at: AT2 }, { id: 'e_c2', author: 'stardust', text: 'More air around the page.', at: AT2, proposal: { id: SEEDED.commentChange, note: 'More air', shown: true, ops: [{ op: 'style', css: 'main { --sl-comment-change: 1; }' }] } }] };
+  await writeFile(file(`threads:${pid}:${space}`), JSON.stringify([...runs, comment]));
   await writeFile(file(`variants:${pid}:${space}`), JSON.stringify([set('vs_aaaaa1', AT, 't_a', 'Make 3 variants', A), set('vs_bbbbb2', AT2, 't_b', 'Make a variant of it', B, `variant:${A[0].path}`)]));
 }
