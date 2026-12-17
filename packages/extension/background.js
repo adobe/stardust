@@ -100,9 +100,8 @@ async function accessFirst(route, req, tab) { if (route !== ACCESS_ROUTE || req.
 // the tab's own site, the one kept here for the session goes along (x-sl-adobe-token). The server uses it for that request only, after
 // checking it is this session's person's. No other call carries it, and a page's own header of that name never goes
 const ADOBE_ROUTES = new Set(plugins.flatMap((pl) => pl.adobeRoutes || []));
-const ownSite = (a, b) => { const x = shared.edsUrl.edsOf(a), y = shared.edsUrl.edsOf(b); if (x || y) return !!x && !!y && x.org === y.org && x.site === y.site; try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
 async function adobeFirst(route, req, tab) { if (!ADOBE_ROUTES.has(route) || req.method !== 'POST' || typeof req.body !== 'string') return;
-  let body; try { body = JSON.parse(req.body); } catch { return; } if (!ownSite(String(body?.url || ''), String(tab?.url || ''))) return;
+  let body; try { body = JSON.parse(req.body); } catch { return; } const site = gate.siteOf(String(body?.url || '')); if (!site || site !== gate.siteOf(String(tab?.url || ''))) return; // (the tab's own site, as the gate names sites)
   const a = await signedIn(); const { [ADOBE]: t } = a ? await chrome.storage.session.get(ADOBE) : {}; // (as writes.js reads it)
   if (t?.token && t.api === a.api && Number(t.exp) > Date.now() + 60e3) req.headers['x-sl-adobe-token'] = String(t.token); }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
