@@ -78,10 +78,16 @@ describe('what a page may ask of the server', () => {
     assert.equal(ask('/api/reply', { body: { url: SITE }, from: 'about:blank' }), OTHER_SITE); });
   test('what is the person\'s own across sites is never asked for a page', () => {
     for (const r of PERSONAL) { assert.equal(ask(r, { body: { url: SITE } }), NOT_FOR_PAGES); assert.equal(ask(`${r}/`, { body: {} }), NOT_FOR_PAGES); }
+    // an encoded spelling of such a route is the same route (a host may decode the path); one still encoded after that is refused
+    for (const r of ['/api/memory%2Fmine', '/api/%6Demory/mine', '/api/memory/forge%74', '/api/memory%252Fmine', '/api/memory/%zz']) assert.equal(ask(r, { body: {} }), NOT_FOR_PAGES, r);
+    // a body this cannot read as the server would (a byte-order mark before the JSON, something that is not a string) is refused
+    const raw = (body) => gate.apiScope({ route: '/api/reply', url: new URL(`${API}/api/reply`), body, senderUrl: SITE, api: API });
+    assert.equal(raw(`\uFEFF${JSON.stringify({ url: 'https://elsewhere.example/' })}`), OTHER_SITE); assert.equal(raw({ url: SITE }), OTHER_SITE); assert.equal(raw('not json'), OTHER_SITE);
+    assert.equal(raw(JSON.stringify({ url: SITE })), null); assert.equal(raw(undefined), null); assert.equal(raw(''), null);
     assert.ok(PERSONAL.has('/api/memory/mine') && PERSONAL.has('/api/memory/forget')); assert.equal(ask('/api/memory/site', { body: { url: SITE } }), null); });
   test('a hosted copy on the server\'s own origin stands for the host it copies, and for no other', () => {
     const from = `${API}/s/www.example.com/pricing`; assert.equal(ask('/api/reply', { body: { url: 'https://www.example.com/pricing' }, from }), null);
     assert.equal(ask('/api/reply', { body: { url: SITE }, from }), OTHER_SITE); assert.equal(gate.senderSite(from, API), 'https://www.example.com'); assert.equal(gate.senderSite(`${API}/elsewhere`, API), API); });
   test('a page on this computer may name the page it stands for', () => { assert.equal(ask('/api/reply', { body: { url: SITE }, from: 'http://localhost:3000/products/' }), null); assert.equal(ask('/api/memory/mine', { body: {}, from: 'http://localhost:3000/' }), NOT_FOR_PAGES); });
-  test('a body that is not JSON names nothing', () => { assert.equal(gate.apiScope({ route: '/api/t', url: new URL(`${API}/api/t`), body: 'not json', senderUrl: SITE, api: API }), null); });
+  test('a body that is not JSON is refused: nothing named in it goes unseen', () => { assert.equal(gate.apiScope({ route: '/api/t', url: new URL(`${API}/api/t`), body: 'not json', senderUrl: SITE, api: API }), OTHER_SITE); });
 });

@@ -68,9 +68,14 @@ export function createGate({ storage, siteKey, now = () => Date.now() }) {
   // a request of a page to the server: null when it may go, else why not. route is its path under the server's address (/api/…); url the
   // request's address (its query may name a page), body what it sends (JSON names the page as `url`)
   function apiScope({ route, url, body, senderUrl, api }) {
-    if (PERSONAL.has(String(route || '').replace(/\/+$/, ''))) return NOT_FOR_PAGES;
+    // (the route as a server reads it: a host may decode the path, so an encoded spelling of a route is the same route; one that cannot be
+    // decoded is refused)
+    let rt; try { rt = decodeURIComponent(String(route || '')); } catch { return NOT_FOR_PAGES; }
+    if (/%/.test(rt) || PERSONAL.has(rt.replace(/\/+$/, ''))) return NOT_FOR_PAGES;
     const named = []; try { const q = url?.searchParams?.get('url'); if (q != null) named.push(q); } catch {}
-    if (typeof body === 'string' && body) { try { const b = JSON.parse(body); if (b && typeof b === 'object' && b.url != null) named.push(b.url); } catch {} }
+    // (a body is JSON, as the server reads it: one this cannot read the same way is refused, so nothing named in it goes unseen)
+    if (typeof body === 'string' && body) { let b; try { b = JSON.parse(body); } catch { return OTHER_SITE; } if (b && typeof b === 'object' && b.url != null) named.push(b.url); }
+    else if (body != null && body !== '') return OTHER_SITE;
     if (!named.length) return null;
     let origin = ''; try { origin = new URL(senderUrl).origin; } catch {} if (LOCAL.test(origin)) return null;
     const mine = senderSite(senderUrl, api); if (!mine) return OTHER_SITE;
