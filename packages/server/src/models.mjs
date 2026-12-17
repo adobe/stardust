@@ -27,6 +27,23 @@ export const MODELS = {
 };
 // a model id not in the catalog (SL_MODELS naming another Claude id on the resource) is Claude's
 export const providerOf = (id) => MODELS[id]?.provider || 'claude';
+// What a model's tokens cost, in dollars per million: input, output, cache reads, cache writes (kept five minutes) and cache writes kept an
+// hour, each at its own price; the provider's list prices (fast mode at its premium), for the estimate model-usage.mjs keeps with every
+// call. An estimate, not the bill. A deployment sets its own with SL_PRICES (JSON merged over these: { "<model id>": { input, output,
+// cacheRead, cacheWrite, cacheWrite1h } }); a model with no price here counts its tokens and costs 0, said in its row.
+export const PRICES = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 },
+  'claude-opus-5-5-fast': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, cacheWrite1h: 16 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 },
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 },
+};
+export function pricesFor(env) { const raw = env?.SL_PRICES; if (!raw) return PRICES;
+  try { const o = typeof raw === 'string' ? JSON.parse(raw) : raw; const out = { ...PRICES }; for (const [id, v] of Object.entries(o || {})) if (v && typeof v === 'object') out[id] = { ...(PRICES[id] || {}), ...v }; return out; }
+  catch { console.error('[models] SL_PRICES is not valid JSON; using the defaults'); return PRICES; } }
+// the task a request's params were made for, carried on the request itself (a symbol: copied by a spread, never sent), so the one client
+// can say which task each model call was (model-usage.mjs)
+export const TASK = Symbol.for('stardust.task');
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // model · effort (low…max) · maxTokens · thinking: stream a summary of the model's thinking to the overlay · pick: the designer may choose the model
@@ -72,7 +89,7 @@ export function modelFor(ctx, task) {
 const ROOM = { high: 32000, xhigh: 64000, max: 96000 };
 export function params(ctx, task) {
   const m = modelFor(ctx, task);
-  return { model: m.model, max_tokens: m.thinking ? Math.max(m.maxTokens, ROOM[m.effort] || 0) : m.maxTokens, output_config: { effort: m.effort }, ...(m.thinking ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}) };
+  return { model: m.model, max_tokens: m.thinking ? Math.max(m.maxTokens, ROOM[m.effort] || 0) : m.maxTokens, output_config: { effort: m.effort }, ...(m.thinking ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}), [TASK]: task };
 }
 
 // The whole table as it runs now (GET /api/models): each task with its provider and whether this server can call it, the models

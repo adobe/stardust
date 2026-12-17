@@ -196,6 +196,12 @@ preferences and things ruled out (Edit and Delete: `memory/prefs/edit`, `memory/
 (That's me, Not me, Edit, Delete, Still me), any question waiting, **Export everything of yours** (one JSON file: `memory/mine`, their taste,
 and the site's items they see) and **Delete everything of yours** (a second click; what is agreed for the site stays the site's).
 
+With the extension, those two are on the extension's own options page ("What Stardust keeps of you"), and the view's buttons open it:
+everything of a person's reaches across sites, and a page's scripts can drive the overlay, so the extension's background never forwards
+`memory/mine` or `memory/forget` for a page (`docs/security.md`, "The extension"). The file there holds `memory/mine` and their taste; the
+site's items stay in the view. Without the extension (a page that mounts the overlay itself) the view does both, with that page's own
+sign-in.
+
 Preferences unused for long fade too: one stated more than 180 days ago is left out of the brief (its record stays as history). A rule the
 site's `DESIGN.md` already holds, as Stardust reads its design system, counts as merged: the brief leaves it to the design system and the
 view says it is in `DESIGN.md`.
