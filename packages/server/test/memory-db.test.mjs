@@ -53,18 +53,18 @@ describe('memory store: who owns the memory', () => {
     assert.equal(personOf({ email: '', via: 'forwarded', realm: 'stage' }), '', 'no id and no email: nobody, as before'); assert.equal(personOf({ email: '', via: 'anonymous', realm: 'stage' }), '');
   });
   test('the names of people with a realm and without one never meet, whatever an id holds: a person with one is realm:<realm>:<id>; an id without one keeps its name unless, after any leading colons, it begins realm:<realm>:, which gets a colon in front', () => {
-    const ids = [{ userId: 'u1' }, { userId: 'gh:42' }, { userId: 'stage:u1' }, { userId: 'realm:stage:u1' }, { userId: ':realm:stage:u1' }, { userId: '::realm:stage:u1' }, { email: 'a@example.com' }];
+    const ids = [{ userId: 'u1' }, { userId: 'team:42' }, { userId: 'stage:u1' }, { userId: 'realm:stage:u1' }, { userId: ':realm:stage:u1' }, { userId: '::realm:stage:u1' }, { email: 'a@example.com' }];
     const table = ids.map((id) => [undefined, 'stage', 'prod'].map((realm) => personOf({ ...id, via: 'forwarded', ...(realm ? { realm } : {}) })));
     assert.deepEqual(table, [
       ['u1', 'realm:stage:u1', 'realm:prod:u1'],
-      ['gh:42', 'realm:stage:gh:42', 'realm:prod:gh:42'],
+      ['team:42', 'realm:stage:team:42', 'realm:prod:team:42'],
       ['stage:u1', 'realm:stage:stage:u1', 'realm:prod:stage:u1'],
       [':realm:stage:u1', 'realm:stage:realm:stage:u1', 'realm:prod:realm:stage:u1'],
       ['::realm:stage:u1', 'realm:stage::realm:stage:u1', 'realm:prod::realm:stage:u1'],
       [':::realm:stage:u1', 'realm:stage:::realm:stage:u1', 'realm:prod:::realm:stage:u1'],
       ['a@example.com', 'realm:stage:a@example.com', 'realm:prod:a@example.com']]);
     const names = table.flat(); assert.equal(new Set(names).size, names.length, 'one name per person');
-    assert.deepEqual([0, 1, 2, 6].map((i) => table[i][0]), ['u1', 'gh:42', 'stage:u1', 'a@example.com'], 'without a realm, the names they had');
+    assert.deepEqual([0, 1, 2, 6].map((i) => table[i][0]), ['u1', 'team:42', 'stage:u1', 'a@example.com'], 'without a realm, the names they had');
     assert.equal(personOf({ userId: `realm:stage:${'x'.repeat(200)}`, via: 'forwarded' }), `:realm:stage:${'x'.repeat(108)}`, 'the name it had (the id cut to 120), with the colon in front');
   });
   test('a realm that is there and is not 1 to 32 of a-z 0-9 - is a TypeError that says what a realm is, never another person\'s name nor none; undefined and null are none', () => {
@@ -74,6 +74,12 @@ describe('memory store: who owns the memory', () => {
     assert.deepEqual([personOf({ ...cy, realm: undefined }), personOf({ ...cy, realm: null }), personOf(cy)], ['u1', 'u1', 'u1']);
     // (the people those realms would have been taken for: each is someone else, and is named as such)
     assert.deepEqual([personOf({ userId: 'Stage:u1' }), personOf({ realm: 'a', userId: 'b:c' }), personOf({ realm: 'a'.repeat(32), userId: 'u1' })], ['Stage:u1', 'realm:a:b:c', `realm:${'a'.repeat(32)}:u1`]);
+  });
+  test('a realm is read once: what it answers first is checked and names the person, whatever it answers afterwards', () => {
+    const answering = (first, then) => { let reads = 0; return { user: { userId: 'u1', via: 'forwarded', get realm() { reads += 1; return reads === 1 ? first : then; } }, reads: () => reads }; };
+    const none = answering(null, 'Stage'); assert.equal(personOf(none.user), 'u1', 'none first: named without a realm'); assert.equal(none.reads(), 1);
+    const odd = answering('Stage', 'stage'); assert.throws(() => personOf(odd.user), { name: 'TypeError', message: /realm .*1 to 32 of a-z 0-9 -/ }, '\'Stage\' first: not a realm'); assert.equal(odd.reads(), 1);
+    const one = answering('stage', 'Stage'); assert.equal(personOf(one.user), 'realm:stage:u1'); assert.equal(one.reads(), 1);
   });
   test('a request whose person has a realm that is not one fails where the person is named, before anything is kept, with a database or without', async () => {
     let realm; const h = createHandler({ auth: { config: { required: true, signIn: null }, user: async () => ({ email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded', realm }) } });

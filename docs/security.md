@@ -126,14 +126,21 @@ the default text; an `Error`'s message is not shown. A protected route answers w
 continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. The overlay and the extension read `GET /api/auth/config`
 (`{ required, signIn, label }`) to know whether to show a sign-in, and where.
 
-The server names a person by their `userId`, else their `email` (cut to 120 characters). A person may carry `realm`, the IMS environment
-they signed in at: a string of 1 to 32 of `a-z 0-9 -`, or nothing (absent, `undefined` or `null`). Any other value (`''`, `0`, `false`, a
-capital, a `:`) fails the request where the server first names the person, before anything is kept: the handler throws a `TypeError` that
-says what a realm is (the Node host answers `500` with it). A person with a realm is someone else than the same `userId` or email without
-one or with another realm: their name is `realm:<realm>:` before their `userId` or email. A person without a realm keeps the name they
-had, with one exception: an id that, after any leading `:`, begins `realm:`, a realm and a `:` (`realm:stage:42`) gets a `:` in front
-(`:realm:stage:42`), so that nobody without a realm is named as someone with one. An auth of your own whose ids begin so would find those
-people renamed, and what was kept under their old names left behind; an id such as `team:42` keeps its name.
+The server names a person by their `userId`, else their `email`: both are strings, the first that is not empty names the person (cut to
+120 characters). A person with neither is nobody: the server serves them as it serves a computer with no people (the reach `no-people`,
+`site-access.mjs`): every key is kept as written, what it keeps per person is kept by the browser's space instead (`s:<space>`), shared
+with whoever else uses it, and a delete of everything of theirs is refused. A person may carry `realm`, the IMS environment they signed in
+at: a string of 1 to 32 of `a-z 0-9 -`, or nothing (absent, `undefined` or `null`), read once. Any other value (`''`, `0`, `false`, a
+capital, a `:`) fails the request where the server first names the person, before the server keeps anything of them: the handler throws
+a `TypeError` that says what a realm is. What an auth did on its own before it answered, and what its own routes do, is its own. The Node
+host answers `500` with the message; on a host that does not catch it (the Worker), the request ends in the platform's own error, without
+the message. A person with a realm is someone else than the same `userId` or email without one or with another realm: their name is
+`realm:<realm>:` before their `userId` or email. A person without a realm keeps the name they had, with one exception: an id that, after
+any leading `:`, begins `realm:`, a realm and a `:` (`realm:stage:42`) gets a `:` in front (`:realm:stage:42`), so that nobody without a
+realm is named as someone with one. An auth of your own whose ids begin so would find those people renamed, and what was kept under their
+old names left behind; an id such as `team:42` keeps its name. An auth of your own that already gives its people a property called
+`realm` for something else finds it taken as this one by an upgrade: a value of that shape renames each such person (what was kept of
+them is left behind under their old name), and any other value fails every request of theirs. Rename such a property before upgrading.
 
 `imsAuth({ signIn, label })` (`packages/server/src/auth-ims.mjs`) signs people in with **Adobe IMS** through a sign-in website you run:
 
@@ -204,7 +211,10 @@ trusted service that has signed the person in already:
   pages, findings and intents, and so what a run recalls) follows the request's reach ("Who sees a site's data"). A forwarded person's is
   always personal: a key is kept as written, and so shared with whoever else uses that browser, only when it ends in a space the overlay
   made (`sp_…`); in another space (one a page's address names, `#space=team-review`) or none it is written as the person's own
-  (`<key>:me~<a hash of their name>`), and so kept apart, by realm too. A person signed in with a session has a personal reach too unless
+  (`<key>:me~<a hash of their name>`), and so kept apart, by realm too. The inspiration board is the exception: it is kept by its own id
+  (the extension's board id when there is one, else the request's space), and its keys (`board`, `ref`) are kept as written in every
+  reach, so it is not kept apart. Two people who open `#space=team-review` without the extension see one board; with the extension, two
+  people on one browser share its board in every space. A person signed in with a session has a personal reach too unless
   the site's read holds; in a shared reach every key is kept as written, so what is kept in a browser's space, whatever its name, is
   shared by whoever uses that browser, and what is kept in none by everyone who can read the site (such a person has no realm). A delete
   of everything of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are

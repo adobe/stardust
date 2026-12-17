@@ -76,7 +76,9 @@ on a Worker, a D1 database bound as `SL_MEMORY`; on the Node server, a SQLite fi
 - **Before sign-in**: a browser's records (under the keys of before, `decisions:<page>:<space>` and `sitepages:<site>:<space>`, and any
   written signed out) go to the first person who signs in on that browser, never to anyone after.
 - **The keys of before** are read once, when first needed, copied in and left as they were; reads fall back to them until then.
-- **Without a database** (`ctx.db` absent) the memory stays under those keys, per browser, as before.
+- **Without a database** (`ctx.db` absent) the memory stays under those keys, per browser, as before, in a space the overlay made
+  (`sp_…`) and in a shared reach. In a personal reach with another space (`#space=team-review`) or none, it is kept as the person's own
+  (`decisions:<page>[:<space>]:me~<a hash of their name>`): `docs/security.md`, "Who sees a site's data" and "Signing people in".
 - **A person's own**: `memory/mine` answers everything the memory keeps of them (records, pages, findings, intents, their browsers), to see
   and export; `memory/forget` deletes a page's (`{ page }`) or one row (`{ kind, id }`), and the keys of before those rows came from, so
   nothing comes back. Both need the database. `memory/forget { all: true }` deletes everything this server holds of the person, not only

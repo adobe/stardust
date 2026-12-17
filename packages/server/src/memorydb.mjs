@@ -74,9 +74,9 @@ const OWNED_TOO = ['site_records', 'taste_signals', 'taste'];
 export const REALM = /^[a-z0-9-]{1,32}$/; // a realm's shape: what forwardedAuth gives and personOf takes (docs/security.md, "Signing people in")
 const REALM_NAMED = /^:*realm:[a-z0-9-]{1,32}:/;
 const NOT_A_REALM = 'A person\'s realm names the IMS environment they signed in at: 1 to 32 of a-z 0-9 -, or none (undefined or null). This sign-in gave another value.';
-export const personOf = (user) => { if (user?.realm != null && (typeof user.realm !== 'string' || !REALM.test(user.realm))) throw new TypeError(NOT_A_REALM);
+export const personOf = (user) => { const realm = user?.realm; if (realm != null && (typeof realm !== 'string' || !REALM.test(realm))) throw new TypeError(NOT_A_REALM);
   const id = !user || user.via === 'anonymous' ? '' : user.userId || user.email || ''; if (!id) return '';
-  return user.realm != null ? `realm:${user.realm}:${clip(id, 120)}` : `${REALM_NAMED.test(id) ? ':' : ''}${clip(id, 120)}`; };
+  return realm != null ? `realm:${realm}:${clip(id, 120)}` : `${REALM_NAMED.test(id) ? ':' : ''}${clip(id, 120)}`; };
 export const ownerOf = (person, space) => (person ? `p:${person}` : `s:${space || ''}`);
 // the keys of before (one value per page, per space)
 const sp = (p, space) => (space ? `${p}:${space}` : p);
