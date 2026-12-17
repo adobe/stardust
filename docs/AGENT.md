@@ -58,3 +58,39 @@ catalogue, otherwise it extends it.
 
 The reach is the one the creator asked for: the request names it ("this page, as its variants: no block's code for every page, no other
 page, no design system"), the rules say nothing widens it, and memory never does (`MEMORY.md`).
+
+## Act or ask
+
+Any input goes in one place (the Ask bar, or a comment's first request) and is read by the server before anything is made
+(`intake.mjs`, `POST /api/ask/route {url, text, refs, where, selected, answer}`):
+
+- **Read in parts** (`readInput`, in code, no model): the intent; findings (figures, evidence in the creator's words); content (quoted
+  words, a pasted table, files given as content); constraints (keep, never, without…). The signals the rules read: a count, the outputs
+  it names, a path, links, a question, two competing intents. A variants run gets the parts (constraints and the creator's figures and
+  content go to its brief).
+- **The rules** (`RULES`, in order, the first that applies decides; the tests are a table of inputs and what each makes):
+
+| Rule | When | Then |
+|---|---|---|
+| question | a question, not a request | act: answer it where it was asked |
+| unread | a page of the site named that it cannot read (404) | ask which page (the closest first), or go on without it |
+| new-page | a new page asked for | act at its path; with none, ask where (under this page first) |
+| new-block | a new block asked for | act: on a new block's board |
+| board-block | on a block's board | act: the block |
+| competing | two intents in one request ("calmer or more playful") | ask: both as two variants (first), or one of them |
+| variants | a count, or the word | act: variants (of the variant selected) |
+| system | the design system or every page named | act: made on this page first, its card takes it further (the design system itself: the redesign project) |
+| element | a comment, or a part selected | act: the element |
+| explore | try, ideas, what if, with no count | ask: three variants (first), or one change to the page |
+| page | otherwise | act: a changed page (one draft) |
+
+- **Acting** says what was assumed (a toast); every output is a draft, so it is undoable. The entry points are shortcuts: a request for
+  variants made on a page opens the page's board with it, a new page opens the New page dialog filled in (the dialog is the confirmation),
+  a new block opens a new block's board with the request.
+- **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
+  words in the Ask bar answers too. Never about the reach: options lead to different outputs or intents, never the same thing wider.
+- **Memory**: an answer is recorded with its question (records, action `question`); a question whose answer holds (`REMEMBERED`:
+  exploring or changing) is not asked again, its answer assumed and said; the memory brief lists the questions answered.
+- **A changed page** (one draft of the page) is its own step: until it is built (`CHANGED_PAGE`), `changedPagePath` makes it what a plain
+  change made before: one variant on the page's board, else a change in a comment on the page. The overlay's `ACT_CHANGED_PAGE` is the
+  one place to fill.

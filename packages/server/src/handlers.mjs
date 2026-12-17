@@ -29,6 +29,7 @@ import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { planOf, designBrief, remediesText } from './designer.mjs';
+import { readInput, decide, WHERE } from './intake.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
@@ -137,6 +138,16 @@ async function memoryBrief(ctx, page, url, scope = {}, { since = null, comments 
 // page and on the element's block (variants, new pages, the board), where each stands now, and what they ruled out or preferred there
 async function actionsBrief(ctx, page, url, block) { try { const records = (await siteRecords(ctx, page, url)).filter((r) => r.action !== 'comment');
   return records.length ? briefText({ scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] }, records, rules: false }) : ''; } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
+// a changed page (the single-draft output) exists once its step lands; until then intake.mjs changedPagePath routes a plain page change as
+// today (one variant on the page's board, else a change in a comment on the page)
+const CHANGED_PAGE = false;
+// the paths a request names that the site does not have (act or ask: something it cannot read), with the site's closest pages; a path
+// whose page cannot be fetched for another reason (a login, a timeout) is not called unread
+async function unreadPaths(ctx, url, paths = []) { if (!paths.length) return { unread: [], near: [] }; let origin; try { origin = new URL(url).origin; } catch { return { unread: [], near: [] }; }
+  const known = ((await siteRecord(ctx.store, url).catch(() => null))?.content || []).map((c) => String(c?.path || '').replace(/\/+$/, '') || '/');
+  const unread = []; for (const p of paths.slice(0, 3)) { if (known.includes(p)) continue; let r = null; try { r = await globalThis.fetch(`${origin}${p === '/' ? '/index' : p}.plain.html`, { method: 'HEAD', signal: AbortSignal.timeout(4000) }); } catch {} if (r?.status === 404) unread.push(p); }
+  const words = (p) => new Set(p.split(/[^a-z0-9]+/).filter(Boolean)); const near = unread.length ? known.map((k) => ({ k, n: [...words(unread[0])].filter((w) => words(k).has(w) || [...words(k)].some((x) => x.startsWith(w.slice(0, 4)))).length })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => x.k).slice(0, 2) : [];
+  return { unread, near }; }
 // what a run's conversation knows of whose memory it is (the engine's recall reads it there)
 const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid });
 // How far a comment's change reaches (PROMPT-SCOPE-LEVELS.md): this element (as always), every block of the selection's name on every page of
@@ -975,6 +986,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'memory') { const bad = needPage(); if (bad) return bad; const [threads, views, decisions] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid), loadDecisions(ctx, pid)]);
     const current = body.threadId || query.threadId || null; const block = threads.find((x) => x.id === current)?.block || body.block || query.block || null;
     return ok({ decisions, ledger: ledger({ threads, decisions, views, current }), site: await siteMemory(ctx, page, url, block), siteChanges: siteChangesText(await siteChanges(ctx, url), pid) }); }
+  // Act or ask (intake.mjs): any input read, and either acted on (the output that is clear, what was assumed) or one question asked; an
+  // answer (answer: { key, id }) is recorded with its question (records, action question) and not asked again where it holds
+  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [] });
+    if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
+    const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300) } : null;
+    const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), changedPage: CHANGED_PAGE };
+    const records = await siteRecords(ctx, page, url); const answers = {}; for (const r of records) if (r.action === 'question' && r.key && r.answer && !answers[r.key]) answers[r.key] = r.answer;
+    const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
+    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
+    if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
+    return ok(out || { act: { output: 'changed-page', text: input.text, parts: input.parts, assumed: [] } }); }
   // the brief an action on this page gets (records.mjs briefText; action: variants | new-page | block | comment, with block or blocks) and the
   // agent's recall (about, page, block): what the server would give, to inspect
   if (route === 'memory/brief') { const bad = needPage(); if (bad) return bad; const action = String(body.action || 'variants'); const bl = (Array.isArray(body.blocks) ? body.blocks : [body.block]).filter((b) => typeof b === 'string').slice(0, 30);
