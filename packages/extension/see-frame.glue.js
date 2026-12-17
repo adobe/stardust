@@ -114,7 +114,7 @@ async function pictureOf(el) { const tag = el.localName;
   try { if (tag === 'canvas') return el.toDataURL('image/webp', 0.85);
     if (tag === 'video') { if (el.readyState >= 2 && el.videoWidth) { const c = document.createElement('canvas'); const k = Math.min(1, 1200 / el.videoWidth); c.width = Math.round(el.videoWidth * k); c.height = Math.round(el.videoHeight * k); c.getContext('2d').drawImage(el, 0, 0, c.width, c.height); return c.toDataURL('image/webp', 0.8); } return el.poster ? dataOf(el.poster) : ''; }
     const u = el.currentSrc || el.src || ''; if (!u || !el.complete || !el.naturalWidth) return ''; if (u.startsWith('data:')) return u; if (/\.svg(\?|#|$)/i.test(u)) return dataOf(u);
-    const r = el.getBoundingClientRect(); const k = Math.min(1, Math.max((r.width * 1.5) / el.naturalWidth, (r.height * 1.5) / el.naturalHeight, 0.05)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(el.naturalWidth * k)); c.height = Math.max(1, Math.round(el.naturalHeight * k));
+    const r = { width: el.offsetWidth || el.getBoundingClientRect().width, height: el.offsetHeight || el.getBoundingClientRect().height }; const k = Math.min(1, Math.max((r.width * 1.5) / el.naturalWidth, (r.height * 1.5) / el.naturalHeight, 0.05)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(el.naturalWidth * k)); c.height = Math.max(1, Math.round(el.naturalHeight * k));
     c.getContext('2d').drawImage(el, 0, 0, c.width, c.height); return c.toDataURL('image/webp', 0.85); }
   catch { return tag === 'img' ? dataOf(el.currentSrc || el.src) : ''; } }
 const textOf = (content) => { const m = /^"((?:[^"\\]|\\.)*)"$/s.exec(content); return m ? m[1].replace(/\\([0-9a-fA-F]{1,6}) ?/g, (x, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, '$1') : ''; };
@@ -123,6 +123,8 @@ function styleOf(cs, base, plain, parent) { const vals = new Array(PROPS.length)
   for (let i = 0; i < PROPS.length; i += 1) { const p = PROPS[i]; const v = cs.getPropertyValue(p); vals[i] = v; if (!v) continue;
     if (FOLLOWS.has(p) && base[i] === base[COLOR]) { if (v !== color) out.push([p, v]); }
     else if (INHERITED.has(p) && base[i] === plain[i]) { if (v !== parent[i]) out.push([p, v]); } else if (v !== base[i]) out.push([p, v]); }
+  // (where a transform turns or scales about is said only for what is transformed: it is in pixels of the box, so never the browser's own)
+  const tr = cs.getPropertyValue('transform'); if (tr && tr !== 'none') out.push(['transform-origin', cs.getPropertyValue('transform-origin')]);
   return { vals, out }; }
 // Sizes and margins as they were set, not as they came out: the browser reports a width or height of "auto" as the pixels it took (a box
 // given those pixels no longer lets its children's margins through), and a margin of "auto" as the room it took, or as nothing in a flex
@@ -181,9 +183,10 @@ async function picture(rects, max) { if (!rects.length) return []; const W = doc
 async function pictureEl(el, max) { const w = Math.ceil(el.offsetWidth || el.getBoundingClientRect().width), h = Math.min(16000, Math.ceil(el.offsetHeight || el.getBoundingClientRect().height)); if (w < 8 || h < 8) return null;
   const root = await copyOf(el); if (!root) return null; Object.assign(root.style, { position: 'static', margin: '0', transform: 'none', left: 'auto', top: 'auto', right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px`, opacity: '1', visibility: 'visible' });
   const css = await fontsOf().catch(() => ''); let ground = '#fff'; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) { ground = c; break; } }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><style><![CDATA[${css.replace(/]]>/g, '')}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
-  const img = new Image(); img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; await img.decode(); const k = Math.min(1, max / Math.max(w, h));
-  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext('2d'); g.fillStyle = ground; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, w, h, 0, 0, c.width, c.height);
+  const z = Math.min(4, max / Math.max(w, h)); const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w * z)}" height="${Math.round(h * z)}" viewBox="0 0 ${w} ${h}"><style><![CDATA[${css.replace(/]]>/g, '')}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
+  // (a small box, as a board's cell holding a page part scaled down, is drawn larger: up to four times, so what is in it can be read)
+  const img = new Image(); img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; await img.decode(); const k = Math.min(4, max / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext('2d'); g.fillStyle = ground; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.82).split(',')[1] || null; }
 if (HERE) { window.__slSeePicture = (el, max = 1200) => pictureEl(el, max).catch(() => null); return; }
 // ---------- asked and answered ----------
