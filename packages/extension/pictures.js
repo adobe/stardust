@@ -1,0 +1,22 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Stardust — the window that asks for Chrome's screenshot permission (pictures.html#<ask>), opened by the background when a page cannot be
+// shown in its hidden frames (see.js) and the permission was never asked. A window of the extension: the site's page cannot read it or
+// click it, and only a click here can give the permission. The background is told the answer and closes the window.
+const $ = (id) => document.getElementById(id); const id = location.hash.slice(1);
+const tell = (answer) => chrome.runtime.sendMessage({ type: 'sl-see-answer', id, answer }).catch(() => {}).then(() => window.close());
+const asked = await chrome.runtime.sendMessage({ type: 'sl-see-ask', id }).catch(() => ({}));
+if (asked?.site) $('site').textContent = asked.site.startsWith('eds:') ? asked.site.slice(4) : asked.site.replace(/^https?:\/\//, '');
+if (asked?.why) $('lead').textContent = `Stardust checks and pictures drafts in hidden frames of the page, without touching your tab. This page cannot be shown there: ${asked.why}.`;
+// (the permission is asked in the click itself: Chrome gives it only to a person's own action)
+$('yes').onclick = () => { chrome.permissions.request({ permissions: ['debugger'] }).then((ok) => tell(ok ? 'yes' : 'refused'), () => tell('refused')); };
+$('no').onclick = () => tell('no'); addEventListener('keydown', (e) => { if (e.key === 'Escape') tell('no'); });

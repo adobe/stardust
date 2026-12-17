@@ -84,7 +84,18 @@ chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type
 // the worker's global, for the extension's tests
 // a write's confirmation is a plugin's (confirmWrites: the extension's own card); none in this build means the server's path
 const confirmWrites = async ({ plan, sender }) => { const pl = plugins.find((x) => typeof x.confirmWrites === 'function'); return pl ? pl.confirmWrites({ plan, sender, api: await apiBase() }) : null; };
-const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
+// Looking at a page that the hidden frames cannot show (see.js) needs Chrome's screenshot permission, which this extension only may ask
+// for: asked in its own window (pictures.html, for the tab that waits), where a click of the person's can give it. The answer: yes, no
+// (not now), refused (Chrome or a policy said no), or none in a minute and a half (taken as not now, asked again another time)
+const leaveAsks = new Map();
+async function askSee(tab, why) { if (!tab?.id) return 'later'; const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const win = await chrome.windows.create({ url: chrome.runtime.getURL(`pictures.html#${id}`), type: 'popup', width: 480, height: 430, focused: true });
+  return new Promise((ok) => { const end = (a) => { if (!leaveAsks.has(id)) return; leaveAsks.delete(id); clearTimeout(t); chrome.windows.onRemoved.removeListener(gone); chrome.windows.remove(win.id).catch(() => {}); ok(a); };
+    const gone = (wid) => { if (wid === win.id) end('later'); }; const t = setTimeout(() => end('later'), 90e3); leaveAsks.set(id, { end, why: String(why || '').slice(0, 200), site: gate.siteOf(tab.url) || '' }); chrome.windows.onRemoved.addListener(gone); }); }
+chrome.runtime.onMessage.addListener((m, sender, reply) => { if (sender.id !== chrome.runtime.id || String(sender.url || '').split('#')[0] !== chrome.runtime.getURL('pictures.html')) return;
+  if (m?.type === 'sl-see-ask') { const a = leaveAsks.get(String(m.id || '')); reply(a ? { why: a.why, site: a.site } : {}); return; }
+  if (m?.type === 'sl-see-answer') { leaveAsks.get(String(m.id || ''))?.end(['yes', 'no', 'refused'].includes(m.answer) ? m.answer : 'later'); reply({}); } });
+const ops = createOps({ apiBase, session: signedIn, config: () => built, askSee, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
   ready: async (pageUrl) => { const a = await signedIn(); const api = await apiBase(); if (a && api) await readFirst(api, a, pageUrl); } }); globalThis.stardustOps = ops; // (readFirst: below)
 // routes the background (or the extension's own key page) asks itself and never forwards for a page: where a page's usage data is read
 // from and with what, and a key shared with a site. A usage data key is entered in the extension's own page and kept here (keys.js)
@@ -167,14 +178,14 @@ async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, f
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
 chrome.action.onClicked.addListener(async (tab) => { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return; } if (tab.id && /^https?:/.test(tab.url || '')) inject(tab.id); });
-chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '')) return;
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '') || ops.seeing.owns(tabId)) return; // (not the tab Stardust looks at a page in: see.js)
   const w = await gate.wants(tabId, tab.url); if (w) inject(tabId, { restore: true, ...w.opts }).catch(() => {}); });
 // A content script (a deployment's own, at the page's start) may ask whether the overlay comes to its page, before the page has loaded: a
 // draft opened by "Redesign this page" (the run continues there without a click), a site that installs the overlay itself and steps aside
 // for the extension. The answer is the gate's, never the page's: yes on a tab marked for that site or a site turned on, else no (and the
 // site's own copy mounts). Only a tab's top frame is answered
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m?.type === 'sl-inject') { if (sender.tab?.id == null || sender.frameId) { reply({ ok: false }); return; }
+  if (m?.type === 'sl-inject') { if (sender.tab?.id == null || sender.frameId || ops.seeing.owns(sender.tab.id)) { reply({ ok: false }); return; }
     gate.wants(sender.tab.id, sender.url || sender.tab.url).then((w) => { if (w) inject(sender.tab.id, { restore: true, ...w.opts }).catch(() => {}); reply({ ok: !!w }); }, () => reply({ ok: false })); return true; }
   // a save made in a child frame goes to the top frame's overlay, which crops the picture and keeps it
   if (m?.type === 'sl-frame-saved' && sender.tab?.id) chrome.tabs.sendMessage(sender.tab.id, { __slFrameSaved: { id: m.id, href: m.href, rect: m.rect, vw: m.vw, ref: m.ref } }, { frameId: 0 }).catch(() => {}); });

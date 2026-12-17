@@ -22,11 +22,13 @@
 //   measure   a probe (measures.mjs) read on the page's bundles since its version went live (or on the pages that use its block): its counts
 //   crawl     the site's map (usage.mjs readUsage), its pages read in the tab with the tab's own login
 //   design    the site's design/ read from GitHub with the extension's token (design-github.mjs) and sent to the server (design/read)
+//   see       a set's drafts drawn, checked and pictured in hidden frames of the page (see.js), the tab left as it is
 // and the writes (writes.js: DA documents and images, previews, a branch and its pull request), each confirmed in the extension's own card.
 // Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
 import * as shared from './shared/shared.mjs';
 import { createWrites, WRITE_OPS } from './writes.js';
 import { createKeys } from './keys.js';
+import { createSee } from './see.js';
 
 const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG, measures: MS, blockEvidence: BE } = shared;
 const HELD = 'sl-held';
@@ -36,7 +38,7 @@ export const SERVER_READS = 'the server reads';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
-export function createOps({ apiBase, session, config, confirm = null, ready = null }) {
+export function createOps({ apiBase, session, config, confirm = null, ready = null, askSee = null }) {
   // the server, as the background asks it (the session added here, as for the overlay's calls); ready(page): what the background settles
   // before a call about a page goes (whether the person can read its site, so the call is in the right reach)
   const post = async (route, body) => { const api = await apiBase(); const a = await session(); if (ready && body?.url) await Promise.resolve(ready(body.url)).catch(() => {});
@@ -82,7 +84,10 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
       port.onDisconnect.addListener(() => done({ error: 'The skills sandbox closed.' })); port.postMessage({ job }); }); }
     finally { port.disconnect(); await closeDoc(); } }
   let chain = Promise.resolve();
-  const runJob = (job, fetchImpl, progress) => { const p = chain.then(() => runNow(job, fetchImpl, progress)); chain = p.catch(() => {}); return p; };
+  const exclusive = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
+  const runJob = (job, fetchImpl, progress) => exclusive(() => runNow(job, fetchImpl, progress));
+  // looking at a page's drafts in hidden frames (see.js) takes the same one document, so it waits its turn with the skills
+  const seeing = createSee({ exclusive, siteKey: shared.edsUrl.siteKey, ask: askSee });
   // one skill on one page: its job, its reads through bundleFetch
   // (its files are fetched here, not in the sandbox, and each is handed over only when its content has the digest the server recorded when the
   // skill was installed: skills.mjs skillSources. A file that is not the one installed stops the run, and says so)
@@ -180,7 +185,7 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
         onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; } }
     catch (e) { return { error: e?.status === 403 ? 'The usage data key no longer works for this site.' : String(e?.message || e).slice(0, 200) }; }
     return BE.blockRead(views, { block, domain: acc.domain, copyOf, days, at: new Date().toISOString() }); }
-  const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, keyState, ...writes.ops };
+  const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, keyState, see: seeing.see, ...writes.ops };
   // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
   const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),
     probe: op.probe && typeof op.probe === 'object' && JSON.stringify(op.probe).length < 4000 ? op.probe : null, since: /^\d{4}-\d\d-\d\d/.test(op.since || '') ? String(op.since).slice(0, 40) : '',
@@ -191,7 +196,7 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
     try { if (!OPS[op.name]) throw new Error('No such operation.'); if (!tab?.url) throw new Error('No tab.');
       let u; try { u = new URL(String(op.url || '')); } catch { throw new Error('Not an address.'); } if (u.origin !== new URL(tab.url).origin) throw new Error('Only for the page\'s own site.');
       const progress = (ev) => port.postMessage({ id, ev: JSON.stringify({ type: 'progress', ...ev }) });
-      port.postMessage({ id, done: true, result: await OPS[op.name]({ ...(WRITE_OPS.has(op.name) ? writes.argsOf(op) : argsOf(op)), url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
+      port.postMessage({ id, done: true, result: await OPS[op.name]({ ...(WRITE_OPS.has(op.name) ? writes.argsOf(op) : op.name === 'see' ? { job: op.job } : argsOf(op)), url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
     catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } }
-  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD, writes, keys };
+  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD, writes, keys, seeing };
 }
