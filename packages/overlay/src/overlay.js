@@ -5296,8 +5296,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     let name = '', count = '';
     if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
-      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const made = all.filter((x) => x.kind === 'variant').length, making = all.length - made;
-      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : 'No variants yet', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
+      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, making = all.length - vs.length;
+      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     else if (!CV.b && CV.fresh) { name = 'New block'; count = 'Not made yet'; }
     else if (!CV.b && CV.id) { name = cvWords(CV.id); count = 'Reading this page…'; }
     else if (!CV.b) { name = CV.data ? 'Components' : 'Blocks'; count = CV.data ? `${Object.keys(CV.data.blocks).length} components` : ''; }
