@@ -250,6 +250,8 @@ async function demo(browser) {
         await shot('3-installed');
         await nav.locator('.sk-seg [data-as="audiences"]').click(); const files = await nav.locator('.sk-add input[name^="file-"]').evaluateAll((l) => l.map((i) => i.name));
         if (files.join() !== 'file-client,file-size,file-rules') throw new Error(`an audiences skill asks for ${files}`); await nav.locator('.sk-seg [data-as="evidence"]').click();
+        // removing asks once: the first click only turns the icon into the word
+        await nav.locator('[data-rm="survey-reader"]').click(); await page.waitForTimeout(300); if (!(await nav.locator('.sk-list li', { hasText: 'Survey reader' }).count()) || (await nav.locator('[data-rm="survey-reader"]').innerText()) !== 'Remove') throw new Error('removed on the first click');
         await nav.locator('[data-rm="survey-reader"]').click(); await nav.locator('.sk-have .muted', { hasText: 'None yet' }).waitFor({ timeout: 5000 });
         await nav.locator('.hd .back').click(); await nav.locator('.ls').waitFor({ timeout: 5000 }); if ((await nav.locator('.hd b').innerText()) !== 'Usage data') throw new Error('not back to the usage data');
         await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1);

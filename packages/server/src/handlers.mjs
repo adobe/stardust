@@ -38,7 +38,7 @@ import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
-import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill } from './skills.mjs';
+import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillMissing } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -924,6 +924,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a site's skills (the board's Usage data panel, its install screen): listed, installed and removed by anyone signed in on the site
   if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [], site: `${e.org}/${e.site}` }); }
   if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
+    // its files must be there at that commit, where the browser will load them from, or it is not installed
+    const miss = await skillMissing(k, ctx.skillFetch || globalThis.fetch); if (miss) return err(`Not installed: ${miss.path} ${miss.why} in ${k.repo} at ${k.ref}.`, 422);
     const r = installSkill((await ctx.store.get(skillsKey(e))) || [], k, { by: ctx.user?.name || ctx.user?.email || '', at: now() }); if (r.error) return err(r.error, 409);
     await ctx.store.put(skillsKey(e), r.list); return ok({ skills: r.list, installed: k.id, replaced: r.replaced }); }
   if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const had = (await ctx.store.get(skillsKey(e))) || []; const list = had.filter((x) => x.id !== String(body.id || ''));

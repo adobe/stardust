@@ -55,6 +55,10 @@ export const RUNS = { audiences: 1, evidence: 4 };
 // A checked skill added to a site's list (skillOf first), as the install screen adds it: the same id again takes its own place (a new
 // commit); a second audiences skill takes the first one's place (only one sizes the audiences); a fifth evidence skill is refused, since it
 // would not run. { list, replaced: [ids] } or { error }
+// each of a skill's files, at its commit, where the browser will load it from (jsDelivr): the first one that is not there, with why; else null
+export async function skillMissing(sk, get = globalThis.fetch) { for (const f of Object.values(sk.files || {})) { const u = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/${f}`; let r = null;
+  try { r = await get(u, { method: 'HEAD' }); } catch { return { path: f, why: 'could not be reached' }; } if (!r?.ok) return { path: f, why: r?.status === 404 ? 'is not there' : `answered ${r?.status}` }; } return null; }
+
 export function installSkill(list, sk, { by = '', at = '' } = {}) {
   const have = (Array.isArray(list) ? list : []).filter((x) => x?.id !== sk.id); const replaced = (list || []).some((x) => x?.id === sk.id) ? [sk.id] : [];
   const same = have.filter((x) => x.slot === sk.slot);

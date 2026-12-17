@@ -103,4 +103,9 @@ describe('skills: installed from the install screen', () => {
     const five = await post(ctx, 'skills/install', { skill: ev(5) }); assert.equal(five.status, 409); assert.match(five.body.error, /up to 4 evidence skills/);
     assert.equal((await post(ctx, 'skills/remove', { id: 'nope' })).status, 404); assert.equal((await post(ctx, 'skills/remove', { id: 'reader-1' })).body.skills.length, 3);
     assert.equal((await post(ctx, 'skills/install', { skill: ev(5) })).status, 200); });
+  test('a skill is installed only when its files are there at its commit (where the browser loads them from)', async () => {
+    const asked = []; const ctx = makeCtx({}); ctx.skillFetch = async (u) => { asked.push(u); return new Response(null, { status: /size-core/.test(u) ? 404 : 200 }); };
+    const r = await post(ctx, 'skills/install', { skill: SKILL }); assert.equal(r.status, 422); assert.match(r.body.error, /size-core\.js is not there in .* at /);
+    assert.ok(asked.every((u) => u.startsWith(`https://cdn.jsdelivr.net/gh/${SKILL.repo}@${SKILL.ref}/`))); assert.equal((await post(ctx, 'skills', {})).body.skills.length, 0, 'nothing installed');
+    ctx.skillFetch = async () => { throw new Error('offline'); }; assert.match((await post(ctx, 'skills/install', { skill: SKILL })).body.error, /could not be reached/); });
 });

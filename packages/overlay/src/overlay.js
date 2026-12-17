@@ -1246,7 +1246,11 @@
       if (u.path && /\.m?js$/.test(u.path)) { const k = K.files.find(([f]) => !field(`file-${f}`).value)?.[0] || K.files[0][0]; field(`file-${k}`).value = u.path; } ready(); };
     field('repo').addEventListener('paste', () => setTimeout(fromUrl, 0)); field('repo').addEventListener('change', fromUrl);
     scr.querySelectorAll('.sk-seg button').forEach((b) => { b.onclick = () => { PV.skForm = { as: b.dataset.as, values: values() }; pvInstallDraw(); }; });
-    scr.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = async () => { const k = list.find((x) => x.id === b.dataset.rm); b.disabled = true;
+    // removing asks once: the first click turns the icon into the word, a second click within a few seconds removes it
+    scr.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = async () => { const k = list.find((x) => x.id === b.dataset.rm);
+      if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Remove'; b.dataset.tip = `Click again to remove ${k?.label || b.dataset.rm}`; clearTimeout(b._t);
+        b._t = setTimeout(() => { if (!b.isConnected) return; b.classList.remove('sure'); b.innerHTML = bdSvg('trash'); b.dataset.tip = 'Remove'; }, 4000); return; }
+      clearTimeout(b._t); b.disabled = true;
       const r = await api('skills/remove', { id: b.dataset.rm }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
       if (r?.skills) { PV.skills = r.skills; PV.skillsChanged = true; } pvInstallDraw(r?.error ? { error: r.error } : { text: `Removed ${k?.label || b.dataset.rm}.` }); }; });
     go.onclick = async () => { const v = values(); go.disabled = true; const skill = { slot: K.slot, kind: K.kind, repo: v.repo, ref: v.ref.toLowerCase(), ...(v.label ? { label: v.label } : {}), files: Object.fromEntries(K.files.map(([k]) => [k, v[`file-${k}`].replace(/^\/+/, '')])) };
@@ -4386,6 +4390,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sk-list b{font:600 13px/1.35 var(--bd-font);color:#f2f4fb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sl-pg-panel .sk-list span{font:400 12px/1.4 var(--bd-font);color:#aeb7da;overflow-wrap:anywhere}
 .sl-pg-panel .sk-list .ib{all:unset;box-sizing:border-box;position:relative;flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:#aeb7da}
+.sl-pg-panel .sk-list .ib.sure{width:auto;padding:0 10px;background:rgba(255,180,168,.16);color:#ffb4a8;font:600 12px/28px var(--bd-font)}
 .sl-pg-panel .sk-list .ib:hover{background:rgba(180,196,255,.10);color:#f2f4fb}
 .sl-pg-panel .sk-list .ib:focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
 .sl-pg-panel .sk-list .ib:disabled{opacity:.45}
