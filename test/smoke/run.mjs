@@ -17,7 +17,7 @@
 // A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'; import http from 'node:http';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
 import { seedPages, SEEDED } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
@@ -32,7 +32,7 @@ async function startApi() {
   proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
   await new Promise((ok, no) => { const t = setTimeout(() => no(new Error(`the API did not start:\n${log}`)), 15000); proc.stdout.on('data', () => { if (/Stardust →/.test(log)) { clearTimeout(t); ok(); } }); proc.on('exit', () => no(new Error(log))); });
   console.log(log.trim().split('\n').map((l) => `  ${l}`).join('\n'));
-  return { stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
+  return { state, stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
 }
 
 const steps = [];
@@ -227,6 +227,35 @@ async function demo(browser) {
       await page.waitForFunction(() => document.querySelector('.sl-pg-know .sl-pv-files span:not(.pending) button.as'), null, { timeout: 15000 });
       const as = () => page.evaluate(() => document.querySelector('.sl-pg-know .sl-pv-files button.as')?.textContent); if ((await as()) !== 'evidence') throw new Error(`the chip says ${await as()}`);
       await page.evaluate(() => document.querySelector('.sl-pg-know .sl-pv-files button.as').click()); await page.waitForFunction(() => document.querySelector('.sl-pg-know .sl-pv-files button.as')?.textContent === 'content', null, { timeout: 5000 }); });
+    // evidence skills on their own install screen, in the Usage data panel (DESIGNER.md, decided 1 and 2): an address pasted fills in the
+    // repository, its commit and its module; Install waits for them, saying why; the skill is listed with what it brings, then removed; back to
+    // the usage data, read again. Skills belong to an Edge Delivery site: this page is served here, so its address goes to the server as one's
+    await step('evidence skills: added on their own screen in the Usage data panel, listed, removed', async () => {
+      const EDS = 'https://main--smoke--owner.aem.page/blocks'; const shot = (k) => page.screenshot({ path: path.join(OUT, `skills-${k}.png`) });
+      await page.route(`${API}/api/skills**`, (rt) => rt.continue({ postData: JSON.stringify({ ...JSON.parse(rt.request().postData() || '{}'), url: EDS }) }));
+      try {
+        if (await page.locator('.sl-cv-nav.shut').count()) { await page.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click(); await page.waitForFunction(() => !document.querySelector('.sl-cv-nav').classList.contains('shut')); }
+        const nav = page.locator('.sl-cv-nav'); await nav.locator('.sl-pg-skills .sk-open').waitFor({ timeout: 10000 }); await nav.locator('.sl-pg-skills .sk-open').scrollIntoViewIfNeeded(); await shot('0-panel');
+        await nav.locator('.sl-pg-skills .sk-open').click(); await nav.locator('.sl-pg-install:not([hidden]) .sk-add').waitFor({ timeout: 5000 });
+        if ((await nav.locator('.hd b').innerText()) !== 'Evidence skills' || !(await nav.locator('.hd .back').isVisible()) || await nav.locator('.ls').isVisible()) throw new Error('the install screen is not in the panel\'s place');
+        const go = nav.locator('.sk-go'); if (!(await go.isDisabled()) || (await go.getAttribute('data-tip')) !== 'Fill in the repository, its commit and its module first') throw new Error(`Install before anything is filled: ${await go.getAttribute('data-tip')}`);
+        await shot('1-empty');
+        await nav.locator('input[name="repo"]').fill('https://github.com/owner/smoke-skills/blob/abcdef1/skills/survey/run.js'); await nav.locator('input[name="repo"]').press('Tab');
+        const vals = await nav.locator('.sk-add input').evaluateAll((l) => Object.fromEntries(l.map((i) => [i.name, i.value])));
+        if (vals.repo !== 'owner/smoke-skills' || vals.ref !== 'abcdef1' || vals['file-module'] !== 'skills/survey/run.js') throw new Error(`the pasted address filled in ${JSON.stringify(vals)}`);
+        await nav.locator('input[name="label"]').fill('Survey reader'); if (await go.isDisabled()) throw new Error('Install stays disabled'); await shot('2-filled');
+        await go.click(); await nav.locator('.sk-list li', { hasText: 'Survey reader' }).waitFor({ timeout: 5000 });
+        const row = await nav.locator('.sk-list li').first().innerText(); if (!/Evidence · owner\/smoke-skills at abcdef1/.test(row)) throw new Error(`listed as ${row}`);
+        if (!/Installed Survey reader/.test(await nav.locator('.sk-msg').innerText())) throw new Error('not said'); if (await nav.locator('input[name="repo"]').inputValue()) throw new Error('the form was not cleared');
+        await shot('3-installed');
+        await nav.locator('.sk-seg [data-as="audiences"]').click(); const files = await nav.locator('.sk-add input[name^="file-"]').evaluateAll((l) => l.map((i) => i.name));
+        if (files.join() !== 'file-client,file-size,file-rules') throw new Error(`an audiences skill asks for ${files}`); await nav.locator('.sk-seg [data-as="evidence"]').click();
+        // removing asks once: the first click only turns the icon into the word
+        await nav.locator('[data-rm="survey-reader"]').click(); await page.waitForTimeout(300); if (!(await nav.locator('.sk-list li', { hasText: 'Survey reader' }).count()) || (await nav.locator('[data-rm="survey-reader"]').innerText()) !== 'Remove') throw new Error('removed on the first click');
+        await nav.locator('[data-rm="survey-reader"]').click(); await nav.locator('.sk-have .muted', { hasText: 'None yet' }).waitFor({ timeout: 5000 });
+        await nav.locator('.hd .back').click(); await nav.locator('.ls').waitFor({ timeout: 5000 }); if ((await nav.locator('.hd b').innerText()) !== 'Usage data') throw new Error('not back to the usage data');
+        await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1);
+      } finally { await page.unroute(`${API}/api/skills**`); } });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
     // the gate compares like with like: findings keyed by kind and element, never numbers or words; a carousel's track is not a spill, a
@@ -284,6 +313,7 @@ const SHARED_PROBE = (S) => ({ modules: Object.keys(S).sort().map((k) => `${k}:$
 const KEY = 'smoke-optel-key'; const LEAK = { hits: 0 }; const NOW = new Date().toISOString();
 const BUNDLE = (path, clicks, ua = 'desktop:mac') => ({ id: Math.random().toString(36).slice(2), url: `https://www.example.com${path}`, time: NOW, timeSlot: NOW, userAgent: ua, weight: 100, events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target = '']) => ({ checkpoint: 'click', source, target }))] });
 const BUNDLES = [...Array(12)].map(() => BUNDLE('/', [['.cards .cards-card-image img'], ['.cards a', 'https://www.example.com/a']])).concat([BUNDLE('/elsewhere', [['.cards .cards-card-image img']])]);
+const PAGE_BUNDLES = [...Array(9)].map(() => BUNDLE('/page', [['.cards a', 'https://www.example.com/a']])).concat([...Array(3)].map(() => BUNDLE('/page', [], 'mobile:ios')));
 const SKILL_MOD = (origin) => `export async function run({ page, optel, progress }) { const { bundles } = await optel.loadBundles({ last: '1d', granularity: 'hour' }); progress('read');
   let net = 'blocked'; try { await fetch('${origin}/leak'); net = 'open'; } catch {}
   return { findings: [{ id: 'f_smoke001', kind: 'traffic', says: optel.weightOf(bundles) + ' views of ' + page.path + ', network ' + net, strength: 'measured', numbers: [{ name: 'views', value: optel.weightOf(bundles), of: 'the page', sampled: bundles.length }] }] }; }`;
@@ -295,6 +325,8 @@ function fixtures() { return new Promise((ok) => { const srv = http.createServer
   if (u.pathname === '/query-index.json') return send(200, 'application/json', JSON.stringify({ data: [{ path: '/' }, { path: '/a' }] }));
   const plain = /^(.*)\.plain\.html$/.exec(u.pathname); if (plain && SITE_PAGES[plain[1]]) return send(200, 'text/html', SITE_PAGES[plain[1]]);
   if (u.pathname === '/gh/owner/smoke-skills@abcdef1/run.js') return send(200, 'text/javascript', SKILL_MOD(`http://${q.headers.host}`));
+  // (this machine's own pages, read by day: the page's usage data for the data view and Fix the page)
+  if (u.pathname.startsWith('/bundles/127.0.0.1/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(NOW.slice(0, 10).replace(/-/g, '/')) ? PAGE_BUNDLES : [] })); }
   if (u.pathname.startsWith('/bundles/www.example.com/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(`/${NOW.slice(11, 13)}`) && u.pathname.includes(NOW.slice(0, 10).replace(/-/g, '/')) ? BUNDLES : [] })); }
   send(404, 'text/plain', ''); }); srv.listen(0, '127.0.0.1', () => ok({ srv, origin: `http://127.0.0.1:${srv.address().port}` })); }); }
 const OPS = {
@@ -321,6 +353,18 @@ const OPS = {
     const other = await ask({ op: { name: 'crawl', url: 'https://www.example.org/' } }); if (!/own site/.test(other.error || '')) throw new Error(`another site was not refused: ${JSON.stringify(other).slice(0, 120)}`);
     const key = await ask({ url: `${API}/api/optel/access`, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' } }); if (!/extension's own/.test(key.error || '')) throw new Error(`optel/access was forwarded for the page: ${JSON.stringify(key).slice(0, 120)}`);
     await page.close(); },
+  // the page's usage data read in the background with the key the server gives it (kept there): the data view for the board's Usage data
+  // panel, which the server checks and keeps with its findings, and the read behind Fix the page; the key never in the page
+  async usage({ sw, ctx, fx }) { await writeFile(path.join(api.state, 'optelkey_127.0.0.1.json'), JSON.stringify({ key: KEY }));
+    const page = await ctx.newPage(); const url = `${fx.origin}/page`; await page.goto(url);
+    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
+    const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; const evs = []; addEventListener('message', (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id) return; if (e.data.ev) evs.push(JSON.parse(e.data.ev).type); if (e.data.done) ok({ ...e.data, evs }); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
+    const d = await ask({ op: { name: 'data', url, blocks: ['cards'] } }); const data = d.result?.data;
+    if (data?.facts?.views !== 1200 || data.facts.sampled !== 12 || !data.sections.some((x) => x.block === 'cards') || !d.evs.includes('progress')) throw new Error(`the data view: ${JSON.stringify(d).slice(0, 240)}`);
+    const kept = await fetch(`${API}/api/variants/data/keep`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, data }) }).then((r) => r.json());
+    if (kept.data?.source?.domain !== '127.0.0.1' || !(kept.findings > 0)) throw new Error(`not kept: ${JSON.stringify(kept).slice(0, 200)}`);
+    const p = await ask({ op: { name: 'pack', url } }); if (p.result?.pack?.total !== 12 || p.result.pack.byDevice.mobile.bundles !== 3 || !p.evs.includes('cached')) throw new Error(`Fix the page's read: ${JSON.stringify(p).slice(0, 200)}`);
+    if ((await page.content()).includes(KEY) || JSON.stringify([d, p]).includes(KEY)) throw new Error('the key reached the page'); await page.close(); },
 };
 async function extension() { const s0 = Date.now(); const label = "the extension's background loads the shared modules, which answer as the server's";
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-ext-')); const ext = path.join(dir, 'ext'); let ctx = null; const fx = await fixtures();
@@ -336,7 +380,8 @@ async function extension() { const s0 = Date.now(); const label = "the extension
     steps.push({ label, ok: true, ms: Date.now() - s0 });
     for (const [k, name] of [['skill', 'the extension runs a skill in its sandbox (a Worker apart from the page, no network): its Optel reads through the background, which adds the key'],
       ['friction', 'friction read in the background from the page\'s Optel bundles, named from the page itself; the key never in the page'],
-      ['bridge', 'through the bridge: the site\'s map crawled in the tab; another site and the Optel key refused']]) {
+      ['bridge', 'through the bridge: the site\'s map crawled in the tab; another site and the Optel key refused'],
+      ['usage', 'the data view and Fix the page\'s read through the background, the key held there; the data view kept by the server with its findings']]) {
       const t0 = Date.now(); try { await OPS[k]({ sw, ctx, fx }); steps.push({ label: name, ok: true, ms: Date.now() - t0 }); } catch (e) { steps.push({ label: name, ok: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0] }); } }
   } catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); }
   finally { await ctx?.close().catch(() => {}); fx.srv.close(); await rm(dir, { recursive: true, force: true }); } }

@@ -58,7 +58,7 @@ const forwardedClaim = (req) => { const authorizations = [], values = [];
 const removeForwardedHeader = (req) => { const distinct = req.headersDistinct; delete req.headers[FORWARDED_HEADER]; delete distinct[FORWARDED_HEADER];
   for (let i = req.rawHeaders.length - 2; i >= 0; i -= 2) if (req.rawHeaders[i].toLowerCase() === FORWARDED_HEADER) req.rawHeaders.splice(i, 2); };
 
-export async function startServer({ auth, modules = [], profiles, llm: given, wrap = (h) => h, requestExtras = async () => ({}), routes = null, assets: assetDirs = [], headers: allow = [], forwarded = false, env = process.env, log = true } = {}) {
+export async function startServer({ auth, modules = [], profiles, llm: given, wrap = (h) => h, requestExtras = async () => ({}), routes = null, assets: assetDirs = [], headers: allow = [], forwarded = false, env = process.env, log = true, skillFetch = null } = {}) {
   const forwarding = forwardingOf(forwarded, env); if (forwarding.on && !forwarding.valid) throw new Error(forwarding.error);
   if (forwarding.on && auth?.forwarded !== true) throw new Error('forwarded needs an auth marked forwarded: true');
   const forwardingHashes = forwarding.on ? await forwardingDigests(forwarding.secrets) : []; const shownEnv = withoutForwarding(env, forwarding.names);
@@ -114,7 +114,7 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
       let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), from: req.headers.origin || '', ...(await requestExtras(req)) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         r = await handle(handed,
-        { store, db, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine }); }
+        { store, db, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine, ...(skillFetch ? { skillFetch } : {}) }); }
       catch (e) { console.error('[api]', p, e); return json(res, 500, { error: String(e?.message || e).slice(0, 300) }); }
       if (r.job) keep(r.job);
       // a page gone (reloaded) does not stop the answer: it is written to the end and kept

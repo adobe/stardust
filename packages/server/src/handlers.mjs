@@ -35,10 +35,10 @@ import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shap
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
-import { dataView } from './signals.mjs';
+import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
-import { skillOf, skillsKey, audiencesOf, evidenceOf } from './skills.mjs';
+import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillMissing } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -921,10 +921,15 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   // skills plugged into this page's site (skills.mjs): listed, installed (pinned to a commit), removed
-  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [] }); }
+  // a site's skills (the board's Usage data panel, its install screen): listed, installed and removed by anyone signed in on the site
+  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); return ok({ skills: (await ctx.store.get(skillsKey(e))) || [], site: `${e.org}/${e.site}` }); }
   if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
-    const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== k.id); list.push({ ...k, by: clip(ctx.user?.email || '', 120), at: now() }); await ctx.store.put(skillsKey(e), list.slice(-20)); return ok({ skills: list }); }
-  if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== String(body.id || '')); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
+    // its files must be there at that commit, where the browser will load them from, or it is not installed
+    const miss = await skillMissing(k, ctx.skillFetch || globalThis.fetch); if (miss) return err(`Not installed: ${miss.path} ${miss.why} in ${k.repo} at ${k.ref}.`, 422);
+    const r = installSkill((await ctx.store.get(skillsKey(e))) || [], k, { by: ctx.user?.name || ctx.user?.email || '', at: now() }); if (r.error) return err(r.error, 409);
+    await ctx.store.put(skillsKey(e), r.list); return ok({ skills: r.list, installed: k.id, replaced: r.replaced }); }
+  if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const had = (await ctx.store.get(skillsKey(e))) || []; const list = had.filter((x) => x.id !== String(body.id || ''));
+    if (list.length === had.length) return err('That skill is not installed on this site.', 404); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
   // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
   // (read-only telemetry, given to a signed-in creator of this site so the extension's background reads it: friction, evidence skills in its
   // sandbox). The background asks for it and keeps it; it never forwards this route for a page, so the key never reaches the page's world)
@@ -932,7 +937,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // comes from, and a page cannot say it is the extension, so a request from a page's origin is refused
   if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
     const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
-    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
   // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
   // take the place of the ones it gave before, and only those
@@ -978,6 +983,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
     const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
+  // the data view the creator's browser read (the extension's background, the key held there: BROWSER.md, step 3), checked and kept as the
+  // server's own read is: the page's data for the variants, and its findings
+  if (route === 'variants/data/keep') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+    const data = dataViewOf(body.data, src); if (!data) return err('No data view to keep.'); await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data);
+    const fs = await keepFindings(ctx, url, page.id, data); return ok({ data, findings: fs.length }); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
   // the page's sets of variants: this space's, then the ones shared from other spaces (their unfinished looks and blocks, before any code)
   if (route === 'variants') { const bad = needPage(); if (bad) return bad; const own = ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st);

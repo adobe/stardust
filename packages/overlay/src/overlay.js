@@ -188,6 +188,8 @@
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
   // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
+  // (what an extension answers when it has no such operation, or there is none: the server's path then)
+  const EXT_NOOP = /^(no extension|No such operation\.)$/;
   const extOp = (name, args = {}, onEvent = null) => (BR ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
@@ -1128,7 +1130,14 @@
     const sk = ev?.audiences?.skill; const r = ev?.audiences;
     if (r?.data) { await api('variants/audiences', { data: r.data }).catch(() => {}); PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvKnow(r.data); return; }
     if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`;
-    await stream('variants/data', { blocks: pvOrder() }, (ev) => { if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; });
+    // the data view: read by the extension's background (the key stays there), then checked and kept by the server; without the extension
+    // (or one without this operation) the server reads it, as it always did
+    const onData = (ev) => { if (!PV.on) return; if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; };
+    const viaExt = BR ? await extOp('data', { blocks: pvOrder() }, onData) : null; if (forwardedOut || !PV.on) return;
+    if (viaExt?.data) { const kept = await api('variants/data/keep', { data: viaExt.data }).catch((e) => ({ error: String(e?.message || e) })); data = kept?.data || null; if (!data) failed = { type: 'error', message: kept?.error || 'The usage data could not be kept.' }; }
+    else if (viaExt?.nokey) failed = viaExt.error ? { type: 'error', message: viaExt.error } : { type: 'error', code: 'nokey', domain: viaExt.domain, message: `There is no usage data key for ${viaExt.domain} yet.` };
+    else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) failed = { type: 'error', message: viaExt.error };
+    else await stream('variants/data', { blocks: pvOrder() }, onData);
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
@@ -1157,6 +1166,8 @@
   // What the creator knows about the visitors (their words, their files) and what to keep or avoid: in the Usage data panel, under the data,
   // read with every request for variants made on the board. With usage data its groups (or the audiences skill's) are there to start from.
   function pvKnow(data, failed = null) { const host = PV.knowEl; if (!host) return;
+    // (read again, after a skill is added: what the creator typed stays)
+    const was = { know: host.querySelector('.know'), keep: host.querySelector('.keep')?.value || '' };
     const worth = (data?.audiences || []).filter((a) => a.id !== 'none' && !a.lowSample && a.share >= 0.03).slice(0, 6);
     const line = (a, few) => { const clicks = (a.topClicks || []).filter((c) => pvClickOk(c.label)).slice(0, 3); return `- ${a.label}${few && a.lowSample ? ' (few)' : ''}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${clicks.length ? `; top clicks: ${clicks.map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`; };
     // no audience large and certain enough: said, with the few there are as a start, marked as few
@@ -1184,12 +1195,71 @@
       found.querySelectorAll('input').forEach((i) => { i.onchange = () => { if (i.checked) PV.evPicked.add(i.dataset.f); else PV.evPicked.delete(i.dataset.f); }; }); };
     const addFiles = (list) => { if (list.length) attachFiles(T, list, 20, drawFiles); };
     host.querySelector('.attach').onclick = () => pick.click(); pick.onchange = () => { addFiles([...pick.files]); pick.value = ''; };
-    const know = host.querySelector('.know'); know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
+    const know = host.querySelector('.know'); if (was.know?.dataset.edited) { know.value = was.know.value; know.dataset.edited = '1'; } host.querySelector('.keep').value = was.keep;
+    know.addEventListener('input', () => { know.dataset.edited = '1'; }); know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
     know.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); }); know.addEventListener('drop', (e) => { const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length) return; e.preventDefault(); addFiles(fl); });
     host.querySelector('.sl-pv-connect .link')?.addEventListener('click', (e) => { const p = e.target.closest('p'); p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: its key</span><span class="sl-pv-row"><input type="password" autocomplete="off" aria-label="Usage data key"><button type="button">Connect</button></span>`;
       const inp = p.querySelector('input'); inp.focus(); p.querySelector('button').onclick = async () => { const r = await api('optel/key', { domain: failed?.domain, key: inp.value.trim() }).catch((x) => ({ error: String(x) })); if (r?.error) return toast(r.error, 5000); pvData(); }; });
     PV.know = () => ({ context: [know.value.trim(), host.querySelector('.keep').value.trim() ? `Keep or avoid: ${host.querySelector('.keep').value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], refsAs: refsAsOf(S.attach[T.id], 'variants'), findings: [...(PV.evPicked || [])], pending: attached().some((f) => f.pending) });
     drawFiles(); }
+  // Evidence skills (DESIGNER.md, decided 1 and 2): the site's own ways of reading evidence into findings, on an install screen of their
+  // own in the Usage data panel. Anyone signed in on the site adds one (a GitHub repository pinned to a commit, its files: skills.mjs
+  // skillOf), sees the ones there and removes one. They run in the extension's sandbox each time the usage data is read.
+  const SK_KINDS = {
+    evidence: { slot: 'evidence', kind: 'browser-module', says: 'A browser module: it reads what your team knows (a survey, a report, Optel) and returns findings. Up to 4 run on a page.',
+      files: [['module', 'Module', 'skills/survey/run.js', 'The file that exports run({ page, optel }).']] },
+    audiences: { slot: 'audiences', kind: 'optel-cohorts', says: 'An Optel cohorts skill: it sizes who visits the page. One per site: a new one takes the place of the one there.',
+      files: [['client', 'Optel client', 'optel-client.js', ''], ['size', 'Sizing', 'scripts/size-core.js', ''], ['rules', 'Rules', 'engine/cohort-rules.js', 'Its client, sizing function and rules, as paths in the repository.']] } };
+  const skDate = (at) => { const d = new Date(at); return Number.isNaN(+d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+  // a GitHub or jsDelivr address of a skill's file, as its repository, commit and path
+  const skFromUrl = (v) => { const m = /github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob|commit)\/([0-9a-f]{7,40})(?:\/([^?#]+))?)?\/?(?:[?#].*)?$/i.exec(v) || /cdn\.jsdelivr\.net\/gh\/([\w.-]+)\/([\w.-]+)@([0-9a-f]{7,40})(?:\/([^?#]+))?/i.exec(v);
+    return m ? { repo: `${m[1]}/${m[2]}`, ref: m[3] || '', path: m[4] || '' } : null; };
+  // the panel's line about them: a button to their screen, its words below
+  async function pvSkills(list) { const host = CV.nav?.querySelector('.sl-pg-skills'); if (!host) return;
+    if (list) PV.skills = list; else { const r = await api('skills', {}).catch(() => null); if (forwardedOut || !CV.nav) return; PV.skills = r?.skills || []; }
+    const n = PV.skills.length;
+    host.innerHTML = `<section><h4>Evidence skills</h4><button type="button" class="sec sk-open">${n ? 'Evidence skills' : 'Add a skill'}</button><p class="muted">${n ? esc(`${n} on this site: ${PV.skills.map((x) => x.label || x.id).join(', ')}`) : 'Your team\'s own way of reading evidence into findings, from a GitHub repository.'}</p></section>`;
+    host.querySelector('.sk-open').onclick = () => pvInstall(true); }
+  // the install screen, in place of the panel's usage data; back to it reads the usage data again when a skill came or went
+  function pvInstall(on) { const nav = CV.nav; if (!nav) return; nav.classList.toggle('installing', on); nav.querySelector('.hd b').textContent = on ? 'Evidence skills' : 'Usage data';
+    nav.querySelector('.hd .back').hidden = !on; nav.querySelector('.sl-pg-install').hidden = !on; nav.querySelector('.ls').hidden = on;
+    if (on) { pvInstallDraw(); nav.querySelector('.sl-pg-install input')?.focus(); return; }
+    nav.querySelector('.sl-pg-install').innerHTML = ''; pvSkills(PV.skills); if (PV.skillsChanged) { PV.skillsChanged = false; if (PV.dataEl) PV.dataEl.innerHTML = '<p class="muted">Reading this page\'s usage data…</p>'; pvData(); } }
+  function pvInstallDraw(msg = null) { const scr = CV.nav?.querySelector('.sl-pg-install'); if (!scr) return; const list = PV.skills || []; const was = PV.skForm || { as: 'evidence' }; const K = SK_KINDS[was.as];
+    scr.innerHTML = `<section class="sk-have"><h4>On this site</h4>${list.length ? `<ul class="sk-list">${list.map((k) => `<li><div><b>${esc(k.label || k.id)}</b><span>${k.slot === 'audiences' ? 'Audiences' : 'Evidence'} · ${esc(k.repo)} at ${esc(String(k.ref).slice(0, 7))}</span>${k.by || k.at ? `<span>Added${k.by ? ` by ${esc(k.by)}` : ''}${skDate(k.at) ? ` on ${esc(skDate(k.at))}` : ''}</span>` : ''}</div><button type="button" class="ib" data-rm="${esc(k.id)}" aria-label="Remove ${esc(k.label || k.id)}" data-tip="Remove" data-tip-align="end">${bdSvg('trash')}</button></li>`).join('')}</ul>`
+      : '<p class="muted">None yet. A skill added here runs in your browser, apart from the page, each time the usage data is read; what it finds goes with your requests as findings.</p>'}</section>
+      <section class="sk-add"><h4>Add a skill</h4><div class="sk-seg" role="radiogroup" aria-label="What it brings">${Object.keys(SK_KINDS).map((k) => `<button type="button" role="radio" aria-checked="${k === was.as}" class="${k === was.as ? 'on' : ''}" data-as="${k}">${k === 'evidence' ? 'Evidence' : 'Audiences'}</button>`).join('')}</div><p class="muted">${esc(K.says)}</p>
+      <label class="sk-f"><span>Repository</span><input name="repo" autocomplete="off" spellcheck="false" placeholder="owner/name"><small>On GitHub. Paste the address of its file at a commit and the rest fills in.</small></label>
+      <label class="sk-f"><span>Commit</span><input name="ref" autocomplete="off" spellcheck="false" placeholder="3f2a9c1"><small>The skill runs as it is at this commit, until you pin another.</small></label>
+      ${K.files.map(([k, name, ph, help]) => `<label class="sk-f"><span>${esc(name)}</span><input name="file-${k}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}">${help ? `<small>${esc(help)}</small>` : ''}</label>`).join('')}
+      <label class="sk-f"><span>Name</span><input name="label" autocomplete="off" placeholder="As people will see it"></label>
+      ${msg ? `<p class="sk-msg${msg.error ? ' err' : ''}" role="${msg.error ? 'alert' : 'status'}">${msg.error ? bdSvg('alert') : ''}<span>${esc(msg.error || msg.text)}</span></p>` : ''}
+      <button type="button" class="pri sk-go">${bdSvg('plus')}Install</button></section>`;
+    const field = (n) => scr.querySelector(`input[name="${n}"]`); for (const [n, v] of Object.entries(was.values || {})) if (field(n)) field(n).value = v;
+    const values = () => Object.fromEntries([...scr.querySelectorAll('.sk-add input')].map((i) => [i.name, i.value.trim()]));
+    const go = scr.querySelector('.sk-go'); const ready = () => { const v = values(); const miss = [!v.repo && 'the repository', !v.ref && 'its commit', K.files.some(([k]) => !v[`file-${k}`]) && (K.files.length > 1 ? 'its files' : 'its module')].filter(Boolean);
+      go.disabled = miss.length > 0; if (miss.length) go.dataset.tip = `Fill in ${miss.join(', ').replace(/, ([^,]*)$/, ' and $1')} first`; else delete go.dataset.tip; PV.skForm = { as: was.as, values: v }; };
+    scr.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.matches('input') && !go.disabled) go.click(); });
+    scr.querySelectorAll('.sk-add input').forEach((i) => { i.oninput = ready; });
+    // (an address pasted, or left, in the repository field: split into the repository, its commit and the file)
+    const fromUrl = () => { const u = skFromUrl(field('repo').value); if (!u) return; field('repo').value = u.repo; if (u.ref) field('ref').value = u.ref;
+      if (u.path && /\.m?js$/.test(u.path)) { const k = K.files.find(([f]) => !field(`file-${f}`).value)?.[0] || K.files[0][0]; field(`file-${k}`).value = u.path; } ready(); };
+    field('repo').addEventListener('paste', () => setTimeout(fromUrl, 0)); field('repo').addEventListener('change', fromUrl);
+    scr.querySelectorAll('.sk-seg button').forEach((b) => { b.onclick = () => { PV.skForm = { as: b.dataset.as, values: values() }; pvInstallDraw(); }; });
+    // removing asks once: the first click turns the icon into the word, a second click within a few seconds removes it
+    scr.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = async () => { const k = list.find((x) => x.id === b.dataset.rm);
+      if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Remove'; b.dataset.tip = `Click again to remove ${k?.label || b.dataset.rm}`; clearTimeout(b._t);
+        b._t = setTimeout(() => { if (!b.isConnected) return; b.classList.remove('sure'); b.innerHTML = bdSvg('trash'); b.dataset.tip = 'Remove'; }, 4000); return; }
+      clearTimeout(b._t); b.disabled = true;
+      const r = await api('skills/remove', { id: b.dataset.rm }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+      if (r?.skills) { PV.skills = r.skills; PV.skillsChanged = true; } pvInstallDraw(r?.error ? { error: r.error } : { text: `Removed ${k?.label || b.dataset.rm}.` }); }; });
+    go.onclick = async () => { const v = values(); go.disabled = true; const skill = { slot: K.slot, kind: K.kind, repo: v.repo, ref: v.ref.toLowerCase(), ...(v.label ? { label: v.label } : {}), files: Object.fromEntries(K.files.map(([k]) => [k, v[`file-${k}`].replace(/^\/+/, '')])) };
+      const r = await api('skills/install', { skill }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+      if (!r?.skills) { pvInstallDraw({ error: r?.error || 'It could not be installed.' }); return; }
+      const name = r.skills.find((x) => x.id === r.installed)?.label || r.installed; const gone = (r.replaced || []).filter((x) => x !== r.installed);
+      PV.skills = r.skills; PV.skillsChanged = true; PV.skForm = { as: was.as }; pvInstallDraw({ text: `Installed ${name}${gone.length ? `, in place of ${gone.join(', ')}` : ''}: it runs when you go back to the usage data.` }); };
+    ready(); }
+  window.__slPvInstall = (on) => pvInstall(on !== false); // for tests
   // how many a request asks for ("3 variants", "two takes"); a request for variants with no number: one for each audience; a change: one
   const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
   const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
@@ -3566,12 +3636,16 @@
       if (!src.hasKey) { const ok = await askKey(src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return startCard(''); } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
       const dev = RD.dev; put(`Reading ${src.domain}: the real visits to this page on ${devName(dev)}`, 'now');
       let pack = null; let fail = null;
-      await stream('optel/read', { force: !!force }, (ev) => {
+      // the read: by the extension's background (the key stays there); without the extension (or one without this operation), by the server
+      const onRead = (ev) => {
         if (ev.type === 'progress') last(ev.unit === 'hour' ? `Reading ${src.domain} hour by hour: day ${ev.days}, ${ev.done} of ${ev.total} hours${ev.views ? `, ${ev.views.toLocaleString('en-US')} views so far` : ''}` : `Pulling ${ev.days} days of visits: ${ev.done} of ${ev.total} days`, 'now');
         else if (ev.type === 'widen') put(`Only ${ev.views} views in 30 days: widening to 90`, 'now');
         else if (ev.type === 'cached') put('Using the visits pulled in the last hours', '');
         else if (ev.type === 'pack') pack = ev.pack;
-        else if (ev.type === 'error') fail = ev.message === 'nokey' ? 'No domain key for this site.' : ev.message; }); if (forwardedOut) { RD.busy = false; return; }
+        else if (ev.type === 'error') fail = ev.message === 'nokey' ? 'No domain key for this site.' : ev.message; };
+      const viaExt = BR ? await extOp('pack', { force: !!force }, onRead) : null; if (forwardedOut) { RD.busy = false; return; }
+      if (viaExt?.pack) pack = viaExt.pack; else if (viaExt?.nokey) fail = viaExt.error || 'No domain key for this site.'; else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) fail = viaExt.error;
+      else await stream('optel/read', { force: !!force }, onRead); if (forwardedOut) { RD.busy = false; return; }
       if (fail) throw new Error(fail); if (!pack?.byDevice) throw new Error('No visits came back.');
       const all = pack; pack = { ...all.byDevice[dev], domain: all.domain, path: all.path, days: all.days }; const other = all.byDevice[dev === 'mobile' ? 'desktop' : 'mobile'];
       lines.forEach((l) => { l.cls = 'done'; });
@@ -4304,6 +4378,45 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-log a{color:#c4d0ff}
 .sl-pg-panel .sl-pv-log li.done{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb;font-size:13px}
 .sl-pg-panel p.sl-pg-empty{margin:12px 14px}
+.sl-pg-panel .hd .ib[hidden],.sl-pg-panel .ls[hidden],.sl-pg-panel .sl-pg-install[hidden]{display:none}
+.sl-pg-panel .hd .ib.back{margin-left:-6px}
+.sl-pg-panel .sl-pg-install{flex:1;overflow:auto;padding:0 0 12px}
+.sl-pg-panel .sl-pg-install section:first-child{border-top:0}
+.sl-pg-panel button.sec,.sl-pg-panel button.pri{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:9px;font:600 13px/1 var(--bd-font);cursor:pointer;position:relative}
+.sl-pg-panel button.sec{margin-top:2px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);color:#f2f4fb}
+.sl-pg-panel button.sec:hover{background:rgba(180,196,255,.14)}
+.sl-pg-panel button.pri{margin-top:14px;background:#4f69f2;color:#fff}
+.sl-pg-panel button.pri:hover{background:#3550d8}
+.sl-pg-panel button.pri svg{width:15px;height:15px}
+.sl-pg-panel button:is(.sec,.pri):focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
+.sl-pg-panel button.pri:disabled{opacity:.45;cursor:default;background:#4f69f2}
+.sl-pg-panel .sl-pg-skills .muted{margin-top:8px}
+.sl-pg-panel ul.sk-list{list-style:none;margin:0 -14px;padding:0}
+.sl-pg-panel .sk-list li{display:flex;align-items:flex-start;gap:8px;padding:9px 8px 9px 14px;border-top:1px solid rgba(180,196,255,.16)}
+.sl-pg-panel .sk-list li>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sl-pg-panel .sk-list b{font:600 13px/1.35 var(--bd-font);color:#f2f4fb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-pg-panel .sk-list span{font:400 12px/1.4 var(--bd-font);color:#aeb7da;overflow-wrap:anywhere}
+.sl-pg-panel .sk-list .ib{all:unset;box-sizing:border-box;position:relative;flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:#aeb7da}
+.sl-pg-panel .sk-list .ib.sure{width:auto;padding:0 10px;background:rgba(255,180,168,.16);color:#ffb4a8;font:600 12px/28px var(--bd-font)}
+.sl-pg-panel .sk-list .ib:hover{background:rgba(180,196,255,.10);color:#f2f4fb}
+.sl-pg-panel .sk-list .ib:focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
+.sl-pg-panel .sk-list .ib:disabled{opacity:.45}
+.sl-pg-panel .sk-list .ib svg{width:16px;height:16px}
+.sl-pg-panel .sk-seg{display:flex;height:32px;padding:2px;box-sizing:border-box;border-radius:9px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.18)}
+.sl-pg-panel .sk-seg button{all:unset;flex:1;box-sizing:border-box;height:28px;border-radius:7px;text-align:center;cursor:pointer;color:#aeb7da;font:600 12px/28px var(--bd-font)}
+.sl-pg-panel .sk-seg button:hover{color:#f2f4fb;background:rgba(180,196,255,.12)}
+.sl-pg-panel .sk-seg button.on{color:#151e42;background:#fff}
+.sl-pg-panel .sk-seg button:focus-visible{outline:2px solid #4f69f2;outline-offset:1px}
+.sl-pg-panel .sk-seg+.muted{margin:8px 0 2px}
+.sl-pg-panel label.sk-f{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+.sl-pg-panel label.sk-f>span{font:400 12px/1.35 var(--bd-font);color:#aeb7da}
+.sl-pg-panel label.sk-f>small{font:400 12px/1.4 var(--bd-font);color:#aeb7da}
+.sl-pg-panel label.sk-f input{all:unset;box-sizing:border-box;display:block;width:100%;height:34px;padding:0 11px;border-radius:0;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);transition:box-shadow .12s;color:#f2f4fb;font:400 13px/34px var(--bd-font);caret-color:#ffd98a}
+.sl-pg-panel label.sk-f input::placeholder{color:#737ea9}
+.sl-pg-panel label.sk-f input:hover{box-shadow:inset 0 0 0 1px rgba(180,196,255,.42)}
+.sl-pg-panel label.sk-f input:focus{outline:none;box-shadow:inset 0 0 0 1px #4f69f2,0 0 0 3px rgba(79,105,242,.30)}
+.sl-pg-panel p.sk-msg{display:flex;gap:6px;align-items:flex-start;margin:14px 0 0;font:400 12px/1.4 var(--bd-font);color:#f2f4fb}
+.sl-pg-panel p.sk-msg svg{flex:none;width:15px;height:15px;color:#ff9b8f}
 .sl-pv-why{position:fixed;z-index:2147482998;right:24px;top:calc(var(--cv-top,46px) + 16px);width:min(360px,calc(100vw - 48px));max-height:calc(100vh - 120px);overflow:auto;box-sizing:border-box;padding:16px;border-radius:12px;background:#1d2a63;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 34px rgba(13,19,48,.26);color:#f2f4fb;font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left}
 .sl-pv-why h3{all:unset;display:block;margin:0 28px 6px 0;font:700 17px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.01em}
 .sl-pv-why h4{all:unset;display:block;margin:12px 0 4px;font:400 12px/1.35 -apple-system,BlinkMacSystemFont,sans-serif;color:#aeb7da}
@@ -4603,6 +4716,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     full: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
     page: '<path d="M6.5 3.5h7.5l4.5 4.5v12a.5.5 0 0 1-.5.5h-11.5a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.5 3.5V8h5M9 12.5h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    back: '<path d="M19 12H5.5m0 0 5.5-5.5M5.5 12l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
     send: '<path d="M12 18.5V6m0 0-5 5m5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     data: '<path d="M5 19.5V13M10 19.5V9M15 19.5v-5M20 19.5V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
     log: '<path d="M8.5 7h11M8.5 12h11M8.5 17h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4.8" cy="7" r="1.1" fill="currentColor"/><circle cx="4.8" cy="12" r="1.1" fill="currentColor"/><circle cx="4.8" cy="17" r="1.1" fill="currentColor"/>',
@@ -5041,8 +5155,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData(); }
   // its two panels over the board: the usage data (and what the creator knows) on the left, the run's log on the right
   function pvPanels() { const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
-    nav.innerHTML = `<div class="hd"><b>Usage data</b><button type="button" class="ib" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><div class="sl-pg-know"></div></div>`;
-    document.body.append(nav); CV.nav = nav; PV.dataEl = nav.querySelector('.sl-pv-data'); PV.knowEl = nav.querySelector('.sl-pg-know'); nav.querySelector('.hd .ib').onclick = () => cvNavSet(false);
+    nav.innerHTML = `<div class="hd"><button type="button" class="ib back" aria-label="Back to usage data" data-tip="Back to usage data" data-tip-align="start" hidden>${bdSvg('back')}</button><b>Usage data</b><button type="button" class="ib close" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><div class="sl-pg-know"></div><div class="sl-pg-skills"></div></div><div class="sl-pg-install" hidden></div>`;
+    document.body.append(nav); CV.nav = nav; PV.dataEl = nav.querySelector('.sl-pv-data'); PV.knowEl = nav.querySelector('.sl-pg-know'); nav.querySelector('.hd .close').onclick = () => cvNavSet(false); nav.querySelector('.hd .back').onclick = () => pvInstall(false); pvSkills();
     const run = document.createElement('aside'); run.className = `sl-cv-props sl-pg-panel${cvPropsOpen() ? '' : ' shut'}`; run.dataset.slChrome = ''; run.setAttribute('aria-label', 'The run');
     run.innerHTML = `<div class="hd"><b>The run</b><button type="button" class="ib" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="sl-pv-card" hidden></div><ul class="sl-pv-log" aria-live="polite"></ul><p class="muted sl-pg-empty">Ask for variants of the page, or of a variant you select: what Stardust does shows here.</p>`;
     document.body.append(run); CV.props = run; run.querySelector('.hd .ib').onclick = () => cvPropsSet(false); if (cvPropsOpen()) host.setAttribute('data-props', ''); }

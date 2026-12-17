@@ -45,4 +45,5 @@ const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'bas
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
-await startServer({ llm: fake, profiles: { pages: [DIRECT] }, routes });
+// a skill's files are checked where the browser loads them from: the smoke's made-up skills are there
+await startServer({ llm: fake, profiles: { pages: [DIRECT] }, routes, skillFetch: async () => new Response(null, { status: 200 }) });

@@ -34,16 +34,37 @@ const BARE = /^(a|button|nav|header|footer|main|div|span|li|ul|ol|section|articl
 export const clickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
   && !/\.(png|jpe?g|svg|gif|webp|ico)(\?|$)/i.test(s) && !/\.(sc|css|jsx|emotion)-[a-z0-9]+|[#.][a-z]*-?[0-9a-f]{6,}\b/.test(s); };
 export const skillsKey = (site) => `skills:${site.org}/${site.site}`;
-// a skill as installed for a site, checked: { id, slot, kind, repo, ref, label, files: { client, size, rules } | { module } }, else { error }
+// a skill as installed for a site, checked: { id, slot, kind, repo, ref, label, files: { client, size, rules } | { module } }, else { error }.
+// Its id, when not given, is made from its name (else its repository's): what the install screen asks for is what a person knows.
+const idFrom = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 41).replace(/-+$/, '');
 export function skillOf(x) {
   if (!x || typeof x !== 'object') return { error: 'No skill.' };
-  if (!ID.test(x.id || '')) return { error: 'A skill needs an id: lowercase words joined by hyphens.' };
+  const id = x.id ? String(x.id) : idFrom(x.label) || idFrom(String(x.repo || '').split('/')[1]);
+  if (!ID.test(id)) return { error: 'A skill needs an id: lowercase words joined by hyphens.' };
   if (!SLOTS.includes(x.slot)) return { error: `A skill plugs into one of: ${SLOTS.join(', ')}.` };
   if (!KINDS.includes(x.kind)) return { error: `A skill runs as one of: ${KINDS.join(', ')}.` };
   if (x.kind === 'optel-cohorts' && x.slot !== 'audiences') return { error: 'An optel-cohorts skill plugs into the audiences slot.' };
+  // (the audiences slot runs the cohorts kind only: a browser module installed there would never run)
+  if (x.kind === 'browser-module' && x.slot !== 'evidence') return { error: 'A browser module plugs into the evidence slot.' };
   if (!REPO.test(x.repo || '') || !REF.test(x.ref || '')) return { error: 'A skill comes from a GitHub repository (owner/name) pinned to a commit.' };
   const files = x.files && typeof x.files === 'object' ? x.files : {}; for (const k of FILES[x.kind]) if (!FILE.test(files[k] || '') || files[k].includes('..')) return { error: `The skill's ${k} file is a path in its repository.` };
-  return { id: x.id, slot: x.slot, kind: x.kind, repo: x.repo, ref: x.ref, label: clip(x.label || x.id, 80), files: Object.fromEntries(FILES[x.kind].map((k) => [k, files[k]])) };
+  return { id, slot: x.slot, kind: x.kind, repo: x.repo, ref: x.ref, label: clip(x.label || id, 80), files: Object.fromEntries(FILES[x.kind].map((k) => [k, files[k]])) };
+}
+// How many of each slot run on a page (the extension's evidence operation): one audiences skill, up to four evidence skills.
+export const RUNS = { audiences: 1, evidence: 4 };
+// A checked skill added to a site's list (skillOf first), as the install screen adds it: the same id again takes its own place (a new
+// commit); a second audiences skill takes the first one's place (only one sizes the audiences); a fifth evidence skill is refused, since it
+// would not run. { list, replaced: [ids] } or { error }
+// each of a skill's files, at its commit, where the browser will load it from (jsDelivr): the first one that is not there, with why; else null
+export async function skillMissing(sk, get = globalThis.fetch) { for (const f of Object.values(sk.files || {})) { const u = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/${f}`; let r = null;
+  try { r = await get(u, { method: 'HEAD' }); } catch { return { path: f, why: 'could not be reached' }; } if (!r?.ok) return { path: f, why: r?.status === 404 ? 'is not there' : `answered ${r?.status}` }; } return null; }
+
+export function installSkill(list, sk, { by = '', at = '' } = {}) {
+  const have = (Array.isArray(list) ? list : []).filter((x) => x?.id !== sk.id); const replaced = (list || []).some((x) => x?.id === sk.id) ? [sk.id] : [];
+  const same = have.filter((x) => x.slot === sk.slot);
+  if (sk.slot === 'evidence' && same.length >= RUNS.evidence) return { error: `A page runs up to ${RUNS.evidence} evidence skills: remove one of ${same.map((x) => x.label || x.id).join(', ')} first.` };
+  const out = sk.slot === 'audiences' ? have.filter((x) => x.slot !== 'audiences') : have; if (sk.slot === 'audiences') replaced.push(...same.map((x) => x.id));
+  return { list: [...out, { ...sk, by: clip(by, 120), at: clip(at, 40) }], replaced };
 }
 // where the extension's sandbox loads a skill's files from: its repository at the pinned commit, as jsDelivr serves GitHub
 export const skillBase = (sk, cdn = 'https://cdn.jsdelivr.net/gh/') => `${cdn}${sk.repo}@${sk.ref}/`;
