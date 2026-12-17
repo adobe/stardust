@@ -16,8 +16,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { actionsOf, splitOf, runsOf, blockSaid } from '../src/define.mjs';
 import { readInput, decide } from '../src/intake.mjs';
+import { requestName } from '../src/designer.mjs';
 import { packOf } from '../src/optel-pack.mjs';
-import { makeCtx, post, PID } from './helpers.mjs';
+import { makeCtx, post, PID, THREADS_KEY } from './helpers.mjs';
 
 const src = { kind: 'optel', id: 'www.example.com/loans' };
 const F = { traffic: { id: 'f_traffic01', source: src, kind: 'traffic', says: '10000 views (100 sampled)', where: { page: '/loans' }, strength: 'measured', numbers: [{ name: 'views', value: 10000, of: 'the page', sampled: 100 }] },
@@ -54,6 +55,7 @@ describe('findings as suggested actions', () => {
     const fixed = { id: 'f_fix00001', source: { kind: 'optel', id: 'fix-the-page', label: 'Real Usage Data' }, kind: 'friction', says: 'Form out of reach: 12% reach the form.', where: { page: '/loans', part: 'section 3' }, strength: 'estimated' };
     const out = actionsOf([...ALL, fixed], { pid: 'p1', page: '/loans', issues, route: route() }); const mine = out.filter((a) => a.issue);
     assert.equal(mine.length, 1); assert.equal(mine[0].does, 'Move the form up beside the hero.'); assert.equal(mine[0].because, 'Form out of reach: 12% reach the form.'); assert.deepEqual(mine[0].where, { page: '/loans', selector: 'main > .form' }); assert.equal(mine[0].side, 'page');
+    assert.deepEqual(actionsOf(ALL, { pid: 'p1', page: '/loans', issues: [{ ...issues[0], block: 'cards' }], route: route() }).find((x) => x.issue).where, { page: '/loans', block: 'cards', selector: 'main > .form' }, 'with the block its section holds, when the read says');
     assert.ok(!out.some((a) => !a.issue && a.findings.some((f) => f.id === 'f_fix00001'))); assert.ok(actionsOf([...ALL, fixed], { pid: 'p1' }).some((a) => a.findings.some((f) => f.id === 'f_fix00001')), 'with no open issue it is an opportunity as any finding'); });
 });
 
@@ -76,6 +78,8 @@ describe('what goes into the page itself, and what becomes a variant', () => {
     ['the person made a change for everyone a variant: the other goes into the page alone', [a('a', { forced: 'variant' }), a('b')], { a: ['variant', 'chosen'], b: ['page', 'everyone'] }],
     ['a change the person put into the page, and another of the same block: the other is a variant', [a('a', { forced: 'page' }), a('b')], { a: ['page', 'chosen'], b: ['variant', 'competes'] }],
     ['two whole-page changes of one kind compete; an issue elsewhere does not', [a('a', { where: { page: '/loans' }, aim: 'other' }), a('b', { where: { page: '/loans' }, aim: 'other' }), a('c', { where: { page: '/loans', selector: 'main > .form' }, aim: 'issue' })], { a: ['variant', 'competes'], b: ['variant', 'competes'], c: ['page', 'everyone'] }],
+    ['an issue of the page pinned to the section that holds a block, and a change of that block: they compete', [a('a'), a('b', { issue: true, aim: 'issue', where: { page: '/loans', block: 'hero', selector: 'main > div:nth-child(1)' } })], { a: ['variant', 'competes'], b: ['variant', 'competes'] }],
+    ['the same, one of them moved into the page by the person: it stays there, the other is a variant', [a('a'), a('b', { issue: true, aim: 'issue', forced: 'page', where: { page: '/loans', block: 'hero', selector: 'main > div:nth-child(1)' } })], { a: ['variant', 'competes'], b: ['page', 'chosen'] }],
     ['nothing ticked: nothing', [], {}]];
   for (const [name, ticked, want] of CASES) test(name, () => { const s = splitOf(ticked); assert.deepEqual(Object.fromEntries(Object.entries(s.sides).map(([id, x]) => [id, [x.side, x.why]])), want);
     assert.deepEqual([...s.page, ...s.variants, ...s.blocks].sort(), ticked.map((x) => x.id).sort(), 'every ticked action is on one side'); });
@@ -85,8 +89,9 @@ describe('what goes into the page itself, and what becomes a variant', () => {
   test('"Do these": one changed page for the page\'s side, the variants in one run, a block fix apart; each named by the action\'s own words', () => {
     const ticked = [a('a', { says: 'Say plainly what the loan costs.', findings: [{ id: 'f_1' }] }), a('b', { where: cards, findings: [{ id: 'f_2' }] }), a('c', { who, says: 'Lead with the calculator.' }), a('d', { who: { label: 'Desktop visitors from Google ads' } }), a('e', { output: 'block', where: { page: '/loans', block: 'faq' } })];
     const runs = runsOf(ticked); assert.deepEqual(runs.map((r) => r.output), ['changed-page', 'variants', 'block']);
-    assert.equal(runs[0].name, 'Say plainly what the loan costs; Change b'); assert.equal(runs[0].text, 'Change this page, all of these together, in one changed page:\n1. Say plainly what the loan costs.\n2. Change b.'); assert.deepEqual(runs[0].findings, ['f_1', 'f_2']);
-    assert.equal(runs[1].n, 2); assert.deepEqual(runs[1].names, ['Lead with the calculator.', 'Change d.']); assert.match(runs[1].text, /^Make 2 variants of this page, one for each of these, each tested against the page:\n1\. For phone visitors from Facebook ads: Lead with the calculator\.\n2\. For desktop visitors from Google ads: Change d\.$/);
+    assert.equal(runs[0].name, 'Say plainly what the loan costs; Change b'); assert.equal(runs[0].text, 'Say plainly what the loan costs; Change b.\n\nAll of these together, in one changed page:\n1. Say plainly what the loan costs.\n2. Change b.');
+    assert.equal(requestName(runs[0].text), runs[0].name, 'what it makes is called by the actions\' own words (the request\'s first line)'); assert.equal(requestName(runsOf([a('a', { says: 'Say plainly what the loan costs.' })])[0].text), 'Say plainly what the loan costs'); assert.deepEqual(runs[0].findings, ['f_1', 'f_2']);
+    assert.equal(runs[1].n, 2); assert.equal(runs[1].audience, undefined, 'several variants: each keeps its own group'); assert.equal(runsOf([a('c', { who })])[0].audience, 'Phone visitors from Facebook ads', 'one variant for an audience: the run is told who it is for'); assert.deepEqual(runs[1].names, ['Lead with the calculator.', 'Change d.']); assert.match(runs[1].text, /^Make 2 variants of this page, one for each of these, each tested against the page:\n1\. For phone visitors from Facebook ads: Lead with the calculator\.\n2\. For desktop visitors from Google ads: Change d\.$/);
     assert.equal(runs[2].block, 'faq'); assert.equal(runs[2].text, 'Change e. For the faq block on every page that uses it.');
     assert.equal(runsOf([a('a')])[0].text, 'Change a.'); assert.equal(runsOf([a('c', { who })])[0].text, 'Make a variant of this page, tested against it. For phone visitors from Facebook ads: Change c.');
     // (the words a run is given route to its output: act or ask reads them as the server routed them)
@@ -113,5 +118,13 @@ describe('the routes', () => {
     const kept = await memoryIntents(ctx); assert.deepEqual(kept.filter((i) => i.status === 'chosen').map((i) => i.says).sort(), [stop.does, 'Open with the programme for people coming from the ad.'].sort());
     assert.ok((await post(ctx, 'define/actions', {})).body.actions.filter((x) => x.chosen).length === 2, 'asked for: marked so, still there');
     assert.equal((await post(ctx, 'define/do', { ticked: [] })).status, 400); assert.equal(PID.length > 0, true); });
+});
+describe('a page\'s open issues among its suggested actions', () => {
+  test('define/actions lists an open issue with the move it suggests and the block its section holds; a resolved one, or one that is working, is not listed', async () => {
+    const issue = (id, o = {}) => ({ id, sourceId: `issue:${id}`, kind: 'issue', device: 'desktop', status: 'red', selector: 'main > div:nth-child(1)', fix: true, title: 'Nobody taps the hero', fixText: 'Bring the rates up into the hero', createdAt: '2026-12-01T10:00:00.000Z', resolved: false, entries: [{ id: `e_${id}`, author: 'optel', text: '0% of views click in the hero.', at: '2026-12-01T10:00:00.000Z' }], ...o });
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [issue('t_1'), issue('t_2', { resolved: true, title: 'Done' }), issue('t_3', { status: 'green', fix: false, title: 'Works' })], [`optelread:${PID}:desktop`]: { sections: [{ n: 1, sel: 'main > div:nth-child(1)', block: 'hero' }] } } });
+    const { actions } = (await post(ctx, 'define/actions', {})).body; assert.equal(actions.length, 1);
+    assert.equal(actions[0].does, 'Bring the rates up into the hero.'); assert.equal(actions[0].because, 'Nobody taps the hero: 0% of views click in the hero.'); assert.deepEqual(actions[0].where, { page: '/attend', block: 'hero', selector: 'main > div:nth-child(1)' }); assert.equal(actions[0].side, 'page');
+    const done = (await post(ctx, 'define/do', { ticked: [{ id: actions[0].id }] })).body; assert.deepEqual(done.runs.map((r) => [r.output, r.text, r.intents.length]), [['changed-page', 'Bring the rates up into the hero.', 1]]); });
 });
 async function memoryIntents(ctx) { const { memoryFor } = await import('../src/memorydb.mjs'); return memoryFor(ctx).intents(PID); }
