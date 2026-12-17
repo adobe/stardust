@@ -423,9 +423,12 @@ describe('not broken by default', async () => {
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero', 'cards', 'header'], design: { state: 'read' } }), []);
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: [], blocks: ['header', 'footer'], design: { state: 'none' } }), [], 'no blocks of its own to draw');
     assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' } }), [], 'a design system unread for want of a token: said, no stop');
-    assert.match(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' }, requireDesign: true })[0], /without your GitHub token/, 'a stop when the creator asked for it');
+    assert.match(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'no-source' }, requireDesign: true })[0], /without a GitHub token/, 'a stop when the creator asked for it');
+    // a design system that could not be read is no stop of its own (the run goes on and says so); it is one when the creator asked for it
     const lack = preflight({ own: [], rendered: [], blocks: ['hero', 'cards'], design: { state: 'error', error: 'HTTP 500' } });
-    assert.equal(lack.length, 3); assert.match(lack[0], /own content could not be read/); assert.match(lack[1], /did not reach Stardust \(none of hero, cards\)/); assert.match(lack[2], /design system could not be read \(HTTP 500\)/); });
+    assert.equal(lack.length, 2); assert.match(lack[0], /own content could not be read/); assert.match(lack[1], /did not reach Stardust \(none of hero, cards\)/);
+    assert.deepEqual(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'error', code: 'token', error: 'GitHub does not accept this token' } }), [], 'a token GitHub refuses: no stop');
+    assert.match(preflight({ own: ['<p>a</p>'], rendered: DRAWN, blocks: ['hero'], design: { state: 'error', code: 'token', error: 'GitHub does not accept this token' }, requireDesign: true })[0], /you asked for it \(GitHub does not accept the GitHub token the extension has/); });
   test('a run with none of the page\'s blocks drawn stops before starting, and says why in its thread', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); let started = 0; ctx.engine = { async start() { started += 1; return { convId: 1, subId: 1 }; } }; ctx.waitUntil = () => {};
     const ev = await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', context: 'A', n: 1, blocks: ['hero', 'cards'], rendered: [], plain: PLAIN['/attend'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
