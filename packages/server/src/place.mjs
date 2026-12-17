@@ -47,7 +47,7 @@ const wordsOf = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(
 // the ids and classes a selector names
 const namesOf = (source) => [...String(source || '').matchAll(/[#.]([a-zA-Z][\w-]*)/g)].map((m) => m[1].toLowerCase());
 // how well a selector names a block: 3 its own class, as a site writes its blocks (cards, cards-card-image); 2 every word of a name of two
-// words or more (hero-home in #hero-home-page-1); 1 one of its words (a hint between candidates, never enough to place by itself)
+// words or more (hero-loans in #hero-loans-banner-1); 1 one of its words (a hint between candidates, never enough to place by itself)
 export function namedBy(source, name) { const want = wordsOf(name).filter((w) => !STOP.has(w)); if (!want.length) return 0; let best = 0;
   for (const c of namesOf(source)) { const have = wordsOf(c);
     if (c === name || c.startsWith(`${name}-`) || c.startsWith(`${name}_`)) return 3;
@@ -57,7 +57,7 @@ export function namedBy(source, name) { const want = wordsOf(name).filter((w) =>
 const CHROME_TAG = /^(header|nav|footer|dialog|aside)\b/i;
 const CHROME_NAME = /(^|[-_])(header|footer|nav|navigation|menu|breadcrumbs?|cookie|consent|onetrust|flags?|lang|language|locale|skip)([-_]|$)/;
 export const isChrome = (source) => { const first = String(source || '').trim().split(/\s+/)[0] || ''; if (CHROME_TAG.test(first)) return true; const n = namesOf(first)[0]; return !!n && CHROME_NAME.test(n); };
-// the words a visitor clicked, when the usage data gives them instead of a selector ("View savin")
+// the words a visitor clicked, when the usage data gives them instead of a selector ("Apply for")
 const quoted = (source) => { const m = /^"([\s\S]*)"$/.exec(String(source || '').trim()); return m ? clip(m[1], 80).toLowerCase() : ''; };
 const fileWords = (f) => wordsOf(String(f || '').replace(/\.[a-z0-9]{2,5}$/i, '')).filter((w) => w.length > 1);
 
