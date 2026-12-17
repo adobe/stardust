@@ -175,8 +175,8 @@ const ownPull = (url, pr) => { const e = edsOf(String(url || '')); return !!e &&
 // a version's place as the server derives it, from the version's name and the request's page (site-write.mjs versionOf, which names it for
 // whoever writes it): what the body says must be that place, on the request's own site
 const versionAt = (url, body, v) => { const here = edsOf(String(url || '')); const said = versionOfBody(body); if (!here || !said) return null; let page = '/'; try { page = new URL(url).pathname.replace(/\.html$/, '') || '/'; } catch {}
-  const want = siteVersionOf(here, clip(String(body.name || v?.title || v?.slug || ''), 80) || 'a changed page', page);
-  return want.slug === said.slug && want.path === said.path && (!said.branch || said.branch === want.branch) && writtenAt(url, said.url, said.path) ? said : null; };
+  const name = String(body.name || v?.title || v?.slug || ''); const is = (want) => want.slug === said.slug && want.path === said.path && (!said.branch || said.branch === want.branch);
+  return [name, name.trim()].some((n) => is(siteVersionOf(here, clip(n, 80) || 'a changed page', page))) && writtenAt(url, said.url, said.path) ? said : null; }; /* the name cut as the extension cuts it, or as a server's own write does */
 // a look's or a block's plan on a block's board, as D4's plan says a change: its kind, and the findings it cites (only the run's own; none
 // with findings given: a design choice)
 const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
