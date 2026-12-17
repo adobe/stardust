@@ -26,10 +26,11 @@ or attachments, and the repair round after the page check, still take the one-ca
   only the site's blocks or the ones just made, only the attached images, the title and description as metadata). Writing it (DA, its
   images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
   is not on the site yet draws it live with its module.
-- **Page variants** (the menu's "Variants of this page", `?sl-variants`): the page canvas. First the data view (route `variants/data`,
-  `signals.mjs`): the page's usage data read where it is served in production (a host's profile maps an EDS copy to its production
-  path), as the flow of visits (where they come from, where they first click, where that goes: a Sankey), its blocks, and the groups of
-  visitors that behave differently enough to be worth a variant; from them, the default follow-up, which the creator edits and adds
+- **Page variants** (the menu's "Variants of this page", `?sl-variants`): the page canvas. First the data view (`signals.mjs`, read by the
+  extension's background and kept by `variants/data/keep`; the route `variants/data` without the extension: `INPUTS.md`): the page's
+  usage data read where it is served in production (a host's profile maps an EDS copy to its production path), as the flow of visits
+  (where they come from, where they first click, where that goes: a Sankey), its blocks, and the groups of visitors that behave
+  differently enough to be worth a variant; from them, the default follow-up, which the creator edits and adds
   context to. Then a run of its own kind (`variantsExtension`, route `variants/make`) reads the page as authored, the design system and
   the site, makes the blocks the variants need, and writes N variants (`make_variant`): each a whole page under `<page>/variants/<slug>`,
   made from the page itself (`variant.mjs`). The request carries the page's sections, numbered, as authored; a variant is a plan of
