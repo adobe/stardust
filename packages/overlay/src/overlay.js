@@ -189,11 +189,19 @@
   // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
   // (what an extension answers when it has no such operation, or there is none: the server's path then)
-  const EXT_NOOP = /^(no extension|No such operation\.)$/;
+  // (also what it answers for a read whose key is not in this browser while the server holds a copy shared for the site: the server reads)
+  const EXT_NOOP = /^(no extension|No such operation\.|the server reads)$/;
   // a test switch for measuring the browser move (BROWSER.md step 7): localStorage sl:path = server makes this page take the server's path for
   // every read and write the extension would do (as without the extension), and no relay; the extension's bridge stays for the API itself.
   // Only ever more of the server's own, checked, path: nothing a page could not already have by not having the extension
   const SERVER_ONLY = (() => { try { return localStorage.getItem('sl:path') === 'server'; } catch { return false; } })();
+  // A site's usage data key is never typed here, in the page's world (its scripts could read it): with the extension it is given in the
+  // extension's own window (keyAsk opens it; resolves true once a key was kept or shared there, false when the window could not open), and the
+  // overlay hears that it is done (a `key` message: the domain, never the key). Without the extension a page cannot add one: it reads with a
+  // copy shared for its site, when there is one
+  const keyWaits = new Set(); if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'key') return; for (const w of [...keyWaits]) w(e.data); });
+  const keyAsk = () => new Promise((resolve) => { if (!BR) return resolve(false); const on = (d) => { keyWaits.delete(on); resolve(!d.removed && !d.cancelled); }; keyWaits.add(on);
+    extReq({ optelKey: true }).then((r) => { if (r?.error) { keyWaits.delete(on); resolve(false); } }); });
   const extOp = (name, args = {}, onEvent = null) => (BR && !SERVER_ONLY ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
   // Writes from the extension (docs/WRITES.md): its background writes with the person's own tokens once they say yes in the extension's own
   // card, and the server is told afterwards (variants/written, page/written: where, which branch, which pull request). The server writes
@@ -1327,8 +1335,10 @@
     const know = host.querySelector('.know'); if (was.know?.dataset.edited) { know.value = was.know.value; know.dataset.edited = '1'; } host.querySelector('.keep').value = was.keep;
     know.addEventListener('input', () => { know.dataset.edited = '1'; }); know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
     know.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); }); know.addEventListener('drop', (e) => { const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length) return; e.preventDefault(); addFiles(fl); });
-    host.querySelector('.sl-pv-connect .link')?.addEventListener('click', (e) => { const p = e.target.closest('p'); p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: its key</span><span class="sl-pv-row"><input type="password" autocomplete="off" aria-label="Usage data key"><button type="button">Connect</button></span>`;
-      const inp = p.querySelector('input'); inp.focus(); p.querySelector('button').onclick = async () => { const r = await api('optel/key', { domain: failed?.domain, key: inp.value.trim() }).catch((x) => ({ error: String(x) })); if (r?.error) return toast(r.error, 5000); pvData(); }; });
+    // (the key is given in the extension's own window, never in a field of the page; without the extension a page cannot add one)
+    host.querySelector('.sl-pv-connect .link')?.addEventListener('click', async (e) => { const p = e.target.closest('p');
+      if (!BR) { p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))} needs its key, which is added with the Stardust extension (or shared for this site by someone who has it).</span>`; return; }
+      p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: give its key in Stardust's own window, which has just opened.</span>`; if (await keyAsk()) pvData(); });
     PV.know = () => ({ context: know.value.trim(), constraints: host.querySelector('.keep').value.trim(), refs: S.attach[T.id] || [], refsAs: refsAsOf(S.attach[T.id], 'variants'), findings: [...(PV.evPicked || [])], pending: attached().some((f) => f.pending) });
     drawFiles(); }
   // Evidence skills (DESIGNER.md, decided 1 and 2): the site's own ways of reading evidence into findings, on an install screen of their
@@ -4087,7 +4097,9 @@
     if (forwardedOut || RD.busy) return; RD.busy = true; const lines = []; const put = (text, cls) => { lines.push({ text, cls }); readCard(lines); }; const last = (text, cls) => { lines[lines.length - 1] = { text, cls }; readCard(lines); };
     try {
       let src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } if (src.error) throw new Error(src.error); RD.canRedesign = !!src.redesign; RD.canCode = !!src.code; RD.aliases = src.aliases || null; RD.source = src.source || null; RD.regions = src.regions || null;
-      if (!src.hasKey) { const ok = await askKey(src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return startCard(''); } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
+      // a key to read with: this browser's own (the extension says whether it has one, never the key), else the server's shared copy
+      const mine = BR && !SERVER_ONLY ? await extOp('keyState').catch(() => null) : null; if (forwardedOut) { RD.busy = false; return; }
+      if (!src.hasKey && !mine?.local && !mine?.shared) { const ok = await askKey(mine?.domain || src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return BR ? startCard('') : undefined; } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
       const dev = RD.dev; put(`Reading ${src.domain}: the real visits to this page on ${devName(dev)}`, 'now');
       let pack = null; let fail = null;
       // the read: by the extension's background (the key stays there); without the extension (or one without this operation), by the server
@@ -4156,13 +4168,16 @@
     if (issueThreads().length) { lastRead(d); if (!RD.busy) startCard(''); return; }
     if (RD.started && !RD.busy) return optelRun();
     if (!RD.busy) startCard(''); }
+  // the site's usage data key, asked for once: with the extension, in its own window (where the data comes from is said there too); without
+  // it a page cannot add one, and the card says so
   function askKey(domain) { return new Promise((resolve) => {
-    startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b></div><p>Read this page with its real visits. It needs the site's domain key, once.</p>
-      <label class="fld">Data from<input data-d value="${esc(domain)}"></label><label class="fld">Domain key<input data-k type="password" autocomplete="off" placeholder="from the site's usage data link"></label><p class="err hidden"></p>
-      <div class="acts"><button data-go>Read</button></div></div>`);
-    const w = $('.startwrap'); const d = w.querySelector('[data-d]'); const k = w.querySelector('[data-k]'); const er = w.querySelector('.err'); for (const i of [d, k]) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); };
-    const go = async () => { er.classList.add('hidden'); const r = await api('optel/key', { domain: d.value.trim(), key: k.value.trim() }); if (forwardedOut) return resolve(false); if (r.error) { er.textContent = r.error; er.classList.remove('hidden'); return; } RD.keyCancel = null; resolve(true); };
-    w.querySelector('[data-go]').onclick = go; RD.keyCancel = () => { RD.keyCancel = null; resolve(false); }; setTimeout(() => k.focus(), 50); }); }
+    startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b></div><p>Read this page with its real visits. It needs the usage data key of ${esc(domain)}, once.</p>
+      ${BR ? `<p class="sub">The key is given in Stardust's own window and kept in this browser's extension, never in the page.</p><p class="err hidden"></p><div class="acts"><button data-go>Add the key</button></div>`
+    : '<p class="sub">A key is added with the Stardust extension, or shared for this site by someone who has it.</p>'}</div>`);
+    const w = $('.startwrap'); const er = w.querySelector('.err'); RD.keyCancel = () => { RD.keyCancel = null; resolve(false); }; if (!BR) { RD.keyCancel = null; return resolve(false); }
+    const go = async () => { er.classList.add('hidden'); w.querySelector('[data-go]').disabled = true; const ok = await keyAsk(); if (forwardedOut) return resolve(false);
+      if (!ok) { er.textContent = 'No key was added.'; er.classList.remove('hidden'); if (w.querySelector('[data-go]')) w.querySelector('[data-go]').disabled = false; return; } RD.keyCancel = null; resolve(true); };
+    w.querySelector('[data-go]').onclick = go; }); }
   const OPTEL_CSS = `.optel-read{min-width:280px;max-width:320px}.optel-read .hd2{display:flex;gap:7px;align-items:center;margin-bottom:8px}.optel-read ul{list-style:none;margin:0;padding:0}.optel-read li{padding:3px 0 3px 18px;position:relative;color:var(--sl-muted)}
     .optel-read li::before{content:"";position:absolute;left:2px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--sl-muted);opacity:.5}.optel-read li.done{color:var(--sl-fg)}.optel-read li.done::before{content:"✓";background:none;opacity:1;color:#2fb344;top:2px;left:1px;width:auto;height:auto;font-size:12px}
     .optel-read li.now{color:var(--sl-fg)}.optel-read li.now::before{background:#ffd98a;opacity:1;animation:pulse 1s ease-in-out infinite}.optel-read li.think{font-style:italic;color:var(--sl-muted)}.optel-read li.err{color:#ff6b6b}.optel-read li.err::before{background:#ff6b6b;opacity:1}

@@ -79,8 +79,16 @@ chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type
 // a write's confirmation is a plugin's (confirmWrites: the extension's own card); none in this build means the server's path
 const confirmWrites = async ({ plan, sender }) => { const pl = plugins.find((x) => typeof x.confirmWrites === 'function'); return pl ? pl.confirmWrites({ plan, sender, api: await apiBase() }) : null; };
 const ops = createOps({ apiBase, session: signedIn, config: () => built, confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null }); globalThis.stardustOps = ops;
-// routes the background asks itself and never forwards for a page: the Optel key stays here
-const OWN_ROUTES = new Set(['/api/optel/access']);
+// routes the background (or the extension's own key page) asks itself and never forwards for a page: where a page's usage data is read
+// from and with what, and a key shared with a site. A usage data key is entered in the extension's own page and kept here (keys.js)
+const OWN_ROUTES = new Set(['/api/optel/access', '/api/optel/key']);
+// Where a page's usage data comes from ("Data from", kept per site in this browser: keys.js) goes with what the page asks of the server, so
+// the server reads the same place when it reads; a page cannot name another through the bridge (what it sends as `from` is replaced)
+async function fromFirst(req) { if (req.method !== 'POST' || typeof req.body !== 'string') return; let body; try { body = JSON.parse(req.body); } catch { return; }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.url !== 'string') return; const from = ops.keys ? await ops.keys.fromOf(body.url.split('#')[0]).catch(() => null) : null;
+  if (!from && !('from' in body)) return; const { from: _page, ...rest } = body; req.body = JSON.stringify(from ? { ...rest, from } : rest); }
+// the usage data key's own page (key.html), for the tab that asks: a window of the extension, never a card in the page
+async function keyPage(tab) { if (!tab?.id) throw new Error('No tab.'); await chrome.windows.create({ url: chrome.runtime.getURL(`key.html#${tab.id}`), type: 'popup', width: 480, height: 620, focused: true }); }
 // A change the page posts is checked here first, with the server's own code (change-checks.mjs: words, styles, an image's attributes, nothing
 // that runs): what passes goes as it was cleaned, with x-sl-checked: 1, and the server need not check it again while it stays the person's
 // own; what does not pass goes as it was, unvouched, for the server to check (it may hold ops of its own that this cannot see)
@@ -405,6 +413,8 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.canvasBack) { port.postMessage({ id, done: true, ...(await canvasBack(me)) }); return; }
     if (m.openVariant) { try { port.postMessage({ id, done: true, ...(await openVariant(me, String(m.openVariant))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.openSame) { try { port.postMessage({ id, done: true, ...(await openSame(me, String(m.openSame))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // a page's usage data key is given in the extension's own window, never in the page
+    if (m.optelKey) { try { await keyPage(me); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
     // a named operation (ops.js), for this tab's own site
     if (m.op) { ops.handle(port, m, me); return; }
@@ -416,7 +426,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       // what a page asks of the server is about its own site, and never what is the person's own across sites (gate.js)
       if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api }); if (bad) throw new Error(bad); }
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
-        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
+        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
       const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';

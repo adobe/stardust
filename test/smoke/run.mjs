@@ -339,7 +339,7 @@ const SHARED_PROBE = (S) => ({ modules: Object.keys(S).sort().map((k) => `${k}:$
 // A site of its own for the extension's named operations (packages/extension/ops.js), on this machine: a page and its .plain.html pages,
 // a skill's module (as the skills' CDN would serve it), and a day of Optel bundles that answer only to the right key. The extension is built
 // with --test-sources pointing at it (its sandbox's policy lets this origin in, as it lets the CDN in).
-const KEY = 'smoke-optel-key'; const LEAK = { hits: 0 }; const NOW = new Date().toISOString();
+const KEY = 'smoke-optel-key-0123456789abcdef'; const LEAK = { hits: 0 }; const NOW = new Date().toISOString();
 const BUNDLE = (path, clicks, ua = 'desktop:mac') => ({ id: Math.random().toString(36).slice(2), url: `https://www.example.com${path}`, time: NOW, timeSlot: NOW, userAgent: ua, weight: 100, events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target = '']) => ({ checkpoint: 'click', source, target }))] });
 const BUNDLES = [...Array(12)].map(() => BUNDLE('/', [['.cards .cards-card-image img'], ['.cards a', 'https://www.example.com/a']])).concat([BUNDLE('/elsewhere', [['.cards .cards-card-image img']])]);
 const PAGE_BUNDLES = [...Array(9)].map(() => BUNDLE('/page', [['.cards a', 'https://www.example.com/a']])).concat([...Array(3)].map(() => BUNDLE('/page', [], 'mobile:ios')));
@@ -392,16 +392,24 @@ const OPS = {
     if (crawl.result.record.content[0].items[0]?.title !== 'Spring offers for everyone') throw new Error('the crawl\'s content');
     const other = await ask({ op: { name: 'crawl', url: 'https://www.example.org/' } }); if (!/own site/.test(other.error || '')) throw new Error(`another site was not refused: ${JSON.stringify(other).slice(0, 120)}`);
     const key = await ask({ url: `${API}/api/optel/access`, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' } }); if (!/extension's own/.test(key.error || '')) throw new Error(`optel/access was forwarded for the page: ${JSON.stringify(key).slice(0, 120)}`);
+    // a key shared with a site is the extension's to send (from its own page), never the page's
+    const share = await ask({ url: `${API}/api/optel/key`, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: `${fx.origin}/page`, domain: '127.0.0.1', key: KEY }) } }); if (!/extension's own/.test(share.error || '')) throw new Error(`optel/key was forwarded for the page: ${JSON.stringify(share).slice(0, 120)}`);
     // a write asked by the page: here (no Edge Delivery site, no card in this build) the server's path; one with a made-up grant refused
     const w = await ask({ op: { name: 'confirmWrites', url: `${fx.origin}/page`, plan: { kind: 'drafts', docs: ['/page/variants/set-a/x'], preview: [] } } }); if (w.result?.code !== 'no_site') throw new Error(`a write was not sent to the server's path: ${JSON.stringify(w).slice(0, 160)}`);
     const d = await ask({ op: { name: 'writeDocument', url: `${fx.origin}/page`, grant: 'made-up', path: '/page/variants/set-a/x', html: '<body><header></header><main></main><footer></footer></body>' } }); if (d.result?.code !== 'not_confirmed') throw new Error(`an unconfirmed write was not refused: ${JSON.stringify(d).slice(0, 160)}`);
     await page.close(); },
-  // the page's usage data read in the background with the key the server gives it (kept there): the data view for the board's Usage data
-  // panel, which the server checks and keeps with its findings, and the read behind Fix the page; the key never in the page
+  // the page's usage data read in the background with the key this browser keeps (chrome.storage.local: the server gives none): the data
+  // view for the board's Usage data panel, which the server checks and keeps with its findings, and the read behind Fix the page; the key
+  // never in the page. With no key here and a copy on the server, the read is left to the server
   async usage({ sw, ctx, fx }) { await writeFile(path.join(api.state, 'optelkey_127.0.0.1.json'), JSON.stringify({ key: KEY }));
     const page = await ctx.newPage(); const url = `${fx.origin}/page`; await page.goto(url);
     await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
     const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; const evs = []; addEventListener('message', (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id) return; if (e.data.ev) evs.push(JSON.parse(e.data.ev).type); if (e.data.done) ok({ ...e.data, evs }); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
+    const acc = await sw.evaluate((u) => stardustOps.access(u), url); if (acc.key || !acc.server) throw new Error(`the server's copy was handed to the browser, or not said: ${JSON.stringify(acc).replace(KEY, '<the key>').slice(0, 160)}`);
+    const left = await ask({ op: { name: 'data', url, blocks: ['cards'] } }); if (left.result?.error !== 'the server reads') throw new Error(`with no key here the read was not left to the server: ${JSON.stringify(left).slice(0, 160)}`);
+    const st0 = await ask({ op: { name: 'keyState', url } }); if (st0.result?.local !== false || st0.result?.shared !== true) throw new Error(`the key's state: ${JSON.stringify(st0.result)}`);
+    await sw.evaluate((k) => chrome.storage.local.set({ optelKeys: { '127.0.0.1': { key: k, at: new Date().toISOString() } } }), KEY);
+    const st1 = await ask({ op: { name: 'keyState', url } }); if (st1.result?.local !== true || JSON.stringify(st1).includes(KEY)) throw new Error(`the key's state with a key here: ${JSON.stringify(st1.result)}`);
     const d = await ask({ op: { name: 'data', url, blocks: ['cards'] } }); const data = d.result?.data;
     if (data?.facts?.views !== 1200 || data.facts.sampled !== 12 || !data.sections.some((x) => x.block === 'cards') || !d.evs.includes('progress')) throw new Error(`the data view: ${JSON.stringify(d).slice(0, 240)}`);
     const kept = await fetch(`${API}/api/variants/data/keep`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, data }) }).then((r) => r.json());
