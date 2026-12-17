@@ -12,7 +12,7 @@
 // What every action leaves for the next (docs/MEMORY.md, "Records for every action" and "The memory brief"):
 //   record   one per event of an action (a run made something, a draft saved, discarded, taken back by the gate, a look shown again, an
 //            intent chosen): { id, at, by, scope: { site, page, path, block, from }, action, step, intent, findings, changes: [{ what, kind,
-//            status, why, on, block }], ruledOut, prefs, open, ref: { set, thread } }. Statuses are facts the server writes from what the
+//            status, why, on, block }], ruledOut, prefs, open, ref: { set, thread, branch, pr, repo } }. Statuses are facts the server writes from what the
 //            action did; a small model call (words) gives only the words, with the comment memory's rules. Records are history: a change's
 //            status now is its last record's (fold). A change is named by the board's node id (`on`: variant:<path>, look:<block>:<class>,
 //            block:<name>, page:<path>). An outcome's record (action outcome) says what a change did once measured: its change's why is the
@@ -65,7 +65,9 @@ export function recordOf(x) {
     changes, says: x.action === 'intent' || x.action === 'question' ? str(x.says, 600) : undefined,
     ...(x.action === 'intent' && x.why ? { why: str(x.why, 300) } : {}),
     ...(x.action === 'question' ? { key: /^[a-z0-9-]{1,40}$/.test(x.key || '') ? x.key : undefined, answer: x.answer && typeof x.answer === 'object' ? obj({ id: str(x.answer.id, 40), title: str(x.answer.title, 160), output: str(x.answer.output, 30) }) : undefined } : {}), ruledOut: list(x.ruledOut, 18), prefs: list(x.prefs, 14), open: words(x.open || '', 18) || undefined,
-    ref: x.ref && typeof x.ref === 'object' ? obj({ set: str(x.ref.set, 60), thread: str(x.ref.thread, 80) }) : undefined, words: x.words === 'model' ? 'model' : undefined });
+    // (where a save wrote a site's code: its branch, pull request and repository, so the person can find what they wrote there)
+    ref: x.ref && typeof x.ref === 'object' ? obj({ set: str(x.ref.set, 60), thread: str(x.ref.thread, 80), branch: /^sl-[A-Za-z0-9._-]{1,120}$/.test(x.ref.branch || '') ? x.ref.branch : undefined,
+      pr: /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(x.ref.pr || '') ? x.ref.pr : undefined, repo: /^[\w.-]+\/[\w.-]+$/.test(x.ref.repo || '') ? x.ref.repo : undefined }) : undefined, words: x.words === 'model' ? 'model' : undefined });
 }
 
 // a comment thread's record (memory.mjs remember) read as a record of this shape: its changes have no status here (the comment ledger

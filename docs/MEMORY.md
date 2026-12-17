@@ -77,8 +77,10 @@ on a Worker, a D1 database bound as `SL_MEMORY`; on the Node server, a SQLite fi
 - **The keys of before** are read once, when first needed, copied in and left as they were; reads fall back to them until then.
 - **Without a database** (`ctx.db` absent) the memory stays under those keys, per browser, as before.
 - **A person's own**: `memory/mine` answers everything the memory keeps of them (records, pages, findings, intents, their browsers), to see
-  and export; `memory/forget` deletes everything (`{ all: true }`), a page's (`{ page }`) or one row (`{ kind, id }`), and empties the keys
-  of before those rows came from, so nothing comes back. Both need the database.
+  and export; `memory/forget` deletes a page's (`{ page }`) or one row (`{ kind, id }`), and the keys of before those rows came from, so
+  nothing comes back. Both need the database. `memory/forget { all: true }` deletes everything this server holds of the person, not only
+  their memory: their threads and versions in every browser of theirs, uploads, sessions, the engine's conversations, their model use
+  (`RETENTION.md`, "Everything of a person, deleted"); `memory/written` lists what they wrote to sites, which only they can remove there.
 
 ## Records for every action
 
@@ -194,7 +196,8 @@ What a person tends to want, learned from what they do: private to them, on ever
 The view in the menu, per site and per person: what is agreed for the site (above), what people with access did there, the person's own
 preferences and things ruled out (Edit and Delete: `memory/prefs/edit`, `memory/prefs/forget`; Make it the site's, with access), their taste
 (That's me, Not me, Edit, Delete, Still me), any question waiting, **Export everything of yours** (one JSON file: `memory/mine`, their taste,
-and the site's items they see) and **Delete everything of yours** (a second click; what is agreed for the site stays the site's).
+and the site's items they see) and **Delete everything of yours** (a second click; what is agreed for the site stays the site's; everything else this server holds of
+them goes, and they are signed out: `RETENTION.md`).
 
 Preferences unused for long fade too: one stated more than 180 days ago is left out of the brief (its record stays as history). A rule the
 site's `DESIGN.md` already holds, as Stardust reads its design system, counts as merged: the brief leaves it to the design system and the

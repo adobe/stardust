@@ -49,7 +49,8 @@ const num = (v, d) => { if (v == null || v === '') return d; if (v === 'off' || 
 // what bounds this server: requests an hour per person (main: the ones a person starts; light: the helpers the overlay asks for by itself,
 // five times as many), megabytes an upload and a person's uploads together, dollars a day for everyone (none unless set)
 export function limitsOf(env = {}) { const hour = num(env.SL_RATE_HOUR, 60);
-  return { hour, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0) }; }
+  return { hour, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
+    uploadKeep: num(env.SL_UPLOAD_TTL_S, 30 * 86400) * 1000 }; } // (an upload is kept 30 days from when it was last given: retention.mjs; it counts toward the person's total as long)
 // a refusal a route answers as it is: { status, error }; thrown (LimitError) where the model is reached with no route to answer it
 export class LimitError extends Error { constructor({ status, error }) { super(error); this.status = status; this.limit = true; } }
 const inWords = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); const h = Math.floor(m / 60); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : m % 60 ? `${h} h ${m % 60} min` : `${h} hour${h === 1 ? '' : 's'}`; };
@@ -69,15 +70,27 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS usage_requests (owner TEXT NOT NULL, at INTEGER NOT NULL, weight TEXT NOT NULL DEFAULT 'main', route TEXT)`,
   'CREATE INDEX IF NOT EXISTS usage_requests_owner ON usage_requests(owner, weight, at)',
   'CREATE TABLE IF NOT EXISTS usage_uploads (owner TEXT NOT NULL, id TEXT NOT NULL, bytes INTEGER NOT NULL, kind TEXT, at TEXT, PRIMARY KEY (owner, id))',
+  // what stays of the use of a person who deleted everything of theirs: a day's totals under a one-way hash of who they are (hashOwner), no
+  // rows, until the week is over: the limits read them, so a delete never frees one
+  'CREATE TABLE IF NOT EXISTS usage_kept (who TEXT NOT NULL, day TEXT NOT NULL, week TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY (who, day))',
 ];
+// who a person is to the totals kept after a delete: a hash of their owner id (with the deployment's SL_HASH_SALT when it sets one), which
+// says nothing of them and is the same when they come back
+export async function hashOwner(owner, env = {}) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`stardust-usage:${env?.SL_HASH_SALT || ''}:${owner}`));
+  return `h:${[...new Uint8Array(d)].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('')}`; }
 const schemas = new WeakMap();
 const ensure = (db) => { if (!schemas.has(db)) schemas.set(db, db.batch(SCHEMA.map((s) => db.prepare(s))).catch((e) => { schemas.delete(db); throw e; })); return schemas.get(db); };
 const rows = async (q) => ((await q.all())?.results || []);
 const sumsOf = (t = '') => `COUNT(*) calls, COALESCE(SUM(${t}input), 0) input, COALESCE(SUM(${t}output), 0) output, COALESCE(SUM(${t}cache_read), 0) cacheRead, COALESCE(SUM(${t}cache_write), 0) cacheWrite, COALESCE(SUM(${t}cost), 0) cost`;
 const sums = sumsOf();
+const keptSums = 'COALESCE(SUM(calls), 0) calls, COALESCE(SUM(input), 0) input, COALESCE(SUM(output), 0) output, COALESCE(SUM(cache_read), 0) cacheRead, COALESCE(SUM(cache_write), 0) cacheWrite, COALESCE(SUM(cost), 0) cost';
 const round = (r) => (r ? { ...r, cost: Math.round(Number(r.cost || 0) * 1e6) / 1e6 } : r);
+const FIELDS = ['calls', 'input', 'output', 'cacheRead', 'cacheWrite', 'cost'];
+const plus = (a, b) => { const out = { ...a }; for (const f of FIELDS) out[f] = Number(a?.[f] || 0) + Number(b?.[f] || 0); return out; };
+const some = (r) => FIELDS.some((f) => Number(r?.[f] || 0) > 0);
 
 // a call as it is kept (note): { id?, at (ms), owner, site, route, task, kind, run, thread, model, source: 'call' | 'engine', tokens, cost, priced }
+// who: the hash a person's totals are kept under after a delete (hashOwner): read with theirs wherever a limit or their own sums are read
 function sqlUsage(db) {
   const q = (sql, ...a) => db.prepare(sql).bind(...a);
   return { db: true,
@@ -86,50 +99,77 @@ function sqlUsage(db) {
       const r = await q('INSERT INTO usage_calls (id, at, day, week, owner, site, route, task, kind, run, thread, model, source, input, output, cache_read, cache_write, cost, priced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
         c.id || mkId('uc'), iso(c.at), dayOf(c.at), weekOf(c.at), c.owner || '', clip(c.site), clip(c.route, 80), clip(c.task, 80), clip(c.kind, 40), clip(c.run, 120), clip(c.thread, 80), clip(c.model, 80), c.source || 'call',
         t.input, t.output, t.cacheRead, t.cacheWrite, c.cost || 0, c.priced === false ? 0 : 1).run(); return Number(r?.meta?.changes || 0) > 0; },
-    async daySum(day) { await ensure(db); return Number((await q('SELECT COALESCE(SUM(cost), 0) cost FROM usage_calls WHERE day = ?', day).first())?.cost || 0); },
+    async daySum(day) { await ensure(db); const [a, b] = await Promise.all([q('SELECT COALESCE(SUM(cost), 0) cost FROM usage_calls WHERE day = ?', day).first(), q('SELECT COALESCE(SUM(cost), 0) cost FROM usage_kept WHERE day = ?', day).first()]); return Number(a?.cost || 0) + Number(b?.cost || 0); },
     // this owner's requests in the last hour, of one weight: how many, and when the oldest was
-    async recent(owner, weight, since) { await ensure(db); const r = await q('SELECT COUNT(*) n, MIN(at) first FROM usage_requests WHERE owner = ? AND weight = ? AND at > ?', owner, weight, since).first(); return { n: Number(r?.n || 0), first: Number(r?.first || 0) }; },
+    async recent(owner, weight, since, who = '') { await ensure(db); const r = await q('SELECT COUNT(*) n, MIN(at) first FROM usage_requests WHERE owner IN (?, ?) AND weight = ? AND at > ?', owner, who || owner, weight, since).first(); return { n: Number(r?.n || 0), first: Number(r?.first || 0) }; },
     async request(owner, weight, route, at) { await ensure(db); await db.batch([q('DELETE FROM usage_requests WHERE owner = ? AND at <= ?', owner, at - 2 * HOUR), q('INSERT INTO usage_requests (owner, at, weight, route) VALUES (?, ?, ?, ?)', owner, at, weight, clip(route, 80))]); },
-    async uploaded(owner) { await ensure(db); return Number((await q('SELECT COALESCE(SUM(bytes), 0) b FROM usage_uploads WHERE owner = ?', owner).first())?.b || 0); },
-    async hasUpload(owner, id) { await ensure(db); return !!(await q('SELECT 1 x FROM usage_uploads WHERE owner = ? AND id = ?', owner, id).first()); },
+    // a person's uploads still kept (given since: older ones have gone from the store)
+    async uploaded(owner, since = 0) { await ensure(db); return Number((await q('SELECT COALESCE(SUM(bytes), 0) b FROM usage_uploads WHERE owner = ? AND at >= ?', owner, iso(since)).first())?.b || 0); },
+    async hasUpload(owner, id, since = 0) { await ensure(db); return !!(await q('SELECT 1 x FROM usage_uploads WHERE owner = ? AND id = ? AND at >= ?', owner, id, iso(since)).first()); },
     async noteUpload(owner, id, bytes, kind, at) { await ensure(db); await q('INSERT INTO usage_uploads (owner, id, bytes, kind, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET bytes = excluded.bytes, at = excluded.at', owner, clip(id, 120), int(bytes), clip(kind, 40), iso(at)).run(); },
     async dropUpload(owner, id) { await ensure(db); await q('DELETE FROM usage_uploads WHERE owner = ? AND id = ?', owner, clip(id, 120)).run(); },
+    async uploadsOf(owner) { await ensure(db); return rows(q('SELECT id, bytes, kind, at FROM usage_uploads WHERE owner = ? ORDER BY at', owner)); },
+    // somebody else gave the same upload (an image is kept once, by its content)
+    async sharedUpload(owner, id) { await ensure(db); return !!(await q('SELECT 1 x FROM usage_uploads WHERE id = ? AND owner != ? LIMIT 1', id, owner).first()); },
     // a person's own: this week (by kind of output), today, and their uploads
-    async mine(owner, now) { await ensure(db); const week = weekOf(now), day = dayOf(now);
-      const [w, d, kinds, up] = await Promise.all([q(`SELECT ${sums} FROM usage_calls WHERE owner = ? AND week = ?`, owner, week).first(), q(`SELECT ${sums} FROM usage_calls WHERE owner = ? AND day = ?`, owner, day).first(),
-        rows(q(`SELECT COALESCE(kind, '') kind, ${sums} FROM usage_calls WHERE owner = ? AND week = ? GROUP BY 1 ORDER BY cost DESC`, owner, week)), this.uploaded(owner)]);
-      return { week: { since: week, ...round(w), byKind: kinds.map(round) }, today: { day, ...round(d) }, uploads: { bytes: up } }; },
+    async mine(owner, now, { who = '', uploadsSince = 0 } = {}) { await ensure(db); const week = weekOf(now), day = dayOf(now);
+      const [w, d, kinds, up, kw, kd] = await Promise.all([q(`SELECT ${sums} FROM usage_calls WHERE owner = ? AND week = ?`, owner, week).first(), q(`SELECT ${sums} FROM usage_calls WHERE owner = ? AND day = ?`, owner, day).first(),
+        rows(q(`SELECT COALESCE(kind, '') kind, ${sums} FROM usage_calls WHERE owner = ? AND week = ? GROUP BY 1 ORDER BY cost DESC`, owner, week)), this.uploaded(owner, uploadsSince),
+        who ? q(`SELECT ${keptSums} FROM usage_kept WHERE who = ? AND week = ?`, who, week).first() : null, who ? q(`SELECT ${keptSums} FROM usage_kept WHERE who = ? AND day = ?`, who, day).first() : null]);
+      return { week: { since: week, ...round(plus(w, kw)), byKind: [...kinds, ...(some(kw) ? [{ kind: 'before-delete', ...kw }] : [])].map(round) }, today: { day, ...round(plus(d, kd)) }, uploads: { bytes: up } }; },
+    // everything of a person deleted: their calls (this week's totals kept per day under who), their uploads' account; their requests of the
+    // last hours pass to who, so the hour's limit holds. The number of rows deleted
+    async forget(owner, { who, now }) { await ensure(db); const week = weekOf(now);
+      const out = await db.batch([q(`INSERT INTO usage_kept (who, day, week, calls, input, output, cache_read, cache_write, cost) SELECT ?, day, week, COUNT(*), SUM(input), SUM(output), SUM(cache_read), SUM(cache_write), SUM(cost) FROM usage_calls WHERE owner = ? AND week = ? GROUP BY day
+          ON CONFLICT(who, day) DO UPDATE SET calls = calls + excluded.calls, input = input + excluded.input, output = output + excluded.output, cache_read = cache_read + excluded.cache_read, cache_write = cache_write + excluded.cache_write, cost = cost + excluded.cost`, who, owner, week),
+        q('DELETE FROM usage_calls WHERE owner = ?', owner), q('UPDATE usage_requests SET owner = ? WHERE owner = ?', who, owner), q('DELETE FROM usage_uploads WHERE owner = ?', owner)]);
+      return Number(out[1]?.meta?.changes || 0) + Number(out[3]?.meta?.changes || 0); },
+    // what is past its time: uploads given before uploadsBefore leave their person's account; totals kept after a delete, once their week is over
+    async sweep({ now, uploadsBefore }) { await ensure(db); const out = await db.batch([q('DELETE FROM usage_uploads WHERE at < ?', iso(uploadsBefore)), q('DELETE FROM usage_kept WHERE week < ?', weekOf(now)), q('DELETE FROM usage_requests WHERE at <= ?', now - 2 * HOUR)]); return Number(out[0]?.meta?.changes || 0); },
     // for whoever runs the server (the observe step): per person and week, per kind of output, per day, and the calls with no price
     async report({ since = '2000-01-01' } = {}) { await ensure(db);
       const people = await rows(q('SELECT 1 x FROM sqlite_master WHERE type = \'table\' AND name = \'people\'')).then((r) => r.length > 0).catch(() => false);
-      const [perPerson, perKind, perDay, unpriced] = await Promise.all([
+      const [perPerson, perKind, perDay, unpriced, kept] = await Promise.all([
         rows(q(`SELECT u.owner owner, u.week week, ${people ? 'p.email email, p.name name,' : ''} ${sumsOf('u.')}, COUNT(DISTINCT u.run) runs FROM usage_calls u ${people ? 'LEFT JOIN people p ON u.owner = \'p:\' || p.person' : ''} WHERE u.day >= ? GROUP BY u.owner, u.week ORDER BY u.week DESC, cost DESC`, since)),
         rows(q(`SELECT COALESCE(kind, '') kind, source, ${sums}, COUNT(DISTINCT run) runs FROM usage_calls WHERE day >= ? GROUP BY 1, 2 ORDER BY cost DESC`, since)),
         rows(q(`SELECT day, ${sums}, COUNT(DISTINCT owner) people FROM usage_calls WHERE day >= ? GROUP BY day ORDER BY day DESC`, since)),
-        rows(q('SELECT model, COUNT(*) calls FROM usage_calls WHERE day >= ? AND priced = 0 GROUP BY model', since))]);
-      return { since, perPerson: perPerson.map(round), perKind: perKind.map(round), perDay: perDay.map(round), unpriced }; } };
+        rows(q('SELECT model, COUNT(*) calls FROM usage_calls WHERE day >= ? AND priced = 0 GROUP BY model', since)),
+        rows(q(`SELECT day, ${keptSums}, COUNT(*) people FROM usage_kept WHERE day >= ? GROUP BY day ORDER BY day DESC`, since))]);
+      return { since, perPerson: perPerson.map(round), perKind: perKind.map(round), perDay: perDay.map(round), unpriced, ...(kept.length ? { keptAfterDelete: kept.map(round) } : {}) }; } };
 }
 // without a database: sums only (per day, and per person and day), kept 60 days; a person's request times; a person's uploads by id
 const KEEP = 60 * 86400; const add = (a = {}, c) => ({ calls: (a.calls || 0) + 1, input: (a.input || 0) + c.tokens.input, output: (a.output || 0) + c.tokens.output, cacheRead: (a.cacheRead || 0) + c.tokens.cacheRead, cacheWrite: (a.cacheWrite || 0) + c.tokens.cacheWrite, cost: Math.round(((a.cost || 0) + (c.cost || 0)) * 1e8) / 1e8 });
 const dayKey = (day) => `usage:day:${day}`; const ownKey = (owner, day) => `usage:own:${owner}:${day}`; const reqKey = (owner) => `usage:req:${owner}`; const upKey = (owner) => `usage:up:${owner}`;
+const upOf = (v) => (v && typeof v === 'object' ? { bytes: int(v.bytes), at: Number(v.at) || 0, kind: v.kind || null } : { bytes: int(v), at: Infinity, kind: null }); // (an upload counted before its time was kept: never past it)
 function kvUsage(store) {
   const get = async (k, empty) => (await store.get(k)) || empty;
   const days = (now, n) => Array.from({ length: n }, (_, i) => dayOf(now - i * DAY));
+  const gone = (k) => (typeof store.delete === 'function' ? store.delete(k) : store.put(k, null, { ttl: 60 }));
   return { db: false,
     async note(c) { const day = dayOf(c.at); const all = await get(dayKey(day), {}); await store.put(dayKey(day), { ...add(all, c), byKind: { ...(all.byKind || {}), [c.kind || '']: add(all.byKind?.[c.kind || ''], c) } }, { ttl: KEEP });
       if (c.owner) { const k = ownKey(c.owner, day); const o = await get(k, {}); await store.put(k, { ...add(o, c), byKind: { ...(o.byKind || {}), [c.kind || '']: add(o.byKind?.[c.kind || ''], c) } }, { ttl: KEEP }); } return true; },
     daySum: async (day) => Number((await get(dayKey(day), {})).cost || 0),
-    async recent(owner, weight, since) { const list = (await get(reqKey(owner), [])).filter((x) => x.w === weight && x.at > since); return { n: list.length, first: list.length ? Math.min(...list.map((x) => x.at)) : 0 }; },
+    async recent(owner, weight, since, who = '') { const list = [...(await get(reqKey(owner), [])), ...(who ? await get(reqKey(who), []) : [])].filter((x) => x.w === weight && x.at > since); return { n: list.length, first: list.length ? Math.min(...list.map((x) => x.at)) : 0 }; },
     async request(owner, weight, route, at) { const list = (await get(reqKey(owner), [])).filter((x) => x.at > at - 2 * HOUR); list.push({ at, w: weight }); await store.put(reqKey(owner), list.slice(-2000), { ttl: 3 * 3600 }); },
-    uploaded: async (owner) => Object.values(await get(upKey(owner), {})).reduce((a, b) => a + Number(b || 0), 0),
-    hasUpload: async (owner, id) => id in (await get(upKey(owner), {})),
-    async noteUpload(owner, id, bytes) { const all = await get(upKey(owner), {}); all[id] = int(bytes); await store.put(upKey(owner), all); },
+    uploaded: async (owner, since = 0) => Object.values(await get(upKey(owner), {})).map(upOf).filter((u) => u.at >= since).reduce((a, u) => a + u.bytes, 0),
+    hasUpload: async (owner, id, since = 0) => { const all = await get(upKey(owner), {}); return id in all && upOf(all[id]).at >= since; },
+    async noteUpload(owner, id, bytes, kind, at) { const all = await get(upKey(owner), {}); all[id] = { bytes: int(bytes), at, kind: kind || null }; await store.put(upKey(owner), all); },
     async dropUpload(owner, id) { const all = await get(upKey(owner), {}); if (id in all) { delete all[id]; await store.put(upKey(owner), all); } },
-    async mine(owner, now) { const week = weekOf(now); const list = await Promise.all(days(now, 7).filter((d) => d >= week).map((d) => get(ownKey(owner, d), null))); const tot = { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }; const kinds = {};
-      const plus = (a, b) => { for (const f of Object.keys(tot)) a[f] = (a[f] || 0) + Number(b[f] || 0); };
-      for (const d of list.filter(Boolean)) { plus(tot, d); for (const [k, v] of Object.entries(d.byKind || {})) plus((kinds[k] ||= {}), v); }
-      const t = list[0] || {}; return { week: { since: week, ...round(tot), byKind: Object.entries(kinds).map(([kind, v]) => round({ kind, ...v })).sort((a, b) => b.cost - a.cost) },
-        today: { day: dayOf(now), calls: t.calls || 0, input: t.input || 0, output: t.output || 0, cacheRead: t.cacheRead || 0, cacheWrite: t.cacheWrite || 0, cost: round({ cost: t.cost || 0 }).cost }, uploads: { bytes: await this.uploaded(owner) } }; },
+    uploadsOf: async (owner) => Object.entries(await get(upKey(owner), {})).map(([id, v]) => ({ id, ...upOf(v) })),
+    sharedUpload: async () => true, // (no account of who else gave an upload without a database: an image is left to its own time)
+    async mine(owner, now, { who = '', uploadsSince = 0 } = {}) { const week = weekOf(now); const ds = days(now, 7).filter((d) => d >= week); const tot = { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }; const kinds = {}; let today = {};
+      const into = (a, b) => { for (const f of FIELDS) a[f] = (a[f] || 0) + Number(b[f] || 0); };
+      for (const o of [owner, ...(who ? [who] : [])]) { const list = await Promise.all(ds.map((d) => get(ownKey(o, d), null))); if (list[0]) today = plus(today, list[0]);
+        for (const d of list.filter(Boolean)) { into(tot, d); for (const [k, v] of Object.entries(d.byKind || {})) into((kinds[o === owner ? k : 'before-delete'] ||= {}), v); } }
+      return { week: { since: week, ...round(tot), byKind: Object.entries(kinds).map(([kind, v]) => round({ kind, ...v })).sort((a, b) => b.cost - a.cost) },
+        today: { day: dayOf(now), ...round(plus({}, today)) }, uploads: { bytes: await this.uploaded(owner, uploadsSince) } }; },
+    // their days of this week pass to who (the totals, their kinds as one); the days before go; their requests pass to who; their uploads' account goes
+    async forget(owner, { who, now }) { const week = weekOf(now); let n = 0;
+      for (const d of days(now, 60)) { const k = ownKey(owner, d); const v = await store.get(k); if (!v) continue; n += Number(v.calls || 0);
+        if (d >= week) { const had = await get(ownKey(who, d), {}); const sum = plus(had, v); await store.put(ownKey(who, d), { ...sum, byKind: { 'before-delete': plus(had.byKind?.['before-delete'], v) } }, { ttl: 8 * 86400 }); } await gone(k); }
+      const reqs = await store.get(reqKey(owner)); if (reqs) { if (reqs.length) await store.put(reqKey(who), [...(await get(reqKey(who), [])), ...reqs].slice(-2000), { ttl: 3 * 3600 }); await gone(reqKey(owner)); }
+      const ups = await store.get(upKey(owner)); if (ups) await gone(upKey(owner)); return n + Object.keys(ups || {}).length; },
+    async sweep() { return 0; }, // (each person's uploads are looked over when they upload: a store cannot be asked for everyone's)
     // (no rows to group without a database: the last 30 days' sums, as kept)
     async report({ now = Date.now() } = {}) { const list = await Promise.all(days(now, 30).map(async (day) => ({ day, ...(await get(dayKey(day), null) || { none: true }) })));
       return { since: dayOf(now - 29 * DAY), perPerson: [], perKind: [], perDay: list.filter((d) => !d.none).map(({ byKind, ...d }) => round(d)), unpriced: [], note: 'No database on this server: only each day\'s sums are kept.' }; } };
@@ -156,11 +196,12 @@ export function kindOf(route, body = {}) { if (route === 'reply') return body.re
 export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
   const clock = typeof ctx.clock === 'function' ? ctx.clock : Date.now; const limits = limitsOf(ctx.env); const prices = pricesFor(ctx.env); const st = usageStore({ db: ctx.db, store: ctx.store });
   const person = personOf(ctx.user); const owner = ownerOf(person, ctx.space || ''); const kind = kindOf(route, body); const run = mkId('rq'); const pending = new Set(); let admitted = null;
+  let hashed = null; const who = () => (person ? (hashed ||= hashOwner(owner, ctx.env)) : Promise.resolve('')); // (what a deleted person's totals are kept under: read with theirs)
   const later = (job) => { const p = Promise.resolve(job).catch((e) => console.error('[usage]', e?.message || e)).finally(() => pending.delete(p)); pending.add(p); if (typeof ctx.waitUntil === 'function') { try { ctx.waitUntil(p); } catch {} } return p; };
   async function admit(weight = 'main') { if (admitted) return admitted.no; const now = clock(); let no = null;
     try { if (limits.dayCap && (await st.daySum(dayOf(now))) >= limits.dayCap) no = overDay(now);
       const limit = weight === 'light' ? limits.light : limits.hour;
-      if (!no && person && limit) { const r = await st.recent(owner, weight, now - HOUR); if (r.n >= limit) no = overHour(limit, r.first + HOUR, now); else await st.request(owner, weight, route, now); } }
+      if (!no && person && limit) { const r = await st.recent(owner, weight, now - HOUR, await who()); if (r.n >= limit) no = overHour(limit, r.first + HOUR, now); else await st.request(owner, weight, route, now); } }
     catch (e) { console.error('[usage] admit', e?.message || e); } // the limits never stop a request because their own store failed
     admitted = { no }; return no; }
   const note = (c) => { const tokens = tokensOf(c.usage); const { cost, priced } = costOf(c.model, tokens, prices);
@@ -179,9 +220,10 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
     return { ...llm, messages, unmetered: llm }; }
   const tag = (extra = {}) => ({ owner, site, route, kind, thread: typeof body.threadId === 'string' ? body.threadId : null, ...extra });
   async function upload(id, bytes, what = 'file') { if (limits.uploadMax && bytes > limits.uploadMax) return overUpload(limits.uploadMax); if (!person) return null;
-    try { if (await st.hasUpload(owner, id)) return null; if (limits.uploadTotal && (await st.uploaded(owner)) + bytes > limits.uploadTotal) return overUploads(limits.uploadTotal); await st.noteUpload(owner, id, bytes, what, clock()); }
+    try { const since = clock() - limits.uploadKeep; // (given again, an upload is kept from now; one past its time no longer counts)
+      if (!(await st.hasUpload(owner, id, since)) && limits.uploadTotal && (await st.uploaded(owner, since)) + bytes > limits.uploadTotal) return overUploads(limits.uploadTotal); await st.noteUpload(owner, id, bytes, what, clock()); }
     catch (e) { console.error('[usage] upload', e?.message || e); } return null; }
-  return { owner, kind, run, limits, admit, metered, tag, upload, note, mine: () => st.mine(owner, clock()), report: (o) => st.report({ now: clock(), ...o }), settled: async () => { while (pending.size) await Promise.all([...pending]); },
+  return { owner, kind, run, limits, admit, metered, tag, upload, note, mine: async () => st.mine(owner, clock(), { who: await who(), uploadsSince: clock() - limits.uploadKeep }), report: (o) => st.report({ now: clock(), ...o }), settled: async () => { while (pending.size) await Promise.all([...pending]); },
     get admitted() { return !!admitted && !admitted.no; } };
 }
 

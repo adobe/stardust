@@ -1,0 +1,231 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// How long things are kept and how a person's are deleted (retention.mjs, docs/RETENTION.md): uploads 30 days; the content of a site behind a
+// login 7 days from its last write, an open site's kept; one site's content of one person dropped at once; everything of a person deleted,
+// with two people: nothing of the one who deletes is left anywhere the test can look, the other's is untouched; what a person wrote to sites.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readdir } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
+import { createHandler } from '../src/handlers.mjs';
+import { fileStore } from '../../node/server.mjs';
+import { nodeDb } from '../src/db-node.mjs';
+import { memoryWith } from '../src/memorydb.mjs';
+import { recordOf } from '../src/records.mjs';
+import { endSessionsOf } from '../src/auth-ims.mjs';
+import { forwardedAuth } from '../src/auth-forwarded.mjs';
+import { draftStore, newDraft } from '../src/draft.mjs';
+import { usageStore, hashOwner, dayOf } from '../src/model-usage.mjs';
+import { protectionOf, markProtected, refusalOf, isContentKey, keepFor, sweepRetention, dropSiteContent, forgetEverything, forgetQueued, writtenBy, FORGET_KEY } from '../src/retention.mjs';
+import { createEngine } from '../src/engine.mjs';
+import { nodeStore } from '../src/engine-node.mjs';
+import { engineProxy } from '../../worker/src/engine-proxy.mjs';
+import { makeCtx, quiet, PID } from './helpers.mjs';
+
+const DAY = 86400e3; const T0 = Date.UTC(2026, 11, 17, 10, 0, 0);
+const OPEN = 'https://main--demo--example.aem.page/attend'; const WALLED = 'https://main--vault--example.aem.page/attend'; const WALLED_PID = 'u_main_vault_example_aem_page_attend';
+const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' } };
+const auth = { config: { required: true, signIn: null }, user: async (ctx, req) => PEOPLE[req.body?.who] || { email: '', name: '', first: '', via: 'anonymous' }, forget: (ctx, user) => endSessionsOf(ctx, user) };
+const signedIn = createHandler({ auth });
+const as = (ctx, who, route, body = {}, method = 'POST') => quiet(() => signedIn({ method, route, body: { url: OPEN, who, space: `sp_${who}1`, ...body }, query: {} }, ctx));
+// a server whose own read of the vault site is refused, and of any other site answered
+const siteFetch = (asked = []) => async (u) => { asked.push(String(u)); return /--vault--/.test(String(u)) ? new Response('', { status: 401 }) : new Response('<html></html>', { status: 200 }); };
+function ctxOf({ env = {}, db = true, seed = {}, llm = null } = {}) { const c = { at: T0, asked: [] }; const clock = () => c.at; Object.assign(c, makeCtx({ seed, env, llm, clock }), db ? { db: nodeDb(':memory:') } : {}); c.siteFetch = siteFetch(c.asked); return c; }
+const tables = async (db) => ((await db.prepare('SELECT name FROM sqlite_master WHERE type = \'table\'').all()).results || []).map((r) => r.name);
+const png = (bytes, fill = 7) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(Math.max(0, bytes - 8), fill)]).toString('base64');
+
+describe('a host\'s store keeps a value for a time, deletes and lists', () => {
+  test('the Node host\'s files: a value kept for a time reads as absent past it and its file goes; kept again without one, it stays; list and delete', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-store-')); let now = T0; const s = fileStore(dir, { clock: () => now });
+    try { await s.put('img:abc', { data: 'x' }, { ttl: 60 }); await s.put('threads:u_page:sp_one', [1]); await s.put('threads:u_page:sp_two', [2], { ttl: 3600 }); await s.put('views:u_page:sp_one', [3]);
+      assert.deepEqual(await s.get('img:abc'), { data: 'x' }); assert.deepEqual((await s.list('threads:')).sort(), ['threads_u_page_sp_one', 'threads_u_page_sp_two']); assert.equal((await s.list('')).length, 4);
+      assert.deepEqual(await s.get('threads_u_page_sp_one'), [1], 'a listed name reads the same file');
+      now += 61e3; assert.equal(await s.get('img:abc'), null); assert.ok(!(await readdir(dir)).includes('img_abc.json'), 'its file is deleted');
+      await s.put('threads:u_page:sp_two', [2]); now += 2 * 3600e3; assert.deepEqual(await s.get('threads:u_page:sp_two'), [2], 'written again without a time: kept');
+      await s.put('a:1', 1, { ttl: 10 }); await s.put('a:2', 2, { ttl: 1000 }); now += 11e3; assert.equal(await s.sweep(), 1); assert.deepEqual(await s.list('a:'), ['a_2']);
+      await s.delete('views:u_page:sp_one'); assert.equal(await s.get('views:u_page:sp_one'), null); assert.ok(!(await s.list('')).includes('views_u_page_sp_one'));
+      const again = fileStore(dir, { clock: () => now + 2000e3 }); assert.equal(await again.get('a:2'), null, 'the ends are kept on disk, for the next start'); }
+    finally { await rm(dir, { recursive: true, force: true }); } });
+});
+
+describe('is a site behind a login?', () => {
+  test('this server\'s own read of the page says: refused or sent to a sign-in, it is; answered, it is not; asked once a day', async () => {
+    const ctx = ctxOf({}); const a = await protectionOf(ctx, WALLED); assert.equal(a.protected, true); assert.match(a.why, /answered 401/); assert.deepEqual(ctx.asked, ['https://main--vault--example.aem.page/attend']);
+    assert.equal((await protectionOf(ctx, OPEN)).protected, false); assert.equal((await protectionOf(ctx, WALLED)).protected, true); assert.equal(ctx.asked.length, 2, 'the answer of the day is kept');
+    assert.deepEqual((await ctx.db.prepare('SELECT host, site FROM protected_sites').all()).results.map((r) => ({ ...r })), [{ host: 'main--vault--example.aem.page', site: 'example/vault' }]);
+    ctx.at += DAY + 1000; ctx.siteFetch = async () => new Response('', { status: 200 }); assert.equal((await protectionOf(ctx, WALLED)).protected, false, 'open now: asked again after a day');
+    assert.deepEqual((await ctx.db.prepare('SELECT host FROM protected_sites').all()).results, []); });
+  test('a redirect to a sign-in on another host counts, one to the same site\'s other host does not; a read that fails says nothing', async () => {
+    const res = (status, url, redirected = true) => ({ status, url, redirected });
+    assert.match(refusalOf(res(200, 'https://login.example.net/sso/start'), 'https://intra.example.com'), /sign-in \(login\.example\.net\)/); assert.equal(refusalOf(res(200, 'https://example.com/en/'), 'https://www.example.com'), null);
+    assert.equal(refusalOf(res(200, 'https://intra.example.com/', false), 'https://intra.example.com'), null); assert.match(refusalOf(res(403, 'https://x.example/', false), 'https://x.example'), /403/); assert.equal(refusalOf(null, 'https://x.example'), null);
+    const ctx = ctxOf({}); ctx.siteFetch = async () => { throw new Error('no route'); }; const u = await protectionOf(ctx, 'https://flaky.example/a'); assert.equal(u.protected, false); assert.equal(u.unknown, true); assert.equal(await ctx.store.get('siteguard:flaky.example'), null);
+    ctx.siteFetch = async () => new Response('', { status: 503 }); assert.equal((await protectionOf(ctx, 'https://flaky.example/a')).unknown, true);
+    await markProtected(ctx, 'https://flaky.example/a'); ctx.at += DAY + 1; ctx.siteFetch = async () => { throw new Error('no route'); }; assert.equal((await protectionOf(ctx, 'https://flaky.example/a')).protected, true, 'what was known stands when the read fails'); });
+  test('a login proxy\'s host is one by its name; this computer\'s pages are never asked about', async () => {
+    const ctx = ctxOf({}); const p = await protectionOf(ctx, 'https://main--vault--example.preview.aem.new/x'); assert.equal(p.protected, true); assert.match(p.why, /login proxy/);
+    assert.equal((await protectionOf(ctx, 'http://localhost:3000/x')).protected, false); assert.equal((await protectionOf(ctx, 'not a url')).protected, false); assert.equal(ctx.asked.length, 0); });
+  test('what is content and what is not', () => {
+    for (const k of ['threads:p:s', 'views:p:s', 'variants:p:s', 'blockusage2:o/s', 'design:o/s@main', 'designdraft:o/s:ds_1', 'figma:cap', 'sitechanges:o/s:s', 'fixes:p']) assert.equal(isContentKey(k), true, k);
+    for (const k of ['authsess:as_1', 'usage:day:2026-12-17', 'access:p:U:o/s', 'optelkey:x', 'skills:o/s', 'siteitems:repo:o/s', 'taste:p:U', 'decisions:p:s', 'records:site:s', 'img:abc', 'ref:s:r_1', 'board:s', 'engine:runs', 'siteguard:h']) assert.equal(isContentKey(k), false, k);
+    assert.deepEqual(keepFor({}), { upload: 30 * 86400, content: 7 * 86400 }); assert.deepEqual(keepFor({ SL_UPLOAD_TTL_S: '90', SL_PROTECTED_TTL_S: '120' }), { upload: 90, content: 120 }); });
+});
+
+describe('the content of a site behind a login is kept 7 days from its last write; an open site\'s is kept', () => {
+  test('threads written through the API: the walled site\'s end 7 days on, moved by each write; the open site\'s have none; memory keeps none either', async () => {
+    const ctx = ctxOf({}); const mk = async (url, text) => (await as(ctx, 'ana', 'threads', { url, selector: 'main h1', label: 'Heading', text })).body.thread.id;
+    await mk(WALLED, 'first'); await mk(OPEN, 'first'); const wk = `threads:${WALLED_PID}:sp_ana1`; const ok = `threads:${PID}:sp_ana1`;
+    assert.equal(ctx.store.ends.get(wk), T0 + 7 * DAY); assert.equal(ctx.store.ends.has(ok), false);
+    ctx.at += 5 * DAY; await mk(WALLED, 'second'); assert.equal(ctx.store.ends.get(wk), T0 + 12 * DAY, 'seven days from the last write');
+    await ctx.store.put(`decisions:${WALLED_PID}:sp_ana1`, { t: 1 }); await signedIn({ method: 'POST', route: 'identify', body: { url: WALLED, who: 'ana', space: 'sp_ana1' }, query: {} }, ctx); await ctx.store.put(`decisions:${WALLED_PID}:sp_ana1`, { t: 2 }); assert.equal(ctx.store.ends.has(`decisions:${WALLED_PID}:sp_ana1`), false);
+    ctx.at += 6 * DAY; assert.equal((await as(ctx, 'ana', 'threads', { url: WALLED }, 'GET')).body.threads.length, 2); ctx.at += DAY + 1000;
+    assert.deepEqual((await as(ctx, 'ana', 'threads', { url: WALLED }, 'GET')).body.threads, [], 'gone after seven days without a write'); assert.equal((await as(ctx, 'ana', 'threads', { url: OPEN }, 'GET')).body.threads.length, 1, 'the open site\'s are kept');
+    ctx.at += 400 * DAY; assert.equal((await as(ctx, 'ana', 'threads', { url: OPEN }, 'GET')).body.threads.length, 1); });
+  test('a run\'s writes too: the engine\'s host keeps a walled site\'s thread for its time', async () => {
+    const { engineHost } = await import('../src/handlers.mjs'); const ctx = ctxOf({ seed: { [`threads:${WALLED_PID}`]: [{ id: 't_1', kind: 'designer', selector: '.cards', entries: [{ id: 'e1', author: 'designer', text: 'x', at: '2026-12-17T10:00:00.000Z' }] }] } });
+    const realFetch = globalThis.fetch; globalThis.fetch = siteFetch(); // (the host has no request: it asks with the process's own fetch)
+    try { const host = engineHost(ctx.store, {}, { db: ctx.db }); await quiet(() => host.made({ threadId: 't_1', pageId: WALLED_PID, url: WALLED, space: '', block: 'cards', own: [], looks: [], reach: { level: 'block', block: 'cards' }, packKey: null }, 'look', { class: 'quiet', note: 'x', css: '.cards { gap: 0; }' }, 'c1'));
+      assert.ok(ctx.store.ends.get(`threads:${WALLED_PID}`) > Date.now() + 6 * DAY, 'the thread the run wrote has its end'); } finally { globalThis.fetch = realFetch; } });
+  test('in a database: a walled site\'s design drafts not written for 7 days go, with the files no draft names any more; an open site\'s stay', async () => {
+    const ctx = ctxOf({}); await protectionOf(ctx, WALLED); await protectionOf(ctx, OPEN); const drafts = draftStore(ctx);
+    const mk = async (site, name, files, at) => drafts.create(await newDraft({ site, name, files, by: 'Ana', at: new Date(at).toISOString() }));
+    const old = await mk('example/vault', 'Old', { 'DESIGN.md': '# vault only', 'tokens/tokens.json': '{"shared":1}' }, T0); const fresh = await mk('example/vault', 'Fresh', { 'DESIGN.md': '# fresh', 'tokens/tokens.json': '{"shared":1}' }, T0 + 6 * DAY); const open = await mk('example/demo', 'Open', { 'DESIGN.md': '# open' }, T0);
+    await drafts.savePage('example/vault', old.id, { path: '/a', version: 1, status: 'draft', at: new Date(T0).toISOString(), html: '<main>private</main>' });
+    ctx.at = T0 + 8 * DAY; const n = await sweepRetention(ctx); assert.ok(n.drafts >= 3, `rows deleted: ${n.drafts}`);
+    assert.equal(await drafts.get('example/vault', old.id), null); assert.deepEqual(await drafts.pages('example/vault', old.id), []); assert.equal((await drafts.get('example/vault', fresh.id)).files['tokens/tokens.json'], '{"shared":1}', 'a file another draft still names is kept');
+    assert.equal((await drafts.get('example/demo', open.id)).name, 'Open'); const texts = (await ctx.db.prepare('SELECT text FROM draft_blobs').all()).results.map((r) => r.text); assert.ok(!texts.includes('# vault only') && texts.includes('# fresh') && texts.includes('# open')); });
+});
+
+describe('uploads are kept 30 days', () => {
+  test('an image and a file attached to a message have their end; past it they are gone and leave the person\'s account; given again, kept from then', async () => {
+    const ctx = ctxOf({}); const hash = 'a'.repeat(32); assert.equal((await as(ctx, 'ana', 'image', { hash, data: png(2000) })).status, 200); assert.equal(ctx.store.ends.get(`img:${hash}`), T0 + 30 * DAY);
+    const att = await as(ctx, 'ana', 'board/save', { board: 'bd_ana00001', ref: { attach: true, label: 'notes.txt', mime: 'text/plain', text: 'x'.repeat(1500) } }); assert.equal(att.status, 200); const rk = `ref:bd_ana00001:${att.body.entry.id}`; assert.equal(ctx.store.ends.get(rk), T0 + 30 * DAY);
+    assert.equal((await as(ctx, 'ana', 'usage/mine')).body.uploads.bytes, 3500);
+    ctx.at += 20 * DAY; assert.equal((await as(ctx, 'ana', 'image', { hash, data: png(2000) })).status, 200); assert.equal(ctx.store.ends.get(`img:${hash}`), T0 + 50 * DAY, 'given again: kept from now');
+    ctx.at += 11 * DAY; assert.equal(await ctx.store.get(rk), null, 'the attachment is past its time'); assert.equal((await as(ctx, 'ana', 'usage/mine')).body.uploads.bytes, 2000, 'and no longer counts');
+    assert.equal((await signedIn({ method: 'GET', route: `img/${hash}.png`, body: {}, query: {} }, ctx)).status, 200);
+    ctx.at += 20 * DAY; assert.equal((await signedIn({ method: 'GET', route: `img/${hash}.png`, body: {}, query: {} }, ctx)).status, 404); assert.equal((await as(ctx, 'ana', 'usage/mine')).body.uploads.bytes, 0);
+    assert.equal((await sweepRetention(ctx)).uploads, 2, 'their rows leave the database'); assert.deepEqual((await ctx.db.prepare('SELECT * FROM usage_uploads').all()).results, []); });
+});
+
+// ---------- two people, and what each has ----------
+const SETS = (who, url) => [{ id: `vs_${who}1`, at: '2026-12-16T10:00:00.000Z', branch: `sl-${who}-set`, pr: 'https://github.com/example/demo/pull/7', variants: [{ path: `/attend/variants/${who}/a`, url: `${new URL(url).origin}/attend/variants/${who}/a`, via: 'browser', savedAt: '2026-12-16T11:00:00.000Z' }, { path: `/attend/variants/${who}/b`, draft: true }] }];
+const THREADS = (who, conv) => [{ id: `t_${who}1`, kind: 'designer', selector: 'main h1', entries: [{ id: 'e1', author: 'designer', text: `${who}'s words`, at: '2026-12-16T10:00:00.000Z' }], engine: { conv, sub: 1, done: true } },
+  { id: `t_${who}np`, kind: 'designer', entries: [{ id: 'e2', author: 'stardust', text: 'A new page', newPage: { path: `/new-${who}`, written: { url: `https://main--demo--example.aem.page/new-${who}`, branch: `sl-new-${who}`, via: 'browser', at: '2026-12-16T12:00:00.000Z' } } }] }];
+const VIEWS = (who) => [{ id: `v_${who}1`, kind: 'saved', name: 'Warmer hero', patches: [], eds: { status: 'done', url: `https://sl-warmer-${who}--demo--example.aem.page/attend`, slug: `warmer-${who}`, branch: `sl-warmer-${who}`, at: '2026-12-16T13:00:00.000Z' } }];
+const stubLlm = () => ({ providers: { claude: { via: 'test' } }, messages: { create: async () => ({ content: [{ type: 'text', text: '{"suggest":["Make the title bolder","Give the photo more room","Tune the gaps"]}' }], usage: { input_tokens: 1000, output_tokens: 100 }, stop_reason: 'end_turn' }) } });
+async function world({ db = true, env = {} } = {}) { const ctx = ctxOf({ db, env, llm: stubLlm() }); const forgot = []; ctx.engine = { forget: async (ids) => { forgot.push(...ids); return { removed: ids.length, waiting: [] }; } }; ctx.forgot = forgot;
+  const put = (k, v) => ctx.store.put(k, v);
+  for (const [who, conv] of [['ana', 11], ['ben', 22]]) { const sp = `sp_${who}1`;
+    await put(`threads:${PID}:${sp}`, THREADS(who, conv)); await put(`views:${PID}:${sp}`, VIEWS(who)); await put(`variants:${PID}:${sp}`, SETS(who, OPEN)); await put(`sitechanges:example/demo:${sp}`, [{ id: 'c1' }]);
+    await put(`board:bd_${who}00001`, [{ id: 'r_aaaaaaaa1' }]); await put(`ref:bd_${who}00001:r_aaaaaaaa1`, { id: 'r_aaaaaaaa1', kind: 'element', html: '<p>saved</p>' }); await put(`figma:cap_${who}`, { cap: `cap_${who}`, space: sp, url: OPEN });
+    await put(`authsess:as_${who}${'0'.repeat(45)}`, { email: PEOPLE[who].email, userId: PEOPLE[who].userId, exp: T0 + DAY });
+    if (db) { await as(ctx, who, 'memory/mine'); const mem = memoryWith({ db: ctx.db, store: ctx.store, person: PEOPLE[who].userId, space: sp });
+      await mem.saveRecord(PID, recordOf({ action: 'variants', step: 'run', by: `p:${PEOPLE[who].userId}`, scope: { site: 'main--demo--example.aem.page', page: PID, path: '/attend' }, prefs: [`${who}: no sticky things on phones`], changes: [{ what: `${who}'s variant`, status: 'made', on: `variant:/attend/variants/${who}/a` }] }));
+      await mem.saveRecord(PID, recordOf({ action: 'block', step: 'save', by: `p:${PEOPLE[who].userId}`, scope: { site: 'main--demo--example.aem.page', page: PID, block: 'cards' }, ref: { branch: `sl-block-cards-${who}`, pr: 'https://github.com/example/demo/pull/9', repo: 'example/demo' }, changes: [{ what: 'the cards block, revised', status: 'saved', on: 'block:cards', block: 'cards' }] }));
+      await mem.notePage('main--demo--example.aem.page', { pid: PID, url: OPEN, name: 'Attend' }); await mem.saveSignals([{ id: `sg_${who}`, trait: 'border:less', block: 'cards', site: 'x', page: PID, polarity: 1, at: new Date(T0).toISOString() }]); }
+    assert.equal((await as(ctx, who, 'suggest', { part: 'Hero', html: '<h1>Fly</h1>' })).body.suggest.length, 3); await ctx.usage.settled(); assert.notEqual((await as(ctx, who, 'reply', { threadId: 't_none', text: 'x' })).status, 429);
+    assert.equal((await as(ctx, who, 'image', { hash: (who === 'ana' ? 'a' : 'b').repeat(32), data: png(1000, who === 'ana' ? 1 : 2) })).status, 200); assert.equal((await as(ctx, who, 'image', { hash: 'c'.repeat(32), data: png(1200, 3) })).status, 200); }
+  // Ana's second browser, and one more session of hers
+  await put(`threads:${PID}:sp_ana2`, [{ id: 't_ana2', kind: 'designer', entries: [], engine: { conv: 12, sub: 1, done: true } }]); await put(`authsess:as_ana2${'0'.repeat(44)}`, { email: 'ana@example.com', userId: 'U_ANA', exp: T0 + DAY });
+  if (db) await as(ctx, 'ana', 'memory/mine', { space: 'sp_ana2' });
+  return ctx; }
+// everything the test can look at: every key of the store with its value, every row of every table
+async function everything(ctx) { const keys = {}; for (const k of await ctx.store.list('')) keys[k] = JSON.stringify(await ctx.store.get(k)); const rows = {};
+  if (ctx.db) for (const t of await tables(ctx.db)) rows[t] = ((await ctx.db.prepare(`SELECT * FROM ${t}`).all()).results || []).map((r) => JSON.stringify(r)); return { keys, rows }; }
+const mentions = (all, words) => [...Object.entries(all.keys).filter(([k, v]) => words.some((w) => k.includes(w) || v.includes(w))).map(([k]) => `key ${k}`), ...Object.entries(all.rows).flatMap(([t, list]) => list.filter((r) => words.some((w) => r.includes(w))).map((r) => `${t}: ${r.slice(0, 120)}`))];
+const ANA = ['U_ANA', 'sp_ana', 'ana@example.com', "ana's", 'bd_ana', 'cap_ana', '-ana', 'ana:']; const BEN = ['U_BEN', 'sp_ben', 'ben@example.com', 'bd_ben', 'cap_ben'];
+
+describe('everything of a person deleted', () => {
+  test('nothing of theirs is left anywhere the test can look; the other person\'s is untouched; the answer says what was removed', async () => {
+    const ctx = await world(); const before = await everything(ctx); assert.ok(mentions(before, ANA).length > 20 && mentions(before, BEN).length > 15, `${mentions(before, ANA).length} ${mentions(before, BEN).length}`); const benBefore = mentions(before, BEN);
+    const cap0 = await usageStore({ db: ctx.db, store: ctx.store }).daySum(dayOf(T0));
+    const r = await as(ctx, 'ana', 'memory/forget', { all: true, board: 'bd_ana00001' }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    const after = await everything(ctx); const who = await hashOwner('p:U_ANA', {});
+    const left = mentions(after, ANA).filter((m) => !/^key img:c{32}$/.test(m)); assert.deepEqual(left, [], 'nothing of Ana is left');
+    assert.deepEqual(mentions(after, BEN), benBefore.filter((m) => true), 'everything of Ben is as it was'); for (const [k, v] of Object.entries(before.keys)) if (BEN.some((w) => k.includes(w))) assert.equal(after.keys[k], v, k);
+    assert.ok(after.keys[`img:${'b'.repeat(32)}`] && after.keys[`img:${'c'.repeat(32)}`], 'an image Ben gave too stays'); assert.equal(after.keys[`img:${'a'.repeat(32)}`], undefined);
+    const rm = r.body.removed; assert.deepEqual({ threads: rm.threads, versions: rm.versions, sets: rm.sets, board: rm.board, uploads: rm.uploads, captures: rm.captures, sessions: rm.sessions, conversations: rm.conversations, browsers: rm.browsers }, { threads: 2, versions: 1, sets: 1, board: 2, uploads: 2, captures: 1, sessions: 2, conversations: 2, browsers: 2 });
+    assert.ok(rm.memory >= 5 && rm.usage >= 1 && rm.keys >= 7, JSON.stringify(rm)); assert.deepEqual(ctx.forgot.sort(), [11, 12]); assert.match(r.body.kept.site, /stays the site's/); assert.equal(r.body.more, undefined);
+    // the totals the limits read are kept under a hash, so nothing is freed: the day's cap, the hour's requests, the week
+    assert.equal(await usageStore({ db: ctx.db, store: ctx.store }).daySum(dayOf(T0)), cap0); assert.deepEqual((await ctx.db.prepare('SELECT who, calls FROM usage_kept').all()).results.map((x) => ({ ...x })), [{ who, calls: 1 }]);
+    const mine = (await as(ctx, 'ana', 'usage/mine')).body; assert.equal(mine.week.calls, 1); assert.deepEqual(mine.week.byKind.map((k) => k.kind), ['before-delete']); assert.equal(mine.uploads.bytes, 0);
+    ctx.at += 8 * DAY; await sweepRetention(ctx); assert.deepEqual((await ctx.db.prepare('SELECT * FROM usage_kept').all()).results, [], 'gone once the week is over'); });
+  test('a delete does not free the hour\'s limit', async () => {
+    const ctx = await world({ env: { SL_RATE_HOUR: '2' } }); assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429);
+    assert.equal((await as(ctx, 'ana', 'memory/forget', { all: true })).status, 200); const again = await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' }); assert.equal(again.status, 429, 'her two requests of the hour still count'); assert.notEqual((await as(ctx, 'ben', 'reply', { threadId: 't_none', text: 'x' })).status, 429); });
+  test('what they made the site\'s stays the site\'s', async () => {
+    const ctx = await world(); await ctx.db.prepare('INSERT INTO site_items (site, id, kind, status, by, at, data) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('repo:example/demo', 'si_1', 'preference', null, 'p:U_ANA', new Date(T0).toISOString(), JSON.stringify({ id: 'si_1', kind: 'preference', says: 'no sticky things', by: { owner: 'p:U_ANA', name: 'Ana' } })).run();
+    await as(ctx, 'ana', 'memory/forget', { all: true }); assert.equal((await ctx.db.prepare('SELECT COUNT(*) n FROM site_items').first()).n, 1); });
+  test('many keys: a call deletes as many as its budget, says more, and the next goes on', async () => {
+    const ctx = await world(); ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; const a = await forgetEverything(ctx, { board: 'bd_ana00001', auth, budget: 3 }); assert.equal(a.more, true); assert.equal(a.removed.keys, 3); assert.equal(a.removed.sessions, 0, 'not signed out until all is gone');
+    let last = a; for (let i = 0; i < 10 && last.more; i += 1) last = await forgetEverything(ctx, { board: 'bd_ana00001', auth, budget: 3 }); assert.equal(last.more, undefined); assert.equal(last.removed.sessions, 2);
+    assert.deepEqual(mentions(await everything(ctx), ANA).filter((m) => !/^key img:c{32}$/.test(m)), []); });
+  test('without a database: the keys of their browser\'s space, their sessions and their use go; the other person\'s stay', async () => {
+    const ctx = await world({ db: false }); const before = await everything(ctx); const r = await as(ctx, 'ana', 'memory/forget', { all: true, board: 'bd_ana00001' }); assert.equal(r.status, 200); const after = await everything(ctx);
+    assert.deepEqual(Object.keys(after.keys).filter((k) => /sp_ana1|bd_ana|U_ANA|as_ana/.test(k)), []); for (const [k, v] of Object.entries(before.keys)) if (BEN.some((w) => k.includes(w))) assert.equal(after.keys[k], v, k);
+    assert.ok(after.keys[`threads:${PID}:sp_ana2`], 'a browser nobody can tie to her without a database stays'); assert.equal((await as(ctx, 'ana', 'usage/mine')).body.week.calls, 1, 'this week\'s total is kept under a hash'); });
+  test('naming someone else\'s browser deletes nothing of theirs: a space is the person\'s who signed in on it first', async () => {
+    const ctx = await world(); const before = await everything(ctx); const r = await as(ctx, 'ben', 'memory/forget', { all: true, space: 'sp_ana1' }); assert.equal(r.status, 200); const after = await everything(ctx);
+    for (const [k, v] of Object.entries(before.keys)) if (/sp_ana|bd_ana|cap_ana|as_ana/.test(k)) assert.equal(after.keys[k], v, k); assert.equal(after.rows.records.filter((x) => x.includes('U_ANA')).length, before.rows.records.filter((x) => x.includes('U_ANA')).length);
+    assert.deepEqual(Object.keys(after.keys).filter((k) => /sp_ben1/.test(k)), [], 'his own are gone'); assert.deepEqual((await as(ctx, 'ben', 'memory/written', { space: 'sp_ana1' })).body.sites, [], 'nor is what she wrote listed for him'); });
+  test('nobody signed in has nothing to delete', async () => { const r = await quiet(() => signedIn({ method: 'POST', route: 'memory/forget', body: { url: OPEN, all: true, space: 'sp_x1234' }, query: {} }, ctxOf({}))); assert.equal(r.status, 401); });
+  test('every session of a person ends, the others stay; a forwarding auth hands it on', async () => {
+    const ctx = await world(); assert.equal(await endSessionsOf(ctx, PEOPLE.ben), 1); assert.deepEqual((await ctx.store.list('authsess:')).map((k) => k.slice(12, 15)).sort(), ['ana', 'ana']); assert.equal(await endSessionsOf(ctx, null), 0);
+    assert.equal(await forwardedAuth({ otherwise: auth }).forget(ctx, PEOPLE.ana), 2); assert.equal(await forwardedAuth().forget(ctx, PEOPLE.ana), 0); });
+});
+
+describe('one site\'s content of one person, dropped at once', () => {
+  test('their threads, versions and sets of that site go, in every browser of theirs and on every host of the site; their other sites, their memory and other people stay', async () => {
+    const ctx = ctxOf({}); const put = (k) => ctx.store.put(k, [{ id: 'x' }]); await as(ctx, 'ana', 'memory/mine'); await as(ctx, 'ana', 'memory/mine', { space: 'sp_ana2' }); await as(ctx, 'ben', 'memory/mine');
+    const vault = ['threads:u_main_vault_example_aem_page_attend:sp_ana1', 'views:u_main_vault_example_aem_page_attend:sp_ana1', 'variants:u_sl_x_vault_example_aem_live_pricing:sp_ana2', 'variantsdata:u_main_vault_example_preview_aem_new_:sp_ana1', 'sitechanges:example/vault:sp_ana1', 'variantof:example/vault/attend/v/a:sp_ana2'];
+    const kept = [`threads:${PID}:sp_ana1`, 'threads:u_main_vault2_example_aem_page_attend:sp_ana1', 'decisions:u_main_vault_example_aem_page_attend:sp_ana1', 'records:main--vault--example.aem.page:sp_ana1', 'threads:u_main_vault_example_aem_page_attend:sp_ben1', 'blockusage2:example/vault', 'board:sp_ana1'];
+    for (const k of [...vault, ...kept]) await put(k);
+    const r = await dropSiteContent(ctx, { url: WALLED, person: 'U_ANA' }); assert.equal(r.keys, vault.length); const left = await ctx.store.list(''); for (const k of vault) assert.ok(!left.includes(k), k); for (const k of kept) assert.ok(left.includes(k), k);
+    assert.deepEqual(await dropSiteContent(ctx, { url: WALLED, person: 'U_NOBODY' }), { keys: 0 }); assert.equal((await dropSiteContent({ store: { get: async () => null, put: async () => {} } }, { url: WALLED, person: 'U_ANA' })).unsupported, true); });
+  test('on a host whose files name keys without their separators', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-drop-')); const ctx = { ...ctxOf({}), store: { ...fileStore(dir) } }; ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1';
+    try { for (const k of ['threads:u_main_vault_example_aem_page_attend:sp_ana1', 'sitechanges:example/vault:sp_ana1', `threads:${PID}:sp_ana1`, 'threads:u_main_vault_example_aem_page_attend:sp_ben1', 'decisions:u_main_vault_example_aem_page_attend:sp_ana1']) await ctx.store.put(k, [1]);
+      assert.equal((await dropSiteContent(ctx, { url: WALLED })).keys, 2); assert.deepEqual((await ctx.store.list('')).sort(), ['decisions_u_main_vault_example_aem_page_attend_sp_ana1', 'threads_u_main_demo_example_aem_page_attend_sp_ana1', 'threads_u_main_vault_example_aem_page_attend_sp_ben1']); }
+    finally { await rm(dir, { recursive: true, force: true }); } });
+});
+
+describe('what a person wrote to sites through Stardust', () => {
+  test('per site: the drafts and pages saved to its content, the branches and pull requests in its code; nothing of anyone else', async () => {
+    const ctx = await world(); const r = (await as(ctx, 'ana', 'memory/written')).body; assert.deepEqual(r.sites.map((s) => s.site), ['example/demo']); const s = r.sites[0];
+    assert.deepEqual(s.documents.map((d) => [d.path, d.kind, d.via || '']).sort(), [['/attend', 'version', ''], ['/attend/variants/ana/a', 'variant', 'browser'], ['/new-ana', 'new-page', 'browser']]);
+    assert.equal(s.documents.find((d) => d.kind === 'version').url, 'https://sl-warmer-ana--demo--example.aem.page/attend');
+    assert.deepEqual(s.branches.map((b) => [b.branch, b.kind, b.pr || '']).sort(), [['sl-ana-set', 'variants', 'https://github.com/example/demo/pull/7'], ['sl-block-cards-ana', 'block', 'https://github.com/example/demo/pull/9'], ['sl-new-ana', 'new-page', ''], ['sl-warmer-ana', 'version', '']]);
+    assert.ok(!JSON.stringify(r).includes('ben')); ctx.user = PEOPLE.ben; ctx.space = 'sp_ben1'; assert.equal((await writtenBy(ctx)).sites[0].branches.length, 4);
+    assert.deepEqual((await as(ctx, 'ana', 'memory/written', { space: 'sp_nothing1' })).body.sites[0].documents.length, 3, 'from every browser of theirs'); await as(ctx, 'ana', 'memory/forget', { all: true }); assert.deepEqual((await as(ctx, 'ana', 'memory/written')).body.sites, []); });
+});
+
+describe('the engine\'s conversations of a person, deleted', () => {
+  test('a conversation\'s rows go from the engine\'s own tables, another\'s stay; one still running is left to be asked for again', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-engine-')); const { storage, database } = await nodeStore(path.join(dir, 'engine.sqlite'));
+    const engine = await quiet(() => createEngine({ storage, database, env: { ANTHROPIC_API_KEY: 'sk-test-not-used' }, host: {} }));
+    try { const row = async (table, cols, vals) => database.run(`INSERT INTO ${table} (${cols}) VALUES (${vals.map(() => '?').join(', ')})`, ...vals);
+      const conv = async (id, status = 'terminal') => { for (const [rid, type] of [[id, 'conversation'], [id + 1, 'entry'], [id + 2, 'task'], [id + 3, 'submission'], [id + 4, 'document'], [id + 5, 'document']]) await row('record_ids', 'id, record_type', [rid, type]);
+        await row('conversations', 'id, record', [id, '{}']); await row('entries', 'id, conversation_id, commit_seq, record', [id + 1, id, 1, '{"kind":"pi.user"}']); await row('tasks', 'id, conversation_id, kind, status, abort_requested, background, record', [id + 2, id, 'turn', status, 0, 0, '{}']);
+        await row('submissions', 'id, conversation_id, status, record', [id + 3, id, 'done', '{}']); await row('documents', 'id, kind, family, key_value, scope_kind, owner_id, created_at, record', [id + 4, 'stardust.page', 0, 'k', 'conversation', id, 1, '{}']);
+        await row('documents', 'id, kind, family, key_value, scope_kind, owner_id, created_at, record', [id + 5, 'pi.task', 0, 'k', 'task', id + 2, 1, '{}']); await row('document_revisions', 'document_id, seq, kind, version, content', [id + 4, 1, 'base', 1, '{"url":"https://private.example/"}']); };
+      await conv(9000); await conv(9100); await conv(9200, 'running'); const count = async (t, where = '1 = 1') => (await database.get(`SELECT COUNT(*) n FROM ${t} WHERE ${where}`)).n;
+      const r = await quiet(() => engine.forget([9000, 9200, 4242])); assert.deepEqual(r, { removed: 1, waiting: [9200] });
+      for (const [t, where] of [['conversations', 'id = 9000'], ['entries', 'conversation_id = 9000'], ['tasks', 'conversation_id = 9000'], ['submissions', 'conversation_id = 9000'], ['documents', 'owner_id IN (9000, 9002)'], ['document_revisions', 'document_id = 9004'], ['record_ids', 'id BETWEEN 9000 AND 9005']]) assert.equal(await count(t, where), 0, t);
+      assert.equal(await count('conversations'), 2); assert.equal(await count('entries', 'conversation_id = 9100'), 1); assert.equal(await count('documents', 'owner_id IN (9100, 9102)'), 2); assert.equal(await count('record_ids', 'id BETWEEN 9100 AND 9105'), 6);
+      assert.deepEqual(await engine.tools(9000), [], 'the engine no longer knows it'); assert.deepEqual(await engine.forget([]), { removed: 0, waiting: [] }); }
+    finally { await engine.close().catch(() => {}); await rm(dir, { recursive: true, force: true }); } });
+  test('an engine that cannot delete yet (a Durable Object on the code from before): the conversations wait in the store and go when the engine next starts', async () => {
+    const older = { forget: async () => { throw new TypeError('The RPC receiver does not implement the method "forget".'); } }; const proxy = engineProxy({ SL_ENGINE_DO: { getByName: () => older } }); assert.deepEqual(await proxy.forget([5]), { removed: 0, queued: true });
+    const ctx = await world(); ctx.engine = proxy; const r = await as(ctx, 'ana', 'memory/forget', { all: true }); assert.equal(r.body.removed.conversations, 0); assert.deepEqual((await ctx.store.get(FORGET_KEY)).sort(), [11, 12]);
+    const done = []; assert.equal(await forgetQueued(ctx.store, { forget: async (ids) => { done.push(...ids); return { removed: 1, waiting: [12] }; } }), 1); assert.deepEqual(await ctx.store.get(FORGET_KEY), [12]);
+    assert.equal(await forgetQueued(ctx.store, { forget: async (ids) => ({ removed: ids.length, waiting: [] }) }), 1); assert.equal(await ctx.store.get(FORGET_KEY), null); });
+});

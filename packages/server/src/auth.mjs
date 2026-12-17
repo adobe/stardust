@@ -16,6 +16,7 @@
 //            `message` (or the default). An Error's message is not shown
 //   route    the auth's own routes (e.g. trading a sign-in token for a session); null when the route is not its own
 //   open     routes it lets through without a person
+//   forget   ends every session of a person (who deletes everything of theirs): the number ended; absent when the auth keeps none
 //   forwarded  promises that every string req.bearer uses forwardedAuth's own user and route, never another auth, so each accepted identity
 //              is checked with IMS; the host cannot check it. A spread carries the mark; replacing user or route takes the promise over
 // The core ships three: anonymous (here), imsAuth (auth-ims.mjs: sessions from IMS tokens), and forwardedAuth (auth-forwarded.mjs: an IMS

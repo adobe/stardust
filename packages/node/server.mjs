@@ -27,7 +27,7 @@
 // around the handler, extra fields per request, routes of its own, profiles of the pages it knows (packages/server/src/registry.mjs), folders their JSON is read from, extra request headers to allow,
 // and forwarded: true when a trusted service sends its secret and the signed-in person's token.
 import http from 'node:http'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { readFile, writeFile, rename, stat, mkdir } from 'node:fs/promises'; import { createReadStream } from 'node:fs';
+import { readFile, writeFile, rename, stat, mkdir, unlink, readdir } from 'node:fs/promises'; import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createHandler } from '../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../server/src/auth-forwarded.mjs';
@@ -38,11 +38,26 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OVERLAY = path.resolve(HERE, '../overlay/src');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.zip': 'application/zip' };
 
-// state on disk, one JSON file per key; a write lands whole (a temp file renamed over the key's file), so two writes never interleave
-export function fileStore(dir) {
-  const file = (k) => path.join(dir, `${k.replace(/[:/]/g, '_')}.json`);
-  return { file, get: async (k) => { try { return JSON.parse(await readFile(file(k), 'utf8')); } catch { return null; } },
-    put: async (k, v) => { const f = file(k), tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; await writeFile(tmp, JSON.stringify(v, null, 1)); await rename(tmp, f); } };
+// state on disk, one JSON file per key; a write lands whole (a temp file renamed over the key's file), so two writes never interleave.
+// A value kept for a time (put's { ttl }, in seconds) has its end in one index beside the files (_expires.json): past it, the key reads as
+// absent and its file is deleted (when read, and by sweep()). list(prefix) names the keys kept, as their files name them (a key's ':' and
+// '/' are '_' there: such a name reads, writes and deletes the same file); delete(k) removes one.
+export function fileStore(dir, { clock = Date.now } = {}) {
+  const name = (k) => k.replace(/[:/]/g, '_'); const file = (k) => path.join(dir, `${name(k)}.json`); const index = path.join(dir, '_expires.json');
+  let ends = null; const loaded = async () => { if (!ends) { try { ends = JSON.parse(await readFile(index, 'utf8')) || {}; } catch { ends = {}; } } return ends; };
+  const land = async (f, text) => { const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; await writeFile(tmp, text); await rename(tmp, f); };
+  const keepEnds = () => land(index, JSON.stringify(ends));
+  const drop = async (k) => { await unlink(file(k)).catch(() => {}); const e = await loaded(); if (name(k) in e) { delete e[name(k)]; await keepEnds(); } };
+  const gone = async (k) => { const end = (await loaded())[name(k)]; if (!end || end > clock()) return false; await drop(k); return true; };
+  return { file, lossy: true,
+    get: async (k) => { if (await gone(k)) return null; try { return JSON.parse(await readFile(file(k), 'utf8')); } catch { return null; } },
+    put: async (k, v, o) => { await land(file(k), JSON.stringify(v, null, 1)); const e = await loaded(); const n = name(k);
+      if (o?.ttl > 0) { e[n] = clock() + Math.round(o.ttl * 1000); await keepEnds(); } else if (n in e) { delete e[n]; await keepEnds(); } },
+    delete: drop,
+    list: async (prefix = '') => { const e = await loaded(); const p = name(prefix); const now = clock();
+      return (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.json') && !f.startsWith('_') && f.startsWith(p)).map((f) => f.slice(0, -5)).filter((n) => !(e[n] && e[n] <= now)); },
+    // every key past its end, deleted: the number
+    sweep: async () => { const e = await loaded(); const now = clock(); const over = Object.keys(e).filter((n) => e[n] <= now); for (const n of over) { await unlink(path.join(dir, `${n}.json`)).catch(() => {}); delete e[n]; } if (over.length) await keepEnds(); return over.length; } };
 }
 
 // A request from this computer (the default auth answers no other: packages/server/src/auth.mjs): from this machine, and from a page on
@@ -64,7 +79,9 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   const forwardingHashes = forwarding.on ? await forwardingDigests(forwarding.secrets) : []; const shownEnv = withoutForwarding(env, forwarding.names);
   const PORT = Number(shownEnv.PORT || 4330); const HOST = shownEnv.HOST || '127.0.0.1';
   const STATE = path.resolve(shownEnv.SL_STATE || path.join(HERE, 'state')); await mkdir(STATE, { recursive: true });
-  const disk = fileStore(STATE); const store = { get: disk.get, put: disk.put };
+  const disk = fileStore(STATE); const store = { get: disk.get, put: disk.put, delete: disk.delete, list: disk.list, lossy: true };
+  // what was kept for a time and is past it goes from the disk: now, and every hour while the server runs
+  { const sweep = () => disk.sweep().then((n) => { if (n) console.log(`[store] ${n} expired key${n === 1 ? '' : 's'} deleted`); }, (e) => console.error('[store] sweep', e?.message || e)); sweep(); setInterval(sweep, 3600e3).unref?.(); }
   // the memory's database: records, pages, findings and intents per person (SQLite here; D1 on a Worker)
   const db = shownEnv.SL_MEMORY === 'off' || typeof process.getBuiltinModule !== 'function' ? null : (await import('../server/src/db-node.mjs')).nodeDb(shownEnv.SL_MEMORY || path.join(STATE, 'memory.sqlite'));
   // JSON the registry names (site profiles), from the host's asset folders
@@ -73,9 +90,9 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   const handle = wrap(createHandler({ auth, modules, profiles }), { state: STATE });
   // the engine (Pi Durable, packages/server/src/engine.mjs): its runs in SQLite beside the state, gone on with after a restart; off with
   // SL_ENGINE=off, or when no Claude key is set (the replies then work as before)
-  let engine = null; if (shownEnv.SL_ENGINE !== 'off' && given === undefined) { try { const [{ createEngine }, { nodeStorage, piVersion }, { engineHost, engineResume }] = await Promise.all([import('../server/src/engine.mjs'), import('../server/src/engine-node.mjs'), import('../server/src/handlers.mjs')]);
+  let engine = null; if (shownEnv.SL_ENGINE !== 'off' && given === undefined) { try { const [{ createEngine }, { nodeStore, piVersion }, { engineHost, engineResume }] = await Promise.all([import('../server/src/engine.mjs'), import('../server/src/engine-node.mjs'), import('../server/src/handlers.mjs')]);
     const minor = (await piVersion()).split('.').slice(0, 2).join('.'); // one stored file per Pi minor version
-    engine = await createEngine({ storage: await nodeStorage(path.join(STATE, `engine-pi${minor}.sqlite`)), env: shownEnv, host: engineHost(store, shownEnv, { db }) }); if (engine) { engineResume(store, shownEnv, engine, { db }); console.log(`[engine] on (Pi ${minor})`); } } catch (e) { console.error('[engine] off:', e?.message || e); } }
+    engine = await createEngine({ ...(await nodeStore(path.join(STATE, `engine-pi${minor}.sqlite`))), env: shownEnv, host: engineHost(store, shownEnv, { db }) }); if (engine) { engineResume(store, shownEnv, engine, { db }); console.log(`[engine] on (Pi ${minor})`); } } catch (e) { console.error('[engine] off:', e?.message || e); } }
   const jobs = new Set(), registered = new WeakSet(); const keep = (job) => { if (!job?.then || (typeof job !== 'object' && typeof job !== 'function') || registered.has(job)) return; registered.add(job);
     let watched; watched = Promise.resolve(job).catch((e) => console.error('[api job]', e?.message || e)).finally(() => jobs.delete(watched)); jobs.add(watched); };
   const jobsDone = async () => { while (jobs.size) await Promise.all([...jobs]); };

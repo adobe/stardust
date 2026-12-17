@@ -70,7 +70,7 @@ export async function save(ctx, space, body) {
   // a file attached to one message (the card's +): kept with that message's references, not on the board, and not read
   if (body.attach) { const f = { id: ref.id, kind: 'file', at: ref.at, source: { url: '', title: clip(body.label, 200), about: '', host: '' }, label: clip(body.label, 80) || 'Attachment', mime: clip(body.mime, 80),
     image: ref.image, url: /^https?:\/\//.test(body.url || '') ? clip(body.url, 600) : '', text: clip(body.text, 60000), pdf: b64(body.pdf, 8_000_000), thumb: b64(body.thumb, 120_000) };
-    if (!f.image && !f.text && !f.pdf) throw new Error('Nothing to attach.'); await ctx.store.put(refKey(space, f.id), f); return { id: f.id, kind: 'file', label: f.label, mime: f.mime, thumb: f.thumb }; }
+    if (!f.image && !f.text && !f.pdf) throw new Error('Nothing to attach.'); await ctx.store.put(refKey(space, f.id), f, ctx.keep?.upload ? { ttl: ctx.keep.upload } : undefined); return { id: f.id, kind: 'file', label: f.label, mime: f.mime, thumb: f.thumb }; }
   if (!ref.image && !ref.html && !ref.designMd) throw new Error('Nothing to save.');
   // the same thing saved again is the reference already on the board, not a second one (entries keyed before this key's version get theirs here, once)
   const key = keyOf(ref); const board = await list(ctx, space); let keyed = false;
