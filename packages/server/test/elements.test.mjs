@@ -77,4 +77,13 @@ describe('lineage on what is made', () => {
     const [a, b] = (await stored(ctx))[0].entries.filter((x) => x.proposal); assert.deepEqual([a.node, a.from], ['look:teaser:dark-tight', 'look:teaser:dark']); assert.deepEqual([b.node, b.from], ['look:teaser:airy', 'block:teaser']);
     assert.deepEqual((await ctx.store.get(SITE_KEY)).map((c) => [c.node, c.from]), [['look:teaser:dark-tight', 'look:teaser:dark'], ['look:teaser:airy', 'block:teaser']]);
   });
+  test('Duplicate: a look copied as a look of its own (its class renamed in its CSS and script), a sibling of the one it copies', async () => {
+    const t = { ...thread(), selector: '#sl-cv-0 .teaser' }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const host = engineHost(ctx.store);
+    const doc = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: 'teaser', own: ['dark'], looks: ['dark'], reach: null, packKey: null, kind: 'canvas' };
+    await host.made({ ...doc, from: 'look:teaser:dark' }, 'look', { class: 'airy', note: 'Airy.', css: '.teaser.airy { padding: 64px; } .teaser.airy-ish { color: red; }' }, 'c1');
+    const r = await post(ctx, 'elements/duplicate', { node: 'look:teaser:airy' }); assert.equal(r.status, 200); assert.equal(r.body.node, 'look:teaser:airy-copy');
+    const c = r.body.change; assert.equal(c.look.class, 'airy-copy'); assert.equal(c.from, 'look:teaser:dark'); assert.equal(c.node, 'look:teaser:airy-copy'); assert.match(c.ops[0].css, /\.teaser\.airy-copy \{ padding: 64px; \} \.teaser\.airy-copy\.airy-ish \{/);
+    assert.equal((await post(ctx, 'elements/duplicate', { node: 'look:teaser:airy' })).body.node, 'look:teaser:airy-copy-2', 'a second copy takes the next name');
+    assert.equal((await ctx.store.get(SITE_KEY)).length, 3); assert.equal((await post(ctx, 'elements/duplicate', { node: 'look:teaser:none' })).status, 404); assert.equal((await post(ctx, 'elements/duplicate', { node: 'block:teaser' })).status, 400);
+  });
 });

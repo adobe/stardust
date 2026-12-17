@@ -18,14 +18,15 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { seedPages, SEEDED } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
-const PORT = 4394; const API = `http://127.0.0.1:${PORT}`;
+const PORT = 4394; const API = `http://127.0.0.1:${PORT}`; const PAGES_SPACE = 'sp_smokepages';
 const T = (s) => s * 1000;
 
 async function startApi() {
-  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-'));
+  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-')); await seedPages(state, { port: PORT, space: PAGES_SPACE });
   const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', SL_STATE: state };
   const proc = spawn(process.execPath, [path.join(HERE, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
   proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
@@ -59,15 +60,17 @@ async function demo(browser) {
   try {
     await step('open the page with the overlay', async () => { await page.goto(`${API}/demo`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.bar').waitFor({ timeout: 15000 }); });
     await step('point at a part: its breadcrumb', async () => { if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: 10000 }); const t = await $('.xchip.ghost').innerText(); if (!/Section 1/.test(t) || !/Heading/.test(t)) throw new Error(`the breadcrumb says ${JSON.stringify(t)}`); });
-    await step('click it: the ask card', async () => { await heading.click(); await $('.xchip:not(.ghost) textarea').waitFor({ timeout: 10000 }); const ph = await $('.xchip:not(.ghost) textarea').getAttribute('placeholder'); if (ph !== 'Ask about Heading…') throw new Error(`the field says ${JSON.stringify(ph)}`); if (await $('.card:not(.min)').count()) throw new Error('a comment was made before anything was asked'); });
+    await step('click it: the ask card', async () => { await heading.click(); await $('.xchip:not(.ghost) textarea').waitFor({ timeout: 10000 }); const ph = await $('.xchip:not(.ghost) textarea').getAttribute('placeholder'); if (ph !== 'Ask for a change to the heading, or leave a note…') throw new Error(`the field says ${JSON.stringify(ph)}`); if (!(await $('.xchip:not(.ghost) .xcrumbs .xclose').count()) || !(await $('.xchip:not(.ghost) .compose .send:disabled').count())) throw new Error('not one surface: the part named above, the prompt with its send under it'); if (await $('.card:not(.min)').count()) throw new Error('a comment was made before anything was asked'); });
     {
       await step('a change from Stardust', async () => { const p = await patches(); await $('.xchip:not(.ghost) textarea').fill('Make this heading bolder and a little larger.'); await $('.xchip:not(.ghost) textarea').press('Enter');
-        await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.xchip:not(.ghost)') && !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= 2; }, null, { timeout: T(60) }); if ((await patches()) <= p) throw new Error('no change came back'); const tt = await $('.card:not(.min) .hd .ttl').innerText(); if (!/Hero heading weight/.test(tt)) throw new Error(`the card's title is "${tt}"`); });
+        await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.xchip:not(.ghost)') && !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= 2; }, null, { timeout: T(60) }); if ((await patches()) <= p) throw new Error('no change came back'); const tt = await $('.card:not(.min) .hd .ttl').innerText(); if (!/Section 1[\s\S]*Heading/.test(tt)) throw new Error(`the card's head says "${tt}"`); const al = await $('.card:not(.min)').getAttribute('aria-label'); if (!/Hero heading weight/.test(al || '')) throw new Error(`the card is named "${al}"`);
+        if ((await $('.card:not(.min) .hd button').evaluateAll((b) => b.map((x) => x.dataset.tip))).join() !== 'Delete,Resolve,Close') throw new Error('the head\'s actions are not Delete, Resolve, Close'); if (!(await $('.card:not(.min) .reply .send:disabled').count())) throw new Error('the reply\'s send is not there, greyed while the box is empty'); });
       await step('its switch: off, then on', async () => { await page.waitForFunction(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.card .en.work'), null, { timeout: T(20) }); const sw = $('.card:not(.min) .acts [data-show]').last(); await sw.click(); await page.waitForTimeout(400); if (await patches()) throw new Error('the change is still on the page'); await sw.click(); await page.waitForTimeout(400); if (!(await patches())) throw new Error('the change did not come back'); });
     }
     await step('Gallery and Split view are not in the toolbar (not ready yet); Versions is', async () => { for (const q of ['.bar .svs', '.bar .sps']) if (await $(q).isVisible()) throw new Error(`${q} is showing`); if (!(await $('.bar .views').isVisible())) throw new Error('Versions is missing'); });
     await step('the versions menu', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .views').click(); await $('.menu [data-v=""]').waitFor(); await page.keyboard.press('Escape'); });
-    await step('the toolbar Ask: a request about the page', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .ask').click(); await $('.xaskbar input').waitFor(); if (!(await $('.xaskbar input').evaluate((i) => i.placeholder)).startsWith('Ask for a change to this page')) throw new Error('not the page ask'); await page.keyboard.press('Escape'); if (await $('.xaskbar').count()) throw new Error('Esc did not close it'); });
+    await step('the toolbar Ask: a request about the page', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape'); await $('.bar .ask').click(); await $('.xaskbar textarea').waitFor(); if (!(await $('.xaskbar textarea').evaluate((i) => i.placeholder)).startsWith('Ask for a change, a variant')) throw new Error('not the page ask'); if (!/^About Demo$/.test((await $('.xaskbar .scope').innerText()).trim())) throw new Error(`the scope says ${await $('.xaskbar .scope').innerText()}`);
+      if (!(await $('.xaskbar .send:disabled').count())) throw new Error('send is not greyed while the box is empty'); await $('.xaskbar textarea').fill('x'); if (await $('.xaskbar .send:disabled').count()) throw new Error('send stays greyed with words in the box'); await $('.xaskbar textarea').fill(''); await page.keyboard.press('Escape'); if (await $('.xaskbar').count()) throw new Error('Esc did not close it'); });
     // a change made for every page in another tab (the component canvas, kept in the site's list) shows here without a reload: when this tab
     // comes back into view, and when another tab of the site says its changes moved
     await step("a change made for every page in another tab shows here without a reload", async () => {
@@ -112,7 +115,7 @@ async function demo(browser) {
     // asked from the selected node, a new variant is a node connected to it (a variant of that variant, to its; each records what it came from);
     // the selection's toolbar holds its actions; a node dragged stays where it was put when the board opens again
     await step('the board: variants asked from a node are connected to it; a node dragged stays where it was put', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape');
-      const askFrom = async (id, words) => { await page.evaluate((i) => window.__slBoard.select(i), id); await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar input').fill(words); await $('.xaskbar input').press('Enter');
+      const askFrom = async (id, words) => { await page.evaluate((i) => window.__slBoard.select(i), id); await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar textarea').fill(words); await $('.xaskbar textarea').press('Enter');
         await page.waitForFunction(() => document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.card .entries > .en').length >= 2 && !document.querySelector('#stardust-host').shadowRoot.querySelector('.card .en.work'), null, { timeout: T(30) }); await page.waitForTimeout(800); };
       await askFrom('block:teaser', 'Make a new variant with a bolder title'); let n = await nodes(); const v1 = n.find((x) => x.kind === 'look'); if (!v1 || v1.parent !== 'block:teaser') throw new Error(`after the first request: ${JSON.stringify(n)}`);
       await askFrom(v1.id, 'Make another variant of it'); n = await nodes(); const v2 = n.find((x) => x.kind === 'look' && x.id !== v1.id); if (!v2 || v2.parent !== v1.id) throw new Error(`after the second request: ${JSON.stringify(n)}`);
@@ -123,6 +126,32 @@ async function demo(browser) {
       const was = n.find((x) => x.id === v1.id), moved = (await nodes()).find((x) => x.id === v1.id); if (moved.y < was.y + 100) throw new Error(`the drag left it at ${moved.x},${moved.y}`);
       await canvas('?sl-component=teaser'); await page.waitForFunction((id) => window.__slBoard?.nodes().some((x) => x.id === id), v2.id, { timeout: 15000 }); await page.waitForTimeout(800);
       const again = await nodes(); const back = again.find((x) => x.id === v1.id); if (back.x !== moved.x || back.y !== moved.y || again.find((x) => x.id === v2.id).parent !== v1.id) throw new Error(`opened again: ${JSON.stringify(again)} (it was put at ${moved.x},${moved.y})`); });
+    // the board's selection tools: the view (a phone's width), Compare (the two over each other, a divider), Duplicate (a sibling, placed clear
+    // of the node dragged), Stop while a request is made (the Ask bar says what is made); nothing of the comments is drawn on a node
+    await step('the board: phone view, Compare, Duplicate, Stop; no marks on a node; placed clear of a dragged node', async () => { await canvas('?sl-component=teaser'); await page.waitForFunction(() => (window.__slBoard?.nodes() || []).filter((x) => x.kind === 'look').length >= 2, null, { timeout: 15000 }); await page.waitForTimeout(800);
+      const n0 = await nodes(); const v1 = n0.find((x) => x.kind === 'look' && x.parent === 'block:teaser'); if (!(await $('.bar .cmt.on').count())) await $('.bar .cmt').click(); await page.waitForTimeout(400);
+      const marks = await page.evaluate(() => { const r = document.querySelector('#stardust-host').shadowRoot; const nodes = [...document.querySelectorAll('.sl-bd-node')].map((n) => n.getBoundingClientRect()); const over = (a) => nodes.some((b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom);
+        return [...r.querySelectorAll('.cpn .cp, .selbox, .ckm i')].map((x) => x.getBoundingClientRect()).filter((x) => x.width && over(x)).length; }); if (marks) throw new Error(`${marks} comment marks drawn on the board's nodes`);
+      await page.evaluate((i) => window.__slBoard.select(i), v1.id); await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="phone"]').click();
+      await page.waitForFunction((i) => { const el = document.querySelector(`.sl-bd-node[data-id="${i}"]`); return el?.classList.contains('phone') && el.offsetWidth === 150 && el.querySelector('.sl-bd-phone iframe')?.contentDocument?.querySelector('.teaser'); }, v1.id, { timeout: 10000 });
+      if ((await page.locator('.sl-bd-tools [data-t="view"]').getAttribute('data-tip')) !== 'Phone view') throw new Error('the view button does not say Phone view');
+      const pw = await page.evaluate((i) => document.querySelector(`.sl-bd-node[data-id="${i}"] .sl-bd-phone iframe`).contentDocument.documentElement.clientWidth, v1.id); if (pw !== 390) throw new Error(`the phone frame is ${pw} px wide`);
+      await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="desktop"]').click(); await page.waitForFunction((i) => !document.querySelector(`.sl-bd-node[data-id="${i}"]`).classList.contains('phone'), v1.id);
+      await page.locator('.sl-bd-tools [data-t="compare"]').click(); await page.waitForFunction(() => document.querySelectorAll('.sl-bd-cmp .side iframe').length === 2 && [...document.querySelectorAll('.sl-bd-cmp .side iframe')].every((f) => f.contentDocument?.querySelector('.teaser')), null, { timeout: 10000 });
+      const tags = await page.locator('.sl-bd-cmp .tag').allInnerTexts(); if (tags[0] !== 'Teaser' || tags[1] !== v1.name) throw new Error(`the compare's sides: ${tags}`);
+      const fb = await page.locator('.sl-bd-cmp .frame').boundingBox(); await page.mouse.move(fb.x + fb.width * 0.5, fb.y + 200); await page.mouse.down(); await page.mouse.move(fb.x + fb.width * 0.3, fb.y + 200, { steps: 4 }); await page.mouse.up();
+      const clip = await page.evaluate(() => document.querySelector('.sl-bd-cmp .side.b').style.clipPath); if (!/inset\(0(px)? 0(px)? 0(px)? (2|3)\d(\.\d+)?%\)/.test(clip)) throw new Error(`the divider did not move: ${clip}`);
+      await page.locator('.sl-bd-cmp .modes [data-m="side"]').click(); if (!(await page.locator('.sl-bd-cmp .div[hidden]').count())) throw new Error('side by side still shows the divider');
+      await page.keyboard.press('Escape'); if (await page.locator('.sl-bd-cmp').count()) throw new Error('Esc did not close Compare');
+      await page.evaluate((i) => window.__slBoard.select(i), v1.id); await page.locator('.sl-bd-tools [data-t="more"]').click(); await page.locator('.sl-bd-menu [data-m="dup"]').click();
+      await page.waitForFunction((i) => (window.__slBoard?.nodes() || []).some((x) => x.id === `${i}-copy`), v1.id, { timeout: 10000 }); await page.waitForTimeout(600);
+      const n1 = await nodes(); const cp = n1.find((x) => x.id === `${v1.id}-copy`); if (cp.parent !== v1.parent || cp.name !== `${v1.name} copy`) throw new Error(`the copy: ${JSON.stringify(cp)}`);
+      const box = (id) => page.evaluate((i) => { const r = document.querySelector(`.sl-bd-node[data-id="${i}"]`); return { x: r.offsetLeft, y: r.offsetTop, w: r.offsetWidth, h: r.offsetHeight }; }, id); const a = await box(v1.id), b = await box(cp.id);
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) throw new Error(`the copy was placed under the node dragged: ${JSON.stringify([a, b])}`);
+      // while a request is made: the bar says what is made from what, its send is Stop
+      await page.evaluate(() => { window.__slBoard.state.asked.set('t_smoke', { from: 'block:teaser', text: 'Make 3 variants of it' }); window.__stardustLive.state.working.t_smoke = { thinking: '' }; window.__slBoard.select('block:teaser'); });
+      await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar.making .send.stop').waitFor({ timeout: 5000 }); const sc = await $('.xaskbar .scope').innerText(); if (!/Teaser/.test(sc) || (await $('.xaskbar textarea').inputValue()) !== 'Make 3 variants of it' || !(await $('.xaskbar textarea[readonly]').count())) throw new Error(`while making the bar says ${sc}`);
+      await page.evaluate(() => { window.__slBoard.state.asked.delete('t_smoke'); delete window.__stardustLive.state.working.t_smoke; window.__slBoard.select(null); }); await page.keyboard.press('Escape'); });
     // blocks assembled: Command-click puts a block below those shown (the same one again: another copy), in the root's element; a plain click shows one again
     await step('the board: Command-click assembles blocks', async () => { await page.goto(`${API}/blocks?sl-component=teaser`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
       await page.waitForFunction(() => document.querySelector('.sl-bd-node [data-block-name="teaser"]'), null, { timeout: 15000 }); if (await page.locator('.sl-cv-nav.shut').count()) await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backslash' : 'Control+Backslash');
@@ -130,12 +159,47 @@ async function demo(browser) {
       for (const b of ['quote', 'quote']) { await page.locator(`.sl-cv-nav a.it[href*="sl-component=${b}"]`).click({ modifiers: [mod] }); await page.waitForTimeout(1200); }
       const got = await cells(); if (got.join() !== 'teaser,quote,quote') throw new Error(`assembled ${JSON.stringify(got)}`);
       await page.locator('.sl-cv-nav a.it[href*="sl-component=teaser"]').click(); await page.waitForTimeout(1200); const one = await cells(); if (!one.length || one.some((x) => x !== 'teaser')) throw new Error(`a plain click shows ${JSON.stringify(one)}`); });
-    // the page variants canvas reads the page as drawn: its blocks with their markup, what a run's looks are written on (the canvas marks the
-    // page's body while it is open: the page's blocks are still the page's)
-    await step('the page variants canvas finds the page\'s blocks as drawn', async () => { await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
-      await page.waitForFunction(() => document.body.classList.contains('sl-pv') && typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
+    // the page's board (?sl-variants): the page and its variants as whole pages, top-aligned so their sections compare, a mark beside each
+    // variant where it changed, a variant's variants after it; First screen cuts every page at the fold; the selection's tools on a page (its
+    // view on a phone, Compare, Duplicate, Delete); the gate measures the drafts as drawn on the board; opened on a variant, that is the root.
+    // It reads the page as drawn too: its blocks with their markup, what a run's looks are written on
+    await step('the page\'s board: whole pages top-aligned, change marks, a variant\'s variants, First screen, its tools, the gate', async () => {
+      await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => (window.__slBoard?.nodes() || []).length === 5 && [...document.querySelectorAll('.sl-pv-frame .box iframe')].every((f) => f.contentDocument?.querySelector('main > div')), null, { timeout: 20000 }); await page.waitForTimeout(1500);
+      const ns = await nodes(); const by = (path) => ns.find((x) => x.id === `variant:${path}`); const qf = by(SEEDED.quoteFirst), bold = by(SEEDED.bolder);
+      if (ns[0].id !== 'page:/blocks' || ns[0].kind !== 'page' || !qf || bold?.parent !== qf.id || ns.some((x) => x.y !== 0) || ns.some((x) => x.w !== 288)) throw new Error(`the board holds ${JSON.stringify(ns)}`);
+      const kids = ns.filter((x) => x.parent === 'page:/blocks').sort((a, b) => a.x - b.x); if (kids.at(-1).id !== qf.id || bold.x <= qf.x || kids.some((x) => x.x <= ns[0].x)) throw new Error(`not in a row, the variant with variants last: ${JSON.stringify(ns.map((x) => [x.id, x.x]))}`);
+      const marks = await page.evaluate((id) => document.querySelectorAll(`.sl-bd-node[data-id="${id}"] .sl-pg-marks .mark-ch`).length, qf.id); if (marks !== 2) throw new Error(`${marks} change marks beside Quote first`);
+      const port = await page.evaluate((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return { port: el.querySelector('.sl-bd-port.in').offsetTop, fold: el._fold, box: el.querySelector('.box').offsetHeight }; }, qf.id);
+      if (!(port.box > port.fold && port.port < port.fold)) throw new Error(`its in-port is not level with its first screen: ${JSON.stringify(port)}`);
+      await page.locator('.sl-cv-bar [data-first="1"]').click(); await page.waitForTimeout(400);
+      const first = await page.evaluate((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return { h: el.querySelector('.box').offsetHeight, fold: el._fold, below: el.querySelector('.sl-pg-below:not([hidden])')?.textContent }; }, qf.id);
+      if (first.h > first.fold || first.below !== '1 more change further down') throw new Error(`First screen: ${JSON.stringify(first)}`); await page.locator('.sl-cv-bar [data-first="0"]').click();
+      await page.evaluate((id) => window.__slBoard.select(id), qf.id); const tools = await page.locator('.sl-bd-tools button[data-tip]:not(.chev)').evaluateAll((b) => b.map((x) => x.dataset.tip));
+      if (['Ask', 'Desktop view', 'Compare with what it came from', 'Open in a tab', 'Review', 'Save to DA', 'Delete', 'More'].join() !== tools.join()) throw new Error(`a variant's tools: ${tools}`);
+      await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="phone"]').click();
+      await page.waitForFunction((id) => { const el = document.querySelector(`.sl-bd-node[data-id="${id}"]`); return el.offsetWidth === 150 && el.querySelector('.box iframe').contentDocument?.documentElement.clientWidth === 390; }, qf.id, { timeout: 10000 });
+      await page.locator('.sl-bd-tools [data-t="view:menu"]').click(); await page.locator('.sl-bd-menu [data-m="desktop"]').click(); await page.waitForFunction((id) => document.querySelector(`.sl-bd-node[data-id="${id}"]`).offsetWidth === 288, qf.id);
+      await page.locator('.sl-bd-tools [data-t="compare"]').click(); await page.waitForFunction(() => [...document.querySelectorAll('.sl-bd-cmp .side iframe')].filter((f) => f.contentDocument?.querySelector('main')).length === 2, null, { timeout: 10000 }); await page.keyboard.press('Escape');
+      await page.evaluate((id) => window.__slBoard.select(id), qf.id); await page.locator('.sl-bd-tools [data-t="more"]').click(); await page.locator('.sl-bd-menu [data-m="dup"]').click();
+      await page.waitForFunction((p) => (window.__slBoard?.nodes() || []).some((x) => x.id === `variant:${p}-copy`), SEEDED.quoteFirst, { timeout: 10000 }); const cp = (await nodes()).find((x) => x.id === `variant:${SEEDED.quoteFirst}-copy`);
+      if (cp.parent !== 'page:/blocks' || cp.name !== 'Quote first (copy)') throw new Error(`the copy: ${JSON.stringify(cp)}`);
+      await page.evaluate((id) => window.__slBoard.select(id), cp.id); await page.locator('.sl-bd-tools [data-t="del"]').click(); await page.waitForFunction((id) => !(window.__slBoard?.nodes() || []).some((x) => x.id === id), cp.id, { timeout: 10000 });
+      // the gate measures the drafts as drawn on the board, on a desktop and on a phone, against what they were made from
+      const gate = await page.evaluate(() => window.__slBoard.pages.gate('vs_bbbbb2')); if (!gate.gate || gate.gate.undrawn.length || !/checked/.test(gate.r || '')) throw new Error(`the gate on the board: ${JSON.stringify(gate).slice(0, 300)}`);
+      if ((await nodes()).some((x) => x.w !== 288)) throw new Error('the gate left a page at a phone\'s width');
+      // while variants are made: the bar says so, a node is there at once under what they are made from
+      await page.evaluate((id) => { const pv = window.__slBoard.pages.state; Object.assign(pv, { running: true, tid: 't_smoke', runText: 'Two takes on it', runFrom: id }); window.__slBoard.render(); window.__slBoard.select(id); }, qf.id);
+      await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar.making .send.stop').waitFor({ timeout: 5000 }); const sc = await $('.xaskbar .scope').innerText(); const pend = (await nodes()).find((x) => x.kind === 'making');
+      if (!/Planning what to make from Quote first/.test(sc) || pend?.parent !== qf.id) throw new Error(`while making: ${sc}, ${JSON.stringify(pend)}`);
+      await page.evaluate(() => { Object.assign(window.__slBoard.pages.state, { running: false, tid: null, runFrom: null }); window.__slBoard.render(); }); await page.keyboard.press('Escape');
+      // opened on a variant: that variant is the root, the page its breadcrumb
+      await page.goto(`${API}/blocks?sl-variants&sl-root=${SEEDED.quoteFirst}`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => (window.__slBoard?.nodes() || []).length === 2, null, { timeout: 20000 }); const rooted = await nodes(); const crumbs = await page.locator('.sl-cv-bar .crumbs').innerText();
+      if (rooted[0].id !== `variant:${SEEDED.quoteFirst}` || rooted[0].parent || !/\/blocks[\s\S]*Quote first/.test(crumbs)) throw new Error(`opened on a variant: ${JSON.stringify(rooted)} ${crumbs}`);
+      await page.waitForFunction(() => typeof window.__slPvRendered === 'function', null, { timeout: 15000 });
       const got = await page.evaluate(() => ({ drawn: window.__slPvRendered().map((r) => r.block), order: window.__slPvOrder() }));
-      if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the canvas read ${JSON.stringify(got)}`);
+      if (!got.drawn.includes('teaser') || !got.drawn.includes('quote') || !got.order.includes('teaser')) throw new Error(`the board read ${JSON.stringify(got)}`);
       // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
       const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); const [a, b] = m.children; return { pic: !!a.querySelector('picture > img[src^="/media_0a1b2c.jpg?width=750"]'), sources: a.querySelectorAll('picture > source').length, cls: b.className, meta: !!b.querySelector('.section-metadata'), secs: [a.dataset.slSec, b.dataset.slSec] }; });
@@ -146,10 +210,6 @@ async function demo(browser) {
         fr.srcdoc = '<body style="margin:0"><div id="box" style="position:relative;padding:20px"><p><a href="#">Check details</a></p><div style="position:absolute;left:0;top:0;width:100%;height:60px;background:#246"></div><p><a href="#"><span>Continue</span><img alt="" style="width:16px;height:16px"></a></p></div></body>';
         document.body.append(fr); await new Promise((ok) => { fr.onload = ok; }); const r = window.__slPvCovered(fr.contentDocument.getElementById('box')); fr.remove(); return r; });
       if (covered.length !== 1 || !/"Check details" is covered by div/.test(covered[0])) throw new Error(`covered words found: ${JSON.stringify(covered)}`);
-      // the frames are sized, and a frame's head stays within its frame, its actions too
-      const fr = await page.evaluate(() => [...document.querySelectorAll('.sl-pv-frame')].map((el) => { const f = el.getBoundingClientRect(), hd = el.querySelector('.hd').getBoundingClientRect(), box = el.querySelector('.box');
-        const open = el.querySelector('.hd a[target=_blank]')?.getBoundingClientRect(); return { box: box.style.width, inside: hd.right <= f.right + 1 && (!open || open.right <= f.right + 1) }; }));
-      if (!fr.length || fr.some((x) => !x.box || !x.inside)) throw new Error(`the frames: ${JSON.stringify(fr)}`);
       // the flow's labels never print over each other (a middle node and a last one at the same height share the space between them)
       const over = await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:368px;background:#151e42';
         d.innerHTML = window.__slPvSankey({ nodes: ['from Mobile', 'from Desktop', '7 · First visit on a phone', '5 · Clicked an ad or campaign link', 'to Mobile: quick tasks', 'to Prospect: answer and act'],
@@ -181,7 +241,7 @@ async function demo(browser) {
       if (!got.lost.some((l) => /cannot be seen/.test(l))) throw new Error(`an icon in its ground's colour not found: ${JSON.stringify(got.lost)}`);
       // pictures are given their time: one 3 s late loads, one with a broken address is broken (only that one counts), a lazy one off screen is left alone
       const pics = await page.evaluate(async (api) => { const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;border:0';
-        fr.srcdoc = `<body style="margin:0"><main><div><img src="${api}/late.gif?${Date.now()}"><img src="${api}/missing-${Date.now()}.gif"><img loading="lazy" style="margin-top:2000px" src="${api}/late.gif?lazy"></div></main></body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; });
+        fr.srcdoc = `<body style="margin:0"><main><div><img src="${api}/late.gif?${Date.now()}"><img src="${api}/missing-${Date.now()}.gif"><img loading="lazy" style="margin-top:6000px" src="${api}/late.gif?lazy"></div></main></body>`; document.body.append(fr); await new Promise((ok) => { fr.onload = ok; });
         const r = await window.__slPvPicsSettled(fr.contentDocument.querySelector('main')); fr.remove(); return r; }, API);
       if (pics.join() !== 'loaded,broken,waiting') throw new Error(`pictures after the wait: ${pics.join()}`);
       // a draft's picture written relative (./media_…) is drawn in the delivery shape too

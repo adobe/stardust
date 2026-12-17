@@ -15,7 +15,9 @@ const engineStub = (env) => (!env.SL_ENGINE_DO || env.SL_ENGINE === 'off' ? null
 export const engineProxy = (env) => { const stub = engineStub(env); if (!stub) return null;
   return { start: (o) => stub.start(o), tools: (id) => stub.tools(id), partial: (id) => stub.partial(id), wait: (id) => stub.wait(id), answer: (c, id) => stub.answer(c, id), progress: (key, since) => stub.progress(key, since),
     // (an object still on older code, for minutes after a deploy, has no relay: the read goes without the page)
-    relay: (id, a) => Promise.resolve().then(() => stub.relay(id, a)).catch(() => false) }; };
+    relay: (id, a) => Promise.resolve().then(() => stub.relay(id, a)).catch(() => false),
+    // (an object still on older code cannot stop a run yet: it says so)
+    stop: (conv) => Promise.resolve().then(() => stub.stop(conv)).catch((e) => { if (/does not implement the method/i.test(String(e?.message || e))) return null; throw e; }) }; };
 
 // Threads are written on both sides: by the Worker's requests (a new request, the creator's entries) and by the runs in the Durable Object
 // (their plans, variants, answers). KV can take a minute to show a write made elsewhere: a run started right after another one read the
