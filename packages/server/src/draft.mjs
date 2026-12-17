@@ -118,6 +118,8 @@ export const DRAFT_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS drafts (site TEXT NOT NULL, id TEXT NOT NULL, name TEXT, from_id TEXT, base TEXT, at TEXT, by TEXT, removed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site, id))',
   'CREATE TABLE IF NOT EXISTS draft_versions (site TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, at TEXT, by TEXT, note TEXT, files TEXT NOT NULL, css TEXT NOT NULL, PRIMARY KEY (site, id, n))',
   'CREATE TABLE IF NOT EXISTS draft_blobs (sha TEXT PRIMARY KEY, text TEXT NOT NULL)',
+  // a draft's coverage as last measured on the board (coverage.mjs): one row per draft, its version, its cells
+  'CREATE TABLE IF NOT EXISTS draft_coverage (site TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))',
 ];
 export const FILE_MAX = 1_500_000;
 const hashOf = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -161,7 +163,10 @@ function sqlDrafts(db) {
         const v = r.draft.versions[r.draft.versions.length - 1]; const { put, row } = await versionRow(site, id, v); const out = await db.batch([...put, row]);
         if (Number(out.at(-1)?.meta?.changes || 0) === 1) return r; } return { error: 'The draft is being changed by others right now: try again.', status: 409 }; },
     async rename(site, id, name) { await ensure(db); await q('UPDATE drafts SET name = ? WHERE site = ? AND id = ?', name, site, id).run(); return get(site, id); },
-    async remove(site, id) { await ensure(db); await q('UPDATE drafts SET removed = 1 WHERE site = ? AND id = ?', site, id).run(); } };
+    async remove(site, id) { await ensure(db); await q('UPDATE drafts SET removed = 1 WHERE site = ? AND id = ?', site, id).run(); },
+    // the coverage measured last (a newer version's measure takes the place of an older one's; an older one never of a newer)
+    async coverage(site, id) { await ensure(db); const r = await q('SELECT version, at, data FROM draft_coverage WHERE site = ? AND id = ?', site, id).first(); return r ? { version: r.version, at: r.at, cells: parseJ(r.data, []) } : null; },
+    async saveCoverage(site, id, v) { await ensure(db); await q('INSERT INTO draft_coverage (site, id, version, at, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(site, id) DO UPDATE SET version = excluded.version, at = excluded.at, data = excluded.data WHERE excluded.version >= draft_coverage.version', site, id, v.version, v.at, JSON.stringify(v.cells)).run(); } };
 }
 
 // without a database: one value per draft (its versions in it) and one list per site, as part 1 kept them
@@ -172,7 +177,9 @@ function kvDrafts(store) {
   return { db: false, list, get, async create(d) { await keep(d); return d; },
     async commit(site, id, make) { const d = await get(site, id); if (!d) return { error: 'No such draft.', status: 404 }; const r = await make(d); if (r.error) return r; await keep(r.draft); return r; },
     async rename(site, id, name) { const d = await get(site, id); if (!d) return null; const n = { ...d, name }; await keep(n); return n; },
-    async remove(site, id) { await store.put(draftKey(site, id), null); await store.put(draftsKey(site), (await list(site)).filter((x) => x.id !== id)); } };
+    async remove(site, id) { await store.put(draftKey(site, id), null); await store.put(draftsKey(site), (await list(site)).filter((x) => x.id !== id)); },
+    coverage: (site, id) => store.get(`designcov:${site}:${id}`),
+    async saveCoverage(site, id, v) { const had = await store.get(`designcov:${site}:${id}`); if (had && had.version > v.version) return; await store.put(`designcov:${site}:${id}`, v); } };
 }
 
 // ---------- a request in the project: the changes it makes to the draft ----------
