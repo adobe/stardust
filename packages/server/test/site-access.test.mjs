@@ -65,7 +65,7 @@ describe('the content store\'s answer', () => {
 for (const db of [false, true]) describe(`site/access (${db ? 'with a database' : 'without one'}): asked with the token the call brings, kept as the answer only`, () => {
   test('a yes is kept and holds; asked again soon, the store is not asked; without a token, the answer kept', async () => {
     const ctx = world({ db });
-    assert.deepEqual((await as(ctx, 'ana', 'site/access')).body, { shared: false, why: 'not-checked', repo: REPO, at: null, says: 'Only you see what is kept here: Stardust could not check your access to this site.', checked: false });
+    assert.deepEqual((await as(ctx, 'ana', 'site/access')).body, { shared: false, why: 'not-checked', repo: REPO, at: null, says: 'Only you see what is kept here: your read of this site in DA has not been checked: no Adobe sign-in came with the request to check it with (sign in with the extension).', checked: false });
     const a = (await as(ctx, 'ana', 'site/access', { tok: true })).body; assert.equal(a.shared, true); assert.equal(a.checked, true); assert.equal(a.says, `Shared with the people who can read ${REPO}.`); assert.equal(ctx.asked.length, 1);
     assert.equal((await as(ctx, 'ana', 'site/access', { tok: true })).body.shared, true); assert.equal(ctx.asked.length, 1, 'a fresh yes is not asked about again');
     assert.equal((await as(ctx, 'ana', 'site/access')).body.shared, true); assert.equal((await as(ctx, 'ana', 'identify')).body.reach.shared, true, 'and every call of hers is in the shared reach');
@@ -74,7 +74,7 @@ for (const db of [false, true]) describe(`site/access (${db ? 'with a database' 
   });
   test('a no is kept, and asked again whenever a token comes; with the store down nothing is kept and a yes still holds', async () => {
     const ctx = world({ db });
-    const b = (await as(ctx, 'ben', 'site/access', { tok: true })).body; assert.equal(b.shared, false); assert.equal(b.why, 'no-read'); assert.equal(b.asked, 'forbidden'); assert.match(b.says, /cannot read example\/demo in DA/);
+    const b = (await as(ctx, 'ben', 'site/access', { tok: true })).body; assert.equal(b.shared, false); assert.equal(b.why, 'no-read'); assert.equal(b.asked, 'forbidden'); assert.match(b.says, /DA refused your Adobe sign-in for example\/demo \(403\)/); assert.doesNotMatch(b.says, /account/);
     await as(ctx, 'ben', 'site/access', { tok: true }); assert.equal(ctx.asked.length, 2, 'a no is asked again each time');
     assert.equal((await as(ctx, 'ben', 'identify')).body.reach.shared, false);
     await as(ctx, 'cy', 'site/access', { tok: true }); ctx.state.down = true; const before = ctx.asked.length;
@@ -253,8 +253,8 @@ for (const db of [false, true]) describe(`who sees a site's data (${db ? 'with a
     const ben = await body(ctx, 'ben', 'memory/site'); assert.deepEqual(ben.items, []); assert.deepEqual(ben.shared, []); assert.equal(ben.reach.shared, false); assert.equal(ben.site, 'repo:example/demo', 'named as the site');
     // installing a skill takes the right to push to the site's repository (a skill's code runs for everyone on the site): Ana has it, Cy and Ben not
     const skill = { slot: 'evidence', kind: 'browser-module', repo: 'example/skills', ref: 'def5678', label: 'Reports', files: { module: 'reports/run.js' } };
-    const list = await body(ctx, 'cy', 'skills'); assert.equal(list.can, false); assert.match(list.why, /GitHub access to example\/demo/); assert.equal((await body(ctx, 'ana', 'skills')).can, true);
-    for (const who of ['cy', 'ben']) { const r = await as(ctx, who, 'skills/install', { skill }); assert.equal(r.status, 403, who); assert.match(r.body.error, /GitHub access to example\/demo/); assert.equal((await as(ctx, who, 'skills/remove', { id: 'survey' })).status, 403); }
+    const list = await body(ctx, 'cy', 'skills'); assert.equal(list.can, false); assert.match(list.why, /needs push access to example\/demo: no GitHub token given/); assert.equal((await body(ctx, 'ana', 'skills')).can, true);
+    for (const who of ['cy', 'ben']) { const r = await as(ctx, who, 'skills/install', { skill }); assert.equal(r.status, 403, who); assert.match(r.body.error, /needs push access to example\/demo: no GitHub token given/); assert.equal((await as(ctx, who, 'skills/remove', { id: 'survey' })).status, 403); }
     const ok = await as(ctx, 'ana', 'skills/install', { skill }); assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.equal((await body(ctx, 'cy', 'skills')).skills.length, 2); assert.deepEqual((await body(ctx, 'ben', 'skills')).skills, []);
   });
   test('Ben, once he can read the site, sees what it shares, and what he kept as his own stays out of it; taken away again, he is back to his own', async () => {

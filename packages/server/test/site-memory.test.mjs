@@ -51,7 +51,7 @@ describe('site memory: who has GitHub access to the site', () => {
 
   test('memory/site/access: checked with the token the request carries, kept for the person (never the token); without one, the answer kept', async () => {
     const ctx = withDb();
-    assert.deepEqual((await as(ctx, 'ana', 'memory/site/access')).body, { has: false, why: 'not-checked', repo: 'example/demo', at: null, checked: false });
+    assert.deepEqual((await as(ctx, 'ana', 'memory/site/access')).body, { has: false, why: 'not-checked', repo: 'example/demo', at: null, says: "No GitHub token given. You see the site's memory and change only yours.", fix: 'add', checked: false });
     const a = (await as(ctx, 'ana', 'memory/site/access', {}, TOKENS.ana)).body; assert.equal(a.has, true); assert.equal(a.checked, true);
     assert.equal(ctx.asked.length, 1); assert.ok(!JSON.stringify(await ctx.db.prepare('SELECT * FROM access').all()).includes('ghp_'));
     // asked again soon: the kept yes, GitHub not asked again; without a token: the kept yes
@@ -86,9 +86,9 @@ describe('site memory: two people on one site, one with access and one without',
     assert.deepEqual(ben.mine.map((x) => x.says), ['bigger body text on this page']);
     const id = ben.items[0].id;
     for (const [route, body] of [['memory/site/promote', { record: rb.id, kind: 'preference', says: 'bigger body text on this page' }], ['memory/site/edit', { id, says: 'sticky bars are fine' }], ['memory/site/remove', { id }], ['memory/site/rules', { ids: [id], branch: 'sl-design-rules', pr: 'https://github.com/example/demo/pull/3' }]]) {
-      const r = await as(ctx, 'ben', route, body); assert.equal(r.status, 403, route); assert.match(r.body.error, /GitHub access to example\/demo/); }
-    // with a token that cannot push, the reason says so
-    await as(ctx, 'ben', 'memory/site/access', {}, TOKENS.ben); assert.match((await as(ctx, 'ben', 'memory/site/remove', { id })).body.error, /cannot\. Your own memory is yours/);
+      const r = await as(ctx, 'ben', route, body); assert.equal(r.status, 403, route); assert.match(r.body.error, /needs push access to example\/demo: no GitHub token given/); }
+    // with a token that cannot push, the reason says what GitHub answered about the token (never about his account), and what helps
+    await as(ctx, 'ben', 'memory/site/access', {}, TOKENS.ben); { const e = (await as(ctx, 'ben', 'memory/site/remove', { id })).body.error; assert.match(e, /the GitHub token the extension has can read example\/demo but cannot push to it\. Use another token/); assert.doesNotMatch(e, /account/); }
     // Ben's brief: the site's preference, for everyone; his own preference stays his, and Ana's own (not promoted) never reaches him
     const bb = (await as(ctx, 'ben', 'memory/brief', { action: 'variants' })).body.brief;
     assert.match(bb, /The site's rules and preferences[^\n]*\n- no sticky bars on phones/); assert.match(bb, /bigger body text on this page/); assert.doesNotMatch(bb, /carousel/);

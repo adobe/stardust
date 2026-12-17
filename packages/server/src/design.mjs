@@ -71,23 +71,79 @@ export function sourceFor(ctx, url, token) {
   const dirs = json(ctx.env?.SL_DESIGN_DIRS); const dir = dirs[`${site}@${e.ref}`] || dirs[site]; if (dir) return folderSource(dir);
   const up = ctx.store ? storedSource(ctx, site) : null;
   // no token here: what the creator's browser read from the repository, else the one uploaded
-  if (!token) { const br = ctx.store ? browserSource(ctx, site, e.ref) : null; const src = br && up ? firstOf(br, up) : br || up; return src ? Object.assign(src, { noToken: true }) : null; } const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gh = Object.assign(githubSource({ token, repo, ref: e.ref }), { kind: 'repo' });
+  if (!token) { const br = ctx.store ? browserSource(ctx, site, e.ref) : null; const src = br && up ? firstOf(br, up) : br || up; return src ? Object.assign(src, { noToken: true }) : null; } const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gf = ctx.designFetch ? { fetch: ctx.designFetch } : {}; const gh = Object.assign(githubSource({ token, repo, ref: e.ref, ...gf }), { kind: 'repo' }); // (designFetch: a test's GitHub)
   // the browser already read this ref's design/: the one call above still resolves its tree SHA (and proves the token), but when that is the
   // tree the browser read, its pack is used rather than reading every file again (BROWSER.md, step 7)
   if (ctx.store) { const br = browserSource(ctx, site, e.ref); gh.twin = async (sha) => { if (!(await br.sha())) return null; const rec = await ctx.store.get(browserKey(site, e.ref));
     if (!rec || rec.tree !== sha) return null; const key = `design:br:${site}@${rec.sha}`; const pack = await ctx.store.get(key); return pack?.v === PACK_V ? { key, pack } : null; }; }
-  return up ? firstOf(gh, up) : gh;
+  // a repository with no design/: the one uploaded. A repository that could not be read with this token (GitHub refuses the token, does
+  // not show it the repository, or did not answer): what Stardust has without it, the repository's own first (what the creator's browser
+  // last read, what was last read here), then the one uploaded, then the repository as anyone reads it when the token was refused
+  return Object.assign(gh, { none: up, last: ctx.store ? lastKey(site, e.ref) : null,
+    instead: (code) => [ctx.store ? browserSource(ctx, site, e.ref) : null, ctx.store ? keptSource(ctx, site, e.ref) : null, up, code === 'token' ? publicSource({ repo, ref: e.ref, ...gf }) : null].filter(Boolean) });
 }
+// The last pack read from a site's repository with a token (per ref): its key and tree, so a run whose token GitHub refuses later still
+// has the design system. Written when a read's tree is not the one kept.
+export const lastKey = (site, ref) => `designlast:${site}@${ref}`;
+export function keptSource(ctx, site, ref) { let rec;
+  const load = async () => { if (rec === undefined) rec = (await ctx.store.get(lastKey(site, ref))) || null; return rec; };
+  return { id: `last:${site}`, kind: 'kept', async sha() { return (await load())?.sha || null; },
+    async twin() { const r = await load(); const pack = r?.key ? await ctx.store.get(r.key) : null; return pack?.v === PACK_V ? { key: r.key, pack, at: r.at } : null; },
+    async files() { throw Object.assign(new Error('The design system read before is no longer kept.'), { code: 'kept' }); } }; }
+// A public repository's design/ read without a token (GitHub's REST API and its raw files): only when the person's token was refused, since
+// GitHub answers few such calls an hour. A private repository answers 404: null, as no design/.
+export function publicSource({ repo, ref, fetch: f = globalThis.fetch }) { let tree = null; const api = 'https://api.github.com'; const h = { accept: 'application/vnd.github+json', 'user-agent': 'stardust' };
+  const get = async (u) => { const r = await f(u, { headers: h, signal: AbortSignal.timeout(8000) }); if (r.status === 404) return null; if (!r.ok) throw Object.assign(new Error(`GitHub answered ${r.status}`), { code: 'github' }); return r.json(); };
+  const sha = async () => { if (tree) return tree; const root = await get(`${api}/repos/${repo}/git/trees/${encodeURIComponent(ref)}`); tree = (root?.tree || []).find((x) => x.path === 'design' && x.type === 'tree')?.sha || null; return tree; };
+  return { id: `pub:${repo}`, kind: 'public', sha,
+    async files() { const t = await sha(); const list = t ? await get(`${api}/repos/${repo}/git/trees/${t}?recursive=1`) : null; const out = new Map();
+      const paths = (list?.tree || []).filter((x) => x.type === 'blob' && /\.(md|json|js)$/.test(x.path) && (x.size || 0) < 400000).map((x) => x.path).slice(0, 160);
+      for (let i = 0; i < paths.length; i += 8) await Promise.all(paths.slice(i, i + 8).map(async (p) => { const r = await f(`https://raw.githubusercontent.com/${repo}/${encodeURIComponent(ref)}/design/${p.split('/').map(encodeURIComponent).join('/')}`, { signal: AbortSignal.timeout(8000) }); if (r.ok) out.set(p, await r.text()); }));
+      if (!out.size) throw Object.assign(new Error('The public repository\'s design/ could not be read.'), { code: 'github' }); return out; } }; }
 
 // The pack, from the cache when the folder's SHA is there (shared, but only reached through a SHA the designer's own token resolved).
-// { state: 'read' | 'none' (no design/) | 'no-source' | 'error', pack?, sha?, error? }
-export async function designOf(ctx, source) {
-  if (!source) return { state: 'no-source' };
+// { state: 'read' | 'none' (no design/) | 'no-source' | 'error', pack?, sha?, error?, code? }; read with `instead` when the repository
+// could not be read with the token that came and Stardust followed what it had without it: { code: token | repo | github, error, of: the
+// kind of source used (browser, kept, upload, public), at? }
+async function readOf(ctx, source) {
   let sha; try { sha = await source.sha(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
   if (!sha) return { state: source.noToken ? 'no-source' : 'none' };
-  const from = source.kind || 'folder'; const twin = source.twin ? await Promise.resolve(source.twin(sha)).catch(() => null) : null; if (twin) return { state: 'read', from, sha, key: twin.key, pack: twin.pack, via: 'browser' };
+  const from = source.kind || 'folder'; const twin = source.twin ? await Promise.resolve(source.twin(sha)).catch(() => null) : null; if (twin) return { state: 'read', from, sha, key: twin.key, pack: twin.pack, via: from === 'kept' ? 'kept' : 'browser', ...(twin.at ? { at: twin.at } : {}) };
   const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
   const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', from, sha, key, pack };
 }
-
+export async function designOf(ctx, source) {
+  if (!source) return { state: 'no-source' };
+  const first = await readOf(ctx, source);
+  if (first.state === 'read') { if (source.last && first.from === 'repo') { try { const had = await ctx.store.get(source.last); if (had?.sha !== first.sha || had?.key !== first.key) await ctx.store.put(source.last, { key: first.key, sha: first.sha, at: new Date().toISOString() }); } catch { /* the read stands */ } } return first; }
+  if (first.state === 'none' && source.none) { const up = await readOf(ctx, source.none); return up.state === 'read' ? up : first; }
+  if (first.state !== 'error' || !source.instead) return first;
+  for (const alt of source.instead(first.code)) { const r = await readOf(ctx, alt).catch(() => null); if (r?.state === 'read') return { ...r, instead: { code: first.code, error: first.error, of: alt.kind, ...(r.at ? { at: r.at } : {}) } }; }
+  return first;
+}
+// The files themselves (a redesign's draft starts from them), from the same places in the same order: { sha, files: Map, instead? } or null
+// when there is no design/ anywhere; throws what the repository's read threw when nothing else has the files
+export async function sourceFiles(ctx, source) {
+  if (!source) return null; let fail = null;
+  try { const sha = await source.sha(); if (sha) return { sha, files: await source.files() }; if (source.none) { const u = await source.none.sha(); if (u) return { sha: u, files: await source.none.files() }; } return null; } catch (e) { fail = e; }
+  for (const alt of source.instead ? source.instead(fail.code) : []) { try { const sha = await alt.sha(); if (sha) return { sha, files: await alt.files(), instead: { code: fail.code, error: fail.message, of: alt.kind } }; } catch { /* the next one */ } }
+  throw fail;
+}
+// What a run or a view says when the site's design system was not read from its repository with the token that came: what GitHub
+// answered about that token (never about the person's account), what Stardust follows instead, and where the token is replaced. null when
+// there is nothing to say (read as asked; no design/; no token: the caller's own words)
+const TOKEN_FIX = "Replace the token in the extension's options (GitHub: Replace).";
+export function designNote(ds, { made = 'This' } = {}) {
+  const code = ds?.instead?.code || (ds?.state === 'error' ? ds.code : null); if (!code) return null;
+  const why = code === 'token' ? 'GitHub does not accept the GitHub token the extension has (it has expired or was revoked)'
+    : code === 'repo' ? "The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation, or it is limited to other repositories)"
+      : `The site's design system could not be read from GitHub just now (${String(ds.instead?.error || ds.error || 'an error').slice(0, 120)})`;
+  const fix = code === 'token' || code === 'repo' ? ` ${TOKEN_FIX}` : '';
+  if (ds.state !== 'read') return `${why}: ${made} is made without the site's design system.${fix}`;
+  const day = (x) => { try { return new Date(x).toISOString().slice(0, 10); } catch { return ''; } };
+  const used = { browser: 'the design system as your browser last read it from the repository', kept: `the design system as it was last read from the repository${ds.instead.at && day(ds.instead.at) ? ` (${day(ds.instead.at)})` : ''}`, upload: 'the design system uploaded for the site', public: 'the design system as the public repository shows it' }[ds.instead.of] || 'the design system it has';
+  return `${why}: Stardust follows ${used}.${fix}`;
+}
+// the run's event for it (the overlay says it once): state, the tree it read, and the note above when there is one
+export const designEvent = (ds, o) => { const note = designNote(ds, o); return { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}), ...(ds.instead ? { instead: ds.instead.of, code: ds.instead.code } : {}), ...(note ? { note } : {}) }; };

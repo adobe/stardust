@@ -50,17 +50,42 @@ export async function githubAccess({ token, repo, fetch: f = globalThis.fetch })
   if (!r.ok) return { push: false, why: `github-${r.status}`, error: true };
   const j = await r.json().catch(() => ({})); return j?.permissions?.push ? { push: true, why: 'push' } : { push: false, why: 'no-push' };
 }
-// a kept answer, now: { has, why } (why: push, no-push, expired, not-checked)
+// a kept answer, now: { has, why } (why: push, expired, not-checked; a no keeps the reason its check gave: no-push (the token sees the
+// repository and cannot push), not-visible (it cannot see it), token-refused (GitHub does not accept it), no-token (none came); a no kept
+// before reasons were: token-no)
+const NO_WHY = new Set(['no-push', 'not-visible', 'token-refused', 'no-token']);
 export function accessNow(v, at = Date.now()) {
-  if (!v) return { has: false, why: 'not-checked' }; if (!v.push) return { has: false, why: 'no-push' };
+  if (!v) return { has: false, why: 'not-checked' }; if (!v.push) return { has: false, why: NO_WHY.has(v.why) ? v.why : 'token-no' };
   return Date.parse(v.at) > at - ACCESS_FRESH ? { has: true, why: 'push' } : { has: false, why: 'expired' };
 }
-// what a person without access is told when they try to change the site's memory
-export function noAccessText({ repo, why }) {
+// What a check found, in words that say what was checked: a token, never the person's account (a person who can push may hold a token
+// that cannot: one not authorised for the organisation's single sign-on, or limited to other repositories). `fix` is what helps:
+// 'replace' (another token), 'add' (a token: none was given), or nothing
+export function accessFound({ repo, why }) {
+  if (!repo) return { says: 'this page is not on a site with a GitHub repository', fix: null };
+  if (why === 'push') return { says: `the GitHub token the extension has can push to ${repo}`, fix: null };
+  if (why === 'no-push') return { says: `the GitHub token the extension has can read ${repo} but cannot push to it`, fix: 'replace' };
+  if (why === 'not-visible') return { says: `the GitHub token the extension has cannot see ${repo}: it may not be authorised for the organisation (single sign-on), or it is limited to other repositories`, fix: 'replace' };
+  if (why === 'token-refused') return { says: 'GitHub does not accept the token the extension has: it has expired or was revoked', fix: 'replace' };
+  if (why === 'token-no') return { says: `the GitHub token the extension has cannot push to ${repo}: it may not be authorised for the organisation, or it is limited to other repositories`, fix: 'replace' };
+  if (why === 'expired') return { says: `the GitHub token's access to ${repo} was last checked more than 12 hours ago: it is checked again when Stardust opens on the page`, fix: null };
+  if (why === 'unreachable' || /^github-\d+$/.test(why || '')) return { says: 'GitHub could not be asked just now', fix: null };
+  return { says: 'no GitHub token given', fix: 'add' };
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// where a token is given or replaced, said with what needs it
+export const TOKEN_WHERE = "the extension's options, GitHub";
+const fixWords = (fix, repo) => (fix === 'replace' ? ` Use another token (${TOKEN_WHERE}: Replace).` : fix === 'add' ? ` Give the extension a GitHub token that can push to ${repo} (${TOKEN_WHERE}).` : '');
+// what a person without access is told when they try something that needs push access to the site's repository
+export function noAccessText({ repo, why }, what = "Changing the site's memory") {
   if (!repo) return 'This page is not on a site with a GitHub repository: its memory is not changed from here.';
-  if (why === 'no-push') return `Only people who can push to ${repo} change the site's memory: your GitHub account cannot. Your own memory is yours to change.`;
-  if (why === 'expired') return `Your GitHub access to ${repo} needs checking again: open Stardust on the page again.`;
-  return `Changing the site's memory needs GitHub access to ${repo}: give the extension a GitHub token that can push to it.`;
+  const f = accessFound({ repo, why }); return `${what} needs push access to ${repo}: ${f.says}.${fixWords(f.fix, repo)}`;
+}
+// the line the memory view shows (and whoever asks whether this person may change the site's memory)
+export function accessLine(a) {
+  if (!a?.repo) return { says: 'This page is not on a site with a GitHub repository: what is agreed for it is read here, not changed.', fix: null };
+  if (a.has) return { says: `You can change the site's memory: the GitHub token the extension has can push to ${a.repo}.`, fix: null };
+  const f = accessFound(a); return { says: `${cap(f.says)}. You see the site's memory and change only yours.`, fix: f.fix };
 }
 
 // one item of the site's memory, checked and trimmed to its shape, else { error }

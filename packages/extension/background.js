@@ -451,6 +451,8 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.carry) { let ok = false; try { const t = me && !port.sender.frameId ? await chrome.tabs.get(me.id) : null; const to = String(m.carry); if (t && await goesWith(t.url, to)) { await gate.pass(me.id, gate.siteOf(to)); ok = true; } } catch {} port.postMessage({ id, done: true, ok }); return; }
     // everything of the person's (to see, export, delete): on the extension's own page, opened here; a page never gets it through the bridge
     if (m.yours) { try { await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#yours'), ...(me ? { openerTabId: me.id, index: me.index + 1 } : {}) }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // the GitHub token replaced or given: on the extension's own page too (its GitHub part), opened here. Opening it gives a page nothing
+    if (m.github) { try { await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#github'), ...(me ? { openerTabId: me.id, index: me.index + 1 } : {}) }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
     if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
     if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }
