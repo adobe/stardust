@@ -111,7 +111,7 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
       const body = req.method === 'POST' ? await readBody(req) : {};
       const query = Object.fromEntries(url.searchParams); if (trusted) delete query.sls;
       const bearer = trusted ? bearerOf(claim.authorization) : undefined;
-      let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), ...(await requestExtras(req)) };
+      let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), from: req.headers.origin || '', ...(await requestExtras(req)) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         r = await handle(handed,
         { store, db, assets, llm, env: shownEnv, origin: `http://${req.headers.host || `${HOST}:${PORT}`}`, waitUntil: keep, engine }); }

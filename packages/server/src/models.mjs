@@ -42,6 +42,7 @@ export const TASKS = {
   'stardust.fixes': { model: OPUS, effort: 'low', maxTokens: 4000, thinking: false, does: '"Fix the page" list: the fix each issue\'s comment thread settled on' },
   // after the reply's stream: nobody waits for it, so standard speed
   'stardust.memory': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'records what a comment thread decided, for the other threads (memory.mjs)' },
+  'stardust.evidence': { model: OPUS, effort: 'low', maxTokens: 6000, thinking: false, does: 'reads the evidence files a creator attached into findings (quotes and counts), shown before a run to pick from' },
   'stardust.board.read': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'reads a saved board reference (label and qualities), names a saved version, searches the board' },
   'stardust.board.locate': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'finds which live section a gallery shot shows' },
   'optel.answer': { model: OPUS, effort: 'low', maxTokens: 8000, thinking: true, does: 'answers visitor questions with tools over the site\'s data' },

@@ -12,6 +12,7 @@
 // The designer's inspiration board (INFUSE.md): references saved from any site with the extension, kept per space.
 // A reference is the ingredient, not only the picture: a crop, the element's HTML, the CSS that styles it (hover and motion
 // included), its computed look and, from a Refero style page, the style's DESIGN.md. Stardust reads it once on save.
+import { ROLE_TEXT } from './attachments.mjs';
 import { id as mkId } from './text.mjs';
 import { params } from './models.mjs';
 
@@ -130,14 +131,15 @@ Answer JSON only: {"ids":[reference numbers]}`,
 export async function remove(ctx, space, id) { const board = (await list(ctx, space)).filter((r) => r.id !== id); await ctx.store.put(listKey(space), board); await ctx.store.put(refKey(space, id), null); return board; }
 
 // The references a reply carries, as message content for Stardust: each one's picture, then what it is and what makes it.
-export async function pack(ctx, space, ids, max = 3) {
+// roles: a file's role where the creator gave its files to an output (attachments.mjs: evidence or content), said with it to the agent
+export async function pack(ctx, space, ids, max = 3, roles = null) {
   // a reference dropped a moment ago may still be saving on the other pane: wait for it (up to 20 s)
   const want = (ids || []).slice(0, max).map(String); let refs = [];
   for (let i = 0; i < 40; i += 1) { refs = (await Promise.all(want.map((x) => ctx.store.get(refKey(space, x))))).filter(Boolean); if (refs.length === want.length) break; await new Promise((ok) => setTimeout(ok, 500)); }
   return { refs, content: refs.flatMap((r, i) => (r.kind === 'file' ? [
     ...(r.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } }] : []),
     ...(r.pdf ? [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: r.pdf } }] : []),
-    { type: 'text', text: [`Attachment ${i + 1}${r.image ? ' (the picture above)' : r.pdf ? ' (the PDF above)' : ''}: "${r.label}", a file the designer attached to this message.`,
+    { type: 'text', text: [`Attachment ${i + 1}${r.image ? ' (the picture above)' : r.pdf ? ' (the PDF above)' : ''}: "${r.label}", a file the designer attached to this message.`, roles?.[r.id] ? ROLE_TEXT[roles[r.id]] : '',
       r.url ? `It is served at ${r.url}: use that URL to put it on the page.` : '', r.text ? `Its content:\n\`\`\`\n${clip(r.text, 30000)}\n\`\`\`` : ''].filter(Boolean).join('\n') }] : [
     ...(r.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } }] : []),
     { type: 'text', text: [`Reference ${i + 1}${r.image ? ' (the picture above)' : ''}: "${r.label}", saved from ${r.source.host}${r.kind === 'style' ? ' (a whole style system)' : ''}.${r.source.about ? ` Its page says: ${r.source.about}` : ''}`,

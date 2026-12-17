@@ -186,6 +186,12 @@
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'res') return; const h = pending[e.data.id]; if (!h) return; if (e.data.ev) { try { h.onEvent?.(JSON.parse(e.data.ev)); } catch {} } if (e.data.done) { delete pending[e.data.id]; h.resolve(e.data); } });
   // the extension's sign-in: asked of the background, which holds the session; the page only learns who it is
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
+  // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
+  // its progress as events, its result at the end ({ error } when it cannot); none without the extension
+  const extOp = (name, args = {}, onEvent = null) => (BR ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
+  // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
+  let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
+  const designReady = () => Promise.race([designRead(), pause(15000)]);
   const viaBridge = (url, init, stream, onEvent, binary, capture) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve, onEvent }; window.postMessage({ __sl: 'req', id, url, init, stream, binary: !!binary, capture: !!capture }, '*'); });
   // the screen as the designer sees it now, for Stardust (extension only): our own UI hidden for the instant, scaled to ≤1568 px
   // The tab as the designer sees it, with nothing hidden or faded. Our own panels are not part of the page: what lies under the
@@ -242,7 +248,7 @@
   function slRelay(ev) { const path = String(ev?.path || ''); if (!/^\/(?!\/)/.test(path)) return;
     fetch(new URL(path, location.origin).href, { credentials: 'include' }).then(async (r) => (r.redirected && new URL(r.url).origin !== location.origin ? { status: 401, body: '' } : { status: r.status, type: r.headers.get('content-type') || '', body: (await r.text()).slice(0, 800000) }))
       .catch(() => ({ status: 502, body: '' })).then((a) => api('engine/relay', { id: ev.id, ...a }).catch(() => {})); }
-  async function stream(route, body, onEvent0) { const onEvent = (ev) => (ev?.type === 'relay' ? slRelay(ev) : onEvent0(ev)); const url = `${API}/api/${route}`; const init = { method: 'POST', headers: { 'content-type': 'application/json', ...authHdr() }, body: JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...body }) };
+  async function stream(route, body, onEvent0) { const onEvent = (ev) => (ev?.type === 'relay' ? slRelay(ev) : onEvent0(ev)); const url = `${API}/api/${route}`; const init = { method: 'POST', headers: { 'content-type': 'application/json', ...authHdr() }, body: JSON.stringify({ url: pageUrl(), title: document.title, code: code(), space: SPACE, sess: SESS, board: BOARD, ...(MODEL ? { model: MODEL } : {}), ...(EFFORT ? { effort: EFFORT } : {}), ...(BR ? { relay: true } : {}), ...body }) };
     if (BR) { const r = await viaBridge(url, init, true, onEvent); if (r.error) return onEvent({ type: 'error', message: r.error }); if (r.text) { let j = {}; try { j = JSON.parse(r.text); } catch {} if (j.error) { if (isSignIn(j.error)) signedOut(); onEvent({ type: 'error', message: j.error === 'passcode' ? 'Live changes need the passcode.' : j.error }); } } return; }
     const r = await apiFetch(url, init); if (await forwardedRefused(r)) return onEvent({ type: 'error', message: FORWARDED_ENDED }); if (forwardedOut) { await r.body?.cancel().catch(() => {}); return; }
     if (!r.headers.get('content-type')?.includes('event-stream')) { const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (isSignIn(j.error)) signedOut(); onEvent({ type: 'error', message: j.error === 'passcode' ? 'Live changes need the passcode.' : j.error || `HTTP ${r.status}` }); return; }
@@ -691,7 +697,7 @@
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
 .npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
-.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}
+.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}.np-files button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.12);font-size:10px;cursor:pointer}
 .npdlg .np-note{color:var(--sl-muted);font-size:12px;margin:0}
 .npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
 .npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
@@ -875,11 +881,19 @@
     if (u.searchParams.has('sl-df')) { u.searchParams.set('sl-draft', u.searchParams.get('sl-df')); u.searchParams.delete('sl-df'); } // a draft: the original page, drawing it
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
     if (u.origin === location.origin) u.searchParams.set('sl', API); window.open(u.href, '_blank', 'noopener'); }
+  // Friction on the page (what visitors try and fail to do), read by the extension from the page's usage data and kept as the page's findings,
+  // which the run rests on; nothing shown (findings, not UI)
+  const pvFriction = () => (BR ? extOp('friction').then((r) => (r?.findings?.length && !forwardedOut ? api('findings/keep', { from: 'friction', findings: r.findings }) : null)).catch(() => null) : Promise.resolve(null));
   // The site's map (how it writes its blocks, what each page offers) for the variants: read by the server; a site behind a login it cannot read
   // is read here, in the browser that has the login, with the server's own order (its index, else its sitemap, else its links), and sent
   const pvPlain = (p) => `${p === '/' || p === '' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
   const pvGet = async (p) => { try { const r = await fetch(new URL(p, location.origin).href, { credentials: 'include' }); if (!r.ok || (r.redirected && new URL(r.url).origin !== location.origin)) return null; return await r.text(); } catch { return null; } };
-  async function pvSiteRead() { const st = await api('site/read', {}).catch(() => null); if (!st?.need || forwardedOut) return;
+  // With the extension, the extension reads it (its background, with this tab's login) unless the day's map is there: a site's map is read
+  // in one person's browser and kept a day for everyone on the site
+  async function pvSiteRead() {
+    if (BR) { const st = await api('site/read', { fresh: true }).catch(() => null); if (!st?.need || forwardedOut) return; const r = await extOp('crawl'); if (forwardedOut) return;
+      if (r?.record) { await api('site/read', { record: r.record }).catch(() => {}); return; } }
+    const st = await api('site/read', {}).catch(() => null); if (!st?.need || forwardedOut) return;
     let paths = []; const qi = await pvGet('/query-index.json?limit=500'); if (qi) { try { paths = (JSON.parse(qi).data || []).map((r) => r.path).filter((p) => typeof p === 'string'); } catch {} }
     if (!paths.length) { const sm = await pvGet('/sitemap.xml'); if (sm) paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => { try { return new URL(m[1]).pathname; } catch { return null; } }).filter(Boolean); }
     const pages = [];
@@ -1106,50 +1120,20 @@
     d.querySelector('button').onclick = () => d.remove(); document.body.append(d); track('variants', { why: true }); }
   // the data view, then the request: the default follow-up, the creator's context, how many
   async function pvData() { const el = PV.dataEl; if (!el) return; let data = null, failed = null;
-    // an audiences skill plugged into this site sizes the page's audiences in this browser; else (or when it cannot) the server's data view
-    const sk = ((await api('skills', {}).catch(() => null))?.skills || []).find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts');
-    if (sk) { const r = await pvAudiences(sk, el).catch((e) => { console.warn('[stardust live] audiences skill', e); return { error: String(e?.message || e) }; }); if (forwardedOut || !PV.on) return;
-      if (r?.data) { PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvKnow(r.data); return; }
-      if (r?.nokey) { el.innerHTML = ''; PV.failed = { code: 'nokey', domain: r.domain }; PV.asking = true; pvKnow(null, PV.failed); return; }
-      if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`; }
+    // the site's skills run by the extension (its sandbox, apart from this page; the usage data key stays in the extension): the audiences an
+    // audiences skill sizes, an evidence skill's findings, kept as the page's; without the extension, or when it cannot, the server's data view
+    const ev = BR ? await extOp('evidence', {}, (p) => { if (p?.text && PV.on) el.innerHTML = `<p class="muted">${esc(p.text)}</p>`; }) : null; if (forwardedOut || !PV.on) return;
+    for (const x of ev?.evidence || []) if (x.findings?.length) api('findings/keep', { from: 'skill', skill: x.skill.id, findings: x.findings }).catch(() => {});
+    if (ev?.nokey && !ev.error) { el.innerHTML = ''; PV.failed = { code: 'nokey', domain: ev.domain }; PV.asking = true; pvKnow(null, PV.failed); return; }
+    const sk = ev?.audiences?.skill; const r = ev?.audiences;
+    if (r?.data) { await api('variants/audiences', { data: r.data }).catch(() => {}); PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvKnow(r.data); return; }
+    if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`;
     await stream('variants/data', { blocks: pvOrder() }, (ev) => { if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; });
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
       <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}</td>${data.sections.some((y) => y.saw) ? `<td><i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table></details>`;
     pvKnow(data); }
-  // An audiences skill (kind optel-cohorts: an Optel client, a sizing function and the site's rules, from the skill's repository at a pinned
-  // commit): a month of the mapped production page's hourly Optel read in this browser, sized into cohorts by the skill's own code, kept on
-  // the server as the page's data for the variants (their brief and their facts), drawn as the data view
-  async function pvAudiences(sk, el) { const acc = await api('optel/access', {}); if (acc?.error === 'nokey' || !acc?.key) return { nokey: true, domain: acc?.domain };
-    // a page's month, sized, is kept in this browser for a day: a second run starts at once
-    const kept = `sl:audiences:${acc.domain}${acc.path}:${sk.id}@${sk.ref}`; try { const k = JSON.parse(localStorage.getItem(kept) || 'null'); if (k?.data && Date.now() - k.at < 86400e3) { await api('variants/audiences', { data: k.data }).catch(() => {}); return { data: k.data }; } } catch {}
-    const base = `https://cdn.jsdelivr.net/gh/${sk.repo}@${sk.ref}/`; el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}…</p>`;
-    const [o, sz, rm] = await Promise.all([import(base + sk.files.client), import(base + sk.files.size), import(base + sk.files.rules)]); const rules = rm.default || rm.rules;
-    const same = (p) => o.normalizePath(p).replace(/\.html$/, '');
-    // daily files first: a month in 30 files (on a large site they are subsampled, and still hold hundreds of this page's views); hourly
-    // files (720 of them) only when the daily ones give too few views to size
-    const load = (last, granularity) => o.loadBundles({ domain: acc.domain, domainKey: acc.key, last, granularity, filter: (b) => same(o.pathOf(b)) === acc.path,
-      onProgress: (d, t) => { if (PV.on) el.innerHTML = `<p class="muted">Reading this page's real traffic with ${esc(sk.label)}… ${d}/${t} ${granularity === 'day' ? 'days' : 'hours'}</p>`; } });
-    // hourly files (daily ones are subsampled: on a large site a week of them held 58 of a page's views, where its last day of hourly
-    // files held 5,000 in 8 s): the last day first, then a week, then the month, until there are enough views to size
-    let res = null, views = [], days = 30; for (const [last, g, n] of [['1d', 'hour', 1], ['7d', 'hour', 7], ['30d', 'hour', 30]]) { res = await load(last, g); views = res.bundles.filter((b) => same(o.pathOf(b)) === acc.path); days = n; if (views.length >= 300) break; }
-    if (!views.length) return { error: `no views of ${acc.domain}${acc.path} in the last ${days} days` };
-    const path = o.pathOf(views[0]); const cj = sz.sizeCohorts(o, rules, views, { path });
-    const ruleById = new Map((rules.rules || []).map((r) => [r.id, r])); const expLabel = (id) => rules.experiences?.[id]?.label || id;
-    const goalText = (g) => (g ? [g.label, g.click && `clicks ${g.click}`, g.path && `goes to ${g.path}`].filter(Boolean)[0] : '');
-    const audiences = cj.rules.filter((r) => r.share > 0).sort((a, b) => b.share - a.share).map((r) => ({ id: r.id, label: r.id === 'none' ? 'Everyone else (no rule matched)' : r.label, experience: r.experience ? expLabel(r.experience) : '',
-      share: r.share, views: r.views, sampled: r.bundles, lowSample: r.lowSample, modelled: r.modelled, firstVisitAssumed: r.firstVisitAssumed, didNothing: r.today?.didNothing ?? null, goalRate: r.today?.goalRate ?? null, supportRate: r.today?.supportRate ?? null,
-      goal: goalText(ruleById.get(r.id)?.goal) || rules.experiences?.[r.experience]?.goalLabel || '', support: goalText(ruleById.get(r.id)?.support), topClicks: (r.today?.topClicks || []).map((c) => ({ label: c.click, share: c.share })) }));
-    // the flow: device → cohort → the experience it is for (the skill's own per-stage links, as shares of the page's views)
-    const label = new Map(cj.columns.flatMap((c) => c.nodes.map((n) => [n.id, n.label]))); const tot = cj.meta.views || 1; const agg = new Map(); // (one link per pair: the skill splits them by signal)
-    for (const l of cj.links) { const s0 = l.s[0], t0 = l.t[0]; const pair = s0 === 'd' && t0 === 'r' ? [`from ${label.get(l.s)}`, label.get(l.t)] : s0 === 'r' && t0 === 'x' ? [label.get(l.s), `to ${label.get(l.t)}`] : null;
-      if (pair) agg.set(pair.join('\u0000'), (agg.get(pair.join('\u0000')) || 0) + l.views); }
-    const links = [...agg].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / tot).toFixed(4) }; }).filter((l) => l.value >= 0.005);
-    const data = { kind: 'audiences', skill: { id: sk.id, repo: sk.repo, ref: sk.ref }, source: { domain: acc.domain, path: cj.meta.path, start: cj.meta.start, end: cj.meta.end, weeks: cj.meta.weeks },
-      facts: { views: Math.round(cj.meta.views), sampled: cj.meta.bundles, didNothing: cj.today?.didNothing ?? null, days }, audiences, flow: { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links }, groups: [] };
-    try { localStorage.setItem(kept, JSON.stringify({ at: Date.now(), data })); } catch {}
-    await api('variants/audiences', { data }).catch(() => {}); return { data }; }
   // a click as a brief can use it: named by its words, its label or the page it leads to; consent, cookie and dialog clicks, undefined,
   // a picture's path and generated class names left out
   const pvClickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !PV_BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
@@ -1187,15 +1171,24 @@
       <p class="muted">Stardust reads both with what you ask for variants of the page, and cites only what is given.</p>${data ? '' : `<p class="sl-pv-connect"><button type="button" class="link">Connect usage data</button> <span class="muted">to start from what visitors actually do</span></p>`}</section>`;
     const filesEl = host.querySelector('.sl-pv-files'), pick = host.querySelector('input[type=file]'); host.addEventListener('keydown', (e) => e.stopPropagation());
     const attached = () => (S.attach[T.id] || []).map((id) => S.files?.[id]).filter(Boolean);
-    const drawFiles = () => { filesEl.innerHTML = attached().map((f) => `<span class="${f.pending ? 'pending' : ''}" data-id="${esc(f.id)}">${esc(f.label)}<button type="button" aria-label="Remove ${esc(f.label)}">×</button></span>`).join('');
-      filesEl.querySelectorAll('span').forEach((x) => { x.querySelector('button').onclick = () => { S.attach[T.id] = (S.attach[T.id] || []).filter((id) => id !== x.dataset.id); drawFiles(); }; }); };
+    const drawFiles = () => { filesEl.innerHTML = attached().map((f) => `<span class="${f.pending ? 'pending' : ''}" data-id="${esc(f.id)}">${esc(f.label)}${fileAsChip(f.id, 'variants')}<button type="button" aria-label="Remove ${esc(f.label)}">×</button></span>`).join('');
+      filesEl.querySelectorAll('span').forEach((x) => { x.querySelector('button[aria-label]').onclick = () => { S.attach[T.id] = (S.attach[T.id] || []).filter((id) => id !== x.dataset.id); drawFiles(); }; }); fileAsBind(filesEl, 'variants', drawFiles); readEvidence(); };
+    // each file evidence (read into findings before the run, about a dozen ticked to go with it: DESIGNER.md, decided 3) or content (its words
+    // kept), a toggle on its chip; a run asked before they are read goes as it is (the agent reads the files during the run)
+    const found = document.createElement('div'); found.className = 'sl-pv-found'; filesEl.after(found); PV.evKey = '';
+    const readEvidence = async () => { const ids = attached().some((f) => f.pending) ? null : attached().filter((f) => fileAs(f.id, 'variants') === 'evidence').map((f) => f.id); if (!ids) return;
+      const k = ids.join(','); if (k === PV.evKey) return; PV.evKey = k; PV.evPicked = new Set(); found.innerHTML = ids.length ? '<p class="muted">Reading what the files say…</p>' : ''; if (!ids.length) return;
+      const r = await api('findings/attachments', { refs: ids, refsAs: refsAsOf(ids, 'variants') }).catch((e) => ({ error: String(e?.message || e) })); if (k !== PV.evKey || forwardedOut || !PV.on) return;
+      if (!r?.findings?.length) { found.innerHTML = r?.error ? `<p class="muted">${esc(String(r.error).slice(0, 140))}: Stardust reads the files during the run.</p>` : ''; return; }
+      PV.evPicked = new Set(r.picked || []); found.innerHTML = `<p class="muted">What the files say (the ticked ones go with the run):</p>${r.findings.map((f) => `<label><input type="checkbox" data-f="${esc(f.id)}"${PV.evPicked.has(f.id) ? ' checked' : ''}> ${esc(f.says)}${f.quote ? ` <span class="muted">${esc(f.quote)}</span>` : ''}</label>`).join('')}`;
+      found.querySelectorAll('input').forEach((i) => { i.onchange = () => { if (i.checked) PV.evPicked.add(i.dataset.f); else PV.evPicked.delete(i.dataset.f); }; }); };
     const addFiles = (list) => { if (list.length) attachFiles(T, list, 20, drawFiles); };
     host.querySelector('.attach').onclick = () => pick.click(); pick.onchange = () => { addFiles([...pick.files]); pick.value = ''; };
     const know = host.querySelector('.know'); know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
     know.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); }); know.addEventListener('drop', (e) => { const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length) return; e.preventDefault(); addFiles(fl); });
     host.querySelector('.sl-pv-connect .link')?.addEventListener('click', (e) => { const p = e.target.closest('p'); p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: its key</span><span class="sl-pv-row"><input type="password" autocomplete="off" aria-label="Usage data key"><button type="button">Connect</button></span>`;
       const inp = p.querySelector('input'); inp.focus(); p.querySelector('button').onclick = async () => { const r = await api('optel/key', { domain: failed?.domain, key: inp.value.trim() }).catch((x) => ({ error: String(x) })); if (r?.error) return toast(r.error, 5000); pvData(); }; });
-    PV.know = () => ({ context: [know.value.trim(), host.querySelector('.keep').value.trim() ? `Keep or avoid: ${host.querySelector('.keep').value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], pending: attached().some((f) => f.pending) });
+    PV.know = () => ({ context: [know.value.trim(), host.querySelector('.keep').value.trim() ? `Keep or avoid: ${host.querySelector('.keep').value.trim()}` : ''].filter(Boolean).join('\n\n'), refs: S.attach[T.id] || [], refsAs: refsAsOf(S.attach[T.id], 'variants'), findings: [...(PV.evPicked || [])], pending: attached().some((f) => f.pending) });
     drawFiles(); }
   // how many a request asks for ("3 variants", "two takes"); a request for variants with no number: one for each audience; a change: one
   const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
@@ -1214,9 +1207,10 @@
     const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
     try {
       const outline = base ? [] : pvOutline(); const pictures = await pvSeeOriginal(say, baseKey).catch(() => []);
-      await Promise.race([PV.siteRead, pause(20000)]); const plain = base ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
+      await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
       PV.made = { looks: new Map(), blocks: new Map() };
-      await stream('variants/make', { followUp: text, context: kn.context, refs: [...new Set([...(kn.refs || []), ...more])], ...(n ? { n } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
+      const allRefs = [...new Set([...(kn.refs || []), ...more])];
+      await stream('variants/make', { followUp: text, context: kn.context, refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(base ? { from: base } : {}), blocks: cvSiteBlocks(), made, pageMeta, rendered: pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => {
         if (ev.type === 'thread') { PV.tid = ev.thread.id; S.threads.push({ ...ev.thread }); say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
@@ -1493,9 +1487,9 @@
   // a design/ folder uploaded from this computer, kept by Stardust for the site so everyone working on it gets it; or the uploaded one removed.
   async function dsOpen() { if (forwardedOut || XR.ds) return; xrAskBarClose(); const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Design system'); XR.ds = d;
     const close = () => { d.remove(); XR.ds = null; }; xl.append(d);
-    const draw = async (note = '') => { d.innerHTML = '<h2>Design system</h2><p class="np-note">Reading it…</p>'; const st = await api('design/state', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !XR.ds) return;
+    const draw = async (note = '') => { d.innerHTML = '<h2>Design system</h2><p class="np-note">Reading it…</p>'; await designReady(); const st = await api('design/state', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !XR.ds) return;
       const when = (x) => { try { return new Date(x).toLocaleDateString(); } catch { return ''; } };
-      const what = st.error ? `It could not be read: ${esc(st.error)}` : st.state === 'read' ? `Stardust follows <b>${esc(st.name || 'its design system')}</b>${st.from === 'upload' ? ', uploaded for this site' : st.from === 'repo' ? ", from the site's repository" : ''}: ${st.tokens} tokens, ${st.contracts} block contracts.`
+      const what = st.error ? `It could not be read: ${esc(st.error)}` : st.state === 'read' ? `Stardust follows <b>${esc(st.name || 'its design system')}</b>${st.from === 'upload' ? ', uploaded for this site' : st.from === 'repo' ? ", from the site's repository" : st.from === 'browser' ? ", from the site's repository (read by the extension)" : ''}: ${st.tokens} tokens, ${st.contracts} block contracts.`
         : st.state === 'no-source' ? "None yet: the site's repository cannot be read without your GitHub token (the extension's options), and none was uploaded." : st.state === 'none' ? 'None: the site has no design/ folder, and none was uploaded.' : `It could not be read (${esc(st.state)}).`;
       d.innerHTML = `<h2>Design system</h2><p>${what}</p>${st.upload ? `<p class="np-note">Uploaded by ${esc(st.upload.by)} on ${esc(when(st.upload.at))}: ${st.upload.files} files. Everyone working on ${esc(st.site || 'this site')} in Stardust gets it${st.from === 'repo' ? ", but the site's own repository comes first" : ''}.</p>` : ''}${note ? `<p class="np-note">${note}</p>` : ''}
         <p class="np-note">Upload a design/ folder (DESIGN.md, PRODUCT.md, tokens/, components/) to have Stardust follow it on ${esc(st.site || 'this site')}, for everyone working on it.</p>
@@ -1537,7 +1531,7 @@
       <p class="np-note">Stardust makes it as a draft, drawn on this page for you to look at. Save it to DA when you are happy with it: it is written there and previewed, never published, and blocks the page needs that the site lacks go on a branch of their own.</p>
       <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
     const ta = d.querySelector('textarea'), path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
-    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}</span>`).join(''); };
+    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${fileAsChip(f.id, 'newpage')}</span>`).join(''); fileAsBind(files, 'newpage', drawFiles); };
     ta.oninput = () => { if (!edited) path.value = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; }; path.oninput = () => { edited = true; };
     for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
@@ -1548,7 +1542,7 @@
       go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
       const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
       let th = null; const entries = []; let failed = '';
-      await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
+      await designReady(); await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], refsAs: refsAsOf(S.attach[t.id], 'newpage'), blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
         else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry);
           { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) { tt.entries.push(ev.entry); render(); } } // its card shows the run as it goes (the draft's actions with the page)
           if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
@@ -1948,6 +1942,12 @@
   // files attached to a message (the card's +, a drop or a paste): images, PDFs and text go with it to Stardust as references, not onto the board.
   // An image also goes to the image store as it is, so Stardust can put it on the page by its URL.
   const TEXT_EXT = /\.(txt|md|markdown|csv|json|css|html?|svg|xml|ya?ml)$/i;
+  // A file given to an output is evidence (it says why: read into findings) or content (what the page should say: kept as it is): a default
+  // by output (a new page's files content, the variants' evidence), a toggle per file on its chip (DESIGNER.md, decided 8)
+  const fileAs = (id, output) => S.fileAs?.[id] || (output === 'newpage' ? 'content' : 'evidence');
+  const refsAsOf = (ids, output) => Object.fromEntries((ids || []).map((id) => [id, fileAs(id, output)]));
+  const fileAsChip = (id, output) => `<button type="button" class="as" data-as="${esc(id)}" title="Evidence says why (Stardust reads it into findings); content is what the page should say (kept as it is). Click to switch.">${fileAs(id, output)}</button>`;
+  const fileAsBind = (el, output, redraw) => el.querySelectorAll('button.as').forEach((b) => { b.onclick = () => { S.fileAs = S.fileAs || {}; S.fileAs[b.dataset.as] = fileAs(b.dataset.as, output) === 'evidence' ? 'content' : 'evidence'; redraw(); }; });
   async function attachFiles(t, files, max = 3, onDraw = null) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); onDraw?.(); };
     for (const f of files.slice(0, max)) { const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
       if (!kind) { toast(`Can't read ${f.name}: attach an image, a PDF or a text file.`, 4000); continue; }
@@ -4273,6 +4273,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-files:empty{display:none}
 .sl-pg-panel .sl-pv-files span.pending{opacity:.55}
 .sl-pg-panel .sl-pv-files button{all:unset;margin-left:4px;cursor:pointer;color:#aeb7da}
+.sl-pg-panel .sl-pv-files button.as{margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.1);font-size:10.5px}
+.sl-pg-panel .sl-pv-found{display:flex;flex-direction:column;gap:4px;margin-top:6px;font:400 12px/1.35 var(--bd-font);color:#dfe3f3}
+.sl-pg-panel .sl-pv-found:empty{display:none}
+.sl-pg-panel .sl-pv-found label{display:flex;gap:6px;align-items:flex-start}
+.sl-pg-panel .sl-pv-found p{margin:0;color:#aeb7da}
 .sl-pg-panel .sl-pv-connect{margin:14px 0 0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
 .sl-pg-panel .sl-pv-connect button{all:unset;box-sizing:border-box;height:32px;padding:0 14px;border-radius:9px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);color:#f2f4fb;font:600 12px/32px var(--bd-font);cursor:pointer}
 .sl-pg-panel .sl-pv-connect button:hover{background:rgba(180,196,255,.14)}
@@ -5025,7 +5030,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // the page's board, started: the page and its runs' variants as nodes, then its usage data read into its panel
   async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); PG.first = false; try { PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
     CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
-    PV.siteRead = pvSiteRead().catch(() => {}); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return;
+    PV.siteRead = pvSiteRead().catch(() => {}); PV.friction = pvFriction(); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return;
     try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); pvData(); }
   // its two panels over the board: the usage data (and what the creator knows) on the left, the run's log on the right
   function pvPanels() { const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
@@ -5615,7 +5620,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     S.threads.filter((x) => x.engine && !x.engine.done).forEach(followRun); // a run still going (the page was reloaded during it)
     const savedRd = S.views.find((v) => v.id === S.viewId && v.kind === 'redesign'); if (savedRd) showRedesign(savedRd);
     // pages without a prepared reading are read live by OpTel (any page); the redesign button needs the site's design
-    const srcP = api('optel/source', {}).catch(() => null); srcP.then((src) => { RD.canRedesign = !!src?.redesign; RD.canCode = !!src?.code; paintPage(); });
+    designRead(); const srcP = api('optel/source', {}).catch(() => null); srcP.then((src) => { RD.canRedesign = !!src?.redesign; RD.canCode = !!src?.code; paintPage(); });
     if (r.page.generic || !r.page.optel?.prepared) { if (S.threads.some((t) => t.kind === 'issue')) { RD.started = true; lastRead(); }
       // OpTel only where the page collects it (its icon, the offer to read, the domain key); scripts can arrive late, so it looks again
       // (or where its data comes from a live site: a copy, a design that replaces a live page)

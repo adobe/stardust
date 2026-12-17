@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { sectionsOf, composeVariant, siteLinks, drawnOf } from '../src/variant.mjs';
-import { contentOf, findContent, contentText, offPattern } from '../src/usage.mjs';
+import { contentOf, findContent, contentText, offPattern, usageRecordOf, usageRecordCheck } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
 
@@ -491,6 +491,32 @@ describe('a look for phones reaches every phone', async () => {
     assert.match((await host.made(doc, 'look', { block: 'hero', class: 'phone-first', note: 'n', device: 'phone', css: '.hero.phone-first { padding: 0 }' }, 'l2')).text, /Look "phone-first" made/); });
 });
 
+// Reading in the browser by default (BROWSER.md, step 2): a run with the extension behind it reads the page's site through the browser first,
+// the server's own read the fallback; the site's map crawled in one person's browser and kept a day for everyone on the site
+describe('reading in the browser first', () => {
+  test('a run with the browser behind it asks the browser first: its answer is the read; no answer, or a refusal, and the server reads', async () => {
+    // (each case its own path: a page's sections are cached a while)
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const served = []; const fetch = async (u) => { served.push(new URL(u).pathname); return new Response(PLAIN['/other']); };
+    const ask = async (host, doc, path, answer) => { const got = host.sections(doc, path); if (!answer) return got; for (let i = 0; i < 40 && !host.progress(doc)?.relays?.length; i += 1) await new Promise((r) => setTimeout(r, 25));
+      const p = host.progress(doc); assert.deepEqual(p.relays.map((x) => x.path), [`${path}.plain.html`]); host.relayAnswer(p.relays[0].id, answer); return got; };
+    const doc = { ...DOC, relay: true };
+    assert.match(await ask(engineHost(ctx.store, {}, { fetch, relayMs: 2000 }), doc, '/rf-one', { status: 200, body: PLAIN['/other'], type: 'text/html' }), /Our partners/); assert.deepEqual(served, [], 'the server never read it');
+    assert.match(await ask(engineHost(ctx.store, {}, { fetch, relayMs: 40 }), doc, '/rf-two'), /Our partners/); assert.deepEqual(served, ['/rf-two.plain.html'], 'no answer in time: the server read it');
+    assert.match(await ask(engineHost(ctx.store, {}, { fetch, relayMs: 2000 }), doc, '/rf-three', { status: 403, body: '', type: 'text/html' }), /Our partners/); assert.deepEqual(served.at(-1), '/rf-three.plain.html', 'refused in the browser: the server read it');
+    // without the browser behind it, the server reads first (as before)
+    const host4 = engineHost(ctx.store, {}, { fetch, relayMs: 2000 }); assert.match(await host4.sections(DOC, '/rf-four'), /Our partners/); assert.equal(host4.progress(DOC)?.relays?.length || 0, 0); });
+  test('a run started with the extension is marked so (relay), one without it is not', async () => {
+    const { relayOf } = await import('../src/handlers.mjs'); assert.deepEqual(relayOf({ relay: true }), { relay: true }); assert.deepEqual(relayOf({ relay: 'yes' }), {}); assert.deepEqual(relayOf(null), {}); });
+  test('the site\'s map as the browser sends it: checked and trimmed, kept a day for everyone; asked first whether it is needed', async () => {
+    const rec = usageRecordOf([{ path: '/attend', html: PLAIN['/attend'] }, { path: '/other', html: PLAIN['/other'] }]);
+    const bad = { ...JSON.parse(JSON.stringify(rec)), usage: { ...rec.usage, 'Bad Name': { total: 1 }, metadata: { total: 9 } }, where: { hero: ['/attend', 'javascript:x'] }, content: [...rec.content, { path: 'nope' }] };
+    const c = usageRecordCheck(bad); assert.deepEqual(Object.keys(c.usage).sort(), Object.keys(rec.usage).sort()); assert.deepEqual(c.where.hero, ['/attend']); assert.equal(c.content.length, rec.content.length); assert.equal(c.by, 'browser');
+    assert.equal(usageRecordCheck(null), null); assert.equal(usageRecordCheck({ pages: 3 }), null);
+    const ctx = makeCtx(); assert.deepEqual((await post(ctx, 'site/read', { fresh: true })).body, { need: true });
+    assert.deepEqual((await post(ctx, 'site/read', { record: bad })).body, { have: true, pages: 2 }); assert.deepEqual((await post(ctx, 'site/read', { fresh: true })).body, { have: true, pages: 2 });
+    assert.equal((await post(ctx, 'site/read', { record: { pages: 0, usage: {} } })).status, 400);
+    assert.equal((await ctx.store.get('blockusage2:example/demo')).content[0].path, '/attend'); });
+});
 describe('variants on the board', () => {
   test('variants of a variant start from its document; their lineage and the set name it; a draft duplicated beside it, or taken off', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const calls = [];

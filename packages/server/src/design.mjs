@@ -14,30 +14,13 @@
 // model. A source is { id, sha(), files() }: GitHub with the designer's own token (the request's; never kept), a folder on disk for
 // local work, or a design/ folder uploaded in Stardust for the site (kept in its store, read by everyone on the site). Without a source Stardust works as before, without the design system.
 import { edsOf } from './eds-url.mjs';
-import { parsePack, PACK_V } from './design-pack.mjs';
+import { parsePack, uploadOf, PACK_V } from './design-pack.mjs';
 // the pack itself (parsing, what the model gets, shapes and roles, an upload checked): plain JavaScript, shared with the extension
 export * from './design-pack.mjs';
 
-const GQL = 'https://api.github.com/graphql';
-const BLOB = '... on Blob { text byteSize isBinary }';
-// design/ three levels deep (design/components/<block>.json, design/tokens/tokens.json, design/checks/<block>.spec.js)
-const ENTRIES = `entries { name type object { ${BLOB} ... on Tree { entries { name type object { ${BLOB} ... on Tree { entries { name type object { ${BLOB} } } } } } } } }`;
-
-// GitHub, with the designer's token: one call resolves design/ at the ref to its tree SHA (which also proves the token can read the repo),
-// a second reads every file when the SHA is not cached yet. A token GitHub refuses, a repo it cannot see, or no design/ answer null.
-export function githubSource({ token, repo, ref, fetch: f = globalThis.fetch }) {
-  const [owner, name] = String(repo).split('/');
-  const ask = async (fields) => { const r = await f(GQL, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'stardust' },
-    body: JSON.stringify({ query: `query($o:String!,$n:String!,$e:String!){repository(owner:$o,name:$n){object(expression:$e){... on Tree { oid ${fields} }}}}`, variables: { o: owner, n: name, e: `${ref}:design` } }) });
-    if (r.status === 401) throw Object.assign(new Error('GitHub does not accept this token'), { code: 'token' });
-    const j = await r.json().catch(() => null); if (!r.ok || j?.errors?.length) { const m = j?.errors?.[0]?.message || `GitHub answered ${r.status}`; throw Object.assign(new Error(m), { code: /could not resolve|not found/i.test(m) ? 'repo' : 'github' }); }
-    return j?.data?.repository?.object || null; };
-  return { id: `gh:${repo}`, repo, ref,
-    async sha() { return (await ask(''))?.oid || null; },
-    async files() { const tree = await ask(ENTRIES); const out = new Map(); const walk = (t, at) => { for (const e of t?.entries || []) { const p = at ? `${at}/${e.name}` : e.name;
-      if (e.type === 'tree') walk(e.object, p); else if (e.type === 'blob' && !e.object?.isBinary && typeof e.object?.text === 'string') out.set(p, e.object.text); } };
-      walk(tree, ''); return out; } };
-}
+// GitHub, with the designer's token (design-github.mjs: plain, also run by the extension with its own token)
+import { githubSource } from './design-github.mjs';
+export { githubSource };
 
 // A folder on disk (the Node host only, for local work): its SHA is a hash of its files, so an edit is read again.
 export function folderSource(dir) {
@@ -56,18 +39,34 @@ export const uploadKey = (site) => `designup:${site}`;
 export function storedSource(ctx, site) { let rec;
   const load = async () => { if (rec === undefined) rec = (await ctx.store.get(uploadKey(site))) || null; return rec; };
   return { id: `up:${site}`, kind: 'upload', async sha() { return (await load())?.sha || null; }, async files() { return new Map(Object.entries((await load())?.files || {})); } }; }
+// The site's design/ as the creator's browser read it from the repository with the extension's own GitHub token (design/read): its files
+// checked as an upload is (uploadOf) and parsed here, the pack cached under the hash of those files (never under the repository's tree SHA,
+// which no token resolved here), and the site's last read (per ref) pointing at it: { tree: the repository's tree SHA, sha: the files' hash, by,
+// at }. Read for a week after: a run without a token on the server still has the design system (BROWSER.md, "The design system").
+export const browserKey = (site, ref) => `designbr:${site}@${ref}`;
+export const BROWSER_DAYS = 7;
+export function browserSource(ctx, site, ref) { let rec;
+  const load = async () => { if (rec === undefined) { const r = (await ctx.store.get(browserKey(site, ref))) || null; rec = r && Date.now() - Date.parse(r.at) < BROWSER_DAYS * 864e5 ? r : null; } return rec; };
+  return { id: `br:${site}`, kind: 'browser', async sha() { return (await load())?.sha || null; }, async files() { throw Object.assign(new Error('The design system the browser read is no longer kept: open the page again.'), { code: 'browser' }); } }; }
+// what the browser sends (design/read): the files of the tree it read, kept as the site's read; { sha, counts } or { error }
+export async function keepBrowserRead(ctx, site, ref, { tree, files, by }) {
+  const parses = (t) => { try { JSON.parse(t); return true; } catch { return false; } }; // (a file of the repository's that does not parse is left out, not the whole read)
+  const got = await uploadOf(Object.fromEntries(Object.entries(files && typeof files === 'object' ? files : {}).filter(([p, t]) => typeof t === 'string' && (!/\.json$/i.test(p) || parses(t))))); if (got.error) return got; const key = `design:br:${site}@${got.sha}`;
+  if ((await ctx.store.get(key))?.v !== PACK_V) await ctx.store.put(key, parsePack(new Map(Object.entries(got.files)), got.sha));
+  await ctx.store.put(browserKey(site, ref), { tree: String(tree || '').slice(0, 64), sha: got.sha, by: String(by || '').slice(0, 80), at: new Date().toISOString() }); return { sha: got.sha, counts: got.counts }; }
 // the first source that has a design/ (the site's repository, else the one uploaded); a refusal of the first is the answer only when
 // nothing was uploaded
 function firstOf(a, b) { let used = a; return { get id() { return used.id; }, get kind() { return used.kind; },
   async sha() { let fail = null; try { const s = await a.sha(); if (s) return s; } catch (e) { fail = e; } used = b; const s = await b.sha(); if (!s && fail) throw fail; return s; }, files: () => used.files() }; }
 // Where a page's design system is read from: a folder named for its site (SL_DESIGN_DIRS, local work), else its repository on GitHub with
-// the designer's token, else the one uploaded for the site. The repo is the page's org/site unless SL_DESIGN_REPOS maps it; the ref is the
+// the designer's token, else (no token here) what the creator's browser last read from it, else the one uploaded for the site. The repo is the page's org/site unless SL_DESIGN_REPOS maps it; the ref is the
 // page's branch (so an sl-* page reads its own branch's design).
 export function sourceFor(ctx, url, token) {
   const e = edsOf(url); if (!e) return null; const site = `${e.org}/${e.site}`; const json = (v) => { try { return JSON.parse(v || '{}'); } catch { return {}; } };
   const dirs = json(ctx.env?.SL_DESIGN_DIRS); const dir = dirs[`${site}@${e.ref}`] || dirs[site]; if (dir) return folderSource(dir);
   const up = ctx.store ? storedSource(ctx, site) : null;
-  if (!token) return up ? Object.assign(up, { noToken: true }) : null; const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gh = Object.assign(githubSource({ token, repo, ref: e.ref }), { kind: 'repo' });
+  // no token here: what the creator's browser read from the repository, else the one uploaded
+  if (!token) { const br = ctx.store ? browserSource(ctx, site, e.ref) : null; const src = br && up ? firstOf(br, up) : br || up; return src ? Object.assign(src, { noToken: true }) : null; } const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gh = Object.assign(githubSource({ token, repo, ref: e.ref }), { kind: 'repo' });
   return up ? firstOf(gh, up) : gh;
 }
 

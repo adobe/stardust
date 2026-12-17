@@ -1,0 +1,109 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Friction (DESIGNER.md, "Friction: Optel read for behaviour"): one page's Optel bundles read for what visitors try and fail to do, as
+// findings (findings.mjs, kind friction). Optel records, per click, the element clicked (a selector: `.cards .cards-card-image img`) and where
+// it went (its link, else nothing); read per block and part, that gives:
+//   nowhere   clicks on a block's parts that go nowhere (no link, no button), while the block's links get fewer of its clicks
+//   repeated  the same part clicked three times or more in one view (it seems to promise something it does not do)
+//   phones    a target clicked far less on phones than on desktops (a small target, out of thumb reach)
+// Consent banners and the site's chrome (header, navigation, footer, dialogs) are left out: noise for a page's design. Parts are named for
+// people: words a person sees (the page's own text for the selector, when the browser gives it), the block and the part, never a generated
+// class or `undefined` (the click naming of skills.mjs). Plain JavaScript: run in the creator's browser (the extension's background) on the
+// bundles it reads with the key it holds, and in Node by the tests.
+//   frictionOf(bundles, { page: { domain, path }, days }) → { views, sampled, groups: [{ kind, block, part, selector, … }], selectors }
+//   frictionFindings(read, { names: { selector: text } }) → findings, checked (findingOf), the strongest first
+import * as optel from './vendor/optel-client.js';
+import { blockOfSource } from './signals.mjs';
+import { clickOk } from './skills.mjs';
+import { findingOf, findingId } from './findings.mjs';
+
+export const SOURCE_ID = 'optel-friction';
+// the fewest sampled views behind a finding (fewer: too few to say anything)
+export const MIN_SAMPLED = 8;
+// a part's clicks that go nowhere, as a share of its block's clicks, worth saying
+const NOWHERE_SHARE = 0.15;
+const CHROME_TAG = /^(header|nav|footer|dialog|aside)\b/;
+const CONSENT = /consent|cookie|onetrust|truste|didomi|usercentrics|cookiebot|gdpr|privacy-?banner|#ens\b/i;
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov)(\?|#|$)|\/media_[0-9a-f]+/i;
+const pct = (x) => Math.round(x * 100);
+
+// the block a click is in, else null (no block, or the site's chrome): a region named by an id a person could read (`#hero-section .arrow`,
+// not `#container-1dcd066dbd`), else the first class of its selector, as the data view reads it
+export function blockOf(source) { const s = String(source || '').trim(); if (!s || CHROME_TAG.test(s) || CONSENT.test(s)) return null;
+  const id = /^#([a-z][\w-]*)$/i.exec(s.split(/\s+/)[0])?.[1]; if (id && !GENERATED.test(id) && s.includes(' ')) return blockOfSource(`.${id.toLowerCase()}`);
+  return blockOfSource(s); }
+// the part of the block a click hit, in words: its element (a picture, a link, a button, a heading) or its class without the block's name
+const TAGS = { img: 'picture', picture: 'picture', video: 'video', a: 'link', button: 'button', form: 'form', input: 'field', select: 'field', textarea: 'field', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', p: 'text', span: 'text' };
+const GENERATED = /^(sc|css|jsx|emotion)-[a-z0-9]+$|[0-9a-f]{6,}|\d{3,}/i;
+export function partOf(source, block) { const last = String(source || '').trim().split(/\s+/).pop() || ''; const tag = /^([a-z][a-z0-9]*)/i.exec(last)?.[1]?.toLowerCase();
+  if (tag && TAGS[tag]) return TAGS[tag];
+  const cls = (/\.([a-z][\w-]*)/i.exec(last)?.[1] || '').toLowerCase(); if (!cls || GENERATED.test(cls) || cls === block) return block ? 'the block itself' : null;
+  const words = cls.replace(new RegExp(`^${String(block || '').replace(/[-]/g, '\\-')}[-_]*`), '').split(/[-_]+/).filter((w) => w && !/^(wrapper|container|inner|outer|content|item|el|elem)$/.test(w));
+  const said = words.join(' ').replace(/\bimage\b/, 'picture').replace(/\bimg\b/, 'picture').replace(/\btitle\b/, 'title').trim(); return said || 'the block itself'; }
+// a click that goes nowhere: no link and no button (classifyClick's dead), or a picture whose only target is itself
+const nowhere = (e, pageUrl) => { const k = optel.classifyClick(e, pageUrl); return k === 'dead' || (k === 'media' && (!e.target || MEDIA.test(e.target))); };
+
+// one page's bundles read for friction: per block and part, who clicked where, weighted as Optel weighs them
+export function frictionOf(bundles, { page = {}, days = null } = {}) {
+  const pageUrl = page.domain ? `https://${page.domain}${page.path || '/'}` : '';
+  const views = (bundles || []).filter(optel.isHumanView); const W = optel.weightOf(views) || 0;
+  const byDevice = { mobile: 0, desktop: 0 }; for (const b of views) { const d = optel.device(b); if (d in byDevice) byDevice[d] += b.weight || 0; }
+  const parts = new Map(); const blocks = new Map();
+  const at = (m, k, mk) => { if (!m.has(k)) m.set(k, mk()); return m.get(k); };
+  for (const b of views) { const w = b.weight || 0; const dev = optel.device(b); const seenPart = new Set(); const seenBlock = new Set(); const counts = new Map();
+    for (const e of optel.events(b, 'click')) { const src = String(e.source || '').trim(); const block = blockOf(src); if (!block || optel.classifyConsent(src)) continue;
+      const part = partOf(src, block); const dead = nowhere(e, pageUrl); const key = `${block}\u0000${src}`;
+      counts.set(key, (counts.get(key) || 0) + 1);
+      const bk = at(blocks, block, () => ({ block, clicks: 0, dead: 0, linked: 0, views: 0, sampled: 0 })); bk.clicks += w; if (dead) bk.dead += w; else bk.linked += w;
+      if (!seenBlock.has(block)) { seenBlock.add(block); bk.views += w; bk.sampled += 1; }
+      const pt = at(parts, key, () => ({ block, part, selector: src, clicks: 0, dead: 0, views: 0, sampled: 0, repeated: 0, repeatedSampled: 0, dev: { mobile: 0, desktop: 0 }, target: '' })); pt.clicks += w; if (dead) pt.dead += w; else if (!pt.target && e.target) pt.target = String(e.target);
+      if (!seenPart.has(key)) { seenPart.add(key); pt.views += w; pt.sampled += 1; if (dev in pt.dev) pt.dev[dev] += w; } }
+    for (const [key, n] of counts) if (n >= 3) { const pt = parts.get(key); pt.repeated += w; pt.repeatedSampled += 1; } }
+  const groups = [];
+  for (const pt of parts.values()) { const bk = blocks.get(pt.block); if (!bk?.clicks) continue;
+    // nowhere: a part whose clicks go nowhere, a good share of its block's clicks
+    if (pt.dead && pt.sampled >= MIN_SAMPLED && pt.dead / bk.clicks >= NOWHERE_SHARE) groups.push({ kind: 'nowhere', block: pt.block, part: pt.part, selector: pt.selector, share: +(pt.dead / bk.clicks).toFixed(3), views: +(pt.views / (W || 1)).toFixed(3), sampled: pt.sampled, blockLinked: +(bk.linked / bk.clicks).toFixed(3), blockSampled: bk.sampled });
+    // repeated: views that click the same part three times or more, of the views that click it
+    if (pt.repeatedSampled >= Math.max(3, Math.ceil(MIN_SAMPLED / 2)) && pt.repeated / (pt.views || 1) >= 0.2) groups.push({ kind: 'repeated', block: pt.block, part: pt.part, selector: pt.selector, share: +(pt.repeated / pt.views).toFixed(3), sampled: pt.sampled, repeatedSampled: pt.repeatedSampled });
+    // phones: a working target clicked by far fewer of the views on phones than on desktops
+    if (!pt.dead && byDevice.mobile && byDevice.desktop && pt.sampled >= MIN_SAMPLED) { const m = pt.dev.mobile / byDevice.mobile, d = pt.dev.desktop / byDevice.desktop;
+      if (d >= 0.03 && m <= d / 2) groups.push({ kind: 'phones', block: pt.block, part: pt.part, selector: pt.selector, mobile: +m.toFixed(3), desktop: +d.toFixed(3), sampled: pt.sampled, target: pt.target }); } }
+  const rank = (g) => (g.kind === 'nowhere' ? g.share * (g.views || 0.01) : g.kind === 'repeated' ? g.share * 0.5 : (g.desktop - g.mobile));
+  groups.sort((a, b) => rank(b) - rank(a));
+  return { page: { domain: page.domain || '', path: page.path || '/' }, days, views: Math.round(W), sampled: views.length, groups: groups.slice(0, 12), selectors: [...new Set(groups.slice(0, 12).map((g) => g.selector))] };
+}
+
+// a part as a person says it: the words the page shows for it (from the browser, when given), its part and its block
+export function partLabel(g, names = {}) { const text = String(names?.[g.selector] || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const said = g.part === 'the block itself' ? `the ${g.block} block` : `the ${g.part} in the ${g.block} block`; return text && clickOk(text) ? `"${text}" (${said})` : said; }
+const where = (path) => { try { return new URL(path).pathname; } catch { return String(path || '').split(/[?#]/)[0]; } };
+
+// the read as findings, each checked; the selector kept for the agent (where.selector), the label for people
+export function frictionFindings(read, { names = {}, at = '' } = {}) {
+  if (!read?.groups?.length) return [];
+  const source = { kind: 'optel', id: SOURCE_ID, at: String(at || '').slice(0, 10), ...(read.days ? { days: read.days } : {}) };
+  const page = read.page || {}; const base = { site: page.domain || undefined, page: page.path || '/' };
+  const id = (...p) => findingId('optel', SOURCE_ID, page.domain, page.path, ...p);
+  const out = read.groups.map((g) => { const label = partLabel(g, names); const w = { ...base, block: g.block, part: g.part, selector: g.selector };
+    if (g.kind === 'nowhere') return { id: id('nowhere', g.selector), source, kind: 'friction', where: w, strength: 'measured',
+      says: `Visitors click ${label} and nothing happens: ${pct(g.share)}% of the ${g.block} block's clicks go nowhere there${g.blockLinked < 0.5 ? `, while ${pct(g.blockLinked)}% reach a link or button` : ''}.`,
+      numbers: [{ name: 'clicks that go nowhere', label, value: g.share, of: `the ${g.block} block's clicks`, sampled: g.sampled }, { name: 'clicks that reach a link or button', value: g.blockLinked, of: `the ${g.block} block's clicks`, sampled: g.blockSampled }],
+      measure: { kind: 'nowhere', locate: { block: g.block, part: g.part, selector: g.selector }, target: label, now: g.share } };
+    if (g.kind === 'repeated') return { id: id('repeated', g.selector), source, kind: 'friction', where: w, strength: 'measured',
+      says: `Visitors click ${label} again and again: ${pct(g.share)}% of the views that click it click it three times or more.`,
+      numbers: [{ name: 'repeated clicks', label, value: g.share, of: 'the views that click it', sampled: g.repeatedSampled }] };
+    return { id: id('phones', g.selector), source, kind: 'friction', where: w, strength: 'measured', who: { label: 'Visitors on phones', device: 'mobile' },
+      says: `On phones ${label}${g.target ? ` (to ${where(g.target)})` : ''} is clicked by ${pct(g.mobile)}% of views, on desktops by ${pct(g.desktop)}%: a small target, or out of reach.`,
+      numbers: [{ name: 'clicked on phones', label, value: g.mobile, of: 'views on phones', sampled: g.sampled }, { name: 'clicked on desktops', label, value: g.desktop, of: 'views on desktops', sampled: g.sampled }],
+      measure: { kind: 'clicks-to', locate: { block: g.block, part: g.part, selector: g.selector }, target: label, now: g.mobile } }; });
+  return out.map(findingOf).filter((f) => !f.error);
+}

@@ -27,16 +27,18 @@ import { list as boardList, save as boardSave, remove as boardRemove, pack as bo
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor } from './memorydb.mjs';
-import { findingsOfData, findingsText, findingsCard, intentOf, intentId, checkIntent } from './findings.mjs';
+import { findingsOfData, findingsText, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
+import { SOURCE_ID as FRICTION } from './friction.mjs';
+import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
-import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText } from './design.mjs';
+import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { dataView } from './signals.mjs';
-import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, withPage } from './usage.mjs';
+import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
-import { skillOf, skillsKey, audiencesOf } from './skills.mjs';
+import { skillOf, skillsKey, audiencesOf, evidenceOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { noteLlm } from './trace.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -150,6 +152,9 @@ const runBlocks = (entries) => { const m = new Map(); for (const e of entries ||
   m.set(pr.block.name, { name: pr.block.name, title: pr.block.title || '', note: pr.block.note || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), js: pr.block.js || '', contract: pr.block.contract || null, md: pr.block.md || '', sample: pr.block.sample || '' }); }
   return [...m.values()]; };
 export const variantsMade = (entries) => ({ looks: runLooks(entries), blocks: runBlocks(entries) });
+// a run with the creator's browser behind it (the extension streams it and answers its reads: BROWSER.md, "Reads during a run"): its reads
+// of the page's own site go to that browser first, the server's own read the fallback
+export const relayOf = (body) => (body?.relay === true ? { relay: true } : {});
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000 } = {}) {
   const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
@@ -166,8 +171,11 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const relayAnswer = (id, a) => { const r = relays.get(String(id || '')); if (!r) return false;
     r.resolve(a && typeof a.body === 'string' ? { status: Number(a.status) || 200, body: a.body.slice(0, 800000), type: String(a.type || 'text/html').slice(0, 100) } : null); return true; };
   const blocked = (r, origin) => !r || r.status === 401 || r.status === 403 || (r.redirected && !!r.url && new URL(r.url).origin !== origin);
-  const fetchFor = (doc) => async (u, init = {}) => { let origin = null; try { origin = new URL(doc.url).origin; } catch {} const x = new URL(u); let r = null; try { r = await get(u, init); } catch {}
-    if (!blocked(r, x.origin) || !origin || x.origin !== origin) return r || new Response('', { status: 502 });
+  const fetchFor = (doc) => async (u, init = {}) => { let origin = null; try { origin = new URL(doc.url).origin; } catch {} const x = new URL(u);
+    // relay first, when the browser is there: what it answers is the read, unless it is refused too (then the server tries)
+    if (doc.relay && origin && x.origin === origin) { const a = await relay(doc, `${x.pathname}${x.search}`); if (a && a.status !== 401 && a.status !== 403 && a.status < 500) return new Response(a.body, { status: a.status, headers: { 'content-type': a.type } }); }
+    let r = null; try { r = await get(u, init); } catch {}
+    if (!blocked(r, x.origin) || !origin || x.origin !== origin || doc.relay) return r || new Response('', { status: 502 });
     const a = await relay(doc, `${x.pathname}${x.search}`); return a ? new Response(a.body, { status: a.status, headers: { 'content-type': a.type } }) : r || new Response('', { status: 502 }); };
   const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); const k = keyOf(o); const rl = [...relays.entries()].filter(([, r]) => r.key === k).map(([id, r]) => ({ id, path: r.path }));
     return f || rl.length ? { items: (f?.items || []).filter((i) => i.seq > since), seq: f?.seq || 0, thread: f?.thread || null, doneSub: f?.doneSub ?? null, relays: rl } : null; };
@@ -400,7 +408,7 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
   return { stream: (async function* () {
     const ds = await o.dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
     const r0 = o.reach && o.reach.level !== 'new' ? o.reach : null;
-    const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', block: o.canvas, html: clip(body.target?.html, 20000), css: clip(body.reach?.blockCss || body.reach?.css, 12000), vars: clip(body.target?.vars, 6000),
+    const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), block: o.canvas, html: clip(body.target?.html, 20000), css: clip(body.reach?.blockCss || body.reach?.css, 12000), vars: clip(body.target?.vars, 6000),
       own: o.own, looks: o.looks, reach: r0 ? { level: r0.level, block: r0.block, ...(r0.classes ? { classes: r0.classes } : {}), ...(r0.look ? { look: r0.look } : {}) } : null, packKey: ds.key || null, ...(nodeId(body.from) ? { from: body.from } : {}) };
     const given = [ds.pack ? `The site's design system and this block's contract (already read for you):\n${designFor(ds.pack, { block: o.canvas, task: 'generate' })}` : '', doc.html ? `The ${o.canvas} block as rendered (instance classes: ${(o.own || []).join(' ') || 'default'}; looks it has: ${(o.looks || []).join(', ') || 'none besides the default'}):\n${clip(doc.html, 6000)}\nIts CSS:\n${clip(doc.css, 6000)}` : ''].filter(Boolean).join('\n\n');
     const input = `${o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text}${given ? `\n\n${given}` : ''}`;
@@ -421,7 +429,7 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const forT = typeof body.reach.newBlock.for === 'string' && /^t_[a-z0-9]{1,40}$/.test(body.reach.newBlock.for) ? body.reach.newBlock.for : (made?.for || null); // the page thread it was asked from
     // asked with one of its looks selected on the board: what it makes starts from that look (a variant of a direction), its classes kept under it
     const lookFrom = made ? [...new Set((Array.isArray(body.reach.newBlock.from) ? body.reach.newBlock.from : []).filter((c) => typeof c === 'string' && LOOK.test(c) && c !== made.name && c.length <= 40))].slice(0, 6) : [];
-    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
+    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
     const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
     const on = lookFrom.length ? ` The request is about its look ${lookFrom.join(' + ')} (selected on the board): a new look asked for here is a variant of that look, drawn with its classes (.${made.name}.${lookFrom.join('.')}) and the new look's together; write only what the new look changes from it, every selector at .${made.name}.<new class>. A change to that look itself is make_look with its class.` : '';
@@ -451,8 +459,10 @@ const varsBase = (url) => { const p = new URL(url).pathname.replace(/\.html$/, '
 // The page's usage data as findings (findings.mjs), kept by the memory's store (the person's): they take the place of what the page's usage
 // data gave before. A run's brief reads them; a failure to keep them never stops the data view.
 const USAGE = ['optel', 'skill'];
+// the kinds of finding a usage read gives (friction and evidence skills keep theirs: findings/keep)
+const USAGE_KINDS = ['traffic', 'reach', 'audience', 'flow'];
 async function keepFindings(ctx, url, pid, data) { const list = findingsOfData(data);
-  try { await memoryFor(ctx).saveFindings(pid, { site: siteOf(url, ctx.profiles), replace: USAGE, list }); } catch (e) { console.error('[findings]', e?.message || e); } return list; }
+  try { await memoryFor(ctx).saveFindings(pid, { site: siteOf(url, ctx.profiles), replace: USAGE, kinds: USAGE_KINDS, list }); } catch (e) { console.error('[findings]', e?.message || e); } return list; }
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
 // the default follow-up; kept for the generation that follows
 function variantsData(ctx, page, url, body) { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
@@ -492,7 +502,8 @@ async function variantsMake(ctx, page, body) {
   const followUp = clip(body.followUp, 3000).trim(); if (!followUp) return err('Say what the variants are for.'); const more = clip(body.context, 8000).trim(); const n = Number.parseInt(body.n, 10) > 0 ? Math.min(6, Number.parseInt(body.n, 10)) : null; // none: one for each audience Stardust finds (at most 6)
   // files the creator attached (the board's, as a new page's): their text and pictures go to Stardust with the request
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
-  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // (each file evidence or content: the creator's toggle, else evidence for the variants of a page: attachments.mjs)
+  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, rolesOf(refs, body.refsAs, 'variants')) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
   const data = await ctx.store.get(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`); const threads = await loadThreads(ctx, page.id); const at = now(); const setId = mkId('vs');
   // variants of a variant (the board, a variant selected): that variant's document is the page the run starts from, its sections numbered
   // (its document: in this space's threads, else in the thread of the space that shared it; an older variant is known by its path)
@@ -502,11 +513,14 @@ async function variantsMake(ctx, page, body) {
     if (sh) baseE = (await loadThreads({ ...ctx, space: sh.space || '' }, page.id)).find((x) => x.id === sh.threadId)?.entries.slice().reverse().find(isBase) || null; }
   if (fromNode && !baseE) return err('That variant is not here any more.', 404); const basePlain = baseE ? (/<main[^>]*>([\s\S]*)<\/main>/i.exec(baseE.variant.html)?.[1] || '') : '';
   // what the run rests on: the page's usage data as findings, as kept when it was read (read before findings were kept: converted now)
-  const mem = memoryFor(ctx); const kept = (await mem.findings(page.id).catch(() => [])).filter((f) => USAGE.includes(f.source?.kind)); const findings = kept.length ? kept : data ? findingsOfData(data) : [];
+  // and the findings the creator picked from their evidence files before the run (findings/attachments)
+  const mem = memoryFor(ctx); const all = await mem.findings(page.id).catch(() => []); const kept = all.filter((f) => USAGE.includes(f.source?.kind));
+  const picked = new Set((Array.isArray(body.findings) ? body.findings : []).filter((x) => typeof x === 'string')); const fromFiles = all.filter((f) => f.source?.kind === 'attachment' && picked.has(f.id));
+  const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   return { stream: (async function* () { yield { type: 'thread', thread: t }; const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
-    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(fromNode ? { from: fromNode } : {}), signals: findings.length ? findingsText(findings) : '', pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(fromNode ? { from: fromNode } : {}), signals: findings.length ? findingsText(findings) : '', pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), resting on the findings: kept with the person's memory, named in the set
     const site = siteOf(url, ctx.profiles); const intent = intentOf({ id: intentId('variants', page.id, setId), says: followUp, reach: 'page', where: { site: site || undefined, page: doc.path }, rests: findings.map((f) => f.id), source: 'stated', status: 'chosen' });
     if (!intent.error && !checkIntent(intent, findings).length) await mem.saveIntent(page.id, intent, { site }).catch((e) => console.error('[intents]', e?.message || e));
@@ -566,7 +580,8 @@ async function newPage(ctx, page, body) {
   const intent = clip(body.intent, 8000).trim(); if (!intent) return err('Say what the page is for.');
   const path = String(body.path || ''); if (!PAGE_PATH.test(path) || path.length > 200) return err('The page needs a path: lowercase words joined by hyphens, e.g. /about/our-team.');
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
-  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // (each file content or evidence: the creator's toggle, else content for a new page: attachments.mjs)
+  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, rolesOf(refs, body.refsAs, 'newpage')) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
   const threads = await loadThreads(ctx, page.id); const at = now();
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'New page', title: `New page ${path}`, createdAt: at, newPage: { path },
     entries: [{ id: mkId('e'), author: 'designer', text: intent, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
@@ -575,7 +590,7 @@ async function newPage(ctx, page, body) {
   const images = (pk?.refs || []).map((r, i) => (r.image && r.url ? { n: i + 1, label: clip(r.label, 80), url: r.url } : null)).filter(Boolean);
   return { stream: (async function* () { yield { type: 'thread', thread: t };
     const ds = await dsP; yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}) };
-    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', path, images, ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
+    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, ...pageBlocks(body), packKey: ds.key || null, target: { selector: 'main' } };
     const files = piInput((pk?.content || []).filter((b) => b.type === 'image' || b.type === 'text'));
     const usage = await usageForUrl(ctx.store, doc.url); const how = usage ? `\n\nHow this site writes its blocks (block (uses): its looks and how often); write each one with looks it uses, as read_block_examples shows:\n${usageText(usage)}` : '';
     const input = [{ type: 'text', text: `The creator's request for a new page at ${path}, started from the page ${new URL(doc.url).pathname}:\n\n${intent}${how}` }, ...(Array.isArray(files) ? files : [])];
@@ -805,6 +820,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'design/upload') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is added to an Edge Delivery site: this page is not on one.', 400);
     const got = await uploadOf(body.files); if (got.error) return err(got.error, 400); const site = `${e.org}/${e.site}`; const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80);
     await ctx.store.put(uploadKey(site), { files: got.files, sha: got.sha, by, at: now() }); return ok({ site, sha: got.sha.slice(0, 7), counts: got.counts, left: got.left.slice(0, 20) }); }
+  // the site's design/ as the creator's browser read it from its repository, with the extension's own GitHub token (BROWSER.md): asked with no
+  // tree, where to read it (repo, ref) and the tree last read; with a tree only, whether its files are needed; with its files, kept (design.mjs)
+  if (route === 'design/read') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
+    const site = `${e.org}/${e.site}`; let repos = {}; try { repos = JSON.parse(ctx.env?.SL_DESIGN_REPOS || '{}'); } catch {} const repo = repos[site] || site; const had = await ctx.store.get(browserKey(site, e.ref));
+    const tree = typeof body.tree === 'string' && /^[0-9a-f]{7,64}$/.test(body.tree) ? body.tree : null;
+    if (!tree) return ok({ repo, ref: e.ref, tree: had?.tree || null });
+    if (!body.files) { if (had?.tree === tree) { await ctx.store.put(browserKey(site, e.ref), { ...had, at: now() }); return ok({ have: true, sha: had.sha.slice(0, 7) }); } return ok({ need: true }); }
+    const got = await keepBrowserRead(ctx, site, e.ref, { tree, files: body.files, by: ctx.user?.name || ctx.user?.email || '' }); if (got.error) return err(got.error, 400); return ok({ have: true, sha: got.sha.slice(0, 7), counts: got.counts }); }
   if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
   if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
@@ -903,9 +926,36 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== k.id); list.push({ ...k, by: clip(ctx.user?.email || '', 120), at: now() }); await ctx.store.put(skillsKey(e), list.slice(-20)); return ok({ skills: list }); }
   if (route === 'skills/remove') { const e = edsOf(url); if (!e) return err('no site'); const list = ((await ctx.store.get(skillsKey(e))) || []).filter((x) => x.id !== String(body.id || '')); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
   // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
-  // (read-only telemetry, given to a signed-in creator of this site so an audiences skill can size the page's audiences in their browser)
-  if (route === 'optel/access') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
+  // (read-only telemetry, given to a signed-in creator of this site so the extension's background reads it: friction, evidence skills in its
+  // sandbox). The background asks for it and keeps it; it never forwards this route for a page, so the key never reaches the page's world)
+  // the usage data key goes to the extension only (its background reads Optel and keeps the key there): a browser always says where a request
+  // comes from, and a page cannot say it is the extension, so a request from a page's origin is refused
+  if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
+    const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
     return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+  // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
+  // the key held there), or an evidence skill's findings (run in the extension's sandbox); each checked again here. A source's findings
+  // take the place of the ones it gave before, and only those
+  if (route === 'findings/keep') { const bad = needPage(); if (bad) return bad; const site = siteOf(url, ctx.profiles); const mem = memoryFor(ctx); const raw = Array.isArray(body.findings) ? body.findings.slice(0, 60) : [];
+    if (body.from === 'friction') { const list = raw.map(findingOf).filter((f) => !f.error && f.kind === 'friction' && f.source.kind === 'optel' && f.source.id === FRICTION); const left = checkFindings(list);
+      if (list.length < raw.length) left.unshift(`${raw.length - list.length} of them are not friction from Optel`); if (left.length) return err(`Those findings do not hold: ${left.slice(0, 3).join('; ')}`, 400);
+      await mem.saveFindings(page.id, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); return ok({ kept: list.length }); }
+    if (body.from === 'skill') { const e = edsOf(url); const sk = e ? ((await ctx.store.get(skillsKey(e))) || []).find((x) => x.id === String(body.skill || '') && x.kind === 'browser-module') : null; if (!sk) return err('No such evidence skill on this site.', 404);
+      const { findings: list, left } = evidenceOf({ findings: raw }, sk, { at: now() }); await mem.saveFindings(page.id, { site, replace: ['skill'], sourceIds: [`${sk.id}@${sk.ref}`], list }); return ok({ kept: list.length, left: left.slice(0, 10) }); }
+    return err('Say where the findings come from: friction or an evidence skill.'); }
+  // the evidence files the creator attached, read by the model into findings before the run, kept for the page (they take the place of
+  // the last files' findings) and shown to pick from: about a dozen ticked (DESIGNER.md, decided 3 and 6). Content files are not read here
+  if (route === 'findings/attachments') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return err('Reading files needs the model (no model key on this server).', 503);
+    const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
+    const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
+    const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
+    try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: 'Read these attachments into findings.' }] }] });
+      text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); } catch (e) { return err(`The files could not be read: ${clip(e?.message || e, 160)}`, 502); }
+    let path = '/'; try { path = new URL(url).pathname; } catch {} const list = evidenceFindings(text, pk.refs, { at: now(), page: path });
+    await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['attachment'], list }).catch((e) => console.error('[findings]', e?.message || e));
+    return ok({ findings: list.map((f) => ({ id: f.id, kind: f.kind, says: f.says, strength: f.strength, quote: f.quote, file: f.source.id })), picked: picksOf(list) }); }
+  // the page's findings as the person's memory keeps them (a run's brief reads them), for the card
+  if (route === 'findings') { const bad = needPage(); if (bad) return bad; return ok({ findings: findingsCard(await memoryFor(ctx).findings(page.id).catch(() => [])) }); }
   // the audiences an audiences skill sized in the creator's browser: kept as the page's data for the variants (their brief and facts)
   if (route === 'variants/audiences') { const bad = needPage(); if (bad) return bad; const d = audiencesOf(body.data); if (!d) return err('No audiences to keep.');
     await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); const fs = await keepFindings(ctx, url, page.id, d); return ok({ ok: true, audiences: d.audiences.length, findings: fs.length }); }
@@ -919,6 +969,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const got = await Promise.resolve(ctx.engine.relay(String(body.id || ''), a)).catch(() => false); return ok({ ok: !!got }); }
   // the site's map: read here and kept a day (usage.mjs); for a site behind a login, read by the creator's browser and sent (pages)
   if (route === 'site/read') { const e = edsOf(url); if (!e) return err('This page is not on a site Stardust knows.'); const key = `blockusage2:${e.org}/${e.site}`;
+    // the map as the creator's browser read it (its crawl, in the extension), compact: checked and kept a day for everyone on the site
+    if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
+    // (asked first whether it is needed: { fresh: true } says the browser should read it, the day's record being older or missing)
+    if (body.fresh) { const had = await ctx.store.get(key); return ok(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3 ? { have: true, pages: had.pages } : { need: true }); }
     if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
       if (!pages.length) return err('No pages to read.'); const rec = usageRecordOf(pages); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
     const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
@@ -1178,7 +1232,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     const dsBlock = reach?.block || canvas || t.block || null; const dsText = ds.pack ? designFor(ds.pack, { block: ds.pack.components?.[dsBlock] ? dsBlock : null, task: canvas || reach?.level === 'new' ? 'generate' : 'reply' }) : '';
     if (pageOnEngine(ctx, { refs, repair, canvas })) { // the same rules and context, the answer a tool call (engine.mjs pageExtension)
       const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true });
-      const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', block: dsBlock, reach: reach && reach.level !== 'new' ? siteReach(reach) : null, packKey: ds.key || null,
+      const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), block: dsBlock, reach: reach && reach.level !== 'new' ? siteReach(reach) : null, packKey: ds.key || null,
         mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body) };
       if ((yield* engineStream(ctx, pid, t, text, { kind: 'page', doc: { ...doc, kind: 'page' }, input: piInput(user), target, fallback: true })) !== 'fallback') return; }
     try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
