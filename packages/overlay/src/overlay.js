@@ -2120,7 +2120,7 @@
   function usageOpen(from = 'toolbar') { if (forwardedOut || (CV.on && !CV.page)) return; track('usage', { open: true, from, board: !!CV.page });
     if (!CV.page) { pvHandTo(IMPROVE, { output: 'define' }); return; }
     if ((from === 'toolbar' || from === 'key') && CV.nav && !CV.nav.classList.contains('shut')) { cvNavSet(false); return; }
-    cvNavSet(true); pvActs().then(() => { if (forwardedOut || !CV.page) return; const el = CV.nav?.querySelector('.sl-pg-acts'); if (el && CV.nav) CV.nav.querySelector('.ls').scrollTop = Math.max(0, el.offsetTop - 8);
+    cvNavSet(true); pvActs().then(() => { if (forwardedOut || !CV.page) return; const ls = CV.nav?.querySelector('.ls'); if (ls) ls.scrollTop = 0;
       // nothing stands out in the findings (none yet), and the person asked what to improve: the Ask bar, ready for what they want better
       if (!AC.list.length && !AC.error && /^(improve|ask|handed|fix|test-ask)/.test(from)) xrAskBar({ placeholder: 'What would you like better on this page?' }); }); }
   const improveOpen = (from = 'menu') => usageOpen(`improve-${from}`);
@@ -2158,9 +2158,10 @@
     let at = null; try { const doc = box?.querySelector('iframe:last-of-type')?.contentDocument || null; const q = (sel) => { try { return sel ? doc.querySelector(sel) : null; } catch { return null; } };
       if (doc && w) { at = q(w.selector); if (at && w.block && !(at.dataset?.blockName === w.block || at.classList?.contains(w.block) || w.block === 'default-content')) at = null;
         if (!at && w.block) { const all = [...doc.querySelectorAll(`main [data-block-name="${CSS.escape(w.block)}"], main .${CSS.escape(w.block)}.block`)]; at = (w.text && all.find((x) => x.textContent.replace(/\s+/g, ' ').includes(w.text.slice(0, 40)))) || all[0] || null; } }
-      if (at) { const r = at.getBoundingClientRect(); const y = r.top + doc.defaultView.scrollY; const k = el._k || 0.2; const shown = box.offsetHeight / k; if (r.height > 0 && y < shown) {
+      const whole = !!a && doc && !w?.block && !w?.selector; if (whole) at = doc.querySelector('main') || doc.body;
+      if (at) { const r = at.getBoundingClientRect(); const k = el._k || 0.2; const shown = box.offsetHeight / k; const y = whole ? 0 : r.top + doc.defaultView.scrollY; if (whole) r.height = shown; if (r.height > 0 && y < shown) {
         if (!m) { m = document.createElement('div'); m.className = 'sl-pg-at'; m.dataset.slChrome = ''; m.setAttribute('role', 'img'); el.append(m); }
-        m.setAttribute('aria-label', `Where it applies: ${w.block ? `the ${w.block} block` : 'this part of the page'}`); Object.assign(m.style, { top: `${Math.round(box.offsetTop + y * k)}px`, height: `${Math.max(6, Math.round(Math.min(r.height, shown - y) * k))}px`, left: `${box.offsetLeft}px`, width: `${box.offsetWidth}px` }); return; } } } catch {}
+        m.setAttribute('aria-label', `Where it applies: ${w.block ? `the ${w.block} block` : whole ? 'the whole page' : 'this part of the page'}`); Object.assign(m.style, { top: `${Math.round(box.offsetTop + y * k)}px`, height: `${Math.max(6, Math.round(Math.min(r.height, shown - y) * k))}px`, left: `${box.offsetLeft}px`, width: `${box.offsetWidth}px` }); return; } } } catch {}
     m?.remove(); }
   // "Do these": the ticked actions kept as chosen intents and turned into runs by the server (define/do): one changed page for what goes into
   // the page itself, the variants in one run, a block fix on its own board. Their nodes are set on the board at once, each named by the
@@ -4910,7 +4911,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-acts select.chip:focus-visible,.sl-pg-acts .act input:focus-visible,.sl-pg-acts .go:focus-visible,.sl-pg-acts .q:focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
 .sl-pg-acts select.chip option{color:#141a33;background:#fff;font-weight:400}
 .sl-pg-acts .q{all:unset;cursor:pointer;font:400 12px/1.4 var(--bd-font);color:#aeb7da}.sl-pg-acts .q:hover{color:#f2f4fb}
-.sl-pg-acts .note{grid-column:2}.sl-pg-acts details{grid-column:2}.sl-pg-acts details summary{padding:2px 0;font:400 12px/1.4 var(--bd-font);color:#aeb7da}.sl-pg-acts details p.muted{margin:4px 0 0}
+.sl-pg-acts .note{grid-column:2}.sl-pg-acts details{grid-column:2}.sl-pg-panel .sl-pg-acts details summary{padding:2px 0;font:400 12px/1.4 var(--bd-font);color:#aeb7da}.sl-pg-panel .sl-pg-acts details summary:hover,.sl-pg-panel .sl-pg-acts details[open] summary{color:#f2f4fb}.sl-pg-acts details p.muted{margin:4px 0 0}
 .sl-pg-acts .split{margin:10px 0 0!important;padding-top:10px!important;border-top:1px solid rgba(180,196,255,.16)}.sl-pg-acts .split:empty{display:none}
 .sl-pg-acts .go{all:unset;box-sizing:border-box;display:block;margin:10px 14px 0;height:34px;padding:0 14px;border-radius:9px;background:#4f69f2;color:#fff;font:600 13px/34px var(--bd-font);cursor:pointer;text-align:center;position:relative}
 .sl-pg-acts .go:hover{background:#3d55d6}.sl-pg-acts .go[aria-disabled=true]{opacity:.45;cursor:default}.sl-pg-acts .go[aria-disabled=true]:hover{background:#4f69f2}.sl-pg-acts .go[hidden]{display:none}
