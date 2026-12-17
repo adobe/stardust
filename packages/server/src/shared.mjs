@@ -30,3 +30,4 @@ export * as skills from './skills.mjs';
 export * as friction from './friction.mjs';
 export * as designGithub from './design-github.mjs';
 export * as siteWrite from './site-write.mjs';
+export * as changeChecks from './change-checks.mjs';
