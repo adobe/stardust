@@ -204,8 +204,13 @@ async function demo(browser) {
       // the board's one routing, act or ask (intake.mjs): a plain change asked of the page makes a changed page; a number or variants, or a
       // variant selected, make variants; a new block its board; exploring with no count is asked about
       const routed = await page.evaluate(async () => { const r = (t, sel = null) => window.__slActOrAsk.route(t, [], 'board-page', sel).then((x) => x?.act?.output || `ask:${x?.ask?.key}`);
-        return Promise.all([r('make the quote bigger'), r('Make 3 variants of the quote'), r('try two takes on the hero'), r('a new block for prices'), r('make the quote bigger', { kind: 'variant', id: 'variant:/x' }), r('try a bolder quote')]); });
-      if (routed.join() !== 'changed-page,variants,variants,block,variants,ask:explore') throw new Error(`the board's routing: ${routed.join()}`);
+        return Promise.all([r('make the quote bigger'), r('Make 3 variants of the quote'), r('try two takes on the hero'), r('a new block for prices'), r('make the quote bigger', { kind: 'variant', id: 'variant:/x' }), r('try a bolder quote'), r('what should I improve here?')]); });
+      if (routed.join() !== 'changed-page,variants,variants,block,variants,ask:explore,define') throw new Error(`the board's routing: ${routed.join()}`);
+      // the define stage opens over the board (no findings on the demo: it says so, and offers nothing to make), and closes
+      await page.evaluate(() => window.__slDefine.open()); await page.waitForSelector('#stardust-host .xdef', { timeout: 10000 });
+      const df = await page.evaluate(() => { const r = document.querySelector('#stardust-host')?.shadowRoot || document; const d = r.querySelector('.xdef'); return { says: d?.querySelector('.hd p')?.textContent || '', go: d?.querySelector('[data-df=go]')?.disabled }; });
+      if (!/Nothing stands out|What could be better/.test(df.says) || df.go !== true) throw new Error(`the define stage: ${JSON.stringify(df)}`);
+      await page.locator('#stardust-host .xdef [data-df=cancel]').click();
       // a draft is drawn in the delivery pipeline's shape: its pictures as <picture>, its sections' settings applied and numbered
       const shaped = await page.evaluate(() => { const m = new DOMParser().parseFromString('<main><div><p><img src="/media_0a1b2c.jpg" alt="a"></p></div><div><p>b</p><div class="section-metadata"><div><div>Style</div><div>Dark, Wide</div></div></div></div></main>', 'text/html').querySelector('main');
         window.__slPvDelivered(m); const [a, b] = m.children; return { pic: !!a.querySelector('picture > img[src^="/media_0a1b2c.jpg?width=750"]'), sources: a.querySelectorAll('picture > source').length, cls: b.className, meta: !!b.querySelector('.section-metadata'), secs: [a.dataset.slSec, b.dataset.slSec] }; });

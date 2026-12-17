@@ -63,6 +63,7 @@ export function recordOf(x) {
     action: x.action, step: STEPS.includes(x.step) ? x.step : undefined, intent: /^i_[a-z0-9]{4,40}$/.test(x.intent || '') ? x.intent : undefined,
     findings: (Array.isArray(x.findings) ? x.findings : []).filter((f) => /^f_[a-z0-9]{4,40}$/.test(f || '')).slice(0, 30),
     changes, says: x.action === 'intent' || x.action === 'question' ? str(x.says, 600) : undefined,
+    ...(x.action === 'intent' && x.why ? { why: str(x.why, 300) } : {}),
     ...(x.action === 'question' ? { key: /^[a-z0-9-]{1,40}$/.test(x.key || '') ? x.key : undefined, answer: x.answer && typeof x.answer === 'object' ? obj({ id: str(x.answer.id, 40), title: str(x.answer.title, 160), output: str(x.answer.output, 30) }) : undefined } : {}), ruledOut: list(x.ruledOut, 18), prefs: list(x.prefs, 14), open: words(x.open || '', 18) || undefined,
     ref: x.ref && typeof x.ref === 'object' ? obj({ set: str(x.ref.set, 60), thread: str(x.ref.thread, 80) }) : undefined, words: x.words === 'model' ? 'model' : undefined });
 }
@@ -169,6 +170,8 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   if (ruled.length && !since) parts.push(`What they ruled out (here, or on these blocks):\n${ruled.map((x) => `- ${x}`).join('\n')}`);
   const prefs = [...new Set(all.flatMap((r) => r.prefs || []))].slice(0, 12);
   if (prefs.length && !since) parts.push(`Preferences they stated on this site (each holds in the scope it names):\n${prefs.map((x) => `- ${x}`).join('\n')}`);
+  const declined = all.filter((r) => r.action === 'intent' && r.step === 'declined' && r.says).slice(0, 6);
+  if (declined.length && !since) parts.push(`Intents they declined (not to be proposed again):\n${declined.map((r) => `- ${r.says}${r.why ? ` (why: ${r.why})` : ''}`).join('\n')}`);
   const answered = all.filter((r) => r.action === 'question' && r.answer?.title).slice(0, 5);
   if (answered.length && !since) parts.push(`Questions they answered (not asked again):\n${answered.map((r) => `- ${r.says} They chose: ${r.answer.title}.`).join('\n')}`);
   if (taste.length) parts.push(`Their confirmed taste (defaults, never rules):\n${taste.map((x) => `- ${x}`).join('\n')}`);
@@ -188,7 +191,7 @@ export function recallText(records, { about = '', page = '', block = '', max = 1
     .map((r) => ({ r, score: w.length ? w.filter((x) => textOf(r).includes(x)).length : 1 })).filter((x) => x.score > 0)
     .sort((a, b2) => b2.score - a.score || String(b2.r.at).localeCompare(String(a.r.at))).slice(0, max);
   if (!hits.length) return { text: `Nothing remembered${about ? ` about "${clip(about, 80)}"` : ''}${p ? ` on ${p}` : ''}${b ? ` for the ${b} block` : ''}.`, records: [] };
-  const line = ({ r }) => { const where = r.scope?.path || r.scope?.page || ''; const head = r.action === 'comment' ? `a comment${r.target ? ` on ${r.target}` : ''}` : r.action === 'intent' ? `an intent ${r.step || 'chosen'}: "${clip(r.says, 200)}"` : r.action === 'question' ? `a question: "${clip(r.says, 200)}", they chose "${clip(r.answer?.title, 120)}"` : `${ACTION_WORDS[r.action] || r.action}${r.step && r.step !== 'run' ? ` (${r.step})` : ''}`;
+  const line = ({ r }) => { const where = r.scope?.path || r.scope?.page || ''; const head = r.action === 'comment' ? `a comment${r.target ? ` on ${r.target}` : ''}` : r.action === 'intent' ? `an intent ${r.step || 'chosen'}: "${clip(r.says, 200)}"${r.why ? ` (why: ${clip(r.why, 160)})` : ''}` : r.action === 'question' ? `a question: "${clip(r.says, 200)}", they chose "${clip(r.answer?.title, 120)}"` : `${ACTION_WORDS[r.action] || r.action}${r.step && r.step !== 'run' ? ` (${r.step})` : ''}`;
     const ch = (r.changes || []).slice(0, 6).map((c) => { const st = c.on && now.get(c.on); return `  · ${c.what}${c.status ? `: ${STATUS_WORDS[c.status] || c.status}${c.why && c.status !== 'made' ? ` (${c.why})` : ''}` : ''}${st && st.status !== c.status ? `; now ${STATUS_WORDS[st.status] || st.status}` : ''}${c.status === 'made' && c.why ? `; why: ${c.why}` : r.action === 'comment' && c.why ? `; why: ${c.why}` : ''}`; });
     return [`- ${dateOf(r.at)}, ${head}${where ? `, ${where}` : ''}${r.scope?.block ? ` (block ${r.scope.block})` : ''}`, ...ch, ...(r.ruledOut || []).map((x) => `  · ruled out: ${x}`), ...(r.prefs || []).map((x) => `  · preference: ${x}`), ...(r.open ? [`  · still wants: ${r.open}`] : [])].join('\n'); };
   return { text: `What is remembered (newest first among equals; precedents, never rules that widen a change):\n${hits.map(line).join('\n')}`, records: hits.map((x) => x.r) };

@@ -96,3 +96,21 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 - **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
   `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
+
+## The define stage
+
+When the creator asks what to improve ("What should I improve here?", "Where are we losing visitors?") or brings data with no intent (a
+figure, a file of evidence, nothing asked), act or ask's first rule (`define`) opens the define stage, on the page's board (asked from the
+page itself, the board opens on it). Never in front of a clear request; not in a comment or on a block's board. The Usage data panel opens
+it too ("What could be better").
+
+- **Opportunities** (`define.mjs` `opportunitiesOf`, `POST /api/define/opportunities`): the page's findings grouped by where they are (a
+  block, else the page) and whom they affect (a group, else everyone); each with an intent in plain words, its findings and their
+  strength, its baseline (a measure's number today), a rough size (its share of the visits, the pages it is on) and its reach (the page).
+  Traffic and flow are context; outcomes weigh the ranking: size times strength, weighted by what earlier changes did (`rankByOutcomes`).
+- **The creator** chooses (one or more), rewords in place, merges the chosen into one, or drops one (with why, if they like). The findings
+  a run rests on are listed, about a dozen ticked and the rest left out, to tick (`only`).
+- **What follows** (`POST /api/define/decide`, `decideOf`): the chosen become intents (status chosen, source proposed, their findings as
+  `rests`, their measure as `goal`: the probe follows), kept and recorded; the dropped become declined intents with why, recorded, and never
+  proposed again (an opportunity's id is its place and group); the memory brief lists them. One chosen makes a changed page whose intent is
+  that one; several make variants, one for each (competing intents), resting on the ticked findings.
