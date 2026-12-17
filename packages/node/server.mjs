@@ -83,7 +83,7 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   // SL_ENGINE=off, or when no Claude key is set (the replies then work as before)
   let engine = null; if (shownEnv.SL_ENGINE !== 'off' && given === undefined) { try { const [{ createEngine }, { nodeStorage, piVersion }, { engineHost, engineResume }] = await Promise.all([import('../server/src/engine.mjs'), import('../server/src/engine-node.mjs'), import('../server/src/handlers.mjs')]);
     const minor = (await piVersion()).split('.').slice(0, 2).join('.'); // one stored file per Pi minor version
-    engine = await createEngine({ storage: await nodeStorage(path.join(STATE, `engine-pi${minor}.sqlite`)), env: shownEnv, host: engineHost(store, shownEnv, { db }) }); if (engine) { engineResume(store, shownEnv, engine); console.log(`[engine] on (Pi ${minor})`); } } catch (e) { console.error('[engine] off:', e?.message || e); } }
+    engine = await createEngine({ storage: await nodeStorage(path.join(STATE, `engine-pi${minor}.sqlite`)), env: shownEnv, host: engineHost(store, shownEnv, { db }) }); if (engine) { engineResume(store, shownEnv, engine, { db }); console.log(`[engine] on (Pi ${minor})`); } } catch (e) { console.error('[engine] off:', e?.message || e); } }
   const jobs = new Set(), registered = new WeakSet(); const keep = (job) => { if (!job?.then || (typeof job !== 'object' && typeof job !== 'function') || registered.has(job)) return; registered.add(job);
     let watched; watched = Promise.resolve(job).catch((e) => console.error('[api job]', e?.message || e)).finally(() => jobs.delete(watched)); jobs.add(watched); };
   const jobsDone = async () => { while (jobs.size) await Promise.all([...jobs]); };

@@ -71,6 +71,7 @@ import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillMissing
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { noteLlm } from './trace.mjs';
+import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
 // open without a user even when the auth asks for one: the list of models (the extension's options) and the auth's own config
@@ -269,7 +270,7 @@ export const relayOf = (body) => (body?.relay === true ? { relay: true } : {});
 // measure a run before and after (the Node host's meter)
 export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, waitMs: 0 };
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
-  const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs });
+  const ctxOf = (doc) => ({ store, env, space: doc.space || '', runs, db });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
   // since the thread in KV can be read stale from another location for up to a minute. Lost with an eviction: the request then reads KV.
   const feed = new Map(); const keyOf = (o) => `${o.space || ''}|${o.pageId}|${o.threadId}`;
@@ -450,7 +451,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...(made ? [] : more)].length ? ` Check: ${[...ck.findings, ...(made ? [] : more)].join('; ')}.` : ''}` }; });
   // the engine it serves (createEngine attaches itself), and a run it started: kept in the host's list of open runs, settled when it ends
   let engine = null;
-  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...ids };
+  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...(doc.usage ? { usage: doc.usage } : {}), ...ids };
     await locked('engine:runs', async () => { const open = (await runs.get('engine:runs')) || []; await runs.put('engine:runs', [...open.filter((r) => r.sub !== ids.sub), run]); });
     return engineSettle(ctx, engine, run, (entry, thread) => wrote(run, entry, thread, run.sub)); };
   // what the site serves (C2): an index as its columns and first rows, or a page's authored content; on the page's own origin only
@@ -474,9 +475,14 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
 }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
-export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas' }, onSettled = null) {
+export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas', usage = null }, onSettled = null) {
   // the wait is outside the thread's lock: the run's tools write under it while it goes on
   const s = await engine.wait(sub); if (!s) return null;
+  // the run's model calls, kept as the use of the person who asked (model-usage.mjs), here where the engine lives: whether or not the request
+  // that started it is still there. Once per run: while it is still in the list of open runs (a database keeps each call once anyway)
+  try { const runs = ctx.runs || ctx.store; if (typeof engine.usage === 'function' && (ctx.db || ((await runs.get('engine:runs')) || []).some((r) => r.sub === sub))) {
+    const n = await noteEngineCalls({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage || { kind: `engine-${kind}` }, await engine.usage(conv), { conv, sub }); if (n) console.log(`[usage] run ${conv}:${sub} · ${n} model calls kept`); } }
+  catch (e) { console.error('[usage] run', e?.message || e); }
   const said = s.status === 'done' ? await engine.answer(conv, s.answer).catch(() => '') : '';
   const out = await locked(`${ctx.space || ''}|${pageId}|${threadId}`, async () => {
     const threads = await loadThreads(ctx, pageId); const ft = threads.find((x) => x.id === threadId); if (!ft || (ft.engine?.done && ft.engine.sub === sub)) return null;
@@ -500,7 +506,7 @@ const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.le
 // as lines, each change as soon as its tool writes it into the thread, the closing answer once the engine settles the run, then the
 // tuners of the last change.
 async function* engineStream(ctx, pid, t, text, { kind, doc: given, input, target, fallback = false }) {
-  const doc = { ...given, memory: memoryDoc(ctx, pid, given.url || '') }; // whose memory the run's recall reads
+  const doc = { ...given, memory: memoryDoc(ctx, pid, given.url || ''), ...(ctx.usage ? { usage: ctx.usage.tag() } : {}) }; // whose memory the run's recall reads, and whose use of the model the run is
   const asked = [...t.entries].reverse().find((e) => e.author === 'designer');
   let r; try { r = await ctx.engine.start({ kind, convId: t.engine?.conv ?? null, model: modelFor(ctx, 'stardust.reply').model, doc, input, requestId: asked?.id }); }
   catch (e) { console.error('[engine] start', e?.message || e); if (fallback) return 'fallback'; yield { type: 'error', message: clip(e?.message || e, 300) }; return; } // a page falls back to the one call
@@ -829,7 +835,7 @@ const reviewInput = (text, review) => [{ type: 'text', text: `${text}\n\n${REVIE
 // the one-call request's content (text, and the screenshot as Anthropic's image block) as Pi's input
 const piInput = (u) => (typeof u === 'string' ? u : (u || []).map((b) => (b.type === 'image' ? { type: 'image', data: b.source?.data || '', mimeType: b.source?.media_type || 'image/jpeg' } : { type: 'text', text: String(b.text || '') })));
 // the host starts again: the runs it left open settle as they finish
-export async function engineResume(store, env, engine, { runs = store } = {}) { for (const r of (await runs.get('engine:runs')) || []) if (r.sub != null) engineSettle({ store, env, space: r.space || '', runs }, engine, r).catch((e) => console.error('[engine] settle', e?.message || e)); }
+export async function engineResume(store, env, engine, { runs = store, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) { for (const r of (await runs.get('engine:runs')) || []) if (r.sub != null) engineSettle({ store, env, space: r.space || '', runs, db }, engine, r).catch((e) => console.error('[engine] settle', e?.message || e)); }
 
 // A new look from the answer: its class (the model's <look class>, else the request's title as a class), never the block's name, a look it has
 // or the classes it starts from (a clash takes -2, -3…, in the CSS too); its CSS only: a look is the block's stylesheet, and words, images and
@@ -877,7 +883,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const known = profilesOf(profiles);
   const provided = new Set(modules.flatMap((m) => m.features || [])); const promptSetup = modules.map((m) => m.promptSetup).find((x) => typeof x === 'string' && x.trim()) || null;
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
-  return async function handle(req, ctx) {
+  // a limit met where the model is reached, on a route that did not ask first (model-usage.mjs), answers as that limit
+  return async function handle(req, ctx) { try { return await handleNow(req, ctx); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; } };
+  async function handleNow(req, ctx) {
   const { method, route, body = {}, query = {} } = req; ctx.profiles = known;
   if (route === 'auth/config') return ok(authConfig(ctx));
   // the auth's own routes (a sign-in trading a token for a session, who am I, sign out)
@@ -899,6 +907,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the memory is this request's person's (memorydb.mjs): a browser's space goes to the first person who signs in on it, as soon as they do
   ctx.memory = null; if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));
   const needPage = () => (page ? null : err('Stardust does not know this page yet.', 404));
+  // this request's use of the model (model-usage.mjs): every call it makes is kept as this person's; a route that starts model work asks
+  // first whether the person's hour and the server's day still have room, and is refused before the model is called when they do not
+  { let site = null; if (url) { try { site = siteOf(url, known) || new URL(url).hostname; } catch {} } ctx.usage = usageFor(ctx, { route, body, site }); ctx.llm = ctx.usage.metered(ctx.llm);
+    if (method === 'POST' && MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
   // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
   const on = new Set(String(ctx.env?.SL_ON || '').split(',').map((x) => x.trim()).filter(Boolean));
   const off = [...new Set([...String(ctx.env?.SL_OFF || '').split(',').map((x) => x.trim()).filter(Boolean), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])];
@@ -949,10 +961,15 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'models') return ok({ live: !!ctx.llm, ...modelTable(ctx) });
   if (route === 'image' && method === 'POST') { if (gatedNow()) return err('passcode', 401); const hash = String(body.hash || ''); if (!/^[a-f0-9]{16,64}$/.test(hash) || typeof body.data !== 'string' || body.data.length > 20e6) return err('the image needs a hash and data');
     let head = ''; try { head = atob(body.data.slice(0, 24)); } catch { return err('not an image'); } const ext = head.charCodeAt(0) === 0x89 ? 'png' : head.charCodeAt(0) === 0xff ? 'jpg' : head.startsWith('GIF8') ? 'gif' : head.slice(8, 12) === 'WEBP' ? 'webp' : null; if (!ext) return err('not an image');
+    { const no = await ctx.usage.upload(`img:${hash}`, b64Bytes(body.data), 'image'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     await ctx.store.put(`img:${hash}`, { type: IMG_TYPES[ext], data: body.data }); return ok({ url: `${ctx.origin || ''}/api/img/${hash}.${ext}` }); } // which model does which task, as it runs now: providers, models, tasks
   if (route === 'board') return ok({ board: await boardList(ctx, board) });
   if (route === 'board/entry') return ok({ entry: await boardEntry(ctx, board, String(body.id || '')) });
-  if (route === 'board/save') { if (gatedNow()) return err('passcode', 401); try { const entry = await boardSave(ctx, board, body.ref || {}); return ok({ entry, board: await boardList(ctx, board) }); } catch (e) { return err(e.message); } }
+  if (route === 'board/save') { if (gatedNow()) return err('passcode', 401);
+    // a file attached to a message is an upload of the person's: its size and their total are bounded (model-usage.mjs)
+    if (body.ref?.attach) { const r = body.ref; const bytes = ['image', 'pdf', 'thumb'].reduce((n, k) => n + b64Bytes(r[k]), 0) + (typeof r.text === 'string' ? r.text.length : 0);
+      if (!/^r_[a-z0-9]{8,24}$/.test(r.id || '')) r.id = mkId('r'); const no = await ctx.usage.upload(`ref:${r.id}`, bytes, 'attachment'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
+    try { const entry = await boardSave(ctx, board, body.ref || {}); return ok({ entry, board: await boardList(ctx, board) }); } catch (e) { return err(e.message); } }
   if (route === 'board/locate') { if (gatedNow()) return err('passcode', 401); try { return ok(await boardLocate(ctx, board, String(body.id || ''), body.outline)); } catch (e) { return err(e.message); } }
   if (route === 'board/source') { if (gatedNow()) return err('passcode', 401); try { return ok({ entry: await boardSource(ctx, board, body) }); } catch (e) { return err(e.message); } }
   if (route === 'board/search') { if (gatedNow()) return err('passcode', 401); try { return ok({ ids: await boardSearch(ctx, board, String(body.q || '')) }); } catch (e) { return err(e.message); } }
@@ -1266,6 +1283,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ items: await mem.siteItems(key), via: body.via === 'browser' ? 'browser' : 'server' }); }
   // everything the memory keeps of the person signed in (else of this browser), to see and export, and to delete (memorydb.mjs mine, forget):
   // memory/mine → { owner, person, spaces, pages, records, findings, intents }; memory/forget { all: true } | { page } | { kind, id }
+  // a person's own use of the model (model-usage.mjs): this week by kind of output, today, their uploads, and the limits they have here
+  if (route === 'usage/mine') { const l = ctx.usage.limits; return ok({ ...(await ctx.usage.mine()), limits: { requestsAnHour: l.hour || null, uploadBytes: l.uploadMax || null, uploadsBytes: l.uploadTotal || null } }); }
   if (route === 'memory/mine' || route === 'memory/forget') { const mem = memoryFor(ctx);
     if (!mem.db) return err('This server keeps no memory database: its memory stays under each browser\'s space.', 409);
     if (route === 'memory/mine') return ok(await mem.mine()); if (method !== 'POST') return err('Forget with a POST.', 405);
@@ -1584,7 +1603,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     for (const e of (body.entries || []).slice(0, 4)) t.entries.push({ id: mkId('e'), author: e.author === 'optel' ? 'optel' : 'stardust', kind: e.kind || null, text: clip(e.text, 400), basis: e.basis || null, at: now() });
     if (body.projected) t.projected = body.projected; await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
   return err('no such api', 404);
-  };
+  }
 }
 // the handler with no sign-in and no modules: what the tests and a plain local server use
 export const handle = createHandler();

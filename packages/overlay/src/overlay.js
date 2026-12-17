@@ -938,6 +938,10 @@
     await canvasMount({ page: true }); }
   // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
   // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
+  // another page of this site opened to go on working there (a block's board, a new page's draft, a saved version): with the extension, its
+  // background opens the tab and puts the overlay on it (a page of the same site only); else, or if it cannot, a plain new tab
+  function openOn(href, features = 'noopener') { const abs = new URL(href, location.href).href; const plain = () => window.open(abs, '_blank', features);
+    if (BR) { extReq({ openSame: abs }).then((r) => { if (!r || r.error) plain(); }); return true; } return !!plain() || /noopener/.test(features); }
   function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
     if (u.searchParams.has('sl-df')) { u.searchParams.set('sl-draft', u.searchParams.get('sl-df')); u.searchParams.delete('sl-df'); } // a draft: the original page, drawing it
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
@@ -1805,9 +1809,13 @@
       on('save', () => memChange('memory/taste/decide', { key: t.key, decision: 'edit', says: row.querySelector('textarea').value }, 'Changed: your taste, in your words.'));
       on('del', () => { if (memSure(k)) memChange('memory/taste/decide', { key: t.key, decision: 'delete' }, 'Deleted, with everything it was learned from.'); }); });
     d.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => memChange('memory/taste/answer', { key: q.key, pick: b.dataset.q }, 'Thank you: asked once, kept.'); });
-    const ex = d.querySelector('[data-m=export]'); if (ex) ex.onclick = memExport;
-    const wipe = d.querySelector('[data-m=wipe]'); if (wipe) wipe.onclick = () => { if (memSure('all')) memChange('memory/forget', { all: true }, 'Everything of yours is deleted. What is agreed for the site stays the site\'s.'); }; }
+    // with the extension, everything of the person's (across sites) is seen, exported and deleted on the extension's own page: a site's page
+    // cannot ask for it (its scripts could), so both buttons open that page
+    const ex = d.querySelector('[data-m=export]'); if (ex) ex.onclick = BR ? memYours : memExport;
+    const wipe = d.querySelector('[data-m=wipe]'); if (wipe) wipe.onclick = BR ? memYours : () => { if (memSure('all')) memChange('memory/forget', { all: true }, 'Everything of yours is deleted. What is agreed for the site stays the site\'s.'); }; }
   // everything of the person's, as one file: their memory (records, pages, findings, intents, taste, browsers), and what they see of the site's
+  async function memYours() { const r = await bridgeReq({ yours: true }); if (forwardedOut || !MEM.el) return; track('memory', { yours: true, ok: !r?.error });
+    memDraw(r?.error ? 'Open the Stardust extension\'s options to export or delete everything of yours.' : 'Opened in a tab of its own: everything of yours is exported and deleted from Stardust\'s own page, never from a site\'s.'); }
   async function memExport() { const [mine, taste] = await Promise.all([api('memory/mine', {}).catch((e) => ({ error: String(e?.message || e) })), api('memory/taste', {}).catch(() => null)]); if (forwardedOut) return;
     const file = { exported: new Date().toISOString(), page: pageUrl(), mine, taste, site: MEM.data && !MEM.data.error ? { repo: MEM.data.repo, items: MEM.data.items } : null };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`; a.dataset.slChrome = '';
@@ -1942,7 +1950,7 @@
       // a draft: nothing is written until the creator saves it (its thread keeps it: it can be opened and saved from there later)
       window.__slNewPage = { path: np.path, threadId: th?.id || null }; // for tests
       const acts = d.querySelector('.np-acts'); const draftActs = () => { acts.innerHTML = `<p class="np-done">A draft, not written to DA yet.</p><span class="sp"></span><button type="button" data-np="open">Open draft ↗</button><button type="button" data-np="close">Close</button><button type="button" class="go" data-np="save">Save to DA</button>`;
-        acts.querySelector('[data-np=open]').onclick = () => window.open(npDraftHref(th.id), '_blank', 'noopener'); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return; if (w?.cancelled) { ev.target.disabled = false; return; }
+        acts.querySelector('[data-np=open]').onclick = () => openOn(npDraftHref(th.id)); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return; if (w?.cancelled) { ev.target.disabled = false; return; }
           if (w?.error) { say(`Not written: ${esc(w.error)}`); ev.target.disabled = false; return; } for (const l of w.left || []) say(esc(l));
           acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
           acts.querySelector('[data-np=close]').onclick = close; }; };
@@ -3007,7 +3015,7 @@
     const head = ed ? `<div class="vh"><span>${base?.kind === 'unsaved' ? `Unsaved changes${over ? ` since ${esc(over.name)}` : ''}` : `Edited since ${esc(name(base))}`}</span>${S.off?.has('versions') ? '' : ((dis) => `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`)(needSignIn() ? ` disabled title="${esc(signInHint())}"` : '')}</div><hr>` : '';
     openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}`, (m) => {
       // the open version's name renames it: Enter saves, Escape leaves it
-      m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) window.open(cv.eds.url, '_blank'); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
+      m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
       hooks('versionsMenu', m); }, $('.views')); }
@@ -3852,7 +3860,7 @@
     // 4. the draft has its own URL: the live page is never shown changed. The draft picks the run up from here.
     step(RUN_STEPS[3]); await sleep(400 * PACE); if (forwardedOut) { runBusy = false; return; }
     const prior = lines.slice(0, 3).map(({ title, detail, swatches }) => ({ title, detail, swatches }));
-    location.href = `${copyUrl(rd.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-run=${encodeURIComponent(JSON.stringify(prior))}`; }
+    await carryTo(`${copyUrl(rd.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-run=${encodeURIComponent(JSON.stringify(prior))}`); }
   // a scan line sweeps the page down to the end of its content (not scrollHeight: the scan line itself stretches that); each block is outlined with its name as the scan reaches it
   async function scanPage(onCount, tempo = 1) { const layer = pageLayer(); const blocks = pageBlocks(); const marks = new Map();
     const scan = document.createElement('div'); scan.style.cssText = 'position:absolute;left:0;right:0;height:120px;margin-top:-120px;background:linear-gradient(180deg,rgba(13,153,255,0),rgba(13,153,255,.14));border-bottom:2px solid #0d99ff'; layer.appendChild(scan);
@@ -4421,7 +4429,7 @@
         if (!DR.split) { console.info('[stardust live] no split view:', sp.error); S.barOff = false; render(); } }
       if (st.kind === 'build' && !DR.split) { // no split view: the prototype opens at its own URL in this tab (the live page is never shown changed) and the run continues there
         drDetail(li, 'Opening the prototype'); await sleep(1200); if (forwardedOut) { DR.busy = false; return; } const info = { ask, ms: performance.now() - t0, at: Date.now(), blocks, from: i };
-        location.href = `${copyUrl(run.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-direct=${encodeURIComponent(JSON.stringify(info))}`; return; }
+        await carryTo(`${copyUrl(run.draftUrl)}#sl-reveal=${encodeURIComponent(location.href)}&sl-direct=${encodeURIComponent(JSON.stringify(info))}`); return; }
       if (st.kind === 'build') { drDetail(li, 'Waiting for the new page'); const ok = await Promise.race([DR.ready.then(() => true), sleep(60000).then(() => false)]); if (forwardedOut) { DR.busy = false; return; }
         if (!ok) { drDetail(li, 'The new page did not open.'); runState(c, 'err'); clearInterval(DR.timer); DR.busy = false; return; }
         await sleep(Math.max(0, 1000 - (performance.now() - DR.splitAt))); if (forwardedOut) { DR.busy = false; return; }
@@ -4440,6 +4448,9 @@
   // stays what the redesigns are compared with
   const holdCarousels = () => document.querySelectorAll('.cmp-carousel').forEach((c) => { c.querySelector('.cmp-carousel__action--pause')?.click(); c.querySelector('.cmp-carousel__indicator')?.click(); });
   const bridgeReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
+  // this tab goes on to a draft's address with the overlay: with the extension, its background is told first (it alone decides where the
+  // overlay comes: nothing in an address starts it), then the tab goes there
+  const carryTo = async (href) => { if (BR) await Promise.race([bridgeReq({ carry: new URL(href, location.href).href }), sleep(1500)]); location.href = href; };
   const splitOpen = (url, zoom) => bridgeReq({ split: { url: url || null, zoom } }).then((r) => { if (!r.error) { S.split = true; render(); } return r; });
   // whether this page is in a split view already (the icon lights; a click on it unsplits); the extension says again whenever that changes
   if (BR) bridgeReq({ splitState: true }).then((r) => { if (r.on) { S.split = true; render(); } });
@@ -5802,7 +5813,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (k === 'view' || k === 'view:menu') { const cur = bdDev(n.id); const w = n.page ? pvW('desktop') : cvW();
       return bdMenu(b, `<button type="button" data-m="desktop"${cur === 'desktop' ? ' class="on"' : ''}>${bdSvg('desktop')}Desktop<small>${w} px wide</small></button><button type="button" data-m="phone"${cur === 'phone' ? ' class="on"' : ''}>${bdSvg('phone')}Phone<small>${BD_PHONE} px wide</small></button>`, (m) => { bdMenuClose(); bdView(n, m); }); }
     if (k === 'compare') { bdCompare(n); return; }
-    if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!window.open(href, '_blank')) location.href = href; return; }
+    if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!openOn(href, '')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
     if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
@@ -6517,6 +6528,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const manual = (script?.dataset && 'manual' in script.dataset) || window.__SL_MANUAL; const initial = opt(fromPage());
   // In forwarded mode this page copy is the one whose forwarding path carries the host's sign-in; replacing it with the extension would lose that
   // route. Other site-installed copies still step aside as before.
-  if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) document.dispatchEvent(new CustomEvent('stardust:extension-wanted'));
+  // The extension comes only on a site the person turned on (or a tab it opened): elsewhere it says no (stardust:extension-declined), and the
+  // site's own copy mounts as it would without the extension; a click on the extension's icon then shows and hides that copy
+  if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) {
+    document.addEventListener('stardust:extension-declined', () => { if (!window.__SL_BRIDGE && !window.__stardustLive) start(initial); }, { once: true });
+    document.dispatchEvent(new CustomEvent('stardust:extension-wanted')); }
   else if (!manual) start(initial);
 })();

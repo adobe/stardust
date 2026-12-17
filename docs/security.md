@@ -21,6 +21,13 @@ The Node host refuses a target it cannot parse or decode with `400 {"error":"Bad
 `500` answer with the error's sentence; the host logs any other uncaught request failure and answers `500 {"error":"Internal server error."}`
 if no answer began, or closes the connection if an answer began but did not end; a client which was told the length or reads chunks sees that the answer was cut.
 
+## What a person can spend
+
+A server opened to others spends its model key for them. Each model call is kept with its tokens and estimated cost, per person
+(`docs/MODEL-USAGE.md`), and three limits bound it: requests that start model work per signed-in person per hour (60), the size of an
+upload (10 MB) and of a person's uploads together (200 MB), and, when `SL_DAILY_CAP_USD` is set, a day's estimated cost for everyone
+together, after which model work is refused until midnight UTC.
+
 ## Signing people in
 
 An auth is `{ config, user(ctx, req), route?, open?, message?, forwarded? }`. `user` returns a person, `null`, an `Error`, or an object or
@@ -193,6 +200,30 @@ trusted service that has signed the person in already:
 
 The overlay runs in the page's own JavaScript world (its changes must see the page's scripts), so **any script on the page can drive the
 overlay**. The extension is built so that this gives a page nothing it did not already have:
+
+- **A page never starts the overlay** (`packages/extension/gate.js`). It comes on the person's click on the toolbar icon (or its shortcut),
+  on a site they turned on, or in a tab the background itself opened or sent on. Nothing a page says and nothing in its address brings it:
+  a content script that asks for it (a deployment's own, for a site that installs the overlay itself) gets the gate's answer, and a no is
+  said back to the page (`stardust:extension-declined`), where the site's own copy then mounts.
+  - **"Always on this site"** is the person's own switch, in the icon's menu (right-click the icon) and in the options page ("Always on
+    these sites", with Remove), kept in `chrome.storage.local`. Neither place can be reached by a page.
+  - **A tab's mark is for one site** (`chrome.storage.session`, `on:<tab>`: the site it was clicked or opened on). A page of that site
+    loading in the tab gets the overlay back; a page of another site does not, and the mark goes. A frame gets the overlay only where it
+    shows the tab's own site.
+  - **A site** is an Edge Delivery repository (every branch of it, on `.aem.page`, `.aem.live` and its login proxy) or, for any other page,
+    its origin (`eds-url.mjs` `siteKey`).
+  - **Tabs the background opens** at the overlay's asking are marked on its side: a canvas, a variant or a page beside this one, for the
+    asking page's own site; and two kinds of page that are another site's by nature, a reference opened to pick from and a redesign's
+    draft. There the overlay reaches that site only (the next point), never the one it came from.
+- **A page asks the server about its own site only.** A request through the bridge that names a page (`url`, in its JSON body or its
+  query) of another site than the frame it comes from is refused in the background, as the named operations already were. A page on
+  localhost may name the page it stands for (a site's own development server), and a hosted copy stands for the host it copies.
+- **What is the person's own across sites is never asked for a page.** `memory/mine` and `memory/forget` are refused to the bridge; the
+  options page ("What Stardust keeps of you": Export everything of yours, Delete everything of yours) asks them from the extension itself.
+  The overlay's two buttons in "What Stardust remembers" open that page. Taste (traits, no content) and the inspiration board (one board on
+  every site, by design) stay reachable from a page that has the overlay.
+- **Between the panes of a split view** only a run's steps and the scroll position pass; a change to the page is never passed from one tab
+  to another.
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
   this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.
