@@ -42,13 +42,25 @@ continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. Th
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
   IMS for a token of a visitor who has an IMS session.
 - It gets the person's IMS access token and hands it to the server (`POST /api/auth/session`), which reads the profile from IMS (a verified
-  email is required), keeps the token server-side and answers with a **Stardust session** (`as_…`). The page only ever holds the session
-  (`x-sl-session`). A stolen session reaches this Stardust server alone, never the person's account elsewhere, and it ends with the token.
+  email is required) and answers with a **Stardust session** (`as_…`). The page only ever holds the session (`x-sl-session`). The session
+  record says who (IMS id, email, name) and when it ends, never the token: **the server keeps no IMS token**. A stolen session, or a read
+  of the store, reaches this Stardust server alone, never the person's account elsewhere. A session ends when the token it was made with
+  would.
+- What the server does as the person elsewhere needs their token **with that request**: `x-sl-adobe-token` (`req.adobeToken`), taken for
+  that request only when its payload names the session's own person and it has not ended (`requestToken`; `403 not_your_token` else), and
+  handed to the route as `user.token`. The extension's background sends it only on the routes a plugin names, for the tab's own site; a
+  page cannot send it (the bridge drops a page's headers, and a preflight is never allowed it). Nothing stores or logs it.
 - The extension's background also keeps the token, for the writes the person confirms there (`docs/WRITES.md`): in `chrome.storage.session`
   (memory only, gone when the browser closes, readable by the extension's own pages and background, not by content scripts or the page),
   sent to `admin.da.live` and `admin.hlx.page` only, dropped with the session (sign-out, or a 401 from the server).
 - On a page that mounts the overlay (`viewer` mode), the website returns to the page with `#sl-session=…&sl-state=…`; the overlay checks the
   state it sent, takes the session out of the address at once and keeps it in the page's storage.
+- **Who may sign in** is the deployment's to say: `imsAuth({ allow, denied })`. `allow(profile, { token, ctx })` is asked when a session
+  is made, after IMS has said who the token is (and for the developer's own token on a local server): `true` signs the person in, `false`
+  refuses them (`403` with `denied`, no session), `{ error, status }` says it could not be checked. `allowList(entries)` makes such a rule
+  from a list of email addresses, domains (`@example.com`) and IMS organisations (`org:<id>@AdobeOrg`: the account is that organisation's
+  own, the profile's `ownerOrg`, or the person belongs to it, read from IMS with their token only when needed). Without `allow`, anyone
+  with a verified email signs in. A session already made is not checked again.
 
 `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })` (`packages/server/src/auth-forwarded.mjs`) is for an API behind a
 trusted service that has signed the person in already:
