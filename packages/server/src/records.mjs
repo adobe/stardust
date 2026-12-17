@@ -15,7 +15,8 @@
 //            status, why, on, block }], ruledOut, prefs, open, ref: { set, thread } }. Statuses are facts the server writes from what the
 //            action did; a small model call (words) gives only the words, with the comment memory's rules. Records are history: a change's
 //            status now is its last record's (fold). A change is named by the board's node id (`on`: variant:<path>, look:<block>:<class>,
-//            block:<name>, page:<path>).
+//            block:<name>, page:<path>). An outcome's record (action outcome) says what a change did once measured: its change's why is the
+//            outcome in words, its outcome the numbers ({ probe, measure, before, after, sampled, verdict, sure }); it changes no status.
 //   brief    what an action reads of them (briefText): the rules for using memory, this page's work and where it stands, the blocks'
 //            history across the site (precedents), what was made for every page, what was ruled out, the person's preferences as stated,
 //            outcomes. Filtered by the action's scope and reach; nothing in it widens a change (the rules say so, and other pages' changes
@@ -25,7 +26,8 @@
 import { params } from './models.mjs';
 import { words } from './text.mjs';
 
-export const ACTIONS = ['comment', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'intent'];
+// (outcome: what a change did, read on its version's visits: measures.mjs, outcomes.mjs)
+export const ACTIONS = ['comment', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'intent', 'outcome'];
 export const STATUSES = ['made', 'saved', 'discarded', 'taken-back', 'promoted'];
 // the kinds of change (DESIGNER.md, The designer agent: designer.mjs KINDS, a new block last); a whole page made at once (a variant, a new
 // page) is a page, the element its changes are in (their `in`)
@@ -44,8 +46,10 @@ export function changeOf(c) {
   if (!c || typeof c !== 'object' || !STATUSES.includes(c.status)) return null; const on = ON.test(c.on || '') && !c.on.includes('..') ? c.on : undefined;
   const what = str(c.what, 200); if (!what && !on) return null;
   const inn = ON.test(c.in || '') && !c.in.includes('..') ? c.in : undefined; const cites = (Array.isArray(c.cites) ? c.cites : []).filter((f) => /^f_[a-z0-9]{4,40}$/.test(f || '')).slice(0, 12);
+  const o = c.outcome && typeof c.outcome === 'object' ? c.outcome : null; const sh = (v) => (v != null && Number.isFinite(+v) && +v >= 0 && +v <= 1 ? +v : undefined);
+  const outcome = o && ['better', 'worse', 'same', 'baseline'].includes(o.verdict) ? obj({ probe: str(o.probe, 60), measure: str(o.measure, 200), before: sh(o.before), after: sh(o.after), sampled: Number.isFinite(+o.sampled) ? Math.round(+o.sampled) : undefined, verdict: o.verdict, sure: o.sure === true || undefined }) : undefined;
   return obj({ what: what || on, kind: CHANGE_KINDS.includes(c.kind) ? c.kind : undefined, status: c.status, why: str(c.why, 300), on, in: inn, block: /^[a-z0-9-]{1,60}$/.test(c.block || '') ? c.block : undefined,
-    intent: /^i_[a-z0-9]{4,40}$/.test(c.intent || '') ? c.intent : undefined, cites: cites.length ? cites : undefined, choice: c.choice === true || undefined });
+    intent: /^i_[a-z0-9]{4,40}$/.test(c.intent || '') ? c.intent : undefined, cites: cites.length ? cites : undefined, choice: c.choice === true || undefined, outcome });
 }
 // one record, checked and trimmed to its shape, else { error }
 export function recordOf(x) {
@@ -74,10 +78,11 @@ export function asRecord(row) {
 const norm = (r) => (r?.data || r?.threadId ? asRecord(r) : r);
 
 // Where each change stands now: its last record's status, with the words it was made with (what, why) and the reason its status changed
-// (the gate's why, the creator's words on a discard). records: in any order; comment records are skipped (their status is the page's).
+// (the gate's why, the creator's words on a discard). records: in any order; comment records are skipped (their status is the page's), and
+// outcomes (they measure a change, they do not change its status).
 export function fold(records) {
   const out = new Map();
-  for (const r of [...(records || [])].filter((x) => x && x.action !== 'comment').sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+  for (const r of [...(records || [])].filter((x) => x && x.action !== 'comment' && x.action !== 'outcome').sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
     for (const c of r.changes || []) { const key = c.on || `${c.in || r.id}:${c.what}`; const was = out.get(key);
       const st = was || { on: c.on, in: c.in, what: c.what, kind: c.kind, block: c.block || r.scope?.block, why: c.why, intent: c.intent, cites: c.cites, made: r.at, action: r.action, page: r.scope?.page, path: r.scope?.path, ref: r.ref };
       // a run's words are the change's (a later run that makes it again rewrites them); any other step's why is the reason for its status
@@ -131,7 +136,7 @@ export const BRIEF_RULES = `What Stardust remembers of this creator's work on th
 const dateOf = (at) => String(at || '').slice(0, 10);
 const STATUS_WORDS = { made: 'made, a draft', saved: 'saved', discarded: 'discarded', 'taken-back': 'taken back by the check', promoted: 'promoted' };
 const changeLine = (c, { where = false } = {}) => `- ${c.what}${c.kind ? ` (${c.kind})` : ''}${c.cites?.length ? ` [${c.cites.join(', ')}]` : ''}${where && (c.path || c.page) ? `, on ${c.path || c.page}` : ''}: ${STATUS_WORDS[c.status] || c.status}${c.reason ? ` (${c.reason})` : ''}${c.why ? `; why: ${c.why}` : ''}${c.at ? ` [${dateOf(c.at)}]` : ''}`;
-const ACTION_WORDS = { variants: 'variants', 'new-page': 'a new page', block: 'the block\'s board', 'changed-page': 'a changed page', 'design-system': 'the design system' };
+const ACTION_WORDS = { outcome: 'an outcome measured on its visits', variants: 'variants', 'new-page': 'a new page', block: 'the block\'s board', 'changed-page': 'a changed page', 'design-system': 'the design system' };
 
 // The brief for one action, as text (empty when nothing is remembered). scope: { reach: 'element' | 'page' | 'block', page (its id), path,
 // blocks: the blocks the action touches (a page's, or the board's one), newPage (the action makes a page at path) }; records: this person's on
@@ -164,7 +169,7 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   const prefs = [...new Set(all.flatMap((r) => r.prefs || []))].slice(0, 12);
   if (prefs.length && !since) parts.push(`Preferences they stated on this site (each holds in the scope it names):\n${prefs.map((x) => `- ${x}`).join('\n')}`);
   if (taste.length) parts.push(`Their confirmed taste (defaults, never rules):\n${taste.map((x) => `- ${x}`).join('\n')}`);
-  if (outcomes.length) parts.push(`Outcomes measured:\n${outcomes.slice(0, 5).map((f) => `- ${clip(f.says, 300)}`).join('\n')}`);
+  if (outcomes.length) parts.push(`Outcomes measured:\n${outcomes.slice(0, 5).map((f) => `- ${clip(f.says, 300)}${f.about?.change ? ` The change: ${clip(f.about.change, 200)}.` : ''}`).join('\n')}`);
   return !parts.length ? '' : rules ? `${BRIEF_RULES}\n\nMemory:\n\n${parts.join('\n\n')}` : parts.join('\n\n');
 }
 

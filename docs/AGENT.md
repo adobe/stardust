@@ -25,6 +25,8 @@ intents** (several goals or groups named: one variant each) or **competing ways 
 
 - its `intent` (what it achieves) and `for` (a group, when one),
 - the findings it `cites` by id,
+- optionally its `goal` (`{ measure, block, target, aim }`, a measure of `MEASURES.md`): the probe its variant leaves is judged by it; without
+  one, the measures take one from the findings it cites (`measureSet`, per variant),
 - its `changes`, each `{ kind, what, section, block, name, cites, choice, why }`.
 
 The kinds, in the order a designer reaches for them: **content** (words, pictures, items from the site), **structure** (sections kept,
@@ -35,7 +37,8 @@ says why no block of the site can carry the change). A change that answers no in
 nothing while there are findings is asked to cite them or to say it is a design choice; a new block without why; a count other than the
 one asked for. The plan is shown at once (the board sets a node for each variant); its design and new-block changes are the board's
 `moments`. A look or block is then planned with `plan_look` and made with `make_look` / `make_block`; `make_variant` writes the page, and
-the variant carries its plan (`answers`, `cites`, `changes`), which its card shows.
+the variant carries its plan (`name`: the plan's title, on its board node and card; `answers`, `cites`, `changes`, `goal`), which its
+card shows.
 
 ## Records
 

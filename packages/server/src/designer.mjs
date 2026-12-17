@@ -19,7 +19,7 @@
 //           it answers and the findings it cites by id; a change that answers none is a design choice and says so. Checked here: a cited id
 //           that is not among the run's findings is dropped and said; a new block says why no block of the site can carry it.
 //   remedies  the usual remedies for friction findings (decided 4): a catalogue by default; a site's instruction skill replaces or extends it.
-import { cutFindings } from './findings.mjs';
+import { cutFindings, MEASURES } from './findings.mjs';
 
 export const KINDS = ['content', 'structure', 'design', 'behaviour', 'block'];
 export const KIND_WORDS = { content: 'content', structure: 'structure', design: 'design', behaviour: 'behaviour', block: 'a new block' };
@@ -108,8 +108,12 @@ export function planOf(args, { findings = [], n = null } = {}) {
     for (const c of changes) { if (c.kind === 'block' && !c.why) mine.push(`the new block ${c.name || ''} says why no block of the site can carry it (a new block is the last resort)`.replace('  ', ' '));
       if (known.size && !c.cites.length && !c.choice) mine.push(`"${clip(c.what, 50)}" cites no finding: cite the ones behind it, or mark it a design choice (choice: true)`); }
     const intent = clip(v?.intent || v?.what, 600).trim();
+    // the goal its intent is judged by, when the plan gives one (a measure of measures.mjs, where); else the measures take one from its findings
+    const g = v?.goal && typeof v.goal === 'object' ? v.goal : null; const gk = typeof g?.measure === 'string' ? g.measure : g?.measure?.kind;
+    const goal = g && MEASURES.includes(gk) ? { measure: { kind: gk, locate: { ...(g.block || g.measure?.locate?.block ? { block: slugOf(g.block || g.measure.locate.block, 60) } : {}) }, ...(g.target ? { target: clip(g.target, 200) } : {}) }, ...(['up', 'down'].includes(g.aim) ? { aim: g.aim } : {}) } : null;
+    if (g && !goal) mine.push(`its goal's measure is one of ${MEASURES.join(', ')}`);
     if (mine.length && slug) said.push(`${slug}: ${[...new Set(mine)].join('; ')}`);
-    return { slug, title: clip(v?.title, 80), for: clip(v?.for, 160), intent, what: clip(v?.what || intent, 300), cites, changes, moments: changes.map(MOMENT).filter(Boolean).slice(0, 3) }; })
+    return { slug, title: clip(v?.title, 80), for: clip(v?.for, 160), intent, what: clip(v?.what || intent, 300), cites, ...(goal ? { goal } : {}), changes, moments: changes.map(MOMENT).filter(Boolean).slice(0, 3) }; })
     .filter((v) => /^[a-z]/.test(v.slug));
   if (!items.length) return { error: 'The plan names no variant: nothing was shown.' };
   if (items.some((v) => !v.intent)) said.push(`${items.filter((v) => !v.intent).map((v) => v.slug).join(', ')}: say the intent each answers`);

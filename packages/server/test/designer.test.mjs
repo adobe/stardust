@@ -48,6 +48,8 @@ describe('the plan: competing intents, their changes by kind, their citations', 
     assert.match(r.said.join(' '), /the new block strip says why no block of the site can carry it/); assert.match(r.said.join(' '), /a change needs a kind .* "Sparkles" left out/);
     assert.match(r.said.join(' '), /the creator asked for 2, the plan has 1/); assert.doesNotMatch(r.said.join(' '), /cites no finding/);
     assert.deepEqual(r.items[0].changes.map((c) => c.kind), ['design', 'block'], 'an older "look" is a design change');
+    const g = planOf({ variants: [{ slug: 'g', intent: 'x', goal: { measure: 'clicks-to', block: 'cards', target: 'the card\'s link', aim: 'up' }, changes: [{ kind: 'content', what: 'y', choice: true }] }, { slug: 'h', intent: 'x', goal: { measure: 'joy' }, changes: [{ kind: 'content', what: 'y', choice: true }] }] }, { findings: [] });
+    assert.deepEqual(g.items[0].goal, { measure: { kind: 'clicks-to', locate: { block: 'cards' }, target: 'the card\'s link' }, aim: 'up' }); assert.equal(g.items[1].goal, undefined); assert.match(g.said.join(' '), /h: its goal's measure is one of/);
     assert.match(planOf({ variants: 'nope' }).error, /not a JSON array/); assert.match(planOf({ variants: '[{"slug": ""}]' }).error, /names no variant/); });
 });
 
@@ -94,7 +96,7 @@ describe('a variants run: the plan, its citations and kinds, carried to the vari
   test('the plan cites the page\'s findings by id; the variant carries its intent, citations and changes; the record keeps each change\'s kind, intent and citations', async () => {
     const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [], [`variantsdata:${PID}`]: VIEW, ...USAGE } }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const calls = [];
     const engine = { async start(o) { calls.push(o); const [phone, cards] = o.doc.findings.filter((id) => /^f_/.test(id)); void cards;
-        await host.made(o.doc, 'plans', { variants: JSON.stringify([{ slug: 'phone-first', title: 'Phone first', intent: 'Phone visitors from search reach the talks in one tap.', for: 'Phone visitors from search', cites: [phone],
+        await host.made(o.doc, 'plans', { variants: JSON.stringify([{ slug: 'phone-first', title: 'Phone first', intent: 'Phone visitors from search reach the talks in one tap.', for: 'Phone visitors from search', cites: [phone], goal: { measure: 'clicks-to', block: 'cards', target: 'a talk', aim: 'up' },
           changes: [{ kind: 'design', block: 'hero', name: 'quick-start', what: 'A hero that leads to the talks', section: 0, cites: [phone] }, { kind: 'structure', what: 'The talks move up', section: 1, cites: [phone] }, { kind: 'content', what: 'A friendlier line', choice: true }] }]) }, 'c0');
         await host.made(o.doc, 'look', { block: 'hero', class: 'quick-start', note: 'Leads to the talks.', css: '.hero.quick-start { padding: 1rem; }' }, 'c1');
         await host.made(o.doc, 'variant', { slug: 'phone-first', title: 'Attend', intent: 'For phone visitors from search.', signals: '54% of visits', sections: JSON.stringify([{ from: 1 }, { from: 0, look: { block: 'hero', class: 'quick-start' } }]) }, 'c2');
@@ -106,7 +108,8 @@ describe('a variants run: the plan, its citations and kinds, carried to the vari
     assert.ok(input.indexOf('Constraints') < input.indexOf('The output:') && input.indexOf('The output:') < input.indexOf('The page as it is'));
     assert.match(calls[0].doc.remedies, /whole card or tile links/);
     const plans = (await stored(ctx)).at(-1).entries.find((e) => e.plans); assert.deepEqual(plans.plans.items[0].changes.map((c) => c.kind), ['content', 'structure', 'design']);
-    const v = ev.at(-1).set.variants[0]; assert.equal(v.answers, 'Phone visitors from search reach the talks in one tap.'); assert.equal(v.cites.length, 1); assert.deepEqual(v.changes.map((c) => c.kind), ['content', 'structure', 'design']);
+    const v = ev.at(-1).set.variants[0]; assert.equal(v.name, 'Phone first', 'the plan\'s name, not the document\'s title'); assert.equal(v.title, 'Attend');
+    assert.equal(ev.at(-1).set.probes?.[v.path]?.[0]?.kind, 'clicks-to', 'its probe from the goal the plan gives its intent'); assert.equal(v.answers, 'Phone visitors from search reach the talks in one tap.'); assert.equal(v.cites.length, 1); assert.deepEqual(v.changes.map((c) => c.kind), ['content', 'structure', 'design']);
     const recs = (await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page', pages: [PID] })).filter((r) => r.step === 'run');
     const ch = recs[0].changes; const box = ch.find((c) => c.on?.startsWith('variant:')); const look = ch.find((c) => c.on === 'look:hero:quick-start');
     assert.equal(box.kind, 'page'); assert.match(box.intent, /^i_/); assert.deepEqual(box.cites, v.cites);
