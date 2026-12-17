@@ -22,7 +22,8 @@ export const TALLEST = 16000;
 const WINDOW = { desktop: 1600, phone: 1700 };
 
 // the page cannot be seen this way (it refuses, it is behind a login, it is not the site's): the caller takes another route
-export class Blocked extends Error { constructor(why) { super(why); this.blocked = true; } }
+// (refused: it did not open at all, as a site that will not be framed; else it opened and is another page, as a sign-in)
+export class Blocked extends Error { constructor(why, refused = false) { super(why); this.blocked = true; this.refused = refused; } }
 
 // a page's pictures: its whole height in up to n windows, spread from its top to its bottom
 export function slicesOf(height, dev, n) { const W = WIDTHS[dev]; const win = WINDOW[dev]; const h = Math.max(1, Math.min(TALLEST, Math.round(height)));

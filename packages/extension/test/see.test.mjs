@@ -120,12 +120,12 @@ describe('which route a look takes', () => {
     const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(r.via, 'hidden frames'); assert.equal(r.drafts, 1); assert.ok(r.gate.desktop.one);
     assert.deepEqual(api.log, ['script off', 'rule off', 'rule on', 'script on https://main--web--acme.aem.page/* MAIN true document_start', 'doc see.html IFRAME_SCRIPTING+DOM_SCRAPING', 'doc closed', 'script off', 'rule off']); });
   test('a site that will not be framed even so: once more with its policy lifted for those frames, and only then', async () => { let n = 0;
-    const api = fakeChrome({ host: async () => { n += 1; return n === 1 ? { blocked: 'the page did not open in a hidden frame' } : { gate: { desktop: {}, phone: {} } }; } }); const see = createSee({ exclusive, siteKey, api });
+    const api = fakeChrome({ host: async () => { n += 1; return n === 1 ? { blocked: 'the page did not open in a hidden frame', refused: true } : { gate: { desktop: {}, phone: {} } }; } }); const see = createSee({ exclusive, siteKey, api });
     const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(r.via, 'hidden frames'); assert.deepEqual(api.log.filter((l) => /^rule on/.test(l)), ['rule on', 'rule on (policy too)']); assert.equal(api.log.at(-1), 'rule off'); });
   test('a page the frames cannot show, no leave to take screenshots: asked once in the extension\'s own window; a no is kept and said', async () => { const asks = [];
     const api = fakeChrome({ host: async () => ({ blocked: 'it is behind a login' }) }); const see = createSee({ exclusive, siteKey, api, ask: async (tab, why) => { asks.push([tab.id, why]); return 'no'; } });
     const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(r.via, undefined); assert.equal(r.error, 'it is behind a login'); assert.equal(r.asked, 'no'); assert.match(r.left, /cannot show this page \(it is behind a login\).*turned off.*looks at the screen instead/);
-    assert.deepEqual(asks, [[7, 'it is behind a login']]); assert.equal(api.data.seeAsked, 'no');
+    assert.deepEqual(asks, [[7, 'it is behind a login']]); assert.equal(api.data.seeAsked, 'no'); assert.deepEqual(api.log.filter((l) => /^rule on/.test(l)), ['rule on'], 'a page that opened and is not the site\'s is not tried again with the policy lifted');
     const again = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(asks.length, 1, 'not asked a second time'); assert.match(again.left, /turned off/); });
   test('Chrome or a policy refuses the permission: said so, and not asked again; no answer in time: asked another time', async () => {
     const api = fakeChrome({ host: async () => ({ blocked: 'it is behind a login' }) }); const see = createSee({ exclusive, siteKey, api, ask: async () => 'refused' });

@@ -30,14 +30,14 @@ async function open(url, dev) { const el = document.createElement('iframe'); con
   const load = () => { fr.fresh = false; const loaded = new Promise((ok) => el.addEventListener('load', ok, { once: true })); el.src = url; if (!el.isConnected) document.body.append(el); el.getBoundingClientRect();
     return Promise.race([hello(30000), loaded.then(() => pause(3000)).then(() => fr.fresh)]); };
   const close = async () => { frames.delete(fr); el.remove(); };
-  if (!(await load())) { await close(); throw new Blocked('the page did not open in a hidden frame (it is behind a login, or was sent to another address)'); }
+  if (!(await load())) { await close(); throw new Blocked('the page did not open in a hidden frame (it refuses frames, or was sent to another address)', true); }
   const call = (fn, args = {}, ms = 30000) => new Promise((ok, no) => { const id = `c${++seq}`; const t = setTimeout(() => { pending.delete(id); no(new Error(`the page in the hidden frame did not answer (${fn})`)); }, ms);
     pending.set(id, { ok, no, t }); try { el.contentWindow.postMessage({ see: 'call', id, fn, args }, fr.origin); } catch (e) { clearTimeout(t); pending.delete(id); no(e); } });
   return { call, close, grow: async (h) => { el.style.height = `${Math.max(HEIGHTS[dev], Math.round(h))}px`; el.getBoundingClientRect(); await pause(80); },
     picture: (rects, max) => call('picture', { rects, max }, 180000).catch(() => []),
-    reload: async () => { if (!(await load())) throw new Blocked('the page did not open in a hidden frame (it is behind a login, or was sent to another address)'); } }; }
+    reload: async () => { if (!(await load())) throw new Blocked('the page did not open in a hidden frame (it refuses frames, or was sent to another address)', true); } }; }
 
 const port = chrome.runtime.connect({ name: 'sl-see' });
 port.onMessage.addListener(async (m) => { if (!m?.job) return;
   try { port.postMessage({ done: await runSee(m.job, { open, progress: (text) => port.postMessage({ progress: text }) }) }); }
-  catch (e) { port.postMessage({ done: e?.blocked ? { blocked: String(e.message) } : { error: String(e?.message || e).slice(0, 300) } }); } });
+  catch (e) { port.postMessage({ done: e?.blocked ? { blocked: String(e.message), refused: !!e.refused } : { error: String(e?.message || e).slice(0, 300) } }); } });

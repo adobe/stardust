@@ -1571,7 +1571,9 @@
     const bk = pvBaseKey(st); const bi = bk === 'original' ? null : PV.els?.get(bk)?._it; const bd = bi?.draft ? await pvDraftDoc(bi.set.id, bi.v.slug) : null; if (bi && (bi.draft ? !bd?.html : !bi.v?.url)) return null;
     return { ...want, made: st.made || { looks: [], blocks: [] }, base: bi ? { ...(bi.draft ? { html: bd.html } : { url: bi.v.url }), made: bi.set?.made || { looks: [], blocks: [] } } : null,
       drafts: vs.map((v, i) => ({ slug: v.slug, draft: !!v.draft, ...(v.draft ? { html: docs[i].html } : { url: v.url }), from: Array.isArray(v.from) ? v.from : null, looks: v.looks || [], blocks: v.blocks || [] })) }; }
-  async function pvSee(job, say = null) { if (!BR || SERVER_ONLY || !job || PV.seeOff) return null;
+  // (a test switch, as sl:path: localStorage sl:see = board keeps a page on the board's own frames and the picture of the screen)
+  const SEE_OFF = (() => { try { return localStorage.getItem('sl:see') === 'board'; } catch { return false; } })();
+  async function pvSee(job, say = null) { if (!BR || SERVER_ONLY || !job || SEE_OFF) return null;
     const r = await extOp('see', { job }, (ev) => { if (ev?.type === 'progress' && ev.text && say) say(esc(ev.text)); }).catch(() => null); window.__slSee = r ? { via: r.via || '', error: r.error || '', left: r.left || '', asked: r.asked || '', ms: r.ms || 0 } : null; // for tests
     return r && !r.error && r.via ? r : null; }
   // what the hidden frames saw of a set, as the review takes it: each new piece close up (its picture, what was measured on it), then each
@@ -1602,7 +1604,7 @@
     // with the extension: looked at in its hidden frames (the new pieces close up at both widths, then each page in pictures), wherever this
     // tab is and without moving the board
     { const vs0 = st.variants.filter(pvShown); const job = await pvSeeJob(st, vs0, { review: { pieces: 12, total: 18, each: 4 } }).catch(() => null);
-      if (job && BR && !SERVER_ONLY && !PV.seeOff) say('Looking at the variants as written…'); const seen = await pvSee(job, say); const got = seen?.review ? pvSeeReviewOf(seen, vs0) : null;
+      if (job && BR && !SERVER_ONLY && !SEE_OFF) say('Looking at the variants as written…'); const seen = await pvSee(job, say); const got = seen?.review ? pvSeeReviewOf(seen, vs0) : null;
       if (got?.images.length) return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, got));
       if (window.__slSee?.left) say(esc(window.__slSee.left)); }
     // else the pictures are taken of the screen: with the tab in the background, it waits for the designer to come back (10 minutes at most)

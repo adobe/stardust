@@ -87,13 +87,13 @@ export function createSee({ exclusive, siteKey, before = async () => {}, ask = n
       return await runSee(job, { open, progress: (text) => progress?.({ text }) }); }
     finally { if (attached) await api.debugger.detach(target).catch(() => {}); owned.delete(tabId); await api.windows.remove(win.id).catch(() => {}); } }
 
-  const guarded = async (fn) => { try { return await fn(); } catch (e) { return e?.blocked ? { blocked: words(e) } : { error: words(e) }; } };
+  const guarded = async (fn) => { try { return await fn(); } catch (e) { return e?.blocked ? { blocked: words(e), refused: !!e.refused } : { error: words(e) }; } };
   // the operation. Its answer: what was seen and how (via: hidden frames, or a background tab), or an error with, where the person can do
   // something about it, what to say (left) and what they answered when asked (asked)
   async function see({ url, job: raw }, progress, tab) { const t0 = Date.now(); const job = jobOf(raw, url, siteKey); if (!job) return { error: 'Nothing to look at.' };
     const { seeExact, seeAsked } = await api.storage.local.get(['seeExact', 'seeAsked']); let leave = await has();
     let r = leave && seeExact && (job.review || job.original) ? { blocked: 'exact pictures are asked for' }
-      : await exclusive(async () => { const a = await guarded(() => hidden(job, progress, false)); return a?.blocked ? guarded(() => hidden(job, progress, true)) : a; });
+      : await exclusive(async () => { const a = await guarded(() => hidden(job, progress, false)); return a?.blocked && a.refused ? guarded(() => hidden(job, progress, true)) : a; });
     let via = 'hidden frames'; let asked = '';
     if (r?.blocked) { const why = r.blocked;
       if (!leave && ask && seeAsked !== 'no') { asked = await ask(tab, why).catch(() => 'no'); if (asked === 'no' || asked === 'refused') await api.storage.local.set({ seeAsked: 'no' }); leave = await has(); }
