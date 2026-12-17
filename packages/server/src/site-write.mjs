@@ -58,6 +58,11 @@ export function codeFiles({ blocks = [], looks = [] } = {}) { const made = madeO
   for (const l of ls) { files.add(`blocks/${l.block}/${l.block}.css`); files.add(`design/components/${l.block}.json`); files.add(`design/components/${l.block}.md`); }
   return [...files]; }
 
+// A version of a page (a changed page, docs/VERSIONS.md "Versions in EDS"): its branch sl-<slug> and its document in the DA folder /<slug>/,
+// the page itself untouched until promoted; it opens at https://sl-<slug>--<site>--<org>.aem.page/<slug>/<the page's path>
+export function versionOf(site, name, page) { const b = branchOf(site, name); const doc = !page || page === '/' ? '/index' : String(page).replace(/\.html$/, '').replace(/\/$/, '/index');
+  const path = `/${b.slug}${doc}`; return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path.replace(/\/index$/, '/')}` }; }
+
 // ---------- DA: documents, their images, the preview ----------
 export const IMAGE_EXT = Object.freeze({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' });
 export async function sha1(u8) { const d = new Uint8Array(await crypto.subtle.digest('SHA-1', u8)); return [...d].map((b) => b.toString(16).padStart(2, '0')).join(''); }
@@ -86,11 +91,14 @@ const whatOf = (made, looks) => [made.length ? `new block${made.length === 1 ? '
 // The code of a new page or a set: one commit on a branch of the page's, from the ref the page was started from (written again whole, from
 // that ref, each time: a set written again after a review replaces its branch's commit). With no GitHub (gh null), nothing is written and
 // the pieces stay in Stardust, drawn live. sync(branch) asks the admin service to bring the branch's code to its preview (true when it did).
-export async function writeCode({ site, path, branchName, blocks = [], looks = [], gh = null, sync = null, label = LABEL, left = [], files = [], set = false, day = new Date().toISOString().slice(0, 10) }) {
+// always: a version of a page (a changed page) gets its branch even with no new code: one commit with the page's code as it is, so the
+// version's own address serves it
+export async function writeCode({ site, path, branchName, blocks = [], looks = [], gh = null, sync = null, label = LABEL, left = [], files = [], set = false, always = false, day = new Date().toISOString().slice(0, 10) }) {
   const { org, site: repoName } = site; let branch = null;
   const made = madeOf(blocks); looks = looksOf(looks);
-  if (!made.length && !looks.length) return { branch, left, files };
+  if (!made.length && !looks.length && !always) return { branch, left, files };
   const bad = codeFindings({ blocks: made, looks }); if (bad.length) return { error: `This code cannot be written: ${bad.slice(0, 4).join('; ')}.`, status: 400 };
+  if (!gh && !made.length && !looks.length) { left.push('the version\'s branch is not made without your GitHub token: it opens on the page\'s own code'); return { branch, left, files }; }
   if (!gh) { const what = [made.length ? `the new block${made.length === 1 ? '' : 's'} (${made.map((b) => b.name).join(', ')})` : '', looks.length ? `the new look${looks.length === 1 ? '' : 's'} (${looks.map((l) => `${l.class} of ${l.block}`).join(', ')})` : ''].filter(Boolean).join(' and ');
     left.push(`${what} stay${made.length + looks.length === 1 ? 's' : ''} in Stardust, drawn live, until ${made.length + looks.length === 1 ? 'it is' : 'they are'} saved with your GitHub token`); return { branch, left, files }; }
   const repo = `${org}/${repoName}`; branch = branchOf(site, branchName || pageBranch(path)).branch;
@@ -107,10 +115,10 @@ export async function writeCode({ site, path, branchName, blocks = [], looks = [
     const json = `design/components/${block}.json`, md = `design/components/${block}.md`; const contract = await ghFile(gh, repo, json, base);
     if (!contract) { left.push(`the new look${ls.length === 1 ? '' : 's'} of ${block}: no contract for ${block} in design/ to declare ${ls.length === 1 ? 'it' : 'them'} in`); continue; }
     const next = declareLooks(contract, ls); if (next) tree.push({ path: json, content: next }); const nextMd = declareLooksMd(await ghFile(gh, repo, md, base), ls, day); if (nextMd) tree.push({ path: md, content: nextMd }); }
-  if (!tree.length) return { branch: null, left, files };
-  const what = whatOf(made, looks);
-  const t = await gh('POST', `/repos/${repo}/git/trees`, { base_tree: baseTree, tree: tree.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })) });
-  const commit = (await gh('POST', `/repos/${repo}/git/commits`, { message: `${set ? `Page variants ${path.replace(/\/[^/]+$/, '')}` : `New page ${path}`}: ${what}\n\nSaved from ${LABEL} (${day})`, tree: t.sha, parents: [base] })).sha;
+  if (!tree.length && !always) return { branch: null, left, files };
+  const what = whatOf(made, looks) || 'no new code';
+  const t = tree.length ? await gh('POST', `/repos/${repo}/git/trees`, { base_tree: baseTree, tree: tree.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })) }) : { sha: baseTree };
+  const commit = (await gh('POST', `/repos/${repo}/git/commits`, { message: `${set ? `Page variants ${path.replace(/\/[^/]+$/, '')}` : always ? `A version of ${path}` : `New page ${path}`}: ${what}\n\nSaved from ${LABEL} (${day})`, tree: t.sha, parents: [base] })).sha;
   // a branch of that name is written again only when Stardust made it (its head's message says so)
   try { await gh('POST', `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit }); } catch (e) { if (e.status !== 422) throw e;
     const head = (await gh('GET', `/repos/${repo}/git/ref/heads/${branch}`)).object.sha; const msg = (await gh('GET', `/repos/${repo}/git/commits/${head}`)).message || '';

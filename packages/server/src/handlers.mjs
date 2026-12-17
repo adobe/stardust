@@ -114,6 +114,13 @@ async function keepStatus(ctx, page, url, { changes, ...rest }) { if (!changes.l
   const list = changes.filter((c) => !c.on || now.get(c.on)?.status !== c.status).map((c) => { const was = c.on && now.get(c.on); return { ...c, what: c.what || was?.what, kind: c.kind || was?.kind, block: c.block || was?.block }; }).filter((c) => c.what);
   return list.length ? keepRecord(ctx, page, url, { ...rest, changes: list }) : null; }
 // the facts of what a run made: its variants (whole pages), its looks (a block's new look), its blocks
+// a version's place as a client tells it after writing it (the extension's background, or this server's pages/write): its sl-* branch, its DA
+// path under its folder, and its address on that branch (site-write.mjs versionOf)
+const versionOfBody = (x) => { if (!x || typeof x !== 'object') return null; const slug = String(x.slug || ''), branch = String(x.branch || ''), path = String(x.path || ''), url = String(x.url || '');
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || branch !== `sl-${slug}` && branch !== '' || !path.startsWith(`/${slug}/`) || !/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.page\//.test(url)) return null;
+  return { slug, branch: branch || null, path: clip(path, 300), url: clip(url, 400), ...(typeof x.site === 'string' ? { site: clip(x.site, 120) } : {}) }; };
+// the outputs a page's run makes (DESIGNER.md, Outputs): variants of the page, or a changed page
+const OUTPUTS = ['variants', 'changed-page'];
 const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.title || v.slug}${v.audience ? `, for ${v.audience}` : ''}`, why: v.intent || '', kind: 'page' });
 const lookChange = (l) => ({ on: `look:${l.block}:${l.class}`, what: l.note ? `the ${l.class} look of ${l.block}: ${l.note}` : `the ${l.class} look of ${l.block}`, kind: l.js ? 'behaviour' : 'design', block: l.block });
 const blockChange = (b) => ({ on: `block:${b.name}`, what: `the new block ${b.name}${b.title ? ` ("${b.title}")` : ''}${b.note ? `: ${b.note}` : ''}`, kind: 'block', block: b.name });
@@ -539,7 +546,11 @@ const usedMade = (made, variants) => { const lk = new Set(variants.flatMap((v) =
 const withStreamed = (stored, streamed) => { const m = new Map((stored || []).map((e) => [e.id, e])); for (const [id, e] of streamed) if (!m.has(id)) m.set(id, e); return [...m.values()].sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))); };
 async function variantsMake(ctx, page, body) {
   if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('Page variants need Stardust\'s engine, which is off on this server.', 409);
-  const followUp = clip(body.followUp, 3000).trim(); if (!followUp) return err('Say what the variants are for.'); const more = clip(body.context, 8000).trim(); const n = Number.parseInt(body.n, 10) > 0 ? Math.min(6, Number.parseInt(body.n, 10)) : null; // none: one for each audience Stardust finds (at most 6)
+  const followUp = clip(body.followUp, 3000).trim(); if (!followUp) return err('Say what the variants are for.'); const more = clip(body.context, 8000).trim();
+  // the output (DESIGNER.md, Outputs): variants of the page (2 to 6 drafts, or one), or a changed page (one draft answering the request, saved
+  // as a version of the page); act or ask (step 5) will pick it, until then the overlay does (outputOf)
+  const output = OUTPUTS.includes(body.output) ? body.output : 'variants'; const changed = output === 'changed-page';
+  const n = changed ? 1 : Number.parseInt(body.n, 10) > 0 ? Math.min(6, Number.parseInt(body.n, 10)) : null; // none: one for each audience Stardust finds (at most 6)
   // files the creator attached (the board's, as a new page's): their text and pictures go to Stardust with the request
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
   // (each file evidence or content: the creator's toggle, else evidence for the variants of a page: attachments.mjs)
@@ -557,7 +568,7 @@ async function variantsMake(ctx, page, body) {
   const mem = memoryFor(ctx); const all = await mem.findings(page.id).catch(() => []); const kept = all.filter((f) => USAGE.includes(f.source?.kind));
   const picked = new Set((Array.isArray(body.findings) ? body.findings : []).filter((x) => typeof x === 'string')); const fromFiles = all.filter((f) => f.source?.kind === 'attachment' && picked.has(f.id));
   const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
-  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: at, variants: { setId }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
+  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: `${followUp}${more ? `\n\n${more}` : ''}`, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
@@ -590,7 +601,8 @@ async function variantsMake(ctx, page, body) {
     // the rest left out), the content given, the constraints, the memory, the output and its reach; then the page as it is, the material
     const db = designBrief({ intent: intent.error ? { says: followUp, source: 'stated' } : { id: intent.id, says: followUp, source: 'stated' }, findings, picked: fromFiles.map((f) => f.id), tick: Array.isArray(body.tick) ? body.tick.map(String) : [],
       content: more, files: pk?.refs.length || 0, constraints: clip(body.constraints, 3000), memory: brief,
-      output: { what: `${n ? `${n} variant${n === 1 ? '' : 's'}` : 'one variant for each intent (at most 6)'} of the page ${doc.path}, each a whole page and a draft, under ${doc.variantsBase}/`, reach: 'this page, as its variants: no block\'s code for every page, no other page, no design system' } });
+      output: changed ? { what: `a changed page: one draft of the page ${doc.path} that answers the request (one variant in the plan, its intent the request's; not competing intents), a whole page, under ${doc.variantsBase}/; saved later as a version of the page`, reach: 'this page, as a version of it: no block\'s code for every page, no other page, no design system' }
+        : { what: `${n ? `${n} variant${n === 1 ? '' : 's'}` : 'one variant for each intent (at most 6)'} of the page ${doc.path}, each a whole page and a draft, under ${doc.variantsBase}/`, reach: 'this page, as its variants: no block\'s code for every page, no other page, no design system' } });
     const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
     const pics = seen.flatMap((im) => [{ type: 'text', text: im.label || 'The page as it is drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }]);
     const input = (Array.isArray(files) && files.length) || pics.length ? [{ type: 'text', text }, ...(Array.isArray(files) ? files : []), ...pics] : text;
@@ -599,7 +611,7 @@ async function variantsMake(ctx, page, body) {
     // (each a draft: nothing is written to DA until the creator saves it, variants/written)
     const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
     // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) });
+    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) });
     // each variant's probes: the measure its intent is judged by, its number today (docs/MEASURES.md)
     // (each variant judged by its own intent from the plan: what it answers, the findings it cites, the goal the plan gives it; else the run's)
     const planItems = all.filter((e) => e.plans).at(-1)?.plans.items || []; const variantIntent = (pi) => ({ id: intentId('variant', page.id, setId, pi.slug), says: pi.intent, rests: pi.cites, ...(pi.goal ? { goal: pi.goal } : {}) });
@@ -615,7 +627,7 @@ async function variantsMake(ctx, page, body) {
       const of = (v) => ids.get(v.slug) || (intent.error ? undefined : intent.id); const byLook = new Map(); const byBlock = new Map();
       for (const v of st.variants) for (const c of planned.find((x) => x.slug === v.slug)?.changes || []) { if (c.kind === 'block' && c.name) byBlock.set(c.name, { c, v }); else if (c.name && c.block) byLook.set(`${c.block} ${c.name}`, { c, v }); }
       const inner = st.variants.flatMap((v) => (planned.find((x) => x.slug === v.slug)?.changes || []).filter((c) => !c.name || (c.kind !== 'block' && !c.block)).map((c) => ({ what: c.what, kind: c.kind, in: `variant:${v.path}`, intent: of(v), cites: c.cites, choice: c.choice, block: c.block })));
-      return keepRun(ctx, page, url, { action: 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent.error ? undefined : intent.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: t.id },
+      return keepRun(ctx, page, url, { action: changed ? 'changed-page' : 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent.error ? undefined : intent.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: t.id },
         changes: [...st.variants.map((v) => ({ ...variantChange(v), intent: of(v), cites: planned.find((x) => x.slug === v.slug)?.cites })), ...inner,
           ...st.made.looks.map((l) => { const p = byLook.get(`${l.block} ${l.class}`); return { ...lookChange(l), ...(p ? { kind: p.c.kind === 'behaviour' || l.js ? 'behaviour' : 'design', intent: of(p.v), cites: p.c.cites, choice: p.c.choice } : {}) }; }),
           ...st.made.blocks.map((b) => { const p = byBlock.get(b.name); return { ...blockChange(b), ...(p ? { intent: of(p.v), cites: p.c.cites } : {}) }; })] }); };
@@ -1157,12 +1169,20 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const via = body.via === 'browser' ? 'browser' : 'server';
     const urls = body.urls && typeof body.urls === 'object' ? body.urls : {}; for (const v of set.variants) if (typeof urls[v.path] === 'string' && /^https:\/\//.test(urls[v.path])) { if (v.url !== urls[v.path]) v.savedAt = now(); v.url = urls[v.path]; v.via = via; delete v.draft; }
     if (typeof body.branch === 'string' && /^[A-Za-z0-9._/-]{1,80}$/.test(body.branch)) { set.branch = body.branch; set.codeVia = via; } if (typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr)) set.pr = body.pr;
+    // a changed page saved as a version of the page (its sl-* branch and DA folder): the set keeps where, and the page's versions list it
+    const ver = set.output === 'changed-page' ? versionOfBody(body.version) : null;
+    if (ver) { const v = set.variants[0]; if (v) { if (v.url !== ver.url) v.savedAt = now(); v.url = ver.url; v.via = via; delete v.draft; } set.version = { ...ver, via, at: now() };
+      const views = await loadViews(ctx, pid); const was = views.find((x) => x.kind === 'changed' && x.setId === set.id);
+      const view = was || { id: mkId('v'), kind: 'changed', setId: set.id, name: clip(body.version.name || v?.title || 'A changed page', 60), patches: [] };
+      Object.assign(view, { at: now(), eds: { status: 'done', url: ver.url, slug: ver.slug, branch: ver.branch, site: ver.site, at: now(), save: mkId('s') } });
+      if (!was) views.push(view); await saveViews(ctx, pid, views); }
     await ctx.store.put(varKey(ctx, pid), sets); const site = edsOf(url); if (site) for (const v of set.variants) await ctx.store.put(ofKey(site, v.path, ctx.space), variantRecord(url, set, v)); if (set.shared) await shareSync(ctx, pid, url, set);
     // saved: the drafts this call wrote to DA, and, when it says their code was written (code: true, Save code), the set's looks and blocks
     const saved = [...set.variants.filter((v) => drafts.has(v.path) && !v.draft).map((v) => ({ ...variantChange(v), why: '', status: 'saved' })),
       ...(body.code === true ? [...(set.made?.looks || []).map(lookChange), ...(set.made?.blocks || []).map(blockChange)].map((c) => ({ ...c, status: 'saved', why: set.branch ? `its code on ${set.branch}` : '' })) : [])];
-    await keepStatus(ctx, page, url, { action: 'variants', step: 'save', intent: set.intent?.id, ref: { set: set.id, thread: set.threadId }, changes: saved });
-    return ok({ sets }); }
+    await keepStatus(ctx, page, url, { action: set.output === 'changed-page' ? 'changed-page' : 'variants', step: 'save', intent: set.intent?.id, ref: { set: set.id, thread: set.threadId },
+      changes: ver ? saved.map((c) => ({ ...c, why: c.why || `a version of the page, on ${ver.branch}` })) : saved });
+    return ok({ sets, ...(ver ? { views: await loadViews(ctx, pid) } : {}) }); }
   // a variant's document as made (its last version), with what it is and the pieces made for it: a draft is drawn from it, and saved from it.
   // This space's sets, or one shared from another space (read from that space's thread)
   if (route === 'variants/doc') { const bad = needPage(); if (bad) return bad; const own = (await ctx.store.get(varKey(ctx, pid))) || []; let set = own.find((x) => x.id === body.setId); let space = ctx.space || '';
@@ -1199,7 +1219,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'views/save') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
     const patches = (Array.isArray(body.patches) ? body.patches : []).slice(0, 400).map((x) => ({ id: clip(x.id, 60), ops: Array.isArray(x.ops) ? x.ops.slice(0, 200) : [], ...(reachOf(x.reach) ? { reach: reachOf(x.reach) } : {}) })); const runId = body.runId ? clip(body.runId, 80) : null;
     if (body.kind === 'unsaved') { let u = views.find((x) => x.kind === 'unsaved'); if (!u) { u = { id: mkId('v'), kind: 'unsaved', name: 'Unsaved' }; views.unshift(u); } Object.assign(u, { at: now(), patches, runId, base: body.base ? clip(body.base, 60) : null }); await saveViews(ctx, pid, views); return ok({ views, view: u }); }
-    let v = body.viewId && views.find((x) => x.id === body.viewId && x.kind !== 'unsaved');
+    let v = body.viewId && views.find((x) => x.id === body.viewId && x.kind !== 'unsaved' && x.kind !== 'changed'); // (a changed page's version is its own: saving over it makes a new one)
     if (v) Object.assign(v, { at: now(), patches, runId: runId || v.runId || null }); else { v = { id: mkId('v'), kind: 'version', name: clip(body.name, 60) || await versionName(ctx, pid, patches, views), at: now(), patches, runId }; views.push(v); }
     const kept = views.filter((x) => x.kind !== 'unsaved'); await saveViews(ctx, pid, kept);
     // a version saved on a block's board keeps its looks and blocks (saving it writes the block's code): saved, once
