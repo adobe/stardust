@@ -76,7 +76,10 @@ to sign in again and offers the way. A server asked to write with a session alon
 
 After a write from the browser the overlay records it on the server, as after the server's own: `variants/written` (the drafts written and
 where they open; a set's branch and pull request) and `page/written` (where the new page opens, its branch), each with `via: 'browser'` or
-`'server'`. A set's code written again after a review stays on the server's path, without a card.
+`'server'`. A set's code written again after a review stays on the server's path. A deployment whose server writes should let no page
+write through it: its extension plugin can hold those calls for its card (`beforeApi`: ask the route what it would write, show it, send
+the held call only on a yes, with a confirmation header the server requires from an extension), as ours does; the overlay ends a held
+write the person declined (`code: 'not_confirmed'`) quietly, and after a review says the fix is drawn here and the branch as it was.
 
 The server keeps of these only what it knows to be the place: an address on the request's own site, at the variant's own path, the new
 page's planned path or the version's derived place; a branch named `sl-…`; a pull request of the site's repository. Another address, path,

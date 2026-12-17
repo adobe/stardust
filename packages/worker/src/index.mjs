@@ -24,6 +24,7 @@ import { client } from '../../server/src/client.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../../server/src/proxy.mjs';
 import { engineProxy, requestStore, kvStore } from './engine-proxy.mjs';
 
+const withoutTest = (env) => { if (!env || !('SL_TEST_ACCESS' in env)) return env; const { SL_TEST_ACCESS: _t, ...shown } = env; return shown; };
 const withoutForwardedHeader = (request) => { const headers = new Headers(request.headers); headers.delete(FORWARDED_HEADER); return new Request(request, { headers }); };
 
 export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requestExtras = () => ({}), routes = null, headers: allow = [], forwarded = false } = {}) {
@@ -38,7 +39,8 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url), api = url.pathname.startsWith('/api/'), forwarding = forwardingOf(forwarded, env);
-      const shownEnv = withoutForwarding(env, forwarding.names), hasAuthorization = request.headers.has('authorization'), hasForwarding = request.headers.has(FORWARDED_HEADER);
+      // (a test's own answer about who reads a site is a developer's computer's only: a Worker never hands it on, site-access.mjs)
+      const shownEnv = withoutTest(withoutForwarding(env, forwarding.names)), hasAuthorization = request.headers.has('authorization'), hasForwarding = request.headers.has(FORWARDED_HEADER);
       if (forwarding.on && (hasAuthorization || hasForwarding) && !forwarding.valid) return json({ error: FORWARDED_UNCONFIGURED }, 503);
       let trusted = false; if (forwarding.on && (hasAuthorization || hasForwarding)) {
         const matches = await forwardingMatches(request.headers.get(FORWARDED_HEADER), await forwardingDigests(forwarding.secrets)); trusted = hasForwarding && matches;

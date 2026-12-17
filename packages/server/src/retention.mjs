@@ -21,7 +21,8 @@
 import { edsOf } from './eds-url.mjs';
 import { personOf, ownerOf, memoryFor, dropPerson } from './memorydb.mjs';
 import { usageStore, hashOwner } from './model-usage.mjs';
-import { sweepDrafts } from './draft.mjs';
+import { sweepDrafts, draftSitesLike, dropDraftsLike } from './draft.mjs';
+import { personalId, personalSiteLike } from './site-access.mjs';
 
 const DAY = 86400;
 const secs = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
@@ -84,7 +85,8 @@ export async function sweepRetention(ctx) { const now = clockOf(ctx)(); const ke
   out.uploads = await usageStore({ db: ctx.db, store: ctx.store }).sweep({ now, uploadsBefore: now - keep.upload * 1000 }).catch((e) => { console.error('[retention] uploads', e?.message || e); return 0; });
   if (!ctx.db) return out;
   try { await ensure(ctx.db); const sites = ((await ctx.db.prepare('SELECT DISTINCT site FROM protected_sites WHERE site IS NOT NULL').all())?.results || []).map((r) => r.site);
-    for (const site of sites) out.drafts += await sweepDrafts(ctx.db, site, iso(now - keep.content * 1000)); } catch (e) { console.error('[retention] drafts', e?.message || e); }
+    // (the site's drafts, and those people keep of it as their own, in a personal reach: <site>~me~…)
+    for (const site of sites) for (const s of [site, ...(await draftSitesLike(ctx.db, `${site}~me~%`))]) out.drafts += await sweepDrafts(ctx.db, s, iso(now - keep.content * 1000)); } catch (e) { console.error('[retention] drafts', e?.message || e); }
   return out; }
 let sweptAt = 0; // looked over once an hour while requests come (per process, or per Worker isolate), where there is a database
 export function sweepSoon(ctx) { if (!ctx.db) return null; const now = Date.now(); if (now - sweptAt < 3600e3) return null; sweptAt = now;
@@ -103,7 +105,9 @@ const familyOf = (name) => /^[a-z0-9-]+/i.exec(name)?.[0] || '';
 // request's own space is then the person's.
 async function spacesOf(ctx, person) { const out = new Set(); const me = !!person && person === personOf(ctx.user);
   if (ctx.db && person) { try { if (me) await memoryFor(ctx).ready; for (const r of (await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ?').bind(ownerOf(person, '')).all())?.results || []) if (r.space) out.add(r.space); } catch (e) { console.error('[retention] spaces', e?.message || e); } }
-  else if (me && ctx.space) out.add(ctx.space); return out; }
+  else if (me && ctx.space) out.add(ctx.space);
+  // (and their own id: what a request in a personal reach keeps is named with it, as a space's keys are with the space: site-access.mjs)
+  if (person) { const own = await personalId(person); if (own) out.add(own); } return out; }
 // the part of a key between its family and its space, and whether it is of a site: a page of the site's hosts (a page's id is made from its
 // host and path) or the site by its name (org/site)
 const idPart = (s) => String(s).replace(/[^a-z0-9]+/gi, '_');
@@ -161,7 +165,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   if (convs.size && typeof ctx.engine?.forget === 'function') { try { const r = await ctx.engine.forget([...convs]); removed.conversations = Number(r?.removed || 0); if (r?.waiting?.length || r?.queued) await queueForget(store, r.waiting?.length ? r.waiting : [...convs]); }
     catch (e) { console.error('[forget] engine', e?.message || e); await queueForget(store, [...convs]).catch(() => {}); } }
   // their memory, who they are, their browsers
-  const mem = memoryFor(ctx); if (mem.db) { const r = await mem.forget({ all: true }); removed.memory = Number(r?.deleted || 0); const p = await dropPerson(ctx.db, person, { store }); removed.memory += p.rows; removed.browsers = p.spaces; }
+  const mem = memoryFor(ctx); if (mem.db) { const r = await mem.forget({ all: true }); removed.memory = Number(r?.deleted || 0); const p = await dropPerson(ctx.db, person, { store }); removed.memory += p.rows; removed.browsers = p.spaces;
+    // what they kept of sites as their own, where their reach was personal (what is agreed "for the site" there, design drafts): theirs, so it goes
+    try { const like = personalSiteLike(await personalId(person)); const r2 = await ctx.db.prepare('DELETE FROM site_items WHERE site LIKE ?').bind(like).run(); removed.memory += Number(r2?.meta?.changes || 0) + await dropDraftsLike(ctx.db, like); } catch (e) { console.error('[forget] personal', e?.message || e); } }
   // their model use: the rows go; the week's and the day's totals stay under a hash of who they are
   try { removed.usage = await usage.forget(owner, { who: await hashOwner(owner, ctx.env), now }); } catch (e) { console.error('[forget] usage', e?.message || e); }
   // their sessions: the auth's own to end (this request's among them: they are signed out)

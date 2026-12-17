@@ -189,11 +189,19 @@
   // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
   // (what an extension answers when it has no such operation, or there is none: the server's path then)
-  const EXT_NOOP = /^(no extension|No such operation\.)$/;
+  // (also what it answers for a read whose key is not in this browser while the server holds a copy shared for the site: the server reads)
+  const EXT_NOOP = /^(no extension|No such operation\.|the server reads)$/;
   // a test switch for measuring the browser move (BROWSER.md step 7): localStorage sl:path = server makes this page take the server's path for
   // every read and write the extension would do (as without the extension), and no relay; the extension's bridge stays for the API itself.
   // Only ever more of the server's own, checked, path: nothing a page could not already have by not having the extension
   const SERVER_ONLY = (() => { try { return localStorage.getItem('sl:path') === 'server'; } catch { return false; } })();
+  // A site's usage data key is never typed here, in the page's world (its scripts could read it): with the extension it is given in the
+  // extension's own window (keyAsk opens it; resolves true once a key was kept or shared there, false when the window could not open), and the
+  // overlay hears that it is done (a `key` message: the domain, never the key). Without the extension a page cannot add one: it reads with a
+  // copy shared for its site, when there is one
+  const keyWaits = new Set(); if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'key') return; for (const w of [...keyWaits]) w(e.data); });
+  const keyAsk = () => new Promise((resolve) => { if (!BR) return resolve(false); const on = (d) => { keyWaits.delete(on); resolve(!d.removed && !d.cancelled); }; keyWaits.add(on);
+    extReq({ optelKey: true }).then((r) => { if (r?.error) { keyWaits.delete(on); resolve(false); } }); });
   const extOp = (name, args = {}, onEvent = null) => (BR && !SERVER_ONLY ? new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve: (r) => resolve(r.error ? { error: r.error } : r.result || {}), onEvent }; window.postMessage({ __sl: 'req', id, op: { name, url: pageUrl(), ...args } }, '*'); }) : Promise.resolve({ error: 'no extension' }));
   // Writes from the extension (docs/WRITES.md): its background writes with the person's own tokens once they say yes in the extension's own
   // card, and the server is told afterwards (variants/written, page/written: where, which branch, which pull request). The server writes
@@ -202,6 +210,9 @@
   // it keeps the token in memory only) nothing can write: the server keeps none either, so the person is asked to sign in again (no_token,
   // from the extension or from the server's own path)
   const EXT_TO_SERVER = /^(no_site|no_confirm)$/;
+  // (a deployment's extension may hold the server's own write for its card too, so nothing is written as the person without their yes there
+  // either: a no in that card answers not_confirmed, and ends the save as quietly)
+  const heldNo = (w) => w?.code === 'not_confirmed';
   async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
     if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); if (c.error) return { error: c.error, code: c.code || '' };
     return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
@@ -1163,7 +1174,7 @@
     if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
       w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(`Not saved: ${esc(e)}`); if (!done.length) return; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`); }
+    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`); }
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
@@ -1181,7 +1192,7 @@
       const pv = await ex.op('preview', { paths: [ver.path], ...(c.branch ? { branch: c.branch } : {}) });
       w = { version: { slug: ver.slug, branch: c.branch || '', path: ver.path, url: pv.urls?.[ver.path] || ver.url, name }, left: [...(c.left || []), ...(pv.left || [])], code: !!c.branch && !!(looks.length || blocks.length), via: 'browser' }; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return say(`Not saved: ${esc(w.error)}`);
+    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`);
       w = { version: { ...w.version, name }, left: w.left || [], code: !!w.branch && !!(looks.length || blocks.length), via: 'server' }; }
     for (const l of w.left || []) say(esc(l));
     const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
@@ -1324,13 +1335,16 @@
     const know = host.querySelector('.know'); if (was.know?.dataset.edited) { know.value = was.know.value; know.dataset.edited = '1'; } host.querySelector('.keep').value = was.keep;
     know.addEventListener('input', () => { know.dataset.edited = '1'; }); know.addEventListener('paste', (e) => { const fl = [...(e.clipboardData?.files || [])]; if (fl.length) { e.preventDefault(); addFiles(fl); } });
     know.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); }); know.addEventListener('drop', (e) => { const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length) return; e.preventDefault(); addFiles(fl); });
-    host.querySelector('.sl-pv-connect .link')?.addEventListener('click', (e) => { const p = e.target.closest('p'); p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: its key</span><span class="sl-pv-row"><input type="password" autocomplete="off" aria-label="Usage data key"><button type="button">Connect</button></span>`;
-      const inp = p.querySelector('input'); inp.focus(); p.querySelector('button').onclick = async () => { const r = await api('optel/key', { domain: failed?.domain, key: inp.value.trim() }).catch((x) => ({ error: String(x) })); if (r?.error) return toast(r.error, 5000); pvData(); }; });
+    // (the key is given in the extension's own window, never in a field of the page; without the extension a page cannot add one)
+    host.querySelector('.sl-pv-connect .link')?.addEventListener('click', async (e) => { const p = e.target.closest('p');
+      if (!BR) { p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))} needs its key, which is added with the Stardust extension (or shared for this site by someone who has it).</span>`; return; }
+      p.innerHTML = `<span class="muted">Usage data for ${esc(pvSiteName(failed?.domain))}: give its key in Stardust's own window, which has just opened.</span>`; if (await keyAsk()) pvData(); });
     PV.know = () => ({ context: know.value.trim(), constraints: host.querySelector('.keep').value.trim(), refs: S.attach[T.id] || [], refsAs: refsAsOf(S.attach[T.id], 'variants'), findings: [...(PV.evPicked || [])], pending: attached().some((f) => f.pending) });
     drawFiles(); }
   // Evidence skills (DESIGNER.md, decided 1 and 2): the site's own ways of reading evidence into findings, on an install screen of their
-  // own in the Usage data panel. Anyone signed in on the site adds one (a GitHub repository pinned to a commit, its files: skills.mjs
-  // skillOf), sees the ones there and removes one. They run in the extension's sandbox each time the usage data is read.
+  // own in the Usage data panel. Everyone on the site sees the ones there; a person who can push to the site's repository adds one (a GitHub
+  // repository pinned to a commit, its files: skills.mjs skillOf) and removes one: a skill's code runs in the extension's sandbox of everyone
+  // working on the site, each time the usage data is read. Without that access the screen says who can.
   const SK_KINDS = {
     evidence: { slot: 'evidence', kind: 'browser-module', says: 'A browser module: it reads what your team knows (a survey, a report, Optel) and returns findings. Up to 4 run on a page.',
       files: [['module', 'Module', 'skills/survey/run.js', 'The file that exports run({ page, optel }).']] },
@@ -1342,19 +1356,21 @@
     return m ? { repo: `${m[1]}/${m[2]}`, ref: m[3] || '', path: m[4] || '' } : null; };
   // the panel's line about them: a button to their screen, its words below
   async function pvSkills(list) { const host = CV.nav?.querySelector('.sl-pg-skills'); if (!host) return;
-    if (list) PV.skills = list; else { const r = await api('skills', {}).catch(() => null); if (forwardedOut || !CV.nav) return; PV.skills = r?.skills || []; }
+    if (list) PV.skills = list; else { const r = await api('skills', {}).catch(() => null); if (forwardedOut || !CV.nav) return; PV.skills = r?.skills || []; PV.skillsCan = r?.can !== false; PV.skillsWhy = r?.why || ''; }
     const n = PV.skills.length;
     host.innerHTML = `<section><h4>Evidence skills</h4><button type="button" class="sec sk-open">${n ? 'Evidence skills' : 'Add a skill'}</button><p class="muted">${n ? esc(`${n} on this site: ${PV.skills.map((x) => x.label || x.id).join(', ')}`) : 'Your team\'s own way of reading evidence into findings, from a GitHub repository.'}</p></section>`;
     host.querySelector('.sk-open').onclick = () => pvInstall(true); }
   // the install screen, in place of the panel's usage data; back to it reads the usage data again when a skill came or went
   function pvInstall(on) { const nav = CV.nav; if (!nav) return; nav.classList.toggle('installing', on); nav.querySelector('.hd b').textContent = on ? 'Evidence skills' : 'Usage data';
     nav.querySelector('.hd .back').hidden = !on; nav.querySelector('.sl-pg-install').hidden = !on; nav.querySelector('.ls').hidden = on;
-    if (on) { pvInstallDraw(); nav.querySelector('.sl-pg-install input')?.focus(); return; }
+    // (who may install: people who can push to the site's repository. GitHub's answer is asked first, the extension's token going along)
+    if (on) { pvInstallDraw(); nav.querySelector('.sl-pg-install input')?.focus(); memAccess().then(() => api('skills', {})).then((r) => { if (forwardedOut || !CV.nav?.classList.contains('installing') || !r?.skills) return; const was = PV.skillsCan; PV.skills = r.skills; PV.skillsCan = r.can !== false; PV.skillsWhy = r.why || ''; if (was !== PV.skillsCan) pvInstallDraw(); }).catch(() => {}); return; }
     nav.querySelector('.sl-pg-install').innerHTML = ''; pvSkills(PV.skills); if (PV.skillsChanged) { PV.skillsChanged = false; if (PV.dataEl) PV.dataEl.innerHTML = '<p class="muted">Reading this page\'s usage data…</p>'; pvData(); } }
-  function pvInstallDraw(msg = null) { const scr = CV.nav?.querySelector('.sl-pg-install'); if (!scr) return; const list = PV.skills || []; const was = PV.skForm || { as: 'evidence' }; const K = SK_KINDS[was.as];
-    scr.innerHTML = `<section class="sk-have"><h4>On this site</h4>${list.length ? `<ul class="sk-list">${list.map((k) => `<li><div><b>${esc(k.label || k.id)}</b><span>${k.slot === 'audiences' ? 'Audiences' : 'Evidence'} · ${esc(k.repo)} at ${esc(String(k.ref).slice(0, 7))}</span>${k.by || k.at ? `<span>Added${k.by ? ` by ${esc(k.by)}` : ''}${skDate(k.at) ? ` on ${esc(skDate(k.at))}` : ''}</span>` : ''}</div><button type="button" class="ib" data-rm="${esc(k.id)}" aria-label="Remove ${esc(k.label || k.id)}" data-tip="Remove" data-tip-align="end">${bdSvg('trash')}</button></li>`).join('')}</ul>`
+  function pvInstallDraw(msg = null) { const scr = CV.nav?.querySelector('.sl-pg-install'); if (!scr) return; const list = PV.skills || []; const was = PV.skForm || { as: 'evidence' }; const K = SK_KINDS[was.as]; const can = PV.skillsCan !== false;
+    scr.innerHTML = `<section class="sk-have"><h4>On this site</h4>${list.length ? `<ul class="sk-list">${list.map((k) => `<li><div><b>${esc(k.label || k.id)}</b><span>${k.slot === 'audiences' ? 'Audiences' : 'Evidence'} · ${esc(k.repo)} at ${esc(String(k.ref).slice(0, 7))}</span>${k.by || k.at ? `<span>Added${k.by ? ` by ${esc(k.by)}` : ''}${skDate(k.at) ? ` on ${esc(skDate(k.at))}` : ''}</span>` : ''}</div>${can ? `<button type="button" class="ib" data-rm="${esc(k.id)}" aria-label="Remove ${esc(k.label || k.id)}" data-tip="Remove" data-tip-align="end">${bdSvg('trash')}</button>` : ''}</li>`).join('')}</ul>`
       : '<p class="muted">None yet. A skill added here runs in your browser, apart from the page, each time the usage data is read; what it finds goes with your requests as findings.</p>'}</section>
-      <section class="sk-add"><h4>Add a skill</h4><div class="sk-seg" role="radiogroup" aria-label="What it brings">${Object.keys(SK_KINDS).map((k) => `<button type="button" role="radio" aria-checked="${k === was.as}" class="${k === was.as ? 'on' : ''}" data-as="${k}">${k === 'evidence' ? 'Evidence' : 'Audiences'}</button>`).join('')}</div><p class="muted">${esc(K.says)}</p>
+      ${can ? '' : `<section class="sk-who"><h4>Add a skill</h4><p class="muted">${esc(PV.skillsWhy || 'Only people who can push to the site\'s repository install or remove its skills.')}</p><p class="muted">A skill's code runs in the browser of everyone working on the site, so adding one takes the same access as changing the site's code.</p></section>`}
+      <section class="sk-add"${can ? '' : ' hidden'}><h4>Add a skill</h4><div class="sk-seg" role="radiogroup" aria-label="What it brings">${Object.keys(SK_KINDS).map((k) => `<button type="button" role="radio" aria-checked="${k === was.as}" class="${k === was.as ? 'on' : ''}" data-as="${k}">${k === 'evidence' ? 'Evidence' : 'Audiences'}</button>`).join('')}</div><p class="muted">${esc(K.says)}</p>
       <label class="sk-f"><span>Repository</span><input name="repo" autocomplete="off" spellcheck="false" placeholder="owner/name"><small>On GitHub. Paste the address of its file at a commit and the rest fills in.</small></label>
       <label class="sk-f"><span>Commit</span><input name="ref" autocomplete="off" spellcheck="false" placeholder="3f2a9c1"><small>The skill runs as it is at this commit, until you pin another.</small></label>
       ${K.files.map(([k, name, ph, help]) => `<label class="sk-f"><span>${esc(name)}</span><input name="file-${k}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}">${help ? `<small>${esc(help)}</small>` : ''}</label>`).join('')}
@@ -1689,14 +1705,15 @@
     return `${first}; looked again, ${String(second || 'stopped').replace(/^looked at, /, '')}`; }
   // a set's new code written again (its looks or blocks revised): the set's branch, from the page's ref, and its pull request
   // (Save code: with the extension, its background writes the branch and opens the pull request once the person says yes in its card; after a
-  // review the set's code is written again on the server's path, without asking)
+  // review the set's code is written again on the server's path: with a deployment's extension that call is held for its card, so the person
+  // is asked once more, and a no leaves the branch as it was)
   async function pvCode(setId, base, folder, made, say, saving = false) { const st = PV.sets.find((x) => x.id === setId);
     const pages = (st?.variants || []).map((v) => v.path); const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || [];
     const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages }) : { server: true }; let w;
     if (ex.grant) { w = await ex.op('writeCode', { path: base, set: folder, blocks, looks }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { path: base, set: folder, branch: w.branch, blocks, looks }); if (p.error) w.left = [...(w.left || []), p.error]; else { w.pr = p.pr; w.left = [...(w.left || []), ...(p.left || [])]; } } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
     else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    if (w?.error) return heldNo(w) ? (saving ? undefined : say('Fixed here. Their code on its branch is as it was: Save code writes it again.')) : say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
     // the server told where the code is (its branch, its pull request, who wrote it; code: true, the memory's record of its code saved), so
     // the set's record stays whole
     if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, code: true, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
@@ -1714,7 +1731,7 @@
     // a revised draft is drawn again from its new document; only a variant already saved to DA is written again
     const toWrite = revised.pages.filter((x) => !x.draft); if (!toWrite.length) { const r = await api('variants', {}, 'GET').catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvDrafts.clear(); PV.bust = Date.now(); pvFrames(); say(`Fixed after looking: ${revised.pages.length} draft${revised.pages.length === 1 ? '' : 's'} drawn again.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
     const w = await api('pages/write', { path: base, set: folder, pages: toWrite.map((x) => ({ path: x.path, html: x.html })), blocks: [] }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return say(`Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; PV.bust = Date.now(); pvFrames();
+    if (w?.error) return say(heldNo(w) ? 'Fixed here, but not written to DA again: the save was not confirmed.' : `Fixed, but not written: ${esc(w.error)}`); const r = await api('variants/written', { setId, urls: w.urls || {}, branch }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; PV.bust = Date.now(); pvFrames();
     say(`Written again: ${revised.pages.length} fixed after looking.`); track('review', { variants: true, fixed: revised.pages.length }); return `looked at, ${revised.pages.length} fixed`; }
   // The site's design system (menu, Design system): what Stardust follows here (read from the site's repository, or uploaded for the site), and
   // a design/ folder uploaded from this computer, kept by Stardust for the site so everyone working on it gets it; or the uploaded one removed.
@@ -1783,7 +1800,7 @@
     const items = m.items || []; const mine = m.mine || []; const shared = m.shared || []; const tastes = tv.tendencies || []; const q = (tv.questions || [])[0];
     d.innerHTML = `<div class="hd"><div class="who">${bdSvg('mark')}Stardust</div><p>${m.error ? `What is remembered could not be read: ${esc(m.error)}` : `What Stardust remembers when it works on ${esc(m.repo || 'this site')}: what is agreed for the site, for everyone working on it, and what is yours.`}</p></div>
       <div class="body">${m.error ? '' : `${q ? `<div class="q"><p>${esc(q.says)}</p>${q.options.map((o, i) => `<button type="button" class="opt${i === 0 ? ' likely' : ''}" data-q="${esc(o.id)}">${esc(o.title)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</button>`).join('')}</div>` : ''}
-        <h4 class="sec">Agreed for the site<span>everyone signed in on the site sees it</span></h4>${items.length ? items.map(siteRow).join('') : '<div class="empty">Nothing is agreed for the site yet.</div>'}
+        <h4 class="sec">Agreed for the site<span>${!m.reach ? 'everyone signed in on the site sees it' : m.reach.shared ? 'shared with the people who can read this site' : 'only you see it here'}</span></h4>${m.reach && !m.reach.shared && m.reach.says ? `<div class="empty">${esc(m.reach.says)}</div>` : ''}${items.length ? items.map(siteRow).join('') : '<div class="empty">Nothing is agreed for the site yet.</div>'}
         ${shared.length ? `<details><summary>What people with access saved and decided here: ${shared.length}</summary><ul>${shared.slice(0, 20).map(fact).join('')}</ul></details>` : ''}
         <h4 class="sec">Yours<span>only you see these</span></h4>${mine.length ? mine.map(mineRow).join('') : '<div class="empty">Nothing of yours yet: your preferences come from what you say when you ask for a change.</div>'}
         <h4 class="sec">Your taste<span>only you, on every site; a default, never a rule</span></h4>${tastes.length ? tastes.map(tasteRow).join('') : '<div class="empty">Nothing yet: Stardust proposes a tendency once you have done the same thing on different pages, and goes by it only once you say it is yours.</div>'}
@@ -1827,7 +1844,7 @@
   // deployment, with the token the extension gives it), then the server marks the item as waiting in that pull request
   async function memRule(it, btn) { if (btn) btn.disabled = true; let r; let via = 'browser';
     const w = await extWrites({ kind: 'rules', rules: [it.says] }); if (w.error && w.code === 'not_confirmed') { if (btn) btn.disabled = false; return; }
-    if (w.server) { via = 'server'; r = await api('pages/rules', { rules: [it.says] }).catch((e) => ({ error: String(e?.message || e) })); }
+    if (w.server) { via = 'server'; r = await api('pages/rules', { rules: [it.says] }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) { if (btn) btn.disabled = false; return; } }
     else if (w.error) r = { error: w.error }; else r = await w.op('writeRules', { rules: [it.says] });
     if (forwardedOut || !MEM.el) return; if (r?.error || !r?.pr) { track('memory', { rule: false, via }); return memLoad(r?.error ? `Not added: ${r.error}` : `Not added: ${(r?.left || [])[0] || 'no pull request was opened'}.`); }
     const k = await api('memory/site/rules', { ids: [it.id], branch: r.branch, pr: r.pr, via }).catch((e) => ({ error: String(e?.message || e) })); track('memory', { rule: true, via });
@@ -1849,7 +1866,7 @@
   async function dsPush(id) { const plan = await api('design/draft/push/plan', { id }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
     const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
-    if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name }).catch((e) => ({ error: String(e?.message || e) })); } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
+    if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via }).catch((e) => ({ error: String(e?.message || e) }));
     return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null }; }
@@ -1916,7 +1933,7 @@
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
     const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [] }); let w;
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : ex;
-    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return w; }
+    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
     const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server' }).catch(() => null);
     const t = S.threads.find((y) => y.id === threadId); const e = t && [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy); if (e && r?.written) { e.newPage.written = r.written; render(); }
     track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
@@ -4083,7 +4100,9 @@
     if (forwardedOut || RD.busy) return; RD.busy = true; const lines = []; const put = (text, cls) => { lines.push({ text, cls }); readCard(lines); }; const last = (text, cls) => { lines[lines.length - 1] = { text, cls }; readCard(lines); };
     try {
       let src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } if (src.error) throw new Error(src.error); RD.canRedesign = !!src.redesign; RD.canCode = !!src.code; RD.aliases = src.aliases || null; RD.source = src.source || null; RD.regions = src.regions || null;
-      if (!src.hasKey) { const ok = await askKey(src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return startCard(''); } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
+      // a key to read with: this browser's own (the extension says whether it has one, never the key), else the server's shared copy
+      const mine = BR && !SERVER_ONLY ? await extOp('keyState').catch(() => null) : null; if (forwardedOut) { RD.busy = false; return; }
+      if (!src.hasKey && !mine?.local && !mine?.shared) { const ok = await askKey(mine?.domain || src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return BR ? startCard('') : undefined; } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
       const dev = RD.dev; put(`Reading ${src.domain}: the real visits to this page on ${devName(dev)}`, 'now');
       let pack = null; let fail = null;
       // the read: by the extension's background (the key stays there); without the extension (or one without this operation), by the server
@@ -4152,13 +4171,16 @@
     if (issueThreads().length) { lastRead(d); if (!RD.busy) startCard(''); return; }
     if (RD.started && !RD.busy) return optelRun();
     if (!RD.busy) startCard(''); }
+  // the site's usage data key, asked for once: with the extension, in its own window (where the data comes from is said there too); without
+  // it a page cannot add one, and the card says so
   function askKey(domain) { return new Promise((resolve) => {
-    startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b></div><p>Read this page with its real visits. It needs the site's domain key, once.</p>
-      <label class="fld">Data from<input data-d value="${esc(domain)}"></label><label class="fld">Domain key<input data-k type="password" autocomplete="off" placeholder="from the site's usage data link"></label><p class="err hidden"></p>
-      <div class="acts"><button data-go>Read</button></div></div>`);
-    const w = $('.startwrap'); const d = w.querySelector('[data-d]'); const k = w.querySelector('[data-k]'); const er = w.querySelector('.err'); for (const i of [d, k]) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); };
-    const go = async () => { er.classList.add('hidden'); const r = await api('optel/key', { domain: d.value.trim(), key: k.value.trim() }); if (forwardedOut) return resolve(false); if (r.error) { er.textContent = r.error; er.classList.remove('hidden'); return; } RD.keyCancel = null; resolve(true); };
-    w.querySelector('[data-go]').onclick = go; RD.keyCancel = () => { RD.keyCancel = null; resolve(false); }; setTimeout(() => k.focus(), 50); }); }
+    startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b></div><p>Read this page with its real visits. It needs the usage data key of ${esc(domain)}, once.</p>
+      ${BR ? `<p class="sub">The key is given in Stardust's own window and kept in this browser's extension, never in the page.</p><p class="err hidden"></p><div class="acts"><button data-go>Add the key</button></div>`
+    : '<p class="sub">A key is added with the Stardust extension, or shared for this site by someone who has it.</p>'}</div>`);
+    const w = $('.startwrap'); const er = w.querySelector('.err'); RD.keyCancel = () => { RD.keyCancel = null; resolve(false); }; if (!BR) { RD.keyCancel = null; return resolve(false); }
+    const go = async () => { er.classList.add('hidden'); w.querySelector('[data-go]').disabled = true; const ok = await keyAsk(); if (forwardedOut) return resolve(false);
+      if (!ok) { er.textContent = 'No key was added.'; er.classList.remove('hidden'); if (w.querySelector('[data-go]')) w.querySelector('[data-go]').disabled = false; return; } RD.keyCancel = null; resolve(true); };
+    w.querySelector('[data-go]').onclick = go; }); }
   const OPTEL_CSS = `.optel-read{min-width:280px;max-width:320px}.optel-read .hd2{display:flex;gap:7px;align-items:center;margin-bottom:8px}.optel-read ul{list-style:none;margin:0;padding:0}.optel-read li{padding:3px 0 3px 18px;position:relative;color:var(--sl-muted)}
     .optel-read li::before{content:"";position:absolute;left:2px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--sl-muted);opacity:.5}.optel-read li.done{color:var(--sl-fg)}.optel-read li.done::before{content:"✓";background:none;opacity:1;color:#2fb344;top:2px;left:1px;width:auto;height:auto;font-size:12px}
     .optel-read li.now{color:var(--sl-fg)}.optel-read li.now::before{background:#ffd98a;opacity:1;animation:pulse 1s ease-in-out infinite}.optel-read li.think{font-style:italic;color:var(--sl-muted)}.optel-read li.err{color:#ff6b6b}.optel-read li.err::before{background:#ff6b6b;opacity:1}
@@ -5797,7 +5819,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
     else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) { say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
+    if (w?.error) { if (!heldNo(w)) say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
     await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
     say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
   window.__slCvSaveCode = (block) => cvSaveCode(block || CV.id); window.__slCvCodeOf = (block) => cvCodeOf(block || CV.id); window.__slCvEvidence = (block) => cvEvidence(block || CV.id); // for tests

@@ -36,13 +36,12 @@ describe('skills: an audiences skill plugged into a site', () => {
     const r = await post(ctx, 'skills/install', { skill: SKILL }); assert.equal(r.body.skills[0].id, 'homepage-cohorts'); assert.equal(r.body.skills[0].ref, 'ca9c36c');
     assert.equal((await post(ctx, 'skills', {})).body.skills.length, 1); assert.equal((await post(ctx, 'skills/install', { skill: { ...SKILL, ref: 'main' } })).status, 400);
     assert.deepEqual((await post(ctx, 'skills/remove', { id: 'homepage-cohorts' })).body.skills, []); });
-  test('the browser gets the page\'s production domain, path and key; without a key it is told so', async () => {
-    const ctx = makeCtx({}); const r = await post(ctx, 'optel/access', {}); assert.equal(r.body.error, 'nokey'); assert.equal(r.body.key, undefined);
-    await ctx.store.put(`optelkey:${r.body.domain}`, { key: 'k'.repeat(36) }); assert.equal((await post(ctx, 'optel/access', {})).body.key, 'k'.repeat(36)); });
-  test('the usage data key goes to the extension only: a request from a page\'s origin is refused', async () => {
-    const ctx = makeCtx({}); const r0 = await post(ctx, 'optel/access', {}); await ctx.store.put(`optelkey:${r0.body.domain}`, { key: 'k'.repeat(36) });
-    const page = await post(ctx, 'optel/access', {}, { from: 'https://main--site--org.aem.page' }); assert.equal(page.status, 403); assert.equal(page.body.key, undefined);
-    assert.equal((await post(ctx, 'optel/access', {}, { from: 'chrome-extension://abcdefghijklmnop' })).body.key, 'k'.repeat(36)); });
+  test('the extension is told the page\'s production domain and path, and whether the server holds a copy of its key: never the key', async () => {
+    const ctx = makeCtx({}); const r = await post(ctx, 'optel/access', {}); assert.equal(r.body.shared, false); assert.equal(r.body.key, undefined); assert.ok(r.body.domain && r.body.path);
+    await ctx.store.put(`optelkey:${r.body.domain}`, { key: 'k'.repeat(36) }); const again = await post(ctx, 'optel/access', {}); assert.equal(again.body.shared, true); assert.doesNotMatch(JSON.stringify(again.body), /k{36}/); });
+  test('it is the extension\'s own to ask: a request from a page\'s origin is refused', async () => {
+    const ctx = makeCtx({}); const page = await post(ctx, 'optel/access', {}, { from: 'https://main--site--org.aem.page' }); assert.equal(page.status, 403);
+    assert.equal((await post(ctx, 'optel/access', {}, { from: 'chrome-extension://abcdefghijklmnop' })).status, 200); });
   test('what a browser sized is kept as the page\'s data, trimmed, and is what a run cites', async () => {
     const ctx = makeCtx({}); const r = await post(ctx, 'variants/audiences', { data: { ...SIZED, audiences: [...SIZED.audiences, { id: '', label: 'no id', share: 0.1 }, { id: 'x', label: 'bad share', share: 4 }] } });
     assert.equal(r.body.audiences, 2); const kept = await ctx.store.get(`variantsdata:${PID}`); assert.equal(kept.kind, 'audiences');

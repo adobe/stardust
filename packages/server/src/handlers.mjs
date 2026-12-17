@@ -21,13 +21,13 @@ import { system, userMessage, impactMessage, events, parseParts, matchCandidate,
 import { id as mkId, words, pct, suggestions } from './text.mjs';
 import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
-import { dataSource, siteOf, hasKey, saveKey, read as optelRead } from './optel.mjs';
+import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
-import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
+import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
@@ -70,9 +70,10 @@ import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hre
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
+import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
-import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy } from './retention.mjs';
+import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
@@ -121,7 +122,7 @@ const pathOf = (url) => { try { return new URL(url).pathname; } catch { return '
 async function keepRecord(ctx, page, url, rec) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles);
   const r = recordOf({ ...rec, by: mem.owner, scope: { site: site || undefined, page: page.id, path: pathOf(url), ...(rec.scope || {}) } }); if (r.error) return null;
   try { await mem.saveRecord(page.id, r); if (site) await mem.notePage(site, { pid: page.id, url: clip(url, 400), name: clip(page.name, 120) });
-    const key = siteKeyOf(url, ctx.profiles); if (key && sharedView(r) && (await accessOf(ctx, url)).has) await mem.shareRecord(key, r); return r; } catch (e) { console.error('[records]', e?.message || e); return null; } }
+    const key = ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles); if (key && sharedView(r) && (await accessOf(ctx, url)).has) await mem.shareRecord(key, r); return r; } catch (e) { console.error('[records]', e?.message || e); return null; } }
 // this person's records on the page's site (every action, the comments too), newest first
 async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const pages = site ? (await mem.sitePages(site).catch(() => [])).map((p) => p.pid) : [];
   return mem.records({ site, pages: [...new Set([...pages, page.id])] }).catch((e) => { console.error('[records]', e?.message || e); return []; }); }
@@ -130,8 +131,16 @@ async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const s
 // token the extension sent on memory/site/access), within its time. { has, repo, why, at }
 async function accessOf(ctx, url) { const repo = repoOf(url); if (!repo) return { has: false, repo: null, why: 'no-repo' };
   const v = await memoryFor(ctx).access(repo).catch(() => null); return { ...accessNow(v), repo, at: v?.at || null }; }
+// a request's reach as the overlay is told it (never the person's own id)
+const reachSaid = (r) => ({ shared: !!r.shared, why: r.why, repo: r.repo || null, at: r.at || null, says: reachWords(r) });
+// what a person without GitHub access is told when they try to install or remove a skill
+const skillsNoAccess = ({ repo, why }) => (!repo ? 'Skills plug into an Edge Delivery site.' : why === 'no-push' ? `Only people who can push to ${repo} install or remove its skills: your GitHub account cannot.`
+  : why === 'expired' ? `Your GitHub access to ${repo} needs checking again: open Stardust on the page again.` : `Installing or removing a skill needs GitHub access to ${repo}: give the extension a GitHub token that can push to it.`);
+// a person's read of a site ended (the content store said yes before and says no now): what is kept of the site's content in their browsers'
+// spaces goes at once when the site is behind a login (retention.mjs); their memory of the site stays theirs
+async function accessLost(ctx, url) { const p = await protectionOf(ctx, url); if (!p?.protected) return { keys: 0 }; return dropSiteContent(ctx, { url, person: personOf(ctx.user) }); }
 // what is agreed for the site (its items) and what others with access did there (their records, as the site's), for everyone on the site
-async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
+async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
   const [items, recs] = await Promise.all([mem.siteItems(key).catch(() => []), mem.sharedRecords(key, { others }).catch(() => [])]);
   return { key, items: await mergedRules(ctx, url, items), records: recs.map((r) => { const v = sharedView(r); return v && { ...v, by: r.by }; }).filter(Boolean) }; }
 // a rule waiting in its pull request that the site's DESIGN.md has already, as Stardust reads it (its pull request merged): merged, said once
@@ -184,8 +193,8 @@ const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block']
   const cites = String(args.cites || '').split(/[,\s]+/).filter((x) => have.has(x)).slice(0, 8); return { ...(kind ? { kind } : {}), ...(have.size ? (cites.length ? { cites } : { choice: true }) : {}) }; };
 // a block's evidence read here (the fallback: no extension, or no key there, and this server holds the site's key): the same read as the
 // extension's (block-evidence.mjs blockRead), the copy's pages mapped as its page is (dataSource), the last 7 days, else 30
-async function blockServerRead(ctx, url, block, where) { const src = dataSource(url, ctx.profiles?.sources || []); if (!src) return { error: 'Not an address.' };
-  const stored = await ctx.store.get(`optelkey:${src.domain}`); if (!stored?.key) return { nokey: true };
+async function blockServerRead(ctx, url, block, where, given = null) { const src = await sourceOf(ctx, url, given); if (!src) return { error: 'Not an address.' };
+  const key = await keyFor(ctx, url, src); if (!key) return { nokey: true }; const stored = { key };
   const copyOf = livePaths(new URL(url).pathname, src.path, where); const keep = (b) => copyOf.has(pathOfView(b)); let views = []; let days = 30;
   for (const [last, n] of [['7d', 7], ['30d', 30]]) { const r = await optelClient.loadBundles({ domain: src.domain, domainKey: stored.key, last, granularity: 'hour', filter: keep }); views = r.bundles; days = n; if (views.length >= 300) break; }
   return blockRead(views, { block, domain: src.domain, copyOf, days, at: new Date().toISOString() }); }
@@ -234,7 +243,9 @@ async function unreadPaths(ctx, url, paths = []) { if (!paths.length) return { u
   const words = (p) => new Set(p.split(/[^a-z0-9]+/).filter(Boolean)); const near = unread.length ? known.map((k) => ({ k, n: [...words(unread[0])].filter((w) => words(k).has(w) || [...words(k)].some((x) => x.startsWith(w.slice(0, 4)))).length })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => x.k).slice(0, 2) : [];
   return { unread, near }; }
 // what a run's conversation knows of whose memory it is (the engine's recall reads it there)
-const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, key: siteKeyOf(url, ctx.profiles) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid });
+// (me: the person's own id when the request's reach is personal: the run's store and the site's memory it reads are then theirs alone)
+const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, key: (ctx.siteKey ? ctx.siteKey(siteKeyOf(url, ctx.profiles)) : siteKeyOf(url, ctx.profiles)) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid,
+  ...(ctx.reach && !ctx.reach.shared && ctx.reach.me ? { me: ctx.reach.me } : {}) });
 // How far a comment's change reaches (PROMPT-SCOPE-LEVELS.md): this element (as always), every block of the selection's name on every page of
 // the site (the block's code), or the site's shared styles on every page. Changes at the last two levels are kept for the site, not the page,
 // so every page of the site applies them on load: an EDS page's site is <org>/<site>; one made on a version branch (sl-*) stays with that
@@ -287,7 +298,9 @@ export const relayOf = (body) => (body?.relay === true ? { relay: true } : {});
 export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, waitMs: 0 };
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
-  const ctxOf = (doc) => ({ store: storeFor({ store, env, db }, doc.url), env, space: doc.space || '', runs, db });
+  // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
+  const storeOf = (doc) => (doc?.memory?.me ? personalStore(store, { me: doc.memory.me, space: doc.space || '' }) : store);
+  const ctxOf = (doc) => ({ store: storeFor({ store: storeOf(doc), env, db }, doc.url), env, space: doc.space || '', runs, db });
   // What each thread's run wrote, in memory where the engine runs, for the request that follows it (progress): read by RPC on a Worker,
   // since the thread in KV can be read stale from another location for up to a minute. Lost with an eviction: the request then reads KV.
   const feed = new Map(); const keyOf = (o) => `${o.space || ''}|${o.pageId}|${o.threadId}`;
@@ -312,14 +325,14 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     return a ? new Response(a.body, { status: a.status, headers: { 'content-type': a.type } }) : r || new Response('', { status: 502 }); };
   const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); const k = keyOf(o); const rl = [...relays.entries()].filter(([, r]) => r.key === k).map(([id, r]) => ({ id, path: r.path }));
     return f || rl.length ? { items: (f?.items || []).filter((i) => i.seq > since), seq: f?.seq || 0, thread: f?.thread || null, doneSub: f?.doneSub ?? null, relays: rl } : null; };
-  const pack = async (doc) => (doc.packKey ? store.get(doc.packKey) : null);
+  const pack = async (doc) => (doc.packKey ? storeOf(doc).get(doc.packKey) : null);
   // how the doc's site writes its blocks (usage.mjs), read when first asked and kept a day
   // (in a variants run, with the page's own blocks counted in: its sections are the site's, whether or not the site's map read the page)
-  const usageFor = async (doc) => { const u = await usageForUrl(store, doc.url, get); if (doc.kind !== 'variants') return u;
+  const usageFor = async (doc) => { const u = await usageForUrl(storeOf(doc), doc.url, get); if (doc.kind !== 'variants') return u;
     const own = doc.ownPlain || (await sectionsFor(doc, doc.path).catch(() => null))?.join('\n'); return own ? withPage(u, own) : u; };
   const examples = async (doc, block) => examplesText(await usageFor(doc), String(block || '').toLowerCase());
   // the site's own content for some words (usage.mjs, read with the site's pages), and another page's sections (variant.mjs)
-  const content = async (doc, query) => { const r = await siteRecord(store, doc.url, get); if (!r?.content?.length) return 'The site\'s pages could not be read: use the page\'s own content.'; return contentText(findContent(r.content, String(query || '')), clip(query, 120)); };
+  const content = async (doc, query) => { const r = await siteRecord(storeOf(doc), doc.url, get); if (!r?.content?.length) return 'The site\'s pages could not be read: use the page\'s own content.'; return contentText(findContent(r.content, String(query || '')), clip(query, 120)); };
   // a page's sections: the page's own as the creator's browser sent them (doc.ownPlain), any other read here, else by the browser (fetchFor)
   const sectionsFor = async (doc, path) => (path === doc.path && doc.ownPlain ? sectionsOf(doc.ownPlain) : pageSections(doc.url, path, fetchFor(doc)));
   const sections = async (doc, path) => { const secs = await sectionsFor(doc, path); return secs ? `The sections of ${path} (copy one whole with {"page": "${path}", "section": n}):\n${sectionsText(secs, { max: 3000 })}` : `Nothing could be read at ${path}.`; };
@@ -354,7 +367,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
       // its links only where the site already links (a new page's words are all new: each is checked)
-      const linkOk = siteLinks(doc.url, { content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
+      const linkOk = siteLinks(doc.url, { content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
       if (stray) return { text: `A link the site does not have: ${stray}. ${LINK_RULE} Nothing was written.` };
       const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
       const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
@@ -368,7 +381,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // made from the page itself (variant.mjs): its sections, others copied whole, words and items replaced; then checked as any page is
       const original = await sectionsFor(doc, doc.path); if (!original?.length) return { text: 'The page\'s own sections could not be read: nothing was written.' };
       const looks = runLooks(t.entries).map(({ block, class: cls }) => ({ block, class: cls }));
-      const linkOk = siteLinks(doc.url, { original, content: (await siteRecord(store, doc.url, get).catch(() => null))?.content || [] });
+      const linkOk = siteLinks(doc.url, { original, content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] });
       const plan = await composeVariant(args.sections, { original, read: (pth) => sectionsFor(doc, pth), made: madeHere, looks, linkOk }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
       const d = pageDocOf({ ...args, html: plan.html }, { known, site: doc.url, usage: await usageFor(doc), fresh: looks, meta: { ...(doc.pageMeta || {}), Robots: 'noindex, nofollow', Canonical: doc.url.split(/[?#]/)[0] } }); if (d.error) return { text: `${d.error} Nothing was written.` };
       // its plan (the plan tool): the intent it answers, the findings it cites, its changes by kind
@@ -485,7 +498,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const blockSystem = async (doc, block) => blockSystemText(await pack(doc), block);
   // the agent's recall (records.mjs recallText): the person's records on the site the run is for (doc.memory: whose, set by the request)
   const recall = async (doc, a = {}) => { const m = doc?.memory; if (!m || (!m.site && !m.page)) return 'Nothing is remembered here.';
-    try { const mem = memoryWith({ db, store, person: m.person || '', space: m.space || '' }); const pages = m.site ? (await mem.sitePages(m.site).catch(() => [])).map((p) => p.pid) : [];
+    try { const mem = memoryWith({ db, store: storeOf(doc), person: m.person || '', space: m.space || '' }); const pages = m.site ? (await mem.sitePages(m.site).catch(() => [])).map((p) => p.pid) : [];
       const shared = m.key ? (await mem.sharedRecords(m.key).catch(() => [])).map(sharedView).filter(Boolean) : []; // (the site's: others' with access)
       return recallText([...(await mem.records({ site: m.site, pages: [...new Set([...pages, m.page].filter(Boolean))] })), ...shared], { about: clip(a.about, 200), page: clip(a.page, 300), block: clip(a.block, 60) }).text;
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
@@ -636,9 +649,9 @@ async function keepFindings(ctx, url, pid, data) { const list = findingsOfData(d
   try { await memoryFor(ctx).saveFindings(pid, { site: siteOf(url, ctx.profiles), replace: USAGE, kinds: USAGE_KINDS, list }); } catch (e) { console.error('[findings]', e?.message || e); } return list; }
 // The data view (C3): the page's Optel read (its production path, profiles' sources), as the flow, its blocks, the groups worth a variant and
 // the default follow-up; kept for the generation that follows
-function variantsData(ctx, page, url, body) { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+async function variantsData(ctx, page, url, body) { const src = await sourceOf(ctx, url, body.dataFrom); if (!src) return err('no page');
   return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60);
-    for await (const ev of optelRead(ctx, { ...src, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
+    for await (const ev of optelRead(ctx, { ...src, url, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
       const data = { ...dataView(ev.pack, { blocks: order }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data); yield { type: 'data', data }; } })() }; }
 // N variants (3 by default) in a thread of the page: the creator's follow-up and context, the data's facts; the blocks they need, then each variant
 // What a run wrote, as it streamed it. A thread read from the store right after a run can be the thread as it was before (a Worker's KV
@@ -929,8 +942,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
+  // Who sees what this request reads and keeps (site-access.mjs): shared with the people who can read the site only for a session's person
+  // on an Edge Delivery page with a yes of the site's content store still holding; otherwise the person's own: the store is then a view
+  // that keeps every key of a site's data as theirs, and what a database keeps per site is keyed as theirs (ctx.siteKey)
+  ctx.memory = null; ctx.store = unscoped(ctx.store); ctx.reach = await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) });
+  if (!ctx.reach.shared && ctx.reach.me) { let theirs = []; // (their other browsers' spaces, as the memory's database has them claimed: their keys are theirs too)
+    if (ctx.db) { try { theirs = ((await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ? LIMIT 50').bind(ownerOf(personOf(user), '')).all())?.results || []).map((r) => r.space); } catch {} }
+    ctx.store = personalStore(ctx.store, { me: ctx.reach.me, space: ctx.space, spaces: theirs }); ctx.memory = null; } // (the memory, made again over the person's own store)
+  ctx.siteKey = (k) => reachSiteKey(ctx.reach, k);
   // the memory is this request's person's (memorydb.mjs): a browser's space goes to the first person who signs in on it, as soon as they do
-  ctx.memory = null; if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));
+  if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));
   const needPage = () => (page ? null : err('Stardust does not know this page yet.', 404));
   // how long things are kept (retention.mjs): what this request writes of a site behind a login is kept for its time, uploads for theirs;
   // what a database holds past its time is looked for once an hour
@@ -948,7 +969,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (ctx.env?.SL_BOARD_SEED && ctx.store && !ctx.store.seeded) { const seed = ctx.env.SL_BOARD_SEED, base = ctx.store;
     ctx.store = { ...base, seeded: true, get: async (k) => { const v = await base.get(k); if (v != null || !/^(board|ref):/.test(k)) return v; return base.get(k.replace(/^(board|ref):[^:]+/, `$1:${seed}`)); } }; }
   // the inspiration board follows the designer across sites (the extension's board id), else this browser's space
-  const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space;
+  // (with neither, where there are people: the person's own, never one board for everybody)
+  const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space || ctx.reach.me || '';
   // The server's passcode (SL_CODE; SL_CODE_NEXT is accepted too while it is being changed): compared once per request, in constant time. A
   // value that was tried is an attempt of its caller's address (attempts.mjs): refused unread when that address failed too often
   const codes = [ctx.env?.SL_CODE, ctx.env?.SL_CODE_NEXT].filter((c) => typeof c === 'string' && c); let codeOk = !ctx.env?.SL_CODE;
@@ -1008,9 +1030,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'board/remove') return ok({ board: await boardRemove(ctx, board, String(body.id || '')) });
   if (route === 'identify') {
     if (!page) return ok({ page: null });
-    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads, views, off, addons }); }
+    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
     const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]);
-    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads, views, off, addons });
+    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) });
   }
   if (route === 'analyse') { const bad = needPage(); if (bad) return bad;
     if (!page.optel?.prepared) return ok({ needsAgent: true });
@@ -1027,15 +1049,22 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'direct/run') { const bad = needPage(); if (bad) return bad; if (!page.data?.run) return err('No redesign is prepared for this page.', 404); return ok({ run: await ctx.assets.json(page.data.run) }); }
   // "Fix the page": the reading (sections, curve, findings with probes), the redesign run, and stored runs for replay
   if (route === 'redesign') { const bad = needPage(); if (bad) return bad; const r = await ctx.store.get(`redesign:${pid}:${query.id || body.id}`); return r ? ok(r) : err('no such redesign', 404); }
-  // OpTel, for real on any page: where its data comes from, the domain key (kept here, never returned), the pull, the issues
-  if (route === 'optel/source') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+  // OpTel, for real on any page: where its data comes from (this server's profiles, else what the extension keeps for the site and sends as
+  // `from`, else what was shared for the site), whether this server holds a copy of the key it may read with (never returned), the pull, the issues
+  if (route === 'optel/source') { const src = await sourceOf(ctx, url, body.dataFrom || (query.fromDomain ? { domain: query.fromDomain, path: query.fromPath } : null)); if (!src) return err('no page');
     const aliases = page?.data?.aliases ? (await ctx.assets.json(page.data.aliases).catch(() => null))?.media || null : null;
     // a design that replaces a live page: where that page's recorded blocks sit, and which of its parts each section plays (source.json)
     const source = page?.data?.source ? await ctx.assets.json(page.data.source).catch(() => null) : null;
     const regions = page?.data?.regions ? ((r) => (Array.isArray(r) ? r : r?.regions || []).map((x) => ({ id: x.id, selector: x.selector })))(await ctx.assets.json(page.data.regions).catch(() => null)) : null;
-    return ok({ ...src, hasKey: await hasKey(ctx, src.domain), redesign: !!page?.data?.catalog, code: !!(page?.data?.catalog && page?.eds), aliases, source, regions }); }
-  if (route === 'optel/key') { try { await saveKey(ctx, String(body.domain || ''), String(body.key || '').trim()); return ok({ ok: true }); } catch (e) { return err(e.message, 400); } }
-  if (route === 'optel/read') { const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); return optelRead(ctx, { ...src, force: !!body.force }); }
+    return ok({ ...src, hasKey: await hasKey(ctx, url, src), redesign: !!page?.data?.catalog, code: !!(page?.data?.catalog && page?.eds), aliases, source, regions }); }
+  // optel/key: a key shared with everyone on the page's site ({ url, domain, key, from }), or no longer ({ off: true }). The extension's
+  // background sends it, for a person who entered the key in the extension's own page: never a page (a key is not typed where a site's
+  // scripts run: a browser says where a request comes from, and a page cannot say it is the extension). The person must be one who may read
+  // with a shared copy (sharedKeyOk)
+  if (route === 'optel/key') { if (method !== 'POST') return err('Share a key with a POST.', 405); if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('A usage data key is added in the Stardust extension, never in a page.', 403);
+    if (!url || !page) return err('Say which page the key is shared for.'); if (!(await sharedKeyOk(ctx, url))) return err('Sharing a usage data key needs access to the site.', 403);
+    try { const r = body.off === true ? await unshareKey(ctx, { url, domain: String(body.domain || '') }) : await shareKey(ctx, { url, domain: String(body.domain || ''), key: String(body.key || '').trim(), from: body.from, by: ctx.user?.email || '' }); return ok({ ok: true, ...r }); } catch (e) { return err(e.message, 400); } }
+  if (route === 'optel/read') { const src = await sourceOf(ctx, url, body.dataFrom); if (!src) return err('no page'); return optelRead(ctx, { ...src, url, force: !!body.force }); }
   if (route === 'optel/issues') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); if (!ctx.llm) return err('Real Usage Data needs the model (no model key on this server).', 503);
     const input = body.input || {}; if (!Array.isArray(input.sections) || !input.facts) return err('no measurements');
     // the site's memory, per section: what the designer meant, how the nearest thing on the site behaved, the lessons, and where it abstains
@@ -1094,11 +1123,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version }; design/draft/rename
   // { id, name }; design/draft/remove { id }
   if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
-    const site = `${e.org}/${e.site}`; const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx);
+    const site = ctx.siteKey(`${e.org}/${e.site}`); const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx); // (the site's drafts, or the person's own of it: ctx.reach)
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
     const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
     try {
-      if (route === 'design/drafts') return ok({ site, drafts: await drafts.list(site) });
+      if (route === 'design/drafts') return ok({ site: `${e.org}/${e.site}`, drafts: await drafts.list(site) });
       if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
         if (from) { const src = await drafts.get(site, from); if (!src) return err('No such draft.', 404); files = src.files; css = src.css; base = { ...src.base, from: 'draft', draft: from }; }
         else { const source = sourceFor(ctx, url, ctx.ghToken); try { const sha = source ? await source.sha() : null; if (sha) { files = Object.fromEntries(await source.files()); base = { sha: String(sha).slice(0, 12), from: 'site' }; } }
@@ -1289,15 +1318,26 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   //   memory/site/rules    { ids, branch, pr, via }: those items written into the site's DESIGN.md (a branch and its pull request, made by the
   //                        extension's background or this server's deployment), now rules waiting there
   // Every change needs access (403 without, with the reason); the site's items are nobody's own memory (memory/forget leaves them).
+  // site/access { url }: can this person read the site's content? Asked of the site's content store by this server, with the person's own
+  // token when this call brings it (the extension's background sends it on this call, for the tab's own site), kept as the answer only
+  // (a yes 12 hours; a no asked again whenever a token comes; nothing when the store cannot be asked). → { shared, why, repo, at, says, checked }
+  if (route === 'site/access') { if (!url) return err('no page'); const c = checkable(user, url, page); let checked = false; let why = null;
+    if (c.repo && user.token && !ctx.reach.test) { const mem = memoryFor(ctx); const had = await mem.access(readKey(c.repo)).catch(() => null);
+      if (!had?.push || Date.now() - Date.parse(had.at) > READ_RECHECK) { const g = await contentRead({ token: user.token, repo: c.repo, fetch: ctx.contentFetch }); why = g.read ? null : g.why;
+        if (!g.error) { await mem.saveAccess(readKey(c.repo), g.read); checked = true;
+          // a yes that became a no: what is kept of a site behind a login in this person's browsers goes at once (retention.mjs)
+          if (had?.push && !g.read) await accessLost(ctx, url).catch((e) => console.error('[access]', e?.message || e)); } } }
+    const reach = checked ? await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) }) : ctx.reach;
+    return ok({ ...reachSaid(reach), checked, ...(why && !reach.shared ? { asked: why } : {}) }); }
   if (route === 'memory/site/access') { if (!url) return err('no page'); const repo = repoOf(url); if (!repo) return ok({ has: false, repo: null, why: 'no-repo' }); const mem = memoryFor(ctx);
     if (ctx.ghToken) { const had = await mem.access(repo).catch(() => null);
       if (!had?.push || Date.now() - Date.parse(had.at) > ACCESS_RECHECK) { const g = await githubAccess({ token: ctx.ghToken, repo, fetch: ctx.ghFetch });
         if (g.error) return ok({ ...(await accessOf(ctx, url)), checked: false, why: g.why }); await mem.saveAccess(repo, g.push); return ok({ ...(await accessOf(ctx, url)), checked: true, ...(g.push ? {} : { why: g.why }) }); } }
     return ok({ ...(await accessOf(ctx, url)), checked: false }); }
   if (route === 'memory/site') { const bad = needPage(); if (bad) return bad; const [sm, access, own] = await Promise.all([siteMemoryOf(ctx, url, { others: false }), accessOf(ctx, url), siteRecords(ctx, page, url)]);
-    return ok({ site: sm.key, repo: access.repo, me: memoryFor(ctx).owner, access, items: sm.items, mine: ownPrefs(own, sm.items), shared: sm.records.slice(0, 40) }); }
+    return ok({ site: siteKeyOf(url, ctx.profiles), repo: access.repo, me: memoryFor(ctx).owner, access, items: sm.items, mine: ownPrefs(own, sm.items), shared: sm.records.slice(0, 40), ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
   if (/^memory\/site\/(promote|edit|remove|rules)$/.test(route)) { const bad = needPage(); if (bad) return bad; if (method !== 'POST') return err('Change it with a POST.', 405);
-    const access = await accessOf(ctx, url); if (!access.has) return err(noAccessText(access), 403); const key = siteKeyOf(url, ctx.profiles); const mem = memoryFor(ctx);
+    const access = await accessOf(ctx, url); if (!access.has) return err(noAccessText(access), 403); const key = ctx.siteKey(siteKeyOf(url, ctx.profiles)); const mem = memoryFor(ctx);
     const who = { owner: mem.owner, name: clip(ctx.user?.name || ctx.user?.email || '', 120) }; const items = await mem.siteItems(key); const at = now();
     if (route === 'memory/site/promote') { const kind = body.kind === 'ruled-out' ? 'ruled-out' : 'preference'; const own = await siteRecords(ctx, page, url);
       if (!isOwn(own, { record: String(body.record || ''), kind, says: body.says })) return err('Only your own preferences and what you ruled out, in your words, are made the site\'s.', 400);
@@ -1356,7 +1396,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     for (const m of modules) if (m.reset) await m.reset(ctx, { url, pid, space: ctx.space }); await siteEdit(ctx, url, (l) => l.filter((c) => c.page !== pid));
     for (const d of ['mobile', 'desktop']) await ctx.store.put(`optelread:${sp(ctx, pid)}:${d}`, null);
     // an hourly pull (a very large site) takes a minute and is the same for everyone: a reset keeps it (Read again pulls anew)
-    const src = dataSource(url, ctx.profiles.sources); if (src && !src.hourly) await ctx.store.put(`optelpack3:${src.domain}${src.path}`, null);
+    const src = await sourceOf(ctx, url, body.dataFrom); if (src && !src.hourly) await ctx.store.put(`optelpack3:${src.domain}${src.path}`, null);
     return ok({ threads: [], views: [] }); }
 
   // A change is shown or hidden on the page and, separately, used or not: only used changes are in the view that next steps (EDS) take. Both are persisted.
@@ -1382,7 +1422,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
 
   const gated = gatedNow();
   // who answers a message in a thread (the overlay asks while it captures the screen, so the right agent shows from the start)
-  if (route === 'route') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const src = dataSource(url, ctx.profiles.sources); if (!ctx.llm || !src || !(await hasKey(ctx, src.domain))) return ok({ agent: 'stardust' });
+  if (route === 'route') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const src = await sourceOf(ctx, url, body.dataFrom); if (!ctx.llm || !src || !(await hasKey(ctx, url, src))) return ok({ agent: 'stardust' });
     const t = (await loadThreads(ctx, pid)).find((x) => x.id === body.threadId); return ok({ agent: await whoAnswers(ctx, { text: clip(body.text, 2000), thread: { entries: t?.entries || [] } }) }); }
   // requests that fit the part a comment was just opened on one short call (about a second, 8 s at most); nothing is stored
   if (route === 'suggest') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return ok({ suggest: [] }); const t0 = performance.now(); let timer;
@@ -1393,14 +1433,18 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
   // skills plugged into this page's site (skills.mjs): listed, installed (pinned to a commit), removed
-  // a site's skills (the board's Usage data panel, its install screen): listed, installed and removed by anyone signed in on the site
-  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); let list = (await ctx.store.get(skillsKey(e))) || [];
+  // a site's skills (the board's Usage data panel, its install screen): listed for everyone on the site; installed and removed only by people
+  // who can push to the site's repository (a skill's code runs in the extension of everyone working on the site): the site's memory's proof,
+  // GitHub's answer as this server last asked it (accessOf); can: whether this person may
+  // (with no people, on this computer only: whoever runs the server installs)
+  if ((route === 'skills/install' || route === 'skills/remove') && edsOf(url) && ctx.reach.me) { const access = await accessOf(ctx, url); if (!access.has) return err(skillsNoAccess(access), 403); }
+  if (route === 'skills') { const e = edsOf(url); if (!e) return ok({ skills: [] }); let list = (await ctx.store.get(skillsKey(e))) || []; const access = ctx.reach.me ? await accessOf(ctx, url) : { has: true };
     // a skill installed before its files' digests were recorded gets them now, read at its pinned commit as an install reads them (two skills a
     // call at most; one whose files cannot be read stays without, and the sandbox does not run it)
     const bare = list.filter((x) => x && x.kind !== 'remedies' && !x.digests).slice(0, 2);
     if (bare.length) { let got = 0; for (const sk of bare) { const g = await skillDigests(sk, ctx.skillFetch || globalThis.fetch).catch(() => null); if (g?.digests) { sk.digests = g.digests; got += 1; } }
       if (got) { const now2 = (await ctx.store.get(skillsKey(e))) || []; list = now2.map((x) => (x && !x.digests ? { ...x, ...(bare.find((b) => b.id === x.id && b.ref === x.ref && b.digests) ? { digests: bare.find((b) => b.id === x.id && b.ref === x.ref).digests } : {}) } : x)); await ctx.store.put(skillsKey(e), list); } }
-    return ok({ skills: list, site: `${e.org}/${e.site}` }); }
+    return ok({ skills: list, site: `${e.org}/${e.site}`, can: access.has, ...(access.has ? {} : { why: skillsNoAccess(access) }) }); }
   if (route === 'skills/install') { const e = edsOf(url); if (!e) return err('Skills plug into an Edge Delivery site.'); const k = skillOf(body.skill); if (k.error) return err(k.error);
     // its files must be there at that commit, where the browser will load them from, or it is not installed; the digest of each file's
     // content is kept with the skill (the files it names and what they import from their repository): the sandbox runs only files that have it
@@ -1415,12 +1459,13 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (list.length === had.length) return err('That skill is not installed on this site.', 404); await ctx.store.put(skillsKey(e), list); return ok({ skills: list }); }
   // what the creator's browser reads a page's real traffic with: the production domain and path the page is mapped to, and its Optel key
   // (read-only telemetry, given to a signed-in creator of this site so the extension's background reads it: friction, evidence skills in its
-  // sandbox). The background asks for it and keeps it; it never forwards this route for a page, so the key never reaches the page's world)
-  // the usage data key goes to the extension only (its background reads Optel and keeps the key there): a browser always says where a request
-  // comes from, and a page cannot say it is the extension, so a request from a page's origin is refused
-  if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('The usage data key is given to the Stardust extension only.', 403);
-    const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page'); const k = await ctx.store.get(`optelkey:${src.domain}`);
-    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, ...(k?.key ? { key: k.key } : { error: 'nokey' }) }); }
+  // sandbox). Its key is the extension's own (kept there, entered in its own page): this route answers what a read needs besides it, never a
+  // key: where the page's data comes from, the read's settings, and whether this server holds a copy it may read with for this person
+  // (shared: the extension then leaves the read to the server, as without the extension). The background asks; it never forwards this route
+  // for a page
+  if (route === 'optel/access') { if (req.from && !/^chrome-extension:\/\//.test(req.from)) return err('This is the Stardust extension\'s own to ask.', 403);
+    const src = await sourceOf(ctx, url, body.from); if (!src) return err('no page');
+    return ok({ domain: src.domain, path: src.path, mapped: src.mapped, hourly: src.hourly, locales: src.locales, minDays: src.minDays, shared: await hasKey(ctx, url, src) }); }
   // measures (outcomes.mjs): the page's probes, a probe for a version, an outcome read in the browser or here, kept as a finding and a record
   { const r = await measuresRoute({ route, body, ctx, url, page, pid, ok, err, needPage, gated }); if (r) return r; }
   // what the creator's browser read for this page, kept as its findings (the person's memory): friction from its Optel read (in the extension,
@@ -1433,7 +1478,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.'); const mem = memoryFor(ctx); const at = blockAt(site, block);
     if (route === 'block/evidence') { let kept = await ctx.store.get(at.pages).catch(() => null); const e = edsOf(url); const map = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`).catch(() => null) : null;
       // read here when the browser could not (no extension, or no key there) and this server holds the site's key: the same read, once a day
-      if (body.read === true && !(kept?.at && Date.now() - Date.parse(kept.at) < 86400e3) && (map?.where?.[block] || []).length) { const r = await blockServerRead(ctx, url, block, map.where[block]).catch((er) => ({ error: String(er?.message || er) }));
+      if (body.read === true && !(kept?.at && Date.now() - Date.parse(kept.at) < 86400e3) && (map?.where?.[block] || []).length) { const r = await blockServerRead(ctx, url, block, map.where[block], body.dataFrom).catch((er) => ({ error: String(er?.message || er) }));
         if (r && !r.error && !r.nokey) { await keepBlockEvidence(ctx, mem, site, at, block, r); kept = await ctx.store.get(at.pages).catch(() => null); } }
       return ok({ findings: await mem.findings(at.pid).catch(() => []), pages: kept?.pages || (map?.where?.[block] || []).slice(0, BLOCK_PAGES), views: kept?.views || null, read: kept?.at || null, ...(kept?.by ? { by: kept.by } : {}) }); }
     // the block's own friction, and nearby: the rest of its pages' friction (the live site's markup can name the block otherwise), six at most
@@ -1502,7 +1547,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   // the data view the creator's browser read (the extension's background, the key held there: BROWSER.md, step 3), checked and kept as the
   // server's own read is: the page's data for the variants, and its findings
-  if (route === 'variants/data/keep') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const src = dataSource(url, ctx.profiles.sources); if (!src) return err('no page');
+  if (route === 'variants/data/keep') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); const src = await sourceOf(ctx, url, body.dataFrom); if (!src) return err('no page');
     const data = dataViewOf(body.data, src); if (!data) return err('No data view to keep.'); await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data);
     const fs = await keepFindings(ctx, url, page.id, data); return ok({ data, findings: fs.length }); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
@@ -1728,7 +1773,7 @@ async function reply(ctx, page, body) {
   if (refs.length) { const r = await stardustReply(ctx, page, body, t, threads, text, refs); return r.stream ? { stream: (async function* () { yield { type: 'agent', agent: 'stardust' }; yield* r.stream; })() } : r; }
   // Who answers: OpTel when the question is about visitors (this page or anywhere on the site; needs the site's key here),
   // Stardust for the rest. @OpTel / @Stardust decide; otherwise a short model call (already made by the overlay via `route`, else here).
-  const src = dataSource(body.url, ctx.profiles.sources); if (!ctx.llm || !src || !(await hasKey(ctx, src.domain))) return stardustReply(ctx, page, body, t, threads, text);
+  const src = await sourceOf(ctx, body.url, body.dataFrom); if (!ctx.llm || !src || !(await hasKey(ctx, body.url, src))) return stardustReply(ctx, page, body, t, threads, text);
   return { stream: (async function* () {
     const who = ['optel', 'stardust'].includes(body.agent) ? body.agent : await whoAnswers(ctx, { text, thread: { entries: t.entries.slice(0, -1) } }); yield { type: 'agent', agent: who };
     if (who === 'optel') { yield* optelReply(ctx, page, body, t, threads, text, src); return; }
@@ -1746,7 +1791,7 @@ async function* optelReply(ctx, page, body, t, threads, text, src) {
     sections: (r.sections || []).map((x) => ({ n: x.n, heading: x.heading, block: x.block, reach: x.reach, clicks: x.clicks, form: x.form })),
     issues: threads.filter((x) => x.kind === 'issue' && (x.device || 'mobile') === device).map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })) } : null;
   try {
-    for await (const ev of optelAgent(ctx, { domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
+    for await (const ev of optelAgent(ctx, { url: body.url, given: !!src.given, domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
       if (ev.type !== 'answer') { yield ev; continue; }
       const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, at: now() };
       t.entries.push(e); await saveThreads(ctx, page.id, threads); yield { type: 'result', entry: e, thread: t };

@@ -27,15 +27,29 @@ source again replaces only that source's (`saveFindings`). The brief writes them
 
 - **Skills** run in a sandbox the extension opens (an offscreen document framing `sandbox.html`, one Worker per job), with no network of
   their own. A skill's Optel requests go through the background, which accepts only the page's own bundle files and adds the key there.
-- **The usage data key** is given by the server to the extension's background only (`optel/access` refuses a request from a page's
-  origin); the background keeps it a few minutes and never sends it to the page.
+- **The usage data key is the browser's first** (`packages/extension/keys.js`). A site's key is a company's secret: it is given in the
+  extension's own page (`key.html`, a window the background opens when the overlay asks: never a field in the site's page, whose scripts
+  could read it), checked with Optel, and kept in `chrome.storage.local` by production domain; the options page lists the domains, each
+  with Remove. The background reads with it and never sends it to the page. The server hands no key out: `optel/access` (the extension's
+  own to ask) answers where a page's data comes from, the read's settings and whether the server holds a shared copy.
+- **Shared with everyone on a site** (a checkbox in that page): the extension sends the server a copy (`optel/key`, refused from a page's
+  origin), kept with the sites it was shared for. The server reads with it itself, for the paths with no extension and for people with no
+  key of their own, only for people who may: `sharedKeyOk(ctx, url)` in `optel.mjs` is the one decision behind every such read (today:
+  anyone signed in). With no key in the browser and a shared copy on the server, the background leaves the read to the server (the
+  overlay takes the server's path, as without the extension).
+- **Where a page's data comes from** ("Data from", in the same page): a copy of a site says the production domain it stands for, and a
+  page its path there. Kept per site in the extension and sent with what a page asks (`dataFrom`, a field of its own: a page's own `from` means other things and is left as it is), so a copy needs no profile on the server; the
+  server's own profiles come first, and a shared key carries the site's "data from" for the paths with no extension. A domain a page
+  names is read only with a key shared for that page's own site: naming a domain never reads another company's data.
+- **Without the extension** a page cannot add a key (nothing secret is typed in a page): it reads with a copy shared for its site. On a
+  server of your own, a key can be shared from a terminal: `POST /api/optel/key { url, domain, key }` (a request with no browser behind it).
 - **Optel is read in the browser.** The page's read (`optel-pack.mjs`: its bundles, 30 days, else 90, else hour by hour, made into what
   each view saw and clicked, per device) runs in the extension's background, its bundle files fetched there with the key; the background
   keeps the read a few hours. From it the board's Usage data panel gets the data view (`signals.mjs` `dataView`, operation `data`), which
   the server checks and keeps as its own read (`variants/data/keep`: the view trimmed to its shape, its source and follow-up the
   server's, its findings by the same converter, `findings.mjs`); Fix the page gets the read itself (operation `pack`), places it on the
   page and asks the server for the issues (`optel/issues`, the model). Without the extension, or with one that has not these operations,
-  the server reads it as before (`variants/data`, `optel/read`, the same module with the key it keeps).
+  the server reads it as before (`variants/data`, `optel/read`, the same module with the copy shared for the site).
 - **Reading the site** is the browser's first: the site's map is crawled in the extension and kept a day for everyone on the site; during
   a run the page's own site is read through the browser first, the server's read the fallback; the design system is read by the
   extension with its own GitHub token, so a server without one still has it.
