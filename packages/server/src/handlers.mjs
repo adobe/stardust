@@ -329,6 +329,10 @@ export function designUnreadSays(ds, site) { if (!ds || ds.state === 'read') ret
   const on = n ? `This block is made on the ${n} custom properties the site's own CSS defines${site.button ? ', and on its button' : ''}` : "The site's own CSS could not be read either: this block is made on the page's styles alone, and may not match the site";
   const how = ds.state === 'none' ? '' : ` To make it on the design system itself, ${ds.state === 'error' && ds.code === 'token' ? "replace the GitHub token in the extension's options" : "add your GitHub token in the extension's options"}, or upload design/ (the menu's Design system), then ask again.`;
   return `${why}. ${on}.${how}`; }
+// the same in a line, for the toast that shows when the run starts (the thread keeps the whole sentence)
+export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') return ''; const css = Object.keys(site?.vars || {}).length > 0;
+  if (!css) return "Neither the site's design system nor its CSS could be read: this block may not match the site. More in its thread.";
+  return ds.state === 'none' ? "This site has no design system: this block is made on what the site's own CSS defines." : "The site's design system could not be read: this block is made on what the site's own CSS defines. Why, and how to give it, is in its thread."; }
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
   // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
@@ -667,7 +671,7 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const unread = designUnreadSays(ds, site); const first = !!unread && !t.entries.some((e) => e.designUnread);
     if (first) { const e = { id: mkId('e'), author: 'stardust', text: unread, at: now(), designUnread: true };
       await locked(`${ctx.space || ''}|${pid}|${t.id}`, async () => { const all = await loadThreads(ctx, pid); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push(e); await saveThreads(ctx, pid, all); } }); t.entries.push(e); }
-    yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}), ...(first ? { said: unread } : {}) };
+    yield { type: 'design', state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}), ...(ds.code ? { code: ds.code } : {}), ...(first ? { said: unread, brief: designUnreadBrief(ds, site) } : {}) };
     const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, site, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
     const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', siteCssText(site), made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');

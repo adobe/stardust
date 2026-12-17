@@ -16,7 +16,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { siteCssOf, readSiteCss, siteFromVars, definedOf, siteTokens, blockFindings, siteCssText, rulesOf, resolved } from '../src/site-css.mjs';
 import { madeBlock } from '../src/block.mjs';
-import { engineHost, siteCssFor, designUnreadSays } from '../src/handlers.mjs';
+import { engineHost, siteCssFor, designUnreadSays, designUnreadBrief } from '../src/handlers.mjs';
 import { makeCtx, post, stored, quiet } from './helpers.mjs';
 
 // a made-up site: its tokens in a stylesheet of their own, its shared styles (the button), its fonts as one family a cut, none bold
@@ -129,6 +129,8 @@ describe('a run on a new block\'s canvas says first what it is made on', () => {
     assert.equal(designUnreadSays({ state: 'no-source' }, KEPT), "The site's design system (its design/ folder) could not be read: Stardust has no GitHub token for this site's repository. This block is made on the 10 custom properties the site's own CSS defines, and on its button. To make it on the design system itself, add your GitHub token in the extension's options, or upload design/ (the menu's Design system), then ask again.");
     assert.match(designUnreadSays({ state: 'error', code: 'token', error: 'GitHub does not accept this token' }, KEPT), /could not be read \(GitHub does not accept this token\)\. This block is made on the 10 custom properties[\s\S]*replace the GitHub token in the extension's options/);
     assert.equal(designUnreadSays({ state: 'none' }, siteFromVars('--a: 1')), "This site has no design system Stardust can read (no design/ folder in its repository). This block is made on the 1 custom properties the site's own CSS defines.");
+    assert.equal(designUnreadBrief({ state: 'read' }, KEPT), ''); assert.match(designUnreadBrief({ state: 'no-source' }, KEPT), /^The site's design system could not be read: this block is made on what the site's own CSS defines\. Why, and how to give it, is in its thread\.$/);
+    assert.match(designUnreadBrief({ state: 'none' }, KEPT), /^This site has no design system:/); assert.match(designUnreadBrief({ state: 'error' }, null), /^Neither the site's design system nor its CSS could be read/);
     assert.match(designUnreadSays({ state: 'no-source' }, null), /The site's own CSS could not be read either: this block is made on the page's styles alone, and may not match the site\. To make it on the design system itself/); });
   test('the request: the sentence in the thread before anything is made (once), sent with the design state, and the site\'s names given to the model', async () => {
     const url = 'https://main--bank--acme.aem.page/plans'; const pid = 'u_main_bank_acme_aem_page_plans'; const ctx = makeCtx({ seed: { [`threads:${pid}`]: [{ ...thread(), entries: [] }] } }); const host = engineHost(ctx.store); const calls = [];
@@ -137,7 +139,7 @@ describe('a run on a new block\'s canvas says first what it is made on', () => {
     const real = globalThis.fetch; globalThis.fetch = async (u) => { const x = new URL(String(u)); return x.hostname === 'main--bank--acme.aem.page' && x.pathname === '/styles/styles.css' ? new Response(`${TOKENS}\n${STYLES}\n${FONTS}`, { status: 200 }) : new Response('', { status: 404 }); };
     try {
       const ask = async (text) => quiet(async () => { const r = await post(ctx, 'reply', { url, threadId: 't_1', text, target: { html: '' }, reach: { level: 'new-block', newBlock: { blocks: ['cards'], vars: '--from-the-browser: 1px' } } }); const ev = []; for await (const x of r.stream) ev.push(x); return ev; });
-      const ev = await ask('a comparison of the plans'); const d = ev.find((x) => x.type === 'design'); assert.equal(d.state, 'no-source'); assert.match(d.said, /could not be read: Stardust has no GitHub token[\s\S]*made on the 10 custom properties the site's own CSS defines, and on its button/);
+      const ev = await ask('a comparison of the plans'); const d = ev.find((x) => x.type === 'design'); assert.equal(d.state, 'no-source'); assert.match(d.brief, /could not be read: this block is made on what the site's own CSS defines/); assert.match(d.said, /could not be read: Stardust has no GitHub token[\s\S]*made on the 10 custom properties the site's own CSS defines, and on its button/);
       const t = (await stored(ctx, `threads:${pid}`))[0]; const said = t.entries.filter((e) => e.designUnread); assert.equal(said.length, 1); assert.equal(said[0].text, d.said); assert.equal(said[0].author, 'stardust');
       assert.ok(t.entries.findIndex((e) => e.designUnread) < t.entries.findIndex((e) => e.text === 'Done.'), 'said before the answer');
       assert.match(calls[0].input, /The custom properties this site's own CSS defines for every page[\s\S]*--acme-accent: #0c6cce[\s\S]*A call to action is the site's own button/); assert.deepEqual(Object.keys(calls[0].doc.site.vars).length, 10); assert.equal(calls[0].doc.site.files, undefined);

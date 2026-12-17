@@ -3824,8 +3824,8 @@
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
   const DS_SAID = new Set();
   function dsSay(ev) { const host = location.host; const k = `${host}|${ev.state}`;
-    // (a new block on a site whose design system was not read: the server's own sentence, which is also kept in the thread)
-    if (ev.said) { DS_SAID.add(k); toast(String(ev.said).slice(0, 400), 9000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
+    // (a new block on a site whose design system was not read: said in a line here, the whole sentence kept in the block's thread by the server)
+    if (ev.said) { DS_SAID.add(k); toast(String(ev.brief || ev.said).slice(0, 240), 8000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
     const eds = /\.aem\.(page|live)$/.test(host); const ext = window.__SL_MODE === 'extension';
     if (ev.state === 'read') toast(`Following this site's design system (${ev.sha || 'design/'}).`, 3500);
     else if (ev.state === 'no-source' && eds) toast(`Stardust is not reading this site's design system: ${ext ? "add your GitHub token in the extension's options" : 'give it your GitHub token'} and every change follows it.`, 7000);
