@@ -69,6 +69,7 @@ import { siteUsage, examplesText, usageText, offPattern, findContent, contentTex
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillMissing, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
+import { requestToken } from './auth-ims.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -897,8 +898,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const im = IMG.exec(route); if (im) { const v = await ctx.store.get(`img:${im[1]}`); return v ? { status: 200, raw: { type: v.type, data: v.data, immutable: true } } : err('no such image', 404); }
   const opened = OPEN.has(route) || auth.open?.(route) || modules.some((m) => m.open?.(route));
   if (!opened && refusal) return err(refusal.error, refusal.status);
-  const user = refusal ? null : found;
+  let user = refusal ? null : found;
   if (!user && !opened) return err(auth.message || 'Sign in to use Stardust.', 401);
+  // a session holds no token (auth-ims.mjs): the person's own, when this request brings it for what it does as them, is theirs for this request only
+  { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
   // the memory is this request's person's (memorydb.mjs): a browser's space goes to the first person who signs in on it, as soon as they do
