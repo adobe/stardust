@@ -156,6 +156,9 @@ describe('the background\'s write operations', () => {
     const plan = { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages: ['/products/variants/set-a1/bold'] };
     let w = writes(); const c = await run(w, 'confirmWrites', { plan }); assert.equal(c.branch, 'sl-products-set-a1'); assert.deepEqual(said[0].plan.code.files, ['blocks/promo-strip/promo-strip.js', 'blocks/promo-strip/promo-strip.css', 'design/components/promo-strip.json', 'design/components/promo-strip.md']);
     assert.equal(said[0].plan.github, 'octo');
+    // the card is shown what each file gets, and which are scripts (new: a new block's module), made from the very pieces the grant pins
+    assert.deepEqual(said[0].plan.code.parts.map((x) => x.path), said[0].plan.code.files); const mod = said[0].plan.code.parts.find((x) => x.path === 'blocks/promo-strip/promo-strip.js');
+    assert.deepEqual({ state: mod.state, script: mod.script, text: mod.text }, { state: 'new', script: true, text: BLOCK.js }); assert.deepEqual(said[0].plan.code.parts.filter((x) => x.script).map((x) => x.path), ['blocks/promo-strip/promo-strip.js']);
     const r = await run(w, 'writeCode', { grant: c.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] }); assert.equal(r.branch, 'sl-products-set-a1');
     const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.match(commit.message, /^Page variants \/products\/variants\/set-a1: new block promo-strip\n\nSaved from Stardust Live \(/);
     assert.equal((await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: 'main', blocks: [BLOCK] })).code, 'not_confirmed');

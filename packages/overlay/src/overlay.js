@@ -40,7 +40,7 @@
   // a designer who has not signed in or given a name is "You" on their own comments, with a small star as avatar (an avatar of their own is coming)
   const AUTHOR = { name: firstName(localStorage.getItem('sl:name')) || firstName(O.user?.name), get initials() { return this.name ? this.name[0].toUpperCase() : '✦'; } };
   // the redesign pane of a split is another site: the designer's name comes with it
-  if (!AUTHOR.name) { try { const n = firstName(JSON.parse(decodeURIComponent((location.hash.match(/sl-split=([^&]*)/) || [])[1] || '%7B%7D')).name); if (n) { AUTHOR.name = n; localStorage.setItem('sl:name', n); } } catch {} }
+  if (!AUTHOR.name) { try { const n = firstName(JSON.parse(decodeURIComponent((location.hash.match(/sl-split=([^&]*)/) || [])[1] || '%7B%7D')).name).slice(0, 40); if (n) { AUTHOR.name = n; localStorage.setItem('sl:name', n); } } catch {} }
   // who speaks on the page: the designer, OpTel (the site's memory, data) and Stardust (the design agent). Old entries say 'memory' = OpTel.
   const agentOf = (who) => (who === 'memory' || who === 'optel' ? 'optel' : who === 'stardust' ? 'stardust' : 'designer');
   /* ---------- add-ons: the hooks of the ones set up (addonSetup, at boot once the server says which features are on) ---------- */
@@ -3917,6 +3917,14 @@
       u.progress = i / A.length; }
     ro.disconnect(); ov.style.opacity = '0'; setTimeout(() => ov.remove(), 320); u.active = false; u.done = true; u.progress = 1; }
   // the draft (an Edge Delivery page, kept hidden by the extension's veil until now) arrives as a wireframe and renders block by block
+  // What a draft's address carries of the run so far (#sl-run: its lines; #sl-direct: where the run stood) is anyone's to write, as any link
+  // is: each line is a title, a detail and colours (a colour's own notation, nothing that loads), each number a number in its range
+  const txtOf = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const COLOUR = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla)\([\d.,%\s/]{1,60}\))$/i;
+  const runLines = (v) => (Array.isArray(v) ? v : []).slice(0, 8).filter((l) => l && typeof l === 'object').map((l) => ({ title: txtOf(l.title, 120), ...(typeof l.detail === 'string' && l.detail ? { detail: txtOf(l.detail, 200) } : {}),
+    ...(Array.isArray(l.swatches) ? { swatches: l.swatches.filter((c) => typeof c === 'string' && COLOUR.test(c)).slice(0, 12) } : {}) }));
+  const numIn = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
+  const runInfo = (v) => { const i = v && typeof v === 'object' ? v : {}; return { ask: txtOf(i.ask, 600), ms: numIn(i.ms, 0, 3600e3), at: numIn(i.at, 0, 1e14) || Date.now(), blocks: Math.round(numIn(i.blocks, 0, 2000)), ...(Number.isInteger(i.from) && i.from >= 0 && i.from < 100 ? { from: i.from } : {}) }; };
   function stepUi(prior) { const lines = prior.map((l) => ({ ...l, state: 'ok' })); const l4 = { title: RUN_STEPS[3], state: 'busy' }; lines.push(l4); stepList(lines);
     return { progress: (d) => { l4.detail = d; stepList(lines); }, done: (d) => { l4.state = 'ok'; l4.detail = d; stepList(lines); } }; }
   // loaded: EDS boilerplate marks sections (data-section-status), Milo marks blocks (data-block-status, the footer being one)
@@ -4468,7 +4476,7 @@
     await (info?.quick ? quickReveal(info.quick, bui) : reveal(bui)); if (forwardedOut) return;
     relayOut({ type: 'keys', keys: myKeys() }); relayOut({ type: 'done' }); DR.builtRes?.(); }
   // the run is over (the review ran on the original): this pane is the designer's now
-  function directFinish(m) { if (forwardedOut) return; localStorage.setItem('sl:direct:last', JSON.stringify({ ...DR.info, total: m.total }));
+  function directFinish(m) { if (forwardedOut) return; localStorage.setItem('sl:direct:last', JSON.stringify({ ...runInfo(DR.info), total: numIn(m.total, 0, 3600e3) }));
     S.barOff = false; setCm('select', true); if (S.visible) toast('Select anything on the page and tell Stardust what to change.', 5000); DR.finRes?.(); }
   // the built design picked in the gallery of more designs: the run ends on the original, then this page goes on alone, at 100%, the overlay
   // open
@@ -4476,14 +4484,16 @@
     const ended = await Promise.race([fin.then(() => true), sleep(4000).then(() => false)]); DR.finRes = null; if (forwardedOut) return;
     const r = await bridgeReq({ unsplit: true, single: true }); if (!r.error) { S.split = false; SY.partner = null; }
     if (!S.visible) toggle(); if (!ended) directFinish({}); render(); }
-  // the other pane of the split
-  function onRelay(m) {
+  // the other pane of the split. With the extension its background passes a message on only as what it can be (packages/extension/panes.js:
+  // its own fields, numbers in their range, short texts, names of the server's own files) and, from another site, only what the pair it
+  // made itself needs; nothing of a message is ever written as markup here
+  function onRelay(m) { if (!m || typeof m !== 'object') return;
     if (hooks('relay', m).some(Boolean)) return; // an add-on's own messages (it may also look at one and let it through)
     if (m.type === 'hello') { SY.partner = m.keys?.length ? m.keys : SY.partner; relayOut({ type: 'keys', keys: myKeys() }); DR.readyRes?.(); }
     else if (m.type === 'keys') SY.partner = m.keys;
     else if (m.type === 'scroll') syncIn(m);
     else if (m.type === 'build') directBuild(m.info);
-    else if (m.type === 'unit') DR.buildUi?.unit(m.k, m.n, m.s);
+    else if (m.type === 'unit') { if (m.s === 'now' || m.s === 'ok') DR.buildUi?.unit(m.k | 0, m.n | 0, m.s); }
     else if (m.type === 'done') DR.doneRes?.();
     else if (m.type === 'fin') directFinish(m);
     else if (m.type === 'designs') directDesigns(m.st, { at: (i, s) => relayOut({ type: 'dsat', i, s }), choose: () => relayOut({ type: 'dschoose' }) }).then(designPicked);
@@ -6461,8 +6471,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (/sl-split=/.test(location.hash) && firstStart) { history.replaceState(null, '', location.pathname + location.search); DR.split = true; S.barOff = true;
       { const w = document.createElement('div'); w.className = 'wait'; w.innerHTML = MARK(44); ui.appendChild(w); } render(); const built = new Promise((res) => { DR.builtRes = res; }); relayOut({ type: 'hello', keys: [] }); await built; if (forwardedOut) return; fromRun = true; }
     // the same run without split view: the draft took the original's tab and picks the run up
-    if (/sl-reveal=/.test(location.hash) && /sl-direct=/.test(location.hash) && firstStart && r.page.run) { let info = {}; try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || '{}'); } catch {} history.replaceState(null, '', location.pathname + location.search); await directResume(info); if (forwardedOut) return; fromRun = true; }
-    if (/sl-reveal=/.test(location.hash) && firstStart) { let prior = []; try { prior = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-run') || '[]'); } catch {} history.replaceState(null, '', location.pathname + location.search); await reveal(stepUi(prior)); if (forwardedOut) return; startCard(''); toast('Every word and image kept. This is a draft: edit it here, or in its editor.', 5000); }
+    if (/sl-reveal=/.test(location.hash) && /sl-direct=/.test(location.hash) && firstStart && r.page.run) { let info = {}; try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || '{}'); } catch {} history.replaceState(null, '', location.pathname + location.search); await directResume(runInfo(info)); if (forwardedOut) return; fromRun = true; }
+    if (/sl-reveal=/.test(location.hash) && firstStart) { let prior = []; try { prior = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-run') || '[]'); } catch {} history.replaceState(null, '', location.pathname + location.search); await reveal(stepUi(runLines(prior))); if (forwardedOut) return; startCard(''); toast('Every word and image kept. This is a draft: edit it here, or in its editor.', 5000); }
     S.threads = r.threads || []; S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null; cvKnown.go?.();
     proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume(); hooks('ready');
     S.threads.filter((x) => x.engine && !x.engine.done).forEach(followRun); // a run still going (the page was reloaded during it)
