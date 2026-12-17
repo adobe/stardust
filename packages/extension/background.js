@@ -308,6 +308,14 @@ async function openVariant(from, url) { let u; try { u = new URL(url); } catch {
   const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
   try { await gate.mark(t.id, gate.siteOf(u.href)); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
+// Any other page of the sender's own site the overlay opens to go on working there (a block's board, a new page's draft, a saved version on
+// its branch): in a new tab right after the page's, the overlay on it when it has loaded. Only the same site (gate.js): a page cannot open
+// another site with the overlay this way
+async function openSame(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const site = gate.siteOf(u.href);
+  if (!site || site !== gate.siteOf(from?.url || '')) throw new Error('Not a page of this site.');
+  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
+  try { await gate.mark(t.id, site); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
+  return { tabId: t.id }; }
 async function canvasBack(me) { const k = canvasKey(me?.id); const { [k]: cv } = await chrome.storage.session.get(k); const opener = cv?.opener; if (opener == null) return { ok: false };
   const o = await chrome.tabs.get(opener).catch(() => null); if (!o) return { ok: false };
   await chrome.tabs.update(o.id, { active: true }); await chrome.windows.update(o.windowId, { focused: true }).catch(() => {}); chrome.tabs.remove(me.id).catch(() => {}); return { ok: true }; }
@@ -364,6 +372,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.canvas) { try { port.postMessage({ id, done: true, ...(await openCanvas(me, String(m.canvas))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.canvasBack) { port.postMessage({ id, done: true, ...(await canvasBack(me)) }); return; }
     if (m.openVariant) { try { port.postMessage({ id, done: true, ...(await openVariant(me, String(m.openVariant))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.openSame) { try { port.postMessage({ id, done: true, ...(await openSame(me, String(m.openSame))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
     // a named operation (ops.js), for this tab's own site
     if (m.op) { ops.handle(port, m, me); return; }

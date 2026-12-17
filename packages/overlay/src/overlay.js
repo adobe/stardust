@@ -931,6 +931,10 @@
     await canvasMount({ page: true }); }
   // A variant opened from the canvas comes up with Stardust on it, so its new looks and blocks are drawn there at once: with the extension, its
   // background opens the tab and puts the overlay on it; without it (the site's own loader), the address names this canvas's server (?sl=)
+  // another page of this site opened to go on working there (a block's board, a new page's draft, a saved version): with the extension, its
+  // background opens the tab and puts the overlay on it (a page of the same site only); else, or if it cannot, a plain new tab
+  function openOn(href, features = 'noopener') { const abs = new URL(href, location.href).href; const plain = () => window.open(abs, '_blank', features);
+    if (BR) { extReq({ openSame: abs }).then((r) => { if (!r || r.error) plain(); }); return true; } return !!plain() || /noopener/.test(features); }
   function pvOpen(href) { const u = new URL(href, location.href); u.searchParams.delete('r'); track('variants', { open: true });
     if (u.searchParams.has('sl-df')) { u.searchParams.set('sl-draft', u.searchParams.get('sl-df')); u.searchParams.delete('sl-df'); } // a draft: the original page, drawing it
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
@@ -1939,7 +1943,7 @@
       // a draft: nothing is written until the creator saves it (its thread keeps it: it can be opened and saved from there later)
       window.__slNewPage = { path: np.path, threadId: th?.id || null }; // for tests
       const acts = d.querySelector('.np-acts'); const draftActs = () => { acts.innerHTML = `<p class="np-done">A draft, not written to DA yet.</p><span class="sp"></span><button type="button" data-np="open">Open draft ↗</button><button type="button" data-np="close">Close</button><button type="button" class="go" data-np="save">Save to DA</button>`;
-        acts.querySelector('[data-np=open]').onclick = () => window.open(npDraftHref(th.id), '_blank', 'noopener'); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return; if (w?.cancelled) { ev.target.disabled = false; return; }
+        acts.querySelector('[data-np=open]').onclick = () => openOn(npDraftHref(th.id)); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return; if (w?.cancelled) { ev.target.disabled = false; return; }
           if (w?.error) { say(`Not written: ${esc(w.error)}`); ev.target.disabled = false; return; } for (const l of w.left || []) say(esc(l));
           acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
           acts.querySelector('[data-np=close]').onclick = close; }; };
@@ -3004,7 +3008,7 @@
     const head = ed ? `<div class="vh"><span>${base?.kind === 'unsaved' ? `Unsaved changes${over ? ` since ${esc(over.name)}` : ''}` : `Edited since ${esc(name(base))}`}</span>${S.off?.has('versions') ? '' : ((dis) => `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`)(needSignIn() ? ` disabled title="${esc(signInHint())}"` : '')}</div><hr>` : '';
     openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}`, (m) => {
       // the open version's name renames it: Enter saves, Escape leaves it
-      m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) window.open(cv.eds.url, '_blank'); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
+      m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
       hooks('versionsMenu', m); }, $('.views')); }
@@ -5802,7 +5806,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (k === 'view' || k === 'view:menu') { const cur = bdDev(n.id); const w = n.page ? pvW('desktop') : cvW();
       return bdMenu(b, `<button type="button" data-m="desktop"${cur === 'desktop' ? ' class="on"' : ''}>${bdSvg('desktop')}Desktop<small>${w} px wide</small></button><button type="button" data-m="phone"${cur === 'phone' ? ' class="on"' : ''}>${bdSvg('phone')}Phone<small>${BD_PHONE} px wide</small></button>`, (m) => { bdMenuClose(); bdView(n, m); }); }
     if (k === 'compare') { bdCompare(n); return; }
-    if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!window.open(href, '_blank')) location.href = href; return; }
+    if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!openOn(href, '')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
     if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
