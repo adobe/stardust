@@ -29,6 +29,12 @@ The composition is the server's own (`packages/server/src/site-write.mjs`: branc
 in the design system's contracts, the commit, the pull request's words), copied into the extension's `shared/` by its build: both paths write
 the same thing.
 
+## Removing what was written
+
+The same background removes what a person wrote, when they delete everything of theirs and say so (`removeWritten`, asked by the
+extension's options page only; `RETENTION.md`, "Removed by the extension"): a draft's preview and document, a Stardust branch and its pull
+request, with the same two tokens going to the same hosts. Nothing published is touched, and no branch Stardust did not make.
+
 ## The tokens
 
 - **The server keeps no Adobe token**: a session says who, nothing more. Where a deployment's server writes as the person (the fallback

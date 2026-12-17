@@ -186,7 +186,47 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     if (g.kind === 'block') { try { return await W.openPullRequest({ site, path: '', branch, looks: ls, revisions: W.revisionsOf((revisions || []).map((r) => ({ ...r, block: g.block }))), block: g.block, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
     try { return await W.openPullRequest({ site, path: g.pages[0] || `${base}/variants`, branch, blocks: made, looks: ls, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
 
+  // ---------- what the person wrote to sites, removed (docs/RETENTION.md, "What a person wrote to sites") ----------
+  // For a person who deletes everything of theirs and says to remove what they wrote to sites too. Asked by the extension's own options page
+  // only (never an operation a page can ask for): the list is the server's (memory/written, read here with the session), narrowed to what the
+  // page showed the person (shown); each thing is removed with the person's own tokens and nobody else's, or left with why:
+  //   a document   its preview removed, then the document deleted in DA. One that is published is left as it is (Stardust writes and removes
+  //                drafts and previews only); so is one whose state the admin service does not tell
+  //   a branch     only one the list names, named as Stardust names its own (sl-…), not the repository's own branch, whose last commit
+  //                Stardust made: its open pull requests closed, then the branch deleted
+  // Nothing is tried twice. → { sites: [{ site, documents: [{ path, removed | left }], branches: [{ branch, removed, pulls | left }] }],
+  // removed: { documents, previews, branches, pulls }, left, needs: ['adobe' | 'github'] (a token that is missing: sign in again, or give one) }
+  const ask = async (route, body = {}) => { const a = await session(); const api = await apiBase(); if (!a || !api) return { error: 'Sign in first.' };
+    try { const r = await get(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-sl-session': a.session }, body: JSON.stringify(body) }); return await r.json().catch(() => ({ error: `HTTP ${r.status}` })); }
+    catch { return { error: 'Stardust could not be reached.' }; } };
+  const OWN_BRANCH = /^sl-[A-Za-z0-9._-]{1,120}$/; const SITE_NAME = /^([a-z0-9-]+)\/([a-z0-9-]+)$/;
+  const NO_ADOBE = 'no Adobe sign-in is kept in this browser session: sign in again'; const NO_GITHUB = 'the extension has no GitHub token of yours';
+  async function removeDocument(site, d, tally) { const left = (why) => ({ path: d.path, left: why }); const e = E.edsOf(String(d?.url || ''));
+    if (!e || e.org !== site.org || e.site !== site.site || !W.pathOk(e.doc)) return left('not a page Stardust writes on this site'); const at = `/${site.org}/${site.site}`;
+    try { const st = await adobe(`${W.HLX}/status${at}/main${e.doc}`); if (st.status === 401) { tally.needs.add('adobe'); return left('your Adobe sign-in has expired: sign in again'); } if (st.status === 403) return left(`your Adobe account cannot see its state on ${site.org}/${site.site}`);
+      if (!st.ok) return left(`the admin service did not tell its state (${st.status})`); const j = await st.json().catch(() => null); if (typeof j?.live?.status !== 'number') return left('the admin service did not tell its state'); if (j.live.status === 200) return left('it is published: Stardust removes drafts only');
+      if (j.preview?.status === 200) { const un = await adobe(`${W.HLX}/preview${at}/main${e.doc}`, { method: 'DELETE' }); if (!un.ok && un.status !== 404) return left(un.status === 403 ? `your Adobe account cannot remove previews on ${site.org}/${site.site}` : `its preview could not be removed (${un.status})`); tally.removed.previews += 1; }
+      const del = await adobe(`${W.DA}/source${at}${e.doc}.html`, { method: 'DELETE' }); if (del.status === 401) { tally.needs.add('adobe'); return left('your Adobe sign-in has expired: sign in again'); }
+      if (del.status === 403) return left(`your Adobe account cannot edit ${site.org}/${site.site} in DA`); if (!del.ok && del.status !== 404) return left(`DA answered ${del.status}`); tally.removed.documents += 1; return { path: d.path, removed: true, ...(del.status === 404 ? { gone: true } : {}) }; }
+    catch (x) { if (x.code === 'no_token') { tally.needs.add('adobe'); return left(NO_ADOBE); } return left(String(x?.message || x).slice(0, 200)); } }
+  async function removeBranch(site, b, gh, tally) { const name = String(b?.branch || ''); const left = (why) => ({ branch: name, left: why }); const repo = `${site.org}/${site.site}`;
+    if (!OWN_BRANCH.test(name)) return left('not a branch named as Stardust names its own'); if (!gh) { tally.needs.add('github'); return left(NO_GITHUB); } const g = github(gh.token);
+    try { if ((await g('GET', `/repos/${repo}`)).default_branch === name) return left('it is the repository\'s own branch');
+      let head; try { head = (await g('GET', `/repos/${repo}/git/ref/heads/${name}`)).object?.sha; } catch (x) { if (x.status === 404) return { branch: name, removed: true, gone: true, pulls: 0 }; throw x; }
+      if (!head || !W.MADE_MARK.test((await g('GET', `/repos/${repo}/git/commits/${head}`)).message || '')) return left('its last commit was not made by Stardust');
+      let pulls = 0; for (const pr of await g('GET', `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${site.org}:${name}`)}`)) { if (pr?.head?.ref !== name || !Number.isInteger(pr.number)) continue; await g('PATCH', `/repos/${repo}/pulls/${pr.number}`, { state: 'closed' }); pulls += 1; }
+      await g('DELETE', `/repos/${repo}/git/refs/heads/${name}`); tally.removed.branches += 1; tally.removed.pulls += pulls; return { branch: name, removed: true, pulls }; }
+    catch (x) { if (x.status === 401) { tally.needs.add('github'); return left('your GitHub token no longer works'); } return left(x.status === 403 || x.status === 404 ? `your GitHub token cannot change ${repo}` : String(x?.message || x).slice(0, 200)); } }
+  async function removeWritten({ shown = null } = {}) { const listed = await ask('memory/written'); if (!Array.isArray(listed?.sites)) return refuse('list', listed?.error || 'Stardust did not say what you wrote to sites.');
+    const tally = { removed: { documents: 0, previews: 0, branches: 0, pulls: 0 }, needs: new Set() }; const gh = await ghToken(); const sites = [];
+    const want = Array.isArray(shown?.sites) ? new Map(shown.sites.map((x) => [String(x?.site), { docs: new Set((x?.documents || []).map((d) => String(d?.path))), branches: new Set((x?.branches || []).map((b) => String(b?.branch))) }])) : null;
+    for (const s of listed.sites.slice(0, 200)) { const m = SITE_NAME.exec(String(s?.site || '')); const w = want ? want.get(String(s?.site)) : null; if (!m || (want && !w)) continue; const site = { org: m[1], site: m[2] }; const res = { site: s.site, documents: [], branches: [] };
+      for (const d of (s.documents || []).slice(0, 400)) if (!w || w.docs.has(String(d?.path))) res.documents.push(await removeDocument(site, d, tally));
+      for (const b of (s.branches || []).slice(0, 200)) if (!w || w.branches.has(String(b?.branch))) res.branches.push(await removeBranch(site, b, gh, tally));
+      sites.push(res); }
+    return { sites, removed: tally.removed, left: sites.reduce((n, x) => n + x.documents.filter((d) => d.left).length + x.branches.filter((b) => b.left).length, 0), needs: [...tally.needs] }; }
+
   // what an operation takes from the overlay: its own arguments, checked by the operation itself
   const argsOf = (op) => ({ plan: op.plan, grant: op.grant, path: op.path, html: op.html, placed: op.placed, images: op.images, paths: op.paths, branch: op.branch, set: op.set, blocks: op.blocks, looks: op.looks, revisions: op.revisions, rules: op.rules, files: op.files, title: op.title, body: op.body });
-  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest, writeRules, writeDesign }, argsOf, adobe, github, adobeToken, ghToken, siteOf };
+  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest, writeRules, writeDesign }, argsOf, adobe, github, adobeToken, ghToken, siteOf, removeWritten };
 }
