@@ -38,23 +38,24 @@ export function dataView(pack, { blocks = [] } = {}) {
   const visits = views.filter((v) => v.visit); const VW = visits.reduce((a, v) => a + v.w, 0) || 1;
   const bounceOf = (vs) => { const w = vs.reduce((a, v) => a + v.w, 0) || 1; return vs.filter((v) => !v.clicks.length).reduce((a, v) => a + v.w, 0) / w; };
   const sum = (vs) => vs.reduce((a, v) => a + v.w, 0);
-  // the page's blocks: the ones Optel saw, in the order the page has them when given
+  // the page's blocks: the ones Optel saw, in the order the page has them when given (ties by name: the same views in any order, the same view)
   const seenAll = new Map(); for (const v of views) { for (const b of v.seen) seenAll.set(b, (seenAll.get(b) || 0) + v.w); for (const c of v.clicks) if (c.block && !seenAll.has(c.block)) seenAll.set(c.block, 0); }
-  const order = [...new Set([...blocks.filter((b) => seenAll.has(b)), ...[...seenAll.keys()].sort((a, b) => seenAll.get(b) - seenAll.get(a))])];
+  const order = [...new Set([...blocks.filter((b) => seenAll.has(b)), ...[...seenAll.keys()].sort((a, b) => seenAll.get(b) - seenAll.get(a) || a.localeCompare(b))])];
   const sections = order.slice(0, 16).map((b) => { const clicked = views.filter((v) => v.clicks.some((c) => c.block === b)); return { block: b, saw: pct((seenAll.get(b) || 0) / W) / 100, clicked: pct(sum(clicked) / W) / 100 }; });
   // the flow, over visits: where they came from → the block they first clicked in (or no click) → where that click went
-  const top = (m, n) => new Set([...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k));
+  const top = (m, n) => new Set([...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n).map(([k]) => k));
   const chW = new Map(), blW = new Map(), toW = new Map(); for (const v of visits) { const c = v.clicks[0]; chW.set(v.channel || 'unknown', (chW.get(v.channel || 'unknown') || 0) + v.w); if (c) { blW.set(c.block || 'elsewhere on the page', (blW.get(c.block || 'elsewhere on the page') || 0) + v.w); toW.set(c.to || 'this page', (toW.get(c.to || 'this page') || 0) + v.w); } }
   const chs = top(chW, 5), bls = top(blW, 6), tos = top(toW, 5); const links = new Map(); const add = (a, b, w) => { const k = `${a}\u0000${b}`; links.set(k, (links.get(k) || 0) + w); };
   for (const v of visits) { const c = v.clicks[0]; const ch = `from ${chs.has(v.channel || 'unknown') ? v.channel || 'unknown' : 'other sources'}`;
     if (!c) { add(ch, 'left without a click', v.w); continue; } const bl = `clicked in ${bls.has(c.block || 'elsewhere on the page') ? c.block || 'elsewhere on the page' : 'other blocks'}`; add(ch, bl, v.w); add(bl, `to ${tos.has(c.to || 'this page') ? c.to || 'this page' : 'other pages'}`, v.w); }
-  const flowLinks = [...links].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / VW).toFixed(4) }; }).filter((l) => l.value >= 0.005);
+  const flowLinks = [...links].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / VW).toFixed(4) }; }).filter((l) => l.value >= 0.005)
+    .sort((a, b) => b.value - a.value || a.source.localeCompare(b.source) || a.target.localeCompare(b.target));
   const flow = { nodes: [...new Set(flowLinks.flatMap((l) => [l.source, l.target]))], links: flowLinks };
   // groups: device × where the visit came from; worth a variant when big enough and behaving unlike the page as a whole
   const all = bounceOf(visits); const groups = new Map(); for (const v of visits) { const k = `${v.device}|${v.channel || 'unknown'}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); }
   const gs = [...groups].map(([k, vs]) => { const [device, channel] = k.split('|'); const share = sum(vs) / VW; const bounce = bounceOf(vs); const bw = new Map(); for (const v of vs) for (const c of v.clicks) if (c.block) bw.set(c.block, (bw.get(c.block) || 0) + v.w);
-    const topBlock = [...bw].sort((a, b) => b[1] - a[1])[0]?.[0] || null; return { key: k, device, channel, share: +share.toFixed(3), bounce: +bounce.toFixed(3), topBlock, score: share * (1 + Math.abs(bounce - all) * 3) }; })
-    .filter((g) => g.share >= 0.05).sort((a, b) => b.score - a.score);
+    const topBlock = [...bw].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] || null; return { key: k, device, channel, share: +share.toFixed(3), bounce: +bounce.toFixed(3), topBlock, score: share * (1 + Math.abs(bounce - all) * 3) }; })
+    .filter((g) => g.share >= 0.05).sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
   const worth = gs.slice(0, 3).map(({ score, ...g }) => ({ ...g, label: `${g.device === 'mobile' ? 'Phone' : 'Desktop'} visitors from ${g.channel}` }));
   const facts = { views: Math.round(pack?.byDevice ? ['mobile', 'desktop'].reduce((a, d) => a + (pack.byDevice[d]?.estViews || 0), 0) : W), days: pack?.days || null, sampled: views.length, bounce: +all.toFixed(3),
     devices: ['mobile', 'desktop'].map((d) => ({ device: d, share: pack?.byDevice?.[d]?.deviceShare ?? null })) };
@@ -66,6 +67,26 @@ export function followUpOf(groups, facts) {
   if (!groups.length) return 'Make 3 variants of this page, each testing a different idea of what visitors come for, keeping its content.';
   const one = (g) => `${g.label} (${pct(g.share)}% of visits, ${pct(g.bounce)}% leave without a click${g.topBlock ? `, most clicks in ${g.topBlock}` : ''})`;
   return `Make ${groups.length} variant${groups.length === 1 ? '' : 's'} of this page, one for each group: ${groups.map(one).join('; ')}. Across the page ${pct(facts.bounce)}% of visits leave without a click. Keep the page's content and voice; change what each group meets first and what it is offered.`;
+}
+
+// A data view the creator's browser made (the extension's background reads the pack and runs dataView: BROWSER.md, step 3), checked and
+// trimmed to dataView's shape before it is kept: its numbers in range, its names short, its labels and follow-up written here again from
+// what it holds; where the data comes from is the server's to say (`source`). Else null.
+const clip = (s, n) => String(s ?? '').slice(0, n);
+const numIn = (v, lo = 0, hi = 1e12) => (v != null && Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : null);
+const shareOf = (v) => numIn(v, 0, 1);
+const BLOCK = /^[a-z][a-z0-9-]{0,60}$/; const DEVICES = ['mobile', 'desktop'];
+export function dataViewOf(d, source = {}) {
+  if (!d || typeof d !== 'object' || !d.facts || typeof d.facts !== 'object') return null;
+  const f = d.facts; const views = numIn(f.views); const sampled = numIn(f.sampled); if (views == null || sampled == null) return null;
+  const devs = Array.isArray(f.devices) ? f.devices : [];
+  const facts = { views: Math.round(views), days: numIn(f.days, 0, 3650), sampled: Math.round(sampled), bounce: shareOf(f.bounce) ?? 0, devices: DEVICES.map((device) => ({ device, share: shareOf(devs.find((x) => x?.device === device)?.share) })) };
+  const links = (Array.isArray(d.flow?.links) ? d.flow.links : []).slice(0, 80).map((l) => ({ source: clip(l?.source, 120), target: clip(l?.target, 120), value: shareOf(l?.value) })).filter((l) => l.source && l.target && l.value);
+  const flow = { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links };
+  const sections = (Array.isArray(d.sections) ? d.sections : []).slice(0, 16).filter((x) => BLOCK.test(x?.block || '')).map((x) => ({ block: x.block, saw: shareOf(x.saw) ?? 0, clicked: shareOf(x.clicked) ?? 0 }));
+  const groups = (Array.isArray(d.groups) ? d.groups : []).slice(0, 3).filter((g) => DEVICES.includes(g?.device) && shareOf(g.share) != null).map((g) => { const channel = clip(g.channel || 'unknown', 80);
+    return { key: `${g.device}|${channel}`, device: g.device, channel, share: shareOf(g.share), bounce: shareOf(g.bounce) ?? 0, topBlock: BLOCK.test(g.topBlock || '') ? g.topBlock : null, label: `${g.device === 'mobile' ? 'Phone' : 'Desktop'} visitors from ${channel}` }; });
+  return { facts, flow, sections, groups, followUp: followUpOf(groups, facts), source: { domain: clip(source.domain, 160), path: clip(source.path, 300), mapped: !!source.mapped } };
 }
 
 // the facts a variant may cite, as plain lines for the agent

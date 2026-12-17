@@ -12,7 +12,7 @@
 // Skills plugged into Stardust Live (skills.mjs): the audiences slot, a skill pinned to a commit, what a browser sized kept as the page's data.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { skillOf, audiencesOf, clickOk, evidenceOf, skillBase } from '../src/skills.mjs';
+import { skillOf, audiencesOf, clickOk, evidenceOf, skillBase, installSkill, RUNS } from '../src/skills.mjs';
 import { signalsText } from '../src/signals.mjs';
 import { makeCtx, post, PID } from './helpers.mjs';
 
@@ -79,4 +79,33 @@ describe('skills: the evidence slot and the browser-module kind', () => {
     const r = await post(ctx, 'findings/keep', { from: 'skill', skill: 'survey-reader', findings: [FOUND(), FOUND({ id: 'f_survey03', says: 'Rates are found.' })] }); assert.equal(r.body.kept, 2);
     await post(ctx, 'variants/audiences', { data: SIZED }); await post(ctx, 'findings/keep', { from: 'skill', skill: 'survey-reader', findings: [FOUND()] });
     const fs = (await post(ctx, 'findings', {})).body.findings; assert.deepEqual(fs.filter((f) => f.kind === 'sentiment').map((f) => f.id), ['f_survey01']); assert.ok(fs.some((f) => f.kind === 'audience'), 'the audiences stay'); });
+});
+
+// The install screen (the board's Usage data panel): anyone signed in on the site adds a skill, sees the installed ones, removes one. What a
+// person knows is asked (a name, the repository, its commit, the files); what would not run is refused before it is kept
+describe('skills: installed from the install screen', () => {
+  const ev = (k) => ({ ...MOD, id: `reader-${k}`, label: `Reader ${k}` });
+  test('its id made from its name when not given, else from its repository; a browser module only where it runs (evidence)', () => {
+    const { id, ...noId } = MOD; assert.equal(skillOf(noId).id, 'survey-reader'); assert.equal(skillOf({ ...noId, label: '' }).id, 'evidence-skills');
+    assert.equal(skillOf({ ...noId, label: 'Rates: what members say!' }).id, 'rates-what-members-say');
+    assert.match(skillOf({ ...MOD, slot: 'audiences' }).error, /browser module plugs into the evidence slot/); });
+  test('one audiences skill: a new one takes the place of the one before; up to four evidence skills, the fifth refused with the ones there', () => {
+    let r = installSkill([], skillOf(SKILL), { by: 'Sam', at: 'now' }); assert.deepEqual(r.replaced, []); assert.equal(r.list[0].by, 'Sam');
+    r = installSkill(r.list, skillOf({ ...SKILL, id: 'other-cohorts' })); assert.deepEqual(r.list.map((x) => x.id), ['other-cohorts']); assert.deepEqual(r.replaced, ['homepage-cohorts']);
+    for (let i = 1; i <= RUNS.evidence; i += 1) { r = installSkill(r.list, skillOf(ev(i))); assert.equal(r.error, undefined); }
+    assert.match(installSkill(r.list, skillOf(ev(5))).error, /^A page runs up to 4 evidence skills: remove one of Reader 1, Reader 2, Reader 3, Reader 4 first\.$/);
+    const again = installSkill(r.list, skillOf({ ...ev(2), ref: '1234567' })); assert.deepEqual(again.replaced, ['reader-2'], 'the same skill at another commit takes its own place');
+    assert.equal(again.list.filter((x) => x.slot === 'evidence').length, 4); assert.equal(again.list.find((x) => x.id === 'reader-2').ref, '1234567'); });
+  test('through the routes: who installed it, the site it is for, a fifth refused, an unknown one not removed', async () => {
+    const ctx = makeCtx({}); const list = await post(ctx, 'skills', {}); assert.equal(list.body.site, 'example/demo');
+    const r = await post(ctx, 'skills/install', { skill: ev(1) }); assert.equal(r.body.installed, 'reader-1'); assert.ok(r.body.skills[0].at);
+    for (let i = 2; i <= 4; i += 1) await post(ctx, 'skills/install', { skill: ev(i) });
+    const five = await post(ctx, 'skills/install', { skill: ev(5) }); assert.equal(five.status, 409); assert.match(five.body.error, /up to 4 evidence skills/);
+    assert.equal((await post(ctx, 'skills/remove', { id: 'nope' })).status, 404); assert.equal((await post(ctx, 'skills/remove', { id: 'reader-1' })).body.skills.length, 3);
+    assert.equal((await post(ctx, 'skills/install', { skill: ev(5) })).status, 200); });
+  test('a skill is installed only when its files are there at its commit (where the browser loads them from)', async () => {
+    const asked = []; const ctx = makeCtx({}); ctx.skillFetch = async (u) => { asked.push(u); return new Response(null, { status: /size-core/.test(u) ? 404 : 200 }); };
+    const r = await post(ctx, 'skills/install', { skill: SKILL }); assert.equal(r.status, 422); assert.match(r.body.error, /size-core\.js is not there in .* at /);
+    assert.ok(asked.every((u) => u.startsWith(`https://cdn.jsdelivr.net/gh/${SKILL.repo}@${SKILL.ref}/`))); assert.equal((await post(ctx, 'skills', {})).body.skills.length, 0, 'nothing installed');
+    ctx.skillFetch = async () => { throw new Error('offline'); }; assert.match((await post(ctx, 'skills/install', { skill: SKILL })).body.error, /could not be reached/); });
 });

@@ -26,7 +26,7 @@ export function memStore(seed = {}) {
     async put(k, v) { this.puts.push(k); m.set(k, JSON.stringify(v ?? null)); } };
 }
 export function makeCtx({ seed = {}, env = {}, llm = null } = {}) {
-  return { store: memStore(seed), env, llm, assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
+  return { store: memStore(seed), env, llm, skillFetch: async () => new Response(null, { status: 200 }), assets: { json: async (p) => { throw new Error(`asset ${p} not found (test)`); } } };
 }
 export const post = (ctx, route, body = {}, extra = {}) => handle({ method: 'POST', route, body: { url: URL_ATTEND, ...body }, query: {}, ...extra }, ctx);
 
