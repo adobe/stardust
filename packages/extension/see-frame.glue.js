@@ -80,14 +80,19 @@ const API = {
 
 // ---------- the page pictured by the browser: its elements redrawn from their computed styles in an SVG, drawn on a canvas ----------
 // Close, not exact: no scrolling inside boxes, no frames inside the page, a picture another site will not share left grey.
-const INHERITED = new Set(('border-collapse border-spacing caption-side color color-scheme direction empty-cells font-family font-feature-settings font-kerning font-optical-sizing font-palette font-size font-size-adjust font-stretch font-style font-synthesis-small-caps font-synthesis-style font-synthesis-weight font-variant-alternates font-variant-caps font-variant-east-asian font-variant-emoji font-variant-ligatures font-variant-numeric font-variant-position font-variation-settings font-weight hyphenate-character hyphens image-rendering letter-spacing line-break line-height list-style-image list-style-position list-style-type overflow-wrap quotes tab-size text-align text-align-last text-anchor text-indent text-rendering text-shadow text-transform text-underline-offset text-underline-position text-wrap-mode text-wrap-style visibility white-space-collapse word-break word-spacing writing-mode text-orientation fill fill-opacity fill-rule stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width paint-order shape-rendering clip-rule color-interpolation color-interpolation-filters dominant-baseline text-decoration-skip-ink text-emphasis-color text-emphasis-position text-emphasis-style -webkit-text-fill-color -webkit-text-stroke-color -webkit-text-stroke-width -webkit-font-smoothing').split(' '));
+const INHERITED = new Set(('border-collapse border-spacing caption-side color color-scheme direction empty-cells font-family font-feature-settings font-kerning font-optical-sizing font-palette font-size font-size-adjust font-stretch font-style font-synthesis-small-caps font-synthesis-style font-synthesis-weight font-variant-alternates font-variant-caps font-variant-east-asian font-variant-emoji font-variant-ligatures font-variant-numeric font-variant-position font-variation-settings font-weight hyphenate-character hyphens image-rendering letter-spacing line-break line-height list-style-image list-style-position list-style-type overflow-wrap quotes tab-size text-align text-align-last text-anchor text-indent text-rendering text-shadow text-transform text-underline-offset text-underline-position text-wrap-mode text-wrap-style visibility white-space-collapse word-break word-spacing writing-mode text-orientation fill fill-opacity fill-rule stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width paint-order shape-rendering clip-rule color-interpolation color-interpolation-filters dominant-baseline text-decoration-skip-ink text-emphasis-color text-emphasis-position text-emphasis-style text-size-adjust -webkit-text-fill-color -webkit-text-stroke-color -webkit-text-stroke-width -webkit-font-smoothing').split(' '));
 const NOT_DRAWN = /^(transition|animation|cursor|pointer-events|will-change|scroll-|overscroll-|touch-action|user-select|caret-|resize$|speak|page-break|break-|orphans$|widows$|content-visibility|contain|container|view-transition|anchor-|position-try|position-anchor|position-area|timeline-|view-timeline|interpolate-size|app-region|field-sizing|offset-|inline-size|block-size|min-inline|max-inline|min-block|max-block|margin-inline|margin-block|padding-inline|padding-block|inset-|border-inline|border-block|border-start|border-end|overflow-inline|overflow-block|perspective-origin|transform-origin|-webkit-(?!text-fill-color|text-stroke|line-clamp|box-orient|background-clip|mask|font-smoothing))/;
+// colours that follow the text's own unless set: left unsaid when they do
+const FOLLOWS = new Set('border-top-color border-right-color border-bottom-color border-left-color outline-color column-rule-color text-decoration-color text-emphasis-color caret-color -webkit-text-fill-color -webkit-text-stroke-color'.split(' '));
 const LEFT_OUT = /^(script|style|link|meta|noscript|template|head|title|base|object|embed|audio|source|track|map|area|param|datalist|option|optgroup)$/;
 const clean = (s) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
-let PROPS = null; let blank = null; const bases = new Map();
+let PROPS = null; let COLOR = -1; let blank = null; const bases = new Map();
+// a blank page of this site's own, to ask the browser what it gives each kind of element: one with a doctype, as the copy's own page is
+// (without one, the browser's older rules apply: a text field sized by its border, for one)
+function blankPage() { if (blank?.contentDocument?.body) return; blank = document.createElement('iframe'); blank.setAttribute('aria-hidden', 'true'); blank.style.cssText = 'position:absolute;left:-9999px;top:0;width:100px;height:100px;border:0;visibility:hidden'; document.documentElement.append(blank);
+  try { const d = blank.contentDocument; const page = '<!doctype html><html><head></head><body></body></html>'; const tp = pvPolicy(blank.contentWindow); d.open(); d.write(tp ? tp.createHTML(page) : page); d.close(); } catch {} }
 // what the browser itself gives an element of this kind before any site's style: only what differs from it is written on the copy
 function baseOf(ns, tag) { const key = `${ns === XHTML ? '' : 's:'}${tag}`; if (bases.has(key)) return bases.get(key);
-  if (!blank) { blank = document.createElement('iframe'); blank.setAttribute('aria-hidden', 'true'); blank.style.cssText = 'position:absolute;left:-9999px;top:0;width:100px;height:100px;border:0;visibility:hidden'; document.documentElement.append(blank); }
   const d = blank.contentDocument; const x = d.createElementNS(ns, tag); let holder = d.body; if (ns !== XHTML && tag !== 'svg') { holder = d.createElementNS(ns, 'svg'); d.body.append(holder); }
   holder.append(x); const cs = blank.contentWindow.getComputedStyle(x); const o = PROPS.map((p) => cs.getPropertyValue(p)); (holder === d.body ? x : holder).remove(); bases.set(key, o); return o; }
 // an address as a data: one (a picture, a font), each asked once; nothing when it cannot be read from here
@@ -104,11 +109,18 @@ async function pictureOf(el) { const tag = el.localName;
   catch { return tag === 'img' ? dataOf(el.currentSrc || el.src) : ''; } }
 const textOf = (content) => { const m = /^"((?:[^"\\]|\\.)*)"$/s.exec(content); return m ? m[1].replace(/\\([0-9a-fA-F]{1,6}) ?/g, (x, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, '$1') : ''; };
 // an element's style, as what differs from the browser's own for its kind (and, for what children take from their parent, from the parent's)
-function styleOf(cs, base, plain, parent) { const vals = new Array(PROPS.length); const out = [];
-  for (let i = 0; i < PROPS.length; i += 1) { const v = cs.getPropertyValue(PROPS[i]); vals[i] = v; if (!v) continue;
-    if (INHERITED.has(PROPS[i]) && base[i] === plain[i]) { if (v !== parent[i]) out.push([PROPS[i], v]); } else if (v !== base[i]) out.push([PROPS[i], v]); }
+function styleOf(cs, base, plain, parent) { const vals = new Array(PROPS.length); const out = []; const color = cs.getPropertyValue('color');
+  for (let i = 0; i < PROPS.length; i += 1) { const p = PROPS[i]; const v = cs.getPropertyValue(p); vals[i] = v; if (!v) continue;
+    if (FOLLOWS.has(p) && base[i] === base[COLOR]) { if (v !== color) out.push([p, v]); }
+    else if (INHERITED.has(p) && base[i] === plain[i]) { if (v !== parent[i]) out.push([p, v]); } else if (v !== base[i]) out.push([p, v]); }
   return { vals, out }; }
-async function copyOf(rootEl) { PROPS ||= [...getComputedStyle(document.documentElement)].filter((p) => !p.startsWith('--') && !NOT_DRAWN.test(p)); const waits = []; const plainOf = (ns) => baseOf(ns, ns === XHTML ? 'span' : 'g');
+// Sizes and margins as they were set, not as they came out: the browser reports a width or height of "auto" as the pixels it took (a box
+// given those pixels no longer lets its children's margins through), and a margin of "auto" as the room it took, or as nothing in a flex
+// or grid box. A picture keeps its pixels (its copy is another file, of another size)
+function asSet(el, pairs, fixed) { let map = null; try { map = el.computedStyleMap(); } catch { return; } const put = (p, v) => { const at = pairs.findIndex((x) => x[0] === p); if (at >= 0) pairs[at][1] = v; else pairs.push([p, v]); };
+  for (const p of ['margin-left', 'margin-right', 'margin-top', 'margin-bottom']) if (String(map.get(p)) === 'auto') put(p, 'auto');
+  if (!fixed) for (const p of ['width', 'height']) { const v = String(map.get(p) ?? ''); if (v && !/^-?[\d.]+px$/.test(v)) put(p, v); } }
+async function copyOf(rootEl) { PROPS ||= [...getComputedStyle(document.documentElement)].filter((p) => !p.startsWith('--') && !NOT_DRAWN.test(p)); COLOR = PROPS.indexOf('color'); blankPage(); const waits = []; const plainOf = (ns) => baseOf(ns, ns === XHTML ? 'span' : 'g');
   const urls = (pairs) => { for (const pr of pairs) { if (!/url\(/.test(pr[1]) || !/^(background-image|mask-image|-webkit-mask-image|border-image-source|list-style-image)$/.test(pr[0])) continue;
     const found = [...pr[1].matchAll(/url\("?([^")]+)"?\)/g)]; waits.push(Promise.all(found.map((m) => dataOf(m[1]))).then((ds) => { let k = 0; pr[1] = pr[1].replace(/url\("?([^")]+)"?\)/g, () => { const d = ds[k]; k += 1; return d ? `url("${d}")` : 'none'; }); })); } };
   const write = (node, pairs) => { node.__pairs = pairs; };
@@ -116,13 +128,15 @@ async function copyOf(rootEl) { PROPS ||= [...getComputedStyle(document.document
     const cs = getComputedStyle(el); if (cs.display === 'none') return null;
     const as = !html ? tag : /^(img|canvas|video)$/.test(tag) ? 'img' : /^(iframe|html|body|select)$/.test(tag) ? 'div' : tag; const out = document.createElementNS(ns, as);
     const { vals, out: pairs } = styleOf(cs, baseOf(ns, as), plainOf(ns), parentVals || plainOf(ns)); urls(pairs); write(out, pairs);
+    asSet(el, pairs, !html ? tag !== 'svg' : /^(img|canvas|video|iframe|input|textarea|select)$/.test(tag));
     if (!html) for (const a of el.attributes) { if (!/^(class|style)$/.test(a.name) && !/^on/i.test(a.name)) try { out.setAttributeNS(a.namespaceURI, a.name, clean(a.value)); } catch {} }
     else { for (const a of ['colspan', 'rowspan', 'dir', 'start', 'type', 'open', 'placeholder', 'checked', 'disabled']) if (el.hasAttribute(a)) out.setAttribute(a, clean(el.getAttribute(a)));
       if (as === 'img') { out.setAttribute('alt', ''); waits.push(pictureOf(el).then((d) => { if (d) out.setAttribute('src', d); else pairs.push(['background-color', '#e6e6e6']); })); return out; }
       if (tag === 'input') { out.setAttribute('value', clean(el.value)); return out; } if (tag === 'textarea') { out.textContent = clean(el.value); return out; }
       if (tag === 'select') { out.textContent = clean(el.selectedOptions?.[0]?.textContent || ''); return out; } if (tag === 'iframe') return out; }
     const pseudo = (ps) => { const pc = getComputedStyle(el, ps); const content = pc.content; if (!content || content === 'none' || content === 'normal' || pc.display === 'none') return null;
-      const sp = document.createElementNS(XHTML, 'span'); const st = styleOf(pc, baseOf(XHTML, 'span'), plainOf(XHTML), vals); urls(st.out); write(sp, st.out); const t = textOf(content); if (t) sp.textContent = clean(t); return sp; };
+      const pic = /^url\("?([^")]+)"?\)$/.exec(content); const sp = document.createElementNS(XHTML, pic ? 'img' : 'span'); const st = styleOf(pc, baseOf(XHTML, pic ? 'img' : 'span'), plainOf(XHTML), vals); urls(st.out); write(sp, st.out);
+      if (pic) { sp.setAttribute('alt', ''); waits.push(dataOf(pic[1]).then((d) => { if (d) sp.setAttribute('src', d); })); } else { const t = textOf(content); if (t) sp.textContent = clean(t); } return sp; };
     const before = html ? pseudo('::before') : null; if (before) out.append(before);
     for (const n of el.childNodes) { if (n.nodeType === 3) { if (n.data) out.append(document.createTextNode(clean(n.data))); } else if (n.nodeType === 1) { const k = walk(n, vals); if (k) out.append(k); } }
     const after = html ? pseudo('::after') : null; if (after) out.append(after); return out; };

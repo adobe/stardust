@@ -43,6 +43,8 @@ export const BLOCKS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><ti
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
+  // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
+  if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there
