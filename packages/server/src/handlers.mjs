@@ -33,13 +33,14 @@ import { readInput, decide, WHERE } from './intake.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION } from './friction.mjs';
 import { BLOCK_PAGES } from './block-evidence.mjs';
+import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
-import { cleanHtml, cleanCss, cleanOps, browserChecked, timed } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
 // reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
@@ -1029,7 +1030,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}) };
     const records = await siteRecords(ctx, page, url); const answers = {}; for (const r of records) if (r.action === 'question' && r.key && r.answer && !answers[r.key]) answers[r.key] = r.answer;
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
-    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
+    // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
+    const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
+    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     return ok(out || { act: { output: 'changed-page', text: input.text, parts: input.parts, assumed: [] } }); }
   // the brief an action on this page gets (records.mjs briefText; action: variants | new-page | block | comment, with block or blocks) and the
@@ -1127,6 +1130,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     await mem.saveFindings(at.pid, { site, replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); await ctx.store.put(at.pages, { pages, views, at: now() }); return ok({ kept: list.length, pages }); }
   // a block's code saved (Save code on its board: the extension's background, or this deployment's own route): where (its branch, its pull
   // request), who wrote it; its new looks and revisions recorded saved (action block). A new look is for authors to apply: no page changed
+  // a revision's behaviour drawn on the drafts before its code is saved: the same replay the block's module will run (site-write.mjs), checked
+  // as that code is, given as a script for the drafts' frames (they are the site's own pages, in the creator's browser)
+  if (route === 'block/replay') { const block = String(body.block || ''); if (!BLOCK_NAME.test(block)) return err('A block, by its name.'); const ops = Array.isArray(body.ops) ? body.ops.slice(0, 200) : [];
+    const bad = timed(ctx, 'codeFindings', () => codeFindings({ revisions: [{ block, ops }] })); if (bad.length) return err(`This behaviour cannot be drawn or saved: ${bad.slice(0, 3).join('; ')}.`, 400);
+    return ok({ js: replaySnippet(block, ops) }); }
   if (route === 'block/written') { const site = url ? siteOf(url, ctx.profiles) : null; const block = String(body.block || ''); if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
     if (typeof body.branch !== 'string' || !/^sl-[a-z0-9-]{1,60}$/.test(body.branch)) return err('The block\'s branch (sl-…).'); const pr = typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr) ? body.pr : null;
     const via = body.via === 'browser' ? 'browser' : 'server'; const key = `blockcode:${site}:${block}`; await ctx.store.put(key, { branch: body.branch, ...(pr ? { pr } : {}), via, at: now() });

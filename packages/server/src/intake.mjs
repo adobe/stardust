@@ -91,6 +91,8 @@ export const RULES = [
       : ask('new-page-path', 'Where should the new page go?', [{ title: under(c.base, slugOf(i.parts.intent || i.text)), sub: 'Under this page', act: { output: 'new-page', path: under(c.base, slugOf(i.parts.intent || i.text)) } }, { title: `/${slugOf(i.parts.intent || i.text)}`, sub: 'At the top of the site', act: { output: 'new-page', path: `/${slugOf(i.parts.intent || i.text)}` } }])) },
   { id: 'new-block', says: 'A new block asked for: made on its board.',
     when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true }) },
+  { id: 'named-block', says: 'One of the site\'s blocks named, with words for every page that uses it: a change of that block, on its board.',
+    when: (i, s, c) => !!namedBlock(i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.text, c.blocks) }) },
   { id: 'board-block', says: 'On a block\'s board, a request is about that block (its looks, its directions).',
     when: (i, s) => s.where === 'board-block', then: (i, s) => act('block', i, s, { block: s.selected?.name || null }) },
   { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',
@@ -111,6 +113,11 @@ export const RULES = [
     when: () => true, then: (i, s) => act('changed-page', i, s) },
 ];
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+// an existing block of the site named ("the cards block", "the discover more block") with words for its every use ("everywhere", "on every
+// page", "wherever it is used", "all of them"): that block. ctx.blocks: the site's block names (its map). A new block is the rule above's
+const BLOCK_REACH = /\beverywhere\b|\b(?:on|across|in) (?:every|each|all(?: the)?) pages?\b|\ball (?:the )?pages\b|\bwherever (?:it(?:'s| is)|they(?:'re| are)) used\b|\b(?:every|each|all(?: the)?) (?:instances?|ones?|of them)\b|\bsite-?wide\b/i;
+export function namedBlock(text, blocks = []) { const t = String(text || ''); if (!BLOCK_REACH.test(t) || NEW_BLOCK.test(t)) return null;
+  for (const b of [...(blocks || [])].sort((x, y) => y.length - x.length)) { const words = b.replace(/-/g, '[ -]'); if (new RegExp(`\\b${words}\\s+blocks?\\b`, 'i').test(t)) return b; } return null; }
 
 // The decision for one input: the first rule that applies. answers: the creator's earlier answers by question key (memory), given as
 // { [key]: { id, title, act } }: a question asked before is not asked again; its answer's act is taken, and said. A question's key may also

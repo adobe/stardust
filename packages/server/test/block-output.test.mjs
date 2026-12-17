@@ -91,4 +91,20 @@ describe('a block\'s code', () => {
     const pr = await openPullRequest({ site, path: '', branch: r.branch, looks, revisions, block: 'cards', pages: ['/c', '/b'], gh: gh(asked) }); assert.ok(pr.pr);
     const body = asked.find(([m, p]) => m === 'POST' && p.endsWith('/pulls'))[2]; assert.match(body.title, /^The cards block:/); assert.match(body.body, /A new look is for authors to apply: no page's document is changed/); assert.match(body.body, /main--demo--example\.aem\.page\/c/);
     const bad = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', css: '@import url(x.css);' }], block: 'cards', gh: gh([]) }); assert.equal(bad.status, 400); });
+
+  test('a revision\'s behaviour: replayed in the block\'s own module after its decorate(), checked; refused with why where it cannot be written; the same replay for the drafts', async () => {
+    const site = { org: 'example', site: 'demo', ref: 'main' }; files['blocks/cards/cards.js'] = "export default function decorate(block) {\n  block.classList.add('ready');\n}\n";
+    const ops = [{ op: 'script', js: "block.querySelectorAll('li').forEach((li) => { const a = li.querySelector('a'); if (a) li.addEventListener('click', () => a.click()); });" }, { op: 'attr', target: ':scope li', set: { 'data-tap': 'card' } }];
+    assert.deepEqual(codeFiles({ revisions: [{ block: 'cards', css: '', ops }] }), ['blocks/cards/cards.js']);
+    const asked = []; const r = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', css: '', ops, note: 'Whole card taps' }], block: 'cards', gh: gh(asked) }); assert.equal(r.branch, 'sl-block-cards', JSON.stringify(r));
+    const js = asked.find(([, p]) => p.endsWith('/git/trees'))[2].tree.find((f) => f.path === 'blocks/cards/cards.js').content;
+    assert.match(js, /^function decorate\(block\) \{\n  block\.classList\.add\('ready'\);/); assert.match(js, /const SL_SCRIPTS = \[/); assert.match(js, /export default async function decorateWithChanges\(block\) \{\n  await decorate\(block\);\n  slApply\(block, SL_OPS, "cards"\);/);
+    assert.match(asked.find(([m, p]) => m === 'POST' && p.endsWith('/git/commits'))[2].message, /a new behaviour of cards/);
+    delete files['blocks/cards/cards.js']; let no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops }], block: 'cards', gh: gh([]) }); assert.equal(no.status, 409); assert.match(no.error, /no module \(blocks\/cards\/cards\.js\)/);
+    files['blocks/cards/cards.js'] = 'const x = 1;\n'; no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops }], block: 'cards', gh: gh([]) }); assert.match(no.error, /no default export function/);
+    files['blocks/cards/cards.js'] = 'export default function decorate(b) {}\n'; no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops: [{ op: 'script', js: 'eval(location.hash)' }] }], block: 'cards', gh: gh([]) }); assert.equal(no.status, 400);
+    no = await writeCode({ site, path: '', branchName: 'block cards', revisions: [{ block: 'cards', ops: [{ op: 'insert', parent: ':scope', html: '<img src=x onerror=alert(1)>' }] }], block: 'cards', gh: gh([]) }); assert.match(no.error, /markup that runs/);
+    delete files['blocks/cards/cards.js'];
+    const ctx = makeCtx({ seed: {} }); const ok = await post(ctx, 'block/replay', { block: 'cards', ops }); assert.match(ok.body.js, /slApply\(b, SL_OPS, "cards"\); b\.setAttribute\('data-sl-replayed', ''\)/);
+    assert.equal((await post(ctx, 'block/replay', { block: 'cards', ops: [{ op: 'script', js: 'document.cookie' }] })).status, 400); });
 });

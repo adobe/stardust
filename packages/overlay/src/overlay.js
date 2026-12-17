@@ -1826,6 +1826,10 @@
     if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
       pvHandTo(a.text, { n: a.n }); return true; }
     if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
+    // an existing block named for every page that uses it: its own board, the request sent there (the block output); on that board already,
+    // today's path takes it. A new block: a new block's board
+    if (a.output === 'block' && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
+      u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
     if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
     if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
     return false; }
@@ -5265,8 +5269,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const own = proposals().filter((p) => p.reach?.block === block && /^(block|variant)$/.test(p.reach.level) && shownOf(p) && !seen.has(p.id)).map((p) => ({ proposalId: p.id, block, level: p.reach.level, ...(p.reach.look ? { look: p.reach.look } : {}), ops: p.ops, note: p.note }));
     const mine = [...site, ...own]; const style = (c) => (c.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
     const looks = mine.filter((c) => c.look?.class).map((c) => ({ block, class: c.look.class, css: style(c), js: (c.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n'), note: c.look.note || c.note || '' }));
-    const revisions = mine.filter((c) => !c.look?.class && (c.level === 'block' || c.reach?.level === 'block')).map((c) => ({ block, id: c.proposalId, css: style(c), note: c.note || '' })).filter((r) => r.css);
-    return { looks, revisions }; }
+    // a revision's DOM changes and behaviours: planned as a version's are (sitePlan: relative to the block, a behaviour as its block's), for its
+    // module; what cannot be planned refuses the save, with why, rather than being left out
+    const refused = []; const opsOf = (c) => { if (!(c.ops || []).some((o) => o.op !== 'style')) return [];
+      try { const pl = sitePlan({ patches: [{ id: c.proposalId, ops: c.ops, reach: { level: 'block', block } }] }); for (const l of pl.left || []) refused.push(`${c.note || 'a revision'}: ${l}`); return pl.code?.[block]?.ops || []; }
+      catch (e) { refused.push(`${c.note || 'a revision'}: its behaviour could not be read (${String(e?.message || e).slice(0, 80)})`); return []; } };
+    const revisions = mine.filter((c) => !c.look?.class && (c.level === 'block' || c.reach?.level === 'block')).map((c) => { const ops = opsOf(c); return { block, id: c.proposalId, css: style(c), ...(ops.length ? { ops } : {}), note: c.note || '' }; }).filter((r) => r.css || r.ops);
+    return { looks, revisions, refused: [...new Set(refused)] }; }
   // Before its code is saved (decision 22): drawn on the pages it changes most (the most viewed that use it), as drafts: each page in a frame
   // of this site with the change on (a new look put on the block's instances there, as an author would), checked on a desktop and on a phone
   // (the gate's measures). Then Save code: its branch and pull request, written by the extension's background once the person says yes in
@@ -5278,21 +5287,27 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>Save code</button></div>`;
     const box = d.querySelector('.cvs-pages'), log = d.querySelector('.np-log'), go = d.querySelector('[data-cs=save]'); const say = (h) => { const li = document.createElement('li'); li.innerHTML = h; log.append(li); };
     d.querySelector('[data-cs=cancel]').onclick = close; d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
-    const found = []; if (!pages.length) say('No other page of the site is known to use it: checked here only.');
+    const found = []; const rep = []; if (!pages.length) say('No other page of the site is known to use it: checked here only.');
+    // its behaviour, as the block's module will run it (block/replay: the same replay, checked as the code is), drawn on each draft
+    const ops = code.revisions.flatMap((r) => r.ops || []); const replay = ops.length ? await api('block/replay', { block, ops }).catch((e) => ({ error: String(e?.message || e) })) : null;
+    if (replay?.error) { say(`Its behaviour cannot be drawn: ${esc(replay.error)}`); code.refused.push(replay.error); }
     for (const p of pages) { const fig = document.createElement('figure'); fig.innerHTML = `<div class="cvs-fr"></div><figcaption>${esc(cvPageName(p))}<small>checking…</small></figcaption>`; box.append(fig);
-      const r = await cvDraftOn(fig.querySelector('.cvs-fr'), p, block, code).catch((e) => ({ error: String(e?.message || e) })); if (!XR.cvSave) return;
+      const r = await cvDraftOn(fig.querySelector('.cvs-fr'), p, block, code, replay?.js || '').catch((e) => ({ error: String(e?.message || e) })); if (!XR.cvSave) return; rep.push({ page: p, replayed: r.replayed || 0 });
       fig.querySelector('small').textContent = r.error ? `not drawn: ${r.error}` : r.findings.length ? `${r.findings.length} to look at` : r.instances ? `${r.instances} instance${r.instances === 1 ? '' : 's'}, desktop and phone: nothing broken` : 'the block is not on it now';
       found.push(...(r.findings || [])); }
-    for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found }; // for tests
+    for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found, replayed: rep }; // for tests
+    if (code.refused.length) { say(`Its code cannot be saved: ${esc(code.refused.slice(0, 3).join('; '))}.`); go.textContent = 'Cannot be saved'; return; }
     go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
   // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
-  async function cvDraftOn(holder, path, block, code) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
+  async function cvDraftOn(holder, path, block, code, js = '') { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
     await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
     const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
     const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
+    // the revision's behaviour running on the instances, as the block's module will run it after decorate()
+    if (js) { const sc = doc.createElement('script'); sc.textContent = js; doc.body.append(sc); await pause(400); }
     const findings = []; for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); }
     fr.style.width = '1440px'; await pause(300); try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
-    return { instances: inst.length, findings: [...new Set(findings)] }; }
+    return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings: [...new Set(findings)] }; }
   async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
@@ -5811,7 +5826,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       // opened from a part of the page: on that instance (its variant, its content)
       { const at = Number.parseInt(new URLSearchParams(location.search).get('sl-at') ?? '', 10); const el = Number.isInteger(at) ? cvRendered(CV.id)[at] : null; const k = el ? v.b.instances.findIndex((x) => x.live === el) : -1; if (k >= 0) CV.picked = [k]; }
       cvBar(); cvDocs();
-      track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); return; }
+      track('canvas', { block: CV.id, virtual: true, variants: v.b.instances.length }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow();
+      // handed from a page's request naming this block for every page (act or ask): sent here as the block output, once, then out of the address
+      { const ask = (new URLSearchParams(location.search).get('sl-ask') || '').trim().slice(0, 2000); if (ask) { try { const u = new URL(location.href); u.searchParams.delete('sl-ask'); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } catch {}
+        track('canvas', { handed: true, block: CV.id }); await cvKnown().catch(() => null); if (!forwardedOut) await askHere(ask, []); } }
+      return; }
     if (!r?.blocks) { toast('The components did not load.', 5000); return; } CV.data = r; CV.navReload?.();
     if (!CV.id) { cvBar(); cvBlockList(); cvDocs(); CV.navDraw?.(); track('canvas', { list: true }); return; }
     CV.b = r.blocks[CV.id]; if (!CV.b) { cvBar(); toast(`No component “${CV.id}”.`, 5000); return; }
