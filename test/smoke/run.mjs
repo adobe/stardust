@@ -227,6 +227,33 @@ async function demo(browser) {
       await page.waitForFunction(() => document.querySelector('.sl-pg-know .sl-pv-files span:not(.pending) button.as'), null, { timeout: 15000 });
       const as = () => page.evaluate(() => document.querySelector('.sl-pg-know .sl-pv-files button.as')?.textContent); if ((await as()) !== 'evidence') throw new Error(`the chip says ${await as()}`);
       await page.evaluate(() => document.querySelector('.sl-pg-know .sl-pv-files button.as').click()); await page.waitForFunction(() => document.querySelector('.sl-pg-know .sl-pv-files button.as')?.textContent === 'content', null, { timeout: 5000 }); });
+    // evidence skills on their own install screen, in the Usage data panel (DESIGNER.md, decided 1 and 2): an address pasted fills in the
+    // repository, its commit and its module; Install waits for them, saying why; the skill is listed with what it brings, then removed; back to
+    // the usage data, read again. Skills belong to an Edge Delivery site: this page is served here, so its address goes to the server as one's
+    await step('evidence skills: added on their own screen in the Usage data panel, listed, removed', async () => {
+      const EDS = 'https://main--smoke--owner.aem.page/blocks'; const shot = (k) => page.screenshot({ path: path.join(OUT, `skills-${k}.png`) });
+      await page.route(`${API}/api/skills**`, (rt) => rt.continue({ postData: JSON.stringify({ ...JSON.parse(rt.request().postData() || '{}'), url: EDS }) }));
+      try {
+        if (await page.locator('.sl-cv-nav.shut').count()) { await page.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click(); await page.waitForFunction(() => !document.querySelector('.sl-cv-nav').classList.contains('shut')); }
+        const nav = page.locator('.sl-cv-nav'); await nav.locator('.sl-pg-skills .sk-open').waitFor({ timeout: 10000 }); await nav.locator('.sl-pg-skills .sk-open').scrollIntoViewIfNeeded(); await shot('0-panel');
+        await nav.locator('.sl-pg-skills .sk-open').click(); await nav.locator('.sl-pg-install:not([hidden]) .sk-add').waitFor({ timeout: 5000 });
+        if ((await nav.locator('.hd b').innerText()) !== 'Evidence skills' || !(await nav.locator('.hd .back').isVisible()) || await nav.locator('.ls').isVisible()) throw new Error('the install screen is not in the panel\'s place');
+        const go = nav.locator('.sk-go'); if (!(await go.isDisabled()) || (await go.getAttribute('data-tip')) !== 'Fill in the repository, its commit and its module first') throw new Error(`Install before anything is filled: ${await go.getAttribute('data-tip')}`);
+        await shot('1-empty');
+        await nav.locator('input[name="repo"]').fill('https://github.com/owner/smoke-skills/blob/abcdef1/skills/survey/run.js'); await nav.locator('input[name="repo"]').press('Tab');
+        const vals = await nav.locator('.sk-add input').evaluateAll((l) => Object.fromEntries(l.map((i) => [i.name, i.value])));
+        if (vals.repo !== 'owner/smoke-skills' || vals.ref !== 'abcdef1' || vals['file-module'] !== 'skills/survey/run.js') throw new Error(`the pasted address filled in ${JSON.stringify(vals)}`);
+        await nav.locator('input[name="label"]').fill('Survey reader'); if (await go.isDisabled()) throw new Error('Install stays disabled'); await shot('2-filled');
+        await go.click(); await nav.locator('.sk-list li', { hasText: 'Survey reader' }).waitFor({ timeout: 5000 });
+        const row = await nav.locator('.sk-list li').first().innerText(); if (!/Evidence · owner\/smoke-skills at abcdef1/.test(row)) throw new Error(`listed as ${row}`);
+        if (!/Installed Survey reader/.test(await nav.locator('.sk-msg').innerText())) throw new Error('not said'); if (await nav.locator('input[name="repo"]').inputValue()) throw new Error('the form was not cleared');
+        await shot('3-installed');
+        await nav.locator('.sk-seg [data-as="audiences"]').click(); const files = await nav.locator('.sk-add input[name^="file-"]').evaluateAll((l) => l.map((i) => i.name));
+        if (files.join() !== 'file-client,file-size,file-rules') throw new Error(`an audiences skill asks for ${files}`); await nav.locator('.sk-seg [data-as="evidence"]').click();
+        await nav.locator('[data-rm="survey-reader"]').click(); await nav.locator('.sk-have .muted', { hasText: 'None yet' }).waitFor({ timeout: 5000 });
+        await nav.locator('.hd .back').click(); await nav.locator('.ls').waitFor({ timeout: 5000 }); if ((await nav.locator('.hd b').innerText()) !== 'Usage data') throw new Error('not back to the usage data');
+        await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1);
+      } finally { await page.unroute(`${API}/api/skills**`); } });
     // a page whose flow is the redesign from a direction: an add-on set up before its comments are loaded is told when they are (ready), once,
     // before the direction card, which still opens after it. Keep this step last: its init script stays on the page for every later load
     // the gate compares like with like: findings keyed by kind and element, never numbers or words; a carousel's track is not a spill, a
