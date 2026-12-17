@@ -1796,11 +1796,16 @@
   async function dsDrafts(el, note = '') { if (!el) return; const r = await api('design/drafts', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !el.isConnected) return; const list = r.drafts || [];
     const when = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } }; const named = (id) => list.find((x) => x.id === id)?.name;
     let versions = []; if (DSD.open) versions = (await api('design/draft', { id: DSD.open }).catch(() => null))?.versions || [];
+    // a draft's coverage in words (core coverage.mjs): what the board's icons sum up
+    let cov = null; if (DSD.cov) cov = (await api('design/draft/coverage', { id: DSD.cov }).catch(() => null))?.coverage || null;
+    const covHtml = (c) => { if (!c) return '<p class="np-note">Its coverage is not known yet.</p>'; const n = c.counts; const look = c.rows.flatMap((r) => r.cells.flatMap((x) => [...(x.decorated === false ? [`${r.type}, ${x.block}: not decorated by the site's code`] : []), ...(x.findings || []).map((f) => `${r.type}, ${x.block}: ${f}`)]));
+      return `<ol class="np-log"><li><b>${n.measured} of ${n.cells}</b> blocks on the page types measured${c.measuredOn ? ` (version ${c.measuredOn})` : ''}${n.measured < n.cells ? ': open its board to measure them' : ''}</li>${c.uncovered.length ? `<li>On no page type: ${esc(c.uncovered.join(', '))}</li>` : ''}
+        ${c.system.map((f) => `<li>The system: ${esc(f.says)}</li>`).join('')}${look.slice(0, 20).map((x) => `<li>${esc(x)}</li>`).join('')}${look.length > 20 ? `<li>and ${look.length - 20} more</li>` : ''}</ol>`; };
     el.innerHTML = `<h2>Redesign</h2><p class="np-note">A draft design system: a copy of this one to change in Stardust, shared by everyone working on the site, with its own versions, until someone with GitHub access pushes it to a design branch. The site itself stays as it is.</p>
       ${r.error ? `<p class="np-note">${esc(r.error)}</p>` : ''}${note ? `<p class="np-note">${esc(note)}</p>` : ''}
       ${list.length ? `<ul class="np-drafts">${list.slice().reverse().map((x) => `<li data-id="${esc(x.id)}"><div><b>${esc(x.name)}</b><span class="np-note">${sysProject() === x.id ? 'open · ' : ''}version ${x.version} · ${esc(x.by || '')}, ${esc(when(x.at))}${x.from && named(x.from) ? ` · an alternative to ${esc(named(x.from))}` : ''}</span></div>
-        <div class="np-acts"><button type="button" class="go" data-dr="board">Open its board</button><button type="button" data-dr="alt">An alternative</button><button type="button" data-dr="versions">${DSD.open === x.id ? 'Hide versions' : 'Versions'}</button><button type="button" data-dr="rm">${DSD.sure === x.id ? 'Remove it' : 'Remove'}</button></div>
-        ${DSD.open === x.id ? `<ol class="np-log">${versions.map((v) => `<li><b>${v.n}</b> ${esc(v.note || '')} <span>· ${esc(v.by || '')}, ${esc(when(v.at))}</span>${v.n === x.version ? '' : ` <button type="button" data-v="${v.n}">Bring back</button>`}</li>`).join('')}</ol>` : ''}</li>`).join('')}</ul>` : ''}
+        <div class="np-acts"><button type="button" class="go" data-dr="board">Open its board</button><button type="button" data-dr="alt">An alternative</button><button type="button" data-dr="versions">${DSD.open === x.id ? 'Hide versions' : 'Versions'}</button><button type="button" data-dr="cov">${DSD.cov === x.id ? 'Hide coverage' : 'Coverage'}</button><button type="button" data-dr="rm">${DSD.sure === x.id ? 'Remove it' : 'Remove'}</button></div>
+        ${DSD.cov === x.id ? covHtml(cov) : ''}${DSD.open === x.id ? `<ol class="np-log">${versions.map((v) => `<li><b>${v.n}</b> ${esc(v.note || '')} <span>· ${esc(v.by || '')}, ${esc(when(v.at))}</span>${v.n === x.version ? '' : ` <button type="button" data-v="${v.n}">Bring back</button>`}</li>`).join('')}</ol>` : ''}</li>`).join('')}</ul>` : ''}
       <div class="np-acts"><label class="np-path"><input type="text" value="" placeholder="Its name: a direction in a few words" aria-label="The redesign's name"></label><button type="button" class="go" data-dr="new">Start a redesign</button></div>`;
     const go = async (route, b, said) => { const x = await api(route, b).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; track('redesign', { draft: route.split('/').pop(), ok: !x?.error });
       if (x?.need === 'empty') { DSD.empty = true; return dsDrafts(el, `${x.error} Start a redesign again to begin from nothing.`); } return dsDrafts(el, x?.error ? `Not done: ${x.error}` : said); };
@@ -1809,6 +1814,7 @@
       li.querySelector('[data-dr=board]').onclick = () => { track('redesign', { open: true }); location.href = sysHref(id); };
       li.querySelector('[data-dr=alt]').onclick = () => go('design/draft/new', { name: `${x.name}, an alternative`, from: id }, `An alternative to ${x.name}: a copy to change on its own.`);
       li.querySelector('[data-dr=versions]').onclick = () => { DSD.open = DSD.open === id ? null : id; dsDrafts(el); };
+      li.querySelector('[data-dr=cov]').onclick = () => { DSD.cov = DSD.cov === id ? null : id; track('redesign', { coverage: true }); dsDrafts(el); };
       li.querySelector('[data-dr=rm]').onclick = () => { if (DSD.sure !== id) { DSD.sure = id; dsDrafts(el); setTimeout(() => { if (DSD.sure === id) { DSD.sure = null; if (el.isConnected) dsDrafts(el); } }, 4000); return; } DSD.sure = null; go('design/draft/remove', { id }, `${x.name} removed.`); };
       li.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => go('design/draft/restore', { id, version: Number(b.dataset.v) }, `Version ${b.dataset.v} of ${x.name} brought back, as a new version.`); }); }); }
   window.__slDrafts = { draw: (el) => dsDrafts(el) }; // for tests
@@ -5166,7 +5172,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
      descendants one page per page type (decision 17) and the site's blocks, each drawn by the site in a frame with the draft's CSS after its
      own; the project's other drafts are sibling system nodes below the root (each opens its own board). A change to the draft redraws every
      node at once (the CSS swapped in each frame). A request here is for the draft (act or ask's project rule), written into it as a version. */
-  const RP = { d: null, files: {}, css: '', types: [], blocks: [], sibs: [], sibFiles: new Map(), els: new Map(), h: {}, loading: 0 };
+  const RP = { d: null, files: {}, css: '', types: [], blocks: [], sibs: [], sibFiles: new Map(), els: new Map(), h: {}, loading: 0, cov: new Map(), coverage: null };
   const sysSite = () => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\./.exec(location.hostname); return m ? `${m[2]}/${m[1]}` : location.hostname; };
   // the project open for this site in this browser (the board last opened): a request naming the design system on a page goes to it
   const sysProject = () => { if (CV.system) return CV.system; try { const v = localStorage.getItem(`sl:project:${sysSite()}`) || ''; return /^ds_[a-z0-9]{6,40}$/.test(v) ? v : null; } catch { return null; } };
@@ -5182,14 +5188,41 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // when the server has none yet (crawled in this tab, as the page's board does)
   async function sysLoad() { let r = await api('design/draft/board', { id: CV.system }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.draft && !r.mapped && BR) { await pvSiteRead().catch(() => null); r = await api('design/draft/board', { id: CV.system }).catch(() => r); }
-    if (!r?.draft) { RP.d = null; return; } sysTake(r); RP.types = r.pageTypes || []; RP.blocks = (r.blocks || []).filter((b) => b.where.length).slice(0, 24);
+    if (!r?.draft) { RP.d = null; return; } sysTake(r); api('design/draft/coverage', { id: CV.system }).then((c) => { if (c?.coverage && RP.d && c.coverage.version === RP.d.version) { RP.coverage = c.coverage; bdRender(); cvBar(); } }).catch(() => {}); RP.types = r.pageTypes || []; RP.blocks = (r.blocks || []).filter((b) => b.where.length).slice(0, 24);
     const l = await api('design/drafts', {}).catch(() => null); RP.sibs = (l?.drafts || []).filter((x) => x.id !== CV.system).slice(-4);
     await Promise.all(RP.sibs.map(async (x) => { const f = await api('design/draft', { id: x.id }).catch(() => null); if (f?.files) RP.sibFiles.set(x.id, f.files); })); }
+  // ---------- coverage (core coverage.mjs): every block on every page type drawn with the draft, measured and pictured, checked in code ----------
+  // a node's state from its blocks' cells: being measured, to look at (the checks' words in its tooltip), or covered
+  function covState(cells) { if (!cells) return { state: 'drawn' }; const all = cells.filter(Boolean); const k = all.length; if (!k) return { state: 'drawn', tip: 'Drawn with the draft design system' };
+    if (all.some((c) => !c.measured)) return { state: 'drawn', tip: `Drawn with the draft; measuring its ${k} block${k === 1 ? '' : 's'}` };
+    const said = all.flatMap((c) => [...(c.decorated === false ? [`the ${c.block} block was not decorated by the site's code`] : []), ...(c.findings || [])]);
+    return said.length ? { state: 'review', tip: `${said.length} to look at: ${said[0].slice(0, 90)}${said.length > 1 ? '…' : ''}` } : { state: 'approved', tip: `Covered: ${k} block${k === 1 ? '' : 's'} drawn with the draft, checks pass` }; }
+  // (a tooltip is a line: the counts here, each check's words on the node it is about; the system's own in the dialog's coverage)
+  function covRoot() { const c = RP.coverage; if (!c) return { state: 'system' }; const n = c.counts; const parts = [`Coverage: ${n.measured} of ${n.cells} blocks measured`];
+    if (n.findings) parts.push(`${n.findings} to look at`); if (n.system) parts.push(`${n.system} in the system itself`); if (n.uncovered) parts.push(`${n.uncovered} block${n.uncovered === 1 ? '' : 's'} on no page type`);
+    return { state: n.findings || n.system || n.uncovered ? 'review' : n.measured === n.cells ? 'approved' : 'system', tip: parts.join(' · ') }; }
+  // a frame's blocks measured as drawn (decorated, nothing spilling, text readable on its ground): one cell per block, the first of each name
+  function covMeasure(el, n, fr) { let doc = null; try { doc = fr?.contentDocument; } catch {} if (!doc?.body) return; const seen = new Set();
+    for (const b of doc.querySelectorAll('main [data-block-name]')) { const name = b.dataset.blockName; if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(name || '') || seen.has(name) || b.closest('.sl-sys-off') || /^(section-)?metadata$/.test(name)) continue;
+      if (n.kind === 'sblock' && name !== n.block) continue; seen.add(name); const r = b.getBoundingClientRect(); const decorated = b.dataset.blockStatus === 'loaded' && !b.dataset.failed;
+      const found = measureArea(b, name).filter((x) => !/was not decorated/.test(x)).map((x) => x.replace(/^[^:]+:\s*/, ''));
+      RP.cov.set(`${n.kind === 'ptype' ? n.type.name : ''}|${name}`, { type: n.kind === 'ptype' ? n.type.name : null, block: name, w: Math.round(r.width), h: Math.round(r.height), decorated, pictured: true, findings: found }); }
+    // a block the site's map says the page has, not drawn on it: said, so nothing is left unmeasured
+    const want = n.kind === 'ptype' ? n.type.blocks || [] : [n.block];
+    for (const b of want) if (!seen.has(b) && !/^(section-)?metadata$/.test(b)) RP.cov.set(`${n.kind === 'ptype' ? n.type.name : ''}|${b}`, { type: n.kind === 'ptype' ? n.type.name : null, block: b, w: 0, h: 0, decorated: true, pictured: true, findings: [`the ${b} block is not drawn on ${n.kind === 'ptype' ? 'the example page' : 'its page'}`] });
+    covPost(); }
+  // what was measured, sent with the version it was measured on; the board's states drawn from the answer
+  const covPost = () => { clearTimeout(covPost.t); covPost.t = setTimeout(async () => { if (!CV.system || !RP.d) return; const version = RP.d.version;
+    const r = await api('design/draft/coverage', { id: CV.system, version, cells: [...RP.cov.values()] }).catch(() => null); if (forwardedOut || !r?.coverage || RP.d.version !== version) return; RP.coverage = r.coverage; bdRender(); cvBar(); }, 600); };
+  // after a change: every frame measured again (live or pictured), for the new version
+  function covAgain() { RP.cov.clear(); RP.coverage = RP.coverage ? { ...RP.coverage, rows: RP.coverage.rows.map((x) => ({ ...x, cells: x.cells.map((c) => ({ ...c, measured: false })) })), blocks: [] } : null;
+    setTimeout(() => { for (const [id, el] of RP.els) { const n = bdNode(id); const fr = el._live?.dataset.ready ? el._live : el._still; if (n && fr) covMeasure(el, n, fr); } }, 500); }
   function sysTake(r) { RP.d = r.draft; RP.files = r.files || {}; RP.css = r.cssText || ''; }
   function sysModel() { const rid = `system:${CV.system}`; if (!RP.d) return [{ id: rid, kind: 'system', sys: true, name: 'A redesign', parent: null, state: 'system' }];
     const o = location.origin; const out = [{ id: rid, kind: 'system', sys: true, name: RP.d.name, parent: null, state: 'system' }];
-    for (const t of RP.types) out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: t.name, url: `${o}${t.example}`, type: t, parent: rid, state: 'drawn' });
-    for (const b of RP.blocks) out.push({ id: `sblock:${b.name}`, kind: 'sblock', sys: true, name: cvWords(b.name), block: b.name, url: `${o}${b.where[0]}`, parent: rid, state: 'drawn' });
+    for (const t of RP.types) out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: t.name, url: `${o}${t.example}`, type: t, parent: rid, ...covState(RP.coverage?.rows.find((r) => r.type === t.name)?.cells) });
+    for (const b of RP.blocks) out.push({ id: `sblock:${b.name}`, kind: 'sblock', sys: true, name: cvWords(b.name), block: b.name, url: `${o}${b.where[0]}`, parent: rid, ...covState(RP.coverage ? [RP.coverage.blocks.find((c) => c.block === b.name) || { block: b.name }].map((c) => ({ ...c, measured: !!c.w || !!c.findings })) : null) });
+    Object.assign(out[0], covRoot());
     for (const x of RP.sibs) out.push({ id: `system:${x.id}`, kind: 'system', sys: true, sibling: true, draftId: x.id, name: x.name, parent: null, state: 'system' });
     return out; }
   // the specimens of a system: its colours, its type, its sizes, its blocks' looks and states, drawn from its tokens and contracts
@@ -5238,13 +5271,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // a frame drawn: the draft's CSS after the site's own (kept last as the site's styles load), and a block's frame shows that block alone
   function sysCssIn(doc, still = false) { if (!doc?.head) return; let st = doc.getElementById('sl-draft-css'); if (!st) { st = doc.createElement('style'); st.id = 'sl-draft-css'; doc.head.append(st); }
     st.textContent = RP.css.replace(/(^|\n):root \{/g, '$1html:root {'); if (still) return; if (!doc._slKeep) { doc._slKeep = new MutationObserver(() => { const s = doc.getElementById('sl-draft-css'); if (s && s !== doc.head.lastElementChild) doc.head.append(s); }); doc._slKeep.observe(doc.head, { childList: true }); } }
-  async function sysFrame(el, n, fr) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc) return; sysCssIn(doc); fr.dataset.ready = '1';
-    if (n.kind === 'sblock') { let b = null; for (let i = 0; i < 40 && !b; i += 1) { b = doc.querySelector(`main .${CSS.escape(n.block)}[data-block-status="loaded"], main .${CSS.escape(n.block)}.block`); if (!b) await pause(250); } if (!b) { el.classList.add('failed'); return; }
+  async function sysFrame(el, n, fr) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc) return; sysCssIn(doc);
+    if (n.kind === 'sblock') { let b = null; for (let i = 0; i < 40 && !b; i += 1) { b = doc.querySelector(`main .${CSS.escape(n.block)}[data-block-status="loaded"], main .${CSS.escape(n.block)}.block`); if (!b) await pause(250); } if (!b) { el.classList.add('failed'); RP.cov.set(`|${n.block}`, { type: null, block: n.block, w: 0, h: 0, decorated: false, pictured: false, findings: [`the ${n.block} block is not drawn on its page`] }); covPost(); fr.dataset.ready = '1'; return; }
       const iso = doc.createElement('style'); iso.id = 'sl-sys-iso'; iso.textContent = 'header,footer,.sl-sys-off{display:none!important} main{padding:0!important;margin:0!important} body{min-height:0!important}'; doc.head.append(iso);
       const sec = b.closest('main > *'); for (const x of doc.querySelectorAll('main > *')) if (x !== sec) x.classList.add('sl-sys-off'); const keep = b.closest('main > * > *'); if (sec) for (const x of sec.children) if (x !== keep) x.classList.add('sl-sys-off');
       // (a block's frame at most a screen tall: the board's grid takes its rows from its tallest node)
       await pause(400); RP.h[n.id] = Math.min(pvVh(), Math.max(80, Math.ceil((sec || b).getBoundingClientRect().height + 2))); sysCssIn(doc); }
-    else await pause(600); cvLayout(); }
+    else await pause(600); cvLayout(); try { covMeasure(el, n, fr); } catch (e) { console.warn('[stardust live] coverage', n.id, e?.message || e); }
+    fr.dataset.ready = '1'; /* (ready once measured: only then may it be pictured) */ }
   // the project's board laid out: the system on the left, its other directions under it; to its right the page types, then the blocks, each a
   // grid of SYS_COLS columns (the same gaps as the board's), so a site's many blocks stay a few rows, not a column
   const SYS_COLS = 6;
@@ -5256,12 +5290,12 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const w = BD_W.root, W = pvW(), k = w / W; const h = n.kind === 'ptype' ? pvVh() : (RP.h[n.id] || 300); el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(h * k))}px`;
     box.querySelectorAll('iframe').forEach((f) => { f.style.width = `${W}px`; f.style.height = `${h}px`; f.style.transform = `scale(${k})`; }); el._k = k; }
   // the draft changed: every node drawn again with it, at once (its CSS swapped in every frame, its specimens drawn again)
-  function sysApply(r) { if (!r?.draft) return; sysTake(r); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} } bdRender(); cvBar(); }
+  function sysApply(r) { if (!r?.draft) return; const changed = r.draft.version !== RP.d?.version; sysTake(r); if (changed) covAgain(); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} } bdRender(); cvBar(); }
   // a request in the project: the changes it makes, written into the draft (one model call, design/draft/ask), then drawn
   async function sysAsk(text) { if (!text || forwardedOut) return; track('redesign', { ask: true }); toast('Stardust is changing the draft…', 60000);
     const r = await api('design/draft/ask', { id: CV.system, text }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.error) { toast(`Not changed: ${r.error}`, 6000); return; } if (r.changed) sysApply(r); toast(r.say || (r.changed ? 'Changed.' : 'Nothing changed.'), 6000); }
-  window.__slSystem = { change: async (changes, note = '') => { const r = await api('design/draft/change', { id: CV.system, changes, note }).catch((e) => ({ error: String(e?.message || e) })); if (!r?.error) sysApply(r); return r; }, get state() { return CV.system ? { id: CV.system, version: RP.d?.version, nodes: BD.model.map((n) => ({ id: n.id, kind: n.kind, name: n.name, sibling: !!n.sibling })), types: RP.types } : null; } }; // for tests
+  window.__slSystem = { change: async (changes, note = '') => { const r = await api('design/draft/change', { id: CV.system, changes, note }).catch((e) => ({ error: String(e?.message || e) })); if (!r?.error) sysApply(r); return r; }, get state() { return CV.system ? { id: CV.system, version: RP.d?.version, nodes: BD.model.map((n) => ({ id: n.id, kind: n.kind, name: n.name, sibling: !!n.sibling, state: n.state, tip: n.tip || '' })), types: RP.types, coverage: RP.coverage, here: [...RP.cov.keys()], frames: [...RP.els.values()].map((el) => (el._live ? (el._live.dataset.ready ? 'live' : 'loading') : el._still ? 'still' : el.classList.contains('failed') ? 'failed' : '-')).join('') } : null; } }; // for tests
   function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? BD_W.phone : BD_W.root; const k = w / W;
     const h = n.kind === 'making' ? (PV.h[n.key] || PV.h.original || vh) : el.dataset.top ? vh : (PV.h[n.key] || vh); const shown = PG.first ? Math.min(h, vh) : h;
     el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(shown * k))}px`; box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; el._fold = Math.round(vh * k);
@@ -5292,7 +5326,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // a node's type: a block, a new block's direction (a block too), a variant (of a block, or of a direction)
   const bdIcon = (n) => { if (CV.system) return n.kind === 'ptype' ? 'page' : n.kind === 'sblock' ? 'block' : 'style'; if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
-    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
+    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
     lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span>${n.state === 'making' ? '' : `<button type="button" class="full" aria-label="View at 100%" data-tip="View at 100%">${bdSvg('full')}</button>`}<span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
     lbl.querySelector('.full')?.addEventListener('pointerdown', (e) => e.stopPropagation());
     lbl.querySelector('.full')?.addEventListener('click', (e) => { e.stopPropagation(); BD.touched = true; bdRealSize(n.id); bdApply(); bdSettled(); track('board', { zoom: 'node-real' }); });
@@ -5756,7 +5790,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const crumbs = [`<a class="sl-cv-back" href="${esc(back.path)}" title="${esc(tab && back === from ? `Back to ${back.title}: its tab (this one closes)` : `Back to ${back.title}`)}">${esc(back.title)}</a>`];
     let name = '', count = '';
     if (CV.system) { crumbs.length = 0; crumbs.push(`<a class="sl-cv-back" href="${esc(sysBack())}" title="Back to the page">${esc(cvPageName(location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'))}</a>`, '<span>Redesign</span>');
-      name = RP.d?.name || 'A redesign'; const t = BD.model.filter((x) => x.kind === 'ptype').length, b = BD.model.filter((x) => x.kind === 'sblock').length; count = RP.d ? [`version ${RP.d.version}`, `${t} page type${t === 1 ? '' : 's'}`, `${b} block${b === 1 ? '' : 's'}`].join(' · ') : 'Reading the draft…'; }
+      name = RP.d?.name || 'A redesign'; const t = BD.model.filter((x) => x.kind === 'ptype').length, b = BD.model.filter((x) => x.kind === 'sblock').length; const look = (RP.coverage?.counts.findings || 0) + (RP.coverage?.counts.system || 0);
+      count = RP.d ? [`version ${RP.d.version}`, `${t} page type${t === 1 ? '' : 's'}`, `${b} block${b === 1 ? '' : 's'}`, ...(look ? [`${look} to look at`] : [])].join(' · ') : 'Reading the draft…'; }
     else if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
       const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, making = all.length - vs.length;

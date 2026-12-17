@@ -44,6 +44,7 @@ import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachmen
 import { scopeOps } from './scope.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, draftBrief, askAnswerOf } from './draft.mjs';
 import { pageTypesOf } from './pagetypes.mjs';
+import { coverageOf, cellOf } from './coverage.mjs';
 import { designOf, designFor, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
@@ -1052,6 +1053,13 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         const rec = await siteRecord(ctx.store, url).catch(() => null); const pt = pageTypesOf({ context, site: rec }); const where = rec?.where || {}; const comps = Object.keys(d.files).filter((f) => /^components\/[a-z0-9-]+\.json$/.test(f)).map((f) => f.slice(11, -5));
         const names = [...new Set([...Object.keys(where).filter((n) => !/^(section-)?metadata$/.test(n)), ...comps])].sort();
         return ok({ ...shown(d), pageTypes: pt.types, pageTypesFrom: pt.from, blocks: names.map((name) => ({ name, design: comps.includes(name), where: (where[name] || []).slice(0, 30) })), mapped: !!rec }); }
+      // the draft on its coverage (coverage.mjs): every page type's blocks, measured as drawn on the board (cells posted with the version they
+      // were measured on), the site's blocks on no page type, and the system's own checks; with cells, kept first (the board's own measure)
+      if (route === 'design/draft/coverage') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404);
+        if (Array.isArray(body.cells)) { const v = Number(body.version); if (!Number.isInteger(v) || v < 1 || v > d.version) return err('Measured on no version of this draft.', 400);
+          await drafts.saveCoverage(site, id, { version: v, at: now(), cells: body.cells.slice(0, 600).map(cellOf).filter(Boolean) }); }
+        let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
+        const where = rec?.where || {}; return ok({ coverage: coverageOf({ draft: d, types: pageTypesOf({ context, site: rec }).types, siteBlocks: Object.keys(where).filter((n) => !/^(section-)?metadata$/.test(n) && where[n]?.length), measured: await drafts.coverage(site, id) }) }); }
       // a request in the project (act or ask's design-system reach, the project open): one model call answers the changes, written as a version
       if (route === 'design/draft/ask') { const text = clip(String(body.text || '').trim(), 4000); if (!text) return err('Say what you would like.'); if (!ctx.llm) return err('The project needs the model (no model key on this server).', 503);
         const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404); let answer;

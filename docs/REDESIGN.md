@@ -71,6 +71,26 @@ Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, 
   answers the changes as JSON in the shapes above, written as one version with every change's checks, then drawn; a question or an unclear
   request changes nothing and says what it needs. Its record: action `design-system`.
 
+## Coverage
+
+Every block on every page type, drawn with the draft, measured and pictured, so nothing is left in the old design; and checks in code, never
+a model's reading (`packages/server/src/coverage.mjs`, `design/draft/coverage`, the project's board).
+
+- **The cells**: each page type's blocks (its example's, from the site's map), one cell each. The board measures them where they are drawn
+  (a frame drawn live once, with the draft's CSS): each block decorated by the site's code, nothing spilling out sideways, its text readable
+  on its ground (WCAG: 4.5:1, 3:1 for large text), its size as drawn; a block the map lists and the page does not draw is said. The cells go
+  to the server with the version they were measured on (kept per draft: a newer version's measure is never replaced by an older one's); a
+  change makes a new version, and every frame (live or pictured) is measured again for it. Blocks folded away (a closed accordion) have no
+  size.
+- **The system's own**, from the draft's files: its components' text on their ground (`DESIGN.md`'s front matter: `textColor` on
+  `backgroundColor`, references resolved through its colours or its tokens), the colours they name that it does not define, and the
+  stylesheets it adds against its own shapes (the corners and lifts `DESIGN.md` gives each role: `roleFindings`).
+- **Not covered**: the site's blocks on no page type's example.
+- **Shown** as states, never as findings on the board: each page type's and block's state icon (covered: approved; something to look at:
+  needs review; being measured: draft), its words in the icon's tooltip (one line: how many, the first); the system node's state sums it up
+  (measured, to look at, in the system itself, on no page type); the top bar counts what there is to look at. The words in full are in the
+  menu's Design system: each draft's Coverage lists the counts, the system's own checks, the blocks on no page type and each thing to look at.
+
 ## Still to come
 
-Coverage, pages migrated as drafts, and the push to a design branch with the approved examples and the prompt for the whole-site run.
+Pages migrated as drafts, and the push to a design branch with the approved examples and the prompt for the whole-site run.
