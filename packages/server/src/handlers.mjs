@@ -1334,7 +1334,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
     const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
-    const issues = threads.filter((t) => t.kind === 'issue' && t.fix && !t.resolved && ['red', 'yellow'].includes(t.status) && t.fixText).map((t) => ({ id: t.sourceId || t.id, title: t.title, fix: t.fixText, text: t.entries?.[0]?.text || '', selector: t.selector || '' }));
+    // (an issue is pinned to its section: the read that found it kept which block that section holds)
+    const reads = await Promise.all(['mobile', 'desktop'].map((d) => ctx.store.get(`optelread:${sp(ctx, pid)}:${d}`).catch(() => null))); const blockAtSel = (t) => reads[(t.device || 'mobile') === 'desktop' ? 1 : 0]?.sections?.find((x) => x.sel && x.sel === t.selector)?.block || '';
+    const issues = threads.filter((t) => t.kind === 'issue' && t.fix && !t.resolved && ['red', 'yellow'].includes(t.status) && t.fixText).map((t) => ({ id: t.sourceId || t.id, title: t.title, fix: t.fixText, text: t.entries?.[0]?.text || '', selector: t.selector || '', block: blockAtSel(t) }));
     const usable = findings.filter((f) => f.kind !== 'outcome'); const actions = actionsOf(usable, { pid: page.id, page: pathOf(url), outcomes: findings.filter((f) => f.kind === 'outcome'), intents, issues, route: routeOf });
     if (route === 'define/actions') { const f0 = usable.find((f) => f.kind === 'traffic'); return ok({ actions, traffic: f0 ? clip(f0.says, 300) : '', declined: intents.filter((i) => i.status === 'declined').length }); }
     // the ticked ones: an action of the list, in the person's words (says), on the side they chose (forced), if they did
