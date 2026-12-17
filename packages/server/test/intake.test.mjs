@@ -96,6 +96,13 @@ describe('act or ask: memory makes it ask less', () => {
     assert.equal(a.act.output, 'changed-page'); assert.match(a.act.text, /\(The creator chose: calmer\.\)$/); });
 });
 
+describe('what was assumed, in the comment it was sent to', () => {
+  test('a reply sent with what act or ask assumed keeps it in the thread, after the request and before the answer', async () => {
+    const ctx = makeCtx({ seed: { 'threads:u_main_demo_example_aem_page_attend': [{ id: 't_a', kind: 'designer', selector: 'main', label: 'Page', createdAt: 'x', entries: [] }] } });
+    await post(ctx, 'reply', { threadId: 't_a', text: 'Make the hero calmer', assumed: 'one draft of this page, not variants' });
+    const t = (await ctx.store.get('threads:u_main_demo_example_aem_page_attend'))[0]; assert.deepEqual(t.entries.map((e) => [e.author, e.text, e.assumed || false]), [['designer', 'Make the hero calmer', false], ['stardust', 'Assumed: one draft of this page, not variants.', true]]); });
+});
+
 describe('ask/route', () => {
   test('a path the site does not have (404) is asked about; one that cannot be fetched (a login) is not', async () => {
     const was = globalThis.fetch; globalThis.fetch = async (u) => new Response('', { status: /pricing/.test(u) ? 404 : 401 });

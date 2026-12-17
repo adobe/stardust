@@ -1298,7 +1298,10 @@ async function reply(ctx, page, body) {
   const shown = (pk?.refs || []).map((r) => { const e = listed.find((x) => x.id === r.id) || r; return r.kind === 'file' ? { id: r.id, label: r.label, host: '', thumb: r.thumb || '', file: r.mime || 'file' } : { id: r.id, label: e.label, host: e.live?.host && !e.live.miss ? e.live.host : e.source.host, thumb: e.thumb }; });
   // a review Stardust asked for itself (it looks at what it made): kept in the thread as such, not as the designer's words
   const review = reviewOf(body.review);
-  t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}), ...(review ? { review: true } : {}) }); await saveThreads(ctx, pid, threads);
+  t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}), ...(review ? { review: true } : {}) });
+  // what act or ask assumed to send it here (intake.mjs), said in the thread before the answer: kept where the work is, and undoable there
+  if (typeof body.assumed === 'string' && body.assumed.trim()) t.entries.push({ id: mkId('e'), author: 'stardust', text: `Assumed: ${clip(body.assumed.trim(), 300)}.`, at: now(), assumed: true });
+  await saveThreads(ctx, pid, threads);
   if (refs.length) { const r = await stardustReply(ctx, page, body, t, threads, text, refs); return r.stream ? { stream: (async function* () { yield { type: 'agent', agent: 'stardust' }; yield* r.stream; })() } : r; }
   // Who answers: OpTel when the question is about visitors (this page or anywhere on the site; needs the site's key here),
   // Stardust for the rest. @OpTel / @Stardust decide; otherwise a short model call (already made by the overlay via `route`, else here).

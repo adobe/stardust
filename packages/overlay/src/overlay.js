@@ -1750,10 +1750,10 @@
     ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') return xrAskBarClose(); if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; e.preventDefault(); if (XR.q && askTyped(ta.value)) { ta.value = ''; grow(); return; } go(); });
     xl.append(b); XR.bar = b; $('.ask')?.classList.add('on'); grow(); track('ask-bar', {}); if (!xrAskRun()) ta.focus({ preventScroll: true }); }
   // the request as today: a comment on the page (the block in view on its board), its first message the words
-  async function askHere(v, refs, { reach = null } = {}) { const b = XR.bar; const ta = b?.querySelector('textarea'); const grow = () => { if (ta) { ta.style.height = 'auto'; xrAskBarScope(); xrAskBarPlace(); } };
+  async function askHere(v, refs, { reach = null, assumed = '' } = {}) { const b = XR.bar; const ta = b?.querySelector('textarea'); const grow = () => { if (ta) { ta.style.height = 'auto'; xrAskBarScope(); xrAskBarPlace(); } };
       track('ask-bar', { sent: true }); const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null;
       // whatever stops the request before it is under way, the words are never lost: in the bar, with what went wrong, or in the card's box
-      try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach; await reply(t, v, refs, { routed: true }); } }
+      try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach; await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
       catch (er) { console.warn('[stardust live] ask', er); track('ask-bar', { failed: String(er?.message || er).slice(0, 120) }); const msg = String(er?.message || er).slice(0, 160);
         if (b && XR.bar === b) { b.insertAdjacentHTML('afterbegin', `<p class="err">${bdSvg('alert')}<span>The request did not go: ${esc(msg)}.</span></p>`); ta.value = v; S.attach[XB.id] = refs; grow(); ta.focus({ preventScroll: true }); return; }
         toast(`The request did not go: ${msg}. Your words are in the card: send them again.`, 7000); }
@@ -1787,7 +1787,7 @@
   // the output a changed page takes today (intake.mjs changedPagePath: the changed-page step fills it): one variant on the page's board,
   // else a change in a comment on the page
   const ACT_CHANGED_PAGE = async (a, o) => { if (a.via === 'variants' && CV.page) { pvRun({ text: a.text, from: o.selected?.kind === 'variant' ? o.selected.id : null, refs: o.refs, n: 1, parts: a.parts }); askSaid(a, 'Making one draft of the page'); return true; }
-    askSaid(a, 'A change to this page, in a comment on it'); await askHere(a.text, o.refs); return true; };
+    await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; };
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
   async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
     if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
@@ -1796,7 +1796,7 @@
       const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', a.text); if (a.n) u.searchParams.set('sl-n', String(a.n)); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
     if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
     if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
-    if (a.output === 'design-system') { if (CV.on) return false; askSaid(a, 'A change on this page first'); await askHere(a.text, o.refs); return true; }
+    if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
     return false; }
   window.__slActOrAsk = { route: askRoute, act: xrAct, question: (q) => xrQuestion(q, () => {}) }; // for tests
   window.addEventListener('pointerdown', (e) => { if (XR.bar && !e.composedPath().some((x) => x === XR.bar || x?.classList?.contains?.('ask') || (CV.on && (x?.classList?.contains?.('sl-cv-stage') || x?.classList?.contains?.('sl-bd-tools') || x?.classList?.contains?.('sl-bd-menu'))))) xrAskBarClose(); }, true);
@@ -2231,7 +2231,7 @@
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
     const made = CV.on ? [] : [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const madeHere = new Set(); // looks (their class) and made blocks ('*') this run made: looked at once it is over
-    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
+    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
