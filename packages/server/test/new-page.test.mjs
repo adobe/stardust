@@ -78,8 +78,9 @@ describe('a new page is a draft until it is saved', () => {
   test('written: where, recorded on the page as made last and given back with its draft; an address that is not one is refused', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [made()] } });
     assert.equal((await post(ctx, 'page/written', { threadId: 't_n', href: 'javascript:x()' })).status, 400);
-    const r = await post(ctx, 'page/written', { threadId: 't_n', href: 'https://main--site--org.aem.page/about/team', branch: 'sl-np-team' }); assert.equal(r.status, 200);
-    const e = (await stored(ctx))[0].entries.find((x) => x.id === 'e_p2'); assert.equal(e.newPage.written.url, 'https://main--site--org.aem.page/about/team'); assert.equal(e.newPage.written.branch, 'sl-np-team');
+    assert.equal((await post(ctx, 'page/written', { threadId: 't_n', href: 'https://main--site--org.aem.page/about/team' })).status, 400, 'another site\'s address'); assert.equal((await post(ctx, 'page/written', { threadId: 't_n', href: 'https://main--demo--example.aem.page/about' })).status, 400, 'another path than the new page\'s');
+    const r = await post(ctx, 'page/written', { threadId: 't_n', href: 'https://main--demo--example.aem.page/about/team', branch: 'sl-np-team' }); assert.equal(r.status, 200);
+    const e = (await stored(ctx))[0].entries.find((x) => x.id === 'e_p2'); assert.equal(e.newPage.written.url, 'https://main--demo--example.aem.page/about/team'); assert.equal(e.newPage.written.branch, 'sl-np-team');
     assert.equal((await stored(ctx))[0].entries.find((x) => x.id === 'e_p1').newPage.written, undefined);
-    assert.equal((await post(ctx, 'page/draft', { threadId: 't_n' })).body.written.url, 'https://main--site--org.aem.page/about/team'); });
+    assert.equal((await post(ctx, 'page/draft', { threadId: 't_n' })).body.written.url, 'https://main--demo--example.aem.page/about/team'); });
 });

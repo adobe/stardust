@@ -94,9 +94,9 @@ describe('records for every action: variants', () => {
     const now = new Map(fold(recs).map((c) => [c.on, c.status])); assert.equal(now.get(`variant:${members.path}`), 'saved'); assert.equal(now.get(`variant:${plain.path}`), 'discarded'); assert.equal(now.get('look:hero:member-welcome'), 'taken-back');
     // Save code: the set's branch kept (it was lost before), and its looks and blocks saved
     const set2 = (await (async () => { const ctx2 = { ...makeCtx({ seed: { [THREADS_KEY]: [], ...USAGE } }), db: nodeDb(':memory:') }; withEngine(ctx2, VARIANTS); const s = (await variantsRun(ctx2)).at(-1).set;
-      const w = await post(ctx2, 'variants/written', { setId: s.id, urls: {}, code: true, branch: 'variants-attend-set-1', pr: 'https://github.com/example/demo/pull/7' }); return { w, recs: await recordsOf(ctx2) }; })());
-    assert.equal(set2.w.body.sets.at(-1).branch, 'variants-attend-set-1'); assert.equal(set2.w.body.sets.at(-1).pr, 'https://github.com/example/demo/pull/7');
-    assert.deepEqual(set2.recs.find((r) => r.step === 'save').changes.map((c) => [c.on, c.status, c.why]), [['look:hero:member-welcome', 'saved', 'its code on variants-attend-set-1']]); });
+      const w = await post(ctx2, 'variants/written', { setId: s.id, urls: {}, code: true, branch: 'sl-attend-set-1', pr: 'https://github.com/example/demo/pull/7' }); return { w, recs: await recordsOf(ctx2) }; })());
+    assert.equal(set2.w.body.sets.at(-1).branch, 'sl-attend-set-1'); assert.equal(set2.w.body.sets.at(-1).pr, 'https://github.com/example/demo/pull/7');
+    assert.deepEqual(set2.recs.find((r) => r.step === 'save').changes.map((c) => [c.on, c.status, c.why]), [['look:hero:member-welcome', 'saved', 'its code on sl-attend-set-1']]); });
   test('a discard is never a dislike: its why is only the creator\'s words when they give them, and the brief says what a discard means', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [], ...USAGE } }); withEngine(ctx, VARIANTS); const set = (await variantsRun(ctx)).at(-1).set;
     await post(ctx, 'variants/remove', { setId: set.id, slug: 'plain', why: 'the talks are not ready yet' });
