@@ -56,8 +56,10 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
   const plain = (p) => `${origin}${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
   // (an answer from somewhere else, a login page the site redirected to, is no page of the site)
   const text = async (u) => { try { const r = await get(u, { signal: AbortSignal.timeout(8000) }); if (!r.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; return r.text(); } catch { return null; } };
-  let paths = [];
-  const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { paths = (JSON.parse(qi).data || []).map((r) => r.path).filter((p) => typeof p === 'string'); } catch {} }
+  let paths = []; const templates = {};
+  // (the query index's template column, where the site has one: a page type's first source after the design system's own, pagetypes.mjs)
+  const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { const rows = (JSON.parse(qi).data || []).filter((r) => typeof r?.path === 'string'); paths = rows.map((r) => r.path);
+    for (const r of rows) if (typeof r.template === 'string' && r.template.trim()) templates[r.path] = r.template.trim().slice(0, 60); } catch {} }
   if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin ? u.pathname : null; } catch { return null; } }).filter(Boolean); }
   const pages = []; const seen = new Set();
   if (paths.length) { const pick = paths.filter((p) => !/^\/(nav|footer|fragments)\b/.test(p)).slice(0, MAX_PAGES);
@@ -68,14 +70,14 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
       const got = await Promise.all(batch.map((p) => text(plain(p))));
       for (const [k, h] of got.entries()) { if (!h) continue; pages.push({ path: batch[k], html: h }); for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], origin); if (u.origin !== origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; }
         if (/\.[a-z0-9]{2,5}$/i.test(p) || seen.has(p) || queue.includes(p)) continue; queue.push(p); } } } }
-  return usageRecordOf(pages);
+  return usageRecordOf(pages, templates);
 }
 // the site's record from its pages' authored markup ({ path, html }), read by the server or, for a site behind a login, by the creator's browser
 // where: the pages each block is on (30 at most, in the order read): for a canvas to draw a block that is not on the page it is opened on, and
 // the pages a block's evidence is read on (block-evidence.mjs, the most viewed of them)
-export function usageRecordOf(pages) { const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path)); const where = {};
+export function usageRecordOf(pages, templates = {}) { const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path)); const where = {};
   for (const x of own) for (const b of new Set(blocksIn(x.html).map((y) => y.name))) { const w = where[b] ||= []; if (w.length < 30) w.push(x.path); }
-  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), where, at: new Date().toISOString() }; }
+  return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), where, ...(Object.keys(templates).length ? { templates } : {}), at: new Date().toISOString() }; }
 
 // A site's record as a browser sends it (BROWSER.md, "The site's map": crawled in one person's browser, kept a day for everyone on the site):
 // checked and trimmed to the shape usageRecordOf makes, every string clipped, every list capped; null when it is no record
@@ -93,7 +95,8 @@ export function usageRecordCheck(r) {
     items: (Array.isArray(c.items) ? c.items : []).slice(0, 24).map((it) => ({ block: str(it?.block, 120), title: str(it?.title, 140), label: str(it?.label, 60), text: str(it?.text, 220), href: str(it?.href, 400), img: imgIn(it?.img) })).filter((it) => it.img && it.href),
     pictures: (Array.isArray(c.pictures) ? c.pictures : []).map(imgIn).filter(Boolean).slice(0, 8) }));
   const where = {}; for (const [name, ps] of Object.entries(r.where || {}).slice(0, 200)) if (BLOCK.test(name) && Array.isArray(ps)) where[name] = ps.filter((p) => PATH.test(p || '')).slice(0, 30);
-  return { pages: int(r.pages, MAX_PAGES * 2), usage, content, where, at: new Date().toISOString(), by: 'browser' };
+  const templates = {}; for (const [p, t] of Object.entries(r.templates && typeof r.templates === 'object' ? r.templates : {}).slice(0, MAX_PAGES * 2)) if (PATH.test(p) && typeof t === 'string' && t.trim()) templates[p] = str(t.trim(), 60);
+  return { pages: int(r.pages, MAX_PAGES * 2), usage, content, where, ...(Object.keys(templates).length ? { templates } : {}), at: new Date().toISOString(), by: 'browser' };
 }
 
 // the usage of a page's site, from the store when read in the last day

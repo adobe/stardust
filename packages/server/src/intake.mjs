@@ -22,7 +22,7 @@
 // The entry points are shortcuts, not gates: where the input came from (scope.where) is where the rules start, never where they stop.
 
 export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system'];
-export const WHERE = ['page', 'board-page', 'board-block', 'comment'];
+export const WHERE = ['page', 'board-page', 'board-block', 'board-system', 'comment'];
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
 
@@ -84,12 +84,14 @@ const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(
 // does not have], base: the page's path }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
 export const RULES = [
   { id: 'define', says: 'Asked what to improve, or data brought with no intent: the opportunities its findings show, for the creator to choose from.',
-    when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
+    when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'board-system' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
   { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',
     when: (i) => i.signals.question, then: (i, s) => act('answer', i, s) },
   { id: 'unread', says: 'A page of the site it cannot read: asked which one, or go on without it.',
     when: (i, s, c) => (c.unread || []).length > 0,
     then: (i, s, c) => ask('unread', `I cannot read ${c.unread[0]} on this site. Which page did you mean?`, [...(c.near || []).slice(0, 2).map((p) => ({ title: p, sub: 'Use this page', again: true, fix: { path: c.unread[0], to: p } })), { id: 'without', title: 'Go on without it', sub: 'Use what this page has', again: true }]) },
+  { id: 'project', says: 'On a redesign project\'s board, a request is for its draft design system (design-system reach): written into the draft.',
+    when: (i, s) => s.where === 'board-system', then: (i, s) => act('design-system', i, s, { draft: s.project || null }) },
   { id: 'new-page', says: 'A new page asked for: made where its path says; with no path, asked where (a suggested path first).',
     when: (i) => i.signals.newPage,
     then: (i, s, c) => (i.signals.path ? act('new-page', i, s, { path: i.signals.path })
@@ -105,8 +107,9 @@ export const RULES = [
     then: (i, s) => { const [a, b] = i.signals.competing; return ask('competing', `${cap(a)}, or ${b}?`, [{ title: 'Both, as two variants', sub: 'To compare them', act: { output: 'variants', n: 2 } }, { title: cap(a), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: a } }, { title: cap(b), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: b } }]); } },
   { id: 'variants', says: 'Variants asked for (a count, or the word): made as drafts of the page (or of the variant selected).',
     when: (i) => i.signals.variants || i.signals.n != null, then: (i, s) => act('variants', i, s, { n: i.signals.n, from: s.selected?.kind === 'variant' ? s.selected.id : null }, [i.signals.n ? '' : 'one variant for each intent in what you gave']) },
-  { id: 'system', says: 'The site\'s design system named (tokens, every page): made for every page, in the site\'s shared styles.',
-    when: (i) => i.signals.system, then: (i, s) => act('design-system', i, s, { via: 'comment' }, ['made on this page first: its card takes it to every block of its kind; the design system itself is changed with the redesign project']) },
+  { id: 'system', says: 'The site\'s design system named (tokens, every page): for the redesign project open, written into its draft; else made for every page, in the site\'s shared styles, this page first.',
+    when: (i) => i.signals.system, then: (i, s) => (s.project ? act('design-system', i, s, { draft: s.project }, ['for the redesign you have open: written into its draft design system, the site untouched'])
+      : act('design-system', i, s, { via: 'comment' }, ['made on this page first: its card takes it to every block of its kind; the design system itself is changed with the redesign project'])) },
   { id: 'element', says: 'A part of the page pointed at (a comment, a selection): the change is for it.',
     when: (i, s) => s.where === 'comment' || s.selected?.kind === 'element', then: (i, s) => act('element', i, s, { selector: s.selected?.selector || null }) },
   { id: 'explore', says: 'Exploring on the page (try, ideas, what if) with no count: variants or one change is the creator\'s call; asked once, then remembered.',

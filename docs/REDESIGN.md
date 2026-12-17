@@ -31,6 +31,7 @@ Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.m
 | `{ section, text }` | a section of `DESIGN.md` given new words (made at its end when it has none) |
 | `{ contract, set }` | fields of a block's contract (`components/<block>.json`: title, description, looks, states, content, parts, rules, variants) |
 | `{ css, text }` | a stylesheet the draft adds: the site's (`styles/<name>.css`) or a block's (`blocks/<name>/<name>.css`); nothing that runs or loads (the same check as a change's CSS); empty takes it out |
+| `{ pageTypes }` | the page types the creator keeps, in `context.json` (below, The board) |
 
 - **The CSS it drives** (`draftCss`): its tokens as the custom properties the site's CSS reads (each token's own name, from the pack), on
   `:root`, then the stylesheets it adds. A page or block drawn with the draft gets that CSS after its own.
@@ -38,7 +39,38 @@ Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.m
 Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, versions), `design/draft/new { name, from?, empty? }`,
 `design/draft/change`, `design/draft/restore { id, version }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
 
+## The board
+
+`?sl-system=<draft>` (the menu's Design system: Open its board): the board rooted on the draft design system node.
+
+- **The system node** (the root): its specimens, drawn from the draft's files: the colours (each token's swatch and name), the type (its
+  font tokens, else the families `DESIGN.md`'s front matter names), the type sizes and corners, its blocks' looks and states (their
+  contracts).
+- **Its descendants**: one page per **page type** and the site's **blocks** (those its map finds on a page, 24 at most), each drawn by the
+  site in a frame (the example page; for a block, the first page it is on, with everything but that block hidden), with the draft's CSS
+  after the site's own (its custom properties on `html:root`, the style kept last in the frame's head as the site's stylesheets load).
+  Laid out to the right of the system node in two bands (page types, then blocks), six columns each. The connections run out of the
+  system node along the gutter to its right, along the gap above each row and down the gap before each column into the node's port
+  (corners rounded): none passes behind or over another node.
+- **Drawn live in view, pictures otherwise**: a frame is live only while it is in view at a readable zoom (its content at 30% of its size or
+  more); elsewhere (off screen, or zoomed out as at Fit) a picture of it stands in its place: a still copy of its document as drawn, no
+  scripts. A frame not drawn yet is drawn live once, three at a time (those in view first), then pictured. The draft's CSS is in the
+  pictures too, swapped in place on a change, so none is ever stale.
+- **A change redraws every node at once**: the draft's CSS swapped in every frame, live or pictured, the specimens drawn again, the top bar's
+  version. View at 100% shows the system node at its own size.
+- **The project's other drafts** are sibling system nodes under the root, with nothing drawn between them; each opens its own board.
+- **Page types** (`packages/server/src/pagetypes.mjs`; decision: a group of pages sharing a template and their blocks, each with an
+  example): from the draft's `context.json` (`pageTypes`), else the pages' `template` (the site's query index, kept in the site's map),
+  else the site's map grouped by the blocks each page uses (the home page its own type, the example the shortest path, named by the section
+  its pages are in), 12 at most. Adjusted by a change `{ pageTypes: [{ name, example, pages? }] }`, written into the draft's `context.json`.
+  `design/draft/board { id }` answers the draft, its page types and the site's blocks with their pages.
+- **Requests in the project** go through act or ask: on the project's board every request is for the draft (the rule `project`, reach the
+  design system; a question is answered there too); on a page, a request naming the design system goes to the project open in this
+  browser (the board last opened), said so, else it is made on that page first as before. `design/draft/ask { id, text }`: one model call
+  (task `stardust.system`) reads the draft (its `DESIGN.md`, its tokens with their paths and values, its contracts, its stylesheets) and
+  answers the changes as JSON in the shapes above, written as one version with every change's checks, then drawn; a question or an unclear
+  request changes nothing and says what it needs. Its record: action `design-system`.
+
 ## Still to come
 
-The board rooted on the draft (its specimens, the site's blocks and one page per page type drawn with it), coverage, pages migrated as
-drafts, and the push to a design branch with the approved examples and the prompt for the whole-site run.
+Coverage, pages migrated as drafts, and the push to a design branch with the approved examples and the prompt for the whole-site run.

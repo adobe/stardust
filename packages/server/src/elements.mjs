@@ -18,7 +18,7 @@
 // The board's arrangement, per site and shared by everyone signed in on it (like the drafts): where each node was dragged on a board (per
 // root: the same element can be on several boards), the connections the board drew (kept so a board comes back as it was), each node's
 // review (approved, needs changes, rejected) and the name a creator gave it.
-export const NODE_ID = /^(block|look|page|variant):[a-z0-9/][a-z0-9/:._-]{0,158}$/;
+export const NODE_ID = /^(block|look|page|variant|system|ptype|sblock):[a-z0-9/][a-z0-9/:._-]{0,158}$/;
 export const nodeId = (x) => (typeof x === 'string' && NODE_ID.test(x) && !x.includes('..') ? x : null);
 export const REVIEWS = new Set(['approved', 'review', 'rejected']);
 

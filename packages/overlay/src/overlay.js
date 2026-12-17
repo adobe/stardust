@@ -1798,14 +1798,15 @@
     let versions = []; if (DSD.open) versions = (await api('design/draft', { id: DSD.open }).catch(() => null))?.versions || [];
     el.innerHTML = `<h2>Redesign</h2><p class="np-note">A draft design system: a copy of this one to change in Stardust, shared by everyone working on the site, with its own versions, until someone with GitHub access pushes it to a design branch. The site itself stays as it is.</p>
       ${r.error ? `<p class="np-note">${esc(r.error)}</p>` : ''}${note ? `<p class="np-note">${esc(note)}</p>` : ''}
-      ${list.length ? `<ul class="np-drafts">${list.slice().reverse().map((x) => `<li data-id="${esc(x.id)}"><div><b>${esc(x.name)}</b><span class="np-note">version ${x.version} · ${esc(x.by || '')}, ${esc(when(x.at))}${x.from && named(x.from) ? ` · an alternative to ${esc(named(x.from))}` : ''}</span></div>
-        <div class="np-acts"><button type="button" data-dr="alt">An alternative</button><button type="button" data-dr="versions">${DSD.open === x.id ? 'Hide versions' : 'Versions'}</button><button type="button" data-dr="rm">${DSD.sure === x.id ? 'Remove it' : 'Remove'}</button></div>
+      ${list.length ? `<ul class="np-drafts">${list.slice().reverse().map((x) => `<li data-id="${esc(x.id)}"><div><b>${esc(x.name)}</b><span class="np-note">${sysProject() === x.id ? 'open · ' : ''}version ${x.version} · ${esc(x.by || '')}, ${esc(when(x.at))}${x.from && named(x.from) ? ` · an alternative to ${esc(named(x.from))}` : ''}</span></div>
+        <div class="np-acts"><button type="button" class="go" data-dr="board">Open its board</button><button type="button" data-dr="alt">An alternative</button><button type="button" data-dr="versions">${DSD.open === x.id ? 'Hide versions' : 'Versions'}</button><button type="button" data-dr="rm">${DSD.sure === x.id ? 'Remove it' : 'Remove'}</button></div>
         ${DSD.open === x.id ? `<ol class="np-log">${versions.map((v) => `<li><b>${v.n}</b> ${esc(v.note || '')} <span>· ${esc(v.by || '')}, ${esc(when(v.at))}</span>${v.n === x.version ? '' : ` <button type="button" data-v="${v.n}">Bring back</button>`}</li>`).join('')}</ol>` : ''}</li>`).join('')}</ul>` : ''}
       <div class="np-acts"><label class="np-path"><input type="text" value="" placeholder="Its name: a direction in a few words" aria-label="The redesign's name"></label><button type="button" class="go" data-dr="new">Start a redesign</button></div>`;
     const go = async (route, b, said) => { const x = await api(route, b).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; track('redesign', { draft: route.split('/').pop(), ok: !x?.error });
       if (x?.need === 'empty') { DSD.empty = true; return dsDrafts(el, `${x.error} Start a redesign again to begin from nothing.`); } return dsDrafts(el, x?.error ? `Not done: ${x.error}` : said); };
     el.querySelector('[data-dr=new]').onclick = () => { const name = el.querySelector('input[type=text]').value.trim() || 'A new direction'; go('design/draft/new', { name, ...(DSD.empty ? { empty: true } : {}) }, `${name}: started, a copy of the site's design system.`); DSD.empty = false; };
     el.querySelectorAll('li[data-id]').forEach((li) => { const id = li.dataset.id; const x = list.find((y) => y.id === id);
+      li.querySelector('[data-dr=board]').onclick = () => { track('redesign', { open: true }); location.href = sysHref(id); };
       li.querySelector('[data-dr=alt]').onclick = () => go('design/draft/new', { name: `${x.name}, an alternative`, from: id }, `An alternative to ${x.name}: a copy to change on its own.`);
       li.querySelector('[data-dr=versions]').onclick = () => { DSD.open = DSD.open === id ? null : id; dsDrafts(el); };
       li.querySelector('[data-dr=rm]').onclick = () => { if (DSD.sure !== id) { DSD.sure = id; dsDrafts(el); setTimeout(() => { if (DSD.sure === id) { DSD.sure = null; if (el.isConnected) dsDrafts(el); } }, 4000); return; } DSD.sure = null; go('design/draft/remove', { id }, `${x.name} removed.`); };
@@ -1937,9 +1938,9 @@
     Object.assign(b.style, { left: `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) / UZ}px`, top: `${(r.top - h - 12 > 8 ? r.top - h - 12 : Math.min(r.bottom + 12, innerHeight - h - 8)) / UZ}px` }); }
   /* ---------- act or ask (intake.mjs, docs/AGENT.md): any input read by the server, acted on, or one question ---------- */
   // where the input comes from (a shortcut, never a gate) and what is selected on a board
-  const askWhere = () => (CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
+  const askWhere = () => (CV.on && CV.system ? 'board-system' : CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
   const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -2016,6 +2017,9 @@
   window.__slDefine = { open: (o) => pvDefine(o || {}), get state() { return DF.el ? DF.ops.map((o) => ({ id: o.id, says: o.text, pick: o.pick, drop: o.drop })) : null; } }; // for tests
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
   async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
+    // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
+    if (CV.system) { await sysAsk(a.text); return true; }
+    if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
     if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
     if (a.output === 'changed-page') return ACT_CHANGED_PAGE(a, o);
     if (a.output === 'define') { if (CV.page) { xrAskBarClose(); pvDefine(); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
@@ -4862,6 +4866,15 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node .sl-bd-lbl .full:hover{color:#141a33;background:rgba(20,26,51,.06)}
 .sl-bd-node .sl-bd-lbl .full svg{width:13px;height:13px}
 .sl-cv-bar :focus-visible,.sl-bd-tools :focus-visible,.sl-bd-menu :focus-visible,.sl-cv-nav :focus-visible,.sl-cv-props :focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
+/* the redesign project's board: the system node's specimens (a node card: white, square, ink; the site's own look is in the other nodes) */
+.sl-sys-ptype>.box,.sl-sys-sblock>.box{position:relative;background:#fff;overflow:hidden}.sl-sys-ptype>.box>iframe,.sl-sys-sblock>.box>iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.sl-sys-system>.box{background:#fff;color:#141a33;box-shadow:0 0 0 1px rgba(20,26,51,.12);overflow:hidden}.sl-sys-spec{padding:14px;font:12px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif}
+.sl-sys-spec h5{margin:10px 0 6px;font-size:11px;font-weight:600;color:#5d6584}.sl-sys-spec h5:first-child{margin-top:0}.sl-sys-spec .sw{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.sl-sys-spec .sw span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sl-sys-spec .sw i{display:block;height:28px;box-shadow:inset 0 0 0 1px rgba(20,26,51,.12)}.sl-sys-spec .sw b{font-weight:500;font-size:10px;color:#444b68;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-sys-spec .ty{margin:0 0 4px;font-size:12px;display:flex;align-items:baseline;gap:8px}.sl-sys-spec .ty span{font-size:26px;line-height:1}.sl-sys-spec .sz{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0 0;color:#444b68;font-size:11px}
+.sl-sys-spec .rd{display:flex;gap:8px}.sl-sys-spec .rd span{width:40px;height:28px;display:grid;place-items:center;font-size:10px;color:#444b68;box-shadow:inset 0 0 0 1px rgba(20,26,51,.25)}
+.sl-sys-spec ul{margin:0;padding:0;list-style:none}.sl-sys-spec li{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:3px 0;border-top:1px solid #dde0ea}.sl-sys-spec li b{font-weight:600;margin-right:4px}.sl-sys-spec li span{font-size:10px;padding:0 6px;border-radius:999px;background:#e3e6ef;color:#4f5675}
+.sl-sys-spec em{color:#5d6584;font-style:normal}.sl-sys-system.sib{opacity:.92}
 .sl-bd-tools{position:fixed;z-index:2147482995;display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 28px rgba(13,19,48,.28);color:#f2f4fb;white-space:nowrap}
 .sl-bd-tools[hidden]{display:none}
 .sl-bd-tools .grp{display:flex;align-items:center}
@@ -5081,14 +5094,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     log: '<path d="M8.5 7h11M8.5 12h11M8.5 17h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4.8" cy="7" r="1.1" fill="currentColor"/><circle cx="4.8" cy="12" r="1.1" fill="currentColor"/><circle cx="4.8" cy="17" r="1.1" fill="currentColor"/>',
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>' };
   const bdSvg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${BI[k] || ''}</svg>`;
-  const BD_STATE = { live: ['live', 'Live block'], draft: ['draft', 'Draft'], made: ['draft', 'Made in Stardust, not saved'], making: ['making', 'Making'], review: ['eye', 'Needs review'], approved: ['check', 'Approved'], rejected: ['cross', 'Rejected'], saved: ['save', 'Saved to DA'], changed: ['draft', 'A changed page, a draft'], version: ['save', 'Saved as a version'] };
+  const BD_STATE = { drawn: ['draft', 'Drawn with the draft design system'], system: ['draft', 'A draft design system'], live: ['live', 'Live block'], draft: ['draft', 'Draft'], made: ['draft', 'Made in Stardust, not saved'], making: ['making', 'Making'], review: ['eye', 'Needs review'], approved: ['check', 'Approved'], rejected: ['cross', 'Rejected'], saved: ['save', 'Saved to DA'], changed: ['draft', 'A changed page, a draft'], version: ['save', 'Saved as a version'] };
   const bdRootId = () => (CV.b || CV.id ? `block:${CV.id || 'new'}` : 'block:new');
   // where the board came from in the store's terms: the root it is opened for (positions are kept per root)
-  const bdBoardRoot = () => (CV.page ? (BD.rootPage ? `variant:${BD.rootPage}` : pvRootId()) : BD.rootCls ? `look:${CV.id}:${BD.rootCls}` : bdRootId());
+  const bdBoardRoot = () => (CV.system ? `system:${CV.system}` : CV.page ? (BD.rootPage ? `variant:${BD.rootPage}` : pvRootId()) : BD.rootCls ? `look:${CV.id}:${BD.rootCls}` : bdRootId());
   // the site's lineage as the server recorded it (elements.mjs): each made element's node and the node it was made from
   function bdLineage() { const m = new Map(); for (const t of S.threads) for (const e of t.entries) if (e.node && e.from) m.set(e.node, e.from); for (const c of S.site || []) if (c.node && c.from && !m.has(c.node)) m.set(c.node, c.from); return m; }
   // the nodes: { id, kind (block | look | new | making), name, parent, state, frame, i, cls, what, pending }
-  function bdModel() { if (CV.page) return pvModel(); const out = []; const B = CV.b; const I = B?.instances || []; const st = BD.store || { from: {}, review: {}, names: {} }; const lin = bdLineage();
+  function bdModel() { if (CV.system) return sysModel(); if (CV.page) return pvModel(); const out = []; const B = CV.b; const I = B?.instances || []; const st = BD.store || { from: {}, review: {}, names: {} }; const lin = bdLineage();
     const asking = [...BD.asked.entries()].filter(([tid]) => S.working[tid]);
     if (!B) { if (CV.fresh) { const busy = asking.length > 0; out.push({ id: 'block:new', kind: busy ? 'making' : 'new', name: 'New block', parent: null, state: busy ? 'making' : 'draft', what: busy ? asking[0][1].text : '' }); } return out; }
     const root = B.made ? 0 : (CV.picked.find((i) => I[i] && !I[i].look && !I[i].gone) ?? I.findIndex((x) => !x.look && !x.gone));
@@ -5148,6 +5161,107 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
   // screen; its change marks beside it at the height of what changed
+  /* ---------- the redesign project's board (core docs/REDESIGN.md, "The board"; DESIGNER.md decision 28) ----------
+     ?sl-system=<draft>: the board rooted on the draft design system node (its specimens: colours, type, sizes, its blocks' states), its
+     descendants one page per page type (decision 17) and the site's blocks, each drawn by the site in a frame with the draft's CSS after its
+     own; the project's other drafts are sibling system nodes below the root (each opens its own board). A change to the draft redraws every
+     node at once (the CSS swapped in each frame). A request here is for the draft (act or ask's project rule), written into it as a version. */
+  const RP = { d: null, files: {}, css: '', types: [], blocks: [], sibs: [], sibFiles: new Map(), els: new Map(), h: {}, loading: 0 };
+  const sysSite = () => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\./.exec(location.hostname); return m ? `${m[2]}/${m[1]}` : location.hostname; };
+  // the project open for this site in this browser (the board last opened): a request naming the design system on a page goes to it
+  const sysProject = () => { if (CV.system) return CV.system; try { const v = localStorage.getItem(`sl:project:${sysSite()}`) || ''; return /^ds_[a-z0-9]{6,40}$/.test(v) ? v : null; } catch { return null; } };
+  const sysHref = (id, ask = '') => { const u = new URL(location.href); for (const k of ['sl-variants', 'sl-component', 'sl-root', 'sl-ask', 'sl-out', 'sl-system']) u.searchParams.delete(k); u.hash = ''; u.searchParams.set('sl-system', id); if (ask) u.searchParams.set('sl-ask', ask); return u.href; };
+  const sysBack = () => { const u = new URL(location.href); for (const k of ['sl-system', 'sl-ask']) u.searchParams.delete(k); return u.href; };
+  async function sysMount(id) { if (CV.on || forwardedOut) return; PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.h = {}; await canvasMount({ page: false, virtual: true, system: id }); }
+  async function sysStart() { CV.stage.classList.add('sl-sys'); try { localStorage.setItem(`sl:project:${sysSite()}`, CV.system); } catch {} track('redesign', { board: true });
+    await sysLoad(); if (forwardedOut) return; if (!RP.d) { toast('That redesign is not there any more.', 5000); return; }
+    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); cvBar();
+    // a request handed from a page (act or ask: the design system named, this project open): sent once, taken out of the address
+    const ask = (new URLSearchParams(location.search).get('sl-ask') || '').trim().slice(0, 2000); if (ask) { try { const u = new URL(location.href); u.searchParams.delete('sl-ask'); history.replaceState(history.state, '', u.href); } catch {} setTimeout(() => sysAsk(ask), 800); } }
+  // the draft and what its board draws (its page types, the site's blocks that are on a page), its sibling drafts; the site's map read first
+  // when the server has none yet (crawled in this tab, as the page's board does)
+  async function sysLoad() { let r = await api('design/draft/board', { id: CV.system }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+    if (r?.draft && !r.mapped && BR) { await pvSiteRead().catch(() => null); r = await api('design/draft/board', { id: CV.system }).catch(() => r); }
+    if (!r?.draft) { RP.d = null; return; } sysTake(r); RP.types = r.pageTypes || []; RP.blocks = (r.blocks || []).filter((b) => b.where.length).slice(0, 24);
+    const l = await api('design/drafts', {}).catch(() => null); RP.sibs = (l?.drafts || []).filter((x) => x.id !== CV.system).slice(-4);
+    await Promise.all(RP.sibs.map(async (x) => { const f = await api('design/draft', { id: x.id }).catch(() => null); if (f?.files) RP.sibFiles.set(x.id, f.files); })); }
+  function sysTake(r) { RP.d = r.draft; RP.files = r.files || {}; RP.css = r.cssText || ''; }
+  function sysModel() { const rid = `system:${CV.system}`; if (!RP.d) return [{ id: rid, kind: 'system', sys: true, name: 'A redesign', parent: null, state: 'system' }];
+    const o = location.origin; const out = [{ id: rid, kind: 'system', sys: true, name: RP.d.name, parent: null, state: 'system' }];
+    for (const t of RP.types) out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: t.name, url: `${o}${t.example}`, type: t, parent: rid, state: 'drawn' });
+    for (const b of RP.blocks) out.push({ id: `sblock:${b.name}`, kind: 'sblock', sys: true, name: cvWords(b.name), block: b.name, url: `${o}${b.where[0]}`, parent: rid, state: 'drawn' });
+    for (const x of RP.sibs) out.push({ id: `system:${x.id}`, kind: 'system', sys: true, sibling: true, draftId: x.id, name: x.name, parent: null, state: 'system' });
+    return out; }
+  // the specimens of a system: its colours, its type, its sizes, its blocks' looks and states, drawn from its tokens and contracts
+  function sysSpecimens(files) { let toks = {}; try { toks = JSON.parse(files['tokens/tokens.json'] || '{}'); } catch {} const all = [];
+    const walk = (n, at, type) => { for (const [k, v] of Object.entries(n || {})) { if (k.startsWith('$') || !v || typeof v !== 'object') continue; const t = v.$type || type; if ('$value' in v) all.push({ path: [...at, k].join('.'), type: t || '', value: v.$value }); else walk(v, [...at, k], t); } };
+    walk(toks, [], ''); const val = (v) => (v && typeof v === 'object' ? (v.hex || ('value' in v ? `${v.value}${v.unit || ''}` : JSON.stringify(v))) : String(v ?? ''));
+    const colors = all.filter((t) => t.type === 'color' || /^#|^rgb|^hsl/.test(val(t.value))).slice(0, 16); const fonts = all.filter((t) => t.type === 'fontFamily' || (/font/i.test(t.path) && !/size|weight|height|spacing/i.test(t.path) && typeof t.value === 'string' && !/^[\d.]/.test(t.value))).slice(0, 4);
+    const sizes = all.filter((t) => t.type === 'dimension' && /font|text|size|type|heading/i.test(t.path)).slice(0, 6);
+    // (type: the tokens' font families, else the ones DESIGN.md's front matter names)
+    const fm = /^---\n([\s\S]*?)\n---/.exec(files['DESIGN.md'] || '')?.[1] || ''; const fmFonts = [...new Set([...fm.matchAll(/fontFamily:\s*"?([^"\n]+)"?/g)].map((m) => m[1].replace(/\\"/g, '"').trim()))].slice(0, 3); const radii = all.filter((t) => /radius/i.test(t.path)).slice(0, 4);
+    const comps = Object.keys(files).filter((f) => /^components\/[a-z0-9-]+\.json$/.test(f)).map((f) => { let c = {}; try { c = JSON.parse(files[f]); } catch {} return { name: f.slice(11, -5), looks: (Array.isArray(c.looks) ? c.looks : []).map((l) => l?.name || l?.class || l).filter((x) => typeof x === 'string').slice(0, 4), states: (Array.isArray(c.states) ? c.states : Object.keys(c.states || {})).slice(0, 4) }; }).slice(0, 10);
+    const fam = (t) => esc(val(t.value).replace(/[;{}<>]/g, ''));
+    return `<div class="sl-sys-spec" data-sl-chrome><h5>Colour</h5><div class="sw">${colors.map((c) => `<span title="${esc(c.path)}: ${esc(val(c.value))}"><i style="background:${esc(val(c.value).replace(/[;{}<>"]/g, ''))}"></i><b>${esc(c.path.split('.').pop())}</b></span>`).join('') || '<em>No colours yet</em>'}</div>
+      <h5>Type</h5>${fonts.map((f) => `<p class="ty" style="font-family:${fam(f)}"><span>Aa</span> ${esc(f.path.split('.').pop())}</p>`).join('') || fmFonts.map((f) => `<p class="ty" style="font-family:${esc(f.replace(/[;{}<>]/g, ''))}"><span>Aa</span> ${esc(f.split(',')[0].replace(/["']/g, ''))}</p>`).join('') || '<em>No type yet</em>'}${sizes.length ? `<p class="sz">${sizes.map((z) => `<span>${esc(z.path.split('.').pop())} ${esc(val(z.value))}</span>`).join('')}</p>` : ''}
+      ${radii.length ? `<h5>Shapes</h5><div class="rd">${radii.map((r) => `<span style="border-radius:${esc(val(r.value).replace(/[;{}<>"]/g, ''))}" title="${esc(r.path)}">${esc(val(r.value))}</span>`).join('')}</div>` : ''}
+      ${comps.length ? `<h5>Components</h5><ul>${comps.map((c) => `<li><b>${esc(c.name)}</b>${[...c.looks, ...c.states].map((x) => `<span>${esc(x)}</span>`).join('')}</li>`).join('')}</ul>` : ''}</div>`; }
+  // Drawn live in view, pictures otherwise (DESIGNER.md, The board): a frame is live only while it is in view at a readable zoom; elsewhere a
+  // picture of it (a still copy of its document as drawn: no scripts, no requests of its own beyond its styles and images) stands in its
+  // place. A frame not drawn yet is drawn live once, a few at a time, then pictured. A change to the draft reaches both at once (its CSS is
+  // in the still copy too, swapped in place), so no picture is ever stale.
+  const SYS_LIVE = 3; const sysWant = (el) => { if (!CV.stage || !el?.isConnected) return false; const c = el.querySelector(':scope > .box')?.getBoundingClientRect(); const st = CV.stage.getBoundingClientRect();
+    return !!c && (el._k || 0.2) * BD.view.s >= 0.3 && c.right > st.left && c.left < st.right && c.bottom > st.top && c.top < st.bottom; };
+  function sysSnapHtml(d) { const keep = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].map((x) => x.outerHTML).join(''); const cls = (x) => [...x.classList].filter((c) => !/^sl-/.test(c)).join(' ');
+    const b = d.body.cloneNode(true); b.querySelectorAll('script, iframe, [data-sl-chrome], #stardust-host').forEach((x) => x.remove());
+    return `<!doctype html><html class="${esc(cls(d.documentElement))}" lang="${esc(d.documentElement.lang || 'en')}"><head><meta charset="utf-8"><base href="${esc(d.baseURI)}">${keep}<style>html,body{overflow:hidden!important;scrollbar-width:none}</style></head><body class="${esc(cls(d.body))}">${b.innerHTML}</body></html>`; }
+  // a node's picture, from its live frame; the live frame then goes
+  function sysPicture(el, n) { const live = el._live; let d = null; try { d = live?.contentDocument; } catch {} if (!d?.body) return; const box = el.querySelector(':scope > .box');
+    const fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-same-origin'); fr.tabIndex = -1; fr.setAttribute('aria-hidden', 'true'); fr.className = 'still'; fr.title = n.name;
+    fr.addEventListener('load', () => { el._still?.remove(); el._still = fr; if (el._live === live) { live.remove(); el._live = null; } sysSize(el, n); }, { once: true }); fr.srcdoc = sysSnapHtml(d); box.append(fr); sysSize(el, n); }
+  // a node drawn live (its page loaded in a frame, the draft's CSS in it); taken when it comes into view, or once to make its first picture
+  function sysLive(el, n) { if (el._live) return; const box = el.querySelector(':scope > .box'); const fr = document.createElement('iframe'); fr.src = n.url; fr.title = n.name; fr.tabIndex = -1; fr.className = 'live'; el._live = fr; RP.loading += 1;
+    let done = false; const end = () => { if (done) return; done = true; RP.loading -= 1; sysPump(); };
+    fr.addEventListener('load', async () => { await sysFrame(el, n, fr); end(); if (el._live === fr && !sysWant(el)) sysPicture(el, n); else if (el._live === fr) { el._still?.remove(); el._still = null; } }, { once: true });
+    setTimeout(end, 30000); box.append(fr); sysSize(el, n); }
+  // the frames not drawn yet, a few at a time (those in view first)
+  function sysPump() { if (!CV.system) return; const wait = [...RP.els.entries()].filter(([, el]) => el.isConnected && !el._live && !el._still && !el.classList.contains('failed')).map(([id, el]) => ({ el, n: bdNode(id) })).filter((x) => x.n && x.n.kind !== 'system');
+    wait.sort((a, b) => (sysWant(b.el) ? 1 : 0) - (sysWant(a.el) ? 1 : 0)); for (const x of wait) { if (RP.loading >= SYS_LIVE) break; sysLive(x.el, x.n); } }
+  // after the view moves: live what is in view at a readable zoom, pictures for the rest
+  const sysSync = () => { clearTimeout(sysSync.t); sysSync.t = setTimeout(() => { if (!CV.system) return; for (const [id, el] of RP.els) { const n = bdNode(id); if (!n || n.kind === 'system' || !el.isConnected) continue;
+    const want = sysWant(el); if (want && !el._live && el._still) sysLive(el, n); else if (!want && el._live && el._live.dataset.ready) sysPicture(el, n); } sysPump(); }, 250); };
+  function sysNodeEl(n) { let el = RP.els.get(n.id); if (!el) { el = document.createElement('div'); el.className = `sl-bd-node sl-pv-frame sl-sys-${n.kind}${n.sibling ? ' sib' : ''}`; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span>'; RP.els.set(n.id, el); }
+    el.dataset.node = n.id; const box = el.querySelector(':scope > .box');
+    if (n.kind === 'system') { const f = n.sibling ? RP.sibFiles.get(n.draftId) || {} : RP.files; const v = n.sibling ? n.draftId : `${RP.d?.id}@${RP.d?.version}`; if (box.dataset.v !== v) { box.dataset.v = v; box.innerHTML = sysSpecimens(f); } return el; }
+    if (!el._queued) { el._queued = true; setTimeout(sysPump, 0); }
+    return el; }
+  // a frame drawn: the draft's CSS after the site's own (kept last as the site's styles load), and a block's frame shows that block alone
+  function sysCssIn(doc, still = false) { if (!doc?.head) return; let st = doc.getElementById('sl-draft-css'); if (!st) { st = doc.createElement('style'); st.id = 'sl-draft-css'; doc.head.append(st); }
+    st.textContent = RP.css.replace(/(^|\n):root \{/g, '$1html:root {'); if (still) return; if (!doc._slKeep) { doc._slKeep = new MutationObserver(() => { const s = doc.getElementById('sl-draft-css'); if (s && s !== doc.head.lastElementChild) doc.head.append(s); }); doc._slKeep.observe(doc.head, { childList: true }); } }
+  async function sysFrame(el, n, fr) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc) return; sysCssIn(doc); fr.dataset.ready = '1';
+    if (n.kind === 'sblock') { let b = null; for (let i = 0; i < 40 && !b; i += 1) { b = doc.querySelector(`main .${CSS.escape(n.block)}[data-block-status="loaded"], main .${CSS.escape(n.block)}.block`); if (!b) await pause(250); } if (!b) { el.classList.add('failed'); return; }
+      const iso = doc.createElement('style'); iso.id = 'sl-sys-iso'; iso.textContent = 'header,footer,.sl-sys-off{display:none!important} main{padding:0!important;margin:0!important} body{min-height:0!important}'; doc.head.append(iso);
+      const sec = b.closest('main > *'); for (const x of doc.querySelectorAll('main > *')) if (x !== sec) x.classList.add('sl-sys-off'); const keep = b.closest('main > * > *'); if (sec) for (const x of sec.children) if (x !== keep) x.classList.add('sl-sys-off');
+      // (a block's frame at most a screen tall: the board's grid takes its rows from its tallest node)
+      await pause(400); RP.h[n.id] = Math.min(pvVh(), Math.max(80, Math.ceil((sec || b).getBoundingClientRect().height + 2))); sysCssIn(doc); }
+    else await pause(600); cvLayout(); }
+  // the project's board laid out: the system on the left, its other directions under it; to its right the page types, then the blocks, each a
+  // grid of SYS_COLS columns (the same gaps as the board's), so a site's many blocks stay a few rows, not a column
+  const SYS_COLS = 6;
+  function sysPlace(P, root) { P.set(root.id, { x: 0, y: 0 }); let y = bdH(root.id) + 60; for (const n of BD.model.filter((x) => x.sibling)) { P.set(n.id, { x: 0, y }); y += bdH(n.id) + 40; }
+    const x0 = bdW(root.id) + 110; let top = 0;
+    for (const kind of ['ptype', 'sblock']) { const list = BD.model.filter((x) => x.kind === kind); if (!list.length) continue; let rowH = 0;
+      list.forEach((n, i) => { const c = i % SYS_COLS; if (i && !c) { top += rowH + 44; rowH = 0; } P.set(n.id, { x: x0 + c * (BD_W.root + 64), y: top, col: c }); rowH = Math.max(rowH, bdH(n.id)); }); top += rowH + 90; } }
+  function sysSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; if (n.kind === 'system') { el.style.width = `${n.sibling ? 240 : 320}px`; box.style.width = `${n.sibling ? 240 : 320}px`; box.style.height = ''; return; }
+    const w = BD_W.root, W = pvW(), k = w / W; const h = n.kind === 'ptype' ? pvVh() : (RP.h[n.id] || 300); el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(h * k))}px`;
+    box.querySelectorAll('iframe').forEach((f) => { f.style.width = `${W}px`; f.style.height = `${h}px`; f.style.transform = `scale(${k})`; }); el._k = k; }
+  // the draft changed: every node drawn again with it, at once (its CSS swapped in every frame, its specimens drawn again)
+  function sysApply(r) { if (!r?.draft) return; sysTake(r); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} } bdRender(); cvBar(); }
+  // a request in the project: the changes it makes, written into the draft (one model call, design/draft/ask), then drawn
+  async function sysAsk(text) { if (!text || forwardedOut) return; track('redesign', { ask: true }); toast('Stardust is changing the draft…', 60000);
+    const r = await api('design/draft/ask', { id: CV.system, text }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+    if (r?.error) { toast(`Not changed: ${r.error}`, 6000); return; } if (r.changed) sysApply(r); toast(r.say || (r.changed ? 'Changed.' : 'Nothing changed.'), 6000); }
+  window.__slSystem = { change: async (changes, note = '') => { const r = await api('design/draft/change', { id: CV.system, changes, note }).catch((e) => ({ error: String(e?.message || e) })); if (!r?.error) sysApply(r); return r; }, get state() { return CV.system ? { id: CV.system, version: RP.d?.version, nodes: BD.model.map((n) => ({ id: n.id, kind: n.kind, name: n.name, sibling: !!n.sibling })), types: RP.types } : null; } }; // for tests
   function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? BD_W.phone : BD_W.root; const k = w / W;
     const h = n.kind === 'making' ? (PV.h[n.key] || PV.h.original || vh) : el.dataset.top ? vh : (PV.h[n.key] || vh); const shown = PG.first ? Math.min(h, vh) : h;
     el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(shown * k))}px`; box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; el._fold = Math.round(vh * k);
@@ -5176,7 +5290,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     return el; }
   // the label row: the type icon, the name (in full in a tooltip when cut short), the state icon with its words in its tooltip
   // a node's type: a block, a new block's direction (a block too), a variant (of a block, or of a direction)
-  const bdIcon = (n) => { if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
+  const bdIcon = (n) => { if (CV.system) return n.kind === 'ptype' ? 'page' : n.kind === 'sblock' ? 'block' : 'style'; if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
     const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
     lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span>${n.state === 'making' ? '' : `<button type="button" class="full" aria-label="View at 100%" data-tip="View at 100%">${bdSvg('full')}</button>`}<span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
@@ -5184,10 +5298,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     lbl.querySelector('.full')?.addEventListener('click', (e) => { e.stopPropagation(); BD.touched = true; bdRealSize(n.id); bdApply(); bdSettled(); track('board', { zoom: 'node-real' }); });
     requestAnimationFrame(() => { const nm = lbl.querySelector('.name'); if (nm && nm.scrollWidth > nm.clientWidth + 1) lbl.dataset.tip = n.name; else delete lbl.dataset.tip; }); }
   // the out-port's badge: a bare number, its words in the tooltip ("3 directions", "2 variants, 1 being made")
-  const bdNoun = (n, kids) => { const k = kids.filter((x) => !x.pending && x.state !== 'making').length, m = kids.length - k; const what = CV.b?.made && !n.parent && !CV.page ? 'direction' : 'variant';
+  const bdNoun = (n, kids) => { if (CV.system) { const t = kids.filter((x) => x.kind === 'ptype').length, b = kids.length - t; return [t ? `${t} page type${t === 1 ? '' : 's'}` : '', b ? `${b} block${b === 1 ? '' : 's'}` : ''].filter(Boolean).join(', '); } const k = kids.filter((x) => !x.pending && x.state !== 'making').length, m = kids.length - k; const what = CV.b?.made && !n.parent && !CV.page ? 'direction' : 'variant';
     return [k ? `${k} ${what}${k === 1 ? '' : 's'}` : '', m ? `${m} being made` : ''].filter(Boolean).join(', '); };
   function bdPorts(el, n) { const kids = bdKids(n.id); const pin = el.querySelector('.sl-bd-port.in'), pout = el.querySelector('.sl-bd-port.out'); if (!pin || !pout) return;
-    pin.hidden = !n.parent; pout.hidden = !kids.length; const ic = bdSvg(CV.page ? 'page' : 'block');
+    pin.hidden = !n.parent; pout.hidden = !kids.length; const ic = bdSvg(CV.system ? bdIcon(n) : CV.page ? 'page' : 'block');
     if (pin.dataset.ic !== ic) { pin.dataset.ic = ic; pin.innerHTML = ic; } const words = bdNoun(n, kids); const key = `${ic}|${kids.length}|${words}`;
     if (pout.dataset.k !== key) { pout.dataset.k = key; pout.innerHTML = `${ic}${kids.length ? `<span class="badge" data-tip="${esc(words)}">${kids.length}</span>` : ''}`; } }
   // ---------- frames at node size ----------
@@ -5238,7 +5352,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       fr.style.transform = `scale(${z})`; ph.replaceChildren(fr); ph.style.height = ph.style.height || '120px'; }
     return ph; }
   function cvLayout() { if (!CV.stage || !BD.model.length) return; const W = cvW();
-    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue;
+    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.sys) { sysSize(el, n); continue; } if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue;
       if (n.frame) { const f = n.frame; const h = cvExtent(f); f.h = h; bdSizeBox(cvBox(f), W, w, h);
         if (!n.parent) for (const a of CV.asm || []) bdSizeBox(a.box, W, w, a.h); } }
     bdPlace(); bdApply(); }
@@ -5252,7 +5366,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // the root's children: those that have children of their own go last, so their branch grows to the right
     const ch = bdKids(root.id).sort((a, b) => (bdKids(a.id).length ? 1 : 0) - (bdKids(b.id).length ? 1 : 0));
     let lane = null;
-    if (CV.page) lane = pgRow(P, root, bw);
+    if (CV.system) sysPlace(P, root);
+    else if (CV.page) lane = pgRow(P, root, bw);
     else if (!ch.length) P.set(root.id, { x: 0, y: 0 });
     else { const cellW = Math.max(...ch.map((n) => bdW(n.id))), cellH = Math.max(...ch.map((n) => bdH(n.id)));
       const branchW = (n) => { const k = bdKids(n.id); return k.length ? Math.max(...k.map((x) => bdW(x.id))) : 0; }; const deepest = Math.max(0, ...ch.map(branchW));
@@ -5300,7 +5415,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // it opens at real size, centred when it fits, from the left when it does not
   // zoom is said against the element itself: 100% is a node drawn at its real size (the selected one, else the root); the board's own
   // layout draws nodes at a fraction of it (a 1440 px block in a 288 px node: 20%)
-  const bdReal = (id) => { const el = id && bdEl(id); if (el?.classList.contains('sl-pv-frame')) { const w = bdCard(el).offsetWidth; return w ? pvW(pvDevOf(el)) / w : 1; } if (el?.classList.contains('phone')) { const w = bdCard(el).offsetWidth; return w ? BD_PHONE / w : 1; } const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
+  const bdReal = (id) => { const el = id && bdEl(id); if (el?.classList.contains('sl-sys-system')) return 1; if (el?.classList.contains('sl-pv-frame')) { const w = bdCard(el).offsetWidth; return w ? pvW(pvDevOf(el)) / w : 1; } if (el?.classList.contains('phone')) { const w = bdCard(el).offsetWidth; return w ? BD_PHONE / w : 1; } const sc = el?.querySelector(':scope > .sl-cv-box .sl-cv-scaler'); const W = parseFloat(sc?.style.width || '') || cvW(); const w = el ? bdCard(el).offsetWidth : 0; return W && w ? W / w : 1; };
   const bdRef = () => (BD.sel && bdNode(BD.sel) ? BD.sel : BD.model[0]?.id);
   const bdMaxS = () => 2 * Math.max(1, ...BD.model.map((n) => bdReal(n.id)));
   // a node at its real size, centred in the room beside the panels, its top under the bar
@@ -5325,8 +5440,17 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdCard = (el) => (el.classList.contains('sl-pv-frame') && el.querySelector(':scope > .box')) || (el.classList.contains('phone') && el.querySelector(':scope > .sl-bd-phone')) || el.querySelector(':scope > .sl-bd-asm') || ((el.classList.contains('skeleton') || el.classList.contains('failed') || !el.querySelector(':scope > .sl-cv-box')) ? el.querySelector(':scope > .sl-bd-card') : el.querySelector(':scope > .sl-cv-box')) || el;
   // ---------- drawing: the world's transform, the lines, the ports, the selection toolbar ----------
   const bdPortXY = (id, side) => { const el = bdEl(id); const pt = el?.querySelector(`.sl-bd-port.${side}`); if (!el || !pt) return null; return { x: el.offsetLeft + pt.offsetLeft + pt.offsetWidth / 2, y: el.offsetTop + pt.offsetTop + pt.offsetHeight / 2 }; };
+  // a polyline through points, each corner rounded (12 px, less where a leg is shorter)
+  const bdRound = (pts, r0 = 12) => { const P = pts.filter((q, i) => !i || q.x !== pts[i - 1].x || q.y !== pts[i - 1].y); let d = `M${P[0].x} ${P[0].y}`;
+    for (let i = 1; i < P.length - 1; i += 1) { const [a, b, c] = [P[i - 1], P[i], P[i + 1]]; const l1 = Math.hypot(b.x - a.x, b.y - a.y), l2 = Math.hypot(c.x - b.x, c.y - b.y); const r = Math.min(r0, l1 / 2, l2 / 2);
+      const u = { x: b.x - ((b.x - a.x) / l1) * r, y: b.y - ((b.y - a.y) / l1) * r }, w = { x: b.x + ((c.x - b.x) / l2) * r, y: b.y + ((c.y - b.y) / l2) * r }; d += ` L ${u.x} ${u.y} Q ${b.x} ${b.y}, ${w.x} ${w.y}`; }
+    const z = P[P.length - 1]; return `${d} L ${z.x} ${z.y}`; };
   const bdCurve = (a, b) => { const dx = Math.max(40, (b.x - a.x) / 2); return `C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`; };
   function bdPath(p, n) { const a = bdPortXY(p.id, 'out'), b = bdPortXY(n.id, 'in'); if (!a || !b) return ''; const ne = bdEl(n.id), pe = bdEl(p.id);
+    // the project's board: out of the system along the gutter to its right, along the gap above the child's row, down the gap before its column
+    // into its port, so no line passes behind or over another node (corners rounded; the lines share the trunk)
+    if (CV.system && !p.parent && !ne.dataset.free && !pe.dataset.free) { const gx = pe.offsetLeft + pe.offsetWidth + 55, lane = ne.offsetTop - 22, ex = b.x - 20;
+      return bdRound([a, { x: gx, y: a.y }, { x: gx, y: lane }, { x: ex, y: lane }, { x: ex, y: b.y }, b]); }
     // a child beyond the first column: the line runs in the gap between rows, so it never passes behind another node
     if (BD.lane?.page && !ne.dataset.free && !pe.dataset.free && BD.model.some((o) => { const oe = o !== p && o !== n && bdEl(o.id); return oe && oe.offsetLeft > pe.offsetLeft && oe.offsetLeft < ne.offsetLeft; })) { const lane = BD.lane.y, gx = a.x + 50, ex = b.x - 50;
       return `M${a.x} ${a.y} ${bdCurve(a, { x: gx, y: lane })} L ${ex} ${lane} ${bdCurve({ x: ex, y: lane }, b)}`; }
@@ -5339,7 +5463,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     world.style.setProperty('--bds', String(v.s)); world.style.setProperty('--bdi', String(1 / v.s));
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const c = bdCard(el);
       const ch = el._fold ? Math.min(c.offsetHeight || 40, el._fold) : (c.offsetHeight || 40); for (const pt of el.querySelectorAll(':scope > .sl-bd-port')) pt.style.top = `${(c.offsetTop || 21) + ch / 2 - 13}px`; }
-    if (CV.page) pgStick();
+    if (CV.page) pgStick(); if (CV.system) sysSync();
     const sel = BD.sel; CV.stage.querySelector('.sl-bd-wires').innerHTML = BD.model.filter((n) => n.parent && bdEl(n.parent)).map((n) => { const p = bdNode(n.parent);
       const cls = n.state === 'making' ? 'pending' : sel === p.id ? 'sel' : ''; return `<path class="${cls}" d="${bdPath(p, n)}"/>`; }).join('');
     const z = CV.bar?.querySelector('.zoom .pct'); if (z) { z.textContent = `${Math.round((v.s / bdReal(bdRef())) * 100)}%`; const real = Math.abs(v.s - bdReal(bdRef())) < 0.01; CV.bar.querySelector('.zoom [data-zoom="real"]')?.classList.toggle('on', !BD.fit && real); z.classList.toggle('on', !BD.fit); CV.bar.querySelector('.zoom [data-zoom="fit"]')?.classList.toggle('on', BD.fit); }
@@ -5353,7 +5477,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // ---------- the board's nodes, in place ----------
   function bdRender() { if (!CV.on || !CV.stage) return; const world = CV.stage.querySelector('.sl-bd-world'); if (!world) return;
     const model = bdModel(); const was = new Set(BD.model.map((n) => n.id)); BD.model = model; const keep = new Set();
-    for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : null; n.frame = f; const el = n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
+    for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : null; n.frame = f; const el = n.sys ? sysNodeEl(n) : n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
       if (f) { el.dataset.id = n.id; f.node = n.id; }
       el.dataset.id = n.id; if (el.parentElement !== world) world.append(el); if (BD.els.get(n.id) !== el) { if (was.has(n.id) && BD.els.get(n.id)) el.classList.add('arrive'); BD.els.set(n.id, el); }
       el.classList.toggle('skeleton', !!n.skeleton); el.classList.toggle('rejected', n.state === 'rejected'); el.classList.toggle('sel', BD.sel === n.id);
@@ -5429,8 +5553,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // a link inside a frame does not leave the board
     st.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && a.closest('.sl-cv-area')) e.preventDefault(); }, true); }
   // ---------- the selection toolbar: every action on the selected element, icon-only, each named in a tooltip (docs/ux/seltools.js) ----------
-  const BD_TOOLS = { page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], new: ['ask', '|', 'more'] };
-  const bdKind = (n) => (n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
+  const BD_TOOLS = { system: ['ask'], sibling: ['open'], ptype: ['ask', 'open'], sblock: ['ask', 'open'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], new: ['ask', '|', 'more'] };
+  const bdKind = (n) => (n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
   const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && !n.pending ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
@@ -5526,6 +5650,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const r = await api('engine/stop', { threadId: tid }).catch((e) => ({ error: String(e?.message || e) })); BD.stopping.delete(tid); if (forwardedOut) return;
     if (r?.error) { toast(`It could not be stopped: ${r.error}`, 5000); return; } toast(r?.done ? 'It was already done.' : 'Stopped: what was made so far stays.', 3500); }
   function bdAct(k, b) { const n = bdNode(BD.sel); if (!n) return; track('board', { tool: k, kind: n.kind });
+    if (n.sys) { if (k === 'open') { if (n.sibling) location.href = sysHref(n.draftId); else window.open(n.url, '_blank', 'noopener'); return; } if (k !== 'ask') return; }
     if (k === 'stop') { bdStop(bdRunOf(n)); return; }
     if (CV.page && n.page) { const done = pgAct(k, b, n); if (done !== undefined) return done; }
     if (k === 'ask') { if (!XR.bar) xrAskBar(); else { xrAskBarScope(); XR.bar.querySelector('textarea:not([readonly])')?.focus(); } return; }
@@ -5630,7 +5755,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const back = from?.path && !from.path.startsWith('/system/') ? from : here;
     const crumbs = [`<a class="sl-cv-back" href="${esc(back.path)}" title="${esc(tab && back === from ? `Back to ${back.title}: its tab (this one closes)` : `Back to ${back.title}`)}">${esc(back.title)}</a>`];
     let name = '', count = '';
-    if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
+    if (CV.system) { crumbs.length = 0; crumbs.push(`<a class="sl-cv-back" href="${esc(sysBack())}" title="Back to the page">${esc(cvPageName(location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'))}</a>`, '<span>Redesign</span>');
+      name = RP.d?.name || 'A redesign'; const t = BD.model.filter((x) => x.kind === 'ptype').length, b = BD.model.filter((x) => x.kind === 'sblock').length; count = RP.d ? [`version ${RP.d.version}`, `${t} page type${t === 1 ? '' : 's'}`, `${b} block${b === 1 ? '' : 's'}`].join(' · ') : 'Reading the draft…'; }
+    else if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
       const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, making = all.length - vs.length;
       count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
@@ -6001,7 +6128,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
   // the board's size follows the window (a resize the overlay dispatches to place its own things again is not one)
   const bdResized = () => { const k = `${innerWidth}x${innerHeight}`; if (k === BD.size) return; BD.size = k; cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(() => { cvLayout(); if (BD.fit) { bdFitTo(); bdApply(); } }); };
-  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; CV.page = !!page.page;
+  async function canvasMount(page) { if (CV.on || forwardedOut) return; CV.on = true; CV.id = page.component || ''; CV.page = !!page.page; CV.system = page.system || null;
     if (CV.page) { const r0 = new URLSearchParams(location.search).get('sl-root') || ''; BD.rootPage = /^\/[a-z0-9/._-]{1,200}$/i.test(r0) && /\/variants\//.test(r0) ? r0 : null; } BD.rootCls = /^[a-z][a-z0-9-]{0,40}$/.test(new URLSearchParams(location.search).get('sl-root') || '') ? new URLSearchParams(location.search).get('sl-root') : null;
     // what the site keeps of its boards (elements.mjs): where nodes were dragged, the connections, reviews and names
     try { BD.dev = new Map(JSON.parse(sessionStorage.getItem(`sl:bd-dev:${bdBoardRoot()}`) || '[]')); } catch { BD.dev = new Map(); }
@@ -6011,12 +6138,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
-    document.body.append(CV.bar); if (CV.page) pvPanels(); else { cvNav(); cvProps(); } cvBar();
+    document.body.append(CV.bar); if (CV.system) { /* (the project's board: no panels yet) */ } else if (CV.page) pvPanels(); else { cvNav(); cvProps(); } cvBar();
     const [r] = await Promise.all([page.virtual || CV.page ? null : api('components', {}, 'GET').catch(() => null), cvPageReady(), BD.storeP]);
     if (forwardedOut) return;
     CV.stage = document.createElement('div'); CV.stage.className = 'sl-cv-stage-wrap sl-cv-stage';
     CV.stage.innerHTML = CV_STAGE;
     (document.querySelector('main') || document.body).append(CV.stage); bdWire(); BD.size = `${innerWidth}x${innerHeight}`; addEventListener('resize', bdResized);
+    if (CV.system) { await sysStart(); return; }
     if (CV.page) { await pvStart(); return; }
     if (page.virtual && page.fresh) { CV.fresh = true; const q = new URLSearchParams(location.search); CV.forT = /^t_[a-z0-9]{1,40}$/.test(q.get('sl-for') || '') ? q.get('sl-for') : null; const ask = (q.get('sl-ask') || '').trim().slice(0, 800);
       cvBar(); cvFresh(!!ask); track('canvas', { fresh: true, handed: !!ask });
@@ -6130,6 +6258,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if ((vm || nb) && !document.querySelector('main')) toast('This page has no content to draw a canvas from (the site may have refused it: wait, then reload).', 7000);
     else if (nb) canvasMount({ component: '', virtual: true, fresh: true });
     else if (/[?&]sl-variants(?=[&=]|$)/.test(location.search)) pvMount();
+    else if (/[?&]sl-system=ds_[a-z0-9]{6,40}(?=[&#]|$)/.test(location.search)) sysMount(new URLSearchParams(location.search).get('sl-system'));
     else if (vm) canvasMount({ component: vq, virtual: true });
     else if (r.page?.component != null) canvasMount(r.page); // the component canvas
     else if (r.page?.design === 'max') api('components', {}, 'GET').then((x) => { if (x?.blocks) { CV.links = new Set(Object.keys(x.blocks)); render(); } }).catch(() => {});
