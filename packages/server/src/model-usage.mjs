@@ -52,7 +52,7 @@ export function limitsOf(env = {}) { const hour = num(env.SL_RATE_HOUR, 60);
   return { hour, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0) }; }
 // a refusal a route answers as it is: { status, error }; thrown (LimitError) where the model is reached with no route to answer it
 export class LimitError extends Error { constructor({ status, error }) { super(error); this.status = status; this.limit = true; } }
-const inWords = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const inWords = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); const h = Math.floor(m / 60); return m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : m % 60 ? `${h} h ${m % 60} min` : `${h} hour${h === 1 ? '' : 's'}`; };
 const overHour = (limit, freeAt, now) => ({ status: 429, code: 'rate', retryAt: iso(freeAt), error: `That is ${limit} requests to the model in an hour, the most one person can make: the next one can go in ${inWords(freeAt - now)}.` });
 const overDay = (now) => { const next = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate()) + DAY;
   return { status: 503, code: 'day-cap', retryAt: iso(next), error: `Stardust has used its model budget for today, for everyone: it is free again at midnight UTC, in ${inWords(next - now)}.` }; };

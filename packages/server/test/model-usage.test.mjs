@@ -112,7 +112,7 @@ describe('the day\'s cap, for everyone', () => {
     const costly = { input_tokens: 300000, output_tokens: 0 }; // 1.20 dollars on the default model
     const llm = stub(undefined, costly); const ctx = ctxOf({ env: { SL_DAILY_CAP_USD: '1' }, llm, seed: { [THREADS_KEY]: [] } }); const reply = (who) => as(ctx, who, 'reply', { threadId: 't_none', text: 'x' });
     assert.notEqual((await reply('ana')).status, 503); assert.equal((await suggest(ctx, 'ana')).body.suggest.length, 3); await ctx.usage.settled();
-    const no = await reply('ben'); assert.equal(no.status, 503); assert.equal(no.body.code, 'day-cap'); assert.match(no.body.error, /model budget for today.*midnight UTC, in 14 h 0 min/); assert.equal(no.body.retryAt, '2026-12-18T00:00:00.000Z');
+    const no = await reply('ben'); assert.equal(no.status, 503); assert.equal(no.body.code, 'day-cap'); assert.match(no.body.error, /model budget for today.*midnight UTC, in 14 hours/); assert.equal(no.body.retryAt, '2026-12-18T00:00:00.000Z');
     assert.equal((await quiet(() => post(ctx, 'reply', { threadId: 't_none', text: 'x' }))).status, 503, 'also for nobody signed in'); assert.deepEqual((await suggest(ctx, 'ben')).body.suggest, []); assert.equal(llm.seen.length, 1);
     ctx.at = Date.UTC(2026, 11, 18, 0, 0, 1); assert.notEqual((await reply('ben')).status, 503); assert.equal((await suggest(ctx, 'ben')).body.suggest.length, 3); });
   test('no cap unless one is set', async () => { const ctx = ctxOf({ llm: stub(undefined, { input_tokens: 5e8, output_tokens: 0 }) }); await suggest(ctx, 'ana'); await ctx.usage.settled(); assert.equal((await suggest(ctx, 'ana')).body.suggest.length, 3); });
