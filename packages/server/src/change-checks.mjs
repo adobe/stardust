@@ -46,7 +46,13 @@ export function cleanOps(raw, held = [], max = 200) { if (!Array.isArray(raw)) r
 export const cssRuns = (css) => /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|@import\b/i.test(String(css || ''));
 // The code a write takes from a client (a set's or a new page's new blocks and looks, as the overlay holds them): a block's module that would
 // not run as one (block.mjs), a look's or a block's CSS that runs something, a look's script the behaviour rules refuse. [] when it may be written
-export function codeFindings({ blocks = [], looks = [] } = {}) { const out = [];
+export function codeFindings({ blocks = [], looks = [], revisions = [] } = {}) { const out = [];
+  for (const r of Array.isArray(revisions) ? revisions.slice(0, 12) : []) { const n = `the revision of ${String(r?.block || 'a block').slice(0, 60)}`; if (typeof r?.css === 'string' && cssRuns(r.css)) out.push(`${n}: its CSS runs or loads something`);
+    // its behaviour: the kinds a block's module replays, a script the behaviour rules accept, markup that does not run
+    for (const o of Array.isArray(r?.ops) ? r.ops.slice(0, 200) : []) { if (!['insert', 'move', 'wrap', 'attr', 'click', 'script'].includes(o?.op)) { out.push(`${n}: a ${String(o?.op || 'change').slice(0, 20)} cannot be written into the block's code`); continue; }
+      if (o.op === 'script') for (const w of scriptFindings(o.js)) out.push(`${n}: its behaviour ${w}`);
+      if (['html', 'target', 'parent', 'into'].some((k) => typeof o[k] === 'string' && /<script\b|\son[a-z]+\s*=|javascript:/i.test(o[k]))) out.push(`${n}: markup that runs`);
+      if (o.op === 'attr' && Object.keys(o.set || {}).some((k) => /^on/i.test(k))) out.push(`${n}: an event handler set as an attribute`); } }
   for (const b of Array.isArray(blocks) ? blocks.slice(0, 12) : []) { if (!b || typeof b !== 'object') continue; const n = String(b.name || 'a new block').slice(0, 60);
     if (typeof b.js === 'string' && b.js.trim()) for (const w of moduleFindings(b.js)) out.push(`the block ${n}'s module: ${w}`);
     if (typeof b.css === 'string' && cssRuns(b.css)) out.push(`the block ${n}'s CSS runs or loads something`); }

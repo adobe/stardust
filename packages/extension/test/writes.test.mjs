@@ -37,7 +37,7 @@ function network({ daThere = false, branchTaken = false } = {}) { const calls = 
     if (u.href === `${API}/api/files/1.png`) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
     if (u.hostname === 'api.github.com') { const p = u.pathname;
       if (p.endsWith('/git/ref/heads/main')) return json({ object: { sha: 'base1' } }); if (p.endsWith('/git/commits/base1')) return json({ tree: { sha: 'tree0' } });
-      if (p.includes('/contents/')) return json({ message: 'Not Found' }, 404); if (p.endsWith('/git/trees')) return json({ sha: 'tree1' }); if (p.endsWith('/git/commits')) return json({ sha: 'c1' });
+      if (p.includes('/contents/blocks/cards/cards.css')) return json({ content: Buffer.from('.cards { display: grid; }\n').toString('base64') }); if (p.includes('/contents/')) return json({ message: 'Not Found' }, 404); if (p.endsWith('/git/trees')) return json({ sha: 'tree1' }); if (p.endsWith('/git/commits')) return json({ sha: 'c1' });
       if (p.endsWith('/git/refs') && m === 'POST') return branchTaken ? json({ message: 'exists' }, 422) : json({}); if (p.includes('/git/ref/heads/sl-')) return json({ object: { sha: 'h1' } }); if (p.endsWith('/git/commits/h1')) return json({ message: 'someone else' });
       if (p.endsWith('/pulls') && m === 'POST') return json({ html_url: 'https://github.com/acme/web/pull/3' }); }
     return json({ message: 'no' }, 404); };
@@ -164,4 +164,15 @@ describe('the background\'s write operations', () => {
     const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.equal(commit.tree, 'tree0'); assert.match(commit.message, /^A version of \/products\/: no new code/);
     const p = await run(w, 'preview', { grant: c.grant, paths: [c.version.path], branch: code.branch }); assert.equal(p.urls[c.version.path], c.version.url);
     assert.ok(!net.calls.some((x) => x.m === 'PUT' && /\/products\/index\.html$/.test(x.url) && !x.url.includes('/clearer-call/')), 'the page untouched'); });
+
+  test('a block\'s own code: its branch named for the block, only its looks and revisions, its pull request; no document written', async () => {
+    const w = writes(); const looks = [{ block: 'cards', class: 'tap-cards', css: '.cards.tap-cards li { cursor: pointer; }' }]; const revisions = [{ css: '.cards img { border-radius: 4px; }', note: 'Rounder' }];
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', looks: [{ ...looks[0], block: 'hero' }] } })).code, 'bad_plan', 'only the block\'s own looks');
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', revisions: [{ css: '@import "x.css";' }] } })).code, 'bad_code');
+    const c = await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', looks, revisions, pages: ['/c', '/b'] } }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-block-cards');
+    assert.equal(said.at(-1).plan.block, 'cards'); assert.deepEqual(said.at(-1).plan.docs, []); assert.equal(said.at(-1).plan.code.pr, true);
+    assert.equal((await run(w, 'writeCode', { grant: c.grant, looks, revisions: [{ css: '.cards { color: red; }' }] })).code, 'not_confirmed', 'only the code the card showed');
+    const r = await run(w, 'writeCode', { grant: c.grant, looks, revisions }); assert.equal(r.branch, 'sl-block-cards', JSON.stringify(r));
+    const pr = await run(w, 'openPullRequest', { grant: c.grant, branch: r.branch, looks, revisions }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
+    assert.match(JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body).title, /^The cards block:/); assert.ok(!net.calls.some((x) => x.host === 'admin.da.live' && x.m === 'PUT'), 'no document'); });
 });

@@ -17,6 +17,7 @@ source again replaces only that source's (`saveFindings`). The brief writes them
 | An audiences skill (`optel-cohorts`) | the extension's sandbox | audience, flow |
 | An evidence skill (`browser-module`) | the extension's sandbox | whatever the skill finds, checked |
 | Friction from Optel (`friction.mjs`) | the extension's background | friction |
+| A block's friction across the site (`block-evidence.mjs`): the 30 most viewed pages that use it, summed | the extension's background (operation `blockEvidence`); kept by the server at block reach (`block/evidence/keep`) | friction, at block reach |
 | Fix the page's read of Optel (its issues) | the extension's background; the server without the extension | the page's issues (the model, on the server) |
 | A file the creator attaches as evidence | the model, on the server (`findings/attachments`) | friction, content gap, sentiment… |
 | What the creator types | the run itself | the run's intent |

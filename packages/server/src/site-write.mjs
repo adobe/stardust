@@ -15,6 +15,7 @@
 // Plain JavaScript: every request goes through a function the caller hands in (gh, sync), so this module never holds a token. The code a write
 // takes from a client is checked here too (change-checks.mjs codeFindings): whoever writes, nothing is written that would run unchecked.
 import { codeFindings } from './change-checks.mjs';
+import { moduleFindings } from './block.mjs';
 
 export const DA = 'https://admin.da.live'; export const HLX = 'https://admin.hlx.page'; export const GH = 'https://api.github.com';
 // the only hosts the person's Adobe token is sent to (DA's and the admin service's), and the one their GitHub token is sent to
@@ -53,7 +54,14 @@ export const looksOf = (list) => (Array.isArray(list) ? list : []).filter((l) =>
 export const madeOf = (list) => (Array.isArray(list) ? list : []).slice(0, 12).filter((b) => BLOCK.test(b?.name || '') && typeof b.js === 'string' && b.contract);
 // what a write of this code would touch, for the person to confirm before it does (the files it may write; a look whose block has no
 // stylesheet or contract is said afterwards, in left)
-export function codeFiles({ blocks = [], looks = [] } = {}) { const made = madeOf(blocks); const ls = looksOf(looks); const files = new Set();
+// a block's revisions (Save code on its board): CSS added to the block's own stylesheet for every page that uses it
+// a revision: its CSS (for the block's stylesheet) and its ops (its DOM changes and behaviours, relative to the block, for its module)
+export const REPLAY_OPS = new Set(['insert', 'move', 'wrap', 'attr', 'click', 'script']);
+const opsOf = (ops) => (Array.isArray(ops) ? ops.slice(0, 200) : []).filter((o) => o && typeof o === 'object' && typeof o.op === 'string');
+export const revisionsOf = (list) => (Array.isArray(list) ? list : []).filter((r) => BLOCK.test(String(r?.block || '')) && ((typeof r.css === 'string' && r.css.trim()) || opsOf(r.ops).length) && String(r.css || '').length <= 40000 && !/<\/?script|expression\s*\(|javascript:/i.test(String(r.css || ''))).slice(0, 12)
+  .map((r) => ({ block: r.block, css: typeof r.css === 'string' ? r.css : '', ...(opsOf(r.ops).length ? { ops: opsOf(r.ops) } : {}), note: typeof r.note === 'string' ? r.note.slice(0, 400) : '', ...(typeof r.id === 'string' ? { id: r.id.slice(0, 40) } : {}) }));
+export function codeFiles({ blocks = [], looks = [], revisions = [] } = {}) { const made = madeOf(blocks); const ls = looksOf(looks); const files = new Set();
+  for (const r of revisionsOf(revisions)) { if (r.css.trim()) files.add(`blocks/${r.block}/${r.block}.css`); if (r.ops?.length) files.add(`blocks/${r.block}/${r.block}.js`); }
   for (const b of made) { files.add(`blocks/${b.name}/${b.name}.js`); if (b.css) files.add(`blocks/${b.name}/${b.name}.css`); files.add(`design/components/${b.name}.json`); if (b.md) files.add(`design/components/${b.name}.md`); }
   for (const l of ls) { files.add(`blocks/${l.block}/${l.block}.css`); files.add(`design/components/${l.block}.json`); files.add(`design/components/${l.block}.md`); }
   return [...files]; }
@@ -80,6 +88,49 @@ export const pageUrlOf = (site, p, { own = false, branch = null } = {}) => (own 
 // a page not previewed is not at its address (the site answers 404): named, with why when the admin service says
 export const notPreviewed = (site, p, status) => (status === 403 ? `${p} is in DA but not previewed: your Adobe account may not preview on ${site.org}/${site.site} (it needs the author role in the site's access settings)` : `the preview of ${p}: HTTP ${status}`);
 
+// ---------- a block's behaviour: its changes replayed after its decorate() ----------
+// A revision's DOM changes and behaviours (its ops, relative to the block: the overlay's plan of a change) are written into the block's own
+// module: its decorate() keeps its work, the changes are replayed on the decorated block after it, the behaviours become functions of the
+// module (no eval). The same replay is drawn on the drafts before the code is saved (replaySnippet), so they show the behaviour.
+const APPLY = `function slApply(block, ops, name) {
+  const q = (s) => [...block.querySelectorAll(s)];
+  const frag = (html) => { const t = document.createElement('template'); t.innerHTML = String(html || '').trim(); return t.content; };
+  const place = (ref, pos, nodes) => {
+    if (pos === 'afterbegin') ref.prepend(...nodes);
+    else if (pos === 'beforebegin') ref.before(...nodes);
+    else if (pos === 'afterend') ref.after(...nodes);
+    else ref.append(...nodes);
+  };
+  const nth = () => [...document.querySelectorAll(\`main .\${name}\`)].indexOf(block);
+  ops.forEach((o) => {
+    if (o.only && !block.matches(o.only)) return;
+    if (o.nth != null && nth() !== o.nth) return;
+    try {
+      if (o.op === 'attr') q(o.target).forEach((el) => { Object.entries(o.set || {}).forEach(([k, v]) => el.setAttribute(k, v)); (o.remove || []).forEach((k) => el.removeAttribute(k)); });
+      else if (o.op === 'content') q(o.target).slice(0, 1).forEach((el) => {
+        if (o.index != null) { const tn = el.childNodes[o.index]; if (!tn || tn.nodeType !== 3) return; if (o.html != null) { tn.after(frag(o.html)); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; return; }
+        if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? '';
+      });
+      else if (o.op === 'insert') q(o.parent || o.target).slice(0, 1).forEach((p) => place(p, o.position, [...frag(o.html).childNodes]));
+      else if (o.op === 'move') { const ref = q(o.parent)[0]; if (ref) place(ref, o.position, q(o.target)); }
+      else if (o.op === 'click') q(o.target).slice(0, 1).forEach((el) => el.click());
+      else if (o.op === 'wrap') { const els = q(o.target); if (!els.length) return; const w = frag(o.html || '<div></div>').firstElementChild; els[0].before(w); const inner = (o.into && w.querySelector(o.into)) || w; inner.append(...els); }
+      else if (o.op === 'script') { const k = name + ':' + o.script; window.__slRan = window.__slRan || {}; if (!window.__slRan[k]) { window.__slRan[k] = 1; window.__slStop = window.__slStop || {}; SL_SCRIPTS[o.script](block, 'sl-' + name + '-' + o.script); } }
+    } catch (e) { /* a change that no longer fits the block is skipped */ }
+  });
+}`;
+// a behaviour Stardust wrote (an IIFE for the canvas, with PATCH_ID and the canvas's own registries in scope) as a function of the saved code
+export const scriptFn = (js, indent = '  ') => `function (block, PATCH_ID) {\n${indent}var __id = PATCH_ID; window.__smPatches = window.__smPatches || {}; window.__smPatches[__id] = window.__smPatches[__id] || {};\n${js.split('\n').map((l) => indent + l).join('\n')}\n}`;
+export function withReplay(src, ops, label, name) { const m = /export\s+default\s+(async\s+)?function\s*([A-Za-z_$][\w$]*)?\s*\(/.exec(src); if (!m) return null;
+  const base = m[2] || 'decorateBase'; const head = src.replace(m[0], `${m[1] || ''}function ${base}(`);
+  // scripts become real functions of the module (no eval): the op keeps their index
+  const scripts = []; const plain = ops.map((o) => (o.op === 'script' ? { op: 'script', script: scripts.push(o.js) - 1 } : o));
+  const fns = scripts.length ? `\n/* the version's behaviours, run once after the first block of the name is decorated */\nconst SL_SCRIPTS = [\n${scripts.map((js) => scriptFn(js)).join(',\n')},\n];\n` : '';
+  return `${head.trimEnd()}\n\n/* ${label}: changes made on the decorated block, replayed after it is decorated */\nconst SL_OPS = ${JSON.stringify(plain, null, 2)};\n${fns}${APPLY}\nexport default async function decorateWithChanges(block) {\n  await ${base}(block);\n  slApply(block, SL_OPS, ${JSON.stringify(name)});\n}\n`; }
+// the replay as a script for a page's drafts: each instance of the block on the page, decorated already, gets the changes and the behaviours
+export function replaySnippet(block, ops) { const scripts = []; const plain = (ops || []).map((o) => (o.op === 'script' ? { op: 'script', script: scripts.push(o.js) - 1 } : o));
+  return `(function () {\nvar SL_SCRIPTS = [\n${scripts.map((js) => scriptFn(js)).join(',\n')}\n];\n${APPLY}\nvar SL_OPS = ${JSON.stringify(plain)};\ndocument.querySelectorAll(${JSON.stringify(`main .${block}`)}).forEach(function (b) { if (b.classList[0] !== ${JSON.stringify(block)} && b.dataset.blockName !== ${JSON.stringify(block)}) return; slApply(b, SL_OPS, ${JSON.stringify(block)}); b.setAttribute('data-sl-replayed', ''); });\n})();\n`; }
+
 // ---------- GitHub: the code on a branch, the pull request ----------
 const fromB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(String(s || '').replace(/\n/g, '')), (c) => c.charCodeAt(0)));
 // a file of the repository at a commit ('' when it is not there); gh(method, path, body) answers GitHub's JSON or throws an error with its status
@@ -93,32 +144,46 @@ const whatOf = (made, looks) => [made.length ? `new block${made.length === 1 ? '
 // the pieces stay in Stardust, drawn live. sync(branch) asks the admin service to bring the branch's code to its preview (true when it did).
 // always: a version of a page (a changed page) gets its branch even with no new code: one commit with the page's code as it is, so the
 // version's own address serves it
-export async function writeCode({ site, path, branchName, blocks = [], looks = [], gh = null, sync = null, label = LABEL, left = [], files = [], set = false, always = false, day = new Date().toISOString().slice(0, 10) }) {
+// block: a block's own code (Save code on its board): its new looks and revisions, named for the block in its commit
+export async function writeCode({ site, path, branchName, blocks = [], looks = [], revisions = [], block = null, gh = null, sync = null, label = LABEL, left = [], files = [], set = false, always = false, day = new Date().toISOString().slice(0, 10) }) {
   const { org, site: repoName } = site; let branch = null;
-  const made = madeOf(blocks); looks = looksOf(looks);
-  if (!made.length && !looks.length && !always) return { branch, left, files };
-  const bad = codeFindings({ blocks: made, looks }); if (bad.length) return { error: `This code cannot be written: ${bad.slice(0, 4).join('; ')}.`, status: 400 };
-  if (!gh && !made.length && !looks.length) { left.push('the version\'s branch is not made without your GitHub token: it opens on the page\'s own code'); return { branch, left, files }; }
-  if (!gh) { const what = [made.length ? `the new block${made.length === 1 ? '' : 's'} (${made.map((b) => b.name).join(', ')})` : '', looks.length ? `the new look${looks.length === 1 ? '' : 's'} (${looks.map((l) => `${l.class} of ${l.block}`).join(', ')})` : ''].filter(Boolean).join(' and ');
+  const made = madeOf(blocks); looks = looksOf(looks); const revs = revisionsOf(revisions);
+  if (!made.length && !looks.length && !revs.length && !always) return { branch, left, files };
+  const bad = codeFindings({ blocks: made, looks, revisions: revs }); if (bad.length) return { error: `This code cannot be written: ${bad.slice(0, 4).join('; ')}.`, status: 400 };
+  if (!gh && !made.length && !looks.length && !revs.length) { left.push('the version\'s branch is not made without your GitHub token: it opens on the page\'s own code'); return { branch, left, files }; }
+  if (!gh) { if (revs.length && !made.length && !looks.length) { left.push(`the revision of ${revs[0].block} stays in Stardust, drawn live, until it is saved with your GitHub token`); return { branch, left, files }; } const what = [made.length ? `the new block${made.length === 1 ? '' : 's'} (${made.map((b) => b.name).join(', ')})` : '', looks.length ? `the new look${looks.length === 1 ? '' : 's'} (${looks.map((l) => `${l.class} of ${l.block}`).join(', ')})` : ''].filter(Boolean).join(' and ');
     left.push(`${what} stay${made.length + looks.length === 1 ? 's' : ''} in Stardust, drawn live, until ${made.length + looks.length === 1 ? 'it is' : 'they are'} saved with your GitHub token`); return { branch, left, files }; }
   const repo = `${org}/${repoName}`; branch = branchOf(site, branchName || pageBranch(path)).branch;
   const base = (await gh('GET', `/repos/${repo}/git/ref/heads/${site.ref}`)).object.sha; const baseTree = (await gh('GET', `/repos/${repo}/git/commits/${base}`)).tree.sha;
   const tree = made.flatMap((b) => [{ path: `blocks/${b.name}/${b.name}.js`, content: `${b.js.trimEnd()}\n` }, ...(b.css ? [{ path: `blocks/${b.name}/${b.name}.css`, content: `/* ${label} */\n${b.css.trimEnd()}\n` }] : []),
     { path: `design/components/${b.name}.json`, content: madeContract(b) }, ...(b.md ? [{ path: `design/components/${b.name}.md`, content: `${b.md.trimEnd()}\n` }] : [])]);
   for (const f of tree) { const exists = await gh('GET', `/repos/${repo}/contents/${f.path}?ref=${base}`).then(() => true, (e) => (e.status === 404 ? false : Promise.reject(e))); if (exists) return { error: `The site has ${f.path} already: the new block needs another name.`, status: 409 }; }
+  // a block's revisions: added to its own stylesheet, marked, for every page that uses it (the stylesheet read once, the looks added after)
+  const sheets = new Map(), was = new Map(); const sheet = async (b) => { const p = `blocks/${b}/${b}.css`; if (!sheets.has(p)) { const t = await ghFile(gh, repo, p, base); sheets.set(p, t); was.set(p, t); } return p; };
+  for (const r of revs.filter((x) => x.css.trim())) { const p = await sheet(r.block); if (!sheets.get(p)) { left.push(`the revision of ${r.block}: the site has no ${p} to add it to; drawn live`); continue; }
+    sheets.set(p, `${sheets.get(p).trimEnd()}\n\n/* ${label}: a revision of ${r.block}${r.note ? `, ${r.note.replace(/\*\//g, '* /').replace(/\s+/g, ' ').slice(0, 160)}` : ''} */\n${r.css.trimEnd()}\n`); }
   // the new looks: added to their block's own stylesheet, each marked with its class, and declared in the block's contract and its reference
   const byBlock = new Map(); for (const l of looks) byBlock.set(l.block, [...(byBlock.get(l.block) || []), l]);
-  for (const [block, ls] of byBlock) { const cssPath = `blocks/${block}/${block}.css`; const cur = await ghFile(gh, repo, cssPath, base);
+  for (const [block, ls] of byBlock) { const cssPath = await sheet(block); const cur = sheets.get(cssPath);
     if (!cur) { left.push(`the new look${ls.length === 1 ? '' : 's'} of ${block} (${ls.map((l) => l.class).join(', ')}): the site has no ${cssPath} to add ${ls.length === 1 ? 'it' : 'them'} to; drawn live`); continue; }
-    tree.push({ path: cssPath, content: `${cur.trimEnd()}\n${ls.map((l) => `\n/* ${label}: the ${l.class} look${l.note ? `, ${l.note.replace(/\*\//g, '* /').replace(/\s+/g, ' ').slice(0, 160)}` : ''} */\n${l.css.trimEnd()}\n`).join('')}` });
+    sheets.set(cssPath, `${cur.trimEnd()}\n${ls.map((l) => `\n/* ${label}: the ${l.class} look${l.note ? `, ${l.note.replace(/\*\//g, '* /').replace(/\s+/g, ' ').slice(0, 160)}` : ''} */\n${l.css.trimEnd()}\n`).join('')}`);
     for (const l of ls.filter((x) => x.js)) left.push(`the behaviour of the ${l.class} look stays drawn live: a look's script is not added to ${block}'s code`);
     const json = `design/components/${block}.json`, md = `design/components/${block}.md`; const contract = await ghFile(gh, repo, json, base);
     if (!contract) { left.push(`the new look${ls.length === 1 ? '' : 's'} of ${block}: no contract for ${block} in design/ to declare ${ls.length === 1 ? 'it' : 'them'} in`); continue; }
     const next = declareLooks(contract, ls); if (next) tree.push({ path: json, content: next }); const nextMd = declareLooksMd(await ghFile(gh, repo, md, base), ls, day); if (nextMd) tree.push({ path: md, content: nextMd }); }
+  for (const [p, t] of sheets) if (t && t !== was.get(p)) tree.push({ path: p, content: t });
+  // a revision's behaviour: its ops replayed in the block's own module, checked as the block's code is (block.mjs, what it adds); a module
+  // that cannot take them refuses the save, with why, rather than leaving the behaviour out
+  const opsBy = new Map(); for (const r of revs) if (r.ops?.length) opsBy.set(r.block, [...(opsBy.get(r.block) || []), ...r.ops]);
+  for (const [b, ops] of opsBy) { const jsPath = `blocks/${b}/${b}.js`; const cur = await ghFile(gh, repo, jsPath, base);
+    if (!cur) return { error: `The ${b} block has no module (${jsPath}) to write its new behaviour into: not saved.`, status: 409 };
+    const next = withReplay(cur, ops, label, b); if (!next) return { error: `The ${b} block's module has no default export function to run its new behaviour after: not saved.`, status: 409 };
+    const had = new Set(moduleFindings(cur)); const added = moduleFindings(next).filter((w) => !had.has(w)); if (added.length) return { error: `The ${b} block's module with its new behaviour would not run as it should: ${added.slice(0, 3).join('; ')}. Not saved.`, status: 400 };
+    tree.push({ path: jsPath, content: next }); }
   if (!tree.length && !always) return { branch: null, left, files };
-  const what = whatOf(made, looks) || 'no new code';
+  const what = [whatOf(made, looks), revs.some((r) => r.ops?.length) ? `a new behaviour of ${[...new Set(revs.filter((r) => r.ops?.length).map((r) => r.block))].join(', ')}` : '', revs.some((r) => r.css.trim()) ? `${revs.length === 1 ? 'a revision' : `${revs.length} revisions`} of ${[...new Set(revs.map((r) => r.block))].join(', ')}` : ''].filter(Boolean).join('; ') || 'no new code';
   const t = tree.length ? await gh('POST', `/repos/${repo}/git/trees`, { base_tree: baseTree, tree: tree.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })) }) : { sha: baseTree };
-  const commit = (await gh('POST', `/repos/${repo}/git/commits`, { message: `${set ? `Page variants ${path.replace(/\/[^/]+$/, '')}` : always ? `A version of ${path}` : `New page ${path}`}: ${what}\n\nSaved from ${LABEL} (${day})`, tree: t.sha, parents: [base] })).sha;
+  const commit = (await gh('POST', `/repos/${repo}/git/commits`, { message: `${block ? `The ${block} block` : set ? `Page variants ${path.replace(/\/[^/]+$/, '')}` : always ? `A version of ${path}` : `New page ${path}`}: ${what}\n\nSaved from ${LABEL} (${day})`, tree: t.sha, parents: [base] })).sha;
   // a branch of that name is written again only when Stardust made it (its head's message says so)
   try { await gh('POST', `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit }); } catch (e) { if (e.status !== 422) throw e;
     const head = (await gh('GET', `/repos/${repo}/git/ref/heads/${branch}`)).object.sha; const msg = (await gh('GET', `/repos/${repo}/git/commits/${head}`)).message || '';
@@ -130,10 +195,12 @@ export async function writeCode({ site, path, branchName, blocks = [], looks = [
   return { branch, left, files, what };
 }
 // A set's code, for the site's code owner to review and merge: one pull request per set (the one there is, when written again)
-export async function openPullRequest({ site, path, branch, blocks = [], looks = [], pages = [], gh, label = LABEL, left = [] }) {
-  const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const made = madeOf(blocks); const ls = looksOf(looks); const what = whatOf(made, ls); let pr = null;
-  const body = `${label} made these for a set of variants of ${path.replace(/\/variants\/.*$/, '') || '/'} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
-  try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `Page variants: ${what}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
+export async function openPullRequest({ site, path, branch, blocks = [], looks = [], revisions = [], pages = [], block = null, gh, label = LABEL, left = [] }) {
+  const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const made = madeOf(blocks); const ls = looksOf(looks); const revs = revisionsOf(revisions); let pr = null;
+  const what = [whatOf(made, ls), revs.length ? `${revs.length === 1 ? 'a revision' : `${revs.length} revisions`}` : ''].filter(Boolean).join('; ');
+  // a block's own code: what it changes, where it was checked, and that a new look waits for authors (no page's document changed)
+  const body = block ? `${label} made these for the \`${block}\` block, checked on its instances across the site${pages.length ? ` and drawn as drafts on the pages it changes most:\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}` : '.'}\n\n${[...revs.map((r) => `- a revision of \`${block}\`${r.note ? `: ${r.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\n${ls.length ? 'A new look is for authors to apply: no page\'s document is changed. ' : ''}A revision applies to every page that uses the block once this is merged; until then ${label} draws it live.` : `${label} made these for a set of variants of ${path.replace(/\/variants\/.*$/, '') || '/'} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
+  try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `${block ? `The ${block} block` : 'Page variants'}: ${what}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
   catch (e) { if (e.status === 422) { const open = await gh('GET', `/repos/${repo}/pulls?head=${org}:${branch}&state=open`).catch(() => []); pr = open?.[0]?.html_url || null; }
     if (!pr) left.push(`the code is on ${branch}; no pull request could be opened for it (${String(e?.message || e).slice(0, 120)})`); }
   return { pr, left };
