@@ -78,7 +78,7 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
 - **auth**: who is asking. The default is anonymous (threads are still kept per browser), for this computer only unless opened with
   `SL_CODE` or `SL_OPEN=1`; a website open in the same browser cannot use your local server. `imsAuth({ signIn, label })`
   (`packages/server/src/auth-ims.mjs`) signs people in with Adobe IMS through a sign-in website you run (it trades their IMS token for a
-  Stardust session; the page only ever holds the session). `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })`
+  Stardust session; the page only ever holds the session; `allow` limits who may sign in, e.g. `allowList('@example.com, org:<id>@AdobeOrg')`). `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })`
   (`packages/server/src/auth-forwarded.mjs`) checks an IMS token added by a trusted forwarding service. The default timeout is 10 seconds.
   Set `forwarded: true` on a host and use the marked auth:
 

@@ -15,7 +15,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { mkdtemp } from 'node:fs/promises';
 import { createHandler, handle } from '../src/handlers.mjs';
-import { imsAuth } from '../src/auth-ims.mjs';
+import { imsAuth, allowList, SIGNIN_DENIED } from '../src/auth-ims.mjs';
 import { startServer } from '../../node/server.mjs';
 import { makeWorker } from '../../worker/src/index.mjs';
 import { makeCtx, memStore, URL_ATTEND } from './helpers.mjs';
@@ -104,5 +104,61 @@ describe('imsAuth', () => {
     assert.equal((await get(plain, 'threads')).status, 401);
     const streams = createHandler({ auth: imsAuth({ signIn: 'https://signin.example', streams: ['threads'] }) });
     assert.equal((await get(streams, 'threads')).status, 200);
+  });
+});
+
+describe('imsAuth limited to a list (allow)', () => {
+  let n = 0; const tok = () => `h.${Buffer.from(JSON.stringify({ created_at: String(Date.now()), expires_in: String(20 * 3600e3) })).toString('base64url')}.a${n += 1}`;
+  const realFetch = globalThis.fetch; after(() => { globalThis.fetch = realFetch; });
+  // a fake IMS: a profile per token, and each person's organisations (asked only when the rule needs them); it counts the organisation reads
+  const asked = { orgs: 0 };
+  const ims = (people) => { asked.orgs = 0; globalThis.fetch = async (u, init) => { const t = String(init?.headers?.authorization || '').replace(/^Bearer /, ''); const p = people[t]; if (!p) return new Response('', { status: 401 });
+    if (String(u).includes('/organizations/')) { asked.orgs += 1; if (p.orgs === 'down') return new Response('', { status: 500 }); return Response.json((p.orgs || []).map((id) => ({ orgName: 'An organisation', orgRef: { ident: id.split('@')[0], authSrc: id.split('@')[1] } }))); }
+    return Response.json(p.profile); }; };
+  const ORG = 'ABCDEF0123456789@AdobeOrg';
+  const signIn = (h, ctx, token) => call(h, ctx, 'auth/session', { token });
+  const handlerFor = (list, more = {}) => createHandler({ auth: imsAuth({ signIn: 'https://signin.example', allow: allowList(list), ...more }) });
+
+  test('no entry is no rule; entries are addresses, domains and organisations', () => {
+    assert.equal(allowList(''), null); assert.equal(allowList([]), null); assert.equal(allowList(' , '), null);
+    assert.equal(typeof allowList('ada@example.com, @example.org org:' + ORG), 'function');
+  });
+  test('by address and by domain: one person in, one out; the one refused gets no session', async () => {
+    const ada = tok(), sam = tok(), eve = tok();
+    ims({ [ada]: { profile: { email: 'Ada@Example.com', userId: 'u-ada' } }, [sam]: { profile: { email: 'sam@team.example', userId: 'u-sam' } }, [eve]: { profile: { email: 'eve@elsewhere.example', userId: 'u-eve' } } });
+    const h = handlerFor('ada@example.com, @team.example'); const ctx = makeCtx();
+    const a = await signIn(h, ctx, ada); assert.equal(a.status, 200); assert.equal((await call(h, ctx, 'threads', { selector: 'h1' }, { sessionId: a.body.session })).status, 200);
+    assert.equal((await signIn(h, ctx, sam)).status, 200);
+    const e = await signIn(h, ctx, eve); assert.equal(e.status, 403); assert.equal(e.body.error, SIGNIN_DENIED); assert.equal(e.body.session, undefined);
+    assert.equal([...ctx.store.map.keys()].filter((k) => k.startsWith('authsess:')).length, 2, 'only the two allowed people have a session');
+    assert.equal(asked.orgs, 0, 'no organisation on the list: IMS is not asked for any');
+  });
+  test('by organisation: the account is the organisation\'s own (ownerOrg), or the person belongs to it', async () => {
+    const own = tok(), member = tok(), other = tok(), none = tok();
+    ims({ [own]: { profile: { email: 'own@corp.example', ownerOrg: ORG }, orgs: [] }, [member]: { profile: { email: 'member@agency.example', ownerOrg: 'FFFF@AdobeOrg' }, orgs: ['FFFF@AdobeOrg', ORG] },
+      [other]: { profile: { email: 'other@agency.example', ownerOrg: 'FFFF@AdobeOrg' }, orgs: ['FFFF@AdobeOrg'] }, [none]: { profile: { email: 'none@free.example' }, orgs: [] } });
+    const h = handlerFor(`org:${ORG}`, { denied: 'This Stardust is limited to one organisation.' }); const ctx = makeCtx();
+    assert.equal((await signIn(h, ctx, own)).status, 200); assert.equal(asked.orgs, 0, 'ownerOrg is enough');
+    assert.equal((await signIn(h, ctx, member)).status, 200); assert.equal(asked.orgs, 1);
+    const o = await signIn(h, ctx, other); assert.equal(o.status, 403); assert.equal(o.body.error, 'This Stardust is limited to one organisation.');
+    assert.equal((await signIn(h, ctx, none)).status, 403);
+    assert.equal([...ctx.store.map.keys()].filter((k) => k.startsWith('authsess:')).length, 2);
+  });
+  test('organisations that cannot be read: try again (503), no session, not a refusal for good', async () => {
+    const t = tok(); ims({ [t]: { profile: { email: 'x@agency.example' }, orgs: 'down' } }); const ctx = makeCtx();
+    const r = await signIn(handlerFor(`org:${ORG}`), ctx, t); assert.equal(r.status, 503); assert.match(r.body.error, /try again/); assert.equal(ctx.store.map.size, 0);
+  });
+  test('a rule of the deployment\'s own gets the profile, the token and the request\'s ctx; without a rule anyone verified signs in', async () => {
+    const t = tok(); ims({ [t]: { profile: { email: 'x@agency.example' } } }); const seen = [];
+    const h = createHandler({ auth: imsAuth({ signIn: 'https://signin.example', allow: (profile, { token, ctx }) => { seen.push([profile.email, token === t, ctx.env.WHO]); return ctx.env.WHO === 'in'; } }) });
+    assert.equal((await signIn(h, makeCtx({ env: { WHO: 'out' } }), t)).status, 403); assert.equal((await signIn(h, makeCtx({ env: { WHO: 'in' } }), t)).status, 200);
+    assert.deepEqual(seen, [['x@agency.example', true, 'out'], ['x@agency.example', true, 'in']]);
+    assert.equal((await signIn(createHandler({ auth: imsAuth({ signIn: 'https://signin.example' }) }), makeCtx(), t)).status, 200);
+  });
+  test('the developer\'s own token passes the same rule', async () => {
+    const dev = tok(), out = tok(); ims({ [dev]: { profile: { email: 'dev@team.example' } }, [out]: { profile: { email: 'dev@elsewhere.example' } } });
+    const h = handlerFor('@team.example');
+    assert.equal((await call(h, makeCtx(), 'threads', { selector: 'h1' }, { devToken: dev })).status, 200);
+    const r = await call(h, makeCtx(), 'threads', { selector: 'h1' }, { devToken: out }); assert.equal(r.status, 403); assert.equal(r.body.error, SIGNIN_DENIED);
   });
 });
