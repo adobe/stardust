@@ -66,7 +66,7 @@ describe('taste: tendencies, proposed, confirmed, faded', () => {
   test('a tendency and its opposite: one question, asked once; the answer keeps one', () => {
     const s = [...['/a', '/b', '/c'].map((p) => sig('borders:off', p, { daysAgo: 30 })), ...['/d', '/e', '/f'].map((p) => sig('borders:on', p, { daysAgo: 2 }))];
     const list = tendencies(s, [{ key: 'borders:off@cards', status: 'confirmed', at: at(20) }]); const [q] = contradictions(list);
-    assert.equal(q.key, 'taste:borders@cards'); assert.match(q.says, /On cards blocks, you have both adds borders \(3 times, lately\) and removes borders \(3 times\)\. Which holds now\?/);
+    assert.equal(q.key, 'taste:borders@cards'); assert.match(q.says, /On cards blocks, you have added borders \(3 times, lately\) and removed borders \(3 times\)\. Which holds now\?/);
     assert.deepEqual(q.options.map((o) => o.id), ['borders:on@cards', 'borders:off@cards', 'neither']);
     assert.deepEqual(contradictions(list, new Set(['taste:borders@cards'])), [], 'asked once');
     assert.deepEqual(answerOf(q, 'borders:on@cards', 't').map((d) => [d.key, d.status]), [['borders:on@cards', 'confirmed'], ['borders:off@cards', 'retired']]);

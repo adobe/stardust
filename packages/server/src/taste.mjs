@@ -24,13 +24,13 @@
 
 // the traits, each with its words and its opposite (one family each)
 export const TRAITS = Object.freeze({
-  'borders:off': { says: 'removes borders', family: 'borders', opposite: 'borders:on' }, 'borders:on': { says: 'adds borders', family: 'borders', opposite: 'borders:off' },
-  'shadows:off': { says: 'removes shadows', family: 'shadows', opposite: 'shadows:on' }, 'shadows:on': { says: 'adds shadows', family: 'shadows', opposite: 'shadows:off' },
-  'corners:rounder': { says: 'rounder corners', family: 'corners', opposite: 'corners:squarer' }, 'corners:squarer': { says: 'squarer corners', family: 'corners', opposite: 'corners:rounder' },
-  'weight:bolder': { says: 'bolder type', family: 'weight', opposite: 'weight:lighter' }, 'weight:lighter': { says: 'lighter type', family: 'weight', opposite: 'weight:bolder' },
-  'type:larger': { says: 'larger type', family: 'type', opposite: 'type:smaller' }, 'type:smaller': { says: 'smaller type', family: 'type', opposite: 'type:larger' },
-  'space:more': { says: 'more space', family: 'space', opposite: 'space:less' }, 'space:less': { says: 'less space', family: 'space', opposite: 'space:more' },
-  'case:upper': { says: 'uppercase words', family: 'case', opposite: 'case:plain' }, 'case:plain': { says: 'no uppercase', family: 'case', opposite: 'case:upper' },
+  'borders:off': { says: 'removes borders', past: 'removed borders', family: 'borders', opposite: 'borders:on' }, 'borders:on': { says: 'adds borders', past: 'added borders', family: 'borders', opposite: 'borders:off' },
+  'shadows:off': { says: 'removes shadows', past: 'removed shadows', family: 'shadows', opposite: 'shadows:on' }, 'shadows:on': { says: 'adds shadows', past: 'added shadows', family: 'shadows', opposite: 'shadows:off' },
+  'corners:rounder': { says: 'rounder corners', past: 'rounded corners', family: 'corners', opposite: 'corners:squarer' }, 'corners:squarer': { says: 'squarer corners', past: 'squared corners', family: 'corners', opposite: 'corners:rounder' },
+  'weight:bolder': { says: 'bolder type', past: 'made type bolder', family: 'weight', opposite: 'weight:lighter' }, 'weight:lighter': { says: 'lighter type', past: 'made type lighter', family: 'weight', opposite: 'weight:bolder' },
+  'type:larger': { says: 'larger type', past: 'made type larger', family: 'type', opposite: 'type:smaller' }, 'type:smaller': { says: 'smaller type', past: 'made type smaller', family: 'type', opposite: 'type:larger' },
+  'space:more': { says: 'more space', past: 'added space', family: 'space', opposite: 'space:less' }, 'space:less': { says: 'less space', past: 'taken space out', family: 'space', opposite: 'space:more' },
+  'case:upper': { says: 'uppercase words', past: 'set words in uppercase', family: 'case', opposite: 'case:plain' }, 'case:plain': { says: 'no uppercase', past: 'taken uppercase off', family: 'case', opposite: 'case:upper' },
 });
 // proposed after this many signals on this many different pages, the last within RECENT; faded after this many counterexamples since it was
 // confirmed (one weakens it); retired when nothing has said it for UNUSED
@@ -128,7 +128,7 @@ export function contradictions(list, answered = new Set()) {
     const q = `taste:${TRAITS[t.trait].family}@${t.block || '*'}`; if (seen.has(q) || answered.has(q)) continue; seen.add(q);
     const [a, b] = [t, o].sort((x, y) => String(y.last).localeCompare(String(x.last))); const sub = (x) => (held(x) ? 'as you confirmed' : 'what you have done lately');
     const cap = (x) => TRAITS[x.trait].says.replace(/^./, (c) => c.toUpperCase());
-    out.push({ key: q, says: `${where(t.block)}, you have both ${TRAITS[a.trait].says} (${a.count} times, lately) and ${TRAITS[b.trait].says} (${b.count} times). Which holds now?`,
+    out.push({ key: q, says: `${where(t.block)}, you have ${TRAITS[a.trait].past} (${a.count} times, lately) and ${TRAITS[b.trait].past} (${b.count} times). Which holds now?`,
       options: [{ id: a.key, title: cap(a), sub: sub(a) }, { id: b.key, title: cap(b), sub: sub(b) }, { id: 'neither', title: 'It depends on the page', sub: 'Stardust keeps neither as your taste' }], keys: [a.key, b.key] }); }
   return out;
 }
