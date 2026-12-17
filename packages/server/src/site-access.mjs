@@ -73,13 +73,15 @@ export const GLOBAL = /^(authsess|img|board|ref|figma|figma-page|figma-img|figma
 // a browser's space as the overlay names one (sp_…): only such a space's keys are taken as the request's own. A space given any other
 // name gets no exception, since a name chosen to equal a page's id or a block's name would make a shared key look like one of its own
 const OWN_SPACE = /^sp_[a-z0-9]{4,37}$/i;
-export function personalStore(store, { me, space = '' } = {}) { if (!store || !PERSONAL_ID.test(me || '')) return store; if (store.personal === me) return store;
-  const tail = `:${me}`; const mine = OWN_SPACE.test(space) ? `:${space}` : null;
+// spaces: the person's other browsers' spaces (the memory's claims, where there is a database): their keys are theirs as well, so what the
+// memory reads from the browser a thread was made in is still found
+export function personalStore(store, { me, space = '', spaces = [] } = {}) { if (!store || !PERSONAL_ID.test(me || '')) return store; if (store.personal === me) return store;
+  const tail = `:${me}`; const own = [...new Set([space, ...spaces])].filter((x) => OWN_SPACE.test(x || '')).map((x) => `:${x}`); const mine = own.length ? { test: (s) => own.some((t) => s.endsWith(t)) } : null;
   // (a name the store itself listed is the store's own name for a key, which a host may write otherwise than the key, the Node host's files
   // for one: read or deleted by that name, it is taken as it is. Only what deletes or lists a person's own does that: retention.mjs, which
   // keeps to the names of the person's own browsers and id)
   const listed = new Set();
-  const k = (key) => { const s = String(key); return GLOBAL.test(s) || s.endsWith(tail) || (mine && s.endsWith(mine)) || listed.has(s) ? s : `${s}${tail}`; };
+  const k = (key) => { const s = String(key); return GLOBAL.test(s) || s.endsWith(tail) || (mine && mine.test(s)) || listed.has(s) ? s : `${s}${tail}`; };
   const view = { ...store, personal: me, shared: store, keyOf: k, get: (key) => store.get(k(key)), put: (key, v, o) => store.put(k(key), v, o),
     ...(typeof store.delete === 'function' ? { delete: (key) => store.delete(k(key)) } : {}),
     ...(typeof store.list === 'function' ? { list: async (...a) => { const names = await store.list(...a); for (const n of names) listed.add(n); return names; } } : {}) };

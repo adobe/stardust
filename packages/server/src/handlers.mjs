@@ -27,7 +27,7 @@ import { route as whoAnswers, optelAgent } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
-import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
+import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
@@ -946,7 +946,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // on an Edge Delivery page with a yes of the site's content store still holding; otherwise the person's own: the store is then a view
   // that keeps every key of a site's data as theirs, and what a database keeps per site is keyed as theirs (ctx.siteKey)
   ctx.memory = null; ctx.store = unscoped(ctx.store); ctx.reach = await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) });
-  if (!ctx.reach.shared && ctx.reach.me) { ctx.store = personalStore(ctx.store, { me: ctx.reach.me, space: ctx.space }); ctx.memory = null; } // (the memory, made again over the person's own store)
+  if (!ctx.reach.shared && ctx.reach.me) { let theirs = []; // (their other browsers' spaces, as the memory's database has them claimed: their keys are theirs too)
+    if (ctx.db) { try { theirs = ((await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ? LIMIT 50').bind(ownerOf(personOf(user), '')).all())?.results || []).map((r) => r.space); } catch {} }
+    ctx.store = personalStore(ctx.store, { me: ctx.reach.me, space: ctx.space, spaces: theirs }); ctx.memory = null; } // (the memory, made again over the person's own store)
   ctx.siteKey = (k) => reachSiteKey(ctx.reach, k);
   // the memory is this request's person's (memorydb.mjs): a browser's space goes to the first person who signs in on it, as soon as they do
   if (ctx.db && user && user.via !== 'anonymous' && ctx.space) memoryFor(ctx).ready.catch((e) => console.error('[memory]', e?.message || e));

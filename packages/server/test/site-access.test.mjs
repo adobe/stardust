@@ -155,6 +155,8 @@ describe('a person\'s own store', () => {
     await mine.put(`views:${PID}`, [1]); assert.deepEqual(await base.get(`views:${PID}:${me}`), [1]); assert.equal(await base.get(`views:${PID}`), null); assert.deepEqual(await mine.get(`views:${PID}`), [1]);
     await mine.delete(`views:${PID}`); assert.equal(await base.get(`views:${PID}:${me}`), null);
     assert.equal(personalStore(base, { me: '' }), base); assert.equal(personalStore(mine, { me }), mine, 'not wrapped twice');
+    // their other browsers' spaces (the memory's claims) are theirs too; a claimed name that is not a space's shape gives nothing
+    const two = personalStore(memStore(), { me, space: 'sp_ben001', spaces: ['sp_ben002', PID] }); assert.equal(two.keyOf(`views:${PID}:sp_ben002`), `views:${PID}:sp_ben002`); assert.equal(two.keyOf(`views:${PID}`), `views:${PID}:${me}`); assert.equal(two.keyOf(`views:${PID}:sp_ana001`), `views:${PID}:sp_ana001:${me}`);
     // a host that names its keys otherwise (files, with _ for :): a name it listed is read and deleted by that name, as retention does
     const files = new Map([[`threads_${PID}_sp_ben001`, '[1]'], ['authsess_as_1', '{}']]); const lossy = { lossy: true, get: async (n) => (files.has(n) ? JSON.parse(files.get(n)) : null), put: async (n, v) => { files.set(n, JSON.stringify(v)); }, delete: async (n) => { files.delete(n); }, list: async () => [...files.keys()] };
     const view = personalStore(lossy, { me, space: 'sp_ben001' }); assert.equal(await view.get(`threads_${PID}_sp_ben001`), null, 'not before the store listed it'); const names = await view.list('');
