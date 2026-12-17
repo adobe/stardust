@@ -1,0 +1,137 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The background's write operations (writes.js), from the built extension with a stand-in chrome and network: each for the tab's own site only,
+// each needing the person's yes in the extension's card, the Adobe token sent to DA and the admin service only and the GitHub token to GitHub
+// only, and the codes that send the overlay to the server's path (no card, no token, a page off an Edge Delivery site).
+import { test, describe, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process'; import { promisify } from 'node:util';
+import { mkdtemp, rm } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const API = 'https://api.stardust.example';
+const ADOBE = 'adobe-token-value'; const GH = 'gh-token-value';
+const TAB = { id: 5, url: 'https://main--web--acme.aem.page/products/' };
+const DOC = '<body><header></header><main><div><h1>Spring</h1><img src="attachment:1" alt=""></div></main><footer></footer></body>';
+const BLOCK = { name: 'promo-strip', js: 'export default function decorate() {}', css: '.promo-strip { display: flex; }', contract: { title: 'Promo strip' }, md: '# Promo strip\n' };
+
+const area = (data = {}) => ({ data, async get(k) { if (k == null) return { ...data }; if (typeof k === 'string') return { [k]: data[k] }; return Object.fromEntries(k.map((x) => [x, data[x]])); },
+  async set(v) { Object.assign(data, structuredClone(v)); }, async remove(k) { for (const x of [].concat(k)) delete data[x]; } });
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+
+// the network: every request kept (its address, method and authorization), DA, the admin service, GitHub and an image answered
+function network({ daThere = false, branchTaken = false } = {}) { const calls = [];
+  const f = async (url, init = {}) => { const u = new URL(url); const m = init.method || 'GET'; calls.push({ url: u.href, host: u.hostname, m, auth: init.headers?.authorization || null, credentials: init.credentials, body: init.body });
+    if (u.hostname === 'admin.da.live' && m === 'GET') return new Response('', { status: daThere ? 200 : 404 });
+    if (u.hostname === 'admin.da.live' && m === 'PUT') return json({});
+    if (u.hostname === 'admin.hlx.page') return json({});
+    if (u.href === `${API}/api/files/1.png`) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
+    if (u.hostname === 'api.github.com') { const p = u.pathname;
+      if (p.endsWith('/git/ref/heads/main')) return json({ object: { sha: 'base1' } }); if (p.endsWith('/git/commits/base1')) return json({ tree: { sha: 'tree0' } });
+      if (p.includes('/contents/')) return json({ message: 'Not Found' }, 404); if (p.endsWith('/git/trees')) return json({ sha: 'tree1' }); if (p.endsWith('/git/commits')) return json({ sha: 'c1' });
+      if (p.endsWith('/git/refs') && m === 'POST') return branchTaken ? json({ message: 'exists' }, 422) : json({}); if (p.includes('/git/ref/heads/sl-')) return json({ object: { sha: 'h1' } }); if (p.endsWith('/git/commits/h1')) return json({ message: 'someone else' });
+      if (p.endsWith('/pulls') && m === 'POST') return json({ html_url: 'https://github.com/acme/web/pull/3' }); }
+    return json({ message: 'no' }, 404); };
+  return { calls, f }; }
+
+describe('the background\'s write operations', () => {
+  let out; let tmp; let createWrites;
+  before(async () => { tmp = await mkdtemp(path.join(os.tmpdir(), 'sl-ext-writes-')); out = path.join(tmp, 'ext');
+    await promisify(execFile)(process.execPath, [path.resolve(HERE, '../build.mjs'), '--out', out]); ({ createWrites } = await import(pathToFileURL(path.join(out, 'writes.js')).href)); });
+  after(() => rm(tmp, { recursive: true, force: true }));
+
+  let session; let local; let auth; let said; let net;
+  beforeEach(() => { auth = { session: 'as_1', email: 'person@example.com', api: API, exp: Date.now() + 3600e3 };
+    session = area({ adobe: { token: ADOBE, api: API, exp: Date.now() + 3600e3 } }); local = area({ gh: { token: GH, login: 'octo' } }); said = [];
+    globalThis.chrome = { storage: { session, local } }; net = network(); });
+  const writes = (o = {}) => createWrites({ apiBase: async () => API, session: async () => auth, confirm: async (x) => { said.push(x); return { ok: true }; }, fetch: net.f, ...o });
+  const run = (w, name, args, tab = TAB) => w.ops[name]({ ...args, url: tab.url }, null, tab, 0);
+  const draftsPlan = { kind: 'drafts', docs: ['/products/variants/set-a1/bold'], preview: ['/products/variants/set-a1/bold'] };
+  const draft = DOC.replace('<img src="attachment:1" alt="">', '');
+
+  test('a set\'s drafts: confirmed in the card, written to DA, previewed on the page\'s own address, never published', async () => {
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: draftsPlan });
+    assert.ok(c.grant, JSON.stringify(c)); assert.equal(said.length, 1); assert.deepEqual(said[0].plan.docs, draftsPlan.docs); assert.equal(said[0].plan.by, 'person@example.com'); assert.equal(said[0].plan.repo, 'acme/web'); assert.equal(said[0].sender.tab.id, TAB.id);
+    const d = await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }); assert.deepEqual(d, { path: draftsPlan.docs[0], written: true });
+    const put = net.calls.find((x) => x.m === 'PUT'); assert.equal(put.url, 'https://admin.da.live/source/acme/web/products/variants/set-a1/bold.html'); assert.equal(await put.body.get('data').text(), draft);
+    const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/products/variants/set-a1/bold' });
+    assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
+
+  test('a target that is not the tab\'s site is refused', async () => {
+    const w = writes();
+    assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan }, { id: 5, url: 'https://www.example.com/products/' })).code, 'no_site', 'a page off an Edge Delivery site');
+    assert.equal((await run(w, 'confirmWrites', { plan: { ...draftsPlan, site: { org: 'other', site: 'web' } } })).code, 'not_this_site');
+    const c = await run(w, 'confirmWrites', { plan: draftsPlan }); net.calls.length = 0;
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/variants/set-a1/other', html: draft })).code, 'not_confirmed', 'a path the card did not show');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }, { id: 6, url: TAB.url })).code, 'not_confirmed', 'another tab');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }, { id: 5, url: 'https://main--shop--other.aem.page/' })).code, 'not_confirmed', 'the tab now on another site');
+    assert.equal((await run(w, 'preview', { grant: c.grant, paths: ['/'] })).code, 'not_confirmed');
+    assert.equal(net.calls.length, 0, 'nothing sent');
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: ['/../../other/site/x'] } })).code, 'bad_plan');
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: ['/products/page'] } })).code, 'bad_plan', 'a set writes under variants/ only'); });
+
+  test('refused without the person\'s yes: no card in this build, a no, no grant, an ended grant', async () => {
+    assert.equal((await run(writes({ confirm: null }), 'confirmWrites', { plan: draftsPlan })).code, 'no_confirm');
+    assert.equal((await run(writes({ confirm: async () => null }), 'confirmWrites', { plan: draftsPlan })).code, 'no_confirm');
+    const no = writes({ confirm: async () => ({ ok: false }) }); assert.equal((await run(no, 'confirmWrites', { plan: draftsPlan })).code, 'not_confirmed');
+    const w = writes(); for (const name of ['writeDocument', 'writeImages', 'preview', 'writeCode', 'openPullRequest']) assert.equal((await run(w, name, { grant: 'made-up', path: draftsPlan.docs[0], html: draft, paths: draftsPlan.docs })).code, 'not_confirmed', name);
+    let t = Date.now(); const later = writes({ now: () => t }); const c = await run(later, 'confirmWrites', { plan: draftsPlan }); t += 11 * 60e3;
+    assert.equal((await run(later, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft })).code, 'not_confirmed', 'ten minutes, then asked again');
+    assert.ok(!net.calls.some((x) => x.host === 'admin.da.live' && x.m === 'PUT')); });
+
+  test('the Adobe token goes to DA and the admin service only; the GitHub token to GitHub only; neither with the page\'s cookies', async () => {
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, blocks: [BLOCK] } });
+    assert.ok(c.grant); assert.equal(c.branch, 'sl-products-spring');
+    const im = await run(w, 'writeImages', { grant: c.grant, images: [{ n: 1, url: `${API}/api/files/1.png`, label: 'spring' }] }); assert.match(im.placed[1], /^https:\/\/content\.da\.live\/acme\/web\/media\/stardust-live\/[0-9a-f]{20}\.png$/);
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC, placed: im.placed })).written, true);
+    const code = await run(w, 'writeCode', { grant: c.grant, path: '/products/spring', blocks: [BLOCK] }); assert.equal(code.branch, 'sl-products-spring', JSON.stringify(code));
+    await run(w, 'preview', { grant: c.grant, paths: ['/products/spring'], branch: code.branch });
+    for (const x of net.calls) { if (x.auth === `Bearer ${ADOBE}`) assert.ok(['admin.da.live', 'admin.hlx.page'].includes(x.host), x.url); if (x.auth === `Bearer ${GH}`) assert.equal(x.host, 'api.github.com', x.url); assert.equal(x.credentials, 'omit', x.url); }
+    assert.equal(net.calls.find((x) => x.host === 'api.stardust.example').auth, null, 'the image read carries no token');
+    assert.ok(net.calls.some((x) => x.host === 'admin.da.live' && x.auth === `Bearer ${ADOBE}`)); assert.ok(net.calls.some((x) => x.host === 'api.github.com' && x.auth === `Bearer ${GH}`));
+    await assert.rejects(w.adobe('https://evil.example/x'), /DA and the admin service only/); await assert.rejects(w.adobe('http://admin.da.live/source/x'), /only/); await assert.rejects(w.adobe('https://user@admin.da.live/x'), /only/);
+    await assert.rejects(w.github(GH)('GET', '@evil.example/x'), /GitHub only/);
+    const doc = await net.calls.find((x) => x.m === 'PUT' && x.url.endsWith('/products/spring.html')).body.get('data').text(); assert.match(doc, /<img src="https:\/\/content\.da\.live\/acme\/web\/media\/stardust-live\/[0-9a-f]{20}\.png" alt="">/);
+    // an image from anywhere but Stardust or the page's own site is not read
+    const c2 = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/autumn'], preview: [], images: 1 } }); net.calls.length = 0;
+    const bad = await run(w, 'writeImages', { grant: c2.grant, images: [{ n: 1, url: 'https://elsewhere.example/a.png' }] }); assert.equal(bad.placed[1], null); assert.equal(net.calls.length, 0); });
+
+  test('without the Adobe token here (none kept, another server\'s, ending), the overlay is sent to the server\'s path', async () => {
+    for (const t of [undefined, { token: ADOBE, api: 'https://other.example', exp: Date.now() + 3600e3 }, { token: ADOBE, api: API, exp: Date.now() + 30e3 }]) {
+      session.data.adobe = t; const r = await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.equal(r.code, 'no_token'); assert.equal(said.length, 0, 'no card'); }
+    session.data.adobe = { token: ADOBE, api: API, exp: Date.now() + 3600e3 }; auth = null; assert.equal((await run(writes(), 'confirmWrites', { plan: draftsPlan })).code, 'no_token', 'signed out');
+    assert.equal(net.calls.length, 0); });
+
+  test('a new page goes only where no page is; its code on its own sl- branch, never the site\'s own, and only the code the card showed', async () => {
+    net = network({ daThere: true }); let w = writes(); let c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'] } });
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: draft })).code, 'taken'); assert.ok(!net.calls.some((x) => x.m === 'PUT'));
+    net = network(); w = writes(); c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/main'], preview: ['/main'], blocks: [BLOCK] } }); assert.equal(c.branch, 'sl-main', 'a page called main still gets an sl- branch');
+    assert.equal((await run(w, 'writeCode', { grant: c.grant, path: '/main', blocks: [{ ...BLOCK, js: 'alert(1)' }] })).code, 'not_confirmed', 'other code than the card showed');
+    assert.equal((await run(w, 'preview', { grant: c.grant, paths: ['/main'], branch: 'main' })).code, 'not_confirmed');
+    net = network({ branchTaken: true }); w = writes(); c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], blocks: [BLOCK] } });
+    assert.match((await run(w, 'writeCode', { grant: c.grant, path: '/products/spring', blocks: [BLOCK] })).error, /not made by Stardust Live/); });
+
+  test('a set\'s code: its branch and pull request, as the server writes them; with no GitHub token nothing is written', async () => {
+    const plan = { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages: ['/products/variants/set-a1/bold'] };
+    let w = writes(); const c = await run(w, 'confirmWrites', { plan }); assert.equal(c.branch, 'sl-products-set-a1'); assert.deepEqual(said[0].plan.code.files, ['blocks/promo-strip/promo-strip.js', 'blocks/promo-strip/promo-strip.css', 'design/components/promo-strip.json', 'design/components/promo-strip.md']);
+    assert.equal(said[0].plan.github, 'octo');
+    const r = await run(w, 'writeCode', { grant: c.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] }); assert.equal(r.branch, 'sl-products-set-a1');
+    const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.match(commit.message, /^Page variants \/products\/variants\/set-a1: new block promo-strip\n\nSaved from Stardust Live \(/);
+    assert.equal((await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: 'main', blocks: [BLOCK] })).code, 'not_confirmed');
+    const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
+    const asked = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(asked.head, 'sl-products-set-a1'); assert.equal(asked.base, 'main'); assert.match(asked.body, /https:\/\/main--web--acme\.aem\.page\/products\/variants\/set-a1\/bold/);
+    assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/code/acme/web/sl-products-set-a1/*'), 'its code brought to its preview');
+    delete local.data.gh; net = network(); w = writes(); const c2 = await run(w, 'confirmWrites', { plan }); const r2 = await run(w, 'writeCode', { grant: c2.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] });
+    assert.equal(r2.branch, null); assert.match(r2.left[0], /stays in Stardust, drawn live/); assert.ok(!net.calls.some((x) => x.host === 'api.github.com'));
+    session.data.gh = { token: 'session-only', login: 'octo' }; net = network(); w = writes(); const c3 = await run(w, 'confirmWrites', { plan }); await run(w, 'writeCode', { grant: c3.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] });
+    assert.ok(net.calls.filter((x) => x.host === 'api.github.com').every((x) => x.auth === 'Bearer session-only'), 'a GitHub token kept for this browser session only is used too'); });
+});
