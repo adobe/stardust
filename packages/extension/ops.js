@@ -139,7 +139,8 @@ export function createOps({ apiBase, session, config, confirm = null }) {
       return r ? { ...r, text: async () => r.text } : { ok: false, status: 502, redirected: false, url: u, text: async () => '' }; };
     const record = await US.readUsage({ origin, path: new URL(url).pathname, fetch: get }); return record.pages ? { record } : { error: 'No page of the site could be read.' }; }
   // the site's design/ from GitHub with the extension's token, sent to the server only when it has not got that tree yet
-  async function design({ url }) { const token = (await chrome.storage.local.get('gh')).gh?.token; if (!token) return { state: 'no-token' };
+  // (the token where the writes find it: kept for the browser session, else where the card and options keep it)
+  async function design({ url }) { const token = (await chrome.storage.session.get('gh')).gh?.token || (await chrome.storage.local.get('gh')).gh?.token; if (!token) return { state: 'no-token' };
     const where = await post('design/read', { url }); if (where?.error) return { state: 'error', error: where.error };
     try { const src = DG.githubSource({ token, repo: where.repo, ref: where.ref }); const tree = await src.sha(); if (!tree) return { state: 'none' };
       let r = await post('design/read', { url, tree }); if (r?.need) r = await post('design/read', { url, tree, files: Object.fromEntries(await src.files()) });
