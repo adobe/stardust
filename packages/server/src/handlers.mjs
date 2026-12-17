@@ -72,7 +72,7 @@ import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
-import { keepFor, storeFor, sweepSoon, markProtected, forgetEverything, forgetQueued, writtenBy } from './retention.mjs';
+import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy } from './retention.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 
 // open without a user even when the auth asks for one: the list of models (the extension's options) and the auth's own config
@@ -293,7 +293,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (doc.relay && origin && x.origin === origin) { const a = await relay(doc, `${x.pathname}${x.search}`); if (a && a.status !== 401 && a.status !== 403 && a.status < 500) return new Response(a.body, { status: a.status, headers: { 'content-type': a.type } }); }
     let r = null; try { r = await get(u, init); } catch {}
     if (!blocked(r, x.origin) || !origin || x.origin !== origin || doc.relay) return r || new Response('', { status: 502 });
-    const a = await relay(doc, `${x.pathname}${x.search}`); if (a && a.status < 400) markProtected({ store, db, env }, doc.url).catch(() => {}); // (refused here, read by the person's browser: a site behind a login)
+    const a = await relay(doc, `${x.pathname}${x.search}`); if (a && a.status < 400 && refusalOf(r, x.origin)) markProtected({ store, db, env }, doc.url).catch(() => {}); // (refused here for want of a login, read by the person's browser: a site behind one. A read that failed, a 403 or a redirect to another host of the site says nothing)
     return a ? new Response(a.body, { status: a.status, headers: { 'content-type': a.type } }) : r || new Response('', { status: 502 }); };
   const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); const k = keyOf(o); const rl = [...relays.entries()].filter(([, r]) => r.key === k).map(([id, r]) => ({ id, path: r.path }));
     return f || rl.length ? { items: (f?.items || []).filter((i) => i.seq > since), seq: f?.seq || 0, thread: f?.thread || null, doneSub: f?.doneSub ?? null, relays: rl } : null; };

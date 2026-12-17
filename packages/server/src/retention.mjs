@@ -32,13 +32,15 @@ const iso = (ms) => new Date(ms).toISOString();
 
 // ---------- is a site behind a login? ----------
 // Known per host, with when and why: a login proxy's host is one by its name; any other is asked once a day with this server's own read of
-// the page, no credentials: refused (401, 403, 407) or sent to a sign-in on another host, it is behind a login. An answer that is neither
+// the page, no credentials: refused (401, 407) or sent to a sign-in on another host, it is behind a login. An answer that is neither
 // (the page read, or not found) says it is open; a read that fails (no answer, a server error) says nothing and what was known stands.
-// A run whose read was refused and answered by the person's browser instead says so too (markProtected).
+// A run whose read was refused that way and answered by the person's browser instead says so too (markProtected).
 const guardKey = (host) => `siteguard:${host}`;
 const LOCAL = /^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0)$/;
 const SIGN_IN = /log-?in|sign-?in|signon|sso|saml|oauth|openid|authorize|okta|adfs|idp|microsoftonline|accounts\./i;
-export const refusalOf = (r, origin) => { if (!r) return null; if ([401, 403, 407].includes(r.status)) return `its page answered ${r.status} to a read without a login`;
+// (403 alone is not a login: sites that keep automated readers out answer it to a server and open to a person's browser. Counting it would
+// give the threads of an open site an end)
+export const refusalOf = (r, origin) => { if (!r) return null; if ([401, 407].includes(r.status)) return `its page answered ${r.status} to a read without a login`;
   if (r.redirected && r.url) { try { const to = new URL(r.url); if (to.origin !== origin && SIGN_IN.test(to.host + to.pathname)) return `its page sends a reader without a login to a sign-in (${to.host})`; } catch {} } return null; };
 const SITES = ['CREATE TABLE IF NOT EXISTS protected_sites (host TEXT PRIMARY KEY, site TEXT, at TEXT, why TEXT)'];
 const made = new WeakMap(); const ensure = (db) => { if (!made.has(db)) made.set(db, db.batch(SITES.map((s) => db.prepare(s))).catch((e) => { made.delete(db); throw e; })); return made.get(db); };

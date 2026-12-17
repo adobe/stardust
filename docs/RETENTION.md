@@ -27,10 +27,11 @@ for once an hour while requests come, with the uploads' rows past their time.
 Known per host, with when and why (`protectionOf`), kept a day:
 
 - its host is a login proxy's (`<ref>--<site>--<org>.preview.aem.new`): yes, by its name;
-- else this server reads the page once, with no credentials: answered `401`, `403` or `407`, or sent to a sign-in on another host (a
-  redirect whose address reads as a login), it is; answered otherwise, it is not;
+- else this server reads the page once, with no credentials: answered `401` or `407`, or sent to a sign-in on another host (a
+  redirect whose address reads as a login), it is; answered otherwise, it is not. A `403` alone does not count: sites that keep automated
+  readers out answer it to a server and open to a person's browser, and their threads must not get an end;
 - a read that fails (no answer, a server error) says nothing: what was known stands;
-- a run whose own read was refused and answered by the person's browser instead marks the site (`markProtected`);
+- a run whose own read was refused that way (`401`, `407`, a sign-in) and answered by the person's browser instead marks the site (`markProtected`);
 - this computer's own pages (`localhost`) are never asked about; a deployment names hosts that refuse it for another reason than a login in
   `SL_OPEN_HOSTS` (comma-separated).
 
