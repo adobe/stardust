@@ -133,6 +133,7 @@ export const BRIEF_RULES = `What Stardust remembers of this creator's work on th
 - A discarded draft or look is a fact about that one, never a dislike of its kind: do not avoid what it did on that ground.
 - What the check took back was broken as drawn: do not make the same thing the same way again.
 - What they saved is what they kept: build on it, never undo it unless asked.
+- The site's rules and preferences hold for everyone working on the site, in the scope their words name. A request against one is still done as asked: name the rule it breaks in a few words.
 - For older or wider history (other pages, earlier runs), call recall; never guess what it holds.`;
 
 const dateOf = (at) => String(at || '').slice(0, 10);
@@ -144,12 +145,15 @@ const ACTION_WORDS = { outcome: 'an outcome measured on its visits', variants: '
 // blocks: the blocks the action touches (a page's, or the board's one), newPage (the action makes a page at path) }; records: this person's on
 // the site (any action, comments too); since: only what changed after it (a review of a run); ledger: the page's comments as the comment
 // memory reads them (pages other than a comment's own action); siteChanges: what was made for every page (memory.mjs siteChangesText);
-// outcomes: findings of kind outcome on the page or its blocks; siteRules, taste: none yet (the site's rules with GitHub access, M6; taste, M8).
-export function briefText({ scope = {}, records = [], since = null, ledger = '', siteChanges = '', outcomes = [], siteRules = [], taste = [], max = 12, rules = true } = {}) {
+// outcomes: findings of kind outcome on the page or its blocks; siteRules: the site's rules and preferences as lines (sitememory.mjs siteBrief:
+// agreed by people with GitHub access to the site, for everyone), siteFacts: what those people saved, ruled out and decided that bears on this
+// action, as lines; taste: none yet (M8). A preference of the person's that the site has too is said once, as the site's.
+export function briefText({ scope = {}, records = [], since = null, ledger = '', siteChanges = '', outcomes = [], siteRules = [], siteFacts = [], taste = [], max = 12, rules = true } = {}) {
   const all = (records || []).map(norm).filter(Boolean); const blocks = new Set(scope.blocks || []);
   const acts = all.filter((r) => r.action !== 'comment'); const states = fold(acts); const here = (c) => c.page === scope.page && (!scope.newPage || c.path === scope.path || c.action === 'new-page');
-  const parts = [];
-  if (siteRules.length) parts.push(`The site's rules (agreed for everyone):\n${siteRules.map((x) => `- ${x}`).join('\n')}`);
+  const parts = []; const plain = (x) => String(x || '').toLowerCase().replace(/[.!\s]+$/, '').trim();
+  if (siteRules.length) parts.push(`The site's rules and preferences (agreed for everyone working on the site by people with access to it; each holds in the scope its words name):\n${siteRules.join('\n')}`);
+  if (siteFacts.length && !since) parts.push(`What others with access to the site saved, ruled out and decided here (the site's, for everyone; precedents, not rules):\n${siteFacts.join('\n')}`);
   // this page's work, where it stands now (a new page: the new pages made before on the site)
   let mine = scope.newPage ? states.filter((c) => c.action === 'new-page') : scope.reach === 'block' ? [] : states.filter((c) => c.page === scope.page && c.action !== 'new-page'); // (a new page started here is its own page's)
   if (since) mine = mine.filter((c) => String(c.at) > String(since) && c.status !== 'made');
@@ -168,7 +172,8 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   // what was ruled out: on this page, and on these blocks anywhere
   const ruled = [...new Set(all.filter((r) => r.scope?.page === scope.page || (blocks.size && blocks.has(r.scope?.block))).flatMap((r) => r.ruledOut || []))].slice(0, 10);
   if (ruled.length && !since) parts.push(`What they ruled out (here, or on these blocks):\n${ruled.map((x) => `- ${x}`).join('\n')}`);
-  const prefs = [...new Set(all.flatMap((r) => r.prefs || []))].slice(0, 12);
+  const onSite = new Set(siteRules.map((x) => plain(x.replace(/^- (Ruled out: )?/, '').replace(/ \(a rule of the design system[^)]*\)$/, ''))));
+  const prefs = [...new Set(all.flatMap((r) => r.prefs || []))].filter((x) => !onSite.has(plain(x))).slice(0, 12);
   if (prefs.length && !since) parts.push(`Preferences they stated on this site (each holds in the scope it names):\n${prefs.map((x) => `- ${x}`).join('\n')}`);
   const declined = all.filter((r) => r.action === 'intent' && r.step === 'declined' && r.says).slice(0, 6);
   if (declined.length && !since) parts.push(`Intents they declined (not to be proposed again):\n${declined.map((r) => `- ${r.says}${r.why ? ` (why: ${r.why})` : ''}`).join('\n')}`);

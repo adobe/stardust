@@ -78,6 +78,14 @@ const CHECKED_ROUTES = new Set(['/api/edit/keep', '/api/proposal/tune']);
 function checkFirst(route, req) { if (!CHECKED_ROUTES.has(route) || req.method !== 'POST' || typeof req.body !== 'string') return;
   let body; try { body = JSON.parse(req.body); } catch { return; } if (!body || typeof body !== 'object' || !Array.isArray(body.ops)) return;
   const r = shared.changeChecks.cleanOps(body.ops, []); if (r.error) return; req.body = JSON.stringify({ ...body, ops: r.ops }); req.headers['x-sl-checked'] = '1'; }
+// Who may change a site's memory (core sitememory.mjs) is the server's to check with GitHub: on that one call, for the tab's own site only, the
+// GitHub token kept here goes along (x-sl-gh-token), so the server asks GitHub whether it can push to the site's repository. The server keeps
+// the answer, never the token; nothing else the page asks of the server carries it
+const ACCESS_ROUTE = '/api/memory/site/access';
+async function accessFirst(route, req, tab) { if (route !== ACCESS_ROUTE || req.method !== 'POST' || typeof req.body !== 'string') return;
+  let body; try { body = JSON.parse(req.body); } catch { return; } const a = shared.edsUrl.edsOf(String(body?.url || '')); const t = shared.edsUrl.edsOf(String(tab?.url || ''));
+  if (!a || !t || a.org !== t.org || a.site !== t.site) return; const token = (await chrome.storage.session.get('gh')).gh?.token || (await chrome.storage.local.get('gh')).gh?.token; // (as writes.js keeps it)
+  if (typeof token === 'string' && token) req.headers['x-sl-gh-token'] = token; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
 for (const pl of plugins) pl.setup?.({ apiBase, hex });
 const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
@@ -314,7 +322,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       const toApi = u.origin === new URL(api).origin; let req;
       if (toApi && OWN_ROUTES.has(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length))) throw new Error('That is the extension\'s own to ask.');
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
-        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; checkFirst(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), req);
+        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); checkFirst(rt, req); await accessFirst(rt, req, me);
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
       const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';

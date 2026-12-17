@@ -66,6 +66,23 @@ describe('the background\'s write operations', () => {
     const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/products/variants/set-a1/bold' });
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
 
+  test('rules agreed for the site: the card shows them and the file, GitHub only (no Adobe token needed), the rules pinned', async () => {
+    const md = "# Web\n\n## Do's and Don'ts\n\n- Do keep it plain.\n"; const base = net.f;
+    net.f = async (url, init = {}) => { const u = new URL(url); if (u.hostname === 'api.github.com' && u.pathname.endsWith('/contents/design/DESIGN.md')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET', auth: init.headers?.authorization || null }); return json({ content: Buffer.from(md).toString('base64') }); }
+      if (u.hostname === 'api.github.com' && u.pathname.includes('/git/ref/heads/sl-design-rules')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET' }); return json({ message: 'Not Found' }, 404); }
+      if (u.hostname === 'api.github.com' && u.pathname.endsWith('/pulls') && (init.method || 'GET') === 'GET') return json([]); return base(url, init); };
+    await session.remove('adobe'); const w = writes();
+    const c = await run(w, 'confirmWrites', { plan: { kind: 'rules', rules: ['No sticky bars on phones', 'no sticky bars on phones'] } }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-design-rules');
+    assert.deepEqual(said[0].plan.rules, ['No sticky bars on phones']); assert.deepEqual(said[0].plan.code, { branch: 'sl-design-rules', files: ['design/DESIGN.md'], pr: true }); assert.equal(said[0].plan.github, 'octo');
+    assert.equal((await run(w, 'writeRules', { grant: c.grant, rules: ['Something else entirely'] })).code, 'not_confirmed', 'only the rules the card showed');
+    assert.equal((await run(w, 'writeCode', { grant: c.grant, path: '/products', blocks: [BLOCK] })).code, 'not_confirmed', 'a rules grant writes no code');
+    const r = await run(w, 'writeRules', { grant: c.grant, rules: ['No sticky bars on phones'] }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r)); assert.deepEqual(r.added, ['No sticky bars on phones']);
+    const tree = net.calls.find((x) => x.url.endsWith('/git/trees')); assert.match(JSON.parse(tree.body).tree[0].content, /### Agreed in Stardust Live\n\n- No sticky bars on phones \(\d{4}-\d\d-\d\d\)\n$/);
+    assert.ok(net.calls.every((x) => x.host === 'api.github.com'), 'GitHub only'); assert.ok(net.calls.filter((x) => x.auth).every((x) => x.auth === `Bearer ${GH}`));
+    // a plan of none, and a grant of another kind, write no rules
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'rules', rules: ['', '#'] } })).code, 'bad_plan');
+    const d = await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.equal((await run(w, 'writeRules', { grant: d.grant, rules: ['No sticky bars on phones'] })).code, 'not_confirmed'); });
+
   test('a target that is not the tab\'s site is refused', async () => {
     const w = writes();
     assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan }, { id: 5, url: 'https://www.example.com/products/' })).code, 'no_site', 'a page off an Edge Delivery site');

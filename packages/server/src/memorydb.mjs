@@ -21,8 +21,12 @@
 // each, per space), so a host without one works as it always did. With one, a key of before is read once, copied in (imported), and
 // never read again; the keys are left as they were.
 // memoryFor(ctx) → { owner, ready, decisions, saveDecision, dropDecision, clearDecisions, notePage, sitePages, findings, saveFindings,
-// intents, saveIntent, saveRecord, records, mine, forget }; mine and forget only with a database (null without). memoryWith({ db, store,
-// person, space }) is the same for a host that has no request (the engine's recall).
+// intents, saveIntent, saveRecord, records, mine, forget, access, saveAccess, siteItems, saveSiteItem, dropSiteItem, shareRecord, sharedRecords };
+// mine and forget only with a database (null without). memoryWith({ db, store, person, space }) is the same for a host that has no request (the
+// engine's recall).
+// The site's memory (sitememory.mjs) is here too: a person's GitHub access to a repository as this server last checked it (access), what is
+// agreed for a site (site items: its rules and preferences, the site's, not a person's) and the records of a person that are the site's
+// (shareRecord: written while they had access; sharedRecords reads them for everyone working on the site).
 // Records of every action (records.mjs) are rows of records too, next to the comments' (action comment); records() reads both for a site.
 import { asRecord } from './records.mjs';
 
@@ -41,6 +45,12 @@ export const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS findings_site ON findings(site, block, kind)',
   'CREATE TABLE IF NOT EXISTS intents (owner TEXT NOT NULL, id TEXT NOT NULL, space TEXT NOT NULL DEFAULT \'\', site TEXT, page TEXT, block TEXT, status TEXT, source TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (owner, id))',
   'CREATE INDEX IF NOT EXISTS intents_page ON intents(owner, page)',
+  // the site's memory (sitememory.mjs): who has GitHub access to a site's repository (this server's own check, kept a while), what is agreed
+  // for a site (its rules and preferences, one row each), and which of a person's records are the site's (written while they had access)
+  'CREATE TABLE IF NOT EXISTS access (owner TEXT NOT NULL, repo TEXT NOT NULL, push INTEGER NOT NULL, at TEXT, PRIMARY KEY (owner, repo))',
+  'CREATE TABLE IF NOT EXISTS site_items (site TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, status TEXT, by TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))',
+  'CREATE TABLE IF NOT EXISTS site_records (owner TEXT NOT NULL, id TEXT NOT NULL, site TEXT NOT NULL, at TEXT, PRIMARY KEY (owner, id))',
+  'CREATE INDEX IF NOT EXISTS site_records_site ON site_records(site, at)',
 ];
 // the tables a person's rows are in (what they see, export and delete)
 const OWNED = ['records', 'pages', 'findings', 'intents'];
@@ -56,6 +66,10 @@ const findingsKey = (pid, space) => `findings:${sp(pid, space)}`;
 // the records of every action without a database: one list per site (else per page), per space, newest last
 export const recordsKey = (site, space) => `records:${space ? `${site}:${space}` : site}`;
 const intentsKey = (pid, space) => `intents:${sp(pid, space)}`;
+// the site's memory without a database: a person's access to a repository, a site's items, a site's shared records
+const accessKey = (owner, repo) => `access:${owner}:${repo}`;
+export const siteItemsKey = (site) => `siteitems:${site}`;
+const siteRecordsKey = (site) => `siterecords:${site}`;
 
 // the memory of this request (one per ctx): the database's when the host gives one, else the store's
 export function memoryFor(ctx) {
@@ -96,7 +110,15 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
       const acts = (await Promise.all([...(site ? [recordsKey(site, space)] : []), ...pg.map((p) => recordsKey(`page:${p}`, space))].map((k) => get(k, [])))).flat();
       const said = (await Promise.all(pg.map(async (p) => commentRows(p, await get(decisionsKey(p, space), {}))))).flat();
       return [...acts, ...said].sort((a, b) => String(b.at).localeCompare(String(a.at))); },
-    mine: async () => null, forget: async () => null };
+    mine: async () => null, forget: async () => null,
+    // the site's memory, per site (one value each): who has access (per owner and repository), the site's items, its shared records (copies)
+    access: (repo) => store.get(accessKey(ownerOf(person, space), repo)),
+    saveAccess: (repo, push) => store.put(accessKey(ownerOf(person, space), repo), { push: !!push, at: new Date().toISOString() }),
+    siteItems: (site) => get(siteItemsKey(site), []),
+    async saveSiteItem(site, item) { const k = siteItemsKey(site); const list = (await get(k, [])).filter((x) => x.id !== item.id); list.push(item); await store.put(k, list.slice(-200)); },
+    async dropSiteItem(site, id) { const k = siteItemsKey(site); const list = await get(k, []); const left = list.filter((x) => x.id !== id); if (left.length !== list.length) await store.put(k, left); return list.length - left.length; },
+    async shareRecord(site, rec) { const k = siteRecordsKey(site); const list = await get(k, []); if (list.some((x) => x.owner === ownerOf(person, space) && x.rec?.id === rec.id)) return; list.push({ owner: ownerOf(person, space), rec }); await store.put(k, list.slice(-300)); },
+    async sharedRecords(site, { others = true, limit = 200 } = {}) { const me = ownerOf(person, space); return (await get(siteRecordsKey(site), [])).filter((x) => x?.rec && (!others || x.owner !== me)).map((x) => ({ ...x.rec, by: x.owner })).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit); } };
 }
 
 // ---------- with a database ----------
@@ -117,7 +139,7 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     if (!person || !space || cache.spaces.get(space) === owner) return; const was = ownerOf('', space);
     await q('INSERT INTO spaces (space, owner, at) VALUES (?, ?, ?) ON CONFLICT(space) DO NOTHING', space, owner, at).run();
     const got = (await q('SELECT owner FROM spaces WHERE space = ?', space).first())?.owner; if (got) cache.spaces.set(space, got); if (got !== owner) return;
-    await db.batch([...OWNED.flatMap((t) => [q(`UPDATE OR IGNORE ${t} SET owner = ? WHERE owner = ?`, owner, was), q(`DELETE FROM ${t} WHERE owner = ?`, was)]),
+    await db.batch([...[...OWNED, 'site_records'].flatMap((t) => [q(`UPDATE OR IGNORE ${t} SET owner = ? WHERE owner = ?`, owner, was), q(`DELETE FROM ${t} WHERE owner = ?`, was)]),
       q('UPDATE imported SET owner = ? WHERE owner = ?', owner, was)]); })();
   // a key of before, copied in once: only by the person who claimed its space (or, signed out, while nobody has)
   const mayImport = async () => { if (person && !space) return false; const c = cache.spaces.get(space) ?? (await q('SELECT owner FROM spaces WHERE space = ?', space).first())?.owner;
@@ -166,12 +188,12 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
       const got = await rows(q(`SELECT action, page, block, at, data FROM records WHERE owner = ? AND (${where}) ORDER BY at DESC LIMIT ?`, owner, ...(site ? [site] : []), ...pg, limit));
       return got.map((r) => { const d = parse(r.data); return !d ? null : r.action === 'comment' ? asRecord({ ...r, data: d }) : d; }).filter(Boolean); },
     // everything of theirs (see and export): the person, the browsers they claimed, and every row they own, its data as kept
-    async mine() { await ready; const [who, spaces, pages, records, findings, intents] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
+    async mine() { await ready; const [who, spaces, pages, records, findings, intents, access] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
       rows(q('SELECT space, at FROM spaces WHERE owner = ?', owner)), rows(q('SELECT site, page, url, name, space, at FROM pages WHERE owner = ? ORDER BY at', owner)),
       rows(q('SELECT id, site, page, thread, block, action, at, data FROM records WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT id, site, page, at, data FROM findings WHERE owner = ? ORDER BY at, ord', owner)),
-      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner))]);
+      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT repo, push, at FROM access WHERE owner = ? ORDER BY at', owner))]);
       const withData = (list) => list.map(({ data, ...r }) => ({ ...r, data: parse(data) }));
-      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents) }; },
+      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents), access: access.map((a) => ({ ...a, push: !!a.push })) }; },
     // delete: everything (all: true), one page's, or one row (kind: record | finding | intent, id); the keys of before they came from are
     // emptied too, and stay marked as copied, so nothing comes back
     async forget({ all = false, page = null, kind = null, id = null } = {}) { await ready; const TABLE = { record: 'records', finding: 'findings', intent: 'intents' };
@@ -180,6 +202,22 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
       else if (page) { stmts = OWNED.map((t) => q(`DELETE FROM ${t} WHERE owner = ? AND page = ?`, owner, page)); keys = (await rows(q('SELECT key FROM imported WHERE owner = ? AND key LIKE ?', owner, `decisions:${page}%`))).map((r) => r.key).filter((k) => k === `decisions:${page}` || k.startsWith(`decisions:${page}:`)); }
       else if (TABLE[kind] && id) stmts = [q(`DELETE FROM ${TABLE[kind]} WHERE owner = ? AND id = ?`, owner, clip(id, 120))];
       else return { error: 'Say what to forget: all, a page, or a record, finding or intent by its id.' };
+      if (all) stmts.push(q('DELETE FROM site_records WHERE owner = ?', owner), q('DELETE FROM access WHERE owner = ?', owner));
       const out = await db.batch(stmts); for (const k of keys) await store.put(k, null);
-      return { deleted: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), keys: keys.length }; } };
+      return { deleted: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), keys: keys.length }; },
+    // ---------- the site's memory (sitememory.mjs) ----------
+    // this person's GitHub access to a repository, as this server last checked it ({ push, at }), else null
+    async access(repo) { await ready; const r = await q('SELECT push, at FROM access WHERE owner = ? AND repo = ?', owner, repo).first(); return r ? { push: !!r.push, at: r.at } : null; },
+    async saveAccess(repo, push) { await ready; await q('INSERT INTO access (owner, repo, push, at) VALUES (?, ?, ?, ?) ON CONFLICT(owner, repo) DO UPDATE SET push = excluded.push, at = excluded.at', owner, repo, push ? 1 : 0, now()).run(); },
+    // what is agreed for a site: its items, oldest first (they are the site's: nobody's own memory, never deleted with a person's)
+    async siteItems(site) { await ready; return dataOf(await rows(q('SELECT data FROM site_items WHERE site = ? ORDER BY at', site))); },
+    async saveSiteItem(site, item) { await ready; await q('INSERT INTO site_items (site, id, kind, status, by, at, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site, id) DO UPDATE SET kind = excluded.kind, status = excluded.status, data = excluded.data',
+      site, item.id, item.kind, item.status || null, item.by?.owner || null, item.at || now(), JSON.stringify(item)).run(); },
+    async dropSiteItem(site, id) { await ready; const r = await q('DELETE FROM site_items WHERE site = ? AND id = ?', site, String(id).slice(0, 60)).run(); return Number(r?.meta?.changes || 0); },
+    // a record of this person's is the site's too (written while they had access to it): one row naming it; the record itself stays theirs
+    async shareRecord(site, rec) { await ready; await q('INSERT INTO site_records (owner, id, site, at) VALUES (?, ?, ?, ?) ON CONFLICT(owner, id) DO NOTHING', owner, rec.id, site, rec.at || now()).run(); },
+    // the site's records, newest first, each with whose it is (by): others' only (others: true, for this person's brief), or everyone's
+    async sharedRecords(site, { others = true, limit = 200 } = {}) { await ready;
+      const got = await rows(q(`SELECT r.owner AS owner, r.data AS data FROM site_records s JOIN records r ON r.owner = s.owner AND r.id = s.id WHERE s.site = ?${others ? ' AND s.owner != ?' : ''} ORDER BY s.at DESC LIMIT ?`, site, ...(others ? [owner] : []), limit));
+      return got.map((r) => { const d = parse(r.data); return d ? { ...d, by: r.owner } : null; }).filter(Boolean); } };
 }

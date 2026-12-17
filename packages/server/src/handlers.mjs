@@ -28,6 +28,7 @@ import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
+import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText } from './designer.mjs';
 import { readInput, decide, WHERE } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId } from './define.mjs';
@@ -100,12 +101,24 @@ async function siteMemory(ctx, page, url, block) { const site = siteOf(url, ctx.
 // Records for every action (records.mjs): written by the server from what the action did (a status is a fact), kept with the person's
 // memory (memorydb.mjs saveRecord); a failure to keep one never stops the action. The page joins the site's pages the memory has seen.
 const pathOf = (url) => { try { return new URL(url).pathname; } catch { return ''; } };
+// A record written while the person has GitHub access to the site is the site's too (sitememory.mjs: everyone working on it reads what it
+// saved, ruled out, decided, measured)
 async function keepRecord(ctx, page, url, rec) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles);
   const r = recordOf({ ...rec, by: mem.owner, scope: { site: site || undefined, page: page.id, path: pathOf(url), ...(rec.scope || {}) } }); if (r.error) return null;
-  try { await mem.saveRecord(page.id, r); if (site) await mem.notePage(site, { pid: page.id, url: clip(url, 400), name: clip(page.name, 120) }); return r; } catch (e) { console.error('[records]', e?.message || e); return null; } }
+  try { await mem.saveRecord(page.id, r); if (site) await mem.notePage(site, { pid: page.id, url: clip(url, 400), name: clip(page.name, 120) });
+    const key = siteKeyOf(url, ctx.profiles); if (key && sharedView(r) && (await accessOf(ctx, url)).has) await mem.shareRecord(key, r); return r; } catch (e) { console.error('[records]', e?.message || e); return null; } }
 // this person's records on the page's site (every action, the comments too), newest first
 async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const pages = site ? (await mem.sitePages(site).catch(() => [])).map((p) => p.pid) : [];
   return mem.records({ site, pages: [...new Set([...pages, page.id])] }).catch((e) => { console.error('[records]', e?.message || e); return []; }); }
+// ---------- the site's memory (sitememory.mjs) ----------
+// Whether this person may change the site's memory now: GitHub's answer for the site's repository, as this server last asked it (with the
+// token the extension sent on memory/site/access), within its time. { has, repo, why, at }
+async function accessOf(ctx, url) { const repo = repoOf(url); if (!repo) return { has: false, repo: null, why: 'no-repo' };
+  const v = await memoryFor(ctx).access(repo).catch(() => null); return { ...accessNow(v), repo, at: v?.at || null }; }
+// what is agreed for the site (its items) and what others with access did there (their records, as the site's), for everyone on the site
+async function siteMemoryOf(ctx, url, { others = true } = {}) { const key = siteKeyOf(url, ctx.profiles); if (!key) return { key: null, items: [], records: [] }; const mem = memoryFor(ctx);
+  const [items, recs] = await Promise.all([mem.siteItems(key).catch(() => []), mem.sharedRecords(key, { others }).catch(() => [])]);
+  return { key, items, records: recs.map((r) => { const v = sharedView(r); return v && { ...v, by: r.by }; }).filter(Boolean) }; }
 // a run's record: the facts (what was made), their words from a small model call after the run (records.mjs recordWords), the creator's
 // preferences and what they ruled out only from their own words (asked)
 async function keepRun(ctx, page, url, { action, asked, changes, ...rest }) { if (!changes.length) return null;
@@ -141,12 +154,14 @@ async function memoryBrief(ctx, page, url, scope = {}, { since = null, comments 
     const nameOf = (c) => (typeof c.block === 'string' ? c.block : c.block?.name); const all = since ? [] : await siteChanges(ctx, url);
     const site = siteChangesText(reach === 'block' ? all.filter((c) => blocks.includes(nameOf(c))) : all, scope.newPage ? null : page.id);
     const outcomes = (await mem.findings(page.id).catch(() => [])).filter((f) => (f.source?.kind === 'outcome' || f.kind === 'outcome') && (reach !== 'block' || blocks.includes(f.where?.block)));
-    return briefText({ scope: { reach, page: page.id, path: scope.path || pathOf(url), blocks, newPage: !!scope.newPage }, records, since, ledger: led, siteChanges: site, outcomes });
+    const sm = await siteMemoryOf(ctx, url); const sb = siteBrief({ items: sm.items, records: sm.records, scope: { reach, page: page.id, blocks } });
+    return briefText({ scope: { reach, page: page.id, path: scope.path || pathOf(url), blocks, newPage: !!scope.newPage }, records, since, ledger: led, siteChanges: site, outcomes, siteRules: sb.rules, siteFacts: sb.facts });
   } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
 // A comment's part of the brief (its own ledger, the site's pages and changes are the comment memory's, above): the other actions' work on this
 // page and on the element's block (variants, new pages, the board), where each stands now, and what they ruled out or preferred there
 async function actionsBrief(ctx, page, url, block) { try { const records = (await siteRecords(ctx, page, url)).filter((r) => r.action !== 'comment');
-  return records.length ? briefText({ scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] }, records, rules: false }) : ''; } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
+  const sm = await siteMemoryOf(ctx, url); const sb = siteBrief({ items: sm.items, records: sm.records, scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] } });
+  return records.length || sb.rules.length || sb.facts.length ? briefText({ scope: { reach: 'element', page: page.id, blocks: block ? [block] : [] }, records, rules: false, siteRules: sb.rules, siteFacts: sb.facts }) : ''; } catch (e) { console.error('[brief]', e?.message || e); return ''; } }
 // the paths a request names that the site does not have (act or ask: something it cannot read), with the site's closest pages; a path
 // whose page cannot be fetched for another reason (a login, a timeout) is not called unread
 async function unreadPaths(ctx, url, paths = []) { if (!paths.length) return { unread: [], near: [] }; let origin; try { origin = new URL(url).origin; } catch { return { unread: [], near: [] }; }
@@ -155,7 +170,7 @@ async function unreadPaths(ctx, url, paths = []) { if (!paths.length) return { u
   const words = (p) => new Set(p.split(/[^a-z0-9]+/).filter(Boolean)); const near = unread.length ? known.map((k) => ({ k, n: [...words(unread[0])].filter((w) => words(k).has(w) || [...words(k)].some((x) => x.startsWith(w.slice(0, 4)))).length })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => x.k).slice(0, 2) : [];
   return { unread, near }; }
 // what a run's conversation knows of whose memory it is (the engine's recall reads it there)
-const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid });
+const memoryDoc = (ctx, pid, url) => ({ site: siteOf(url, ctx.profiles) || null, key: siteKeyOf(url, ctx.profiles) || null, person: personOf(ctx.user), space: ctx.space || '', page: pid });
 // How far a comment's change reaches (PROMPT-SCOPE-LEVELS.md): this element (as always), every block of the selection's name on every page of
 // the site (the block's code), or the site's shared styles on every page. Changes at the last two levels are kept for the site, not the page,
 // so every page of the site applies them on load: an EDS page's site is <org>/<site>; one made on a version branch (sl-*) stays with that
@@ -394,7 +409,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   // the agent's recall (records.mjs recallText): the person's records on the site the run is for (doc.memory: whose, set by the request)
   const recall = async (doc, a = {}) => { const m = doc?.memory; if (!m || (!m.site && !m.page)) return 'Nothing is remembered here.';
     try { const mem = memoryWith({ db, store, person: m.person || '', space: m.space || '' }); const pages = m.site ? (await mem.sitePages(m.site).catch(() => [])).map((p) => p.pid) : [];
-      return recallText(await mem.records({ site: m.site, pages: [...new Set([...pages, m.page].filter(Boolean))] }), { about: clip(a.about, 200), page: clip(a.page, 300), block: clip(a.block, 60) }).text;
+      const shared = m.key ? (await mem.sharedRecords(m.key).catch(() => [])).map(sharedView).filter(Boolean) : []; // (the site's: others' with access)
+      return recallText([...(await mem.records({ site: m.site, pages: [...new Set([...pages, m.page].filter(Boolean))] })), ...shared], { about: clip(a.about, 200), page: clip(a.page, 300), block: clip(a.block, 60) }).text;
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
   return { pack, made, site, examples, content, sections, contractText, designFor, blockSystem, recall, attach: (e) => { engine = e; }, started, progress, relayAnswer };
 }
@@ -1035,7 +1051,40 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'memory/brief') { const bad = needPage(); if (bad) return bad; const action = String(body.action || 'variants'); const bl = (Array.isArray(body.blocks) ? body.blocks : [body.block]).filter((b) => typeof b === 'string').slice(0, 30);
     const brief = action === 'comment' ? await actionsBrief(ctx, page, url, bl[0] || null) : await memoryBrief(ctx, page, url, action === 'block' ? { reach: 'block', blocks: bl } : action === 'new-page' ? { reach: 'page', newPage: true, path: clip(body.path, 200) } : { reach: 'page', blocks: bl }, { since: typeof body.since === 'string' ? body.since : null });
     return ok({ brief }); }
-  if (route === 'memory/recall') { const bad = needPage(); if (bad) return bad; const r = recallText(await siteRecords(ctx, page, url), { about: clip(body.about, 200), page: clip(body.page, 300), block: clip(body.block, 60) }); return ok(r); }
+  if (route === 'memory/recall') { const bad = needPage(); if (bad) return bad; const sm = await siteMemoryOf(ctx, url); const r = recallText([...(await siteRecords(ctx, page, url)), ...sm.records], { about: clip(body.about, 200), page: clip(body.page, 300), block: clip(body.block, 60) }); return ok(r); }
+  // The site's memory (sitememory.mjs), for everyone signed in on the site: what is agreed for it (its items), what people with access did there
+  // (their records, as the site's), whether this person may change it (access), and their own preferences and things ruled out, to promote.
+  //   memory/site/access   GitHub's answer for this person and the site's repository: asked by this server with the token the extension sends
+  //                        on this call only (never kept), kept a while; without a token, the answer kept
+  //   memory/site/promote  { record, kind, says }: one of their own (the words they stated) made the site's
+  //   memory/site/edit     { id, says }; memory/site/remove { id }
+  //   memory/site/rules    { ids, branch, pr, via }: those items written into the site's DESIGN.md (a branch and its pull request, made by the
+  //                        extension's background or this server's deployment), now rules waiting there
+  // Every change needs access (403 without, with the reason); the site's items are nobody's own memory (memory/forget leaves them).
+  if (route === 'memory/site/access') { if (!url) return err('no page'); const repo = repoOf(url); if (!repo) return ok({ has: false, repo: null, why: 'no-repo' }); const mem = memoryFor(ctx);
+    if (ctx.ghToken) { const had = await mem.access(repo).catch(() => null);
+      if (!had?.push || Date.now() - Date.parse(had.at) > ACCESS_RECHECK) { const g = await githubAccess({ token: ctx.ghToken, repo, fetch: ctx.ghFetch });
+        if (g.error) return ok({ ...(await accessOf(ctx, url)), checked: false, why: g.why }); await mem.saveAccess(repo, g.push); return ok({ ...(await accessOf(ctx, url)), checked: true, ...(g.push ? {} : { why: g.why }) }); } }
+    return ok({ ...(await accessOf(ctx, url)), checked: false }); }
+  if (route === 'memory/site') { const bad = needPage(); if (bad) return bad; const [sm, access, own] = await Promise.all([siteMemoryOf(ctx, url, { others: false }), accessOf(ctx, url), siteRecords(ctx, page, url)]);
+    return ok({ site: sm.key, repo: access.repo, me: memoryFor(ctx).owner, access, items: sm.items, mine: ownPrefs(own, sm.items), shared: sm.records.slice(0, 40) }); }
+  if (/^memory\/site\/(promote|edit|remove|rules)$/.test(route)) { const bad = needPage(); if (bad) return bad; if (method !== 'POST') return err('Change it with a POST.', 405);
+    const access = await accessOf(ctx, url); if (!access.has) return err(noAccessText(access), 403); const key = siteKeyOf(url, ctx.profiles); const mem = memoryFor(ctx);
+    const who = { owner: mem.owner, name: clip(ctx.user?.name || ctx.user?.email || '', 120) }; const items = await mem.siteItems(key); const at = now();
+    if (route === 'memory/site/promote') { const kind = body.kind === 'ruled-out' ? 'ruled-out' : 'preference'; const own = await siteRecords(ctx, page, url);
+      if (!isOwn(own, { record: String(body.record || ''), kind, says: body.says })) return err('Only your own preferences and what you ruled out, in your words, are made the site\'s.', 400);
+      if (items.some((i) => String(i.says).toLowerCase().trim() === String(body.says || '').toLowerCase().trim())) return ok({ items, already: true });
+      const rec = own.find((r) => r.id === body.record); const it = itemOf({ kind, says: body.says, by: who, at, from: { record: rec.id, path: rec.scope?.path } }); if (it.error) return err(it.error);
+      await mem.saveSiteItem(key, it); return ok({ item: it, items: await mem.siteItems(key) }); }
+    const one = (id) => items.find((i) => i.id === id);
+    if (route === 'memory/site/edit') { const was = one(String(body.id || '')); if (!was) return err('No such item on the site.', 404); const it = itemOf({ ...was, says: body.says, edited: { ...who, at } }); if (it.error) return err(it.error);
+      await mem.saveSiteItem(key, it); return ok({ item: it, items: await mem.siteItems(key) }); }
+    if (route === 'memory/site/remove') { const n = await mem.dropSiteItem(key, String(body.id || '')); if (!n) return err('No such item on the site.', 404); return ok({ removed: n, items: await mem.siteItems(key) }); }
+    // (memory/site/rules) the pull request must be the site's own repository's, its branch Stardust's
+    const pr = String(body.pr || ''); if (!new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr) || !/^sl-[a-z0-9-]{1,60}$/.test(String(body.branch || ''))) return err('That is not a pull request of the site\'s repository.', 400);
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 8); const list = ids.map(one).filter(Boolean); if (!list.length) return err('No such item on the site.', 404);
+    for (const i of list) { const it = itemOf({ ...i, kind: 'rule', design: { branch: body.branch, pr }, edited: { ...who, at } }); if (!it.error) await mem.saveSiteItem(key, it); }
+    return ok({ items: await mem.siteItems(key), via: body.via === 'browser' ? 'browser' : 'server' }); }
   // everything the memory keeps of the person signed in (else of this browser), to see and export, and to delete (memorydb.mjs mine, forget):
   // memory/mine → { owner, person, spaces, pages, records, findings, intents }; memory/forget { all: true } | { page } | { kind, id }
   if (route === 'memory/mine' || route === 'memory/forget') { const mem = memoryFor(ctx);

@@ -180,9 +180,9 @@ describe('the memory brief: filtered by scope and reach, never widening a change
     assert.equal(briefText({ scope: { reach: 'page', page: PID }, records: [] }), '');
     const c = briefText({ scope: { reach: 'element', page: PID, blocks: ['cards'] }, records: RECORDS().filter((r) => r.action !== 'comment'), rules: false });
     assert.ok(!c.includes(BRIEF_RULES)); assert.match(c, /Earlier work on this page/); });
-  test('outcomes, the site\'s rules and taste have their places (filled by later steps)', () => {
-    const b = briefText({ scope: { reach: 'page', page: PID }, records: [], outcomes: [{ says: 'The members variant lifted sign-ups 4% (n=1,200).' }], siteRules: ['Buttons are pills.'], taste: ['On cards over photos, removed borders, 5 times on 3 sites.'] });
-    assert.match(b, /The site's rules \(agreed for everyone\):\n- Buttons are pills\./); assert.match(b, /Outcomes measured:\n- The members variant lifted/); assert.match(b, /Their confirmed taste \(defaults, never rules\)/); });
+  test('outcomes, the site\'s rules and taste have their places (taste filled by a later step)', () => {
+    const b = briefText({ scope: { reach: 'page', page: PID }, records: [], outcomes: [{ says: 'The members variant lifted sign-ups 4% (n=1,200).' }], siteRules: ['- Buttons are pills.'], taste: ['On cards over photos, removed borders, 5 times on 3 sites.'] });
+    assert.match(b, /The site's rules and preferences \(agreed for everyone working on the site[^\n]*\n- Buttons are pills\./); assert.match(b, /Outcomes measured:\n- The members variant lifted/); assert.match(b, /Their confirmed taste \(defaults, never rules\)/); });
   test('a variants run carries its brief, after the request; with nothing remembered the request is as before', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [], ...USAGE } }); const { engine } = withEngine(ctx, VARIANTS); await variantsRun(ctx);
     assert.doesNotMatch(engine.calls[0].input[0]?.text || engine.calls[0].input, /Memory:/);

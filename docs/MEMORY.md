@@ -131,10 +131,43 @@ Older and wider history (other pages, earlier runs) is not pasted: the agent cal
 ranked by the words asked about. The same as `POST /api/memory/recall {url, about, page, block}`; `POST /api/memory/brief {url, action,
 blocks}` gives the brief an action would get.
 
+## The site's memory
+
+A person's memory is theirs. What is agreed for a **site** is read by every action of everyone working on it, and changed only by people
+with **GitHub access** to the site's repository; without it, a person shapes only their own memory. Code: `packages/server/src/sitememory.mjs`,
+the routes `memory/site*` in `handlers.mjs`, the view "What Stardust remembers" in the overlay (its menu).
+
+- **Access** is the server's own check. On one call, `memory/site/access`, the extension's background sends the GitHub token it keeps
+  (`x-sl-gh-token`, only for the tab's own site, never on any other call); the server asks GitHub whether that token can push to the site's
+  repository (`GET /repos/<org>/<site>`, `permissions.push`) and keeps the answer for the person (`access`: yes or no, and when), never the
+  token. A yes holds 12 hours; a token sent again within 10 minutes of a yes is not asked about again, a no is asked about every time. Without
+  the extension there is no token, so nobody changes a site's memory from there. The page's or a client's word for access is never taken.
+- **Kept per site**: per repository for an Edge Delivery page (`repo:<org>/<site>`: every branch and host of it), else per the page's site.
+- **The site's items** (`site_items`): its preferences, things ruled out and rules, each in the words it was agreed in, with who made it the
+  site's and when. A person with access **promotes** one of their own (`memory/site/promote {record, kind, says}`: only words they stated, in
+  a record of theirs), **edits** or **removes** any (`memory/site/edit`, `memory/site/remove`). They are nobody's own memory: a person's
+  `memory/forget` leaves them.
+- **Rules go into the design system**, not into a list: "Make it a rule" writes the item into the site's `design/DESIGN.md`, under its Do's
+  and Don'ts in a part of its own ("Agreed in Stardust Live", each rule dated), on the branch `sl-design-rules` with a pull request for the
+  site's code owner (`site-write.mjs` `rulesOf`, `rulesMd`, `writeRules`). Rules agreed while that pull request is open join it. The
+  extension's background writes it (`writeRules`, after the person's yes in its card, `docs/WRITES.md`); a deployment's server can do the
+  same where the extension cannot. Then `memory/site/rules {ids, branch, pr}` marks the items as rules waiting in that pull request (the
+  site's own repository's only). A site with no `design/DESIGN.md` keeps its rules in its memory.
+- **What people with access do is the site's**: a record written while the person has access is listed as the site's too (`site_records`).
+  Everyone else reads of it only what was saved or promoted, what was ruled out, the intents chosen and declined, and what was measured
+  (`sharedView`): never a draft, a preference (theirs until promoted) or what they still want.
+- **In the brief**: "The site's rules and preferences" (every item, for every action on the site, a rule waiting in its pull request said so),
+  and "What others with access to the site saved, ruled out and decided here" (on this page and its blocks), as precedents. A preference of
+  the person's that the site has too is said once, as the site's. `recall` reads the site's records too. `BRIEF_RULES` say the site's rules
+  hold for everyone in the scope their words name, and a request against one is still done as asked, naming the rule it breaks.
+- **The view**: "What Stardust remembers" (the menu) shows what is agreed for the site (with Edit, Remove, Make it a rule for a person with
+  access), what people with access saved and decided there, and the person's own preferences and things ruled out (Make it the site's, with
+  access). `memory/site` answers the same.
+
 ## Limits
 
-- **Scope:** one site per person. Preferences that follow a designer across sites are not there yet; the site's own rules and taste
-  neither.
+- **Scope:** one site per person. Preferences that follow a designer across sites are not there yet, nor taste. The site's own memory is
+  described above; comments' records are not shared with the site (only the other actions' records are).
 - **Recall** matches words, not meaning; similar requests (a vector index) come later.
 - **Records without a database** stay in their browser's list, and are not copied in when a database comes.
 - **Preferences pile up:** they can repeat or contradict each other across threads and pages, and nothing merges or retires them yet.

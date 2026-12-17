@@ -19,6 +19,7 @@
 //   preview          the documents' preview on the admin service (never published)
 //   writeCode        the new blocks and looks on the branch the grant names (sl-…, never the site's own branch), as the server writes them
 //   openPullRequest  that branch's pull request for the site's code owner
+//   writeRules       rules agreed for the site into its design/DESIGN.md, on sl-design-rules with its pull request (kind rules: GitHub only)
 // A changed page is saved as a version of the page (kind version): its document in the DA folder /<slug>/ and its branch sl-<slug> (with its
 // new code, else the page's code as it is), the page itself untouched; the background names both from the version's name.
 // Each takes the site of the tab that asks (its host: <ref>--<site>--<org>.aem.page), refuses any other, and needs a grant of that tab.
@@ -32,7 +33,7 @@ const { siteWrite: W, edsUrl: E, changeChecks: C } = shared;
 // (chrome.storage.local, as the save card keeps it), or for this browser session only (chrome.storage.session)
 export const ADOBE_KEY = 'adobe'; export const GH_KEY = 'gh';
 const GRANT_MS = 10 * 60e3; const grantKey = (id) => `wgrant:${id}`;
-const NAMES = ['confirmWrites', 'writeImages', 'writeDocument', 'preview', 'writeCode', 'openPullRequest'];
+const NAMES = ['confirmWrites', 'writeImages', 'writeDocument', 'preview', 'writeCode', 'openPullRequest', 'writeRules'];
 export const WRITE_OPS = new Set(NAMES);
 // a refusal, as an answer: its words for the person, its code for the overlay (which goes to the server's path for no_site, no_confirm, no_token)
 const refuse = (code, error) => ({ error, code });
@@ -76,7 +77,8 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const site = siteOf(tab); if (!site) return refuse('no_site', 'This page is not on a site the extension can write to.');
     const p = plan && typeof plan === 'object' ? plan : {}; if (p.site && (p.site.org !== site.org || p.site.site !== site.site)) return refuse('not_this_site', 'Only for the page\'s own site.');
     if (!confirm) return refuse('no_confirm', 'This extension has no confirmation card for writes.');
-    const kind = ['drafts', 'page', 'code', 'version'].includes(p.kind) ? p.kind : null; if (!kind) return refuse('bad_plan', 'Not a write the extension knows.');
+    const kind = ['drafts', 'page', 'code', 'version', 'rules'].includes(p.kind) ? p.kind : null; if (!kind) return refuse('bad_plan', 'Not a write the extension knows.');
+    if (kind === 'rules') return confirmRules(site, p, tab, frameId);
     // a version of the page (a changed page): its place is the background's to name, from its name and the page (site-write.mjs versionOf)
     const ver = kind === 'version' ? W.versionOf(site, String(p.name || '').slice(0, 80) || 'a changed page', typeof p.page === 'string' && (p.page === '/' || W.pathOk(p.page.replace(/\/$/, ''))) ? p.page : '/') : null;
     if (ver) ver.name = String(p.name || '').slice(0, 80) || 'a changed page';
@@ -103,6 +105,20 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const old = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => k.startsWith(grantKey('')) && !(v?.exp > now())).map(([k]) => k); if (old.length) await chrome.storage.session.remove(old);
     await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}), ...(ver ? { version: { slug: ver.slug, path: ver.path, url: ver.url } } : {}) }; }
 
+  // rules agreed for the site, into its design system (site-write.mjs writeRules): GitHub only, so no Adobe token is needed; the card shows the
+  // rules, the file and the branch, and the grant pins the rules by their digest
+  async function confirmRules(site, p, tab, frameId) { const rules = W.rulesOf(p.rules); if (!rules.length) return refuse('bad_plan', 'There is no rule to add.');
+    const a = await session(); const gh = await ghToken(); const { branch } = W.branchOf(site, W.RULES_NAME);
+    const shown = { kind: 'rules', site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs: [], preview: [], images: 0, fresh: false, rules,
+      code: { branch, files: [W.DESIGN_MD], pr: true }, by: a?.email || '', github: gh?.login || null };
+    const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
+    if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the rules were not confirmed.');
+    const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind: 'rules', docs: [], preview: [], images: 0, pages: [], rules: await shaOf(rules), code: { branch, files: [W.DESIGN_MD] }, exp: now() + GRANT_MS };
+    await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, branch }; }
+  // the rules the card showed, written as the server's deployment would write them; their pull request opened once
+  async function writeRules({ grant, rules }, _p, tab) { const g = await grantFor(grant, tab); if (!g || g.kind !== 'rules') return notGranted(); const list = W.rulesOf(rules);
+    if ((await shaOf(list)) !== g.rules) return refuse('not_confirmed', 'Not the rules that were confirmed.'); const gh = await ghToken(); if (!gh) return refuse('no_github', 'Adding a rule to the design system needs your GitHub token.');
+    try { const r = await W.writeRules({ site: siteOf(tab), rules: list, gh: github(gh.token) }); return r.error ? refuse('rules', r.error) : r; } catch (e) { return refuse('rules', String(e?.message || e).slice(0, 300)); } }
   // the page's attached images ({ n, url, label }), each into the site's DA media folder, named by its content: from the Stardust server or the
   // page's own site only; { placed: { n: its address in DA, or null } } for writeDocument
   async function writeImages({ grant, images }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted(); const ims = list(images, 20);
@@ -146,6 +162,6 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     try { return await W.openPullRequest({ site, path: g.pages[0] || `${base}/variants`, branch, blocks: made, looks: ls, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
 
   // what an operation takes from the overlay: its own arguments, checked by the operation itself
-  const argsOf = (op) => ({ plan: op.plan, grant: op.grant, path: op.path, html: op.html, placed: op.placed, images: op.images, paths: op.paths, branch: op.branch, set: op.set, blocks: op.blocks, looks: op.looks });
-  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest }, argsOf, adobe, github, adobeToken, ghToken, siteOf };
+  const argsOf = (op) => ({ plan: op.plan, grant: op.grant, path: op.path, html: op.html, placed: op.placed, images: op.images, paths: op.paths, branch: op.branch, set: op.set, blocks: op.blocks, looks: op.looks, rules: op.rules });
+  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest, writeRules }, argsOf, adobe, github, adobeToken, ghToken, siteOf };
 }

@@ -138,3 +138,48 @@ export async function openPullRequest({ site, path, branch, blocks = [], looks =
     if (!pr) left.push(`the code is on ${branch}; no pull request could be opened for it (${String(e?.message || e).slice(0, 120)})`); }
   return { pr, left };
 }
+
+// ---------- the site's rules into its design system (docs/MEMORY.md, "The site's memory") ----------
+// A rule agreed for the site goes into the site's design/DESIGN.md, not into a list of preferences: under its Do's and Don'ts, in a part of its
+// own ("Agreed in Stardust Live"), each dated, on Stardust's branch sl-design-rules with a pull request for the site's code owner. Rules agreed
+// while that pull request is open join it; once it is merged or closed, the branch starts again from the site's ref.
+export const DESIGN_MD = 'design/DESIGN.md'; export const RULES_NAME = 'design-rules';
+export const RULES_PART = `### Agreed in ${LABEL}`;
+// the rules a write may take: one line each, plain words (no heading, list or quote marks), 3 to 300 characters, at most 8, each once
+export function rulesOf(list) { const out = new Map(); for (const x of Array.isArray(list) ? list : []) {
+  const r = String(x ?? '').replace(/<[^>]*>/g, '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').replace(/^[-*+#>\s]+/, '').replace(/[<>`]/g, '').trim();
+  if (r.length >= 3 && r.length <= 300 && !out.has(r.toLowerCase())) out.set(r.toLowerCase(), r); } return [...out.values()].slice(0, 8); }
+const DOS = /^##[ \t]+Do['’]?s[ \t]+(?:and|&)[ \t]+Don['’]?ts[ \t]*$/im;
+// DESIGN.md with the rules it does not have yet added ({ text, added }), else null: at the end of its Do's and Don'ts part made in Stardust
+// (made at the end of its Do's and Don'ts, or the section made at the end of the file when it has none)
+export function rulesMd(text, rules, day = new Date().toISOString().slice(0, 10)) {
+  const src = String(text || '').replace(/\r\n/g, '\n'); const low = src.toLowerCase(); const add = rulesOf(rules).filter((r) => !low.includes(r.toLowerCase())); if (!add.length) return null;
+  const lines = add.map((r) => `- ${r} (${day})`).join('\n'); const m = DOS.exec(src);
+  if (!m) return { text: `${src.trimEnd()}\n\n## Do's and Don'ts\n\n${RULES_PART}\n\n${lines}\n`, added: add };
+  const from = m.index + m[0].length; const nx = src.slice(from).search(/\n##[ \t]/); const end = nx < 0 ? src.length : from + nx; const section = src.slice(from, end);
+  const at = section.indexOf(`\n${RULES_PART}`);
+  // the part made in Stardust: its list ends where the next heading of the section starts
+  const partEnd = at < 0 ? -1 : (() => { const n = section.slice(at + 1 + RULES_PART.length).search(/\n#{2,3}[ \t]/); return n < 0 ? section.length : at + 1 + RULES_PART.length + n; })();
+  const next = at < 0 ? `${section.trimEnd()}\n\n${RULES_PART}\n\n${lines}\n` : `${section.slice(0, partEnd).trimEnd()}\n${lines}\n${section.slice(partEnd)}`;
+  const rest = src.slice(end); return { text: `${src.slice(0, from)}${next.replace(/\n*$/, '\n')}${rest ? `\n${rest.replace(/^\n+/, '')}` : ''}`, added: add };
+}
+// The rules written: one commit on sl-design-rules (on top of it while its pull request is open, else from the site's ref), its pull request
+// opened once. { branch, pr, file, added, left } or { error, status }. gh as for writeCode; nothing is written when every rule is there already.
+export async function writeRules({ site, rules, gh, label = LABEL, day = new Date().toISOString().slice(0, 10) }) {
+  const list = rulesOf(rules); if (!list.length) return { error: 'There is no rule to add.', status: 400 }; if (!gh) return { error: 'Adding a rule to the design system needs your GitHub token.', status: 428 };
+  const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const { branch } = branchOf(site, RULES_NAME); const left = [];
+  const open = await gh('GET', `/repos/${repo}/pulls?head=${org}:${branch}&state=open`).then((x) => (Array.isArray(x) ? x[0] : null), () => null);
+  let head = null; try { head = (await gh('GET', `/repos/${repo}/git/ref/heads/${branch}`)).object.sha; } catch (e) { if (e.status !== 404) throw e; }
+  if (head && !MADE_MARK.test((await gh('GET', `/repos/${repo}/git/commits/${head}`)).message || '')) return { error: `The branch ${branch} exists and was not made by ${label}.`, status: 409 };
+  const from = head && open ? head : (await gh('GET', `/repos/${repo}/git/ref/heads/${site.ref}`)).object.sha;
+  const cur = await ghFile(gh, repo, DESIGN_MD, from); if (!cur) return { error: `The site has no ${DESIGN_MD} yet: its rules stay in its memory until it has a design system.`, status: 409 };
+  const next = rulesMd(cur, list, day); if (!next) return { branch: open ? branch : null, pr: open?.html_url || null, file: DESIGN_MD, added: [], left: ['every rule is in the design system already'] };
+  const tree = await gh('POST', `/repos/${repo}/git/trees`, { base_tree: (await gh('GET', `/repos/${repo}/git/commits/${from}`)).tree.sha, tree: [{ path: DESIGN_MD, mode: '100644', type: 'blob', content: next.text }] });
+  const commit = (await gh('POST', `/repos/${repo}/git/commits`, { message: `Design rules: ${next.added.join('; ')}`.slice(0, 200) + `\n\nSaved from ${label} (${day})`, tree: tree.sha, parents: [from] })).sha;
+  if (head) await gh('PATCH', `/repos/${repo}/git/refs/heads/${branch}`, { sha: commit, force: true }); else await gh('POST', `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit });
+  let pr = open?.html_url || null;
+  if (!pr) { const body = `${label}: rules agreed for the site by people with access to it, added to its design system (${DESIGN_MD}, under Do's and Don'ts) so every change follows them:\n\n${next.added.map((r) => `- ${r}`).join('\n')}\n\nMerge to make them the site's rules; until then they wait in Stardust's memory of the site.`;
+    try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `Design rules: ${next.added.join('; ')}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
+    catch (e) { left.push(`the rules are on ${branch}; no pull request could be opened for them (${String(e?.message || e).slice(0, 120)})`); } }
+  return { branch, pr, file: DESIGN_MD, added: next.added, left };
+}
