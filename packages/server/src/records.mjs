@@ -181,7 +181,7 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
 
 // ---------- recall ----------
 const terms = (s) => [...new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))];
-const textOf = (r) => [r.target, r.says, r.scope?.page, r.scope?.path, r.scope?.block, ...(r.changes || []).flatMap((c) => [c.what, c.why, c.block, c.on]), ...(r.ruledOut || []), ...(r.prefs || []), r.open].filter(Boolean).join(' ').toLowerCase();
+const textOf = (r) => [r.target, r.says, r.why, r.scope?.page, r.scope?.path, r.scope?.block, ...(r.changes || []).flatMap((c) => [c.what, c.why, c.block, c.on]), ...(r.ruledOut || []), ...(r.prefs || []), r.open].filter(Boolean).join(' ').toLowerCase();
 // Older and wider history for the agent (its recall tool) and memory/recall: this person's records on the site, filtered by page and block
 // when given, ranked by the words asked about, newest first among equals; each with what happened and where it stands now.
 export function recallText(records, { about = '', page = '', block = '', max = 15 } = {}) {
