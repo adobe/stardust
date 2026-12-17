@@ -150,7 +150,7 @@ export function dataViewFindings(d) {
   const source = obj({ kind: 'optel', id: `${s.domain || ''}${s.path || ''}`, at: '', days: num(f.days) ?? undefined });
   const where = obj({ site: str(s.domain, 160), page: str(s.path, 300) }); const id = (...p) => findingId('optel', source.id, ...p);
   const traffic = { id: id('traffic'), source, kind: 'traffic', where, strength: 'measured',
-    says: `${f.views} views${f.days ? ` in ${f.days} days` : ''} (${f.sampled} sampled); ${pct(f.bounce)}% of visits leave without a click`,
+    says: `${f.views} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''} (${f.sampled} sampled); ${pct(f.bounce)}% of visits leave without a click`,
     numbers: [{ name: 'views', value: num(f.views), of: 'the page', sampled }, { name: 'leave without a click', value: num(f.bounce), of: 'visits', sampled },
       ...(f.devices || []).map((x) => ({ name: 'device', label: x.device, value: share(x.share), of: 'views' }))] };
   // one finding per block with a reading, said in the page's own block and its words. How many saw it is said only where the visits

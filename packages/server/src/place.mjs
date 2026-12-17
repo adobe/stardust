@@ -16,7 +16,7 @@
 // inside a selector. A part that cannot be placed is left out, never guessed: what is said about a page is said in its own blocks and their
 // words, or not said. Plain JavaScript: run by the server and by the extension's background (shared.mjs), on the same list of blocks.
 //   pageIndexOf(raw)   the page's blocks as the browser lists them, in the page's order, checked and trimmed:
-//                      { blocks: [{ block, text, selector, links: [{ to, text }], media: [{ file, alt }], heads: [text] }] }
+//                      { blocks: [{ block, text, selector, links: [{ to, text }], media: [{ file, alt }], heads: [text], ids: [id] }] }
 //   placerOf(index)    → { blocks, click(source, target), view(source), media(file) }: where a part is (a place in the list), null when it
 //                      cannot be placed, CHROME for a click in the site's header, menus or footer (no block of the page)
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -35,7 +35,8 @@ export function pageIndexOf(raw) {
   const blocks = list.slice(0, MAX_BLOCKS).filter((b) => b && typeof b === 'object' && BLOCK.test(b.block || '')).map((b) => ({ block: b.block, text: clip(b.text, 120), selector: clip(b.selector, 300),
     links: (Array.isArray(b.links) ? b.links : []).slice(0, 60).map((l) => ({ to: linkKey(l?.to), text: clip(l?.text, 80) })).filter((l) => l.to),
     media: (Array.isArray(b.media) ? b.media : []).slice(0, 40).map((m) => ({ file: clip(m?.file, 160), alt: clip(m?.alt, 160) })).filter((m) => m.file || m.alt),
-    heads: (Array.isArray(b.heads) ? b.heads : []).slice(0, 20).map((h) => clip(h, 80)).filter(Boolean) }));
+    heads: (Array.isArray(b.heads) ? b.heads : []).slice(0, 20).map((h) => clip(h, 80)).filter(Boolean),
+    ids: (Array.isArray(b.ids) ? b.ids : []).slice(0, 60).filter((x) => typeof x === 'string' && /^[A-Za-z][\w:.-]{0,79}$/.test(x)).map((x) => x.toLowerCase()) }));
   return blocks.length ? { blocks } : null;
 }
 
@@ -66,11 +67,13 @@ export function placerOf(index, { path = '' } = {}) {
   const wordsIn = (i) => [...blocks[i].links.map((l) => l.text), ...blocks[i].heads, blocks[i].text].filter(Boolean);
   // among the blocks that carry a link: the only one, else the one the source itself points at (its words, the block's name); a tie is not placed
   const pick = (cands, source) => { const q = quoted(source); const per = new Map();
-    for (const c of cands) { const s = (q.length >= 4 && c.text.toLowerCase().startsWith(q) ? 4 : 0) + namedBy(source, blocks[c.i].block); const had = per.get(c.i); if (!had || s > had.s) per.set(c.i, { ...c, s }); }
+    const held = byId(source); for (const c of cands) { const s = (q.length >= 4 && c.text.toLowerCase().startsWith(q) ? 4 : 0) + (held === c.i ? 5 : namedBy(source, blocks[c.i].block)); const had = per.get(c.i); if (!had || s > had.s) per.set(c.i, { ...c, s }); }
     const ranked = [...per.values()].sort((a, b) => b.s - a.s); if (ranked.length <= 1) return ranked[0] || null;
     return ranked[0].s > ranked[1].s ? ranked[0] : null; };
   // a block's own name in the selector; several instances of one block: the first; two blocks named as well as each other: not placed
-  const byName = (source) => { let top = 0; let at = []; blocks.forEach((b, i) => { const s = namedBy(source, b.block); if (s < 2 || s < top) return; if (s > top) { top = s; at = []; } at.push(i); });
+  // (an id the selector names that this page has too, a copy that kept production's ids: the block that holds it, before any name)
+  const byId = (source) => { const ids = [...String(source || '').matchAll(/#([a-zA-Z][\w:.-]*)/g)].map((m) => m[1].toLowerCase()); if (!ids.length) return null; const at = blocks.map((b, i) => (ids.some((x) => b.ids.includes(x)) ? i : -1)).filter((i) => i >= 0); return at.length === 1 ? at[0] : null; };
+  const byName = (source) => { const held = byId(source); if (held != null) return held; let top = 0; let at = []; blocks.forEach((b, i) => { const s = namedBy(source, b.block); if (s < 2 || s < top) return; if (s > top) { top = s; at = []; } at.push(i); });
     return at.length && at.every((i) => blocks[i].block === blocks[at[0]].block) ? at[0] : null; };
   const clickAt = (source, target) => { if (isChrome(source)) return CHROME; const key = target && !MEDIA.test(target) ? linkKey(target) : ''; const q = quoted(source);
     if (key && key !== own && byLink.has(key)) { const c = pick(byLink.get(key), source); return c ? { i: c.i, text: c.text } : null; }

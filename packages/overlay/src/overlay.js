@@ -947,13 +947,18 @@
   // another markup (a copy reads its production page's visits): what the visits saw and clicked is found here by what both pages share, and
   // said in this page's blocks. Default content between blocks counts as a block of its own (default-content).
   function uxIndex() { const main = document.querySelector('main'); if (!main) return null; const ours = (el) => !!el.closest('[data-sl-chrome], [data-sl-frame], #stardust-host');
-    const txt = (el, n) => (el?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n);
+    // (words as a person reads them: each piece of text apart, as the elements draw them, no zero-width characters)
+    const txt = (el, n) => { if (!el) return ''; const out = []; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let len = 0; for (let t = w.nextNode(); t && len < n + 40; t = w.nextNode()) { if (t.parentElement?.closest('script, style, noscript')) continue; const v = t.nodeValue.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); if (v) { out.push(v); len += v.length + 1; } }
+      return out.join(' ').slice(0, n); };
     const els = [...main.querySelectorAll('[data-block-name], .default-content-wrapper')].filter((el) => !ours(el) && !el.parentElement.closest('[data-block-name]') && (el.dataset.blockName ? BLOCK_RE.test(el.dataset.blockName) : true));
-    const said = (m) => m.getAttribute('alt') || m.getAttribute('aria-label') || m.getAttribute('title') || txt(m.closest('figure')?.querySelector('figcaption'), 160) || '';
+    const said = (m) => m.getAttribute('alt') || m.getAttribute('aria-label') || m.getAttribute('title') || txt(m.closest('figure'), 160) || '';
     const blocks = els.slice(0, 80).map((el) => ({ block: el.dataset.blockName || 'default-content', text: txt(el.querySelector('h1, h2, h3, h4'), 120) || txt(el, 60), selector: selectorFor(el),
       links: [...el.querySelectorAll('a[href]')].slice(0, 60).map((a) => ({ to: a.href, text: txt(a, 80) || a.getAttribute('title') || a.getAttribute('aria-label') || '' })),
       media: [...el.querySelectorAll('img, video')].slice(0, 40).map((m) => ({ file: fileOf(m.currentSrc || m.src || m.poster), alt: said(m) })).filter((m) => m.file || m.alt),
-      heads: [...el.querySelectorAll('h1, h2, h3, h4, h5, button')].slice(0, 20).map((h) => txt(h, 80)).filter(Boolean) }));
+      heads: [...el.querySelectorAll('h1, h2, h3, h4, h5, button')].slice(0, 20).map((h) => txt(h, 80)).filter(Boolean),
+      ids: [...(el.id ? [el] : []), ...el.querySelectorAll('[id]')].slice(0, 60).map((x) => x.id).filter((x) => x && x.length <= 80) }))
+      // (an empty piece of default content, a spacer, is no block of the page)
+      .filter((b) => b.block !== 'default-content' || b.text || b.links.length || b.media.length);
     return blocks.length ? { blocks } : null; }
   window.__slUxIndex = () => uxIndex(); // for tests
   // The page's usage data, one read of all its visits (whichever device they came from), placed on the page's own blocks: the data view,
@@ -1297,9 +1302,9 @@
     const onData = (ev) => { if (PV.on && ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; };
     ({ data, failed } = await uxData({ on: onData }));
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
-    PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
+    PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
-      <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}${x.text ? `<span class="muted" title="${esc(x.text)}">${esc(x.text)}</span>` : ''}</td>${data.sections.some((y) => y.saw) ? `<td>${x.saw == null ? '<span class="muted">not recorded</span>' : `<i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw`}</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table>${uxPlacedNote(data)}</details>`;
+      <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td class="nm">${esc(x.block)}${x.text ? `<span class="muted">${esc(x.text)}</span>` : ''}</td>${data.sections.some((y) => y.saw) ? `<td>${x.saw == null ? '<span class="muted">not recorded</span>' : `<i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw`}</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table>${uxPlacedNote(data)}</details>`;
     pvKnow(data); }
   // what could not be placed on the page's own blocks, said once under them (nothing is guessed: it is left out of every block's numbers)
   const uxPlacedNote = (data) => { const f = data?.facts || {}; const said = [f.unseen >= 0.1 ? 'Some pictures the visits saw are not on this page as it is: a block may have been seen by more views than its number says' : '', f.unplaced >= 0.2 ? `${pvPct(f.unplaced)} of the clicks on the page could not be placed on one of its blocks and are left out` : ''].filter(Boolean);
@@ -4877,6 +4882,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-blocks td{padding:5px 4px 5px 0;border-bottom:1px solid rgba(180,196,255,.16);vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i{display:inline-block;height:6px;border-radius:3px;background:#9eacf3;vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i.c{background:#ffd98a}
+.sl-pv-blocks td.nm{max-width:104px}.sl-pv-blocks td.nm .muted{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sl-pv-blocks td:not(.nm){white-space:nowrap}
 .sl-pg-panel textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:96px;max-height:320px;overflow:auto;padding:9px 11px;border-radius:0;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);transition:box-shadow .12s;font:400 13px/1.45 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:break-word;caret-color:#ffd98a;field-sizing:content}
 .sl-pg-panel textarea.keep{min-height:64px}
 /* a field is a control: its own ground and edge at rest, a brighter edge under the pointer, the lineage blue when it is where you type */

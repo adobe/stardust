@@ -66,6 +66,9 @@ describe('placing what the visits saw and clicked on the page\'s own blocks', ()
     const P = placerOf(pageIndexOf(PAGE()));
     assert.equal(P.media('couple-outside-their-new-house-16-9.jpeg'), 0); assert.equal(P.media('woman-reading-on-a-sofa-4-3.jpeg'), 1); assert.equal(P.media('MEDIA_4d5e6f.jpg'), 1);
     assert.equal(P.media('man-with-a-dog.jpeg'), null); assert.equal(P.media('logo.svg'), null); });
+  test('an id the copy kept from production places a part before any name does', () => {
+    const P = placerOf(pageIndexOf({ blocks: [{ block: 'carousel', links: [{ to: '/save', text: 'Discover more' }], ids: ['slides-panel-0', 'slides-panel-1'] }, { block: 'slides', links: [{ to: '/save', text: 'Save more' }], ids: ['x y'] }] }));
+    assert.deepEqual(P.click('#slides-panel-1 .tab-number', ''), { i: 0, text: '' }); assert.deepEqual(P.click('#slides-panel-1 a.btn', '/save.html'), { i: 0, text: 'Discover more' }); assert.equal(P.view('#Slides-Panel-0'), 0); assert.equal(P.view('#other .tab'), null); });
 });
 
 // the production page's visits: most see the hero's picture, few get to the rates (far fewer on phones), the header takes most clicks
