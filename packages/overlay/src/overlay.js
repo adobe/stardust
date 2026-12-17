@@ -1087,7 +1087,7 @@
     src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2').replace(/^(\.\/)?(media_)/, '/$2'))); pvDelivered(src);
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
-    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); pvDressSoon(el); el._measure?.(); }
+    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); doc.__slDrawn = true; pvDressSoon(el); el._measure?.(); }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
@@ -1421,10 +1421,11 @@
   // a frame as tall as its page once its pictures are in (its height follows the page, measured again)
   async function pvGrown(key) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key); if (el?._measure) { el._measure(); await pause(300); } }
   const pvPicPath = (im) => { try { return new URL(im.currentSrc || im.src, im.ownerDocument.baseURI).pathname; } catch { return ''; } };
-  // a draft's frame once the draft is drawn in it: a frame redrawn after the review loads the page again and draws the draft once the site has
-  // decorated it, which a heavy page can take a while to do; waited for (15 s at most), drawn again once if it has not come, else as it is
+  // a draft's frame once the draft is drawn in it and decorated (its blocks' code and styles in): a frame redrawn after the review loads the page
+  // again and draws the draft once the site has decorated it, which a heavy page can take a while to do; waited for (15 s at most), drawn again
+  // once if it has not come, else as it is (measured half-drawn, a block without its styles spills: not the draft's fault)
   async function pvDrawnDoc(v) { const doc = () => { try { return pvWin(v.path)?.document || null; } catch { return null; } }; if (!v.draft) return doc();
-    for (let i = 0; i < 30; i += 1) { const d = doc(); if (d?.querySelector('main > [data-sl-sec]')) return d; if (i === 14) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === v.path); if (el) await pvDrawDraft(el).catch(() => {}); } await pause(500); }
+    for (let i = 0; i < 30; i += 1) { const d = doc(); if (d?.__slDrawn && d.querySelector('main > [data-sl-sec]')) { await pause(600); return d; } if (i === 14) { const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === v.path); if (el) await pvDrawDraft(el).catch(() => {}); } await pause(500); }
     return doc(); }
   async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const orig = pvOrigSections(base); const all = new Set(orig.flatMap((x) => [...x]));
     const om = pvWin(base)?.document.querySelector('main'); await pvPicturesSettled(om); await pvGrown(base); const loads = new Set([...(om?.querySelectorAll('img') || [])].filter((im) => im.naturalWidth).map(pvPicPath));
