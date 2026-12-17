@@ -1328,7 +1328,7 @@
     ({ data, failed } = await uxData({ on: onData }));
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
     PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''}`)}</span></summary>
-      <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
+      <p>${(() => { const dv = (k) => f.devices?.find((x) => x.device === k)?.share; return dv('mobile') != null && dv('desktop') != null ? esc(`All visits, read together: ${pvPct(dv('mobile'))} on phones, ${pvPct(dv('desktop'))} on desktop. `) : ''; })()}${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
       <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td class="nm">${esc(x.block)}${x.text ? `<span class="muted">${esc(x.text)}</span>` : ''}</td>${data.sections.some((y) => y.saw) ? `<td>${x.saw == null ? '<span class="muted">not recorded</span>' : `<i style="width:${Math.round(x.saw * 90)}px"></i> ${uxSaw(x)} saw`}</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table>${uxPlacedNote(data)}</details>`;
     pvKnow(data); }
   // what could not be placed on the page's own blocks, said once under them (nothing is guessed: it is left out of every block's numbers)
@@ -2185,56 +2185,89 @@
   // the page's board opened with a request (sl-ask: its words, sl-n: how many, sl-out: the output act or ask chose)
   function pvHandTo(text, { n = null, output = null } = {}) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
     u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', text); if (n) u.searchParams.set('sl-n', String(n)); if (output) u.searchParams.set('sl-out', output); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
-  /* ---------- the define stage (define.mjs): what could be better on the page, from its findings, for the creator to choose ---------- */
-  // Opportunities as rows (the Question Card's language): its intent (reword it in place), where and for whom, strength, today's number, size;
-  // the findings behind it. Choose one or more (a ring), merge the chosen into one, drop one (with why, if they like). The findings a run rests
-  // on, ticked (about a dozen) and left out, to tick. Then: one chosen makes a changed page; several, variants (one for each).
-  const DF = { el: null, ops: [], only: null };
-  // Improve this page (DESIGNER.md step 11: the menu's Variants as it is now): the one routing, act or ask (intake.mjs), with the words a creator
-  // would use. It opens the define stage on the page's board (opportunities from its findings to choose from), and when nothing stands out
-  // there, the Ask bar ready for what they want better. Variants, a changed page, New page and the board stay a request or a shortcut away.
+  /* ---------- suggested actions (define.mjs actionsOf): the page's usage data with what could be done about it ---------- */
+  // One view, one way in. The page's data (all its visits) with its findings as suggested actions, in the Usage data panel beside the page on
+  // the page's board: each action says what to do in plain words, with a chip for what it makes and how far it reaches (Change this page,
+  // Variant for an audience, Fix a block on every page) and its findings folded under it as the why. Selecting one marks where it applies on
+  // the page. The person ticks the ones to do (rewords one, changes a chip, if they like); before anything is made the panel says which go
+  // into the page itself and which are variants (define.mjs splitOf, asked of the server as the ticks change); "Do these" makes them all,
+  // each drawn on the board at once as a node being made, connected to the page.
   const IMPROVE = 'Improve this page';
-  async function improveOpen(from = 'menu') { if (forwardedOut || (CV.on && !CV.page)) return; track('improve', { from, board: !!CV.page });
-    const d = await askRoute(IMPROVE, [], askWhere(), null); if (forwardedOut) return; if (d?.act && (await xrAct({ ...d.act, via: `improve-${from}` }))) return;
-    if (CV.page) pvDefine(); else pvHandTo(IMPROVE, { output: 'define' }); }
-  async function pvDefine({ only = null } = {}) { if (forwardedOut || !CV.page) return; pvDefineClose();
-    // (the board reads its usage data as it opens: its findings are waited for, a while, before the opportunities are read)
-    if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(20000)]); if (forwardedOut) return;
-    const r = await api('define/opportunities', only ? { only } : {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
-    // nothing stands out in the findings (none yet): the Ask bar, ready for what the creator wants better (act or ask takes it from there)
-    if (!r?.error && !(r?.opportunities || []).length && !only) { track('define', { open: true, n: 0, ask: true }); xrAskBar({ placeholder: 'What would you like better on this page?' });
-      toast('Nothing stands out in this page\'s findings yet: say what you would like better.', 5000); return; }
-    DF.ops = (r?.opportunities || []).map((o) => ({ ...o, pick: false, drop: false, why: '', text: o.says })); DF.findings = r?.findings || { ticked: [], left: [] }; DF.only = only || DF.findings.ticked.map((f) => f.id); DF.declined = r?.declined || 0;
-    const d = document.createElement('div'); d.className = 'xdef'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'What could be better'); d.dataset.slChrome = ''; DF.el = d; xl.append(d); pvDefineDraw(r?.error); track('define', { open: true, n: DF.ops.length }); }
-  function pvDefineClose() { DF.el?.remove(); DF.el = null; }
-  function pvDefineDraw(error = null) { const d = DF.el; if (!d) return; const live = DF.ops.filter((o) => !o.drop); const picked = live.filter((o) => o.pick);
-    const line = (o) => [o.who?.label, o.where?.block ? `the ${o.where.block} block` : 'the page', o.strength, o.baseline?.now != null ? `${o.baseline.label}: ${Math.round(o.baseline.now * 100)}% today` : '', o.size?.visits != null ? `about ${Math.round(o.size.visits * 100)}% of visits` : ''].filter(Boolean).join(' · ');
-    const fsRow = (f, on) => `<label class="${on ? '' : 'left'}"><input type="checkbox" data-f="${esc(f.id)}"${on ? ' checked' : ''}><span>${esc(f.says)} <span class="muted">${esc(f.kind)}, ${esc(f.strength)}</span></span></label>`;
-    const nF = DF.findings.ticked.length + DF.findings.left.length;
-    d.innerHTML = `<div class="hd"><div class="who">${bdSvg('mark')}Stardust</div><p>${DF.ops.length ? 'What could be better on this page, from what its visitors do, largest and surest first. Choose one for a changed page, or several to try them as variants.' : error ? `The opportunities could not be read: ${esc(error)}` : 'Nothing stands out in this page\'s findings yet: connect its usage data or attach what you know, or just say what you want.'}</p></div>
-      <div class="body">${DF.ops.map((o, i) => `<div class="op${o.drop ? ' dropped' : ''}" data-i="${i}"><button type="button" class="ring" role="checkbox" aria-checked="${o.pick}" aria-label="Choose" ${o.drop ? 'disabled' : ''}></button>
-        <textarea class="say" rows="2" aria-label="The intent, in your words" ${o.drop ? 'readonly' : ''}>${esc(o.text)}</textarea><button type="button" class="drop">${o.drop ? 'Keep' : 'Drop'}</button>
-        <div class="sub">${esc(line(o))}</div><ul class="fs">${o.findings.slice(0, 3).map((f) => `<li>${esc(f.says)}</li>`).join('')}</ul>${o.drop ? `<input class="why" placeholder="Why not? (optional: Stardust will not propose it again)" value="${esc(o.why)}">` : ''}</div>`).join('')}
-        ${nF ? `<details><summary>The findings a run rests on: ${DF.only.length} ticked of ${nF}</summary>${DF.findings.ticked.map((f) => fsRow(f, DF.only.includes(f.id))).join('')}${DF.findings.left.map((f) => fsRow(f, DF.only.includes(f.id))).join('')}</details>` : ''}
-        ${DF.declined ? `<div class="empty">${DF.declined} declined before: not proposed again.</div>` : ''}</div>
-      <div class="ft"><button type="button" data-df="cancel">Cancel</button><span class="sp"></span>${picked.length > 1 ? '<button type="button" data-df="merge">Merge into one</button>' : ''}<button type="button" class="go" data-df="go"${picked.length || DF.ops.some((o) => o.drop) ? '' : ' disabled'}>${picked.length > 1 ? `Make ${Math.min(6, picked.length)} variants` : picked.length ? 'Make a changed page' : DF.ops.some((o) => o.drop) ? 'Done' : 'Choose one'}</button></div>`;
-    const r = (XR.bar || bar).getBoundingClientRect(); const h = d.offsetHeight, w = d.offsetWidth; Object.assign(d.style, { left: `${Math.max(8, (innerWidth - w) / 2) / UZ}px`, top: `${Math.max(8, Math.min(r.top - h - 12, innerHeight - h - 8)) / UZ}px` });
-    d.addEventListener('keydown', (e) => e.stopPropagation());
-    d.querySelectorAll('.op').forEach((row) => { const o = DF.ops[Number(row.dataset.i)];
-      row.querySelector('.ring').onclick = () => { o.pick = !o.pick; pvDefineDraw(); };
-      row.querySelector('.say').oninput = (e) => { o.text = e.target.value; };
-      row.querySelector('.drop').onclick = () => { o.drop = !o.drop; o.pick = false; pvDefineDraw(); if (o.drop) DF.el?.querySelector(`.op[data-i="${row.dataset.i}"] .why`)?.focus(); };
-      const why = row.querySelector('.why'); if (why) why.oninput = (e) => { o.why = e.target.value; }; });
-    d.querySelectorAll('[data-f]').forEach((x) => { x.onchange = () => { const id = x.dataset.f; DF.only = x.checked ? [...new Set([...DF.only, id])] : DF.only.filter((y) => y !== id); pvDefine({ only: DF.only }); }; });
-    d.querySelector('[data-df=cancel]').onclick = () => { pvDefineClose(); track('define', { cancel: true }); };
-    const merge = d.querySelector('[data-df=merge]'); if (merge) merge.onclick = () => { const ps = DF.ops.filter((o) => o.pick && !o.drop); const m = { ...ps[0], id: ps[0].id, from: ps.map((o) => o.id), text: ps.map((o) => o.text.replace(/\.$/, '')).join('; ') + '.', findings: [...new Map(ps.flatMap((o) => o.findings).map((f) => [f.id, f])).values()], who: null, pick: true, merged: true };
-      DF.ops = [m, ...DF.ops.filter((o) => !ps.includes(o))]; track('define', { merged: ps.length }); pvDefineDraw(); };
-    d.querySelector('[data-df=go]').onclick = async (e) => { e.target.disabled = true; const as = (o) => ({ id: o.id, ...(o.from ? { from: o.from } : {}), says: o.text.trim(), findings: o.findings.map((f) => f.id), ...(o.who?.label ? { who: o.who.label } : {}), ...(o.where?.block ? { block: o.where.block } : {}) });
-      const r2 = await api('define/decide', { chosen: DF.ops.filter((o) => o.pick && !o.drop).map(as), dropped: DF.ops.filter((o) => o.drop).map((o) => ({ ...as(o), why: o.why })) }).catch((er) => ({ error: String(er?.message || er) })); if (forwardedOut) return;
-      if (r2?.error) { toast(`It could not be kept: ${r2.error}`, 5000); e.target.disabled = false; return; } pvDefineClose(); track('define', { chosen: r2.chosen?.length || 0, declined: r2.declined?.length || 0 });
-      if (r2.declined?.length) toast(`${r2.declined.length} dropped: not proposed again${r2.act ? '' : '.'}`, 4000);
-      if (r2.act) pvRun({ text: r2.act.text, ...(r2.act.n ? { n: r2.act.n } : {}), ...(r2.act.output === 'changed-page' ? { output: 'changed-page' } : {}), intents: r2.act.intents, only: [...new Set([...(DF.only || []), ...(r2.act.findings || [])])] }); }; }
-  window.__slDefine = { open: (o) => pvDefine(o || {}), get state() { return DF.el ? DF.ops.map((o) => ({ id: o.id, says: o.text, pick: o.pick, drop: o.drop })) : null; } }; // for tests
+  const AC = { list: [], sel: null, split: null, busy: false, error: null, read: false };
+  // THE ENTRY POINT: the toolbar's usage-data button, the menu's Improve this page, Fix the page where no redesign is prepared, a request
+  // that asks what to improve, and a key bound to the usage data all come here. On the page's board: its Usage data panel, opened on the
+  // suggested actions. On the page: the page's board, opened so. (toggle: from the toolbar or a key, an open panel closes.)
+  function usageOpen(from = 'toolbar') { if (forwardedOut || (CV.on && !CV.page)) return; track('usage', { open: true, from, board: !!CV.page });
+    if (!CV.page) { pvHandTo(IMPROVE, { output: 'define' }); return; }
+    if ((from === 'toolbar' || from === 'key') && CV.nav && !CV.nav.classList.contains('shut')) { cvNavSet(false); return; }
+    cvNavSet(true); pvActs().then(() => { if (forwardedOut || !CV.page) return; const ls = CV.nav?.querySelector('.ls'); if (ls) ls.scrollTop = 0;
+      // nothing stands out in the findings (none yet), and the person asked what to improve: the Ask bar, ready for what they want better
+      if (!AC.list.length && !AC.error && /^(improve|ask|handed|fix|test-ask)/.test(from)) xrAskBar({ placeholder: 'What would you like better on this page?' }); }); }
+  const improveOpen = (from = 'menu') => usageOpen(`improve-${from}`);
+  const acSide = (a) => (a.tick && AC.split?.sides?.[a.id]?.side) || a.forced || a.side;
+  const acChip = (a, side) => (side === 'block' ? `Fix the ${a.where?.block} block on every page` : side === 'variant' ? (a.who?.label ? `Variant for ${a.who.label.replace(/^[A-Z]/, (c) => c.toLowerCase())}` : 'A variant of the page') : 'Change this page');
+  // the actions, read once the page's data and friction are in (the board reads them as it opens); what was ticked, reworded or moved stays
+  async function pvActs() { const host = CV.nav?.querySelector('.sl-pg-acts'); if (!host || forwardedOut) return;
+    if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(30000)]); else if (PV.friction) await Promise.race([PV.friction, pause(8000)]); if (forwardedOut || !CV.page) return;
+    const r = await api('define/actions', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; const was = new Map(AC.list.map((a) => [a.id, a]));
+    AC.error = r?.error || null; AC.read = true; AC.list = (r?.actions || []).map((a) => { const w = was.get(a.id); return { ...a, tick: !!w?.tick, text: w?.text ?? a.does, forced: w?.forced || null, edit: false }; });
+    if (AC.sel && !AC.list.some((a) => a.id === AC.sel)) AC.sel = null; track('define', { open: true, n: AC.list.length }); if (AC.list.some((a) => a.tick)) await pvActsSplit(); else { AC.split = null; pvActsDraw(); } }
+  async function pvActsSplit() { const ticked = AC.list.filter((a) => a.tick); if (!ticked.length) { AC.split = null; pvActsDraw(); return; }
+    const r = await api('define/split', { ticked: ticked.map((a) => ({ id: a.id, ...(a.forced ? { forced: a.forced } : {}) })) }).catch(() => null); if (forwardedOut) return; AC.split = r?.split || null; pvActsDraw(); }
+  function pvActsDraw() { const host = CV.nav?.querySelector('.sl-pg-acts'); if (!host) return; const list = host.querySelector('.list'); const ticked = AC.list.filter((a) => a.tick); const name = (id) => AC.list.find((x) => x.id === id)?.text || '';
+    const row = (a) => { const side = acSide(a); const sp = a.tick ? AC.split?.sides?.[a.id] : null; const why = [a.because, ...a.findings.map((f) => f.says)].filter(Boolean);
+      return `<div class="act${AC.sel === a.id ? ' sel' : ''}${a.chosen && !a.tick ? ' done' : ''}" data-id="${esc(a.id)}"><input type="checkbox" aria-label="Do this"${a.tick ? ' checked' : ''}>
+        ${a.edit ? `<textarea class="say" rows="3" aria-label="What to do, in your words">${esc(a.text)}</textarea>` : `<p class="say">${esc(a.text)}</p>`}
+        <div class="meta"><span class="chipw"><select class="chip" aria-label="What it makes">${a.sides.map((k) => `<option value="${k}"${k === side ? ' selected' : ''}>${esc(acChip(a, k))}</option>`).join('')}</select></span>${AC.sel === a.id && !a.edit ? '<button type="button" class="q" data-ac="reword">Reword</button>' : ''}${a.chosen && !a.tick ? '<span class="muted">asked for before</span>' : ''}</div>
+        ${sp?.why === 'competes' ? `<p class="muted note">Competes with “${esc(name(sp.with?.[0]).slice(0, 60))}” on the same part of the page: each is a variant, tested against the page.</p>` : ''}
+        ${why.length ? `<details${a.open ? ' open' : ''}><summary>Why</summary>${why.map((x) => `<p class="muted">${esc(x)}</p>`).join('')}</details>` : ''}</div>`; };
+    list.innerHTML = AC.list.length ? AC.list.map(row).join('') : `<p class="muted">${AC.error ? `The suggestions could not be read: ${esc(AC.error)}` : !AC.read ? 'Reading what could be better…' : 'Nothing stands out in what the visitors do yet. Say what you would like better in the Ask bar.'}</p>`;
+    host.querySelector('.split').textContent = ticked.length ? (AC.split?.says || '') : AC.list.length ? 'Tick the ones to do. Nothing is made until you say so.' : '';
+    const go = host.querySelector('.go'); go.hidden = !AC.list.length; const off = !ticked.length || AC.busy || PV.running; go.setAttribute('aria-disabled', off ? 'true' : 'false'); go.dataset.tip = !ticked.length ? 'Tick what to do first' : PV.running || AC.busy ? 'Something is being made: wait for it, or stop it' : ''; if (!go.dataset.tip) delete go.dataset.tip;
+    go.textContent = ticked.length > 1 ? `Do these ${ticked.length}` : 'Do these';
+    list.querySelectorAll('.act').forEach((el) => { const a = AC.list.find((x) => x.id === el.dataset.id); if (!a) return;
+      el.onclick = (e) => { if (e.target.closest('input, select, textarea, button, summary')) return; if (AC.sel !== a.id) { AC.sel = a.id; pvActsDraw(); pvActMark(); } };
+      el.querySelector('input').onchange = (e) => { a.tick = e.target.checked; AC.sel = a.id; track('define', { tick: a.tick }); pvActMark(); pvActsSplit(); };
+      el.querySelector('.chip').onchange = (e) => { a.forced = e.target.value; AC.sel = a.id; track('define', { moved: a.forced }); if (a.tick) pvActsSplit(); else pvActsDraw(); };
+      const d = el.querySelector('details'); if (d) d.ontoggle = () => { a.open = d.open; };
+      const rw = el.querySelector('[data-ac=reword]'); if (rw) rw.onclick = () => { a.edit = true; pvActsDraw(); const t = list.querySelector(`.act[data-id="${CSS.escape(a.id)}"] textarea`); t?.focus(); t?.setSelectionRange(t.value.length, t.value.length); };
+      const t = el.querySelector('textarea'); if (t) { t.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); t.blur(); } }); t.oninput = () => { a.text = t.value; }; t.onblur = () => { a.text = t.value.replace(/\s+/g, ' ').trim() || a.does; a.edit = false; if (a.text !== a.does) track('define', { reworded: true }); pvActsDraw(); }; } }); }
+  // where the selected action applies, marked on the page's node (its block, by where it is on the page, else by its name and words; an
+  // issue's section): an outline over that part of the page, there until another is selected. Nothing on hover
+  function pvActMark() { const el = bdEl(pvRootId()); if (!el) return; let m = el.querySelector(':scope > .sl-pg-at'); const a = AC.list.find((x) => x.id === AC.sel); const w = a?.where; const box = el.querySelector(':scope > .box');
+    let at = null; try { const doc = box?.querySelector('iframe:last-of-type')?.contentDocument || null; const q = (sel) => { try { return sel ? doc.querySelector(sel) : null; } catch { return null; } };
+      if (doc && w) { at = q(w.selector); if (at && w.block && !(at.dataset?.blockName === w.block || at.classList?.contains(w.block) || w.block === 'default-content')) at = null;
+        if (!at && w.block) { const all = [...doc.querySelectorAll(`main [data-block-name="${CSS.escape(w.block)}"], main .${CSS.escape(w.block)}.block`)]; at = (w.text && all.find((x) => x.textContent.replace(/\s+/g, ' ').includes(w.text.slice(0, 40)))) || all[0] || null; } }
+      const whole = !!a && doc && !w?.block && !w?.selector; if (whole) at = doc.querySelector('main') || doc.body;
+      if (at) { const r = at.getBoundingClientRect(); const k = el._k || 0.2; const shown = box.offsetHeight / k; const y = whole ? 0 : r.top + doc.defaultView.scrollY; if (whole) r.height = shown; if (r.height > 0 && y < shown) {
+        if (!m) { m = document.createElement('div'); m.className = 'sl-pg-at'; m.dataset.slChrome = ''; m.setAttribute('role', 'img'); el.append(m); }
+        m.setAttribute('aria-label', `Where it applies: ${w.block ? `the ${w.block} block` : whole ? 'the whole page' : 'this part of the page'}`); Object.assign(m.style, { top: `${Math.round(box.offsetTop + y * k)}px`, height: `${Math.max(6, Math.round(Math.min(r.height, shown - y) * k))}px`, left: `${box.offsetLeft}px`, width: `${box.offsetWidth}px` }); return; } } } catch {}
+    m?.remove(); }
+  // "Do these": the ticked actions kept as chosen intents and turned into runs by the server (define/do): one changed page for what goes into
+  // the page itself, the variants in one run, a block fix on its own board. Their nodes are set on the board at once, each named by the
+  // action's own words, and fill as the runs make them, one run after the other
+  async function pvDoThese() { const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { toast('Something is being made: wait for it, or stop it.', 3500); return; }
+    AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+    if (r?.error || !r?.runs?.length) { AC.busy = false; toast(`Nothing was started: ${r?.error || 'no run came back'}`, 5000); pvActsDraw(); return; }
+    track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') });
+    const href = (run) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask', 'sl-out', 'sl-n']) u.searchParams.delete(k); u.searchParams.set('sl-component', run.block); u.searchParams.set('sl-ask', run.text); return `${u.pathname}${u.search}`; };
+    const fresh = r.runs.flatMap((run, i) => (run.output === 'variants' ? run.names.map((nm, k) => ({ key: `todo:${Date.now().toString(36)}:${i}:${k}`, run: i, name: nm, what: 'A variant, tested against the page' }))
+      : run.output === 'changed-page' ? [{ key: `todo:${Date.now().toString(36)}:${i}`, run: i, name: run.name, what: 'A changed page' }]
+        : [{ key: `todo:block:${run.block}`, run: i, block: run.block, name: run.name, what: `The ${run.block} block, on every page that uses it: open its board to make it`, href: href(run) }]));
+    PV.todo = [...(PV.todo || []).filter((t) => t.block && !fresh.some((f) => f.key === t.key)), ...fresh]; pvTodoKeep();
+    for (const a of ticked) { a.tick = false; a.chosen = true; } AC.split = null; AC.sel = null; pvActMark(); pvActsDraw(); cvPropsSet(true); bdRender(); if (BD.fit) { bdFitTo(); bdApply(); }
+    // (a beat with the new nodes in sight, before the first run looks at the page as it is drawn)
+    await pause(1600); if (forwardedOut) return;
+    try { for (const [i, run] of r.runs.entries()) { if (run.output === 'block' || forwardedOut) continue; PV.doing = i;
+      await pvRun({ text: run.text, ...(run.n ? { n: run.n } : {}), ...(run.output === 'changed-page' ? { output: 'changed-page' } : {}), intents: run.intents, only: run.findings });
+      PV.todo = (PV.todo || []).filter((t) => t.block || t.run !== i); PV.doing = null; bdRender(); } }
+    finally { PV.doing = null; PV.todo = (PV.todo || []).filter((t) => t.block); AC.busy = false; bdRender(); pvActs(); } }
+  // a block fix waits on the page's board until its board is opened: kept for this tab
+  const pvTodoKey = () => `sl:todo:${pvRootId()}`;
+  function pvTodoKeep() { try { sessionStorage.setItem(pvTodoKey(), JSON.stringify((PV.todo || []).filter((t) => t.block))); } catch {} }
+  function pvTodoRead() { try { const l = JSON.parse(sessionStorage.getItem(pvTodoKey()) || '[]'); PV.todo = Array.isArray(l) ? l.filter((t) => t?.block && typeof t.href === 'string' && t.href.startsWith('/')).slice(0, 8) : []; } catch { PV.todo = []; } }
+  window.__slActs = { open: (from) => usageOpen(from || 'test'), read: () => pvActs(), mark: () => { pvActMark(); const m = bdEl(pvRootId())?.querySelector(':scope > .sl-pg-at'); return m ? { top: m.offsetTop, height: m.offsetHeight } : null; },
+    get state() { return { read: AC.read, sel: AC.sel, busy: AC.busy, split: AC.split, todo: (PV.todo || []).map((t) => ({ key: t.key, name: t.name, block: t.block || null })), list: AC.list.map((a) => ({ id: a.id, text: a.text, does: a.does, tick: a.tick, side: acSide(a), chip: acChip(a, acSide(a)), sides: a.sides, where: a.where, who: a.who?.label || null, chosen: !!a.chosen })) }; } }; // for tests
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
   async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
@@ -2242,7 +2275,7 @@
     if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
     if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
     if (a.output === 'changed-page') return ACT_CHANGED_PAGE(a, o);
-    if (a.output === 'define') { if (CV.page) { xrAskBarClose(); pvDefine(); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
+    if (a.output === 'define') { if (CV.page) { xrAskBarClose(); usageOpen('ask'); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
     if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
       pvHandTo(a.text, { n: a.n }); return true; }
     if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
@@ -3954,11 +3987,11 @@
   addEventListener('message', (e) => { if (e.data?.__sl === 'wall-exit' && WALL.frames.some((f) => f.contentWindow === e.source)) wallClose();
     if (WF && e.source === parent && e.data?.__sl === 'wall-scale' && e.data.s > 0) { const z = TZ / FS; FS = e.data.s; setZoom(z * FS); } });
   $('.op').innerHTML = BARS.replace('width="12" height="12"', 'width="16" height="16"').replace('fill="#ffd98a"', 'fill="currentColor"');
-  $('.op').onclick = () => optelStatus();
+  $('.op').onclick = () => (uxOne() || CV.page ? usageOpen('toolbar') : optelStatus());
   $('.opm').onclick = () => { if (S.menu) return closeMenu(); const n = openIssues().length; const here = typeof window.slRedesign === 'function';
     openMenu(`<button data-o="read">Read<span class="sub">real visits to this page</span></button><button data-o="fix"${!RD.canRedesign || here ? '' : ' disabled'}>Fix the page<span class="sub">${!RD.canRedesign ? 'what could be better, from this page\'s findings' : !here ? 'on the site\'s own page' : n ? `${n} open issue${n > 1 ? 's' : ''}` : 'your comments'}</span></button>`,
-      // (a page with no prepared redesign: Fix the page is Improve this page, the define stage on the page's findings)
-      (m) => m.querySelectorAll('[data-o]').forEach((b) => { b.onclick = () => { closeMenu(); if (b.dataset.o === 'read') optelStatus(); else if (!RD.canRedesign) improveOpen('fix'); else fixesCard(); }; }), $('.opm')); };
+      // (a page with no prepared redesign: Fix the page is the same view, the page's data with its suggested actions)
+      (m) => m.querySelectorAll('[data-o]').forEach((b) => { b.onclick = () => { closeMenu(); if (b.dataset.o === 'read') { if (uxOne() || CV.page) usageOpen('read'); else optelStatus(); } else if (!RD.canRedesign) usageOpen('fix'); else fixesCard(); }; }), $('.opm')); };
   $('.rdz').onclick = () => { if (isDirect()) return S.off?.has('direct') ? closeMenu() : directToggle(); if (S.page?.redesign?.draftUrl) return redesignCard(); if (S.page?.draft && S.page?.run) return directToggle(); closeMenu(); const w = $('.runwrap');
     if ($('.startwrap [data-kind="stardust"]')) return startCard('');
     if (w.firstElementChild) { w.replaceChildren(); return; }
@@ -4228,41 +4261,14 @@
     tint(document, [...by.values()]); }
 
   // the OpTel read, from the toolbar
-  function readCard(lines, acts = '') { startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b><span class="dev">${uxOne() ? 'all visits' : devName(RD.dev)}</span></div><ul>${lines.map((l) => `<li class="${l.cls || ''}">${l.html || esc(l.text)}</li>`).join('')}</ul>${acts}</div>`); }
+  function readCard(lines, acts = '') { startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b><span class="dev">${devName(RD.dev)}</span></div><ul>${lines.map((l) => `<li class="${l.cls || ''}">${l.html || esc(l.text)}</li>`).join('')}</ul>${acts}</div>`); }
   // A page with no prepared reading (any page of a site: no profile of ours) is read once, all its visits together whichever device they
-  // came from, never one device at a time: the same data view as the board's Usage data panel (uxData), with the same findings. A device is
-  // said inside a finding, where its visitors behave differently. (Our prepared demo pages keep their reading on the device they were made for.)
+  // came from, never one device at a time, and has no card of its own: its data and what could be done about it are one view, the Usage
+  // data panel on the page's board (usageOpen). A device is said inside a finding, where its visitors behave differently. (Our prepared
+  // demo pages keep their reading on the device they were made for.)
   const uxOne = () => !S.page || !!S.page.generic;
-  async function usageRun(force) {
-    if (forwardedOut || RD.busy) return; RD.busy = true; const lines = []; const put = (text, cls) => { lines.push({ text, cls }); readCard(lines); }; const last = (text, cls) => { lines[lines.length - 1] = { text, cls }; readCard(lines); };
-    try {
-      let src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } if (src.error) throw new Error(src.error);
-      const mine = BR && !SERVER_ONLY ? await extOp('keyState').catch(() => null) : null; if (forwardedOut) { RD.busy = false; return; }
-      if (!src.hasKey && !mine?.local && !mine?.shared) { const ok = await askKey(mine?.domain || src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return BR ? startCard('') : undefined; } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
-      put(`Reading ${src.domain}: all the real visits to this page`, 'now');
-      const r = await uxData({ force: !!force, on: (ev) => {
-        if (ev.type === 'progress') last(ev.unit === 'hour' ? `Reading ${src.domain} hour by hour: day ${ev.days}, ${ev.done} of ${ev.total} hours${ev.views ? `, ${ev.views.toLocaleString('en-US')} views so far` : ''}` : `Pulling ${ev.days} days of visits: ${ev.done} of ${ev.total} days`, 'now');
-        else if (ev.type === 'widen') put(`Only ${ev.views} views in 30 days: widening to 90`, 'now');
-        else if (ev.type === 'cached') put('Using the visits pulled in the last hours', ''); } }); if (forwardedOut) { RD.busy = false; return; }
-      if (r.failed) throw new Error(r.failed.code === 'nokey' ? 'No usage data key for this site.' : r.failed.message || 'The usage data could not be read.'); if (!r.data) throw new Error('No visits came back.');
-      if (!r.data.facts.sampled) throw new Error(`No recorded visits to this page${r.data.facts.days ? ` in ${r.data.facts.days} days` : ''}.`);
-      last('Placing what the visits saw and clicked on this page\'s blocks', 'now'); await pvFriction(); if (forwardedOut) { RD.busy = false; return; }
-      const ops = await api('define/opportunities', {}).catch(() => null); if (forwardedOut) { RD.busy = false; return; }
-      RD.ux = { data: r.data, at: new Date().toISOString(), better: (ops?.opportunities || []).length }; RD.started = true; usageCard();
-    } catch (e) { lines.forEach((l) => { if (l.cls === 'now') l.cls = 'done'; }); readCard([...lines, { text: e.message || String(e), cls: 'err' }], '<div class="acts"><button data-again>Try again</button></div>'); $('.startwrap [data-again]').onclick = () => usageRun(force); }
-    RD.busy = false;
-  }
-  // what was read, as the board's panel has it: the visits, the devices, the blocks with a reading (the page's own, by their words), and
-  // what could be better (the define stage, on the page's board)
-  function usageCard() { const d = RD.ux?.data; if (!d) return; const f = d.facts; const dev = (k) => f.devices?.find((x) => x.device === k)?.share; const n = RD.ux.better;
-    const blocks = d.sections.slice(0, 5).map((x) => ({ html: `<b>${esc(x.block)}</b>${x.text ? ` ${esc(x.text.length > 34 ? `${x.text.slice(0, 33)}…` : x.text)}` : ''}: ${x.saw == null ? '' : `${uxSaw(x)} saw it, `}${pctOf(x.clicked)} clicked`, cls: 'done' }));
-    readCard([{ text: `Read ${ago(RD.ux.at).toLowerCase()} from ${d.source.domain}${d.source.mapped ? d.source.path : ''}`, cls: 'done' },
-      { text: `${(f.views || 0).toLocaleString('en-US')} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''} (${f.sampled} sampled)${dev('mobile') != null && dev('desktop') != null ? `: ${pctOf(dev('mobile'))} on phones, ${pctOf(dev('desktop'))} on desktop` : ''}`, cls: 'done' },
-      { text: `${pctOf(f.bounce)} of visits leave without a click`, cls: 'done' }, ...blocks],
-      `<p class="tally"><span style="margin-left:0">${n ? `${n} thing${n > 1 ? 's' : ''} could be better, from what the visitors do` : 'Nothing stands out in what the visitors do'}</span></p><div class="acts"><button data-better>${n ? 'What could be better' : 'Improve this page'}</button><button class="sec" data-again title="Pulls the visits again">Read again</button></div>`);
-    $('.startwrap [data-better]').onclick = () => { startCard(''); improveOpen('usage'); }; $('.startwrap [data-again]').onclick = () => usageRun(true); }
   async function optelRun(force) {
-    if (uxOne()) return usageRun(force);
+    if (uxOne()) return usageOpen('read');
     if (forwardedOut || RD.busy) return; RD.busy = true; const lines = []; const put = (text, cls) => { lines.push({ text, cls }); readCard(lines); }; const last = (text, cls) => { lines[lines.length - 1] = { text, cls }; readCard(lines); };
     try {
       let src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } if (src.error) throw new Error(src.error); RD.canRedesign = !!src.redesign; RD.canCode = !!src.code; RD.aliases = src.aliases || null; RD.source = src.source || null; RD.regions = src.regions || null;
@@ -4316,7 +4322,7 @@
   // OpTel on the toolbar: the analysis and its status. Not read yet → read; read → what was read, the tally, Read again
   async function optelStatus() { closeMenu(); if (RD.keyCancel) return RD.keyCancel(); if (RD.busy) return;
     if ($('.startwrap [data-kind="optel"]')) return startCard('');
-    if (uxOne()) return RD.ux ? usageCard() : usageRun();
+    if (uxOne()) return usageOpen('toolbar');
     const dev = RD.dev; if (RD.reads[dev]?.thin) return thinCard(dev);
     const r = RD.reads[dev] || (issueThreads().length ? await lastRead(dev) : null); if (!r?.facts) return unreadCard();
     const f = r.facts; const cnt = (st) => issueThreads().filter((t) => t.status === st && !t.resolved).length;
@@ -4977,6 +4983,24 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel p{margin:0;font:400 13px/1.45 var(--bd-font);color:#f2f4fb}
 .sl-pg-panel .muted,.sl-pg-panel p.muted{margin:6px 0 0;font:400 12px/1.4 var(--bd-font);color:#aeb7da}
 .sl-pg-panel .sl-pv-data{padding:8px 14px 12px}
+.sl-pg-acts{padding-left:0!important;padding-right:0!important}.sl-pg-acts h4,.sl-pg-acts .split{padding:0 14px}.sl-pg-acts .list>p{padding:0 14px}
+.sl-pg-acts .act{display:grid;grid-template-columns:16px 1fr;gap:4px 8px;padding:10px 14px;border-top:1px solid rgba(180,196,255,.16);cursor:default}
+.sl-pg-acts .act.sel{background:rgba(180,196,255,.10)}.sl-pg-acts .act.sel p.say{font-weight:600}.sl-pg-acts .act.done p.say{color:#aeb7da}
+.sl-pg-acts .act input{all:revert;margin:2px 0 0;width:14px;height:14px;accent-color:#4f69f2;cursor:pointer}
+.sl-pg-acts .act .say{grid-column:2;margin:0;font:400 13px/1.4 var(--bd-font);color:#f2f4fb}
+.sl-pg-acts .act textarea.say{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 9px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);font:400 13px/1.4 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:anywhere}
+.sl-pg-acts .act textarea.say:focus{box-shadow:inset 0 0 0 2px #4f69f2}
+.sl-pg-acts .meta{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}.sl-pg-acts .meta .muted{margin:0;font-size:11px}
+.sl-pg-acts .chipw{position:relative;display:inline-flex;max-width:100%}.sl-pg-acts .chipw::after{content:"";position:absolute;right:7px;top:7px;width:4px;height:4px;border-right:1.5px solid #c9d2f5;border-bottom:1.5px solid #c9d2f5;transform:rotate(45deg);pointer-events:none}
+.sl-pg-acts select.chip{all:unset;box-sizing:border-box;max-width:100%;height:19px;padding:0 18px 0 8px;border-radius:999px;background:rgba(180,196,255,.16);color:#f2f4fb;font:600 11px/19px var(--bd-font);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-pg-acts select.chip:focus-visible,.sl-pg-acts .act input:focus-visible,.sl-pg-acts .go:focus-visible,.sl-pg-acts .q:focus-visible{outline:2px solid #4f69f2;outline-offset:2px}
+.sl-pg-acts select.chip option{color:#141a33;background:#fff;font-weight:400}
+.sl-pg-acts .q{all:unset;cursor:pointer;font:400 12px/1.4 var(--bd-font);color:#aeb7da}.sl-pg-acts .q:hover{color:#f2f4fb}
+.sl-pg-acts .note{grid-column:2}.sl-pg-acts details{grid-column:2}.sl-pg-panel .sl-pg-acts details summary{padding:2px 0;font:400 12px/1.4 var(--bd-font);color:#aeb7da}.sl-pg-panel .sl-pg-acts details summary:hover,.sl-pg-panel .sl-pg-acts details[open] summary{color:#f2f4fb}.sl-pg-acts details p.muted{margin:4px 0 0}
+.sl-pg-acts .split{margin:10px 0 0!important;padding-top:10px!important;border-top:1px solid rgba(180,196,255,.16)}.sl-pg-acts .split:empty{display:none}
+.sl-pg-acts .go{all:unset;box-sizing:border-box;display:block;margin:10px 14px 0;height:34px;padding:0 14px;border-radius:9px;background:#4f69f2;color:#fff;font:600 13px/34px var(--bd-font);cursor:pointer;text-align:center;position:relative}
+.sl-pg-acts .go:hover{background:#3d55d6}.sl-pg-acts .go[aria-disabled=true]{opacity:.45;cursor:default}.sl-pg-acts .go[aria-disabled=true]:hover{background:#4f69f2}.sl-pg-acts .go[hidden]{display:none}
+.sl-pg-at{position:absolute;box-sizing:border-box;pointer-events:none;border-radius:calc(4px * var(--bdi,1));box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 0 0 calc(5px * var(--bdi,1)) rgba(79,105,242,.28);background:rgba(79,105,242,.10)}
 .sl-pg-panel details{display:block}
 .sl-pg-panel details summary{cursor:pointer;list-style:none;padding:4px 0 6px;font:600 13px/1.35 var(--bd-font);color:#f2f4fb}
 .sl-pg-panel details summary::-webkit-details-marker{display:none}
@@ -5426,7 +5450,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       out.push({ id, kind: 'variant', page: true, key: v.path, v, set, name: st.names[id] || v.name || v.title || v.slug, parent: set.from || rid, state: st.review[id] || (set.output === 'changed-page' ? (v.url ? 'version' : 'changed') : v.url ? 'saved' : 'draft') }); }
     const from = PV.runFrom || rid;
     for (const v of PV.planned || []) out.push({ id: `plan:${v.key || v.slug}`, kind: 'making', page: true, key: `plan:${v.key || v.slug}`, plan: v, run: PV.tid, name: v.title || v.slug, parent: from, state: 'making', what: v.what || v.for || '' });
-    if (PV.running && !PV.checking && !(PV.planned || []).length) out.push({ id: 'pending:pv', kind: 'making', pending: true, run: PV.tid, name: 'Planning', parent: from, state: 'making', what: PV.runText || '' });
+    // what "Do these" asked for: each a node at once, named by its action's words, until its run plans it (then its planned nodes, then
+    // what it made); a block fix waits there until its board is opened
+    for (const t of PV.todo || []) { if (!t.block && PV.doing === t.run && ((PV.planned || []).length || PV.checking || !PV.running)) continue; out.push({ id: t.key, kind: 'making', pending: true, todo: t, run: !t.block && PV.doing === t.run ? PV.tid : null, name: t.name, parent: rid, state: 'making', what: t.what }); }
+    if (PV.running && PV.doing == null && !PV.checking && !(PV.planned || []).length) out.push({ id: 'pending:pv', kind: 'making', pending: true, run: PV.tid, name: 'Planning', parent: from, state: 'making', what: PV.runText || '' });
     const ids = new Set(out.map((n) => n.id)); const byId = new Map(out.map((n) => [n.id, n]));
     for (const n of out) { if (n.parent && !ids.has(n.parent)) n.parent = rid; for (let p = byId.get(n.parent), k = 0; p && k < 50; p = byId.get(p.parent), k += 1) if (p === n) { n.parent = rid; break; } }
     // opened on a variant (?sl-root=<its path>): that variant is the root; the pages above it are its breadcrumb
@@ -5617,6 +5644,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? BD_W.phone : BD_W.root; const k = w / W;
     const h = n.kind === 'making' ? (PV.h[n.key] || PV.h.original || vh) : el.dataset.top ? vh : (PV.h[n.key] || vh); const shown = PG.first ? Math.min(h, vh) : h;
     el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(shown * k))}px`; box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; el._fold = Math.round(vh * k);
+    if (n.id === pvRootId() && AC.sel) pvActMark();
     const marks = el.querySelector(':scope > .sl-pg-marks'), below = el.querySelector(':scope > .sl-pg-below'); if (!marks) return; const v = n.v; let doc = null; try { doc = n.kind === 'variant' ? box.querySelector('iframe:last-of-type')?.contentDocument : null; } catch {}
     const secs = doc ? [...(doc.querySelector('main')?.children || [])].filter((x) => x.localName === 'div') : []; const out = []; let further = 0;
     // a section's place in the variant's plan: numbered when drawn as a draft; a saved page drops empty sections, so its sections map through
@@ -5905,10 +5933,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // a link inside a frame does not leave the board
     st.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && a.closest('.sl-cv-area')) e.preventDefault(); }, true); }
   // ---------- the selection toolbar: every action on the selected element, icon-only, each named in a tooltip (docs/ux/seltools.js) ----------
-  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], new: ['ask', '|', 'more'] };
-  const bdKind = (n) => (n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
+  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'] };
+  const bdKind = (n) => (n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
-  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && !n.pending ? 'It goes once made: then delete it' : '');
+  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
       t.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('aria-disabled') === 'true') return; bdAct(b.dataset.t, b); }); }
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
@@ -6015,6 +6043,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const r = await api('engine/stop', { threadId: tid }).catch((e) => ({ error: String(e?.message || e) })); BD.stopping.delete(tid); if (forwardedOut) return;
     if (r?.error) { toast(`It could not be stopped: ${r.error}`, 5000); return; } toast(r?.done ? 'It was already done.' : 'Stopped: what was made so far stays.', 3500); }
   function bdAct(k, b) { const n = bdNode(BD.sel); if (!n) return; track('board', { tool: k, kind: n.kind });
+    // (a block fix asked for with "Do these": its board, opened with the request; or taken off the page's board)
+    if (n.todo?.block) { if (k === 'open') { PV.todo = (PV.todo || []).filter((t) => t.key !== n.todo.key); pvTodoKeep(); location.href = n.todo.href; } else if (k === 'del') { PV.todo = (PV.todo || []).filter((t) => t.key !== n.todo.key); pvTodoKeep(); bdSelect(null); bdRender(); } return; }
     if (n.sys) { if (k === 'open') { if (n.sibling) location.href = sysHref(n.draftId); else if (n.kind === 'mpage') migOpen(n.mig.path); else window.open(n.url, '_blank', 'noopener'); return; }
       if (k === 'migrate' && n.type) { sysMigrate(n.type.example); return; }
       if (k === 'push' && n.kind === 'system') { sysPush(); return; } if (k === 'prompt' && n.kind === 'system') { sysPrompt(); return; }
@@ -6070,15 +6100,15 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); PG.first = false; try { PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
     CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
     PV.siteRead = pvSiteRead().catch(() => {}); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return; pvMeasures().catch(() => {});
-    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); PV.dataDone = false; PV.dataP = pvData().finally(() => { PV.dataDone = true; }); PV.friction = PV.dataP.then(() => pvFriction(), () => null);
+    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); PV.dataDone = false; PV.dataP = pvData().finally(() => { PV.dataDone = true; }); PV.friction = PV.dataP.then(() => pvFriction(), () => null); pvTodoRead(); AC.read = false; AC.list = []; AC.sel = null; AC.split = null; pvActs();
     // a request handed from the page (act or ask chose variants): sent once, taken out of the address so a reload does not send it again
     const q = new URLSearchParams(location.search); const handed = (q.get('sl-ask') || '').trim().slice(0, 2000); if (handed) { const n = Number.parseInt(q.get('sl-n') || '', 10) || null; const output = q.get('sl-out') === 'changed-page' ? 'changed-page' : q.get('sl-out') === 'define' ? 'define' : null;
       try { const u = new URL(location.href); for (const k of ['sl-ask', 'sl-n', 'sl-out']) u.searchParams.delete(k); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}${u.hash}`); } catch {}
-      setTimeout(() => (output === 'define' ? pvDefine() : pvRun({ text: handed, ...(n ? { n } : {}), ...(output ? { output } : {}) })), 1500); } }
+      setTimeout(() => (output === 'define' ? usageOpen('handed') : pvRun({ text: handed, ...(n ? { n } : {}), ...(output ? { output } : {}) })), 1500); } }
   // its two panels over the board: the usage data (and what the creator knows) on the left, the run's log on the right
   function pvPanels() { const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
-    nav.innerHTML = `<div class="hd"><button type="button" class="ib back" aria-label="Back to usage data" data-tip="Back to usage data" data-tip-align="start" hidden>${bdSvg('back')}</button><b>Usage data</b><button type="button" class="ib close" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><div class="sl-pg-know"></div><section class="sl-pg-define"><h4>What could be better</h4><button type="button" class="sec">What could be better</button><p class="muted">Opportunities from this page's findings, to choose from.</p></section><div class="sl-pg-skills"></div></div><div class="sl-pg-install" hidden></div>`;
-    document.body.append(nav); CV.nav = nav; nav.querySelector('.sl-pg-define .sec').onclick = () => pvDefine(); PV.dataEl = nav.querySelector('.sl-pv-data'); PV.knowEl = nav.querySelector('.sl-pg-know'); nav.querySelector('.hd .close').onclick = () => cvNavSet(false); nav.querySelector('.hd .back').onclick = () => pvInstall(false); pvSkills();
+    nav.innerHTML = `<div class="hd"><button type="button" class="ib back" aria-label="Back to usage data" data-tip="Back to usage data" data-tip-align="start" hidden>${bdSvg('back')}</button><b>Usage data</b><button type="button" class="ib close" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><section class="sl-pg-acts" aria-label="Suggested"><h4>Suggested, from what the visitors do</h4><div class="list"><p class="muted">Reading what could be better…</p></div><p class="muted split" aria-live="polite"></p><button type="button" class="go" hidden>Do these</button></section><div class="sl-pg-know"></div><div class="sl-pg-skills"></div></div><div class="sl-pg-install" hidden></div>`;
+    document.body.append(nav); CV.nav = nav; nav.querySelector('.sl-pg-acts .go').onclick = (e) => { if (e.currentTarget.getAttribute('aria-disabled') !== 'true') { e.currentTarget.blur(); pvDoThese(); } }; nav.querySelector('.sl-pg-acts').addEventListener('keydown', (e) => { if (e.target.closest('textarea, select')) e.stopPropagation(); }); PV.dataEl = nav.querySelector('.sl-pv-data'); PV.knowEl = nav.querySelector('.sl-pg-know'); nav.querySelector('.hd .close').onclick = () => cvNavSet(false); nav.querySelector('.hd .back').onclick = () => pvInstall(false); pvSkills();
     const run = document.createElement('aside'); run.className = `sl-cv-props sl-pg-panel${cvPropsOpen() ? '' : ' shut'}`; run.dataset.slChrome = ''; run.setAttribute('aria-label', 'The run');
     run.innerHTML = `<div class="hd"><b>The run</b><button type="button" class="ib" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="sl-pv-card" hidden></div><ul class="sl-pv-log" aria-live="polite"></ul><p class="muted sl-pg-empty">Ask for variants of the page, or of a variant you select: what Stardust does shows here.</p>`;
     document.body.append(run); CV.props = run; run.querySelector('.hd .ib').onclick = () => cvPropsSet(false); if (cvPropsOpen()) host.setAttribute('data-props', ''); }
