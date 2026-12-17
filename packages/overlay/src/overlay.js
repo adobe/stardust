@@ -1197,6 +1197,7 @@
     data: async () => { const r = await extOp('data', { blocks: [] }); if (r?.data) return api('variants/data/keep', { data: r.data }); if (r?.nokey) return { nokey: true }; let out = null; await stream('variants/data', { blocks: [] }, (ev) => { if (ev.type === 'data') out = { data: ev.data }; else if (ev.type === 'error') out = { error: ev.message }; }); return out; },
     friction: () => pvFriction(),
     design: async () => { designAt = 0; designP = null; await designRead(); return api('design/state', {}); },
+    blocks: async () => { await cvBlockItems().catch(() => null); return Object.entries(CV.where || {}).sort((a, b) => b[1].length - a[1].length).map(([b]) => b); },
     blockEvidence: async (b) => { CVE.delete(b); return cvEvidence(b); } };
   window.__slPvSaveCode = async (setId) => { const r = await api('variants', {}, 'GET').catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); const st = PV.sets.find((x) => x.id === setId); if (!st) return false; const said = []; const was = PV.say; PV.say = (h) => said.push(String(h).replace(/<[^>]+>/g, '')); try { await pvSaveCode(st); } finally { PV.say = was; } return said; }; // for tests
   window.__slNpSave = (threadId) => npSave(threadId); // for tests

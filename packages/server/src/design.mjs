@@ -62,7 +62,7 @@ export async function keepBrowserRead(ctx, site, ref, { tree, files, by }) {
 // the first source that has a design/ (the site's repository, else the one uploaded); a refusal of the first is the answer only when
 // nothing was uploaded
 function firstOf(a, b) { let used = a; return { get id() { return used.id; }, get kind() { return used.kind; },
-  async sha() { let fail = null; try { const s = await a.sha(); if (s) return s; } catch (e) { fail = e; } used = b; const s = await b.sha(); if (!s && fail) throw fail; return s; }, files: () => used.files() }; }
+  async sha() { let fail = null; try { const s = await a.sha(); if (s) return s; } catch (e) { fail = e; } used = b; const s = await b.sha(); if (!s && fail) throw fail; return s; }, files: () => used.files(), twin: (sha) => (used.twin ? used.twin(sha) : null) }; }
 // Where a page's design system is read from: a folder named for its site (SL_DESIGN_DIRS, local work), else its repository on GitHub with
 // the designer's token, else (no token here) what the creator's browser last read from it, else the one uploaded for the site. The repo is the page's org/site unless SL_DESIGN_REPOS maps it; the ref is the
 // page's branch (so an sl-* page reads its own branch's design).
@@ -72,6 +72,10 @@ export function sourceFor(ctx, url, token) {
   const up = ctx.store ? storedSource(ctx, site) : null;
   // no token here: what the creator's browser read from the repository, else the one uploaded
   if (!token) { const br = ctx.store ? browserSource(ctx, site, e.ref) : null; const src = br && up ? firstOf(br, up) : br || up; return src ? Object.assign(src, { noToken: true }) : null; } const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gh = Object.assign(githubSource({ token, repo, ref: e.ref }), { kind: 'repo' });
+  // the browser already read this ref's design/: the one call above still resolves its tree SHA (and proves the token), but when that is the
+  // tree the browser read, its pack is used rather than reading every file again (BROWSER.md, step 7)
+  if (ctx.store) { const br = browserSource(ctx, site, e.ref); gh.twin = async (sha) => { if (!(await br.sha())) return null; const rec = await ctx.store.get(browserKey(site, e.ref));
+    if (!rec || rec.tree !== sha) return null; const key = `design:br:${site}@${rec.sha}`; const pack = await ctx.store.get(key); return pack?.v === PACK_V ? { key, pack } : null; }; }
   return up ? firstOf(gh, up) : gh;
 }
 
@@ -81,7 +85,8 @@ export async function designOf(ctx, source) {
   if (!source) return { state: 'no-source' };
   let sha; try { sha = await source.sha(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
   if (!sha) return { state: source.noToken ? 'no-source' : 'none' };
-  const from = source.kind || 'folder'; const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had };
+  const from = source.kind || 'folder'; const twin = source.twin ? await Promise.resolve(source.twin(sha)).catch(() => null) : null; if (twin) return { state: 'read', from, sha, key: twin.key, pack: twin.pack, via: 'browser' };
+  const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
   const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', from, sha, key, pack };
 }
