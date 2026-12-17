@@ -22,8 +22,12 @@
 //   writeRules       rules agreed for the site into its design/DESIGN.md, on sl-design-rules with its pull request (kind rules: GitHub only)
 //   writeDesign      a redesign's draft design system on its design branch with the approved examples, and its pull request (kind design:
 //                    GitHub only; the files the card listed, pinned by their digest)
-// A changed page is saved as a version of the page (kind version): its document in the DA folder /<slug>/ and its branch sl-<slug> (with its
-// new code, else the page's code as it is), the page itself untouched; the background names both from the version's name.
+// and one read, with the same Adobe token and for the tab's site only:
+//   listVersions     the page's versions kept among the site's drafts, as DA lists them (the Versions menu)
+// A changed page is saved as a version of the page (kind version): its document among the page's versions in the site's drafts
+// (/drafts/stardust/<page path>/versions/<slug>) and its branch sl-<slug> (with its new code, else the page's code as it is), the page itself
+// untouched; the background names both from the version's name and the page. A set's drafts are its variants, under
+// /drafts/stardust/<page path>/variants/<set>/ (site-write.mjs, "Where drafts are kept").
 // Each takes the site of the tab that asks (its host: <ref>--<site>--<org>.aem.page), refuses any other, and needs a grant of that tab.
 // The tokens: the Adobe token the sign-in kept in chrome.storage.session (memory only, gone when the browser closes), sent to admin.da.live and
 // admin.hlx.page only; the GitHub token the person gave the extension, sent to api.github.com only. Both paths run the same code: the
@@ -93,7 +97,8 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const blockName = kind === 'block' ? String(p.block || '') : null; if (kind === 'block' && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(blockName)) return refuse('bad_plan', 'A block of the site, by its name.');
     const noDocs = kind === 'code' || kind === 'block';
     if (!docs.every(W.pathOk) || !preview.every((x) => docs.includes(x)) || (!noDocs && !docs.length) || (noDocs && docs.length)) return refuse('bad_plan', 'Those are not pages Stardust can write.');
-    if (kind === 'drafts' && !docs.every((d) => /\/variants\//.test(d))) return refuse('bad_plan', 'Those are not variants of this page.');
+    // (a set's drafts: variants only, among the site's drafts or, from before, beside their page: site-write.mjs draftOf)
+    if (kind === 'drafts' && !docs.every((d) => W.draftOf(d)?.kind === 'variant')) return refuse('bad_plan', 'Those are not variants of this page.');
     if (kind === 'page' && docs.length !== 1) return refuse('bad_plan', 'A new page is one document.');
     const wantsCode = kind === 'code' || kind === 'version' || kind === 'block' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
     const code = wantsCode ? await codeOf(site, { path: kind === 'page' ? docs[0] : path, set: p.set, name: kind === 'block' ? `block ${blockName}` : ver?.name, blocks: kind === 'block' ? [] : p.blocks, looks: kind === 'code' || kind === 'version' || kind === 'block' ? p.looks : [], revisions: kind === 'block' ? (p.revisions || []).map((r) => ({ ...r, block: blockName })) : [] }, kind) : null;
@@ -102,7 +107,7 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     // the code checked before the card shows it (change-checks.mjs, as the server checks a write it makes): what would not run as code, or runs
     // what it should not, is refused here, nothing shown or written
     const bad = code ? C.codeFindings({ blocks: code.made, looks: code.looks, revisions: code.revisions }) : []; if (bad.length) return refuse('bad_code', `This code cannot be saved: ${bad.slice(0, 4).join('; ')}.`);
-    const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && x.startsWith(`${path}/variants/`)) : kind === 'block' ? list(p.pages, 3).filter((x) => x === '/' || W.pathOk(x)) : [];
+    const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && W.variantOfPage(x, path || '/')) : kind === 'block' ? list(p.pages, 3).filter((x) => x === '/' || W.pathOk(x)) : [];
     // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
     const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', NO_TOKEN);
     const gh = code ? await ghToken() : null;
@@ -230,7 +235,19 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
       sites.push(res); }
     return { sites, removed: tally.removed, left: sites.reduce((n, x) => n + x.documents.filter((d) => d.left).length + x.branches.filter((b) => b.left).length, 0), needs: [...tally.needs] }; }
 
+  // ---------- a read: the page's versions among the site's drafts ----------
+  // The versions of the tab's page kept in the site's drafts (/drafts/stardust/<page path>/versions/, site-write.mjs): the documents DA lists
+  // there for the person, each with the address it opens at (its own branch sl-<name>). Only that folder of the tab's own site, with the
+  // person's Adobe sign-in; nothing is written. Without the sign-in, or with no such folder, the list is empty
+  async function listVersions({ url }, _p, tab) { const site = siteOf(tab); if (!site) return { versions: [] }; let page = '/'; try { page = new URL(String(url || tab.url)).pathname; } catch {}
+    const folder = W.versionsFolder(page); if (!W.pathOk(folder)) return { versions: [] };
+    let r; try { r = await adobe(`${W.DA}/list/${site.org}/${site.site}${folder}`); } catch (e) { return { versions: [], ...(e.code ? { code: e.code } : {}) }; } if (!r.ok) return { versions: [] };
+    const items = await r.json().catch(() => []); const out = [];
+    for (const it of Array.isArray(items) ? items : []) { const name = String(it?.name || ''); if (it?.ext !== 'html' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 60) continue; const at = Number(it.lastModified);
+      out.push({ name, path: `${folder}/${name}`, url: `https://sl-${name}--${site.site}--${site.org}.aem.page${folder}/${name}`, ...(at > 0 ? { at: new Date(at).toISOString() } : {}) }); }
+    return { versions: out.sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 40) }; }
+
   // what an operation takes from the overlay: its own arguments, checked by the operation itself
   const argsOf = (op) => ({ plan: op.plan, grant: op.grant, path: op.path, html: op.html, placed: op.placed, images: op.images, paths: op.paths, branch: op.branch, set: op.set, blocks: op.blocks, looks: op.looks, revisions: op.revisions, rules: op.rules, files: op.files, title: op.title, body: op.body });
-  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest, writeRules, writeDesign }, argsOf, adobe, github, adobeToken, ghToken, siteOf, removeWritten };
+  return { ops: { confirmWrites, writeImages, writeDocument, preview, writeCode, openPullRequest, writeRules, writeDesign, listVersions }, argsOf, adobe, github, adobeToken, ghToken, siteOf, removeWritten };
 }

@@ -20,6 +20,14 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 | `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
 | `writeRules` | rules agreed for the site into its `design/DESIGN.md` (under Do's and Don'ts), on `sl-design-rules` with its pull request (`MEMORY.md`, "The site's memory"); needs only the GitHub token | `api.github.com` |
 
+One read goes the same way, without a grant since it writes nothing: `listVersions`, the page's versions as DA lists their folder
+(`/drafts/stardust/<page path>/versions/`) for the person, for the Versions menu; only that folder of the tab's own site, sent to
+`admin.da.live`.
+
+Where the documents go: a set's drafts among the site's drafts (`/drafts/stardust/<page path>/variants/<set>/<name>`), a version among
+the page's versions there, a new page at its final path (`docs/VERSIONS.md`, "Where drafts are kept"). Kind `drafts` takes only a
+variant's path, there or (a set from before) beside its page.
+
 A changed page saved as a version uses kind `version` (`docs/VERSIONS.md`); a block's own code (Save code on its board) uses kind `block`:
 its new looks and revisions on `sl-block-<name>` with a pull request, no document written (a new look is for authors to apply), the server
 told after (`block/written`). Before that card, the overlay draws the change as drafts on the pages it changes most (the most viewed that

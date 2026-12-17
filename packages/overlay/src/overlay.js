@@ -922,9 +922,18 @@
   /* ---------- page variants (GENERATION.md use case 5), on the board ----------
      The page's board (?sl-variants, the toolbar's board, or the menu's "Improve this page"): the page and its variants as whole pages, what the page's visitors
      do (C3: the flow as a Sankey, its blocks, the groups worth a variant) in the Usage data panel with what the creator knows, then N variants
-     made by the engine from what the Ask bar asks, each a whole page written beside the page (<page>/variants/<slug>, never indexed, pointing at
+     made by the engine from what the Ask bar asks, each a whole page kept among the site's drafts (/drafts/stardust/<page path>/variants/<set>/<slug>, never indexed, pointing at
      the page; their new blocks on one branch), drafts until saved; a variant's own variants made from it. Its run is told in The run panel. */
   const PV = { on: false, explain: null, sets: [], data: null, force: null };
+  // What the page's own address decides for it, which a draft kept among the site's drafts (/drafts/stardust/…, site-write.mjs "Where drafts
+  // are kept") carries as its metadata to be drawn like the page: the metadata in the page's head (its own, and what the site's bulk metadata
+  // gives its path: template, theme, locale…), and the nav and the footer it loaded, named when no metadata names them (a site that finds
+  // them from the address would look beside the draft). The server keeps of these how the site draws the page, not what is the page's own
+  function pageMetaNow() { const m = {}; const loaded = (what) => { try { for (const e of performance.getEntriesByType('resource')) { const u = new URL(e.name, location.href); const x = u.origin === location.origin && new RegExp(`^((?:/[A-Za-z0-9._-]+)*/${what})\\.plain\\.html$`).exec(u.pathname); if (x) return x[1]; } } catch {} return null; };
+    const head = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((x) => [x.name.toLowerCase(), x.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k)));
+    for (const k of ['nav', 'footer']) { const v = head[k] || loaded(k); if (v) m[k] = v; } return { ...m, ...head, ...m }; }
+  // the page a variant's path is of ('' for the home page): among the site's drafts now, beside the page before
+  const pvPageOf = (path) => String(path || '').replace(/\/variants\/.+$/, '').replace(/^\/drafts\/stardust(?=\/|$)/, '');
   const pvPct = (x) => `${Math.round((x || 0) * 100)}%`;
   // the flow as a Sankey: where visits come from → where they first click (or not) → where that click goes; columns by the node's kind
   function pvSankey(flow, W = 368, H = 260) { const col = (n) => (n.startsWith('from ') ? 0 : n.startsWith('to ') ? 2 : 1); const cols = [[], [], []]; for (const n of flow.nodes) cols[col(n)].push(n);
@@ -942,6 +951,38 @@
       return `<rect x="${p.x}" y="${p.y}" width="${nw}" height="${p.h}" fill="#b4c4ff"/><text x="${right ? p.x - 4 : p.x + nw + 4}" y="${ly(p)}" font-size="9.5" text-anchor="${right ? 'end' : 'start'}" fill="#f5f5f7" stroke="#151e42" stroke-width="3" paint-order="stroke"><title>${esc(label)}</title>${esc(shown)}</text>`; }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Where visits come from, where they click, where they go">${paths}${nodes}</svg>`; }
   const pvOrder = () => [...new Set([...document.querySelectorAll('main [data-block-name]')].filter((el) => !el.closest('[data-sl-chrome]')).map((el) => el.dataset.blockName))];
+  // The page's own blocks, in its order, as its usage data is placed on them (the server's place.mjs): a block's name, its words (its
+  // heading), where it is, the links it carries, its pictures with what describes them, its headings. A page's usage data may be recorded on
+  // another markup (a copy reads its production page's visits): what the visits saw and clicked is found here by what both pages share, and
+  // said in this page's blocks. Default content between blocks counts as a block of its own (default-content).
+  function uxIndex() { const main = document.querySelector('main'); if (!main) return null; const ours = (el) => !!el.closest('[data-sl-chrome], [data-sl-frame], #stardust-host');
+    // (words as a person reads them: each piece of text apart, as the elements draw them, no zero-width characters)
+    const txt = (el, n) => { if (!el) return ''; const out = []; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let len = 0; for (let t = w.nextNode(); t && len < n + 40; t = w.nextNode()) { if (t.parentElement?.closest('script, style, noscript')) continue; const v = t.nodeValue.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); if (v) { out.push(v); len += v.length + 1; } }
+      return out.join(' ').slice(0, n); };
+    const els = [...main.querySelectorAll('[data-block-name], .default-content-wrapper')].filter((el) => !ours(el) && !el.parentElement.closest('[data-block-name]') && (el.dataset.blockName ? BLOCK_RE.test(el.dataset.blockName) : true));
+    const said = (m) => m.getAttribute('alt') || m.getAttribute('aria-label') || m.getAttribute('title') || txt(m.closest('figure'), 160) || '';
+    // (a block with no heading: its first words, cut at a word)
+    const first = (el) => { const t = txt(el, 80); if (t.length <= 44) return t; const cut = t.slice(0, 44); return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : 44)}…`; };
+    const blocks = els.slice(0, 80).map((el) => ({ block: el.dataset.blockName || 'default-content', text: txt(el.querySelector('h1, h2, h3, h4'), 120) || first(el), selector: selectorFor(el),
+      links: [...el.querySelectorAll('a[href]')].slice(0, 60).map((a) => ({ to: a.href, text: txt(a, 80) || a.getAttribute('title') || a.getAttribute('aria-label') || '' })),
+      media: [...el.querySelectorAll('img, video')].slice(0, 40).map((m) => ({ file: fileOf(m.currentSrc || m.src || m.poster), alt: said(m) })).filter((m) => m.file || m.alt),
+      heads: [...el.querySelectorAll('h1, h2, h3, h4, h5, button')].slice(0, 20).map((h) => txt(h, 80)).filter(Boolean),
+      ids: [...(el.id ? [el] : []), ...el.querySelectorAll('[id]')].slice(0, 60).map((x) => x.id).filter((x) => x && x.length <= 80) }))
+      // (an empty piece of default content, a spacer, is no block of the page)
+      .filter((b) => b.block !== 'default-content' || b.text || b.links.length || b.media.length);
+    return blocks.length ? { blocks } : null; }
+  window.__slUxIndex = () => uxIndex(); // for tests
+  // The page's usage data, one read of all its visits (whichever device they came from), placed on the page's own blocks: the data view,
+  // read by the extension's background (the key stays there) and checked and kept by the server with its findings; without the extension (or
+  // one without this operation) the server reads it. One data view: the board's Usage data panel and Real Usage Data on the toolbar read this.
+  async function uxData({ force = false, on = null } = {}) { const page = uxIndex(); let data = null; let failed = null; const args = { blocks: pvOrder(), ...(page ? { page } : {}), ...(force ? { force: true } : {}) };
+    const onData = (ev) => { if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; else on?.(ev); };
+    const viaExt = BR ? await extOp('data', args, onData) : null; if (forwardedOut) return { data: null, failed: null };
+    if (viaExt?.data) { const kept = await api('variants/data/keep', { data: viaExt.data }).catch((e) => ({ error: String(e?.message || e) })); data = kept?.data || null; if (!data) failed = { type: 'error', message: kept?.error || 'The usage data could not be kept.' }; }
+    else if (viaExt?.nokey) failed = viaExt.error ? { type: 'error', message: viaExt.error } : { type: 'error', code: 'nokey', domain: viaExt.domain, message: `There is no usage data key for ${viaExt.domain} yet.` };
+    else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) failed = { type: 'error', message: viaExt.error };
+    else await stream('variants/data', args, onData);
+    return { data, failed }; }
   async function pvMount() { if (CV.on || forwardedOut) return; closeMenu?.(); bar.classList.remove('named'); bar.parentNode?.querySelector('.first')?.remove(); /* the page editor's first-use line is not for a board */ try { const u = new URL(location.href); if (!u.searchParams.has('sl-variants')) { u.searchParams.set('sl-variants', ''); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`); } } catch {}
     // the page's width and screen height as it is drawn now: each page node shows the page at that width, its screen-height units as on this screen
     PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.h = {};
@@ -958,8 +999,9 @@
     if (BR) { extReq({ openVariant: u.href }).then((r) => { if (!r || r.error) window.open(u.href, '_blank', 'noopener'); }); return; }
     if (u.origin === location.origin) u.searchParams.set('sl', API); window.open(u.href, '_blank', 'noopener'); }
   // Friction on the page (what visitors try and fail to do), read by the extension from the page's usage data and kept as the page's findings,
-  // which the run rests on; nothing shown (findings, not UI)
-  const pvFriction = () => (BR ? extOp('friction').then((r) => (r?.findings?.length && !forwardedOut ? api('findings/keep', { from: 'friction', findings: r.findings }) : null)).catch(() => null) : Promise.resolve(null));
+  // which the run rests on; nothing shown (findings, not UI). It is read from the page's one read, after the data view (never two reads at once); without the
+  // extension's own key the server reads it with the data view
+  const pvFriction = () => (BR ? extOp('friction', { page: uxIndex() || undefined }).then((r) => (r?.findings?.length && !forwardedOut ? api('findings/keep', { from: 'friction', findings: r.findings }) : null)).catch(() => null) : Promise.resolve(null));
   // The site's map (how it writes its blocks, what each page offers) for the variants: read by the server; a site behind a login it cannot read
   // is read here, in the browser that has the login, with the server's own order (its index, else its sitemap, else its links), and sent
   const pvPlain = (p) => `${p === '/' || p === '' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
@@ -1171,7 +1213,7 @@
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
-    const base = drafts[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
+    const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
     const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths }); let w;
@@ -1182,8 +1224,8 @@
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
     say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
-  // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document in the DA folder
-  // /<slug>/ and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
+  // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document among the page's
+  // versions in the site's drafts (/drafts/stardust/<page path>/versions/<slug>) and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
   // With the extension its background writes it once the person says yes in its card; else the server (pages/write with version). Then the
   // server is told (variants/written with version): the set keeps where, and the page's Versions list it
   async function pvSaveVersion(st, v, name = null) { if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
@@ -1203,7 +1245,7 @@
     PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || (r?.sets ? pvMine(r.sets) : PV.sets); if (r?.views) { S.views = r.views; } pvFrames();
     say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
-    const p0 = st.variants[0].path; const base = p0.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
+    const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
     let first = true; nx.addEventListener('load', () => { if (!first) { if (el._it?.draft && pvDoc(el) === nx.contentDocument) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
@@ -1223,7 +1265,7 @@
   // the design system, a block's evidence (for tests)
   window.__slMeasure = { path: SERVER_ONLY ? 'server' : BR ? 'browser' : 'server',
     siteRead: () => pvSiteRead(),
-    data: async () => { const r = await extOp('data', { blocks: [] }); if (r?.data) return api('variants/data/keep', { data: r.data }); if (r?.nokey) return { nokey: true }; let out = null; await stream('variants/data', { blocks: [] }, (ev) => { if (ev.type === 'data') out = { data: ev.data }; else if (ev.type === 'error') out = { error: ev.message }; }); return out; },
+    data: async () => { const r = await uxData(); return r.data ? { data: r.data } : r.failed?.code === 'nokey' ? { nokey: true } : { error: r.failed?.message || 'no data' }; },
     friction: () => pvFriction(),
     design: async () => { designAt = 0; designP = null; await designRead(); return api('design/state', {}); },
     blocks: async () => { await cvBlockItems().catch(() => null); return Object.entries(CV.where || {}).sort((a, b) => b[1].length - a[1].length).map(([b]) => b); },
@@ -1271,19 +1313,17 @@
     const sk = ev?.audiences?.skill; const r = ev?.audiences;
     if (r?.data) { await api('variants/audiences', { data: r.data }).catch(() => {}); PV.failed = null; PV.asking = true; PV.data = r.data; pvAudiencesView(r.data, el, sk); pvKnow(r.data); return; }
     if (r?.error) el.innerHTML = `<p class="muted">${esc(sk.label)} could not read this page's traffic (${esc(r.error.slice(0, 160))}): the usage data instead.</p>`;
-    // the data view: read by the extension's background (the key stays there), then checked and kept by the server; without the extension
-    // (or one without this operation) the server reads it, as it always did
-    const onData = (ev) => { if (!PV.on) return; if (ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; else if (ev.type === 'data') data = ev.data; else if (ev.type === 'error') failed = ev; };
-    const viaExt = BR ? await extOp('data', { blocks: pvOrder() }, onData) : null; if (forwardedOut || !PV.on) return;
-    if (viaExt?.data) { const kept = await api('variants/data/keep', { data: viaExt.data }).catch((e) => ({ error: String(e?.message || e) })); data = kept?.data || null; if (!data) failed = { type: 'error', message: kept?.error || 'The usage data could not be kept.' }; }
-    else if (viaExt?.nokey) failed = viaExt.error ? { type: 'error', message: viaExt.error } : { type: 'error', code: 'nokey', domain: viaExt.domain, message: `There is no usage data key for ${viaExt.domain} yet.` };
-    else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) failed = { type: 'error', message: viaExt.error };
-    else await stream('variants/data', { blocks: pvOrder() }, onData);
+    // the data view (uxData): all the page's visits, placed on its own blocks
+    const onData = (ev) => { if (PV.on && ev.type === 'progress') el.innerHTML = `<p class="muted">Reading this page's usage data… ${ev.done || 0}/${ev.total || '?'}</p>`; };
+    ({ data, failed } = await uxData({ on: onData }));
     if (forwardedOut || !PV.on) return; PV.failed = failed; PV.asking = true; if (!data) { el.innerHTML = failed?.message ? `<p class="muted">${esc(String(failed.message).slice(0, 200))}</p>` : ''; pvKnow(null, failed); return; }
-    PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} days` : ''}`)}</span></summary>
+    PV.data = data; const f = data.facts; el.innerHTML = `<details class="sl-pv-usage"><summary>What visitors do here <span class="muted">${esc(`${f.views.toLocaleString()} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''}`)}</span></summary>
       <p>${esc(`${pvPct(f.bounce)} of visits leave without a click`)}${data.source?.mapped ? ` <span class="muted">(read on ${esc(data.source.domain)}${esc(data.source.path)})</span>` : ''}.</p>
-      <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td>${esc(x.block)}</td>${data.sections.some((y) => y.saw) ? `<td><i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table></details>`;
+      <h3>The flow</h3>${pvSankey(data.flow)}<h3>Its blocks</h3><table class="sl-pv-blocks"><tbody>${data.sections.map((x) => `<tr><td class="nm">${esc(x.block)}${x.text ? `<span class="muted">${esc(x.text)}</span>` : ''}</td>${data.sections.some((y) => y.saw) ? `<td>${x.saw == null ? '<span class="muted">not recorded</span>' : `<i style="width:${Math.round(x.saw * 90)}px"></i> ${pvPct(x.saw)} saw`}</td>` : ''}<td><i class="c" style="width:${Math.round(x.clicked * 90)}px"></i> ${pvPct(x.clicked)} clicked</td></tr>`).join('')}</tbody></table>${uxPlacedNote(data)}</details>`;
     pvKnow(data); }
+  // what could not be placed on the page's own blocks, said once under them (nothing is guessed: it is left out of every block's numbers)
+  const uxPlacedNote = (data) => { const f = data?.facts || {}; const said = [f.unseen >= 0.1 ? 'Some pictures the visits saw are not on this page as it is: a block may have been seen by more views than its number says' : '', f.unplaced >= 0.2 ? `${pvPct(f.unplaced)} of the clicks on the page could not be placed on one of its blocks and are left out` : ''].filter(Boolean);
+    return said.length ? `<p class="muted">${esc(said.join('. '))}.</p>` : ''; };
   // a click as a brief can use it: named by its words, its label or the page it leads to; consent, cookie and dialog clicks, undefined,
   // a picture's path and generated class names left out
   const pvClickOk = (l) => { const s = String(l || '').trim(); return !!s && !/^(undefined|null)$/i.test(s) && !PV_BARE.test(s) && !/consent|cookie|onetrust|accept\s*all|#ens|gdpr|privacy-?banner|\bclose\b|dismiss|modal|dialog/i.test(s)
@@ -1420,7 +1460,7 @@
     PV.running = true; PV.checking = false; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
-    const pageMeta = Object.fromEntries([...document.head.querySelectorAll('meta[name]')].map((m) => [m.name.toLowerCase(), m.content || '']).filter(([k, v]) => v && /^[a-z][a-z0-9-]*$/.test(k))); // the server keeps how the site draws the page
+    const pageMeta = pageMetaNow(); // the server keeps how the site draws the page
     try {
       const outline = base ? [] : pvOutline(); const pictures = await pvSeeOriginal(say, baseKey).catch(() => []);
       await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base || SERVER_ONLY ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
@@ -1443,7 +1483,7 @@
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); return; }
       // drafts: nothing is written to DA; each is drawn on the original page in its node, from its document. Saved on request (Save to DA)
-      const pbase = set.variants[0].path.replace(/\/variants\/.+$/, ''); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
+      const pbase = pvPageOf(set.variants[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(set.variants[0].path)?.[1] || null;
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
       window.__slVariants = { path: pbase, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
       PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.measured = PV.sets.find((x) => x.id === set.id) || set; PV.card?.(); PV.planned = []; PV.checking = true; pvFrames(); xrAskBarScope();
@@ -3093,14 +3133,22 @@
   const menuOpen = () => !!(S.menu && $('.menu .vm')); const lit = (id) => { S.vlit = { id: id || '', at: Date.now() }; }; const redraw = (id) => { if (id !== undefined) lit(id); if (menuOpen()) versionsMenu(); };
   // the page settled: no change still waiting for its elements (up to 15 s)
   const settled = async () => { for (let i = 0; i < 60 && Object.keys(waiting).length; i++) await new Promise((r) => setTimeout(r, 250)); };
-  function versionsMenu() { const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
+  // The page's versions kept among the site's drafts (/drafts/stardust/<page path>/versions/, site-write.mjs "Where drafts are kept"), as DA
+  // lists that folder for the person (the extension's listVersions, with their own Adobe sign-in): listed under this browser's versions, so one
+  // saved from another browser or by a teammate is there too. Asked at most once a minute, when the menu opens; without the extension or its
+  // sign-in the menu lists this browser's versions only
+  const folderVersions = () => { const known = new Set(S.views.map((v) => { try { return new URL(v.eds?.url).pathname.replace(/\/$/, ''); } catch { return ''; } }).filter(Boolean)); return (S.dvers?.list || []).filter((x) => x && typeof x.url === 'string' && !known.has(x.path)); };
+  function readFolderVersions() { if (!BR || S.dversBusy || (S.dvers && Date.now() - S.dvers.at < 60000)) return; S.dversBusy = true;
+    extOp('listVersions').then((r) => { S.dvers = { at: Date.now(), list: Array.isArray(r?.versions) ? r.versions : [] }; }, () => { S.dvers = { at: Date.now(), list: [] }; }).then(() => { S.dversBusy = false; if (menuOpen() && !$('.menu .vr input') && folderVersions().length) versionsMenu(); }); }
+  function versionsMenu() { readFolderVersions(); const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
     const sub = (v) => (!v ? 'as designed' : v.kind === 'unsaved' ? 'kept automatically' : (v.kind === 'changed' ? `a changed page${v.eds?.branch ? ` on ${esc(v.eds.branch)}` : ''} · ${ago(v.at).toLowerCase()}` : '') || hookFirst('versionSub', v) || `${v.kind === 'redesign' ? `redesign, ${v.fixes || 0} fixes` : `${v.patches.length} change${v.patches.length === 1 ? '' : 's'}`} · ${ago(v.at).toLowerCase()}`);
     const row = (v) => `<div class="vr${S.vlit && S.vlit.id === (v?.id || '') && Date.now() - S.vlit.at < 1500 ? ' lit' : ''}"><button data-v="${v?.id || ''}" class="${(S.viewId || null) === (v?.id || null) ? 'on' : ''}"><span class="vn">${esc(name(v))}</span><span class="sub">${sub(v)}</span></button>${v && v.kind !== 'unsaved' ? hookHtml('versionRow', v) : ''}</div>`;
     // what Save writes over: the version open, or the one the Unsaved changes started from
     const over = base?.kind === 'unsaved' ? S.views.find((v) => v.id === base.base && v.kind !== 'unsaved') : base;
     // a reviewer environment without versions (SL_OFF versions): the edits show, nothing offers to keep them
     const head = ed ? `<div class="vh"><span>${base?.kind === 'unsaved' ? `Unsaved changes${over ? ` since ${esc(over.name)}` : ''}` : `Edited since ${esc(name(base))}`}</span>${S.off?.has('versions') ? '' : ((dis) => `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`)(needSignIn() ? ` disabled title="${esc(signInHint())}"` : '')}</div><hr>` : '';
-    openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}`, (m) => {
+    openMenu(`<div class="vm"></div>${head}${unsaved ? row(unsaved) : ''}${row(null)}${S.views.filter((v) => v.kind !== 'unsaved').map(row).join('')}${folderVersions().map((x) => `<div class="vr"><button data-vf="${esc(x.url)}"><span class="vn">${esc(x.name)}</span><span class="sub">a version in the site’s drafts${x.at ? ` · ${ago(x.at).toLowerCase()}` : ''}</span></button></div>`).join('')}`, (m) => {
+      m.querySelectorAll('[data-vf]').forEach((b) => { b.onclick = () => openOn(b.dataset.vf, ''); });
       // the open version's name renames it: Enter saves, Escape leaves it
       m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
@@ -4164,8 +4212,41 @@
     tint(document, [...by.values()]); }
 
   // the OpTel read, from the toolbar
-  function readCard(lines, acts = '') { startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b><span class="dev">${devName(RD.dev)}</span></div><ul>${lines.map((l) => `<li class="${l.cls || ''}">${l.html || esc(l.text)}</li>`).join('')}</ul>${acts}</div>`); }
+  function readCard(lines, acts = '') { startCard(`<div class="optel-read" data-kind="optel"><div class="hd2">${BARS}<b>Real Usage Data</b><span class="dev">${uxOne() ? 'all visits' : devName(RD.dev)}</span></div><ul>${lines.map((l) => `<li class="${l.cls || ''}">${l.html || esc(l.text)}</li>`).join('')}</ul>${acts}</div>`); }
+  // A page with no prepared reading (any page of a site: no profile of ours) is read once, all its visits together whichever device they
+  // came from, never one device at a time: the same data view as the board's Usage data panel (uxData), with the same findings. A device is
+  // said inside a finding, where its visitors behave differently. (Our prepared demo pages keep their reading on the device they were made for.)
+  const uxOne = () => !S.page || !!S.page.generic;
+  async function usageRun(force) {
+    if (forwardedOut || RD.busy) return; RD.busy = true; const lines = []; const put = (text, cls) => { lines.push({ text, cls }); readCard(lines); }; const last = (text, cls) => { lines[lines.length - 1] = { text, cls }; readCard(lines); };
+    try {
+      let src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } if (src.error) throw new Error(src.error);
+      const mine = BR && !SERVER_ONLY ? await extOp('keyState').catch(() => null) : null; if (forwardedOut) { RD.busy = false; return; }
+      if (!src.hasKey && !mine?.local && !mine?.shared) { const ok = await askKey(mine?.domain || src.domain); if (forwardedOut) { RD.busy = false; return; } if (!ok) { RD.busy = false; return BR ? startCard('') : undefined; } src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } }
+      put(`Reading ${src.domain}: all the real visits to this page`, 'now');
+      const r = await uxData({ force: !!force, on: (ev) => {
+        if (ev.type === 'progress') last(ev.unit === 'hour' ? `Reading ${src.domain} hour by hour: day ${ev.days}, ${ev.done} of ${ev.total} hours${ev.views ? `, ${ev.views.toLocaleString('en-US')} views so far` : ''}` : `Pulling ${ev.days} days of visits: ${ev.done} of ${ev.total} days`, 'now');
+        else if (ev.type === 'widen') put(`Only ${ev.views} views in 30 days: widening to 90`, 'now');
+        else if (ev.type === 'cached') put('Using the visits pulled in the last hours', ''); } }); if (forwardedOut) { RD.busy = false; return; }
+      if (r.failed) throw new Error(r.failed.code === 'nokey' ? 'No usage data key for this site.' : r.failed.message || 'The usage data could not be read.'); if (!r.data) throw new Error('No visits came back.');
+      if (!r.data.facts.sampled) throw new Error(`No recorded visits to this page${r.data.facts.days ? ` in ${r.data.facts.days} days` : ''}.`);
+      last('Placing what the visits saw and clicked on this page\'s blocks', 'now'); await pvFriction(); if (forwardedOut) { RD.busy = false; return; }
+      const ops = await api('define/opportunities', {}).catch(() => null); if (forwardedOut) { RD.busy = false; return; }
+      RD.ux = { data: r.data, at: new Date().toISOString(), better: (ops?.opportunities || []).length }; RD.started = true; usageCard();
+    } catch (e) { lines.forEach((l) => { if (l.cls === 'now') l.cls = 'done'; }); readCard([...lines, { text: e.message || String(e), cls: 'err' }], '<div class="acts"><button data-again>Try again</button></div>'); $('.startwrap [data-again]').onclick = () => usageRun(force); }
+    RD.busy = false;
+  }
+  // what was read, as the board's panel has it: the visits, the devices, the blocks with a reading (the page's own, by their words), and
+  // what could be better (the define stage, on the page's board)
+  function usageCard() { const d = RD.ux?.data; if (!d) return; const f = d.facts; const dev = (k) => f.devices?.find((x) => x.device === k)?.share; const n = RD.ux.better;
+    const blocks = d.sections.slice(0, 5).map((x) => ({ html: `<b>${esc(x.block)}</b>${x.text ? ` ${esc(x.text.length > 34 ? `${x.text.slice(0, 33)}…` : x.text)}` : ''}: ${x.saw == null ? '' : `${pctOf(x.saw)} saw it, `}${pctOf(x.clicked)} clicked`, cls: 'done' }));
+    readCard([{ text: `Read ${ago(RD.ux.at).toLowerCase()} from ${d.source.domain}${d.source.mapped ? d.source.path : ''}`, cls: 'done' },
+      { text: `${(f.views || 0).toLocaleString('en-US')} views${f.days ? ` in ${f.days} day${f.days === 1 ? '' : 's'}` : ''} (${f.sampled} sampled)${dev('mobile') != null && dev('desktop') != null ? `: ${pctOf(dev('mobile'))} on phones, ${pctOf(dev('desktop'))} on desktop` : ''}`, cls: 'done' },
+      { text: `${pctOf(f.bounce)} of visits leave without a click`, cls: 'done' }, ...blocks],
+      `<p class="tally"><span style="margin-left:0">${n ? `${n} thing${n > 1 ? 's' : ''} could be better, from what the visitors do` : 'Nothing stands out in what the visitors do'}</span></p><div class="acts"><button data-better>${n ? 'What could be better' : 'Improve this page'}</button><button class="sec" data-again title="Pulls the visits again">Read again</button></div>`);
+    $('.startwrap [data-better]').onclick = () => { startCard(''); improveOpen('usage'); }; $('.startwrap [data-again]').onclick = () => usageRun(true); }
   async function optelRun(force) {
+    if (uxOne()) return usageRun(force);
     if (forwardedOut || RD.busy) return; RD.busy = true; const lines = []; const put = (text, cls) => { lines.push({ text, cls }); readCard(lines); }; const last = (text, cls) => { lines[lines.length - 1] = { text, cls }; readCard(lines); };
     try {
       let src = await api('optel/source', {}); if (forwardedOut) { RD.busy = false; return; } if (src.error) throw new Error(src.error); RD.canRedesign = !!src.redesign; RD.canCode = !!src.code; RD.aliases = src.aliases || null; RD.source = src.source || null; RD.regions = src.regions || null;
@@ -4219,6 +4300,7 @@
   // OpTel on the toolbar: the analysis and its status. Not read yet → read; read → what was read, the tally, Read again
   async function optelStatus() { closeMenu(); if (RD.keyCancel) return RD.keyCancel(); if (RD.busy) return;
     if ($('.startwrap [data-kind="optel"]')) return startCard('');
+    if (uxOne()) return RD.ux ? usageCard() : usageRun();
     const dev = RD.dev; if (RD.reads[dev]?.thin) return thinCard(dev);
     const r = RD.reads[dev] || (issueThreads().length ? await lastRead(dev) : null); if (!r?.facts) return unreadCard();
     const f = r.facts; const cnt = (st) => issueThreads().filter((t) => t.status === st && !t.resolved).length;
@@ -4234,7 +4316,7 @@
   function thinCard(dev) { const r = RD.reads[dev]; const otherDev = dev === 'mobile' ? 'desktop' : 'mobile';
     readCard([{ text: `${r.n} ${devName(dev)} views in this period: too few to read.`, cls: 'err' }, { text: `${pctOf(r.otherShare)} of visitors use ${devName(otherDev)}. View the page at ${otherDev === 'mobile' ? 'phone' : 'desktop'} width.`, cls: 'done' }]); }
   // the window crossed the breakpoint: show that device's read (reading it the first time)
-  function onDevice() { const d = devOf(); if (d === RD.dev || isDirect()) return; RD.dev = d; RD.read = RD.reads[d] && !RD.reads[d].thin ? RD.reads[d] : null; S.open = null; S.exp.clear();
+  function onDevice() { const d = devOf(); if (d === RD.dev || isDirect()) return; if (uxOne()) { RD.dev = d; return; } RD.dev = d; RD.read = RD.reads[d] && !RD.reads[d].thin ? RD.reads[d] : null; S.open = null; S.exp.clear();
     render(); paintPage();
     if (RD.reads[d]?.thin) return thinCard(d);
     if (issueThreads().length) { lastRead(d); if (!RD.busy) startCard(''); return; }
@@ -4888,6 +4970,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-blocks td{padding:5px 4px 5px 0;border-bottom:1px solid rgba(180,196,255,.16);vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i{display:inline-block;height:6px;border-radius:3px;background:#9eacf3;vertical-align:middle}
 .sl-pg-panel .sl-pv-blocks i.c{background:#ffd98a}
+.sl-pv-blocks td.nm .muted{display:block;margin:0;max-width:104px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sl-pg-panel textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-height:96px;max-height:320px;overflow:auto;padding:9px 11px;border-radius:0;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(180,196,255,.24);transition:box-shadow .12s;font:400 13px/1.45 var(--bd-font);color:#f2f4fb;white-space:pre-wrap;overflow-wrap:break-word;caret-color:#ffd98a;field-sizing:content}
 .sl-pg-panel textarea.keep{min-height:64px}
 /* a field is a control: its own ground and edge at rest, a brighter edge under the pointer, the lineage blue when it is where you type */
@@ -5955,8 +6038,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // the page's board, started: the page and its runs' variants as nodes, then its usage data read into its panel
   async function pvStart() { PV.on = true; PV.root = CV.stage; PV.els = new Map(); PG.first = false; try { PG.changes = localStorage.getItem('sl:pg-changes') !== '0'; } catch {}
     CV.stage.classList.add('sl-pg'); CV.stage.classList.toggle('hide-changes', !PG.changes); track('variants', { open: true, board: true });
-    PV.siteRead = pvSiteRead().catch(() => {}); PV.friction = pvFriction(); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return; pvMeasures().catch(() => {});
-    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); PV.dataDone = false; PV.dataP = pvData().finally(() => { PV.dataDone = true; });
+    PV.siteRead = pvSiteRead().catch(() => {}); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return; pvMeasures().catch(() => {});
+    try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); PV.dataDone = false; PV.dataP = pvData().finally(() => { PV.dataDone = true; }); PV.friction = PV.dataP.then(() => pvFriction(), () => null);
     // a request handed from the page (act or ask chose variants): sent once, taken out of the address so a reload does not send it again
     const q = new URLSearchParams(location.search); const handed = (q.get('sl-ask') || '').trim().slice(0, 2000); if (handed) { const n = Number.parseInt(q.get('sl-n') || '', 10) || null; const output = q.get('sl-out') === 'changed-page' ? 'changed-page' : q.get('sl-out') === 'define' ? 'define' : null;
       try { const u = new URL(location.href); for (const k of ['sl-ask', 'sl-n', 'sl-out']) u.searchParams.delete(k); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}${u.hash}`); } catch {}
@@ -6494,7 +6577,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     signIn: { isSignIn, signedOut, needed: () => needSignIn(), hint: () => signInHint(), ...(FORWARDED ? {
       onEnded: (fn) => { if (typeof fn !== 'function') return () => {}; if (forwardedOut) queueMicrotask(fn); else FORWARDED_ENDED_HANDLERS.add(fn); return () => FORWARDED_ENDED_HANDLERS.delete(fn); } } : {}) },
     versions: { current: () => curView(), edited: () => edited(), apply: (id) => applyView(id), lit, redraw, settled },
-    plan: (v) => sitePlan(v),
+    plan: (v) => sitePlan(v), pageMeta: () => pageMetaNow(),
     // how far a thread's change reaches (the card's switch: { level: 'element' | 'block' | 'variant', block, classes? }), its label, and the
     // selector a change to an element is written with at a level (at block level: the kind of element at its place in the block, every instance)
     reach: { of: (t) => reachOf(t), label: (r) => reachLabel(r), sel: (el, level) => edSel(el, level === 'variant' ? 'block' : level) } }; }

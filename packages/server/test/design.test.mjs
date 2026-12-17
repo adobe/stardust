@@ -11,6 +11,7 @@
  */
 // The site's design system (design.mjs: sources, the pack, what the model gets) and its rules checked in code (checks.mjs), and both in a
 // reply: the pack in the system prompt, raw values that are tokens written as tokens, findings on the entry.
+import { systemText } from '../src/cache.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
@@ -84,7 +85,7 @@ describe('in a reply', () => {
   const text = (s) => ({ content: [{ type: 'text', text: s }], model: 'stub', usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn' });
   const llm = (answer) => { const calls = []; return { calls, providers: { claude: { via: 'stub' } }, messages: {
     stream(p) { calls.push(p); return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; },
-    async create(p) { const sys = typeof p.system === 'string' ? p.system : ''; return text(/hand controls/.test(sys) ? '{"tuners":[],"none":"x"}' : '{"target":"x","changes":[],"ruledOut":[],"prefs":[],"open":""}'); } } }; };
+    async create(p) { const sys = systemText(p.system); return text(/hand controls/.test(sys) ? '{"tuners":[],"none":"x"}' : '{"target":"x","changes":[],"ruledOut":[],"prefs":[],"open":""}'); } } }; };
   const URL = 'https://main--demo--example.aem.page/attend';
   test('the design system in the system prompt, the change tied to its tokens, what is left on the entry, the state in the stream', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-design-')); for (const [p, t] of FILES) { await mkdir(path.dirname(path.join(dir, p)), { recursive: true }); await writeFile(path.join(dir, p), t); }

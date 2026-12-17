@@ -11,6 +11,7 @@
  */
 // What a reply tells the model about the page's code and about its own earlier changes (handlers.mjs stardustReply, llm.mjs userMessage),
 // and what the model's <replaces> does to the thread. Reached through the `reply` route with a stub model that keeps the request it got.
+import { systemText } from '../src/cache.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCtx, post, stored, quiet, THREADS_KEY } from './helpers.mjs';
@@ -20,7 +21,7 @@ const text = (s) => ({ content: [{ type: 'text', text: s }], model: 'stub', usag
 function stubLlm(answer) { const calls = { requests: [] };
   return { calls, providers: { claude: { via: 'stub' } }, messages: {
     stream(p) { calls.requests.push(p); return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; },
-    async create(p) { const sys = typeof p.system === 'string' ? p.system : ''; if (/^You pick the hand controls \(tuners\)/.test(sys)) return text('{"tuners":[],"none":"nothing to tune"}'); return text('{"target":"the cards","changes":[],"ruledOut":[],"prefs":[],"open":""}'); } } }; }
+    async create(p) { const sys = systemText(p.system); if (/^You pick the hand controls \(tuners\)/.test(sys)) return text('{"tuners":[],"none":"nothing to tune"}'); return text('{"target":"the cards","changes":[],"ruledOut":[],"prefs":[],"open":""}'); } } }; }
 const asked = (llm, i = 0) => JSON.stringify(llm.calls.requests[i].messages);
 const sys = (llm, i = 0) => JSON.stringify(llm.calls.requests[i].system);
 

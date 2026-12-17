@@ -47,8 +47,8 @@ describe('a changed page', () => {
     const plainRun = await run({}); assert.equal(plainRun.set.output, undefined, 'variants stay the default'); assert.equal((await records(plainRun.ctx)).find((r) => r.step === 'run').action, 'variants'); });
   test('saved as a version of the page: the set keeps where, the page\'s versions list it, its records say saved, saving over it makes another', async () => {
     const { ctx, set } = await run({ output: 'changed-page' }); const site = { org: 'example', site: 'demo', ref: 'main' };
-    const ver = versionOf(site, 'Clearer call', '/attend'); assert.deepEqual(ver, { slug: 'clearer-call', branch: 'sl-clearer-call', path: '/clearer-call/attend', url: 'https://sl-clearer-call--demo--example.aem.page/clearer-call/attend' });
-    assert.equal(versionOf(site, 'Clearer call', '/').url, 'https://sl-clearer-call--demo--example.aem.page/clearer-call/', 'the home page\'s version opens at its folder');
+    const ver = versionOf(site, 'Clearer call', '/attend'); assert.deepEqual(ver, { slug: 'clearer-call', branch: 'sl-clearer-call', path: '/drafts/stardust/attend/versions/clearer-call', url: 'https://sl-clearer-call--demo--example.aem.page/drafts/stardust/attend/versions/clearer-call' });
+    assert.equal(versionOf(site, 'Clearer call', '/').url, 'https://sl-clearer-call--demo--example.aem.page/drafts/stardust/versions/clearer-call', 'the home page\'s versions are at the top of the drafts');
     const bad = await post(ctx, 'variants/written', { setId: set.id, urls: {}, version: { ...ver, name: 'Clearer call', branch: 'main' } }); assert.equal(bad.status, 400, 'never the site\'s own branch'); assert.match(bad.body.error, /not where a version of this page is kept/);
     assert.equal((await post(ctx, 'variants/written', { setId: set.id, urls: {}, version: { ...ver, name: 'Another name' } })).status, 400, 'nor a folder its name does not give');
     const r = await post(ctx, 'variants/written', { setId: set.id, urls: {}, version: { ...ver, name: 'Clearer call' }, branch: ver.branch, code: true, via: 'browser' }); assert.equal(r.status, 200);

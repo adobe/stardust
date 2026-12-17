@@ -20,6 +20,7 @@
 // Plain JavaScript.
 import { parsePack } from './design-pack.mjs';
 import { docOk } from './site-write.mjs';
+import { stable } from './cache.mjs';
 
 const line = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 export const PAGE_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
@@ -35,12 +36,19 @@ Answer with:
 <note>one line per thing you changed: what and why (e.g. "cards → teaser-grid: the system's grid for linked cards")</note>`;
 
 // what the model reads: the draft (its DESIGN.md, its blocks' contracts) and the page's document, and the site's blocks (their names)
-export function migrateBrief({ draft, html, path, siteBlocks = [] }) {
+// What the model is given: the draft system (its name and version, DESIGN.md, its blocks' contracts), then the page (the site's blocks, the
+// page as authored)
+export function migrateParts({ draft, html, path, siteBlocks = [] }) {
   const pack = parsePack(new Map(Object.entries(draft.files || {})), '');
   const comps = Object.entries(pack.components).slice(0, 80).map(([n, c]) => `${n}: ${line(c.contract?.title, 80)}${c.contract?.description ? ` · ${line(c.contract.description, 200)}` : ''}${Array.isArray(c.contract?.looks) && c.contract.looks.length ? ` · looks: ${c.contract.looks.map((l) => l?.class || l?.name || l).filter((x) => typeof x === 'string').join(', ')}` : ''}`).join('\n');
-  return [`The draft design system "${draft.name}", version ${draft.version}.`, `DESIGN.md:\n${String(draft.files?.['DESIGN.md'] || '(none)').slice(0, 14000)}`, `Its blocks (contracts):\n${comps || '(none)'}`,
-    siteBlocks.length ? `The site's blocks today: ${siteBlocks.slice(0, 80).join(', ')}` : '', `The page ${path}, as authored:\n${String(html).slice(0, 60000)}`].filter(Boolean).join('\n\n');
+  return { system: [`The draft design system "${draft.name}", version ${draft.version}.`, `DESIGN.md:\n${String(draft.files?.['DESIGN.md'] || '(none)').slice(0, 14000)}`, `Its blocks (contracts):\n${comps || '(none)'}`].join('\n\n'),
+    page: [siteBlocks.length ? `The site's blocks today: ${siteBlocks.slice(0, 80).join(', ')}` : '', `The page ${path}, as authored:\n${String(html).slice(0, 60000)}`].filter(Boolean).join('\n\n') };
 }
+// the brief as one text
+export const migrateBrief = (o) => { const p = migrateParts(o); return `${p.system}\n\n${p.page}`; };
+// and as the request's message: the draft system first, marked (the same for every page migrated to that version of the draft: read from
+// cache from the second page on, with the instructions before it), then the page (cache.mjs)
+export const migrateContent = (o) => { const p = migrateParts(o); return [stable(p.system), { type: 'text', text: p.page }]; };
 // the model's answer: { html, notes } (html: the body as docOk wants it, else whatever was answered), else { error }
 export function migrationOf(text) { const t = String(text || ''); const m = /<page>([\s\S]*?)<\/page>/i.exec(t); if (!m) return { error: 'Stardust answered without a page.' };
   let html = m[1].trim().replace(/^```(html)?\s*|```$/g, '').trim(); const body = /<body[^>]*>[\s\S]*<\/body>/i.exec(html)?.[0]; if (body) html = body.replace(/^<body[^>]*>/i, '<body>');
