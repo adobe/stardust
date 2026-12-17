@@ -55,6 +55,17 @@ is left, with why.
 in a page of the extension the site's page cannot read or click. Only a yes there gives a grant; the other operations refuse without one
 (`not_confirmed`). A build without such a plugin writes nothing itself.
 
+For new code the plan carries what each file gets (`plan.code.parts`, from `site-write.mjs` `codeParts`: a new file whole, for a file the
+site has what is added to it, and whether it is a script), made from the very blocks, looks and revisions the grant's digest pins. A card
+can so flag every script the save adds or changes, new ones told from changed ones, and let the person read what will be written before
+they say yes: a script runs in the browser of everyone who opens a page that uses it.
+
+## Nothing merges itself
+
+A write to a site's repository is a commit on a branch of Stardust's own (`sl-…`, made, or moved only when Stardust made it) and, for a
+set's code, a block's, rules and a design system, a pull request for the site's code owner. No write merges a pull request, asks for one
+to merge itself, or moves the site's own branch: `packages/server/test/code-parts.test.mjs` pins the calls each write makes to GitHub.
+
 ## The fallback, and the server told
 
 The overlay asks the server to write (`pages/write`, `pages/code`, in a deployment that has them) when the background answers `no_site` (a
