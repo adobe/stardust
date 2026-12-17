@@ -289,6 +289,9 @@ overlay**. The extension is built so that this gives a page nothing it did not a
 
 - **Model keys live on the server** (environment, or a Worker's secrets: `.env.example`), never in the overlay or the extension, where any
   script on the page could read them.
+- **A site's usage data key is the browser's first**: given in the extension's own page, kept in the extension, read with there. The server
+  hands none out. It keeps a copy only when a person shares the key with everyone on a site, reads with it itself, and only for people
+  who may (`optel.mjs` `sharedKeyOk`) and for the sites it was shared for (`docs/INPUTS.md`).
 - The server never sends cookies to anything and asks for none: every credential is a header, so `Access-Control-Allow-Origin: *` exposes
   nothing on its own.
 - **The hosted copy** of a page (`SL_PROXY=on`, `/s/<host>/<path>`) drops that page's security headers and serves it from the server's

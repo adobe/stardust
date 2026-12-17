@@ -10,8 +10,10 @@
  * governing permissions and limitations under the License.
  */
 // Stardust — the background's named operations (BROWSER.md, "How", 2): the work the browser does itself for the overlay, each for the site of
-// the tab that asks and nothing else. What only the extension holds stays here: the Optel key the server hands it (optel/access, which the
-// background never forwards for a page) and its GitHub token. The overlay asks for them through the bridge as it asks for API calls
+// the tab that asks and nothing else. What only the extension holds stays here: the usage data keys the person gave it (keys.js: entered in
+// the extension's own page, kept in chrome.storage.local, never given out by the server) and its GitHub token. A page whose key is not
+// here, but shared on the server for its site, is read by the server instead (the overlay takes the server's path, as without the
+// extension). The overlay asks for them through the bridge as it asks for API calls
 // ({ op: { name, url, … } }) and gets results only: findings, a site's map, a design system's state.
 //   evidence  the site's skills (skills.mjs: audiences, evidence) run in the sandbox (sandbox.js), their Optel reads fetched here
 //   friction  the page's Optel bundles read here and turned into friction findings (friction.mjs), its parts named from the page
@@ -24,9 +26,13 @@
 // Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
 import * as shared from './shared/shared.mjs';
 import { createWrites, WRITE_OPS } from './writes.js';
+import { createKeys } from './keys.js';
 
 const { skills: SK, friction: FR, usage: US, designGithub: DG, optel: O, optelPack: OP, signals: SG, measures: MS, blockEvidence: BE } = shared;
 const HELD = 'sl-held';
+// what an operation answers when the key is not in this browser but the server holds a copy shared for the site: the overlay takes the
+// server's path for that read (its EXT_NOOP), as it does without the extension
+export const SERVER_READS = 'the server reads';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
@@ -36,11 +42,21 @@ export function createOps({ apiBase, session, config, confirm = null }) {
     const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify(body) });
     return r.json().catch(() => ({ error: `HTTP ${r.status}` })); };
   const endpoint = async () => String((await config()).optelEndpoint || O.BUNDLER).replace(/\/$/, '');
-  // what the page's real traffic is read with: its production domain and path, and the key (kept here a few minutes, never sent on)
-  const accessFor = new Map();
-  async function access(url) { const k = String(url).split(/[?#]/)[0]; const had = accessFor.get(k); if (had && Date.now() - had.at < 5 * 60e3) return had.acc;
-    const r = await post('optel/access', { url }); const acc = r?.key ? { domain: r.domain, path: r.path, key: r.key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 } : { nokey: true, domain: r?.domain || '', error: r?.error && r.error !== 'nokey' ? r.error : '' };
-    accessFor.set(k, { at: Date.now(), acc }); return acc; }
+  // What the page's real traffic is read with: where its data comes from (the server's word: its profiles, else what this browser keeps for
+  // the site and sends, keys.js), the read's settings, and the key, which is this browser's own (chrome.storage.local, by domain). With no
+  // key here: server (the server holds a copy shared for the site: it reads) or nokey. Kept a few minutes, until a key or a source changes
+  const keys = createKeys({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey, normalizePath: O.normalizePath });
+  const accessFor = new Map(); chrome.storage.onChanged?.addListener((ch, area) => { if (area === 'local' && (ch.optelKeys || ch.optelFrom)) accessFor.clear(); });
+  async function access(url) { const k = String(url).split(/[?#]/)[0]; const from = await keys.fromOf(k).catch(() => null); const sig = JSON.stringify(from);
+    // (the server's answer is what is kept a few minutes; the key is looked up here each time, so one just given or removed counts at once)
+    let had = accessFor.get(k); if (!(had && had.sig === sig && Date.now() - had.at < 5 * 60e3)) { had = { at: Date.now(), sig, r: await post('optel/access', { url, ...(from ? { from } : {}) }) }; if (had.r?.domain) accessFor.set(k, had); }
+    const r = had.r; const key = r?.domain ? await keys.keyOf(r.domain) : null;
+    return key ? { domain: r.domain, path: r.path, key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 }
+      : r?.domain && r.shared ? { server: true, domain: r.domain, path: r.path } : { nokey: true, domain: r?.domain || '', path: r?.path || '', error: r?.error && r.error !== 'nokey' ? r.error : '' }; }
+  // an operation's answer when it has no key to read with: the server reads (its shared copy), or there is no key at all
+  const noKey = (acc) => (acc.server ? { error: SERVER_READS } : { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) });
+  // whether this page can be read, for the overlay to say or ask: a key here, a copy on the server, where the data comes from; never a key
+  async function keyState({ url }) { const acc = await access(url); return { domain: acc.domain || '', path: acc.path || '', local: !!acc.key, shared: !!acc.server }; }
   // a bundle file of the page's own domain, fetched with the key added here; only the page's own views go back
   // (here: the page's own views, or those of the pages given, on the same site)
   const bundleFetch = (acc, base, here = OP.pageMatch(acc)) => async (url) => { let u; try { u = new URL(url); } catch { return { status: 400, text: '' }; } const b = new URL(base);
@@ -79,7 +95,7 @@ export function createOps({ apiBase, session, config, confirm = null }) {
   async function evidence({ url }, progress) {
     const list = (await post('skills', { url }))?.skills || []; const aud = list.find((x) => x.slot === 'audiences' && x.kind === 'optel-cohorts'); const ev = list.filter((x) => x.slot === 'evidence' && x.kind === 'browser-module').slice(0, SK.RUNS.evidence);
     if (!aud && !ev.length) return { none: true };
-    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
+    const acc = await access(url); if (!acc.key) return noKey(acc);
     const out = { domain: acc.domain, path: acc.path };
     if (aud) { const k = `aud:${acc.domain}${acc.path}:${aud.id}@${aud.ref}`; const { [k]: kept } = await chrome.storage.local.get(k);
       if (kept?.data && Date.now() - kept.at < DAY) out.audiences = { skill: pub(aud), data: kept.data, kept: true };
@@ -92,7 +108,7 @@ export function createOps({ apiBase, session, config, confirm = null }) {
     return out; }
   // friction on this page: its bundles read here (the last day, a week, a month: until there are enough views), named from the page itself
   async function friction({ url }, progress, tab) {
-    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; return frictionRead(acc, progress, tab); }
+    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; return frictionRead(acc, progress, tab); } // (friction is the browser's read alone)
   async function frictionRead(acc, progress, tab) {
     const k = `fr:${acc.domain}${acc.path}`; const { [k]: kept } = await chrome.storage.local.get(k); if (kept?.findings && Date.now() - kept.at < DAY) return { ...kept, kept: true };
     const ep = await endpoint(); const f = asResponse(bundleFetch(acc, ep)); let views = []; let days = 30;
@@ -118,15 +134,15 @@ export function createOps({ apiBase, session, config, confirm = null }) {
     const { [PACKS]: index = [] } = await chrome.storage.local.get(PACKS); const keep = [k, ...index.filter((x) => x !== k)]; await chrome.storage.local.remove(keep.slice(4));
     await chrome.storage.local.set({ [k]: { at: Date.now(), pack: r.value.pack }, [PACKS]: keep.slice(0, 4) }); return { pack: r.value.pack }; }
   // Fix the page: the read itself (the overlay places the views on the page)
-  async function pack({ url, force }, progress) { const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) }; return packRead(acc, { force }, progress); }
+  async function pack({ url, force }, progress) { const acc = await access(url); if (!acc.key) return noKey(acc); return packRead(acc, { force }, progress); }
   // the board's Usage data panel: the data view, in the order the page has its blocks
-  async function data({ url, force, blocks }, progress) { const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
+  async function data({ url, force, blocks }, progress) { const acc = await access(url); if (!acc.key) return noKey(acc);
     const r = await packRead(acc, { force }, progress); if (!r.pack) return r;
     return { data: { ...SG.dataView(r.pack, { blocks }), source: { domain: acc.domain, path: acc.path } } }; }
   // a probe read here (docs/MEASURES.md): the bundles of where its version is visited, from when it went live (else the last 30 days), or of
   // the pages that use its block (paths, the same site); only its counts go back, the server makes them an outcome (measures/keep)
   async function measure({ url, probe, since, paths }, progress) { const p = MS.probeChecked(probe); if (!p) return { error: 'No such probe.' };
-    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain, ...(acc.error ? { error: acc.error } : {}) };
+    const acc = await access(url); if (!acc.key) return noKey(acc);
     const ep = await endpoint(); const many = paths.length ? new Set(paths.map((x) => OP.samePath(x))) : null; const here = many ? (x) => many.has(OP.samePath(x)) : OP.pageMatch(acc);
     const start = since ? new Date(since) : new Date(Date.now() - 30 * DAY); const end = new Date(); const days = Math.max(1, Math.round((end - start) / DAY));
     try { const r = await O.loadBundles({ domain: acc.domain, domainKey: HELD, start, end, granularity: days <= 3 ? 'hour' : 'day', checkpoints: ['enter', 'click', 'viewblock'], fetch: asResponse(bundleFetch(acc, ep, here)), endpoint: ep,
@@ -154,7 +170,7 @@ export function createOps({ apiBase, session, config, confirm = null }) {
   // production paths as the page's own is mapped), read here with the key, their views counted per page, the 30 most viewed kept, and the
   // block's friction summed over them. Only the block's pages' views go back into the read; only findings and counts go to the overlay
   async function blockEvidence({ url, block, paths }, progress) { if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(String(block || ''))) return { error: 'A block, by its name.' };
-    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain };
+    const acc = await access(url); if (!acc.key) return { nokey: true, domain: acc.domain }; // (the overlay then has the server read it, when it holds a copy)
     const copyOf = BE.livePaths(new URL(url).pathname, acc.path, paths); if (!copyOf.size) return { findings: [], nearby: [], pages: [], views: {} };
     const ep = await endpoint(); const here = (p) => copyOf.has(BE.pathOfView({ url: `https://${acc.domain}${p}` })); const f = asResponse(bundleFetch(acc, ep, here)); let views = []; let days = 30;
     // (the last day first, then a week, then the month, until there are enough views: a site with heavy traffic has them in a day, and a
@@ -163,7 +179,7 @@ export function createOps({ apiBase, session, config, confirm = null }) {
         onProgress: (d, t) => progress?.({ text: `Reading how visitors use the ${block} block… ${d}/${t} hours` }) }); views = r.bundles; days = n; if (views.length >= 300) break; } }
     catch (e) { return { error: e?.status === 403 ? 'The usage data key no longer works for this site.' : String(e?.message || e).slice(0, 200) }; }
     return BE.blockRead(views, { block, domain: acc.domain, copyOf, days, at: new Date().toISOString() }); }
-  const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, ...writes.ops };
+  const OPS = { evidence, friction, crawl, design, pack, data, blockEvidence, measure, keyState, ...writes.ops };
   // what else an operation takes from the overlay, checked: read again (force), the page's blocks in its order; a probe, since when, which pages
   const argsOf = (op) => ({ force: op.force === true, blocks: (Array.isArray(op.blocks) ? op.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60),
     probe: op.probe && typeof op.probe === 'object' && JSON.stringify(op.probe).length < 4000 ? op.probe : null, since: /^\d{4}-\d\d-\d\d/.test(op.since || '') ? String(op.since).slice(0, 40) : '',
@@ -176,5 +192,5 @@ export function createOps({ apiBase, session, config, confirm = null }) {
       const progress = (ev) => port.postMessage({ id, ev: JSON.stringify({ type: 'progress', ...ev }) });
       port.postMessage({ id, done: true, result: await OPS[op.name]({ ...(WRITE_OPS.has(op.name) ? writes.argsOf(op) : argsOf(op)), url: u.href }, progress, tab, port.sender?.frameId || 0) }); }
     catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } }
-  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD, writes };
+  return { handle, ...OPS, runSkill, frictionRead, packRead, access, bundleFetch, HELD, writes, keys };
 }

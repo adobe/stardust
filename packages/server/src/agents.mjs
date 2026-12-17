@@ -97,7 +97,7 @@ function allowed(texts) { const out = new Set(); for (const s of texts) for (con
 const unchecked = (note, ok) => [...String(note).matchAll(/\d+(?:[.,]\d+)*/g)].map((m) => m[0]).filter((x) => !ok.has(String(Number(x.replace(/,/g, '')))) && !ok.has(x.replace(/,/g, '')));
 
 // stream: {type:'tool', label} · {type:'progress', done, total} · {type:'thinking'} · then {type:'answer', note, unchecked}
-export async function* optelAgent(ctx, { domain, path, hourly, text, thread, here }) {
+export async function* optelAgent(ctx, { url, given = false, domain, path, hourly, text, thread, here }) {
   let site = null; const seen = [JSON.stringify(thread.entries || [])];
   const messages = [{ role: 'user', content: `The designer is on ${path} (site ${domain}).\n\nThread so far:\n${(thread.entries || []).map((e) => `${e.author}: ${e.text}`).join('\n') || '(empty)'}\n\nDesigner now asks: ${text}` }];
   for (let turn = 0; turn < 6; turn += 1) {
@@ -110,7 +110,7 @@ export async function* optelAgent(ctx, { domain, path, hourly, text, thread, her
     const results = [];
     for (const c of calls) {
       yield { type: 'tool', label: LABEL[c.name] || c.name };
-      if (c.name !== 'this_page' && !site) { for await (const ev of siteRead(ctx, { domain, hourly }).stream) { if (ev.type === 'progress') yield ev; else if (ev.type === 'site') site = ev.site; else if (ev.type === 'error') { yield { type: 'answer', note: ev.message === 'nokey' ? 'I need the domain key for this site to read beyond this page.' : ev.message, unchecked: [] }; return; } } }
+      if (c.name !== 'this_page' && !site) { for await (const ev of siteRead(ctx, { url, given, domain, hourly }).stream) { if (ev.type === 'progress') yield ev; else if (ev.type === 'site') site = ev.site; else if (ev.type === 'error') { yield { type: 'answer', note: ev.message === 'nokey' ? 'I need the domain key for this site to read beyond this page.' : ev.message, unchecked: [] }; return; } } }
       const r = JSON.stringify(runTool(c.name, c.input || {}, { site, here, path })).slice(0, 20000); seen.push(r);
       results.push({ type: 'tool_result', tool_use_id: c.id, content: r });
     }

@@ -45,6 +45,16 @@ $('siteAdd').onclick = async () => { let v = $('site').value.trim(); if (v && !/
   if (!k) { $('siteSay').textContent = 'That is not a site\'s address.'; return; }
   const { always: a = {} } = await chrome.storage.local.get('always'); await chrome.storage.local.set({ always: { ...a, [k]: a[k] || { at: new Date().toISOString() } } }); $('site').value = ''; };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.always) sites(); }); sites();
+// "Usage data keys" (keys.js): the keys kept in this browser, by production domain, each with Remove (never shown); and where a site's
+// pages read their data when it is not their own address, each with Remove
+async function usage() { const { optelKeys = {}, optelFrom = {} } = await chrome.storage.local.get(['optelKeys', 'optelFrom']);
+  const rows = (box, names, label, title, drop) => { box.replaceChildren(); if (!names.length) { const p = document.createElement('p'); p.style.cssText = 'color:#6e6e73;margin:0'; p.textContent = 'None yet.'; box.appendChild(p); }
+    for (const k of names) { const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:3px 0'; row.dataset.k = k;
+      const name = document.createElement('span'); name.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; name.textContent = label(k); name.title = title(k);
+      const rm = document.createElement('button'); rm.textContent = 'Remove'; rm.style.cssText = 'padding:2px 10px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit'; rm.onclick = () => drop(k); row.append(name, rm); box.appendChild(row); } };
+  rows($('keys'), Object.keys(optelKeys).sort(), (d) => d, (d) => `kept since ${String(optelKeys[d]?.at || '').slice(0, 10)}`, async (d) => { const { optelKeys: k = {} } = await chrome.storage.local.get('optelKeys'); const next = { ...k }; delete next[d]; await chrome.storage.local.set({ optelKeys: next }); });
+  rows($('froms'), Object.keys(optelFrom).sort(), (s) => `${siteLabel(s)} reads ${optelFrom[s]?.domain || ''}`, (s) => Object.entries(optelFrom[s]?.paths || {}).map(([a, b]) => `${a} reads ${b}`).join(', ') || 'each page at its own path', async (s) => { const { optelFrom: f = {} } = await chrome.storage.local.get('optelFrom'); const next = { ...f }; delete next[s]; await chrome.storage.local.set({ optelFrom: next }); }); }
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && (ch.optelKeys || ch.optelFrom)) usage(); }); usage();
 // "What Stardust keeps of you": everything of the person's across sites, exported and deleted from here only. The background never forwards
 // these two calls for a page (gate.js): this page is the extension's own, and asks the server itself with the session
 const say = (t, bad) => { $('yoursSay').style.color = bad ? '#d93025' : '#6e6e73'; $('yoursSay').textContent = t; };
