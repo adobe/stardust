@@ -12,6 +12,7 @@
 // OpTel decides the issues of a page from its measured numbers (model call). Input: facts + per-section numbers measured
 // by the overlay on the page's own layout. Output: issues with status, words and a probe each; figures are checked.
 import { params } from './models.mjs';
+import { stable } from './cache.mjs';
 
 const SYSTEM = `You are Real Usage Data, the site's memory: you read a page through its real visitors (sampled page views). Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. A designer will redesign the page from what you say, in the site's own design, by moving and regrouping its sections. Tell them, section by section, what works and what does not, for the device most visitors use.
 
@@ -102,7 +103,7 @@ export function issuesRun(ctx, input) {
   return { stream: (async function* () {
     const t0 = Date.now(); let out = '';
     try {
-      const stream = ctx.llm.messages.stream({ ...params(ctx, 'optel.issues'), system: input.facts.source ? SYSTEM + REPLACES : SYSTEM, messages: [{ role: 'user', content: userMessage(input) }] }, { restart: true });
+      const stream = ctx.llm.messages.stream({ ...params(ctx, 'optel.issues'), system: input.facts.source ? [stable(SYSTEM), stable(REPLACES)] : [stable(SYSTEM)], messages: [{ role: 'user', content: userMessage(input) }] }, { restart: true });
       for await (const e of stream) { if (e.type === 'restart') out = ''; if (e.type !== 'content_block_delta') continue; if (e.delta.type === 'thinking_delta') yield { type: 'thinking', text: e.delta.thinking }; else if (e.delta.type === 'text_delta') out += e.delta.text; }
     } catch (e) { yield { type: 'error', message: String(e?.message || e).slice(0, 300) }; return; }
     const parsed = parseIssues(out);

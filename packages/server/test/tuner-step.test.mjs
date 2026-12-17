@@ -11,6 +11,7 @@
  */
 // The tuner step (handlers.mjs tunerStep), reached the way the server reaches it: the `reply` route's stream, with a stub model.
 // The stub answers the reply (messages.stream), the tuner call and the memory record (messages.create, told apart by their system prompt).
+import { systemText } from '../src/cache.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCtx, post, seedThread, stored, quiet, MODEL_OPS, TUNERS, THREADS_KEY } from './helpers.mjs';
@@ -28,7 +29,7 @@ const LINE = { label: 'Line height', selector: '.ev-hero h1', property: 'line-he
 function stubLlm({ answer = ANSWER, tuners }) { const calls = { stream: 0, tuners: 0, memory: 0, other: 0 };
   return { calls, providers: { claude: { via: 'stub' } }, messages: {
     stream() { calls.stream += 1; return { async* [Symbol.asyncIterator]() { for (const part of [answer.slice(0, 20), answer.slice(20)]) yield { type: 'content_block_delta', delta: { type: 'text_delta', text: part } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; },
-    async create(p) { const sys = typeof p.system === 'string' ? p.system : '';
+    async create(p) { const sys = systemText(p.system);
       if (/^You pick the hand controls \(tuners\)/.test(sys)) { calls.tuners += 1; calls.tunerRequest = p; return tuners(p); }
       if (/"changes"|ruledOut/.test(sys)) { calls.memory += 1; return text('{"target":"the title","changes":[],"ruledOut":[],"prefs":[],"open":""}'); }
       calls.other += 1; throw new Error('a model call the test did not expect'); } } }; }

@@ -12,6 +12,7 @@
 // The model (models.mjs says which per task) as the designer's hands: a reply in a thread becomes an answer, a DOM patch, or an impact estimate.
 // Streams {type:'thinking'|'text'|'done'|'error'} events; the caller parses the final text into parts.
 import { params } from './models.mjs';
+import { stable, stableEnd, stableSystem } from './cache.mjs';
 import { MEMORY_RULES } from './memory.mjs';
 
 const PATCH_RULES = `A patch is JSON: {"ops":[...]} with these ops only:
@@ -68,11 +69,14 @@ ${LOOKS_MANY}
 - A colour or spacing request changes the variable the rules use (the field's --ground, a button's background) rather than every rule that uses it; when no variable carries it, the shared class does (.btn:not(.btn-ghost)).
 - The site's shared styles as the page has them are in the message: build on them, and name the variable they define (a var() must be one of the page's custom properties).` };
 
-export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false }) => [
-  { type: 'text', text: `You are Stardust, the design agent: the hands of a senior designer, working on ${pageName}. The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
+// The instructions, in the order of what changes least (cache.mjs): first what is the same for every page of every site, marked; then the
+// page's own (its name, who it is read for, the memory's rules, the site's design system, the design it was built in), marked where it
+// ends; then what this request chose (how far it reaches, the canvas, references, files), marked too. A request on the same page reads the
+// first two from cache whatever it chose; the next one in the same thread usually all three.
+export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false }) => { const text = (t) => ({ type: 'text', text: t });
+  const always = stable(`You are Stardust, the design agent: the hands of a senior designer, working on a page of their site (named below). The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
-${audience ? `The page is being read for: ${audience}.` : ''}
 
 What the designer may ask, and what you do:
 - A question about the design (why it looks so, what would work better, how to fix an issue Real Usage Data raised): answer in the note, no patch.
@@ -107,16 +111,17 @@ ${tools ? ANSWER_TOOLS : `Answer with these parts, in this order, and nothing el
 <replaces>c1 c2</replaces>   (only with a patch that takes the place of earlier changes of yours in this thread, by their ids; omit otherwise)
 <suggest>the designer's next reply, at most 4 words; alternatives separated by |</suggest>   (usually omit)
 
-Suggest only when the next step is unmistakable: you described a change without making it → "Do it". Add an alternative only when it is just as clear and short. When in doubt, omit.`}` },
-  ...(reach?.level === 'block' && reach.block ? [{ type: 'text', text: REACH.block(reach.block) }] : reach?.level === 'variant' && reach.block ? [{ type: 'text', text: REACH.variant(reach.block, reach.classes || []) }] : reach?.level === 'new' && reach.block ? [{ type: 'text', text: REACH.new(reach.block, reach.classes || [], looks) }] : reach?.level === 'style' ? [{ type: 'text', text: REACH.style }] : []),
-  ...(canvas && reach?.level !== 'new' ? [{ type: 'text', text: REACH.canvas(canvas, looks) }] : []),
-  ...(infuse ? [{ type: 'text', text: INFUSE(infuse, !!design) }] : []),
-  ...(attach ? [{ type: 'text', text: ATTACH(attach) }] : []),
-  ...(memory ? [{ type: 'text', text: MEMORY_RULES }] : []),
-  // the site's own design system (design/, GENERATION.md C1): its rules, tokens and the target block's contract
-  ...(designSystem ? [{ type: 'text', text: designSystem }] : []),
-  ...(design ? [{ type: 'text', text: `This page is a redesign you made in the design system "${design.name}". Every change stays in it: its palette roles, type, spacing and its signature. Unless the designer asks to break it, a change uses the system's own classes and tokens (read them in the target's CSS) and keeps the signature where the system puts it.\n\n${design.brief}` }] : []),
-];
+Suggest only when the next step is unmistakable: you described a change without making it → "Do it". Add an alternative only when it is just as clear and short. When in doubt, omit.`}`);
+  const page = [text(`The page you are working on: ${pageName}.${audience ? ` The page is being read for: ${audience}.` : ''}`),
+    ...(memory ? [text(MEMORY_RULES)] : []),
+    // the site's own design system (design/, GENERATION.md C1): its rules, tokens and the target block's contract
+    ...(designSystem ? [text(designSystem)] : []),
+    ...(design ? [text(`This page is a redesign you made in the design system "${design.name}". Every change stays in it: its palette roles, type, spacing and its signature. Unless the designer asks to break it, a change uses the system's own classes and tokens (read them in the target's CSS) and keeps the signature where the system puts it.\n\n${design.brief}`)] : [])];
+  const chosen = [...(reach?.level === 'block' && reach.block ? [text(REACH.block(reach.block))] : reach?.level === 'variant' && reach.block ? [text(REACH.variant(reach.block, reach.classes || []))] : reach?.level === 'new' && reach.block ? [text(REACH.new(reach.block, reach.classes || [], looks))] : reach?.level === 'style' ? [text(REACH.style)] : []),
+    ...(canvas && reach?.level !== 'new' ? [text(REACH.canvas(canvas, looks))] : []),
+    ...(infuse ? [text(INFUSE(infuse, !!design))] : []),
+    ...(attach ? [text(ATTACH(attach))] : [])];
+  return [always, ...stableEnd(page), ...stableEnd(chosen)]; };
 
 // Files the designer attached to the message (the card's +): material for the request, used the way their words say.
 const ATTACH = (n) => `The designer attached ${n === 1 ? 'a file' : `${n} files`} to this message (a picture, a PDF or text); ${n === 1 ? 'it comes' : 'they come'} first in the message. Use ${n === 1 ? 'it' : 'them'} the way their words say: a picture can be a look to match, a sketch of a layout or an image to put on the page (with the URL given for it); a document can be a brief, content or rules to follow. With no words, a picture is a look to bring to the target and a document is a brief for it. Take only what the file holds: never invent its content.`;
@@ -145,10 +150,18 @@ export function given({ target, map }) {
     '- nothing else of the page\'s code: the CSS and scripts of other sections and blocks were not sent'].join('\n');
 }
 
-export function userMessage({ thread, reply, target, region, lessons, candidate, map, elsewhere, repair, reach, mine, canvas = null }) {
+// The designer's request with what the model needs of the page. As one text (the engine's input), or with code: true as two: `code`, the
+// page's own code that is the same from one request in a thread to the next (the blocks' scripts and the sections' CSS as the site serves
+// them, the page's custom properties), which the single call sends first and marks (cache.mjs), and `rest`, everything that changes (the
+// thread, the request, the page as it is now). `code` is null when the page gave none of it.
+export function userMessage({ thread, reply, target, region, lessons, candidate, map, elsewhere, repair, reach, mine, canvas = null, code = false }) {
   const WHO = { designer: 'Designer', optel: 'Real Usage Data (the site\'s memory, real visitor data)', stardust: 'Stardust (you)', memory: 'Real Usage Data' };
   const hist = (thread.entries || []).map((e) => `${WHO[e.author] || e.author}: ${e.text}`).join('\n');
-  return [`Thread so far:\n${hist}`, `Designer now says: ${reply}`,
+  const scripts = map?.scripts?.length ? `The scripts of the blocks in those sections (each block's own module, as the site serves it):\n${map.scripts.map((x) => `\`${x.block}\`${x.cut ? ' (cut for length)' : ''}:\n\`\`\`js\n${x.js}\n\`\`\``).join('\n')}` : '';
+  const css = map?.css ? `CSS for those sections (the site's own, without your changes):\n\`\`\`css\n${map.css}\n\`\`\`` : '';
+  const vars = target.vars ? `The page's CSS custom properties, as they resolve on its root. A var() in a change uses one of these names exactly (a design brief's token names can differ from them):\n\`\`\`css\n${target.vars}\n\`\`\`` : '';
+  const stableCode = code && (scripts || css || vars) ? ['The code of the pinned element\'s section and its neighbours, and of the page (their HTML as rendered now comes further down, with the request):', scripts, css, vars].filter(Boolean).join('\n\n') : null;
+  const rest = [`Thread so far:\n${hist}`, `Designer now says: ${reply}`,
     repair ? `Your first change for this request was applied and checked on the page, and the check found:\n${repair.findings.map((f) => `- ${f}`).join('\n')}\nIt has been taken off the page: the page below is as it was before it. Its note was "${repair.note}" and its patch:\n${JSON.stringify(repair.ops).slice(0, 4000)}\nMake the change again so it does what the designer asked without these problems, using the page map's wiring. If it cannot work on this page as asked, say why in one sentence and ask, no patch.` : '',
     region ? `What the memory knows about this region (${region.id}): ${region.intent || ''} ${region.abstainStatement || region.howItBehaved || ''}`.trim() : '',
     lessons?.length ? `Lessons cited:\n${lessons.map((l) => `- ${l.id}: ${l.statement}`).join('\n')}` : '',
@@ -160,12 +173,13 @@ export function userMessage({ thread, reply, target, region, lessons, candidate,
     reach?.css && /^(block|variant|new)$/.test(reach.level) ? `The whole CSS of the ${reach.block} block, as the page has it (every rule that names .${reach.block}); your rules add to it:\n\`\`\`css\n${reach.css}\n\`\`\`` : '',
     canvas?.css && !(reach?.css && /^(block|variant|new)$/.test(reach.level)) ? `The whole CSS of the ${canvas.block} block, as the page has it (every rule that names .${canvas.block}); a new look adds to it:\n\`\`\`css\n${canvas.css}\n\`\`\`` : '',
     reach?.css && reach.level === 'style' ? `The site's shared styles, as the page has them (the rules not tied to any block: variables, sections, default content, shared classes); your rules add to them:\n\`\`\`css\n${reach.css}\n\`\`\`` : '',
-    target.vars ? `The page's CSS custom properties, as they resolve on its root. A var() in a change uses one of these names exactly (a design brief's token names can differ from them):\n\`\`\`css\n${target.vars}\n\`\`\`` : '',
+    code ? '' : vars,
     map?.outline ? `The whole page, top to bottom (sections with selectors, blocks, headings, position in px):\n${map.outline}` : '',
     map?.near?.length ? `The pinned element's section and its neighbours, as rendered now:\n${map.near.map((n) => `\`${n.selector}\`:\n\`\`\`html\n${n.html}\n\`\`\``).join('\n')}` : '',
-    map?.css ? `CSS for those sections (the site's own, without your changes):\n\`\`\`css\n${map.css}\n\`\`\`` : '',
-    map?.scripts?.length ? `The scripts of the blocks in those sections (each block's own module, as the site serves it):\n${map.scripts.map((x) => `\`${x.block}\`${x.cut ? ' (cut for length)' : ''}:\n\`\`\`js\n${x.js}\n\`\`\``).join('\n')}` : '',
+    code ? '' : css,
+    code ? '' : scripts,
     given({ target, map })].filter(Boolean).join('\n\n');
+  return code ? { code: stableCode, rest } : rest;
 }
 
 export const impactMessage = ({ note, patch, region, lessons, audienceLine }) => `A change was just made on the page: ${note}\nPatch: ${JSON.stringify(patch).slice(0, 4000)}\n\nRegion reading: ${region ? `${region.id}: ${region.howItBehaved || ''} ${region.abstainStatement || ''}` : 'none'}\n${audienceLine || ''}\nLessons:\n${(lessons || []).map((l) => `- ${l.id}: ${l.statement}`).join('\n')}\n\nEstimate the effect on visitor behaviour from the lessons only. If the site has no precedent for this pattern, say so and name what to measure. Answer with:\n<note>at most 25 words, number first when you have one, then the sentence; say "estimated" or "no precedent"</note>`;
@@ -259,7 +273,7 @@ export async function tunersFor(ctx, { text, note, ops, target, reach, only }) {
     only ? 'No change was made: the designer asked for tuners only (or the answer needed no change). Offer the properties their words name.' : `The change, as patch ops:\n${JSON.stringify(ops || []).slice(0, 6000)}`,
     reach?.level === 'block' && reach.block ? `Reach: every ${reach.block} block on the site. Selectors start at .${reach.block} (no section, position or id).` : reach?.level === 'variant' && reach.block ? `Reach: the ${reach.block} blocks with ${(reach.classes || []).map((c) => `.${c}`).join('')} only. Selectors start at .${reach.block}${(reach.classes || []).map((c) => `.${c}`).join('')}.` : reach?.level === 'style' ? 'Reach: the site\'s shared styles on every page. Global selectors only (root variables, default content, shared classes).' : '',
     `Pinned element (${target?.selector || ''}):\n\`\`\`html\n${String(target?.html || '').slice(0, 8000)}\n\`\`\``, target?.css ? `CSS that applies to it now:\n\`\`\`css\n${String(target.css).slice(0, 4000)}\n\`\`\`` : ''].filter(Boolean).join('\n\n');
-  const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.tuners'), system: TUNERS_SYSTEM, messages: [{ role: 'user', content: user }] });
+  const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.tuners'), system: stableSystem(TUNERS_SYSTEM), messages: [{ role: 'user', content: user }] });
   const out = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim(); const i = out.indexOf('{'), k = out.lastIndexOf('}'); let j = null; try { j = JSON.parse(out.slice(i, k + 1)); } catch { j = parseJson(i >= 0 ? out.slice(i).replace(/```$/, '') : out); }
   if (!j || typeof j !== 'object' || (!Array.isArray(j.tuners) && typeof j.none !== 'string')) throw new Error('the tuner answer could not be read'); const dropped = []; // an unreadable answer is a failure said as one, not "nothing to tune"
   const tuners = tunerList(j?.tuners, 6, dropped); const none = typeof j?.none === 'string' ? j.none.slice(0, 160) : '';

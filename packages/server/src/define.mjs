@@ -30,11 +30,21 @@ export const MAX_OPPORTUNITIES = 8;
 // an opportunity's id: where and for whom (the same page read again gives the same ids, so a declined one stays declined)
 export const opportunityId = (pid, block, who) => intentId('opportunity', pid, block || 'page', who || 'everyone');
 
+// A block's reach (a usage read's finding: how many views saw it, how many the block above it) is an opportunity only where most visitors
+// stop: a block seen by far fewer views than the one above it. A block most views see, the first block, one whose reach is not recorded:
+// what the page is, not something to change
+export const CLIFF = 0.25;
+const figure = (f, name) => f.numbers?.find((n) => n.name === name && !n.label)?.value;
+const cliffOf = (f) => { if (f.kind !== 'reach' || f.source?.kind !== 'optel') return null; const saw = share(figure(f, 'saw')); const above = share(figure(f, 'saw the block above')); if (saw == null || above == null || above - saw < CLIFF) return null;
+  return { saw, above, drop: +(above - saw).toFixed(3), least: f.strength === 'estimated' }; };
+const justReach = (f) => f.kind === 'reach' && f.source?.kind === 'optel' && !cliffOf(f);
 // what an opportunity's findings ask for, as an intent in plain words (the creator rewords it)
 function intentWords(fs, block, who) {
-  const m = fs.find((f) => f.measure)?.measure; const where = block ? `the ${block} block` : 'the page'; const them = who ? who.toLowerCase().replace(/^visitors /, 'visitors ') : 'visitors';
+  const m = fs.find((f) => f.measure)?.measure; const text = fs.map((f) => f.where?.text).find(Boolean); const where = block ? `the ${block} block${text ? ` ("${clip(text, 60)}")` : ''}` : 'the page'; const them = who ? who.toLowerCase().replace(/^visitors /, 'visitors ') : 'visitors';
   if (m?.kind === 'nowhere') return `Clicks in ${where} reach where ${them} meant to go, instead of going nowhere (${m.target || 'its parts'}).`;
   if (m?.kind === 'clicks-to') return `More of ${where}'s clicks${m.device === 'mobile' ? ' on phones' : ''} reach ${m.target || 'its link'}.`;
+  const cliff = fs.map(cliffOf).find(Boolean);
+  if (cliff) return `More ${them} get as far as ${where}: ${cliff.least ? 'at least ' : ''}${pct(cliff.saw)}% do today, ${pct(cliff.above)}% see the block above it.`;
   if (m?.kind === 'fold' || m?.kind === 'reach' || m?.kind === 'after') return `More ${them} see ${where}.`;
   const f = fs[0]; if (!f) return '';
   if (f.kind === 'audience') return `${who || 'This group'} find what they came for on this page${f.numbers?.find((n) => n.name === 'reach its goal')?.target ? ` (${f.numbers.find((n) => n.name === 'reach its goal').target})` : ''}.`;
@@ -46,7 +56,7 @@ function intentWords(fs, block, who) {
 // (with no traffic read, the page's sample is the largest any of its findings counted)
 function sizeOf(fs, traffic, widest = null) {
   const views = traffic?.numbers?.find((n) => n.name === 'views'); const total = views?.value ?? null; const sampled = views?.sampled ?? widest;
-  const who = fs.map((f) => share(f.who?.share)).find((x) => x != null); const reach = fs.find((f) => f.kind === 'reach')?.numbers?.find((n) => n.name === 'saw')?.value;
+  const who = fs.map((f) => share(f.who?.share)).find((x) => x != null); const cliff = fs.map(cliffOf).find(Boolean); const reach = cliff ? cliff.drop : fs.find((f) => f.kind === 'reach')?.numbers?.find((n) => n.name === 'saw')?.value;
   const m = fs.find((f) => f.measure?.sampled)?.measure; const bySample = m && sampled ? Math.min(1, m.sampled / sampled) : null;
   const visits = who ?? share(reach) ?? bySample ?? null;
   return { visits, ...(visits != null && total ? { views: Math.round(visits * total) } : {}), pages: 1 };
@@ -60,14 +70,17 @@ export function opportunitiesOf(findings = [], { pid = '', page = '/', outcomes 
   const all = (findings || []).filter(Boolean); const traffic = all.find((f) => f.kind === 'traffic'); const widest = Math.max(0, ...all.map((f) => Number(f.measure?.sampled) || 0)) || null;
   const declined = new Set(intents.filter((i) => i.status === 'declined').map((i) => i.id)); const chosen = new Set(intents.filter((i) => i.status === 'chosen' || i.status === 'done').map((i) => i.id));
   const groups = new Map();
-  for (const f of all) { if (CONTEXT.has(f.kind)) continue; const block = f.where?.block || f.measure?.locate?.block || ''; const who = f.who?.label || '';
+  // (a reading with nothing in it, a block nobody is recorded to have seen or clicked, is not proposed)
+  const empty = (f) => f.kind === 'reach' && !(f.numbers || []).some((n) => Number(n.value) > 0);
+  for (const f of all) { if (CONTEXT.has(f.kind) || empty(f)) continue; const block = f.where?.block || f.measure?.locate?.block || ''; const who = f.who?.label || '';
     // a finding about a group with no place (an audience) is its group's; one about a place with no group, everyone's there
     const k = `${block}\u0000${who}`; if (!groups.has(k)) groups.set(k, { block, who, fs: [] }); groups.get(k).fs.push(f); }
   const out = [];
-  for (const { block, who, fs } of groups.values()) { const id = opportunityId(pid, block, who); if (declined.has(id)) continue;
+  for (const { block, who, fs } of groups.values()) { const id = opportunityId(pid, block, who); if (declined.has(id) || fs.every(justReach)) continue;
     const ordered = [...fs].sort((a, b) => (STRENGTH[b.strength] || 0) - (STRENGTH[a.strength] || 0)); const best = ordered[0];
     const m = ordered.find((f) => f.measure)?.measure; const size = sizeOf(ordered, traffic, widest);
-    out.push({ id, says: intentWords(ordered, block, who), where: { page, ...(block ? { block } : {}) }, ...(who ? { who: { label: who, ...(size.visits != null && fs.some((f) => f.who?.share != null) ? { share: size.visits } : {}) } } : {}),
+    const at = ordered.find((f) => f.where?.text || f.where?.selector)?.where || {};
+    out.push({ id, says: intentWords(ordered, block, who), where: { page, ...(block ? { block } : {}), ...(at.text ? { text: clip(at.text, 120) } : {}), ...(at.selector ? { selector: clip(at.selector, 300) } : {}) }, ...(who ? { who: { label: who, ...(size.visits != null && fs.some((f) => f.who?.share != null) ? { share: size.visits } : {}) } } : {}),
       findings: ordered.slice(0, 6).map((f) => ({ id: f.id, kind: f.kind, says: clip(f.says, 240), strength: f.strength })), strength: best.strength,
       baseline: m ? { label: probeLabel({ kind: m.kind, locate: m.locate || {}, target: m.target, device: m.device }), now: share(m.now), measure: m } : null, size, reach: 'page',
       ...(chosen.has(id) ? { chosen: true } : {}),
@@ -86,4 +99,4 @@ export function decideOf(chosen = []) {
     text: `Make ${Math.min(6, list.length)} variants, one for each of these intents (competing intents, each tried against the original):\n${list.slice(0, 6).map((c, i) => `${i + 1}. ${c.says}`).join('\n')}` };
 }
 // an opportunity's line for people: who and where, strength, baseline, size
-export const opportunityLine = (o) => [o.who?.label, o.where?.block ? `the ${o.where.block} block` : 'the page', o.strength, o.baseline?.now != null ? `${o.baseline.label}: ${pct(o.baseline.now)}% today` : null, o.size?.visits != null ? `about ${pct(o.size.visits)}% of visits` : null].filter(Boolean).join(' · ');
+export const opportunityLine = (o) => [o.who?.label, o.where?.block ? `the ${o.where.block} block${o.where.text ? ` ("${o.where.text}")` : ''}` : 'the page', o.strength, o.baseline?.now != null ? `${o.baseline.label}: ${pct(o.baseline.now)}% today` : null, o.size?.visits != null ? `about ${pct(o.size.visits)}% of visits` : null].filter(Boolean).join(' · ');
