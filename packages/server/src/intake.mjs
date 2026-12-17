@@ -92,7 +92,7 @@ export const RULES = [
   { id: 'new-block', says: 'A new block asked for: made on its board.',
     when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true }) },
   { id: 'named-block', says: 'One of the site\'s blocks named, with words for every page that uses it: a change of that block, on its board.',
-    when: (i, s, c) => !!namedBlock(i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.text, c.blocks) }) },
+    when: (i, s, c) => !!namedBlock(i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.text, c.blocks), named: true }) },
   { id: 'board-block', says: 'On a block\'s board, a request is about that block (its looks, its directions).',
     when: (i, s) => s.where === 'board-block', then: (i, s) => act('block', i, s, { block: s.selected?.name || null }) },
   { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',

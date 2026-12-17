@@ -1828,7 +1828,7 @@
     if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
     // an existing block named for every page that uses it: its own board, the request sent there (the block output); on that board already,
     // today's path takes it. A new block: a new block's board
-    if (a.output === 'block' && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
+    if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
       u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
     if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
     if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }

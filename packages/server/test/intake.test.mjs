@@ -39,7 +39,7 @@ const TABLE = [
   ['Make a new block comparing our plans', { where: 'page' }, 'act', 'block'],
   ['3 directions, bolder each time', { where: 'board-block', selected: { kind: 'block', name: 'cards' } }, 'act', 'block'],
   // an existing block named, for every page that uses it: that block's board (a new block stays new; without the reach words, the page)
-  ["Make the cards block's whole card clickable everywhere", { where: 'page' }, 'act', 'block', { block: 'cards', fresh: null }],
+  ["Make the cards block's whole card clickable everywhere", { where: 'page' }, 'act', 'block', { block: 'cards', named: true, fresh: null }],
   ['The discover-more block on every page: visitors tap its pictures and nothing happens', { where: 'board-page' }, 'act', 'block', { block: 'discover-more' }],
   ['Make the discover more block calmer wherever it is used', { where: 'page' }, 'act', 'block', { block: 'discover-more' }],
   ['Make a new block like the cards block, for every page', { where: 'page' }, 'act', 'block', { fresh: true, block: null }],
