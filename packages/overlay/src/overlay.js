@@ -750,7 +750,7 @@
 .npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px;max-height:min(240px,30vh);overflow-y:auto;flex:none}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
 .npdlg .np-done a{color:var(--sl-accent);font-weight:600}
 .npdlg .np-redesign{border-top:1px solid var(--sl-bar-line);padding-top:12px;display:flex;flex-direction:column;gap:8px}.npdlg .np-drafts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.npdlg .np-drafts>li{padding:8px 0;border-bottom:1px solid var(--sl-bar-line);display:flex;flex-direction:column;gap:6px}
-.npdlg .np-drafts>li>div:first-child{display:flex;flex-direction:column;gap:2px}.npdlg .np-drafts .np-acts{justify-content:flex-start}.npdlg .np-log button{padding:2px 8px;margin-left:6px}
+.npdlg .np-drafts>li>div:first-child{display:flex;flex-direction:column;gap:2px}.npdlg .np-drafts .np-acts{justify-content:flex-start}.npdlg .np-log button{padding:2px 8px;margin-left:6px}.npdlg .np-redesign label.np-path{flex:1}.npdlg .np-redesign label.np-path input{font:13px/1.4 -apple-system,BlinkMacSystemFont,"Inter",sans-serif}
 .xbox{position:fixed;pointer-events:none;border:1.5px solid #0d99ff;border-radius:2px;box-sizing:border-box}
 .xbox.soft{border-color:#0d99ffaa;background:#0d99ff12}.xbox.dashed{border-style:dashed}
 .xbox>.xtag{position:absolute;left:-1.5px;top:-20px;padding:2px 6px;border-radius:3px;background:#0a72c4;color:#fff;font:600 11px/14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
