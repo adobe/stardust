@@ -65,7 +65,7 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
   return timed(ctx, 'cleanOps:browser', () => { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > 200 || JSON.stringify(raw).length > 400000) return { error: 'the change is too large to keep' };
     const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
-import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
+import { madeBlock, directionArgs, sampleOf, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText } from './site-css.mjs';
 import { inventoryOf, readSiteSheets } from './design-inventory.mjs';
 import { foundationOf } from './foundation.mjs';
@@ -208,7 +208,7 @@ const versionAt = (url, body, v) => { const here = edsOf(String(url || '')); con
   return [name, name.trim()].some((n) => [siteVersionOf, siteVersionBefore].some((of) => is(of(here, clip(n, 80) || 'a changed page', page)))) && writtenAt(url, said.url, said.path) ? said : null; };
 // a look's or a block's plan on a block's board, as D4's plan says a change: its kind, and the findings it cites (only the run's own; none
 // with findings given: a design choice)
-const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
+const blockPlan = (args, doc) => { const kind = ['design', 'behaviour', 'block', 'direction'].includes(args.kind) ? args.kind : null; const have = new Set(doc?.findings || []);
   const cites = String(args.cites || '').split(/[,\s]+/).filter((x) => have.has(x)).slice(0, 8); return { ...(kind ? { kind } : {}), ...(have.size ? (cites.length ? { cites } : { choice: true }) : {}) }; };
 // a block's evidence read here (the fallback: no extension, or no key there, and this server holds the site's key): the same read as the
 // extension's (block-evidence.mjs: the site's hourly files newest first, each read as it comes, within a time that fits a run; blockRead on
@@ -422,6 +422,12 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t); return { text: 'Shown to the designer; a frame is set for it. Now make it.' }; }
     // a look of a block made in Stardust: added to that block (its CSS after the block's, marked with the look's name so a later layer takes its
     // place; the look declared in the block's contract), the rest of the block as it is: the model writes only the look
+    // a direction of the block (FEEDBACK F40): the block itself rewritten, made as a block of a name of its own while it is a draft (block.mjs:
+    // directionArgs), connected to the node it was asked from; spun off, a new block under the name the person gave it
+    let asDirection = null; if (kind === 'direction') { const cur = doc.newBlock ? (t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && !e.proposal.block.direction).at(-1)?.proposal.block || doc.made || null) : null; const seen = doc.newBlock ? cur?.name : doc.block;
+      if (!seen) return { text: 'There is no block here yet to make a direction of: make it first with make_block.' };
+      if (String(args.spin_off || '').trim()) { asDirection = { spun: seen }; kind = 'block'; args = { ...args, name: String(args.spin_off).trim() }; }
+      else { const d = directionArgs(args, { seen, of: cur?.direction?.of || doc.made?.direction?.of || seen }); if (d.error) return { text: `${d.error} Nothing was made.` }; asDirection = { of: d.of, slug: d.slug }; kind = 'block'; args = d.args; } }
     let asLook = null; if (kind === 'look' && doc.newBlock) { const cur = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).at(-1)?.proposal || (doc.made ? { block: doc.made, ops: [{ op: 'style', css: doc.made.css || '' }] } : null);
       if (!cur) return { text: 'There is no block here yet: make it first with make_block.' }; const b = cur.block; const cls = String(args.class || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
       if (!/^[a-z]/.test(cls) || cls === b.name || cls === 'default') return { text: `The look needs a class of its own: lowercase words joined by hyphens, not ${b.name} or default.` };
@@ -472,13 +478,13 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // what its plan said it would make and it does not show (a look or a new block)
       const missing = (planned?.changes || []).filter((c) => (c.kind === 'block' && c.name && !v.blocks.includes(c.name)) || ((c.kind === 'design' || c.kind === 'behaviour') && c.name && c.block && !plan.looked.some((x) => x.class === c.name && x.block === c.block))).map((c) => (c.kind === 'block' ? `the new block ${c.name}` : `the look ${c.name} on ${c.block}`));
       return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), blocks: ${d.blocks.join(', ') || 'none'}.${made.length ? ` Made in this run and shown in it: ${made.join('; ')}.` : ''}${planned ? '' : ' It is not in the plan: call plan with it first, or write it with a planned slug.'}${missing.length ? ` Its plan has ${missing.join(', ')}, which it does not show: put ${missing.length === 1 ? 'it' : 'them'} in its sections, or say why not.` : ''}${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
-    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && (!['newpage', 'variants'].includes(doc.kind) || e.proposal.block.name === args.name)); const p = await pack(doc);
+    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && ((!['newpage', 'variants'].includes(doc.kind) && !asDirection) || e.proposal.block.name === args.name)); const p = await pack(doc); // (a direction or a spin-off takes no other block's place: only an earlier version of itself)
       // a new page's new block says which of the site's blocks were looked at and why none fits (newpage.mjs): kept in its note, for the creator
       if (doc.kind === 'newpage' && !asLook) { const c = consideredOf(args.considered, doc.blocks || []); if (c.error) return { text: `${c.error} Nothing was made.` }; args = { ...args, note: c.note(args.note) }; }
       site = await siteCss(doc);
       const b = madeBlock(args, { site, defined: site || p ? definedOf(site, p) : null, only: asLook ? asLook.css : null, taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null, prev: (({ proposal: pp } = {}) => (pp ? { ...pp.block, css: (pp.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') } : null))(mine.at(-1)) }); if (b.error) return { text: b.error };
-      made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
-      if (doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
+      made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; if (asDirection?.of) made.direction = { of: asDirection.of, slug: asDirection.slug }; else if (asDirection?.spun) made.spun = { from: asDirection.spun }; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
+      if (!asDirection && doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
     // one of the site's blocks placed by the selection, in a section of its own (a document-level change: the save puts it in the document)
     else if (kind === 'place') { const name = String(args.block || ''); const p = await pack(doc); const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {})]);
       if (!BLOCK_NAME.test(name) || !known.has(name)) return { text: `"${clip(name, 40)}" is not one of the site's blocks (${[...known].slice(0, 30).join(', ') || 'none known'}): nothing was placed. When none fits, use new_block.` };
@@ -547,7 +553,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // lineage (elements.mjs): each made element names itself (node) and the element it was made from (from): the node selected on the board
     // when it was asked, else the block of a look, else the page a handed-over block was asked from (a new block made on its own board has none);
     // a block keeps the lineage it was first made with through its revisions, and a look of it its own
-    if (made) { const prev = same.filter((x) => x.proposal?.block).at(-1)?.proposal.block || (doc.made?.name === made.name ? doc.made : null); made.from = prev && 'from' in prev ? prev.from : (asLook ? null : nodeId(doc.from)) || (made.for ? lineage(null, { page: doc.url }) : null); }
+    if (made) { const prev = same.filter((x) => x.proposal?.block).at(-1)?.proposal.block || (doc.made?.name === made.name ? doc.made : null); made.from = prev && 'from' in prev ? prev.from : (asLook ? null : nodeId(doc.from)) || (made.for ? lineage(null, { page: doc.url }) : null); if (asDirection && !made.from) made.from = `block:${asDirection.of || asDirection.spun}`; }
     if (asLook) { const node = `look:${made.name}:${asLook.class}`; Object.assign(e, { node, from: keepFrom(threads, node, nodeId(doc.from) || `block:${made.name}`) }); }
     else if (made) Object.assign(e, { node: `block:${made.name}`, from: made.from });
     else if (reach?.look) { const node = `look:${reach.block}:${reach.look.class}`; Object.assign(e, { node, from: keepFrom(threads, node, doc.kind === 'variants' ? lineage(null, { page: doc.url }) : lineage(doc.from, { look: reach })) }); }
@@ -615,7 +621,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { recall: 'Remembering earlier work', read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_look: 'Planning a look', plan_variants: 'Planning the variants', find_content: 'Finding the site\'s content for it', read_sections: 'Reading another page of the site', read_block_examples: 'Reading how the site writes a block' };
+const TOOL_LABEL = { make_direction: 'Making a direction of the block', recall: 'Remembering earlier work', read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_look: 'Planning a look', plan_variants: 'Planning the variants', find_content: 'Finding the site\'s content for it', read_sections: 'Reading another page of the site', read_block_examples: 'Reading how the site writes a block' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';

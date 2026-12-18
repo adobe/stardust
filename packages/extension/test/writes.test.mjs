@@ -202,6 +202,17 @@ describe('the background\'s write operations', () => {
     assert.deepEqual((await run(writes({ fetch: async () => json({ error: 'no' }, 404) }), 'listVersions', {})).versions, [], 'no such folder');
     delete session.data.adobe; const none = await run(writes({ fetch: f }), 'listVersions', {}); assert.deepEqual(none.versions, []); assert.equal(none.code, 'no_token'); assert.equal(calls.length, 0, 'nothing asked without the sign-in'); });
 
+  test('a direction of a block (FEEDBACK F40): written as the block\'s own code on a branch of its own, its files shown as taking the block\'s place; another block\'s direction refused', async () => {
+    const w = writes(); const dir = { name: 'cards-editorial', title: 'Editorial', note: 'An editorial take.', css: '.cards-editorial { display: grid; }\n.cards-editorial .cards-item { margin: 0; }', js: 'export default function decorate(block) { block.dataset.d = "1"; }', contract: { title: 'Cards', looks: [{ name: 'default' }] }, sample: '<div class="cards-editorial"><div><div>One</div></div></div>', md: '# x\n', direction: { of: 'cards', slug: 'editorial' } };
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'hero', direction: dir } })).code, 'bad_plan', 'a direction of another block is no code of this one');
+    const c = await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', direction: dir, looks: [], revisions: [] } }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-cards-editorial');
+    const shown = said.at(-1).plan.code; assert.deepEqual(shown.files.sort(), ['blocks/cards/cards.css', 'blocks/cards/cards.js', 'design/components/cards.json', 'design/components/cards.md']);
+    assert.ok(shown.parts.every((x) => x.state === 'replaced')); assert.match(shown.parts.find((x) => x.path.endsWith('.css')).text, /^\.cards \{ display: grid; \}\n\.cards \.cards-item/, 'under the block\'s own name');
+    assert.equal((await run(w, 'writeCode', { grant: c.grant, blocks: [{ ...dir, css: '.cards-editorial { color: red; }' }] })).code, 'not_confirmed', 'only the direction the card showed');
+    const r = await run(w, 'writeCode', { grant: c.grant, blocks: [dir], looks: [], revisions: [] }); assert.equal(r.branch, 'sl-cards-editorial', JSON.stringify(r)); assert.ok(r.files.includes('blocks/cards/cards.js'));
+    const pr = await run(w, 'openPullRequest', { grant: c.grant, branch: r.branch, blocks: [dir], looks: [], revisions: [] }); assert.ok(pr.pr, JSON.stringify(pr));
+    assert.match(JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body).title, /editorial direction of cards/); });
+
   test('a block\'s own code: its branch named for the block, only its looks and revisions, its pull request; no document written', async () => {
     const w = writes(); const looks = [{ block: 'cards', class: 'tap-cards', css: '.cards.tap-cards li { cursor: pointer; }' }]; const revisions = [{ css: '.cards img { border-radius: 4px; }', note: 'Rounder' }];
     assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', looks: [{ ...looks[0], block: 'hero' }] } })).code, 'bad_plan', 'only the block\'s own looks');

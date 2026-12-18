@@ -69,6 +69,31 @@ export function referenceOf({ name, title, note, contract, sample }, day) {
   return `---\nid: ${name}\nversion: 0.1.0\nlifecycle: interim\nlast_updated: ${day}\n---\n\n# ${title}\n\nMade in Stardust (${day}): ${String(note || '').replace(/\s+/g, ' ').trim()}\n\n## 1. Requirements\n\n- [review] F1: ${String(note || title).replace(/\s+/g, ' ').trim()}\n\n## 2. Authoring\n\n${rows.length ? `Authoring rows: ${rows.join(' · ')}` : 'See the sample content.'}\n\n## 3. Sample content\n\n\`\`\`html\n${sample}\n\`\`\`\n`;
 }
 
+// A direction of a block (FEEDBACK F40): the block itself rewritten (its own stylesheet, module and contract, under the block's own name),
+// kept beside the block until it is chosen. While it is a draft it is a block of a name of its own (<block>-<slug>), so its rules and the
+// block's never meet on a page that draws both; saved, it goes back under the block's name, in the block's own files, on a branch of its
+// own. (A spin-off is no direction: a new block under the name the person gave it, independent from then on.)
+const reEsc = (x) => String(x).replace(/[-.]/g, '\\$&');
+// a block's class as a selector (.name, not .name-part), in CSS and in a module's selectors, from one name to another
+export const renameBlock = (text, from, to) => (from === to ? String(text || '') : String(text || '').replace(new RegExp(`\\.${reEsc(from)}(?![\\w-])`, 'g'), `.${to}`));
+// (in a module only where a selector is written, in a string: never a property read as in config.name)
+const renameInJs = (text, from, to) => (from === to ? String(text || '') : String(text || '').replace(new RegExp(`(['"\`\\s,>+~(])\\.${reEsc(from)}(?![\\w-])`, 'g'), `$1.${to}`));
+const renameRoot = (html, from, to) => String(html || '').replace(/^(\s*<div\b[^>]*?\bclass\s*=\s*["'])([^"']*)/i, (m, a, cls) => `${a}${[to, ...cls.split(/\s+/).filter((c) => c && c !== from && c !== to)].join(' ')}`);
+export const directionName = (block, slug) => `${block}-${slug}`.slice(0, 40).replace(/-+$/, '');
+// make_direction's arguments as make_block's, under the name it is drawn with. seen: the block's name as its canvas shows it (what the
+// direction's CSS names); of: the block it is a direction of (the same, or the block a direction's own canvas descends from)
+export function directionArgs(args, { seen, of = seen } = {}) { const slug = kebab(args?.slug || args?.title || '').slice(0, 24).replace(/-+$/, '');
+  if (!BLOCK_NAME.test(String(of || '')) || !BLOCK_NAME.test(String(seen || ''))) return { error: 'There is no block here to make a direction of.' };
+  if (!slug || slug === of || slug === 'default') return { error: 'The direction needs a name of its own (slug): lowercase words joined by hyphens, for what makes it different.' };
+  const name = directionName(of, slug); const sample = renameRoot(args.sample, seen, name);
+  return { slug, of, name, args: { name, title: args.title, note: args.note, css: renameBlock(args.css, seen, name), js: renameInJs(args.js, seen, name), contract: args.contract, sample } }; }
+// a direction as the block's own code, for its save: under the block's name again (its rules, its module's selectors, its contract, its
+// reference document); anything else is returned as it is
+export function directionAsBlock(made, day = new Date().toISOString().slice(0, 10)) { const of = made?.direction?.of; if (!of || !BLOCK_NAME.test(of) || !BLOCK_NAME.test(made.name || '') || made.name === of) return made;
+  const contract = { ...(made.contract || {}), name: of }; const sample = renameRoot(made.sample, made.name, of);
+  const b = { ...made, name: of, css: renameBlock(made.css, made.name, of), js: renameInJs(made.js, made.name, of), contract, sample, replaces: true };
+  b.md = referenceOf({ name: of, title: contract.title || made.title || of, note: `${made.note || ''} (the ${made.direction.slug || made.name} direction)`.trim(), contract, sample }, day); return b; }
+
 // make_block's arguments, checked: { block: { name, title, note, css, js, contract, md, sample }, findings } or { error }. taken: the site's blocks and
 // contracts a new name must not be (the block being revised, same: its own name is fine). site: what the site's own CSS gives every page
 // (site-css.mjs: its custom properties, its button, its fonts) and defined: the names a var() may use (the site's, with the design system's
