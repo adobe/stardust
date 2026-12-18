@@ -384,6 +384,7 @@
     .en .impact p{color:var(--sl-fg);background:var(--sl-tint);border-radius:6px;padding:5px 7px} .en .kind{font-size:10.5px;color:var(--sl-muted);text-transform:none;margin-right:4px}
     .acts{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:9px} .acts button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font:600 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;padding:2px 0;color:var(--sl-link)} .acts button:hover{text-decoration:underline} .acts button.sec{color:var(--sl-link)} .acts button.sh{background:none;color:var(--sl-fg);display:inline-flex;align-items:center;gap:7px;padding:6px 4px} .acts .sh .tgl{margin-left:0} .acts .kept{font-size:11px;color:#34a853;align-self:center}
     .sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .sug button{all:unset;cursor:pointer;font:500 11.5px/1 -apple-system,sans-serif;padding:5px 9px;border-radius:999px;border:1px solid var(--sl-line);color:var(--sl-accent)} .sug button:hover{background:var(--sl-hover)}
+    .npl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 0;font-size:12px;color:var(--sl-muted)} .npl a{color:var(--sl-accent);font-weight:600;text-decoration:none} .npl a:hover{text-decoration:underline} .npl button{all:unset;cursor:pointer;font:500 11.5px/1 -apple-system,sans-serif;padding:5px 9px;border-radius:999px;border:1px solid var(--sl-line);color:var(--sl-accent)} .npl button:hover{background:var(--sl-hover)} .npl button:disabled{opacity:.5;cursor:default}
     .rd{margin-top:8px} .rd .opt{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;padding:6px;margin-bottom:6px;border-radius:8px;border:1px solid var(--sl-line);cursor:pointer} .rd .opt:hover{background:var(--sl-hover)} .rd .opt.on{border-color:var(--sl-accent)} .rd .opt img{width:72px;height:44px;flex:none;aspect-ratio:auto;margin:0;border-radius:4px} .rd .opt .ic{width:72px;height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid var(--sl-line);background:var(--sl-field)} .rd .opt .tx{display:flex;flex-direction:column;gap:1px;min-width:0} .rd .opt .sub{color:var(--sl-muted);font-size:11.5px} .rd img{display:block;width:100%;border-radius:6px;border:1px solid var(--sl-line);aspect-ratio:16/9;object-fit:cover;object-position:top;margin-bottom:6px}
     .wf{position:absolute;left:0;right:0;border:1px dashed #9aa4b2;background:repeating-linear-gradient(135deg,#f3f4f6 0 12px,#e9ebef 12px 24px);display:flex;align-items:flex-start;justify-content:flex-start;padding:10px 14px;font:500 12px/1 ui-monospace,Menlo,monospace;color:#5b6472;box-sizing:border-box;transition:opacity .45s}
     .dots{display:inline-flex;gap:3px;align-items:center;height:14px} .dots i{width:4px;height:4px;border-radius:50%;background:var(--sl-muted);animation:bl 1.2s infinite} .dots i:nth-child(2){animation-delay:.2s} .dots i:nth-child(3){animation-delay:.4s} @keyframes bl{0%,80%,100%{opacity:.25}40%{opacity:1}}
@@ -775,6 +776,7 @@
 .npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
 .npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px;max-height:min(240px,30vh);overflow-y:auto;flex:none}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
 .npdlg .np-done a{color:var(--sl-accent);font-weight:600}
+.np-ck{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--sl-muted)}.np-ck summary,.np-ck .np-ck-t{color:var(--sl-fg);font-weight:600;cursor:default}.np-ck summary{cursor:pointer}.np-ck ul{margin:3px 0 0;padding:0 0 0 16px;list-style:disc}.np-ck li{overflow-wrap:anywhere}
 .npdlg .np-redesign{border-top:1px solid var(--sl-bar-line);padding-top:12px;display:flex;flex-direction:column;gap:8px}.npdlg .np-drafts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.npdlg .np-drafts>li{padding:8px 0;border-bottom:1px solid var(--sl-bar-line);display:flex;flex-direction:column;gap:6px}
 .npdlg .np-drafts>li>div:first-child{display:flex;flex-direction:column;gap:2px}.npdlg .np-drafts .np-acts{justify-content:flex-start;flex-wrap:wrap}
 .np-prompt{display:flex;flex-direction:column;gap:6px}
@@ -1997,7 +1999,7 @@
     const mineRow = (x, i) => { const k = `p:${i}`; const editing = MEM.edit === k;
       return `<div class="it" data-i="${i}">${editing ? `<textarea class="say" rows="2" aria-label="Your preference, in your words">${esc(x.says)}</textarea>` : `<p class="say">${esc(x.says)}</p>`}<div class="acts">${editing ? '<button type="button" data-m="cancel">Cancel</button><button type="button" class="ask" data-m="save">Save</button>'
         : `${can && !x.site ? '<button type="button" data-m="promote">Make it the site\'s</button>' : ''}<button type="button" data-m="edit">Edit</button>${memDel(k)}`}</div>
-      <div class="sub">${x.kind === 'ruled-out' ? 'You ruled it out' : 'Your preference'}${x.path ? `, on ${esc(x.path)}` : ''} · ${esc(memDay(x.at))}${x.site ? ' · the site\'s too' : ''}</div></div>`; };
+      <div class="sub"${x.same?.length ? ` title="${esc(`Also said as:\n${x.same.map((s2) => s2.says).join('\n')}`)}"` : ''}>${x.kind === 'ruled-out' ? 'You ruled it out' : 'Your preference'}${x.where ? `, ${esc(x.where)}` : x.path ? `, on ${esc(x.path)}` : ''}${x.count > 1 ? ` · said ${x.count} times` : ''} · ${esc(memDay(x.at))}${x.site ? ' · the site\'s too' : ''}</div></div>`; };
     const fact = (r) => `<li>${esc(r.action === 'intent' ? `An intent ${r.step}: ${r.says}` : [...(r.changes || []).map((c) => `${c.what}: ${r.action === 'outcome' ? 'measured' : c.status}`), ...(r.ruledOut || []).map((x) => `Ruled out: ${x}`)].join('; '))}${r.scope?.path ? ` <span>(${esc(r.scope.path)})</span>` : ''}</li>`;
     const items = m.items || []; const mine = m.mine || []; const shared = m.shared || []; const tastes = tv.tendencies || []; const q = (tv.questions || [])[0];
     d.innerHTML = `<div class="hd"><div class="who">${bdSvg('mark')}Stardust</div><p>${m.error ? `What is remembered could not be read: ${esc(m.error)}` : `What Stardust remembers when it works on ${esc(m.repo || 'this site')}: what is agreed for the site, for everyone working on it, and what is yours.`}</p></div>
@@ -2020,7 +2022,8 @@
       on('promote', () => memChange('memory/site/promote', { record: x.record, kind: x.kind, says: x.says }, 'Made the site\'s: everyone working on it gets it now.'));
       on('edit', () => { MEM.edit = k; MEM.sure = null; memDraw(); MEM.el?.querySelector(`.it[data-i="${i}"] textarea`)?.focus(); }); on('cancel', () => { MEM.edit = null; memDraw(); });
       on('save', () => memChange('memory/prefs/edit', { record: x.record, kind: x.kind, says: x.says, to: row.querySelector('textarea').value }, 'Changed: your words, from now on.'));
-      on('del', () => { if (memSure(k)) memChange('memory/prefs/forget', { record: x.record, kind: x.kind, says: x.says }, 'Deleted from your memory.'); }); });
+      // (deleted with the other wordings of the same thing, said in the same scope: it would come back as one of them otherwise)
+      on('del', async () => { if (!memSure(k)) return; for (const o of x.same || []) await api('memory/prefs/forget', { record: o.record, kind: o.kind, says: o.says }).catch(() => null); memChange('memory/prefs/forget', { record: x.record, kind: x.kind, says: x.says }, 'Deleted from your memory.'); }); });
     d.querySelectorAll('.it[data-t]').forEach((row) => { const t = tastes[Number(row.dataset.t)]; const on = rowOn(row); const k = `t:${t.key}`;
       on('confirm', () => memChange('memory/taste/decide', { key: t.key, decision: 'confirm' }, 'Yours now: Stardust goes by it when it has to choose, never against what you ask.'));
       on('decline', () => memChange('memory/taste/decide', { key: t.key, decision: 'decline' }, 'Not yours: Stardust will not propose it again.'));
@@ -2127,12 +2130,17 @@
   const npDraftHref = (threadId) => { const u = new URL(location.href); for (const k of ['sl-variants', 'sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(k); u.hash = ''; u.searchParams.set('sl-np', threadId); return u.href; };
   // (with the extension: its background writes the images, the document, the new blocks' branch and the preview once the person says yes in its
   // card; a no answers { cancelled }, quietly)
-  async function npSaveExt(ex, x) { const ims = x.images || []; const im = ims.length ? await ex.op('writeImages', { images: ims }) : { placed: {}, left: [] }; if (im.error) return im;
+  // (a page is never written with a block the site's code lacks: its new blocks' code first, the ones its run made and the ones another
+  // draft made; where that cannot be written, nothing is)
+  const npNoCode = (x, why) => `This page uses ${(x.blocks || []).length === 1 ? 'a block' : 'blocks'} the site does not have yet (${(x.blocks || []).map((b) => b.name).join(', ')}), and ${(x.blocks || []).length === 1 ? 'its' : 'their'} code could not be written${why ? `: ${why}` : ''}. Add your GitHub token in the extension's options, then save again. Nothing was written.`;
+  async function npSaveExt(ex, x) { const c = (x.blocks || []).length ? await ex.op('writeCode', { path: x.path, blocks: x.blocks }) : { branch: null, left: [] }; if (c.error) return c;
+    if ((x.blocks || []).length && !c.branch) return { error: npNoCode(x, (c.left || []).join('; ')) };
+    const ims = x.images || []; const im = ims.length ? await ex.op('writeImages', { images: ims }) : { placed: {}, left: [] }; if (im.error) return im;
     const d = await ex.op('writeDocument', { path: x.path, html: x.html, placed: im.placed }); if (d.error) return d;
-    const c = (x.blocks || []).length ? await ex.op('writeCode', { path: x.path, blocks: x.blocks }) : { branch: null, left: [] }; if (c.error) return c;
     const p = await ex.op('preview', { paths: [x.path], ...(c.branch ? { branch: c.branch } : {}) }); if (p.error) return p;
     return { url: p.urls?.[x.path], branch: c.branch || null, left: [...(im.left || []), ...(c.left || []), ...(p.left || [])], via: 'browser' }; }
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
+    if (x.missing?.length) return { error: `This page uses ${x.missing.join(', ')}, made in another draft that is not there any more, and the site's code does not have ${x.missing.length === 1 ? 'it' : 'them'}: it cannot be saved as it is. Ask for the page again, or for ${x.missing.length === 1 ? 'that block' : 'those blocks'} again first. Nothing was written.` };
     const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [] }); let w;
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : ex;
     else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
@@ -2141,8 +2149,11 @@
     track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
   // in the new page's thread: its draft, opened or saved from there; once written, where
   const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
-    return np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
-      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`; };
+    return `${npChecksHtml(np.checks)}${np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
+      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`}`; };
+  // what a new page's checks left out (links not kept, parts not placed, placeholders, images not used, files cut), as the server lists it
+  // (newpage-checks.mjs resultLines): each list whole under its title; folded behind its title in a thread, open in the dialog
+  const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
   function npOpen(pre = {}) { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
     const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New page'); let edited = false;
     d.innerHTML = `<h2>New page</h2><textarea placeholder="What the page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are." aria-label="What the page is for"></textarea>
@@ -2175,7 +2186,8 @@
           acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
           acts.querySelector('[data-np=close]').onclick = close; }; };
       if (!th?.id) { say('It was made, but its thread is not there to keep it as a draft.'); go.disabled = false; return; }
-      draftActs(); say(`A draft of <b>${esc(np.path)}</b>: open it to look at it, save it to DA when you are happy with it.`); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true }); };
+      draftActs(); if (np.checks?.lines?.length) say(npChecksHtml(np.checks, true)); window.__slNewPage.checks = np.checks || null;
+      say(`A draft of <b>${esc(np.path)}</b>: open it to look at it, save it to DA when you are happy with it.`); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true }); };
     xl.append(d); XR.np = d; setTimeout(() => ta.focus(), 0); track('newpage', { open: true }); }
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
   // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
@@ -2240,7 +2252,18 @@
   // where the input comes from (a shortcut, never a gate) and what is selected on a board
   const askWhere = () => (CV.on && CV.system ? 'board-system' : CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
   const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  // Stardust's own tools a part is handed to (an add-on's `handoff` hook: { id, name, open(thread), can?() }; Figma is one): a request that
+  // asks for one by name is that tool's (act or ask's rule 'tool', intake.mjs), opened on the part the request was made on, never the
+  // model's to answer (it has no such tool, and would say it cannot)
+  const handoffs = () => hooks('handoff').filter((h) => h && h.id && h.name && typeof h.open === 'function');
+  const toolNamed = (text) => { const t = String(text || '').toLowerCase(); return !!t && handoffs().some((h) => t.includes(String(h.name).toLowerCase())); };
+  async function toolAct(a, o = {}) { const h = handoffs().find((x) => x.id === a.tool); track('ask', { act: 'tool', tool: a.tool, on: o.thread ? 'part' : 'page' });
+    if (!h) { toast(`${a.name || 'That tool'} is not part of this Stardust.`, 5000); return true; }
+    if (h.can && !h.can()) { toast(h.cannot || `${h.name} opens from a computer, with the ${h.name} button in a comment's card.`, 7000); return true; }
+    // asked with no part pointed at (the Ask bar): where the tool is
+    if (!o.thread) { toast(`${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.`, 9000); return true; }
+    try { await h.open(o.thread); } catch (e) { toast(`${h.name}: ${String(e?.message || e).slice(0, 160)}`, 6000); } return true; }
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -2350,6 +2373,7 @@
     get state() { return { read: AC.read, sel: AC.sel, busy: AC.busy, split: AC.split, todo: (PV.todo || []).map((t) => ({ key: t.key, name: t.name, block: t.block || null })), list: AC.list.map((a) => ({ id: a.id, text: a.text, does: a.does, tick: a.tick, side: acSide(a), chip: acChip(a, acSide(a)), sides: a.sides, where: a.where, who: a.who?.label || null, chosen: !!a.chosen, issue: !!a.issue, because: a.because })) }; } }; // for tests
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
   async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
+    if (a.output === 'tool') return toolAct(a, o);
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
     if (CV.system) { await sysAsk(a.text); return true; }
     if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
@@ -2773,8 +2797,11 @@
   async function reply(t, text, refs = [], opts = {}) {
     // a comment's first request, read as any input (act or ask): a change of its part goes on here; another output (variants, a new page, a
     // new block) is made as such, the comment left; one question when it is the creator's call
+    // (a request that names one of Stardust's own tools is read first, whatever the comment holds already: "adjust in figma" after an
+    // answer is the Figma tool on this comment's part)
+    let toolRoute = null; if (!opts.routed && text && toolNamed(text)) { toolRoute = await askRoute(text, refs, 'comment', { kind: 'element', selector: t.selector || '' }); if (forwardedOut) return; if (toolRoute?.act?.output === 'tool') { await toolAct(toolRoute.act, { thread: t }); return; } }
     if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = { kind: 'element', selector: t.selector || '' };
-      const r = await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
+      const r = toolRoute || await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
       const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };
       if (r?.ask) { xrQuestion(r.ask, async (o) => { const r2 = await askRoute(text, refs, 'comment', sel, { key: r.ask.key, id: o.id }); return on(r2?.act); }, cardNodes.get(t.id)?.el || null); return; }
       if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
@@ -2806,7 +2833,7 @@
     const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: cvKnownLooks(cvb || rc.block) } : {}),
       ...(cvb ? { canvas: cvb, own: ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
     // on a new block's canvas: the request makes the block, or revises the one made here; the site's blocks are names it must not take
-    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
+    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
     await tnFlush(t); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
@@ -3901,7 +3928,9 @@
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
   const DS_SAID = new Set();
-  function dsSay(ev) { const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`; if (DS_SAID.has(k)) return; DS_SAID.add(k);
+  function dsSay(ev) { const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`;
+    // (a new block on a site whose design system was not read: said in a line here, the whole sentence kept in the block's thread by the server)
+    if (ev.said && !ev.note) { DS_SAID.add(k); toast(String(ev.brief || ev.said).slice(0, 240), 8000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
     const eds = /\.aem\.(page|live)$/.test(host); const ext = window.__SL_MODE === 'extension';
     // not read as asked (a token GitHub refuses, a repository it cannot see): what was checked and what Stardust follows instead, in the
     // server's words, with the way to another token

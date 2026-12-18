@@ -145,6 +145,7 @@ script itself, before or after the overlay.
 | `entry(thread, entry, acts)` | rendering an entry | HTML for an entry of the add-on's own (`acts`: the entry's switches), or `null` |
 | `entryKey(entry)` | deciding whether a card needs rebuilding | a short string that changes when the add-on's entry does |
 | `toggle(thread, entry)` | the folded card's switches, for an entry with no change | HTML for a switch, or `''` |
+| `handoff()` | a request names a tool of Stardust's (act or ask's rule `tool`), and listing the tools the rule may hear | `{ id, name, open(thread), can?(), cannot? }`: the tool a part is handed to; `open` does what the tool's own button does |
 | `keep(threadId)` | before a reply, a resolve, a save | a promise: live work in the add-on becomes a change first |
 | `live()` | deciding whether the page has unsaved edits | `true` while the add-on holds live work |
 | `marks({ seen, box })` | drawing the marks over the page | (`box(key, rect, className, zoomed)` places one) |

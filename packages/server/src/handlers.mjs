@@ -25,15 +25,16 @@ import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent } from './agents.mjs';
-import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
+import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
-import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
+import { recordOf, recordWords, briefText, recallText, fold, asRecord } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
-import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
+import { prefScope } from './prefs.mjs';
+import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
-import { readInput, decide, WHERE } from './intake.mjs';
+import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
@@ -65,7 +66,9 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
+import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText } from './site-css.mjs';
 import { siteBlockList, consideredOf, pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
+import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
@@ -238,7 +241,7 @@ async function memoryBrief(ctx, page, url, scope = {}, { since = null, comments 
   try { const mem = memoryFor(ctx); const reach = scope.reach || 'page'; const blocks = (scope.blocks || []).filter((b) => /^[a-z0-9-]{1,60}$/.test(b || ''));
     const records = await siteRecords(ctx, page, url);
     let led = ''; if (comments && reach === 'page' && !scope.newPage && !since) { const [threads, views, decisions] = await Promise.all([loadThreads(ctx, page.id), loadViews(ctx, page.id), mem.decisions(page.id)]);
-      led = ledger({ threads: threads.filter((t) => !t.variants && !t.newPage), decisions, views, current: null }); }
+      led = ledger({ threads: threads.filter((t) => !t.variants && !t.newPage), decisions, views, current: null, blocks: Array.isArray(scope.blocks) ? scope.blocks : null }); }
     const nameOf = (c) => (typeof c.block === 'string' ? c.block : c.block?.name); const all = since ? [] : await siteChanges(ctx, url);
     const site = siteChangesText(reach === 'block' ? all.filter((c) => blocks.includes(nameOf(c))) : all, scope.newPage ? null : page.id);
     const outcomes = (await mem.findings(page.id).catch(() => [])).filter((f) => (f.source?.kind === 'outcome' || f.kind === 'outcome') && (reach !== 'block' || blocks.includes(f.where?.block)));
@@ -313,6 +316,28 @@ export const relayOf = (body) => (body?.relay === true ? { relay: true } : {});
 // server then tried), and timed out (relayMs, the run went on without that page), with the time the runs waited for them. A host reads it to
 // measure a run before and after (the Node host's meter)
 export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, waitMs: 0 };
+// The site's own CSS (site-css.mjs): its custom properties, its button, its fonts. Read from the site once and kept ten minutes where it was
+// read (an Edge Delivery site only: the server reads no other host's files for this); where the server cannot read it (a site behind a
+// login), what the creator's browser saw on the page's root (seen: "--name: value" lines) stands in. null: nothing of it is known.
+const SITE_CSS = new Map();
+export async function siteCssFor(url, get = globalThis.fetch, seen = '') { let origin; try { origin = new URL(url).origin; } catch { return null; }
+  const had = SITE_CSS.get(origin); let site = had && Date.now() - had.at < (had.site ? 600e3 : 60e3) ? had.site : undefined;
+  if (site === undefined) { site = edsOf(url) ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
+    SITE_CSS.set(origin, { at: Date.now(), site }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value); }
+  return site || siteFromVars(seen); }
+// what a run on a new block says first when the site's design system was not read (F38): what could not be read and why, what the block is
+// made on instead, and how to give the design system. '' when it was read.
+export function designUnreadSays(ds, site) { if (!ds || ds.state === 'read') return ''; const n = Object.keys(site?.vars || {}).length;
+  // (what was checked and found, in main's own words when it has them: a token refused, a token that cannot read the repository)
+  const said = typeof ds.note === 'string' && ds.note.trim() ? ds.note.trim().replace(/\.$/, '') : '';
+  const why = said || (ds.state === 'none' ? "This site has no design system Stardust can read (no design/ folder in its repository)" : ds.state === 'error' ? `The site's design system could not be read (${clip(ds.error || 'an error', 160)})` : "The site's design system (its design/ folder) could not be read: Stardust has no GitHub token for this site's repository");
+  const on = n ? `This block is made on the ${n} custom properties the site's own CSS defines${site.button ? ', and on its button' : ''}` : "The site's own CSS could not be read either: this block is made on the page's styles alone, and may not match the site";
+  const how = ds.state === 'none' || said ? '' : ` To make it on the design system itself, ${ds.state === 'error' && ds.code === 'token' ? "replace the GitHub token in the extension's options" : "add your GitHub token in the extension's options"}, or upload design/ (the menu's Design system), then ask again.`;
+  return `${why}. ${on}.${how}`; }
+// the same in a line, for the toast that shows when the run starts (the thread keeps the whole sentence)
+export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') return ''; const css = Object.keys(site?.vars || {}).length > 0;
+  if (!css) return "Neither the site's design system nor its CSS could be read: this block may not match the site. More in its thread.";
+  return ds.state === 'none' ? "This site has no design system: this block is made on what the site's own CSS defines." : "The site's design system could not be read: this block is made on what the site's own CSS defines. Why, and how to give it, is in its thread."; }
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
   // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
@@ -343,6 +368,10 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const progress = (o, since = 0) => { const f = feed.get(keyOf(o)); const k = keyOf(o); const rl = [...relays.entries()].filter(([, r]) => r.key === k).map(([id, r]) => ({ id, path: r.path }));
     return f || rl.length ? { items: (f?.items || []).filter((i) => i.seq > since), seq: f?.seq || 0, thread: f?.thread || null, doneSub: f?.doneSub ?? null, relays: rl } : null; };
   const pack = async (doc) => (doc.packKey ? storeOf(doc).get(doc.packKey) : null);
+  // the site's own CSS: the one the request read (doc.site), else read here, through the creator's browser where the server is refused
+  const siteCss = async (doc) => (doc.site !== undefined ? doc.site : siteCssFor(doc.url, fetchFor(doc)).catch(() => null));
+  // what read_design answers on a site whose design system was not read: what its own CSS gives every page
+  const siteText = async (doc) => siteCssText(await siteCss(doc));
   // how the doc's site writes its blocks (usage.mjs), read when first asked and kept a day
   // (in a variants run, with the page's own blocks counted in: its sections are the site's, whether or not the site's map read the page)
   const usageFor = async (doc) => { const u = await usageForUrl(storeOf(doc), doc.url, get); if (doc.kind !== 'variants') return u;
@@ -379,20 +408,27 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const esc = (x) => x.replace(/[-.]/g, (m) => `\\${m}`); const base = (cur.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n').replace(new RegExp(`\\n?/\\* look: ${esc(cls)} \\*/[\\s\\S]*?(?=\\n?/\\* look: |$)`), '');
       const c = typeof b.contract === 'object' && b.contract ? b.contract : {}; const was = (c.looks || []).find((l) => (l.class || l.name) === cls); const lf = ((was ? was.from : doc.lookFrom) || []).filter((x) => typeof x === 'string' && x !== cls && x !== b.name);
       const looks = [...(c.looks || []).filter((l) => (l.class || l.name) !== cls), { name: cls, class: cls, ...(args.note ? { description: clip(args.note, 300) } : {}), ...(lf?.length ? { from: lf } : {}) }];
-      asLook = { class: cls, note: clip(args.note, 240) }; kind = 'block'; args = { name: b.name, title: b.title, note: b.note, css: `${base.trimEnd()}\n/* look: ${cls} */\n${String(args.css || '')}`, js: b.js, contract: JSON.stringify({ ...c, looks }), sample: b.sample }; }
-    const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [], made = null, more = [], elsewhere = null;
+      asLook = { class: cls, note: clip(args.note, 240), css: String(args.css || '') }; kind = 'block'; args = { name: b.name, title: b.title, note: b.note, css: `${base.trimEnd()}\n/* look: ${cls} */\n${String(args.css || '')}`, js: b.js, contract: JSON.stringify({ ...c, looks }), sample: b.sample }; }
+    const note = clip(args.note, 240); const css = String(args.css || ''); let reach = null, ops, same = [], made = null, more = [], elsewhere = null, site = null;
     // a new block: one per thread, every call after the first a revision of it (block.mjs checks it; its CSS is a change at the block's reach)
     // the whole new page (use case 1): its document, checked in code (newpage.mjs); called again it takes the place of the one before
     if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
-      // its links only where the site already links (a new page's words are all new: each is checked)
-      const linkOk = siteLinks(doc.url, { content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
-      if (stray) return { text: `A link the site does not have: ${stray}. ${LINK_RULE} Nothing was written.` };
+      // its links: where the creator's material links (other sites, phone numbers, emails, as given) and where the site does; a link in
+      // neither is refused, and "#" where the material gives the words a target (newpage-checks.mjs)
+      const siteOk = siteLinks(doc.url, { content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] }); const material = doc.material || { text: '', links: [], cut: [] };
+      const lk = checkLinks(args.html, { material, siteOk, base: doc.url }); if (lk.error) return { text: `${lk.error} Nothing was written.` };
       const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
-      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
+      // what the material says and the page does not: sent back once (the page is written either way; a second make_page takes its place),
+      // then listed to the creator with the rest of what was left out (links left as plain text, placeholders, images not used)
+      const checks = resultsOf({ html: d.html, material, images: doc.images || [], used: d.images, base: doc.url }); checks.lines = resultLines(checks);
+      // the blocks it uses that another draft made and the site's code does not have yet: the creator is told, a save writes their code too
+      const earlier = d.blocks.filter((b) => !madeHere.includes(b) && (doc.made || []).some((m) => m.name === b)); if (earlier.length) { checks.earlier = earlier; checks.lines.unshift(earlierLine(earlier.map((b) => ({ name: b, title: (doc.made || []).find((m) => m.name === b)?.title || '' })))); }
+      const cov = materialCoverage(material.text, d.html); const ask = cov.total > 0 && cov.share < COVERAGE_ASK && !t.newPage?.coverageAsked; if (ask) t.newPage = { ...t.newPage, coverageAsked: true };
+      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), ...(earlier.length ? { earlier } : {}), images: (doc.images || []).filter((im) => d.images.includes(im.n)), checks, callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
-      return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
+      return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}${ask ? ` But ${coverageAsk(cov)}` : cov.missing.length ? ` ${cov.missing.length} part${cov.missing.length === 1 ? '' : 's'} of the creator's material ${cov.missing.length === 1 ? 'is' : 'are'} still not on it: the creator is shown which. Do not list them in your answer.` : ''}${checks.links.plain.length ? ` ${checks.links.plain.length} of the material's ${checks.links.given} links are not links on the page: the creator is shown which.` : ''}${earlier.length ? ` It uses ${earlier.join(', ')}, made in another draft and not in the site's code yet: the creator is told, and saving the page writes ${earlier.length === 1 ? 'its' : 'their'} code too.` : ''}` }; }
     // one variant of a page (use case 5): a whole page of its own among the site's drafts (/drafts/stardust/<page path>/variants/<set>/), never
     // indexed, pointing at the page; the same slug replaces it
     if (kind === 'variant') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
@@ -419,7 +455,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && (!['newpage', 'variants'].includes(doc.kind) || e.proposal.block.name === args.name)); const p = await pack(doc);
       // a new page's new block says which of the site's blocks were looked at and why none fits (newpage.mjs): kept in its note, for the creator
       if (doc.kind === 'newpage' && !asLook) { const c = consideredOf(args.considered, doc.blocks || []); if (c.error) return { text: `${c.error} Nothing was made.` }; args = { ...args, note: c.note(args.note) }; }
-      const b = madeBlock(args, { taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null, prev: (({ proposal: pp } = {}) => (pp ? { ...pp.block, css: (pp.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') } : null))(mine.at(-1)) }); if (b.error) return { text: b.error };
+      site = await siteCss(doc);
+      const b = madeBlock(args, { site, defined: site || p ? definedOf(site, p) : null, only: asLook ? asLook.css : null, taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null, prev: (({ proposal: pp } = {}) => (pp ? { ...pp.block, css: (pp.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') } : null))(mine.at(-1)) }); if (b.error) return { text: b.error };
       made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
       if (doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
     // one of the site's blocks placed by the selection, in a section of its own (a document-level change: the save puts it in the document)
@@ -482,7 +519,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
         const why = scriptFindings(js); if (why.length) return { text: `The behaviour cannot run: ${why.join('; ')}. Nothing changed.` };
         if (!new RegExp(`\\.${String(doc.block || '').replace(/[-.]/g, (m) => `\\${m}`)}(?![\\w-])`).test(js)) return { text: `The behaviour must find its blocks by .${doc.block}. Nothing changed.` }; ops = [...ops, { op: 'script', js }]; } }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
-    const ck = checkOps(ops, await pack(doc), reach);
+    // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
+    const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
     const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
       proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
@@ -513,6 +551,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   // what the site serves (C2): an index as its columns and first rows, or a page's authored content; on the page's own origin only
   const site = async (doc, path) => { let origin; try { origin = new URL(doc.url).origin; } catch { return 'The page has no address to read the site from.'; }
     const p = String(path || ''); if (!/^\/(?!\/)[^\s]*$/.test(p) || /[<>"']/.test(p)) return 'A path on the site, starting with /.';
+    // (a test server only, SL_TEST_HIDE=1: the paths kept in its store under test:hidden are answered as not there, so a measurement can
+    // keep a page out of a run's reach: a page rebuilt from its own text must not be read back from the site)
+    if (env?.SL_TEST_HIDE === '1') { const hid = await store.get('test:hidden').catch(() => null); const key = (x) => String(x || '').replace(/\.(plain\.)?html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1'); if (Array.isArray(hid) && hid.map(key).includes(key(p))) return `Nothing at ${p} (HTTP 404).`; }
     const json = /\.json(\?|$)/.test(p); const u = new URL(json ? p : `${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`, origin); if (u.origin !== origin) return 'Only the site\'s own paths.';
     if (json && !u.searchParams.has('limit')) u.searchParams.set('limit', '500');
     let r; try { r = await fetchFor(doc)(u.href, { signal: AbortSignal.timeout(8000) }); } catch (e) { return `Nothing read at ${p}: ${clip(e?.message || e, 120)}.`; } if (!r?.ok) return `Nothing at ${p} (HTTP ${r?.status}).`;
@@ -527,7 +568,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const shared = m.key ? (await mem.sharedRecords(m.key).catch(() => [])).map(sharedView).filter(Boolean) : []; // (the site's: others' with access)
       return recallText([...(await mem.records({ site: m.site, pages: [...new Set([...pages, m.page].filter(Boolean))] })), ...shared], { about: clip(a.about, 200), page: clip(a.page, 300), block: clip(a.block, 60) }).text;
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
-  return { pack, made, site, examples, content, sections, contractText, designFor, blockSystem, recall, attach: (e) => { engine = e; }, started, progress, relayAnswer };
+  return { pack, made, site, siteText, examples, content, sections, contractText, designFor, blockSystem, recall, attach: (e) => { engine = e; }, started, progress, relayAnswer };
 }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
@@ -629,7 +670,7 @@ async function blockBrief(ctx, page, body, t, text, o, memory) { const url = cli
 // the canvas of a new block: what the thread made so far (its last block, its CSS from the change) and the site's blocks a new name must not be
 function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
   return { stream: (async function* () {
-    const ds = await o.dsP; yield designEvent(ds);
+    const ds = await o.dsP;
     // the block made so far: this thread's, else the one the canvas is on (made in another thread, kept in the site's list)
     const asked = typeof body.reach.newBlock.name === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.newBlock.name) ? body.reach.newBlock.name : null;
     let cur = [...t.entries].reverse().find((e) => e.proposal?.block && !e.proposal.replacedBy)?.proposal;
@@ -639,9 +680,16 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const forT = typeof body.reach.newBlock.for === 'string' && /^t_[a-z0-9]{1,40}$/.test(body.reach.newBlock.for) ? body.reach.newBlock.for : (made?.for || null); // the page thread it was asked from
     // asked with one of its looks selected on the board: what it makes starts from that look (a variant of a direction), its classes kept under it
     const lookFrom = made ? [...new Set((Array.isArray(body.reach.newBlock.from) ? body.reach.newBlock.from : []).filter((c) => typeof c === 'string' && LOOK.test(c) && c !== made.name && c.length <= 40))].slice(0, 6) : [];
-    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
+    // what the site's own CSS gives every page (its custom properties, its button, its fonts): what a block is written on and checked
+    // against, whether or not its design system was read; where it was not, said before anything is made, once in the thread (F38)
+    const site = await siteCssFor(body.url, ctx.fetch || globalThis.fetch, typeof body.reach.newBlock.vars === 'string' ? body.reach.newBlock.vars.slice(0, 12000) : '').catch(() => null);
+    const unread = designUnreadSays(ds, site); const first = !!unread && !t.entries.some((e) => e.designUnread);
+    if (first) { const e = { id: mkId('e'), author: 'stardust', text: unread, at: now(), designUnread: true };
+      await locked(`${ctx.space || ''}|${pid}|${t.id}`, async () => { const all = await loadThreads(ctx, pid); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push(e); await saveThreads(ctx, pid, all); } }); t.entries.push(e); }
+    yield { ...designEvent(ds), ...(first ? { said: unread, brief: designUnreadBrief(ds, site) } : {}) };
+    const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, site, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
-    const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
+    const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', siteCssText(site), made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
     const on = lookFrom.length ? ` The request is about its look ${lookFrom.join(' + ')} (selected on the board): a new look asked for here is a variant of that look, drawn with its classes (.${made.name}.${lookFrom.join('.')}) and the new look's together; write only what the new look changes from it, every selector at .${made.name}.<new class>. A change to that look itself is make_look with its class.` : '';
     const brief = await memoryBrief(ctx, page, body.url, { reach: 'block', blocks: [made?.name || asked].filter(Boolean) });
     const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block.${on}` : ': make it with make_block.'})${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;
@@ -846,8 +894,13 @@ async function variantsReview(ctx, page, body) {
 const newPageIn = (threads, threadId) => { const t = threads.find((x) => x.id === String(threadId || '') && x.newPage); const e = [...(t?.entries || [])].reverse().find((x) => x.newPage && !x.newPage.replacedBy); return e?.newPage?.html ? { t, e } : null; };
 const newPageOf = async (ctx, pid, threadId) => newPageIn(await loadThreads(ctx, pid), threadId);
 // the blocks a new page uses that its run made, each its last version, with the files a save writes (its module, CSS, contract, reference document)
-const newPageBlocks = (t, e) => (e.newPage.blocks || []).map((name) => t.entries.filter((x) => x.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean)
-  .map((pr) => ({ name: pr.block.name, title: pr.block.title || '', note: pr.block.note || '', js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md }));
+const blockFiles = (pr) => ({ name: pr.block.name, title: pr.block.title || '', note: pr.block.note || '', js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), contract: pr.block.contract, md: pr.block.md });
+const newPageBlocks = (t, e) => (e.newPage.blocks || []).map((name) => t.entries.filter((x) => x.proposal?.block?.name === name).at(-1)?.proposal).filter(Boolean).map(blockFiles);
+// and the blocks it uses that another draft made (newPage.earlier): their code as the site's list of changes keeps it (the one shown, else the
+// last), so a save writes it with the page; missing: the ones whose draft is gone, which the site's code does not have either
+async function newPageEarlier(ctx, url, e) { const names = e.newPage.earlier || []; if (!names.length) return { blocks: [], missing: [] }; const list = await siteChanges(ctx, url).catch(() => []);
+  const found = names.map((name) => { const cs = list.filter((c) => c.block?.name === name && Array.isArray(c.ops)); return cs.filter((c) => c.shown !== false).at(-1) || cs.at(-1) || null; });
+  return { blocks: found.filter(Boolean).map((c) => ({ ...blockFiles(c), earlier: true })), missing: names.filter((_, i) => !found[i]) }; }
 // A new page: a thread of the page it was started from holds the request (its words, its attachments) and the engine's run, which makes the
 // blocks it needs and the document, a draft until the creator saves it; writing the document (DA, its images, the branch of its new
 // blocks) is the save module's (pages/write)
@@ -857,7 +910,10 @@ async function newPage(ctx, page, body) {
   const path = String(body.path || ''); if (!PAGE_PATH.test(path) || path.length > 200) return err('The page needs a path: lowercase words joined by hyphens, e.g. /about/our-team.');
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
   // (each file content or evidence: the creator's toggle, else content for a new page: attachments.mjs)
-  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, rolesOf(refs, body.refsAs, 'newpage')) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // (a new page's files are its words: their text goes to the agent whole, as kept)
+  const roles = rolesOf(refs, body.refsAs, 'newpage'); const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, roles, { textMax: FILE_TEXT }) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // what the creator gave, for make_page's checks (newpage-checks.mjs): their files' text, the links their words and files give, what was cut
+  const material = materialOf({ intent, files: (pk?.refs || []).map((r) => ({ label: r.label, text: r.text, pdf: r.pdf, image: r.image, role: roles[r.id], left: r.left })) });
   const threads = await loadThreads(ctx, page.id); const at = now();
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'New page', title: `New page ${path}`, createdAt: at, newPage: { path },
     entries: [{ id: mkId('e'), author: 'designer', text: intent, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
@@ -871,7 +927,7 @@ async function newPage(ctx, page, body) {
     // components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what it holds and where it is used
     const pb = pageBlocks(body); const rec = await siteRecord(ctx.store, clip(body.url, 400)).catch(() => null);
     const blockList = siteBlockList({ page: pb.blocks, components: ds.pack?.components, usage: rec?.usage, where: rec?.where, made: pb.made });
-    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, blocks: blockList.filter((b) => !b.made).map((b) => b.name), made: pb.made.filter((m) => blockList.some((b) => b.made && b.name === m.name)), blockList, packKey: ds.key || null, target: { selector: 'main' } };
+    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, blocks: blockList.filter((b) => !b.made).map((b) => b.name), made: pb.made.filter((m) => blockList.some((b) => b.made && b.name === m.name)), blockList, material, packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), kept with their memory; the brief: what the memory holds for a new page here
     const site = siteOf(doc.url, ctx.profiles); const it = intentOf({ id: intentId('newpage', page.id, t.id), says: intent, reach: 'page', where: { site: site || undefined, page: path }, rests: [], source: 'stated', status: 'chosen' });
     if (!it.error) { await memoryFor(ctx).saveIntent(page.id, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
@@ -1327,7 +1383,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
     // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
+    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, tools: toolsOf(body.tools), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     // a named block this page does not have (the site's map): its board opens on the most viewed page that uses it (its evidence's pages, else the map's)
     if (out?.act?.output === 'block' && out.act.named && em) { const here = (pathOf(url) || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1'); const on = map?.where?.[out.act.block] || [];
@@ -1424,8 +1480,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const who = { owner: mem.owner, name: clip(ctx.user?.name || ctx.user?.email || '', 120) }; const items = await mem.siteItems(key); const at = now();
     if (route === 'memory/site/promote') { const kind = body.kind === 'ruled-out' ? 'ruled-out' : 'preference'; const own = await siteRecords(ctx, page, url);
       if (!isOwn(own, { record: String(body.record || ''), kind, says: body.says })) return err('Only your own preferences and what you ruled out, in your words, are made the site\'s.', 400);
-      if (items.some((i) => String(i.says).toLowerCase().trim() === String(body.says || '').toLowerCase().trim())) return ok({ items, already: true });
-      const rec = own.find((r) => r.id === body.record); const it = itemOf({ kind, says: body.says, by: who, at, from: { record: rec.id, path: rec.scope?.path } }); if (it.error) return err(it.error);
+      // made the site's, it keeps the scope it was said in (prefs.mjs): the site's memory reaches every run on the site, so what was said
+      // for one block says so there too ("… (for the cards block)"); only words that say every page themselves are the whole site's
+      const rec = own.find((r) => r.id === body.record); const says = promoted(body.says, prefScope(asRecord(rec) || rec, body.says));
+      if (items.some((i) => [says, String(body.says || '')].some((x) => String(i.says).toLowerCase().trim() === x.toLowerCase().trim()))) return ok({ items, already: true });
+      const it = itemOf({ kind, says, by: who, at, from: { record: rec.id, path: rec.scope?.path } }); if (it.error) return err(it.error);
       await mem.saveSiteItem(key, it); return ok({ item: it, items: await mem.siteItems(key) }); }
     const one = (id) => items.find((i) => i.id === id);
     if (route === 'memory/site/edit') { const was = one(String(body.id || '')); if (!was) return err('No such item on the site.', 404); const it = itemOf({ ...was, says: body.says, edited: { ...who, at } }); if (it.error) return err(it.error);
@@ -1744,7 +1803,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // a new page is a draft until the creator saves it: its thread keeps it (its document, its attached images, its new blocks with their
   // files), drawn on the page it was started from (?sl-np=<thread>) and written on request (pages/write); its writing is recorded here
   if (route === 'page/draft') { const bad = needPage(); if (bad) return bad; const np = await newPageOf(ctx, pid, body.threadId); if (!np) return err('That new page is not there any more.', 404);
-    const { html, ...rest } = np.e.newPage; return ok({ threadId: np.t.id, ...rest, html, blocks: newPageBlocks(np.t, np.e) }); }
+    // (its blocks: the ones its run made and the ones another draft made, each with the files a save writes; missing: blocks it uses whose
+    // code Stardust no longer holds and the site does not have: such a page is not saved)
+    const { html, ...rest } = np.e.newPage; const more = await newPageEarlier(ctx, url, np.e); return ok({ threadId: np.t.id, ...rest, html, blocks: [...newPageBlocks(np.t, np.e), ...more.blocks], ...(more.missing.length ? { missing: more.missing } : {}) }); }
   if (route === 'page/written') { const bad = needPage(); if (bad) return bad; if (!/^https:\/\/[^\s"'<>]{4,600}$/.test(String(body.href || ''))) return err('Where the page was written: its address (href).');
     const threads = await loadThreads(ctx, pid); const np = newPageIn(threads, body.threadId); if (!np) return err('That new page is not there any more.', 404);
     // (only at the path this server planned the new page at, on this request's own site; its branch one named as Stardust's)

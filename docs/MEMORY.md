@@ -134,6 +134,29 @@ Older and wider history (other pages, earlier runs) is not pasted: the agent cal
 ranked by the words asked about. The same as `POST /api/memory/recall {url, about, page, block}`; `POST /api/memory/brief {url, action,
 blocks}` gives the brief an action would get.
 
+## How far a preference holds
+
+What a person says in one request, a preference or a thing ruled out, is kept at that request's scope (`packages/server/src/prefs.mjs`):
+
+| Said in | Holds |
+|---|---|
+| a comment or a run about a block (its board, a new block's, a part inside it) | for that block, wherever it is worked on: its own board, a page that has it |
+| a run on a page (variants, a changed page), a comment on a part outside any block | for that page; not on a block's own board (its reach is every page), not for a new page |
+| a new page's request | for the page it made |
+| words that say every page themselves ("on every page", "across the site", "everywhere", "from now on") | for the whole site |
+
+- **Nothing is generalised from one instruction.** "Always" and "never" are an emphasis, not a reach: said about one block, they stay
+  that block's. The models that write a record's words are told to keep the person's own words for how far a thing holds, and to add none.
+- **The same thing said again is one item.** In the same scope, sayings that share most of their words (`sameSaying`: half of all their
+  words, or most of the shorter one's, three at least) are one item with the newest words, a count, and the other wordings; said as a
+  preference and again as a thing ruled out counts as the same thing.
+- **Read that way everywhere**, from the records as they are (nothing stored is rewritten): the brief of a run (`briefText`: only what
+  holds for the action, each line saying where it was said), a comment's ledgers (`memory.mjs`: this page's and other pages' preferences
+  only for the same block, or said for every page), and the view (`ownPrefs`: `where`, `count`, `same`).
+- **Editing the words changes how far they hold**: a person who rewrites an item to say "on every page" has said it is general.
+- **Made the site's, an item keeps its scope**: its words gain "(for the cards block)" or "(on /pricing)", since the site's memory is
+  given to every run on the site. People with access edit it there.
+
 ## The site's memory
 
 (Who "everyone working on a site" is: the people who can read the site's content, as the server asked its content store; for anyone
