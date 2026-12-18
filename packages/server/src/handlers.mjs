@@ -928,7 +928,7 @@ async function newPage(ctx, page, body) {
     entries: [{ id: mkId('e'), author: 'designer', text: intent, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads);
   const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
-  const images = (pk?.refs || []).map((r, i) => (r.image && r.url ? { n: i + 1, label: clip(r.label, 80), url: r.url } : null)).filter(Boolean);
+  const images = (pk?.refs || []).map((r, i) => (r.image && r.url ? { n: i + 1, label: clip(r.label, 80), url: r.url, ...(r.parts?.length ? { parts: r.parts.length } : {}) } : null)).filter(Boolean); // (parts: a picture read in parts, a screenshot given as content)
   let done; const job = new Promise((res) => { done = res; }); // the run's record, after the stream
   return { job, stream: (async function* () { try { yield { type: 'thread', thread: t };
     const ds = await dsP; yield designEvent(ds);

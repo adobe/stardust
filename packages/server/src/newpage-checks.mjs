@@ -109,7 +109,7 @@ export function resultsOf({ html, material = null, images = [], used = [], base 
   const has = (l) => { const k = linkKey(l.href, base); return on.has(k) || (k.startsWith('tel:') && onTel.some((d) => d.endsWith(digits(k).slice(-8)) || digits(k).endsWith(d.slice(-8)))); };
   const plain = targets.filter((l) => !has(l)).map((l) => ({ label: l.label, href: l.href })); const cov = materialCoverage(m.text, html);
   return { links: { given: targets.length, kept: targets.length - plain.length, plain: plain.slice(0, 300) }, parts: { total: cov.total, placed: cov.placed, missing: cov.missing.slice(0, 300).map((s) => one(s, 300)) },
-    placeholders: placeholdersIn(html), images: { given: images.length, unused: images.filter((im) => !used.includes(im.n)).map((im) => one(im.label, 80)) }, cut: (m.cut || []).slice(0, 20) }; }
+    placeholders: placeholdersIn(html), images: { given: images.length, unused: images.filter((im) => !im.parts && !used.includes(im.n)).map((im) => one(im.label, 80)) }, cut: (m.cut || []).slice(0, 20) }; }
 // the same as the lines the creator reads (the dialog, the thread, a run panel): [{ title, items: [] }], none when nothing was left out
 export function resultLines(r) { if (!r) return []; const out = []; const n = (k, a, b) => `${k} ${k === 1 ? a : b}`;
   if (r.cut?.length) out.push({ kind: 'cut', title: `${n(r.cut.length, 'file is', 'files are')} longer than Stardust reads: the end was not read`, items: r.cut.map((c) => `${c.file}: its last ${c.left.toLocaleString('en')} characters`) });
