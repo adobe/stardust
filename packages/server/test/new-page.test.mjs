@@ -106,6 +106,15 @@ describe('the route lists the site\'s blocks itself', () => {
     assert.match(r.text, /ready: 2 sections, blocks: hero-wide, jump-nav/); });
 });
 
+describe('a test server can keep a page out of a run\'s reach', () => {
+  test('with SL_TEST_HIDE=1 the paths kept under test:hidden are answered as not there; without it nothing is hidden', async () => {
+    const seed = { 'test:hidden': ['/products/secret'] }; const got = []; const get = async (u) => { got.push(String(u)); return new Response('<div><p>the page</p></div>', { status: 200 }); };
+    const hid = engineHost(makeCtx({ seed }).store, { SL_TEST_HIDE: '1' }, { fetch: get }); const doc = { url: URL_ATTEND, pageId: PID, space: '' };
+    assert.equal(await hid.site(doc, '/products/secret'), 'Nothing at /products/secret (HTTP 404).'); assert.equal(await hid.site(doc, '/products/secret.html'), 'Nothing at /products/secret.html (HTTP 404).'); assert.deepEqual(got, []);
+    assert.match(await hid.site(doc, '/products/other'), /The content of \/products\/other as authored/); assert.equal(got.length, 1);
+    const open = engineHost(makeCtx({ seed }).store, {}, { fetch: get }); assert.match(await open.site(doc, '/products/secret'), /The content of \/products\/secret as authored/); });
+});
+
 describe('a new page is a draft until it is saved', () => {
   const made = () => ({ ...thread(), entries: [...thread().entries,
     { id: 'e_b', author: 'stardust', text: 'a block', at: 'x', proposal: { id: 'p_b', block: { name: 'team-grid', title: 'Team grid', note: 'n', js: 'export default function decorate() {}', contract: '{}', md: '# Team grid' }, ops: [{ op: 'style', css: '.team-grid { display: grid; }' }] } },
@@ -116,6 +125,20 @@ describe('a new page is a draft until it is saved', () => {
     assert.equal(r.body.threadId, 't_n'); assert.equal(r.body.path, '/about/team'); assert.match(r.body.html, /team-grid/); assert.deepEqual(r.body.images, IMAGES); assert.equal(r.body.written, undefined);
     assert.deepEqual(r.body.blocks, [{ name: 'team-grid', title: 'Team grid', note: 'n', js: 'export default function decorate() {}', css: '.team-grid { display: grid; }', contract: '{}', md: '# Team grid' }]);
     assert.equal((await post(ctx, 'page/draft', { threadId: 't_other' })).status, 404); });
+  test('a page that uses a block another draft made: the creator is told, its draft carries that block\'s code for the save; a block whose draft is gone is said to be missing', async () => {
+    // the run: the block is one made before (the dialog sends it), not made in this run
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()], 'sitechanges:example/demo': [
+      { proposalId: 'p_old', threadId: 't_x', shown: false, at: '2026-01-01', ops: [{ op: 'style', css: '.jump-links { color: red; }' }], block: { name: 'jump-links', title: 'Jump links', note: 'first', js: 'export default function decorate() { /* 1 */ }', contract: { title: 'Jump links' }, md: '# 1' } },
+      { proposalId: 'p_new', threadId: 't_x', shown: true, at: '2026-01-02', ops: [{ op: 'style', css: '.jump-links { display: flex; }' }], block: { name: 'jump-links', title: 'Jump links', note: 'second', js: 'export default function decorate() { /* 2 */ }', contract: { title: 'Jump links' }, md: '# 2' } }] } });
+    const host = engineHost(ctx.store); const doc = { ...DOC, made: [{ name: 'jump-links', title: 'Jump links', sample: '<div class="jump-links"></div>' }, { name: 'gone-block', title: 'Gone' }] };
+    const r = await host.made(doc, 'newpage', { title: 'Team', html: '<div><div class="jump-links"><div><div>Rates</div></div></div><div class="gone-block"></div><div class="cards"></div></div>' }, 'c1');
+    assert.match(r.text, /It uses jump-links, gone-block, made in another draft and not in the site's code yet: the creator is told, and saving the page writes their code too\./);
+    const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.newPage.earlier, ['jump-links', 'gone-block']); assert.deepEqual(e.newPage.blocks, []);
+    assert.deepEqual(e.newPage.checks.lines[0], { kind: 'blocks', title: 'This page uses 2 blocks made in another draft, not in the site\'s code yet: saving the page writes their code too', items: ['jump-links: Jump links', 'gone-block: Gone'] });
+    // its draft, for the save: the block's code as the site's list keeps it now (the one shown), and the one that is gone named
+    const d = (await post(ctx, 'page/draft', { threadId: 't_n' })).body;
+    assert.deepEqual(d.blocks, [{ name: 'jump-links', title: 'Jump links', note: 'second', js: 'export default function decorate() { /* 2 */ }', css: '.jump-links { display: flex; }', contract: { title: 'Jump links' }, md: '# 2', earlier: true }]);
+    assert.deepEqual(d.missing, ['gone-block']); assert.equal((await post(makeCtx({ seed: { [THREADS_KEY]: [made()] } }), 'page/draft', { threadId: 't_n' })).body.missing, undefined, 'a page of its own blocks misses none'); });
   test('written: where, recorded on the page as made last and given back with its draft; an address that is not one is refused', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [made()] } });
     assert.equal((await post(ctx, 'page/written', { threadId: 't_n', href: 'javascript:x()' })).status, 400);
