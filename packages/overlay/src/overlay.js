@@ -1165,11 +1165,12 @@
     const linksOf = (name) => [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((l) => { const m = pvBlockFile(l.href); return m && m[1] === name && m[2] === 'css'; });
     const pending = () => names.some((name) => { const ls = linksOf(name); return ls.length && !ls.some((l) => l.sheet); });
     for (const t0 = Date.now(); Date.now() - t0 < wait && pending();) await pause(200);
-    const out = []; for (const name of names) { const ls = linksOf(name); if (ls.length && !ls.some((l) => l.sheet) && !(await pvFileGone(ls[0].href))) out.push({ block: name, what: 'styles' }); }
-    const asked = new Map(); try { for (const e of win.performance.getEntriesByType('resource')) { const m = pvBlockFile(e.name); if (m && m[2] === 'js' && new URL(e.name).origin === win.location.origin) asked.set(m[1], e); } } catch {}
-    for (const name of names) { const e = asked.get(name); if (!e || out.some((x) => x.block === name)) continue; const st = e.responseStatus;
-      const refused = typeof st === 'number' && ((st >= 400 && st !== 404 && st !== 410) || (st === 0 && !e.transferSize && !e.decodedBodySize));
-      if (refused && !(await pvFileGone(e.name))) out.push({ block: name, what: 'code' }); }
+    // the page's own record of what it asked for: the last answer to each block file (a refusal leaves a sheet with nothing in it, not none)
+    const asked = new Map(); try { for (const e of win.performance.getEntriesByType('resource')) { const m = pvBlockFile(e.name); if (m && new URL(e.name).origin === win.location.origin) asked.set(`${m[1]} ${m[2]}`, e); } } catch {}
+    const refused = (e) => { const st = e?.responseStatus; return !!e && typeof st === 'number' && ((st >= 400 && st !== 404 && st !== 410) || (st === 0 && !e.transferSize && !e.decodedBodySize)); };
+    const out = []; for (const name of names) { const ls = linksOf(name); const css = asked.get(`${name} css`), js = asked.get(`${name} js`);
+      if (ls.length && (!ls.some((l) => l.sheet) || refused(css)) && !(await pvFileGone(ls[0].href))) out.push({ block: name, what: 'styles' });
+      else if (refused(js) && !(await pvFileGone(js.name))) out.push({ block: name, what: 'code' }); }
     return out; }
   // (in words: "the cards block came without its styles", "the cards and hero blocks came without their styles")
   const pvUnstyledWhy = (miss) => { if (!miss?.length) return ''; const names = [...new Set(miss.map((x) => x.block))]; const what = miss.every((x) => x.what === 'code') ? 'code' : 'styles';

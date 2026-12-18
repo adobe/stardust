@@ -45,7 +45,7 @@ async function opened(env, url, dev, d, made, base = false) { const f = await en
       if (d?.html) { const r = await f.call('draw', { html: d.html, made }, 60000); if (!r.drawn) { if (!r.unstyled) return { f, error: r.why || 'its frame shows the page without the draft' }; unstyled = r.why; } }
       else if (made?.looks?.length || made?.blocks?.length) await f.call('dress', { made }, 20000);
       if (!unstyled) { const rd = await f.call('ready', {}, 60000); h = rd.height; unstyled = rd.unstyled || ''; }
-      if (unstyled) { if (again < 2) { await (env.pause || ((ms) => new Promise((ok) => setTimeout(ok, ms))))(again ? 5000 : 1500); await f.reload(); continue; }
+      if (unstyled) { if (again < 2) { env.again = (env.again || 0) + 1; await (env.pause || ((ms) => new Promise((ok) => setTimeout(ok, ms))))(again ? 5000 : 1500); await f.reload(); continue; }
         if (base) throw new Blocked(`the page could not be drawn whole in a hidden frame (${unstyled})`); return { f, error: unstyled }; }
       for (let i = 0; i < 2; i += 1) { await f.grow(Math.min(TALLEST, h)); const h2 = (await f.call('grown', {}, 30000)).height; if (Math.abs(h2 - h) < 24) { h = h2; break; } h = h2; }
       return { f, height: Math.min(TALLEST, h) }; } }
@@ -66,7 +66,7 @@ async function runBlock(b, env, say) { const out = {};
     got.instances = desk.instances; got.replayed = desk.replayed; got.findings = [...new Set([...(desk.findings || []), ...(phone.findings || [])])]; out[pg.url] = got; }
   return out; }
 
-export async function runSee(job, env) { const t0 = Date.now(); const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
+export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
   if (job.block) { out.block = await runBlock(job.block, env, say); if (!job.gate && !rv && !job.original) { out.ms = Date.now() - t0; return out; } }
   const drafts = job.drafts || []; const devs = job.gate || (rv && rv.pieces) || job.original?.phone ? ['desktop', 'phone'] : ['desktop'];
   if (job.gate) out.gate = { desktop: {}, phone: {} }; if (rv) out.review = { pieces: [], pages: [], measured: {} }; let pics = 0; const pagePics = {};
@@ -96,4 +96,5 @@ export async function runSee(job, env) { const t0 = Date.now(); const say = env.
   // each page's pictures, as many as there is room for beside the pieces'
   if (rv?.each) { const used = out.review.pieces.filter((p) => p.data).length; const per = Math.max(1, Math.min(rv.each, Math.floor((rv.total - used) / Math.max(1, drafts.length))));
     out.review.pages = drafts.map((d) => { const got = pick(pagePics[d.slug] || [], per); return { slug: d.slug, pictures: got.map((x, i) => ({ data: x.data, part: got.length === 1 ? x.part : i === 0 ? 'the top' : i === got.length - 1 ? 'the bottom' : 'further down' })) }; }); }
+  if (env.again) out.again = env.again; // (pages asked for again because a block came without its styles or code)
   out.ms = Date.now() - t0; return out; }
