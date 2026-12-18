@@ -260,7 +260,11 @@ export const draftBrief = (d) => { const p = draftParts(d); return [p.head, p.de
 // changes the draft, and so its version: said first, as in the one text, the version would end the unchanged beginning at its first line
 // and the next request would read nothing from cache; said last, the next request reads every part up to the first one that changed
 // (cache.mjs: with the instructions' own, the four marks a request may carry).
-export const askContent = (d, text, index = '') => { const p = draftParts(d); return [stable(p.design), stable(p.tokens), stable(p.rest), { type: 'text', text: `${index ? `What the site's CSS writes (its design declarations, per property: each value and how many declarations have it):\n${index}\n\n` : ''}${p.head}\n\nThe designer asks:\n${text}` }]; };
+// What the site's CSS writes, in short (design-inventory.mjs), changes only when the site's stylesheets do: it goes first, in the first
+// marked part with DESIGN.md, so every request reads it from cache. After the last mark it was paid in full by each request, and a request
+// after one that changed nothing read half of its input from cache instead of nearly all of it.
+export const askContent = (d, text, index = '') => { const p = draftParts(d); const css = index ? `What the site's CSS writes (its design declarations, per property: each value and how many declarations have it):\n${index}\n\n` : '';
+  return [stable(`${css}${p.design}`), stable(p.tokens), stable(p.rest), { type: 'text', text: `${p.head}\n\nThe designer asks:\n${text}` }]; };
 // the model's answer read: { say, changes } (changes as applyChange takes them), else { error }
 export function askAnswerOf(text) { let j; try { j = JSON.parse(String(text || '').trim().replace(/^```(json)?\s*|```$/g, '')); } catch { return { error: 'Stardust answered in a shape it cannot read.' }; }
   return { say: line(j?.say, 600), changes: (Array.isArray(j?.changes) ? j.changes : []).filter((c) => c && typeof c === 'object').slice(0, 40),
