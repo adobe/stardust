@@ -5099,7 +5099,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node.dragging.sl-pv-frame .box{cursor:grabbing;box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
 .sl-bd-node.rejected.sl-pv-frame .box{opacity:.55;filter:grayscale(1)}
 .sl-bd-node.sl-pv-frame.unstyled .box iframe{visibility:hidden}
-.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail{position:absolute;left:0;top:0;width:100%;box-sizing:border-box}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail{position:absolute;left:0;top:0;width:100%;box-sizing:border-box;aspect-ratio:auto;gap:calc(10px * var(--bdi,1));padding:calc(18px * var(--bdi,1)) calc(12px * var(--bdi,1));font-size:calc(12px * var(--bdi,1))}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail svg{width:calc(20px * var(--bdi,1));height:calc(20px * var(--bdi,1))}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail .sl-bd-retry{padding:calc(6px * var(--bdi,1)) calc(12px * var(--bdi,1));border-radius:calc(8px * var(--bdi,1));font-size:calc(12px * var(--bdi,1))}
 .sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.unstyled:not(.failed) .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
 .sl-bd-node.sl-pv-frame.fresh .box{animation:sl-bd-arrive .5s cubic-bezier(.16,1,.3,1)}
 .sl-pg-marks{position:absolute;left:0;top:0;width:0;height:0}
