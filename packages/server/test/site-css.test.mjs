@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { siteCssOf, readSiteCss, siteFromVars, definedOf, siteTokens, blockFindings, siteCssText, rulesOf, resolved } from '../src/site-css.mjs';
 import { madeBlock } from '../src/block.mjs';
 import { engineHost, siteCssFor, designUnreadSays, designUnreadBrief } from '../src/handlers.mjs';
+import { designNote } from '../src/design.mjs';
 import { makeCtx, post, stored, quiet } from './helpers.mjs';
 
 // a made-up site: its tokens in a stylesheet of their own, its shared styles (the button), its fonts as one family a cut, none bold
@@ -124,14 +125,27 @@ describe('the host: the same check wherever a block is made', () => {
 });
 
 describe('a run on a new block\'s canvas says first what it is made on', () => {
+  test('a token GitHub refuses: the event carries the note every run shows (the toast, with its way to replace the token) and the thread\'s sentence begins with those words', async () => {
+    const url = 'https://main--loans--acme.aem.page/'; const pid = 'u_main_loans_acme_aem_page_'; const ctx = makeCtx({ seed: { [`threads:${pid}`]: [{ ...thread(), entries: [] }] } }); const host = engineHost(ctx.store);
+    const engine = { async start(o) { host.started(o.doc, { conv: 4, sub: 1 }); return { convId: 4, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Done.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const real = globalThis.fetch; globalThis.fetch = async (u) => { const x = new URL(String(u)); if (x.hostname === 'api.github.com') return new Response('{"message":"Bad credentials"}', { status: 401 }); return x.hostname === 'main--loans--acme.aem.page' && x.pathname === '/styles/styles.css' ? new Response(`${TOKENS}\n${STYLES}\n${FONTS}`, { status: 200 }) : new Response('', { status: 404 }); };
+    try { const ev = await quiet(async () => { const r = await post(ctx, 'reply', { url, threadId: 't_1', text: 'a comparison of the plans', target: { html: '' }, reach: { level: 'new-block', newBlock: { blocks: ['cards'] } } }, { ghToken: 'ghp_refusedrefusedrefused0000' }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+      const d = ev.filter((x) => x.type === 'design'); assert.equal(d.length, 1, 'one event, so one toast'); assert.equal(d[0].code, 'token'); assert.match(d[0].note, /^GitHub does not accept the GitHub token the extension has[\s\S]*This block is made without the site's design system\./);
+      assert.equal(d[0].said, `${d[0].note} It is made on the 10 custom properties the site's own CSS defines, and on its button.`); assert.equal((await stored(ctx, `threads:${pid}`))[0].entries.filter((e) => e.designUnread)[0].text, d[0].said);
+    } finally { globalThis.fetch = real; } });
   test('what is said: no token, a token refused, no design/ at all, and the site\'s CSS unread too', () => {
     assert.equal(designUnreadSays({ state: 'read' }, KEPT), '');
     assert.equal(designUnreadSays({ state: 'no-source' }, KEPT), "The site's design system (its design/ folder) could not be read: Stardust has no GitHub token for this site's repository. This block is made on the 10 custom properties the site's own CSS defines, and on its button. To make it on the design system itself, add your GitHub token in the extension's options, or upload design/ (the menu's Design system), then ask again.");
-    assert.match(designUnreadSays({ state: 'error', code: 'token', error: 'GitHub does not accept this token' }, KEPT), /could not be read \(GitHub does not accept this token\)\. This block is made on the 10 custom properties[\s\S]*replace the GitHub token in the extension's options/);
+    // a token GitHub refuses: the words every run uses for it (what was checked, where to replace the token), then what the block is made on
+    const refused = { state: 'error', code: 'token', error: 'GitHub does not accept this token' }; const note = designNote(refused, { made: 'This block' });
+    assert.match(note, /^GitHub does not accept the GitHub token the extension has[\s\S]*This block is made without the site's design system\./); assert.equal(designUnreadSays(refused, KEPT), `${note} It is made on the 10 custom properties the site's own CSS defines, and on its button.`);
+    assert.match(designUnreadSays({ state: 'error', code: 'github', error: 'a timeout' }, KEPT), /could not be read from GitHub just now \(a timeout\): This block is made without the site's design system\. It is made on the 10 custom properties/);
+    assert.match(designUnreadSays({ state: 'error', error: 'x' }, KEPT), /^The site's design system could not be read \(x\)\. This block is made on the 10 custom properties/);
     assert.equal(designUnreadSays({ state: 'none' }, siteFromVars('--a: 1')), "This site has no design system Stardust can read (no design/ folder in its repository). This block is made on the 1 custom properties the site's own CSS defines.");
     assert.equal(designUnreadBrief({ state: 'read' }, KEPT), ''); assert.match(designUnreadBrief({ state: 'no-source' }, KEPT), /^The site's design system could not be read: this block is made on what the site's own CSS defines\. Why, and how to give it, is in its thread\.$/);
     assert.match(designUnreadBrief({ state: 'none' }, KEPT), /^This site has no design system:/); assert.match(designUnreadBrief({ state: 'error' }, null), /^Neither the site's design system nor its CSS could be read/);
-    assert.match(designUnreadSays({ state: 'no-source' }, null), /The site's own CSS could not be read either: this block is made on the page's styles alone, and may not match the site\. To make it on the design system itself/); });
+    assert.match(designUnreadSays({ state: 'no-source' }, null), /This block is made on the page's styles alone, and may not match the site: the site's own CSS could not be read either\. To make it on the design system itself/); });
   test('the request: the sentence in the thread before anything is made (once), sent with the design state, and the site\'s names given to the model', async () => {
     const url = 'https://main--bank--acme.aem.page/plans'; const pid = 'u_main_bank_acme_aem_page_plans'; const ctx = makeCtx({ seed: { [`threads:${pid}`]: [{ ...thread(), entries: [] }] } }); const host = engineHost(ctx.store); const calls = [];
     const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 3, sub: 1 }); return { convId: 3, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Done.', progress: (k, s) => host.progress(k, s) };
