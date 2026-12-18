@@ -33,7 +33,7 @@ import { recordOf, recordWords, briefText, recallText, fold } from './records.mj
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
-import { readInput, decide, WHERE } from './intake.mjs';
+import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
@@ -1336,7 +1336,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
     // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
+    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, tools: toolsOf(body.tools), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     // a named block this page does not have (the site's map): its board opens on the most viewed page that uses it (its evidence's pages, else the map's)
     if (out?.act?.output === 'block' && out.act.named && em) { const here = (pathOf(url) || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1'); const on = map?.where?.[out.act.block] || [];

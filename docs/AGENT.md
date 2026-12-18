@@ -72,6 +72,7 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 
 | Rule | When | Then |
 |---|---|---|
+| tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too), or says where it is when no part was pointed at. Never left to the model, which has no such tool and would say it cannot |
 | question | a question, not a request | act: answer it where it was asked |
 | unread | a page of the site named that it cannot read (404) | ask which page (the closest first), or go on without it |
 | new-page | a new page asked for | act at its path; with none, ask where (under this page first) |

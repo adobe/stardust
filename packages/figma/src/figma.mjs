@@ -14,6 +14,8 @@
 // real element. Captures and their accumulated edits are kept per page and space, so a reload shows them. The live line to
 // the page is keyed by space + page (another visitor of the page doesn't get this designer's edits): in memory (SSE) on the
 // local server; on a Worker host, ctx.relay (relay.mjs: the relay Worker of relay/, a Durable Object per key, WebSockets).
+import { handoffBoth } from './handoff.mjs';
+
 const subs = new Map(); // space|page → Set of push(ev)
 const ok = (body, status = 200) => ({ status, body });
 const err = (message, status = 400) => ({ status, body: { error: message } });
@@ -112,6 +114,8 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
   if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(query.space, page)) }; }
   // how the page listens (a relay on Pages), and what a page off this Mac can do to open Figma: the designer's file, for a ⌘V
   if (route === 'figma/info') return ok({ relay: ctx.relay ? ctx.relay.url : null });
-  if (route === 'figma/open') return ok({ pasted: false, ready: false, why: 'Figma opens by itself only with the local server', file: (await ctx.store.get(`figma-file:${/^[a-z0-9_-]{4,40}$/i.test(body.space || '') ? body.space : '-'}`)) || null });
+  if (route === 'figma/open') { const r = { pasted: false, ready: false, why: 'Figma opens by itself only with the local server', file: (await ctx.store.get(`figma-file:${/^[a-z0-9_-]{4,40}$/i.test(body.space || '') ? body.space : '-'}`)) || null };
+    // (what the page says of it: the part waits on the clipboard for a paste, the plugin started there first: handoff.mjs)
+    return ok({ ...r, ...handoffBoth(r, { parts: (Array.isArray(body.parts) ? body.parts : [body]).length, pluginName: ctx.env?.SL_FIGMA_PLUGIN || 'Stardust', local: false }) }); }
   return err('unknown figma route', 404);
 }
