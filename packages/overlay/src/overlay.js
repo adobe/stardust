@@ -1169,9 +1169,20 @@
     const asked = new Map(); try { for (const e of win.performance.getEntriesByType('resource')) { const m = pvBlockFile(e.name); if (m && new URL(e.name).origin === win.location.origin) asked.set(`${m[1]} ${m[2]}`, e); } } catch {}
     const refused = (e) => { const st = e?.responseStatus; return !!e && typeof st === 'number' && ((st >= 400 && st !== 404 && st !== 410) || (st === 0 && !e.transferSize && !e.decodedBodySize)); };
     const out = []; for (const name of names) { const ls = linksOf(name); const css = asked.get(`${name} css`), js = asked.get(`${name} js`);
-      if (ls.length && (!ls.some((l) => l.sheet) || refused(css)) && !(await pvFileGone(ls[0].href))) out.push({ block: name, what: 'styles' });
-      else if (refused(js) && !(await pvFileGone(js.name))) out.push({ block: name, what: 'code' }); }
+      if (ls.length && (!ls.some((l) => l.sheet) || refused(css)) && !(await pvFileGone(ls[0].href))) out.push({ block: name, what: 'styles', url: ls[0].href });
+      if (refused(js) && !(await pvFileGone(js.name))) out.push({ block: name, what: 'code', url: js.name.split('?')[0] }); }
     return out; }
+  // What came without its styles or code is asked for again in place: the file alone, not the page (a host that refused one file is not
+  // asked for all of them once more). The stylesheet's link is put in again; the script is imported again in the page's own realm (under
+  // another address when the page keeps the refusal for the first) and the blocks it was for are decorated by it, as the site would have
+  async function pvRestyle(doc, miss) { const win = doc?.defaultView; if (!win) return;
+    for (const m of miss || []) { try {
+      if (m.what === 'styles') { for (const l of [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((x) => { const f = pvBlockFile(x.href); return f && f[1] === m.block && f[2] === 'css'; })) {
+        const nl = doc.createElement('link'); nl.rel = 'stylesheet'; nl.setAttribute('href', l.getAttribute('href')); await new Promise((ok) => { nl.onload = ok; nl.onerror = ok; setTimeout(ok, 8000); l.replaceWith(nl); }); } }
+      else { const again = `${m.url}?sl-again=${Date.now().toString(36)}`; let mod = (await pvImportIn(win, [m.url]).catch(() => null))?.[0] || (await pvImportIn(win, [again]).catch(() => null))?.[0] || null;
+        if (!mod && win !== window) mod = await import(again).catch(() => null);
+        if (typeof mod?.default === 'function') for (const b of doc.querySelectorAll(`[data-block-name="${m.block}"]`)) { try { await mod.default(b); delete b.dataset.failed; } catch (e) { console.warn('[stardust live] a block decorated again', e); } } } }
+      catch (e) { console.warn('[stardust live] asked for again', m.block, e); } } }
   // (in words: "the cards block came without its styles", "the cards and hero blocks came without their styles")
   const pvUnstyledWhy = (miss) => { if (!miss?.length) return ''; const names = [...new Set(miss.map((x) => x.block))]; const what = miss.every((x) => x.what === 'code') ? 'code' : 'styles';
     return `the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} blocks` : `${names[0]} block`} came without ${names.length > 1 ? 'their' : 'its'} ${what}`; };
@@ -1249,29 +1260,32 @@
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
   // </see-frame>
   // A frame is the node's picture only once every block in it has its styles in and its code run (FEEDBACK F45). One that has not is not
-  // kept: it is covered (the node's sheen, as while it is built), its page loaded and drawn again after a pause (twice at most: what a
+  // kept: it is covered (the node's sheen, as while it is built) and what it lacks is asked for again after a pause (twice at most: what a
   // host refuses when asked for much at once, it gives a moment later); still without them, the node says which block and offers to draw it
   // again. A draft counts as drawn (for the gate, Compare and the review) only with its blocks' styles in.
-  async function pvStyled(el, doc = pvDoc(el)) { if (!doc || !el.isConnected) return false; const gen = (el._styleGen = (el._styleGen || 0) + 1);
-    for (let i = 0; i < 40 && doc.querySelector('main [data-section-status]:not([data-section-status="loaded"]), main [data-block-status="loading"]'); i += 1) await pause(250);
-    // (the site's host can also answer the frame with a page of its own, when asked for much at once: no picture of this page either)
-    const other = !doc.querySelector('main') && doc.readyState === 'complete' && !!document.querySelector('main'); const miss = other ? [] : await pvUnstyled(doc);
-    if (gen !== el._styleGen || doc !== pvDoc(el) || !el.isConnected) return false;
-    const said = other ? (doc.title || doc.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : ''; const why = other ? `the site answered with another page${said ? ` (“${said}”)` : ''}` : pvUnstyledWhy(miss);
-    window.__slStyled?.(el.dataset.key, miss, why); /* (for tests) */
-    if (!why) { el._unstyled = 0; delete doc.__slUnstyled; el.classList.remove('unstyled'); pvFail(el, ''); return true; }
-    doc.__slUnstyled = why; el._unstyled = (el._unstyled || 0) + 1; el.classList.add('unstyled'); console.warn(`[stardust live] ${el.dataset.key}: ${why}${el._unstyled <= 2 ? ', asked for again' : ''}`);
-    if (el._unstyled > 2) { pvFail(el, why); return false; }
-    // (asked for again after a pause, a longer one each time and when the host itself refused: asking at once is what it refuses)
-    setTimeout(() => { if (el.isConnected && doc === pvDoc(el) && gen === el._styleGen) { try { doc.defaultView.location.reload(); } catch {} } }, (el._unstyled === 1 ? 2500 : 8000) * (other ? 2 : 1)); return false; }
+  async function pvStyled(el, doc = pvDoc(el)) { if (!doc || !el.isConnected) return false; const gen = (el._styleGen = (el._styleGen || 0) + 1); const stale = () => gen !== el._styleGen || doc !== pvDoc(el) || !el.isConnected;
+    for (let round = 0; ; round += 1) {
+      for (let i = 0; i < 40 && doc.querySelector('main [data-section-status]:not([data-section-status="loaded"]), main [data-block-status="loading"]'); i += 1) await pause(250);
+      // (the site's host can also answer the frame with a page of its own, when asked for much at once: no picture of this page either)
+      const other = !doc.querySelector('main') && doc.readyState === 'complete' && !!document.querySelector('main'); const miss = other ? [] : await pvUnstyled(doc); if (stale()) return false;
+      const said = other ? (doc.title || doc.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : ''; const why = other ? `the site answered with another page${said ? ` (“${said}”)` : ''}` : pvUnstyledWhy(miss);
+      window.__slStyled?.(el.dataset.key, miss, why); /* (for tests) */
+      if (!why) { el._others = 0; delete doc.__slUnstyled; el.classList.remove('unstyled'); pvFail(el, ''); if (el._it?.draft && doc.querySelector('main > [data-sl-sec]')) doc.__slDrawn = true; if (round) el._measure?.(); return true; }
+      doc.__slUnstyled = why; el.classList.add('unstyled'); const tries = other ? (el._others = (el._others || 0) + 1) : round + 1; console.warn(`[stardust live] ${el.dataset.key}: ${why}${tries <= 2 ? ', asked for again' : ''}`);
+      if (tries > 2) { pvFail(el, why); return false; }
+      // (after a pause, a longer one each time: asking at once is what a host refuses. Another page than the site's: the whole page again,
+      // its load draws and checks it once more; a block's file: that file alone)
+      await pause((tries === 1 ? 2500 : 8000) * (other ? 3 : 1)); if (stale()) return false;
+      if (other) { try { doc.defaultView.location.reload(); } catch {} return false; }
+      await pvRestyle(doc, miss); if (stale()) return false; } }
   // the node's card when its page keeps coming without a block's styles: what is wrong in plain words, and Draw again
   function pvFail(el, why) { const box = el.querySelector(':scope > .box'); let card = box?.querySelector(':scope > .sl-bd-fail'); el.classList.toggle('failed', !!why); if (!why) { card?.remove(); return; } if (!box) return;
     if (!card) { card = document.createElement('div'); card.className = 'sl-bd-fail'; card.dataset.slChrome = ''; box.append(card); }
     card.innerHTML = `${bdSvg('alert')}<span>This page was not drawn whole: ${esc(why)}.</span><button type="button" class="sl-bd-retry">Draw again</button>`;
-    card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); el._unstyled = 0; pvFail(el, ''); try { pvDoc(el)?.defaultView.location.reload(); } catch {} }; }
+    card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); el._others = 0; pvFail(el, ''); try { pvDoc(el)?.defaultView.location.reload(); } catch {} }; }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
     await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); if (doc !== pvDoc(el)) return; pvDressSoon(el); el._measure?.();
-    if ((await pvStyled(el, doc)) && doc.querySelector('main > [data-sl-sec]')) doc.__slDrawn = true; }
+    await pvStyled(el, doc); }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;

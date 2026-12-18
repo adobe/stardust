@@ -56,6 +56,10 @@ async function drawnOut() { try { for (const a of document.getAnimations()) { tr
 const height = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0);
 const dressed = (made) => (made?.looks?.length || made?.blocks?.length ? new Promise((ok) => { pvDressDoc(document, { looks: made.looks || [], blocks: made.blocks || [] }, ok); setTimeout(ok, 8000); }) : null);
 let made0 = null;
+// the page whole: every block with its styles in and its code run (FEEDBACK F45); what a block lacks is asked for again in place, after a
+// pause, twice at most. { again: how often, why: what is still missing }
+async function whole() { for (let again = 0; ; again += 1) { const miss = await pvUnstyled(document); if (!miss.length) return { again }; if (again >= 2) return { again, why: pvUnstyledWhy(miss) };
+  await pause(again ? 5000 : 1500); await pvRestyle(document, miss); } }
 
 const API = {
   // is this the site's page (a login, a proxy's refusal and an error page have no main)?
@@ -65,12 +69,12 @@ const API = {
   async draw({ html, made }) { made0 = made; if (!(await pvReady(document))) return { drawn: false, why: main() ? 'the site did not decorate the page in time' : 'the frame shows another page than the site\'s' };
     try { await pvDrawDoc(document, String(html || '')); } catch (e) { return { drawn: false, why: `drawing it failed: ${words(e)}` }; }
     await dressed(made); if (!document.querySelector('main > [data-sl-sec]')) return { drawn: false };
-    // (drawn only with every block's styles in and its code run: one that came without them is asked for again, FEEDBACK F45)
-    const miss = await pvUnstyled(document); if (miss.length) return { drawn: false, unstyled: true, why: pvUnstyledWhy(miss) };
-    document.__slDrawn = true; return { drawn: true }; },
+    // (drawn only with every block's styles in and its code run, FEEDBACK F45)
+    const w = await whole(); if (w.why) return { drawn: false, unstyled: true, why: w.why, again: w.again };
+    document.__slDrawn = true; return { drawn: true, again: w.again }; },
   // a written variant: the set's new looks and blocks on it, as on the board
   async dress({ made }) { made0 = made; await settled(); await dressed(made); return {}; },
-  async ready() { await settled(); await dressed(made0); const miss = document.__slDrawn ? [] : await pvUnstyled(document); if (miss.length) return { height: height(), unstyled: pvUnstyledWhy(miss) }; await drawnOut(); return { height: height() }; },
+  async ready() { await settled(); await dressed(made0); const w = document.__slDrawn ? { again: 0 } : await whole(); if (w.why) return { height: height(), unstyled: w.why, again: w.again }; await drawnOut(); return { height: height(), again: w.again }; },
   // the frame has taken the page's height: what watches sizes is told, the pictures that came into view are waited for, the new pieces put
   // last in the head again (after the stylesheets the site has loaded since)
   async grown() { resized(); await pause(250); await dressed(made0); await pvPicturesSettled(main() || document.body); return { height: height() }; },
