@@ -178,9 +178,11 @@
     const caps = [cap]; list = list.length > 1 ? [{ label: label || `${list.length} parts` }] : list;
     await captured?.(); // the parts are measured: the page may change now (zoomed out beside Figma)
     let o = null; try { o = await post('figma/open', { parts: caps.map((r, i) => ({ cap: r.cap, html: r.html, label: list[i].label })) }); } catch {}
-    if (!o || o.error || !o.ready) { await toClipboard(caps[0], list[0].label).catch(() => {}); if (o?.file?.key) { const a = document.createElement('a'); a.href = `figma://file/${encodeURIComponent(o.file.key)}`; a.click(); }
-      return { caps, total: caps.length, count: 0, pasted: false, file: o?.file || null, why: o?.file ? null : o?.why || o?.error || 'Figma Desktop could not be reached' }; }
-    return { caps, total: caps.length, count: o.count ?? (o.pasted ? caps.length : 0), pasted: !!o.pasted, live: o.live !== false, beside: !!o.browserLeft, why: o.why || null }; }
+    // what the page says of it comes with the server's answer (handoff.mjs: what happened, and what to do when Figma did not take the part
+    // by itself); `copied` says whether the part is on the clipboard: this page's own write here, the server's on its Mac
+    if (!o || o.error || !o.ready) { const copied = await toClipboard(caps[0], list[0].label).then(() => true, () => false); if (o?.file?.key) { const a = document.createElement('a'); a.href = `figma://file/${encodeURIComponent(o.file.key)}`; a.click(); }
+      return { caps, total: caps.length, count: 0, pasted: false, copied, file: o?.file || null, why: o?.file ? null : o?.why || o?.error || 'Figma Desktop could not be reached', said: (copied ? o?.said : o?.saidNoCopy) || null, answered: !!o }; }
+    return { caps, total: caps.length, count: o.count ?? (o.pasted ? caps.length : 0), pasted: !!o.pasted, copied: !/clipboard/i.test(o.why || ''), live: o.live !== false, beside: !!o.browserLeft, why: o.why || null, said: o.said || null, answered: true }; }
   const open = (root, rootSel, label, threadId) => openParts([{ root, rootSel, label }], threadId);
 
   /* ---------- edits from Figma, live ---------- */

@@ -2187,7 +2187,18 @@
   // where the input comes from (a shortcut, never a gate) and what is selected on a board
   const askWhere = () => (CV.on && CV.system ? 'board-system' : CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
   const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  // Stardust's own tools a part is handed to (an add-on's `handoff` hook: { id, name, open(thread), can?() }; Figma is one): a request that
+  // asks for one by name is that tool's (act or ask's rule 'tool', intake.mjs), opened on the part the request was made on, never the
+  // model's to answer (it has no such tool, and would say it cannot)
+  const handoffs = () => hooks('handoff').filter((h) => h && h.id && h.name && typeof h.open === 'function');
+  const toolNamed = (text) => { const t = String(text || '').toLowerCase(); return !!t && handoffs().some((h) => t.includes(String(h.name).toLowerCase())); };
+  async function toolAct(a, o = {}) { const h = handoffs().find((x) => x.id === a.tool); track('ask', { act: 'tool', tool: a.tool, on: o.thread ? 'part' : 'page' });
+    if (!h) { toast(`${a.name || 'That tool'} is not part of this Stardust.`, 5000); return true; }
+    if (h.can && !h.can()) { toast(h.cannot || `${h.name} opens from a computer, with the ${h.name} button in a comment's card.`, 7000); return true; }
+    // asked with no part pointed at (the Ask bar): where the tool is
+    if (!o.thread) { toast(`${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.`, 9000); return true; }
+    try { await h.open(o.thread); } catch (e) { toast(`${h.name}: ${String(e?.message || e).slice(0, 160)}`, 6000); } return true; }
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -2297,6 +2308,7 @@
     get state() { return { read: AC.read, sel: AC.sel, busy: AC.busy, split: AC.split, todo: (PV.todo || []).map((t) => ({ key: t.key, name: t.name, block: t.block || null })), list: AC.list.map((a) => ({ id: a.id, text: a.text, does: a.does, tick: a.tick, side: acSide(a), chip: acChip(a, acSide(a)), sides: a.sides, where: a.where, who: a.who?.label || null, chosen: !!a.chosen, issue: !!a.issue, because: a.because })) }; } }; // for tests
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
   async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
+    if (a.output === 'tool') return toolAct(a, o);
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
     if (CV.system) { await sysAsk(a.text); return true; }
     if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
@@ -2720,8 +2732,11 @@
   async function reply(t, text, refs = [], opts = {}) {
     // a comment's first request, read as any input (act or ask): a change of its part goes on here; another output (variants, a new page, a
     // new block) is made as such, the comment left; one question when it is the creator's call
+    // (a request that names one of Stardust's own tools is read first, whatever the comment holds already: "adjust in figma" after an
+    // answer is the Figma tool on this comment's part)
+    let toolRoute = null; if (!opts.routed && text && toolNamed(text)) { toolRoute = await askRoute(text, refs, 'comment', { kind: 'element', selector: t.selector || '' }); if (forwardedOut) return; if (toolRoute?.act?.output === 'tool') { await toolAct(toolRoute.act, { thread: t }); return; } }
     if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = { kind: 'element', selector: t.selector || '' };
-      const r = await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
+      const r = toolRoute || await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
       const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };
       if (r?.ask) { xrQuestion(r.ask, async (o) => { const r2 = await askRoute(text, refs, 'comment', sel, { key: r.ask.key, id: o.id }); return on(r2?.act); }, cardNodes.get(t.id)?.el || null); return; }
       if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
@@ -2753,7 +2768,7 @@
     const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: cvKnownLooks(cvb || rc.block) } : {}),
       ...(cvb ? { canvas: cvb, own: ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
     // on a new block's canvas: the request makes the block, or revises the one made here; the site's blocks are names it must not take
-    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
+    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
     await tnFlush(t); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
@@ -3848,7 +3863,9 @@
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
   const DS_SAID = new Set();
-  function dsSay(ev) { const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`; if (DS_SAID.has(k)) return; DS_SAID.add(k);
+  function dsSay(ev) { const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`;
+    // (a new block on a site whose design system was not read: said in a line here, the whole sentence kept in the block's thread by the server)
+    if (ev.said && !ev.note) { DS_SAID.add(k); toast(String(ev.brief || ev.said).slice(0, 240), 8000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
     const eds = /\.aem\.(page|live)$/.test(host); const ext = window.__SL_MODE === 'extension';
     // not read as asked (a token GitHub refuses, a repository it cannot see): what was checked and what Stardust follows instead, in the
     // server's words, with the way to another token

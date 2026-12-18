@@ -10,6 +10,12 @@ overlay's Figma tool.
 2. Figma Desktop comes forward on the file where the plugin runs, and the part is pasted there: editable layers with auto layout. The
    plugin links each layer to the element it came from; the page says how many are linked (or names a missing font). Off the local
    server, or without the Accessibility permission for keystrokes, the part is on the clipboard: press ⌘V in Figma.
+   **What the page says** comes with the server's answer (`src/handoff.mjs`): one line when it opened, else a card that stays, with
+   what to do in order ("Start the … plugin in Figma (Plugins › Development › …), so your edits come back here: it is not running.",
+   "Then press ⌘V in Figma: the part is on the clipboard.", "To paste by itself next time, give the app that runs Stardust's server the
+   Accessibility permission…"). While a hand-off is under way a second click is answered, and a server slow to answer is said.
+   A request that asks for Figma by name in a comment ("adjust in figma") opens the tool on that comment's part (`docs/AGENT.md`, the
+   rule `tool`; the add-on's `handoff` hook).
 3. Edit in Figma. Fills, padding, gaps, radii, borders, shadows, opacity, text (content, size, weight, letter-spacing, line height, case,
    alignment), images, icons, links and the order of a frame's children show on the page, live, and stay after a reload.
 4. Reply, resolve or open Figma again: the stretch of work is kept as a change of the thread. With the card's switch at a block or variant
