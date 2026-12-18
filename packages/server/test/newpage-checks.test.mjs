@@ -94,6 +94,7 @@ describe('what the material says and the page must carry', () => {
     assert.equal(lines[0].title, '1 file is longer than Stardust reads: the end was not read'); assert.deepEqual(lines[0].items, ['visit.md: its last 3,303 characters']);
     assert.match(lines[1].title, /^Not on the page: \d+ parts of what you gave \(\d+ of 14 are on it\)$/); assert.match(lines[2].title, /^7 links you gave are not a link on the page \(1 of 8 are\)$/); assert.ok(lines[2].items.includes('Our menu: /menu'));
     assert.equal(lines[3].title, '2 placeholders to fill in'); assert.equal(lines[4].title, '1 image you attached is not on the page');
+    assert.deepEqual(resultsOf({ html: page, material: m, images: [{ n: 1, label: 'room.jpg' }, { n: 3, label: 'full-page.png', parts: 7 }], used: [1], base: SITE }).images.unused, [], 'a picture read in parts is content to read, not an image left out');
     assert.deepEqual(resultLines(resultsOf({ html: '<div><p>Hello.</p></div>' })), [], 'nothing left out, nothing to say'); });
 });
 
