@@ -65,6 +65,12 @@ for what the draft looks like (`pvUnstyled`, one of the shared parts):
 
 Not seen: a script that loads and then fails, and a site that does not load its blocks' code a file per block.
 
+What makes a host refuse is being asked for much at once, so a page's board asks for less: its frames are opened two at a time (a node
+waits its turn covered, as while it is built), and a frame's page is kept under its own name, so it is not loaded again each time the
+board is drawn (it was: twice as the board opened). A block's own board, whose cells are drawn in the page itself by the site's code,
+checks once that the page's blocks have their files and asks again, in place, for what the page was refused. The redesign project's
+board already opens its frames a few at a time (`sysPump`); the check is not applied to its frames.
+
 ## One source for drawing and measuring
 
 A hidden frame must judge a draft as the board does. So `see-frame.js` is not written twice: the build (`see-build.mjs`) makes it from
