@@ -1934,7 +1934,7 @@
     const mineRow = (x, i) => { const k = `p:${i}`; const editing = MEM.edit === k;
       return `<div class="it" data-i="${i}">${editing ? `<textarea class="say" rows="2" aria-label="Your preference, in your words">${esc(x.says)}</textarea>` : `<p class="say">${esc(x.says)}</p>`}<div class="acts">${editing ? '<button type="button" data-m="cancel">Cancel</button><button type="button" class="ask" data-m="save">Save</button>'
         : `${can && !x.site ? '<button type="button" data-m="promote">Make it the site\'s</button>' : ''}<button type="button" data-m="edit">Edit</button>${memDel(k)}`}</div>
-      <div class="sub">${x.kind === 'ruled-out' ? 'You ruled it out' : 'Your preference'}${x.path ? `, on ${esc(x.path)}` : ''} · ${esc(memDay(x.at))}${x.site ? ' · the site\'s too' : ''}</div></div>`; };
+      <div class="sub"${x.same?.length ? ` title="${esc(`Also said as:\n${x.same.map((s2) => s2.says).join('\n')}`)}"` : ''}>${x.kind === 'ruled-out' ? 'You ruled it out' : 'Your preference'}${x.where ? `, ${esc(x.where)}` : x.path ? `, on ${esc(x.path)}` : ''}${x.count > 1 ? ` · said ${x.count} times` : ''} · ${esc(memDay(x.at))}${x.site ? ' · the site\'s too' : ''}</div></div>`; };
     const fact = (r) => `<li>${esc(r.action === 'intent' ? `An intent ${r.step}: ${r.says}` : [...(r.changes || []).map((c) => `${c.what}: ${r.action === 'outcome' ? 'measured' : c.status}`), ...(r.ruledOut || []).map((x) => `Ruled out: ${x}`)].join('; '))}${r.scope?.path ? ` <span>(${esc(r.scope.path)})</span>` : ''}</li>`;
     const items = m.items || []; const mine = m.mine || []; const shared = m.shared || []; const tastes = tv.tendencies || []; const q = (tv.questions || [])[0];
     d.innerHTML = `<div class="hd"><div class="who">${bdSvg('mark')}Stardust</div><p>${m.error ? `What is remembered could not be read: ${esc(m.error)}` : `What Stardust remembers when it works on ${esc(m.repo || 'this site')}: what is agreed for the site, for everyone working on it, and what is yours.`}</p></div>
@@ -1957,7 +1957,8 @@
       on('promote', () => memChange('memory/site/promote', { record: x.record, kind: x.kind, says: x.says }, 'Made the site\'s: everyone working on it gets it now.'));
       on('edit', () => { MEM.edit = k; MEM.sure = null; memDraw(); MEM.el?.querySelector(`.it[data-i="${i}"] textarea`)?.focus(); }); on('cancel', () => { MEM.edit = null; memDraw(); });
       on('save', () => memChange('memory/prefs/edit', { record: x.record, kind: x.kind, says: x.says, to: row.querySelector('textarea').value }, 'Changed: your words, from now on.'));
-      on('del', () => { if (memSure(k)) memChange('memory/prefs/forget', { record: x.record, kind: x.kind, says: x.says }, 'Deleted from your memory.'); }); });
+      // (deleted with the other wordings of the same thing, said in the same scope: it would come back as one of them otherwise)
+      on('del', async () => { if (!memSure(k)) return; for (const o of x.same || []) await api('memory/prefs/forget', { record: o.record, kind: o.kind, says: o.says }).catch(() => null); memChange('memory/prefs/forget', { record: x.record, kind: x.kind, says: x.says }, 'Deleted from your memory.'); }); });
     d.querySelectorAll('.it[data-t]').forEach((row) => { const t = tastes[Number(row.dataset.t)]; const on = rowOn(row); const k = `t:${t.key}`;
       on('confirm', () => memChange('memory/taste/decide', { key: t.key, decision: 'confirm' }, 'Yours now: Stardust goes by it when it has to choose, never against what you ask.'));
       on('decline', () => memChange('memory/taste/decide', { key: t.key, decision: 'decline' }, 'Not yours: Stardust will not propose it again.'));

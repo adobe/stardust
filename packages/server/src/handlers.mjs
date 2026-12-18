@@ -29,9 +29,10 @@ import { list as boardList, save as boardSave, remove as boardRemove, pack as bo
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
-import { recordOf, recordWords, briefText, recallText, fold } from './records.mjs';
+import { recordOf, recordWords, briefText, recallText, fold, asRecord } from './records.mjs';
 import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
-import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
+import { prefScope } from './prefs.mjs';
+import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf } from './define.mjs';
@@ -239,7 +240,7 @@ async function memoryBrief(ctx, page, url, scope = {}, { since = null, comments 
   try { const mem = memoryFor(ctx); const reach = scope.reach || 'page'; const blocks = (scope.blocks || []).filter((b) => /^[a-z0-9-]{1,60}$/.test(b || ''));
     const records = await siteRecords(ctx, page, url);
     let led = ''; if (comments && reach === 'page' && !scope.newPage && !since) { const [threads, views, decisions] = await Promise.all([loadThreads(ctx, page.id), loadViews(ctx, page.id), mem.decisions(page.id)]);
-      led = ledger({ threads: threads.filter((t) => !t.variants && !t.newPage), decisions, views, current: null }); }
+      led = ledger({ threads: threads.filter((t) => !t.variants && !t.newPage), decisions, views, current: null, blocks: Array.isArray(scope.blocks) ? scope.blocks : null }); }
     const nameOf = (c) => (typeof c.block === 'string' ? c.block : c.block?.name); const all = since ? [] : await siteChanges(ctx, url);
     const site = siteChangesText(reach === 'block' ? all.filter((c) => blocks.includes(nameOf(c))) : all, scope.newPage ? null : page.id);
     const outcomes = (await mem.findings(page.id).catch(() => [])).filter((f) => (f.source?.kind === 'outcome' || f.kind === 'outcome') && (reach !== 'block' || blocks.includes(f.where?.block)));
@@ -1433,8 +1434,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const who = { owner: mem.owner, name: clip(ctx.user?.name || ctx.user?.email || '', 120) }; const items = await mem.siteItems(key); const at = now();
     if (route === 'memory/site/promote') { const kind = body.kind === 'ruled-out' ? 'ruled-out' : 'preference'; const own = await siteRecords(ctx, page, url);
       if (!isOwn(own, { record: String(body.record || ''), kind, says: body.says })) return err('Only your own preferences and what you ruled out, in your words, are made the site\'s.', 400);
-      if (items.some((i) => String(i.says).toLowerCase().trim() === String(body.says || '').toLowerCase().trim())) return ok({ items, already: true });
-      const rec = own.find((r) => r.id === body.record); const it = itemOf({ kind, says: body.says, by: who, at, from: { record: rec.id, path: rec.scope?.path } }); if (it.error) return err(it.error);
+      // made the site's, it keeps the scope it was said in (prefs.mjs): the site's memory reaches every run on the site, so what was said
+      // for one block says so there too ("… (for the cards block)"); only words that say every page themselves are the whole site's
+      const rec = own.find((r) => r.id === body.record); const says = promoted(body.says, prefScope(asRecord(rec) || rec, body.says));
+      if (items.some((i) => [says, String(body.says || '')].some((x) => String(i.says).toLowerCase().trim() === x.toLowerCase().trim()))) return ok({ items, already: true });
+      const it = itemOf({ kind, says, by: who, at, from: { record: rec.id, path: rec.scope?.path } }); if (it.error) return err(it.error);
       await mem.saveSiteItem(key, it); return ok({ item: it, items: await mem.siteItems(key) }); }
     const one = (id) => items.find((i) => i.id === id);
     if (route === 'memory/site/edit') { const was = one(String(body.id || '')); if (!was) return err('No such item on the site.', 404); const it = itemOf({ ...was, says: body.says, edited: { ...who, at } }); if (it.error) return err(it.error);

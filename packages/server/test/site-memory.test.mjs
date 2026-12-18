@@ -82,7 +82,7 @@ describe('site memory: two people on one site, one with access and one without',
     assert.equal((await as(ctx, 'ana', 'memory/site/promote', { record: rb.id, kind: 'preference', says: 'bigger body text on this page' })).status, 400);
     assert.equal((await as(ctx, 'ana', 'memory/site/promote', { record: ra.id, kind: 'preference', says: 'all buttons are pills' })).status, 400);
     // Ben: the site's item, his own preference (not Ana's), no access; each change refused with the reason
-    const ben = (await as(ctx, 'ben', 'memory/site')).body; assert.deepEqual(ben.items.map((i) => i.says), ['no sticky bars on phones']); assert.equal(ben.access.has, false);
+    const ben = (await as(ctx, 'ben', 'memory/site')).body; assert.deepEqual(ben.items.map((i) => i.says), ['no sticky bars on phones (on /attend)'], 'made the site\'s, it keeps the scope it was said in'); assert.equal(ben.access.has, false);
     assert.deepEqual(ben.mine.map((x) => x.says), ['bigger body text on this page']);
     const id = ben.items[0].id;
     for (const [route, body] of [['memory/site/promote', { record: rb.id, kind: 'preference', says: 'bigger body text on this page' }], ['memory/site/edit', { id, says: 'sticky bars are fine' }], ['memory/site/remove', { id }], ['memory/site/rules', { ids: [id], branch: 'sl-design-rules', pr: 'https://github.com/example/demo/pull/3' }]]) {
@@ -125,7 +125,7 @@ describe('site memory: two people on one site, one with access and one without',
     assert.equal((await as(ctx, 'ana', 'memory/site/rules', { ids: [id], branch: 'sl-design-rules', pr: 'https://github.com/someone/else/pull/3' })).status, 400);
     const r = (await as(ctx, 'ana', 'memory/site/rules', { ids: [id], branch: 'sl-design-rules', pr: 'https://github.com/example/demo/pull/3', via: 'browser' })).body;
     assert.equal(r.items[0].kind, 'rule'); assert.equal(r.items[0].status, 'proposed'); assert.equal(r.items[0].design.pr, 'https://github.com/example/demo/pull/3');
-    assert.match((await as(ctx, 'ben', 'memory/brief', { action: 'variants' })).body.brief, /- no sticky bars on phones \(a rule of the design system: in DESIGN\.md once its pull request is merged\)/);
+    assert.match((await as(ctx, 'ben', 'memory/brief', { action: 'variants' })).body.brief, /- no sticky bars on phones \(on \/attend\) \(a rule of the design system: in DESIGN\.md once its pull request is merged\)/);
   });
 
   test('without a database: the same, kept in the store', async () => {
@@ -151,8 +151,10 @@ describe('site memory: its pieces', () => {
     assert.equal(itemOf({ kind: 'rule', says: 'no shadows', design: { pr: 'javascript:x' } }).design, undefined);
   });
   test('a person\'s own, newest first, each once, the site\'s marked', () => {
-    const recs = [{ id: 'r_old1', at: '2026-12-01', prefs: ['short headings'] }, { id: 'r_new1', at: '2026-12-10', prefs: ['Short headings.'], ruledOut: ['autoplay video'], scope: { path: '/x' } }];
-    assert.deepEqual(ownPrefs(recs, [{ says: 'autoplay video' }]), [{ kind: 'preference', says: 'Short headings.', record: 'r_new1', path: '/x', at: '2026-12-10' }, { kind: 'ruled-out', says: 'autoplay video', record: 'r_new1', path: '/x', at: '2026-12-10', site: true }]);
+    const recs = [{ id: 'r_old1', at: '2026-12-01', prefs: ['short headings'], scope: { path: '/x' } }, { id: 'r_new1', at: '2026-12-10', prefs: ['Short headings.'], ruledOut: ['autoplay video'], scope: { path: '/x' } }];
+    const where = { scope: { level: 'page', path: '/x' }, where: 'for the page /x' };
+    assert.deepEqual(ownPrefs(recs, [{ says: 'autoplay video (on /x)' }]), [{ kind: 'preference', says: 'Short headings.', record: 'r_new1', path: '/x', at: '2026-12-10', ...where, count: 2, same: [{ record: 'r_old1', kind: 'preference', says: 'short headings', at: '2026-12-01' }] },
+      { kind: 'ruled-out', says: 'autoplay video', record: 'r_new1', path: '/x', at: '2026-12-10', ...where, count: 1, same: [], site: true }]);
   });
   test('what of another person\'s record is the site\'s: saved, ruled out, decided, measured; never a draft or a preference', () => {
     assert.equal(sharedView({ action: 'variants', step: 'run', changes: [{ what: 'a', status: 'made' }], prefs: ['x'] }), null);
