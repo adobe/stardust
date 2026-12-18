@@ -103,7 +103,12 @@ describe('the route lists the site\'s blocks itself', () => {
     assert.deepEqual(d.blocks, ['hero-wide', 'jump-nav', 'quote', 'cards']); assert.deepEqual(d.made.map((m) => m.name), ['made-here']); assert.deepEqual(d.blockList.find((b) => b.name === 'quote').parts, ['words']);
     // and the run may place a block the dialog never listed, because the site's pages use it
     const t = (await stored(ctx))[0]; const r = await host.made({ ...d, threadId: t.id }, 'newpage', { title: 'Products', html: '<div><div class="hero-wide"><div><div><h1>Products</h1></div></div></div></div><div><div class="jump-nav"><div><div>Rates</div></div></div></div>' }, 'cz');
-    assert.match(r.text, /ready: 2 sections, blocks: hero-wide, jump-nav/); });
+    assert.match(r.text, /ready: 2 sections, blocks: hero-wide, jump-nav/);
+    // a new block named like one of the site's own is refused: the design system's (its contract), a block its pages use, a block of the start page
+    assert.ok(await host.pack(d), 'the run reads the design system the route read');
+    for (const name of ['quote', 'jump-nav', 'cards']) { const no = await host.made({ ...d, threadId: t.id }, 'block', { ...BLOCK, name, sample: `<div class="${name}"><div><div>x</div></div></div>`, considered: 'cards does not hold this.' }, `cb-${name}`);
+      assert.match(no.text, new RegExp(`The site already has a block named "${name}"`), `${name} is taken`); }
+    assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal?.block).length, 0); });
 });
 
 describe('a test server can keep a page out of a run\'s reach', () => {
