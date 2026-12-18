@@ -5308,6 +5308,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-log li{font:inherit;color:inherit;margin:0;padding:0;list-style:none}
 .sl-pg-panel .sl-pv-log b{color:#f2f4fb;font-weight:600}
 .sl-pg-panel .sl-pv-log a{color:#c4d0ff}
+/* (the lists of what a new page left out: a title in the panel's bright weight, its items whole under it, in the log's own type) */
+.sl-pg-panel .sl-pv-log .np-ck{margin:2px 0 0}.sl-pg-panel .sl-pv-log .np-ck+.np-ck{margin-top:8px}.sl-pg-panel .sl-pv-log .np-ck-t{color:#f2f4fb;font-weight:600}
+.sl-pg-panel .sl-pv-log .np-ck ul{list-style:disc;margin:3px 0 0;padding:0 0 0 16px}.sl-pg-panel .sl-pv-log .np-ck ul li{list-style:disc;overflow-wrap:anywhere;font:400 12px/1.45 var(--bd-font);color:#aeb7da;margin:0;padding:0}
+.sl-pg-panel .sl-pv-log li.sum{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb}
 .sl-pg-panel .sl-pv-log li.done{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb;font-size:13px}
 .sl-pg-panel p.sl-pg-empty{margin:12px 14px}
 .sl-pg-panel .hd .ib[hidden],.sl-pg-panel .ls[hidden],.sl-pg-panel .sl-pg-install[hidden]{display:none}
@@ -5750,7 +5754,9 @@ ${FD_CSS}
     const fresh = !el; if (fresh) { el = document.createElement('div'); el.className = 'sl-bd-node sl-pv-frame'; el.dataset.key = n.key; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span><div class="sl-pg-marks" data-sl-chrome></div><p class="sl-pg-below" data-sl-chrome hidden></p>'; PV.els.set(n.key, el); }
     el.dataset.node = n.id; el._it = it; el.classList.toggle('building', it.kind === 'plan'); const box = el.querySelector(':scope > .box'); const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv);
     if (it.kind === 'plan') { el.dataset.state = it.v.state; if (!box.querySelector('iframe')) { el._slug = it.v.slug; box.innerHTML = `<iframe src="${esc(pvPageUrl())}" title="${esc(it.v.title || it.v.slug)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
-      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => (el._it?.v?.newPage ? npBuild(el) : pvBuild(el)), 600); }, { once: true }); } return el; }
+      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => (el._it?.v?.newPage ? npBuild(el) : pvBuild(el)), 600); }, { once: true });
+      // (a new page's frame holds its bands as soon as the page it is drawn on has a main, before all of that page has loaded)
+      if (it.v.newPage) { const tick = setInterval(() => { if (!el.isConnected || el._npDrawn || el._it?.kind !== 'plan') return clearInterval(tick); if (pvDoc(el)?.querySelector('main')) { clearInterval(tick); npBuild(el); } }, 300); setTimeout(() => clearInterval(tick), 30000); } } return el; }
     const src = pvSrc(it); if (el.dataset.id === src) return el;
     if (!fresh && box.querySelector('iframe')) { el.dataset.id = src; delete el.dataset.state; pvSwap(el, src, it.title); }
     else { el.dataset.id = src; delete PV.h[it.key]; box.innerHTML = `<iframe src="${esc(src)}" title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
@@ -6556,8 +6562,8 @@ ${FD_CSS}
       count = RP.d ? [`version ${RP.d.version}`, `${t} page type${t === 1 ? '' : 's'}`, `${b} block${b === 1 ? '' : 's'}`, ...(look ? [`${look} to look at`] : [])].join(' · ') : 'Reading the draft…'; }
     else if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
-      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, making = all.length - vs.length;
-      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
+      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, pages = all.filter((x) => x.kind === 'newpage').length, making = all.length - vs.length - pages;
+      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed || pages ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', pages ? `${pages} new page${pages === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     else if (!CV.b && CV.fresh) { name = 'New block'; count = 'Not made yet'; }
     else if (!CV.b && CV.id) { name = cvWords(CV.id); count = 'Reading this page…'; }
     else if (!CV.b) { name = CV.data ? 'Components' : 'Blocks'; count = CV.data ? `${Object.keys(CV.data.blocks).length} components` : ''; }
