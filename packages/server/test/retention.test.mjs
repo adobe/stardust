@@ -94,7 +94,7 @@ describe('the content of a site behind a login is kept 7 days from its last writ
     const { engineHost } = await import('../src/handlers.mjs'); const ctx = ctxOf({ seed: { [`threads:${WALLED_PID}`]: [{ id: 't_1', kind: 'designer', selector: '.cards', entries: [{ id: 'e1', author: 'designer', text: 'x', at: '2026-12-17T10:00:00.000Z' }] }] } });
     const realFetch = globalThis.fetch; globalThis.fetch = siteFetch(); // (the host has no request: it asks with the process's own fetch)
     try { const host = engineHost(ctx.store, {}, { db: ctx.db }); await quiet(() => host.made({ threadId: 't_1', pageId: WALLED_PID, url: WALLED, space: '', block: 'cards', own: [], looks: [], reach: { level: 'block', block: 'cards' }, packKey: null }, 'look', { class: 'quiet', note: 'x', css: '.cards { gap: 0; }' }, 'c1'));
-      assert.ok(ctx.store.ends.get(`threads:${WALLED_PID}`) > Date.now() + 6 * DAY, 'the thread the run wrote has its end'); } finally { globalThis.fetch = realFetch; } });
+      assert.ok(ctx.store.ends.get(`threads:${WALLED_PID}`) > ctx.at + 6 * DAY, 'the thread the run wrote has its end'); } finally { globalThis.fetch = realFetch; } });
   test('in a database: a walled site\'s design drafts not written for 7 days go, with the files no draft names any more; an open site\'s stay', async () => {
     const ctx = ctxOf({}); await protectionOf(ctx, WALLED); await protectionOf(ctx, OPEN); const drafts = draftStore(ctx);
     const mk = async (site, name, files, at) => drafts.create(await newDraft({ site, name, files, by: 'Ana', at: new Date(at).toISOString() }));
