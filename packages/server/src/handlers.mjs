@@ -67,6 +67,8 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText } from './site-css.mjs';
+import { inventoryOf, readSiteSheets } from './design-inventory.mjs';
+import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
 import { siteBlockList, consideredOf, pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
@@ -85,7 +87,13 @@ import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './e
 // open without a user even when the auth asks for one: the list of models (the extension's options) and the auth's own config
 const OPEN = new Set(['models', 'auth/config']);
 // an image the page shows (img/<hash>.<ext>) is fetched by the page itself, with no session: its name is its content's hash
-const IMG = /^img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp)$/; const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const IMG = /^img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp|svg)$/; const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+// An SVG picture, kept as a drawing only: what could run or load when it is opened is taken out (scripts, handlers, script and data addresses,
+// foreign content, frames, a document type with entities); null when it is no SVG. base64 in, base64 out
+export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return null; } if (!/<svg[\s>]/i.test(t.slice(0, 4000)) || t.length > 2_000_000) return null;
+  const clean = t.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
+  const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)
 const OPTIONAL = ['eds', 'figma', 'express'];
 // tools not ready yet: off unless the server turns them on (SL_ON=gallery,split)
@@ -328,16 +336,24 @@ export async function siteCssFor(url, get = globalThis.fetch, seen = '') { let o
 // what a run on a new block says first when the site's design system was not read (F38): what could not be read and why, what the block is
 // made on instead, and how to give the design system. '' when it was read.
 export function designUnreadSays(ds, site) { if (!ds || ds.state === 'read') return ''; const n = Object.keys(site?.vars || {}).length;
-  // (what was checked and found, in main's own words when it has them: a token refused, a token that cannot read the repository)
-  const said = typeof ds.note === 'string' && ds.note.trim() ? ds.note.trim().replace(/\.$/, '') : '';
-  const why = said || (ds.state === 'none' ? "This site has no design system Stardust can read (no design/ folder in its repository)" : ds.state === 'error' ? `The site's design system could not be read (${clip(ds.error || 'an error', 160)})` : "The site's design system (its design/ folder) could not be read: Stardust has no GitHub token for this site's repository");
-  const on = n ? `This block is made on the ${n} custom properties the site's own CSS defines${site.button ? ', and on its button' : ''}` : "The site's own CSS could not be read either: this block is made on the page's styles alone, and may not match the site";
-  const how = ds.state === 'none' || said ? '' : ` To make it on the design system itself, ${ds.state === 'error' && ds.code === 'token' ? "replace the GitHub token in the extension's options" : "add your GitHub token in the extension's options"}, or upload design/ (the menu's Design system), then ask again.`;
-  return `${why}. ${on}.${how}`; }
+  const on = n ? `made on the ${n} custom properties the site's own CSS defines${site.button ? ', and on its button' : ''}` : "made on the page's styles alone, and may not match the site: the site's own CSS could not be read either";
+  // a token GitHub refuses, or one that cannot read the repository: what was checked and where to replace the token, in the words every run
+  // uses for it (design.mjs designNote), so the thread and the toast say one thing
+  const note = designNote(ds, { made: 'This block' }); if (note) return `${note} It is ${on}.`;
+  const why = ds.state === 'none' ? "This site has no design system Stardust can read (no design/ folder in its repository)" : ds.state === 'error' ? `The site's design system could not be read (${clip(ds.error || 'an error', 160)})` : "The site's design system (its design/ folder) could not be read: Stardust has no GitHub token for this site's repository";
+  const how = ds.state === 'none' ? '' : " To make it on the design system itself, add your GitHub token in the extension's options, or upload design/ (the menu's Design system), then ask again.";
+  return `${why}. This block is ${on}.${how}`; }
 // the same in a line, for the toast that shows when the run starts (the thread keeps the whole sentence)
 export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') return ''; const css = Object.keys(site?.vars || {}).length > 0;
   if (!css) return "Neither the site's design system nor its CSS could be read: this block may not match the site. More in its thread.";
   return ds.state === 'none' ? "This site has no design system: this block is made on what the site's own CSS defines." : "The site's design system could not be read: this block is made on what the site's own CSS defines. Why, and how to give it, is in its thread."; }
+// What the site's stylesheets write for its design (design-inventory.mjs): the shared ones and each block's own, read from the site (an Edge
+// Delivery site only) and kept ten minutes where they were read. [] when none could be read (a site behind a login: the request then
+// changes the draft alone, and says so).
+const SITE_INV = new Map();
+export async function siteInventory(ctx, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const had = SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) return had.inv;
+  const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set(['header', 'footer', ...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])]; // (the header and the footer are blocks of every page, though no page's content names them)
+  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value); return inv; }
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
   // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
@@ -686,7 +702,7 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const unread = designUnreadSays(ds, site); const first = !!unread && !t.entries.some((e) => e.designUnread);
     if (first) { const e = { id: mkId('e'), author: 'stardust', text: unread, at: now(), designUnread: true };
       await locked(`${ctx.space || ''}|${pid}|${t.id}`, async () => { const all = await loadThreads(ctx, pid); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push(e); await saveThreads(ctx, pid, all); } }); t.entries.push(e); }
-    yield { ...designEvent(ds), ...(first ? { said: unread, brief: designUnreadBrief(ds, site) } : {}) };
+    yield { ...designEvent(ds, { made: 'This block' }), ...(first ? { said: unread, brief: designUnreadBrief(ds, site) } : {}) };
     const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), newBlock: true, block: made?.name || '', blocks, made, reach: null, packKey: ds.key || null, site, ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
     const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', siteCssText(site), made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
@@ -1119,7 +1135,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   ctx.effort = typeof body.effort === 'string' ? body.effort : typeof query.effort === 'string' ? query.effort : '';
   if (route === 'models') return ok({ live: !!ctx.llm, ...modelTable(ctx) });
   if (route === 'image' && method === 'POST') { if (gatedNow()) return err('passcode', 401); const hash = String(body.hash || ''); if (!/^[a-f0-9]{16,64}$/.test(hash) || typeof body.data !== 'string' || body.data.length > 20e6) return err('the image needs a hash and data');
-    let head = ''; try { head = atob(body.data.slice(0, 24)); } catch { return err('not an image'); } const ext = head.charCodeAt(0) === 0x89 ? 'png' : head.charCodeAt(0) === 0xff ? 'jpg' : head.startsWith('GIF8') ? 'gif' : head.slice(8, 12) === 'WEBP' ? 'webp' : null; if (!ext) return err('not an image');
+    let head = ''; try { head = atob(body.data.slice(0, 24)); } catch { return err('not an image'); } let ext = head.charCodeAt(0) === 0x89 ? 'png' : head.charCodeAt(0) === 0xff ? 'jpg' : head.startsWith('GIF8') ? 'gif' : head.slice(8, 12) === 'WEBP' ? 'webp' : null;
+    // (an SVG: kept as a drawing only, what could run in it taken out; a new page keeps it as SVG when it is saved)
+    if (!ext) { const svg = svgOnly(body.data); if (!svg) return err('not an image'); body.data = svg; ext = 'svg'; }
     { const no = await ctx.usage.upload(`img:${hash}`, b64Bytes(body.data), 'image'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     await ctx.store.put(`img:${hash}`, { type: IMG_TYPES[ext], data: body.data }, { ttl: ctx.keep.upload }); return ok({ url: `${ctx.origin || ''}/api/img/${hash}.${ext}` }); } // (kept 30 days from when it was last given) // which model does which task, as it runs now: providers, models, tasks
   if (route === 'board') return ok({ board: await boardList(ctx, board) });
@@ -1304,13 +1322,22 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         return ok({ pushed: v }); }
       // a request in the project (act or ask's design-system reach, the project open): one model call answers the changes, written as a version
       if (route === 'design/draft/ask') { const text = clip(String(body.text || '').trim(), 4000); if (!text) return err('Say what you would like.'); if (!ctx.llm) return err('The project needs the model (no model key on this server).', 503);
-        const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404); let answer;
-        try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.system'), system: stableSystem(SYSTEM_ASK), messages: [{ role: 'user', content: askContent(d0, text) }] });
-          answer = askAnswerOf((r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
+        const d0 = await drafts.get(site, id); if (!d0) return err('No such draft.', 404);
+        // what the site's stylesheets write (design-inventory.mjs): the request reads it, and overrides exact rules of it by number
+        const inv = await siteInventory(ctx, url).catch(() => []);
+        const llm = async (messages) => { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.system'), system: stableSystem(SYSTEM_ASK), messages }); return (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); };
+        // what an earlier answer drew, as the overlay measured it on its pages and blocks before and after: said in numbers; once (round 1),
+        // the overrides that drew no change go back to the model with what those stylesheets still write
+        if (body.checked && typeof body.checked === 'object') { const dr = drawnRead(body.checked); const numbers = { frames: dr.frames, changed: dr.changed, rules: dr.seen.length, missed: dr.missed.length, left: dr.left.length, elsewhere: dr.elsewhere.n };
+          if (Number(body.round) === 1 && (dr.missed.length || dr.left.length) && inv.length) { let fx; try { fx = await fixDraft({ llm, d: d0, text, inv, dr, did: dr.targets.map((x) => x.at) }); } catch (er) { fx = { error: String(er?.message || er) }; }
+            if (fx && !fx.error && fx.changes.length) { const r = await drafts.commit(site, id, (d) => changeDraft(d, fx.changes, { by, note: clip(`${text} (after drawing)`, 200) }));
+              if (!r.error) return ok({ say: fx.say, changed: true, said: r.said, check: fx.check, drawn: numbers, ...shown(r.draft) }); } }
+          return ok({ say: drawnSays(dr, { inv }), changed: false, final: true, drawn: numbers, ...shown(d0) }); }
+        let answer; try { answer = await askDraft({ llm, d: d0, text, inv }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
         if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
         const r = await drafts.commit(site, id, (d) => changeDraft(d, answer.changes, { by, note: clip(text, 200) })); if (r.error) return ok({ say: `${answer.say} (It could not be written: ${r.error})`, changed: false, ...shown(d0) });
         if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: r.said.slice(0, 12).map((w) => ({ what: `${d0.name}: ${w}`, kind: 'design', status: 'made' })) });
-        return ok({ say: answer.say, changed: true, said: r.said, ...shown(r.draft) }); }
+        return ok({ say: [answer.say, reachSays(answer.counts), inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."].filter(Boolean).join(' '), changed: true, said: r.said, check: answer.check, counts: answer.counts, calls: answer.calls, ...shown(r.draft) }); }
       if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said }); }
       if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
       if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }

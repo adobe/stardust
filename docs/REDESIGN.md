@@ -71,6 +71,41 @@ Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, 
   answers the changes as JSON in the shapes above, written as one version with every change's checks, then drawn; a question or an unclear
   request changes nothing and says what it needs. Its record: action `design-system`.
 
+## A request reaches the site's CSS
+
+A site's CSS draws part of its design outside the tokens: a shadow, a radius or a section's spacing written in a block's stylesheet.
+A request that only changes tokens changes what reads them and nothing else, and one that writes a rule of its own guesses selectors
+and reaches too far. So a request works from what the site's CSS writes (`packages/server/src/design-inventory.mjs`,
+`design-ask.mjs`):
+
+- **The inventory.** The site's stylesheets as it serves them (the page's own, the conventional ones, each block's
+  `blocks/<name>/<name>.css` from the site's map; an Edge Delivery site only, kept ten minutes) are walked into every design
+  declaration: its file, the media queries around it, its selector, its state, the property (shadow, border, radius, colour, type,
+  space), the value, and whether it is a token or a literal. Each has a number.
+- **Up to three readings by the model**, each one call, no tools. First the draft and the inventory in short (per property, its values
+  and how many declarations have each): it answers a change the tokens carry at once, or `needs`, the declarations it has to see (by
+  property or group, by words of the value, by where). Then those declarations, numbered: it answers the whole change, the tokens and
+  `overrides: [{ at, set }]`. What cannot be taken goes back to it once.
+- **Exact overrides.** An override names a declaration by its number, so it is written with that declaration's own file, media query
+  and selector (the change `overrides`, put into the draft's stylesheet for that file, a rule already there changed in place): never
+  a selector the site does not have, never a rule for every element. A stylesheet of the model's own is not taken when the site's
+  could be read. A value keeps `!important` only where the site's own declaration has it. An override may set other design properties
+  of the same rule (a border where a shadow was).
+- **Honest names.** A token named for a colour never holds another colour, and a shadow token never holds a line: such a change is
+  sent back, and the request makes the token it lacks (a new colour, a radius, a spacing, a border), named for what it is, and points
+  the overrides to it.
+- **Counted.** The answer says how much of what it was shown it reached: rules overridden, declarations changed through a token it
+  changed, declarations left as written.
+- **Measured after drawing.** The board takes what its own frames draw (every element's shadow, borders, radius, grounds, colour,
+  type and spacing) before the draft changes and again after, and sends it back (`design/draft/ask` with `checked` and `round`):
+  how many elements look different, for each overridden rule how many elements it matches and how many of those changed, and the
+  elements that changed outside those rules (through the tokens), by where they are. The rules that drew no change go back to the
+  model once, with what those stylesheets still write for the same properties (round 1); the last answer says the numbers. A
+  request that changed nothing visible says "Nothing visible changed" instead of done. A rule for a state (hover, focus) or for a
+  width the frames do not have is not measured.
+- A site whose stylesheets the server cannot read (behind a login) gets the request as before, on the draft alone, and the answer
+  says so.
+
 ## Coverage
 
 Every block on every page type, drawn with the draft, measured and pictured, so nothing is left in the old design; and checks in code, never

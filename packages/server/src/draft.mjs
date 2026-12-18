@@ -22,6 +22,7 @@ import { rulesMd, rulesOf } from './site-write.mjs';
 import { cleanCss } from './change-checks.mjs';
 import { pageTypesForContext } from './pagetypes.mjs';
 import { stable } from './cache.mjs';
+import { groupOf, mergeOverrides } from './design-inventory.mjs';
 
 export const draftsKey = (site) => `designdrafts:${site}`;
 export const draftKey = (site, id) => `designdraft:${site}:${id}`;
@@ -78,10 +79,20 @@ export function applyChange(files, css, c) {
     files[p] = `${JSON.stringify({ ...j, ...set, name: j.name || b }, null, 2)}\n`; return { said: `the ${b} block's ${Object.keys(set).join(', ')}` }; }
   if (c.css != null) { const p = String(c.css); if (!CSS_PATH.test(p)) return { error: 'a stylesheet is the site\'s (styles/<name>.css) or a block\'s (blocks/<name>/<name>.css)' }; const t = String(c.text ?? '');
     if (!t.trim()) { delete css[p]; return { said: `${p} taken out` }; } if (!cleanCss(t)) return { error: `${p} has CSS that runs or loads something` }; css[p] = t; return { said: `${p}` }; }
+  // exact overrides of the site's own rules (design-inventory.mjs overridesOf: each with the file, media query and selector of a declaration
+  // the site has): put into the draft's stylesheet for that file, a rule it already has there changed in place
+  if (c.overrides != null) { const list = (Array.isArray(c.overrides) ? c.overrides : []).slice(0, 400); if (!list.length) return { error: 'no override' }; const by = new Map();
+    for (const o of list) { const f = String(o?.file || ''); if (!CSS_PATH.test(f)) return { error: `an override is of one of the site's stylesheets (styles/<name>.css, blocks/<name>/<name>.css): ${line(f, 80)} is not` };
+      const sel = String(o.selector || '').trim(); if (!sel || sel.length > 400 || /[{};]|<\//.test(sel) || /(^|,)\s*\*\s*(,|$)/.test(sel)) return { error: 'an override names one rule of the site by its selector' };
+      if (/[{};]|<\//.test(String(o.media || '')) || !o.set || typeof o.set !== 'object' || !Object.keys(o.set).length) return { error: 'an override sets a rule\'s properties' };
+      for (const [k, v] of Object.entries(o.set)) if (!groupOf(String(k)) || typeof v !== 'string' || !v.trim() || v.length > 320 || /[;{}<>]|url\s*\(|expression\s*\(|@import/i.test(v)) return { error: `an override sets a design property to one plain value (${line(k, 40)})` };
+      by.set(f, [...(by.get(f) || []), { media: String(o.media || ''), selector: sel, set: o.set }]); }
+    for (const [f, rules] of by) { const t = mergeOverrides(css[f] || '', rules); if (!cleanCss(t)) return { error: `${f} has CSS that runs or loads something` }; css[f] = t; }
+    return { said: `${list.length} rule${list.length === 1 ? '' : 's'} of ${[...by.keys()].length === 1 ? [...by.keys()][0] : `${by.size} stylesheets`} overridden` }; }
   if (c.pageTypes != null) { const list = pageTypesForContext(c.pageTypes); if (!list.length) return { error: 'page types are a list of { name, example } (a path of the site)' }; let j = {};
     try { j = files['context.json'] ? JSON.parse(files['context.json']) : {}; } catch { return { error: 'context.json is not JSON' }; } files['context.json'] = `${JSON.stringify({ ...j, pageTypes: list }, null, 2)}\n`;
     return { said: `the page types: ${list.map((t) => t.name).join(', ')}` }; }
-  return { error: 'a change sets a token, a rule, a section of DESIGN.md, a block\'s contract, a stylesheet or the page types' };
+  return { error: 'a change sets a token, a rule, a section of DESIGN.md, a block\'s contract, a stylesheet, overrides of the site\'s rules or the page types' };
 }
 // The changes, together, as one new version (all or none); { draft } or { error }
 export async function changeDraft(d, changes, { by = '', note = '', at = new Date().toISOString() } = {}) {
@@ -222,12 +233,17 @@ function kvDrafts(store) {
 export const SYSTEM_ASK = `You are Stardust, a design agent, working on a redesign of a website's design system with its designer. The design system is a draft (a copy of the site's design/ folder): DESIGN.md (the rules in words), tokens/tokens.json (DTCG tokens the site's CSS reads as custom properties), components/<block>.json (each block's contract), and stylesheets the draft adds. The designer asks for something; you answer with the changes to the draft that do it, at the reach of the whole design system (every page, every block), and nothing wider than they asked.
 
 Answer with JSON only:
-{"say":"one or two sentences: what you changed and why, in the designer's terms","changes":[ …each one of these… ]}
+{"say":"one or two sentences: what you changed and why, in the designer's terms","changes":[ …each one of these… ],"overrides":[ …see below… ],"left":[ … ]}
 - {"token":"<an existing token's path>","value":"<its new value>"}  (a new token only when none fits: add "type": "color" | "dimension" | "fontFamily" | …)
 - {"rule":"<a rule agreed for the site, in a few plain words>"}  (when the designer states a rule: it goes into DESIGN.md's Do's and Don'ts)
 - {"section":"<a DESIGN.md section's name, e.g. Colors>","text":"<its whole new text>"}  (when the system's description must change with the tokens)
 - {"contract":"<block name>","set":{"description"|"looks"|"states"|"rules": …}}
 - {"css":"styles/styles.css" or "blocks/<name>/<name>.css","text":"<the whole stylesheet the draft adds there>"}  (only what tokens cannot carry; CSS only, nothing that loads or runs)
+
+The site's CSS draws part of its design outside the tokens (a shadow, a radius, a colour or a spacing written in a stylesheet): changing a token changes only what reads it. When the request comes with "What the site's CSS writes", read it before answering:
+- When the idea touches values written there (literals, or uses of a token whose meaning you would change), do not answer the changes yet: answer {"needs":[{"property":"<a property, or a group: shadow, border, radius, colour, type, space>","value":"<optional: words its value contains, alternatives separated by |>","where":"<optional: words its selector or file contains>"}]} and you are given every such declaration, each with a number.
+- Then answer the whole change: the tokens, and "overrides":[{"at":<a declaration's number>,"set":{"<property>":"<value>"}}], each an exact rule of the site (its own file, media query and selector), its values pointing to tokens (var(--…), a token's custom property is its path with dashes). An override may set other design properties on the same rule (a border where a shadow was). Every declaration you are shown that the idea applies to is either changed by a token you change or gets an override; list in "left" the numbers you leave as written with a few words why. Never a stylesheet of your own, never a rule for every element, never !important.
+- A token keeps the meaning of its name: a token named for a colour never holds another colour, a shadow token never holds a line. When the idea needs a value no token has (a new colour, a radius, a spacing, a border), make the token it lacks (with its "type"), named for what it is, and point the overrides to it.
 
 Rules: prefer tokens over CSS; keep every token's value one plain CSS value; change the description in DESIGN.md when the system's character changes; never invent a block or a token path that is not in the draft unless the request needs a new token. If the request is a question or too unclear to act on, answer {"say":"<your question or answer>","changes":[]}.`;
 export function draftParts(d) {
@@ -244,7 +260,9 @@ export const draftBrief = (d) => { const p = draftParts(d); return [p.head, p.de
 // changes the draft, and so its version: said first, as in the one text, the version would end the unchanged beginning at its first line
 // and the next request would read nothing from cache; said last, the next request reads every part up to the first one that changed
 // (cache.mjs: with the instructions' own, the four marks a request may carry).
-export const askContent = (d, text) => { const p = draftParts(d); return [stable(p.design), stable(p.tokens), stable(p.rest), { type: 'text', text: `${p.head}\n\nThe designer asks:\n${text}` }]; };
+export const askContent = (d, text, index = '') => { const p = draftParts(d); return [stable(p.design), stable(p.tokens), stable(p.rest), { type: 'text', text: `${index ? `What the site's CSS writes (its design declarations, per property: each value and how many declarations have it):\n${index}\n\n` : ''}${p.head}\n\nThe designer asks:\n${text}` }]; };
 // the model's answer read: { say, changes } (changes as applyChange takes them), else { error }
 export function askAnswerOf(text) { let j; try { j = JSON.parse(String(text || '').trim().replace(/^```(json)?\s*|```$/g, '')); } catch { return { error: 'Stardust answered in a shape it cannot read.' }; }
-  return { say: line(j?.say, 600), changes: (Array.isArray(j?.changes) ? j.changes : []).filter((c) => c && typeof c === 'object').slice(0, 40) }; }
+  return { say: line(j?.say, 600), changes: (Array.isArray(j?.changes) ? j.changes : []).filter((c) => c && typeof c === 'object').slice(0, 40),
+    needs: (Array.isArray(j?.needs) ? j.needs : []).filter((c) => c && typeof c === 'object').slice(0, 12), overrides: (Array.isArray(j?.overrides) ? j.overrides : []).filter((c) => c && typeof c === 'object').slice(0, 400),
+    left: (Array.isArray(j?.left) ? j.left : []).slice(0, 400).map((x) => Number(typeof x === 'object' ? x?.at : x)).filter((n) => Number.isInteger(n)) }; }
