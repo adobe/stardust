@@ -28,7 +28,15 @@ or attachments, and the repair round after the page check, still take the one-ca
   through the content part by part looking for the site's block for each kind of part, makes the blocks the
   page needs and the site lacks (`make_block`, which must say which of the site's blocks it considered, by name, and why none fits:
   kept in the block's note, which the creator reads), then the whole document (`make_page`, checked by `newpage.mjs`: sections as authored,
-  only the site's blocks or the ones just made, only the attached images, the title and description as metadata). Writing it (DA, its
+  only the site's blocks or the ones just made, only the attached images, the title and description as metadata). `make_page` also
+  checks the page against what the creator gave (`newpage-checks.mjs`; the route keeps it in the run's document as `material`: the
+  content files' text, the links the words and files give, what was cut). Links: the material's, with their targets as given (another
+  site, a phone number as `tel:`, an email as `mailto:`), and the site's own; a link in neither is refused, and so is `#` where the
+  material gives the words a target. Coverage: the material's sentences that are not on the page word for word are sent back to the
+  agent once (below 98%); the page is written either way and a second `make_page` takes its place. What was left out is kept with
+  the page as data (`newPage.checks`: links not kept, parts not placed, placeholders, images not used, files longer than is read,
+  and `lines`, the same as titled lists), which the dialog and the thread show in full; the agent's own sentence stays short. A new
+  page's content files reach the agent whole (`pack`'s `textMax`), where other outputs get a file's first 30,000 characters. Writing it (DA, its
   images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
   is not on the site yet draws it live with its module.
 - **Page variants** (the menu's "Variants of this page", `?sl-variants`): the page canvas. First the data view (`signals.mjs`, read by the
