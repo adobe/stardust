@@ -769,7 +769,7 @@
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
 .npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
-.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}.np-files button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.12);font-size:10px;cursor:pointer}
+.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files .np-tall{flex-basis:100%;margin:2px 0 0}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}.np-files button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.12);font-size:10px;cursor:pointer}
 .npdlg .np-note{color:var(--sl-muted);font-size:12px;margin:0}
 .npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
 .npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
@@ -2161,7 +2161,9 @@
       <p class="np-note">Stardust makes it as a draft, drawn on this page for you to look at. Save it to DA when you are happy with it: it is written there and previewed, never published, and blocks the page needs that the site lacks go on a branch of their own.</p>
       <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
     const ta = d.querySelector('textarea'); if (pre.intent) ta.value = pre.intent; if (pre.path) edited = true; const path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
-    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${fileAsChip(f.id, 'newpage')}</span>`).join(''); fileAsBind(files, 'newpage', drawFiles); };
+    // (a picture too tall to read whole is read in parts: said here, before the run, and again when it starts)
+    const tallSay = () => { const tall = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
+    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${f.parts > 1 ? ` · ${f.parts} parts` : ''}${fileAsChip(f.id, 'newpage')}</span>`).join('') + (tallSay() ? `<p class="np-note np-tall">${esc(tallSay())}</p>` : ''); fileAsBind(files, 'newpage', drawFiles); };
     ta.oninput = () => { if (!edited) path.value = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; }; path.oninput = () => { edited = true; };
     for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
@@ -2171,7 +2173,7 @@
       if ((S.attach[t.id] || []).some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
       go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
       const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
-      let th = null; const entries = []; let failed = '';
+      let th = null; const entries = []; let failed = ''; if (tallSay()) say(esc(tallSay()));
       await designReady(); await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], refsAs: refsAsOf(S.attach[t.id], 'newpage'), blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
         else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry);
           { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) { tt.entries.push(ev.entry); render(); } } // its card shows the run as it goes (the draft's actions with the page)
@@ -2740,15 +2742,36 @@
   const refsAsOf = (ids, output) => Object.fromEntries((ids || []).map((id) => [id, fileAs(id, output)]));
   const fileAsChip = (id, output) => `<button type="button" class="as" data-as="${esc(id)}" title="Evidence says why (Stardust reads it into findings); content is what the page should say (kept as it is). Click to switch.">${fileAs(id, output)}</button>`;
   const fileAsBind = (el, output, redraw) => el.querySelectorAll('button.as').forEach((b) => { b.onclick = () => { S.fileAs = S.fileAs || {}; S.fileAs[b.dataset.as] = fileAs(b.dataset.as, output) === 'evidence' ? 'content' : 'evidence'; redraw(); }; });
+  // How a tall picture is cut to be read: nothing for one that is not much taller than wide; else parts { y, h (source px), k (the scale it is
+  // drawn at) } from top to bottom, each at most 1568 px on its longest side once drawn (what a model reads without shrinking it), overlapping
+  // by 8% of a part; at most 12 parts (a taller picture gets taller parts, read at a smaller scale)
+  function tallParts(w, h, { most = 12, side = 1568, ratio = 2.5 } = {}) { if (!(w > 0 && h > 0) || h <= ratio * w || h <= side) return [];
+    let ph = Math.round(side / Math.min(1, side / w)); const lap = (x) => Math.round(x * 0.08); let n = Math.ceil((h - lap(ph)) / (ph - lap(ph)));
+    if (n > most) { n = most; ph = Math.ceil((h + (n - 1) * lap(h / n)) / n); } ph = Math.min(ph, h); if (n < 2) return [];
+    return Array.from({ length: n }, (_, i) => ({ y: Math.round((i * (h - ph)) / (n - 1)), h: ph, k: Math.min(1, side / Math.max(w, ph)) })); }
+  window.__slTallParts = tallParts; // for tests
+  // an SVG as a picture Stardust can look at: drawn by the browser at its own size (its width and height, else its viewBox, else 512 px square)
+  async function svgBitmap(text) { const tag = /<svg\b[^>]*>/i.exec(text)?.[0] || ''; const num = (re) => { const v = parseFloat(re.exec(tag)?.[1]); return v > 0 ? v : 0; };
+    const vb = /\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(tag); let w = num(/\swidth\s*=\s*["']([\d.]+)(?:px)?["']/i), h = num(/\sheight\s*=\s*["']([\d.]+)(?:px)?["']/i);
+    if (!w || !h) { w = vb ? parseFloat(vb[1]) : 512; h = vb ? parseFloat(vb[2]) : 512; } if (!(w > 0 && h > 0)) { w = 512; h = 512; }
+    // (its size written on its root, so the browser can draw it as an image; nothing of it runs: an image has no scripts)
+    const sized = tag ? text.replace(tag, tag.replace(/\s(width|height)\s*=\s*["'][^"']*["']/gi, '').replace(/<svg\b/i, `<svg width="${w}" height="${h}"`)) : text; const blob = new Blob([sized], { type: 'image/svg+xml' });
+    try { return await createImageBitmap(blob); } catch {}
+    const url = URL.createObjectURL(blob); try { const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('this SVG cannot be drawn')); im.src = url; }); const cv = document.createElement('canvas'); cv.width = Math.round(w); cv.height = Math.round(h); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); return await createImageBitmap(cv); } finally { URL.revokeObjectURL(url); } }
   async function attachFiles(t, files, max = 3, onDraw = null) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); onDraw?.(); };
-    for (const f of files.slice(0, max)) { const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
+    for (const f of files.slice(0, max)) { const svg = f.type === 'image/svg+xml' || /\.svg$/i.test(f.name); const kind = svg || /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
       if (!kind) { toast(`Can't read ${f.name}: attach an image, a PDF or a text file.`, 4000); continue; }
       if (f.size > (kind === 'pdf' ? 6e6 : kind === 'text' ? 1e6 : 15e6)) { toast(`${f.name} is too large to attach.`, 4000); continue; }
       const id = `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; S.files[id] = { id, label: f.name, mime: f.type || kind, thumb: '', pending: true }; S.attach[t.id] = [...(S.attach[t.id] || []), id].slice(-max); redraw();
       const stopped = () => { if (!forwardedOut) return false; S.attach[t.id] = (S.attach[t.id] || []).filter((x) => x !== id); delete S.files[id]; return true; };
       try { const ref = { id, attach: true, label: f.name, mime: f.type || kind };
-        if (kind === 'image') { const bm = await createImageBitmap(f); if (stopped()) return; const jpg = (max, q) => { const k = Math.min(1, max / Math.max(bm.width, bm.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', q).split(',')[1]; };
-          ref.image = jpg(1568, 0.85); ref.thumb = jpg(160, 0.7); S.files[id].thumb = ref.thumb; redraw();
+        if (kind === 'image') { const bm = svg ? await svgBitmap(await f.text()) : await createImageBitmap(f); if (stopped()) return; const jpg = (max, q) => { const k = Math.min(svg ? 8 : 1, max / Math.max(bm.width, bm.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', q).split(',')[1]; };
+          // (an SVG is drawn for Stardust to see, at 512 px on its longest side or its own size when larger; the file itself is kept for the page)
+          ref.image = jpg(svg ? Math.min(1568, Math.max(512, bm.width, bm.height)) : 1568, 0.85); ref.thumb = jpg(160, 0.7); S.files[id].thumb = ref.thumb;
+          // a picture too tall to read whole (a full-page screenshot is shrunk until its words cannot be read): cut into parts, top to bottom,
+          // each at a scale its words can be read at, overlapping the one before a little; read in order (board.mjs pack)
+          const cut = svg ? [] : tallParts(bm.width, bm.height); if (cut.length > 1) { ref.parts = cut.map((c) => { const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * c.k); cv.height = Math.round(c.h * c.k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, c.y, bm.width, c.h, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', 0.8).split(',')[1]; }); S.files[id].parts = cut.length; }
+          redraw();
           const bytes = new Uint8Array(await f.arrayBuffer()); if (stopped()) return; const hash = await hashOf(bytes); if (stopped()) return; const up = await api('image', { hash, data: b64of(bytes) }); if (stopped()) return; if (up.url) ref.url = up.url; }
         else if (kind === 'pdf') { ref.pdf = b64of(new Uint8Array(await f.arrayBuffer())); if (stopped()) return; }
         else { ref.text = await f.text(); if (stopped()) return; }
