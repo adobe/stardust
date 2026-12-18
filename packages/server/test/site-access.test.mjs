@@ -22,7 +22,7 @@ import { recordOf } from '../src/records.mjs';
 import { contentRead, readNow, personalId, personalStore, siteKey, checkable, reachOf, reachWords, GLOBAL, READ_FRESH, READ_RECHECK } from '../src/site-access.mjs';
 import { dropSiteContent, forgetEverything } from '../src/retention.mjs';
 import { sharedKeyOk, keyFor } from '../src/optel.mjs';
-import { makeCtx, memStore, seedThread, URL_ATTEND, PID } from './helpers.mjs';
+import { makeCtx, memStore, seedThread, quiet, URL_ATTEND, PID } from './helpers.mjs';
 
 const REPO = 'example/demo'; const HOST = 'main--demo--example.aem.page';
 const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, cy: { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' },
@@ -299,4 +299,28 @@ describe('retention knows a person\'s own keys', () => {
     assert.ok(![...ctx.store.map.keys()].some((k) => k.endsWith(`:${me}`)), 'nothing named with his own id is left'); assert.equal((await ctx.db.prepare('SELECT COUNT(*) n FROM drafts WHERE site LIKE ?').bind(`%~${me}`).first()).n, 0);
     assert.equal(raw(ctx, 'skills:example/demo').length, 1, 'the site\'s own stays');
   });
+});
+
+// A design system a person uploads before Stardust has seen that they can read the site is kept for them alone. Their own requests read it,
+// also once their access is proven and they are in the site's shared reach, as long as the site has none shared; nobody else's do, and
+// nothing becomes shared by reading it.
+describe('a person\'s own upload of a design system', () => {
+  const FILES = { 'DESIGN.md': '---\nname: "Ana\'s"\n---\n', 'components/quote.json': JSON.stringify({ name: 'quote', title: 'Quote' }) }; const SHARED = { 'DESIGN.md': '---\nname: "The site\'s"\n---\n' };
+  test('read by that person\'s own requests and runs, before and after their access is proven; never by another person; the site\'s shared one comes first', async () => {
+    const ctx = world(); const up = (await as(ctx, 'ana', 'design/upload', { files: FILES })).body;
+    assert.equal(up.kept, 'you'); assert.match(up.says, /^Kept for you only: Stardust has not yet seen that you can read example\/demo/);
+    let st = (await as(ctx, 'ana', 'design/state')).body; assert.deepEqual([st.state, st.from, st.mine, st.name, st.contracts], ['read', 'upload', true, 'Ana\'s', 1]);
+    await arrive(ctx, ['ana', 'cy']); // both are now seen to read the site: their requests are in its shared reach
+    st = (await as(ctx, 'ana', 'design/state')).body; assert.deepEqual([st.state, st.from, st.mine, st.name, !!st.upload], ['read', 'upload', true, 'Ana\'s', true], 'hers, read by her own request in the shared reach');
+    const cy = (await as(ctx, 'cy', 'design/state')).body; assert.deepEqual([cy.state, cy.mine, cy.upload], ['no-source', undefined, null], 'not by another person');
+    assert.equal(raw(ctx, 'designup:example/demo'), null, 'nothing of hers is in the site\'s shared store'); { const keys = [...ctx.store.map.keys()].filter((k) => /design/.test(k)); assert.ok(keys.length >= 2 && keys.every((k) => /me~/.test(k)), `nor its parsed copy: every key of it is hers (${keys.join(', ')})`); }
+    // her run reads it: the run's document names her store; another person's run has no design system
+    const host = engineHost(ctx.store); const calls = []; const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: calls.length, sub: calls.length }); return { convId: calls.length, subId: calls.length }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'A page.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    for (const who of ['ana', 'cy']) await quiet(async () => { const r = await as(ctx, who, 'page/new', { intent: 'a page', path: `/about/${who}` }); for await (const x of r.stream) void x; });
+    const [a, c] = calls.map((x) => x.doc); assert.ok(a.packKey && a.packMe, 'her run is given her design system'); assert.equal((await host.pack(a)).components.quote.contract.title, 'Quote'); assert.deepEqual(a.blockList.map((b) => b.name), ['quote']);
+    assert.deepEqual([c.packKey, c.packMe, await host.pack(c)], [null, undefined, null]);
+    // the site's shared one, once someone seen to read the site uploads it, comes first for everyone
+    const shared = (await as(ctx, 'cy', 'design/upload', { files: SHARED })).body; assert.equal(shared.kept, 'site'); assert.equal(shared.says, 'Kept for everyone who can read example/demo.');
+    st = (await as(ctx, 'ana', 'design/state')).body; assert.deepEqual([st.name, st.mine], ['The site\'s', undefined]); assert.equal((await as(ctx, 'cy', 'design/state')).body.name, 'The site\'s'); });
 });

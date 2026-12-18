@@ -36,9 +36,10 @@ export function folderSource(dir) {
 // A design/ folder uploaded in Stardust for a site (design/upload): kept in Stardust's own store for the site, so everyone working on it
 // reads it, whatever their access to the site's repository. Its SHA is a hash of its files.
 export const uploadKey = (site) => `designup:${site}`;
-export function storedSource(ctx, site) { let rec;
-  const load = async () => { if (rec === undefined) rec = (await ctx.store.get(uploadKey(site))) || null; return rec; };
-  return { id: `up:${site}`, kind: 'upload', async sha() { return (await load())?.sha || null; }, async files() { return new Map(Object.entries((await load())?.files || {})); } }; }
+// (own: the one this person uploaded themselves, kept in their own store: read where the site has none shared, and cached there too)
+export function storedSource(ctx, site, { store = ctx.store, own = false } = {}) { let rec;
+  const load = async () => { if (rec === undefined) rec = (await store.get(uploadKey(site))) || null; return rec; };
+  return { id: `up:${site}`, kind: 'upload', ...(own ? { own: true, store } : {}), async sha() { return (await load())?.sha || null; }, async files() { return new Map(Object.entries((await load())?.files || {})); } }; }
 // The site's design/ as the creator's browser read it from the repository with the extension's own GitHub token (design/read): its files
 // checked as an upload is (uploadOf) and parsed here, the pack cached under the hash of those files (never under the repository's tree SHA,
 // which no token resolved here), and the site's last read (per ref) pointing at it: { tree: the repository's tree SHA, sha: the files' hash, by,
@@ -61,7 +62,7 @@ export async function keepBrowserRead(ctx, site, ref, { tree, files, by }) {
   await ctx.store.put(browserKey(site, ref), { tree: String(tree || '').slice(0, 64), sha: got.sha, by: String(by || '').slice(0, 80), at: new Date().toISOString() }); return { sha: got.sha, counts: got.counts }; }
 // the first source that has a design/ (the site's repository, else the one uploaded); a refusal of the first is the answer only when
 // nothing was uploaded
-function firstOf(a, b) { let used = a; return { get id() { return used.id; }, get kind() { return used.kind; },
+function firstOf(a, b) { let used = a; return { get id() { return used.id; }, get kind() { return used.kind; }, get own() { return used.own; }, get store() { return used.store; },
   async sha() { let fail = null; try { const s = await a.sha(); if (s) return s; } catch (e) { fail = e; } used = b; const s = await b.sha(); if (!s && fail) throw fail; return s; }, files: () => used.files(), twin: (sha) => (used.twin ? used.twin(sha) : null) }; }
 // Where a page's design system is read from: a folder named for its site (SL_DESIGN_DIRS, local work), else its repository on GitHub with
 // the designer's token, else (no token here) what the creator's browser last read from it, else the one uploaded for the site. The repo is the page's org/site unless SL_DESIGN_REPOS maps it; the ref is the
@@ -69,7 +70,9 @@ function firstOf(a, b) { let used = a; return { get id() { return used.id; }, ge
 export function sourceFor(ctx, url, token) {
   const e = edsOf(url); if (!e) return null; const site = `${e.org}/${e.site}`; const json = (v) => { try { return JSON.parse(v || '{}'); } catch { return {}; } };
   const dirs = json(ctx.env?.SL_DESIGN_DIRS); const dir = dirs[`${site}@${e.ref}`] || dirs[site]; if (dir) return folderSource(dir);
-  const up = ctx.store ? storedSource(ctx, site) : null;
+  // the one uploaded for the site, shared by the people who can read it; else the one this person uploaded themselves (ctx.ownStore: theirs
+  // only, never another person's, and nothing becomes shared by reading it)
+  const shared = ctx.store ? storedSource(ctx, site) : null; const mine = ctx.ownStore ? storedSource(ctx, site, { store: ctx.ownStore, own: true }) : null; const up = shared && mine ? firstOf(shared, mine) : shared;
   // no token here: what the creator's browser read from the repository, else the one uploaded
   if (!token) { const br = ctx.store ? browserSource(ctx, site, e.ref) : null; const src = br && up ? firstOf(br, up) : br || up; return src ? Object.assign(src, { noToken: true }) : null; } const repo = json(ctx.env?.SL_DESIGN_REPOS)[site] || site; const gf = ctx.designFetch ? { fetch: ctx.designFetch } : {}; const gh = Object.assign(githubSource({ token, repo, ref: e.ref, ...gf }), { kind: 'repo' }); // (designFetch: a test's GitHub)
   // the browser already read this ref's design/: the one call above still resolves its tree SHA (and proves the token), but when that is the
@@ -109,9 +112,11 @@ async function readOf(ctx, source) {
   let sha; try { sha = await source.sha(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
   if (!sha) return { state: source.noToken ? 'no-source' : 'none' };
   const from = source.kind || 'folder'; const twin = source.twin ? await Promise.resolve(source.twin(sha)).catch(() => null) : null; if (twin) return { state: 'read', from, sha, key: twin.key, pack: twin.pack, via: from === 'kept' ? 'kept' : 'browser', ...(twin.at ? { at: twin.at } : {}) };
-  const key = `design:${source.id}@${sha}`; const had = await ctx.store.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had };
+  // (the person's own upload, read after its hash: parsed and kept in their own store, never the site's)
+  const own = source.own && source.store ? { own: true } : {}; const st = own.own ? source.store : ctx.store;
+  const key = `design:${source.id}@${sha}`; const had = await st.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had, ...own };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
-  const pack = parsePack(files, sha); await ctx.store.put(key, pack); return { state: 'read', from, sha, key, pack };
+  const pack = parsePack(files, sha); await st.put(key, pack); return { state: 'read', from, sha, key, pack, ...own };
 }
 export async function designOf(ctx, source) {
   if (!source) return { state: 'no-source' };

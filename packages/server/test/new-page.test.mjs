@@ -14,6 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageDocOf, pagePathOf, cleanMarkup, sitePictures, siteBlockList, blockListText, consideredOf } from '../src/newpage.mjs';
 import { engineHost } from '../src/handlers.mjs';
+import { offPattern, declaredLooks } from '../src/usage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
 
 const KNOWN = new Set(['cards', 'quote']); const IMAGES = [{ n: 2, label: 'team.jpg', url: 'https://x/team.jpg' }];
@@ -33,6 +34,16 @@ describe('newpage.mjs: the document checked in code', () => {
     const out = sitePictures('<img src="./media_0a1b.jpg?width=750" alt="a"><img alt="b" src="media_0c0d.png"><img src="https://main--site--org.aem.page/media_0e0f.jpg"><img src="https://elsewhere.example/media_0a1b.jpg"><img src="./logo.svg">', site);
     assert.deepEqual([...out.matchAll(/src="([^"]*)"/g)].map((m) => m[1]), ['https://main--site--org.aem.page/media_0a1b.jpg?width=750', 'https://main--site--org.aem.page/media_0c0d.png', 'https://main--site--org.aem.page/media_0e0f.jpg', 'https://elsewhere.example/media_0a1b.jpg', './logo.svg']);
     assert.equal(sitePictures('<img src="./media_0a1b.jpg">', null), '<img src="./media_0a1b.jpg">'); });
+  test('a look the block\'s contract declares is a way to write it, whether or not a page read does so yet; a look nothing declares is not', () => {
+    const usage = { 'info-cards': { total: 5, combos: { '': 3, wide: 2 }, examples: {} } }; const pack = { components: { 'info-cards': { contract: { looks: [{ name: 'default' }, { name: 'wide', class: 'wide' }, { name: 'dialogs', class: 'dialogs' }] } }, plain: { contract: {} } } };
+    const declared = declaredLooks(pack); assert.deepEqual(declared, { 'info-cards': ['wide', 'dialogs'], plain: [] });
+    assert.match(offPattern(usage, 'info-cards', ['dialogs']), /this site never writes it so \(dialogs is no look of it\)/, 'as before, without the contract');
+    assert.equal(offPattern(usage, 'info-cards', ['dialogs'], { declared: declared['info-cards'] }), null, 'declared, alone');
+    assert.equal(offPattern(usage, 'info-cards', ['dialogs', 'wide'], { declared: declared['info-cards'] }), null, 'declared, on a way the site writes');
+    assert.match(offPattern(usage, 'info-cards', ['dialogs', 'odd'], { declared: declared['info-cards'] }), /never writes it so/, 'with a look nothing declares');
+    assert.match(offPattern(usage, 'info-cards', ['odd'], { declared: declared['info-cards'] }), /odd is no look of it/);
+    const html = '<div><div class="info-cards dialogs"><div><div>Terms</div></div></div></div>'; const known = new Set(['info-cards']);
+    assert.match(pageDocOf({ title: 'x', html }, { known, usage }).error, /never writes it so/); assert.deepEqual(pageDocOf({ title: 'x', html }, { known, usage, declared }).blocks, ['info-cards']); });
   test('the path: under the page it was started from, its slug from the words; at the top from the home page', () => {
     assert.equal(pagePathOf('/about/', 'Our Team & Values!'), '/about/our-team-values'); assert.equal(pagePathOf('/', 'Café menu'), '/cafe-menu'); assert.equal(pagePathOf('/index', ''), '/new-page'); });
 });
