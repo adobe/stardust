@@ -175,3 +175,60 @@ A call made with the page's own `fetch` is outside that gate. `kit.net.fetch()` 
 `Request`, and headers as a plain object, a `Headers` object or a list of pairs; every header except `x-sl-session` is kept. `kit.net.stream()` returns `{}` when the stream ends normally and
 `{ error, status }` when the answer is not OK or has no body. `kit.bridge()` answers immediately that forwarded mode has no bridge. After a
 socket's first error, `kit.net.socket()` asks `auth/me`; this may raise the gate when the host sign-in ended.
+
+### Site renderers
+
+Where the overlay draws a site's own blocks (a block's canvas, a draft in the board's frames and in the extension's hidden frames, a block
+made in a run, a block whose code came late), it decorates them with the site's own code, as the site does when a page loads. Which code
+does it is chosen once per page (a frame's page counts as a page of its own), the first of:
+
+1. **The site's own contract.** The site's `scripts/scripts.js` exports `stardustDecorate(area)`: the overlay calls it with the element to
+   decorate (a section, or a `<main>` holding sections, in the page or in a frame's page) and awaits it. It should do what the site does to
+   its own `<main>` on load: decorate the sections and blocks, then load the blocks (their CSS and code). A site whose pages are not built
+   the Edge Delivery boilerplate's way exports it, and nothing more is needed from anyone.
+
+   ```js
+   // scripts/scripts.js of a site with a library of its own
+   export async function stardustDecorate(area) {
+     const { decorateArea } = await import(`${libraryBase()}/decorate.js`);
+     await decorateArea(area);
+   }
+   ```
+
+2. **A renderer an add-on brings**, for a site family that cannot add the contract: the first registered renderer whose `match` says yes.
+3. **The default renderer**, the Edge Delivery boilerplate's way: the site's `decorateMain` (else `scripts/aem.js`'s `decorateSections` and
+   `decorateBlocks`, or the older `lib-franklin.js`'s), then `loadSections` (or `loadBlock` block by block).
+
+A renderer is registered like any add-on, with no `setup` needed:
+
+```js
+(() => {
+  const addon = { name: 'my-site-family', renderer: {
+    name: 'my-site-family',
+    // does this page decorate its own way? (win: the page's window, the top one or a frame's)
+    async match(win, kit) { return typeof (await kit.site())?.myLibrary === 'function'; },
+    // the site's own code, imported in the page's realm; what decorates an area
+    async load(win, kit) {
+      const [lib] = await kit.import([new URL('/lib/decorate.js', win.location.origin).href]);
+      return { render: (area, opts) => lib.decorateArea(area) };
+    } } };
+  (window.__slAddons = window.__slAddons || []).push(addon); window.Stardust?.use?.(addon);
+})();
+```
+
+- `match(win, kit)` → `boolean` or a promise of one. One that throws counts as no.
+- `load(win, kit)` → a promise of `{ render(area, opts), content?(area), block?(element, module) }`. A load that fails, or gives no `render`,
+  is passed over (the next renderer is asked, then the default).
+  - `render(area, opts)` decorates and loads `area`. `opts.block`: the block the overlay is drawing, when it draws one; `opts.beforeLoad(area)`:
+    for a renderer that decorates and loads in two steps, to await between them (the overlay decorates the blocks made in a run there);
+    `opts.stop()`: true once the overlay has gone.
+  - `content(area)` decorates an area's default content only (buttons, icons): the blocks in it are drawn by the overlay. Optional.
+  - `block(element, module)` decorates one block with its module, once its code came late. Optional: else `module.default(element)`.
+- `kit`: `scripts` (the address of the page's `scripts.js`), `site()` (that module, as the page loaded it, or `null`), `import(urls)` (the
+  page's modules imported in the page's own realm, under its policy; in the overlay's when the page refuses that).
+
+The renderer runs in the overlay's world and decorates elements of the page (or of a frame's page) through modules imported in that page.
+It names no address of its own: what it imports is the page's code, from the page's origin or from where the page's own code says.
+Inside the extension a background plugin lists a renderer's file in `renderers` (`packages/extension/plugins.js`): the background loads it
+with the overlay, and the build puts it into `see-frame.js`, so the hidden frames decorate a draft as the board does. A server module may
+name it in `overlay` too, for an overlay that is not the extension's (the renderer choice waits for those).

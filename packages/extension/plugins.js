@@ -12,7 +12,9 @@
 // Plugins of the background (none in the open-source build). beforeApi gets copies of url and req; it may return { reply, headers,
 // body: string, url }. A reply ends the request; headers are a plain string map, body is for non-GET/HEAD requests, and url stays under api.
 // After headers are added, later plugins may only add headers or reply. A plugin is
-// { name, setup?(ctx), beforeApi?({ api, url, req, sender }), scripts?: [files the overlay may load from the extension], options?(element),
+// { name, setup?(ctx), beforeApi?({ api, url, req, sender }), scripts?: [files the overlay may load from the extension],
+// renderers?: [site renderer files: classic scripts that register a renderer with Stardust.use (packages/overlay/README.md, "Site
+// renderers"); the background loads them with the overlay, and the build puts them into see-frame.js for the hidden frames], options?(element),
 // confirmWrites?({ plan, sender, api }) → { ok } (the person's yes or no to a write of writes.js, in the extension's own card; the first plugin
 // with one shows it, and without one the extension writes nothing itself: the overlay asks the server) }.
 // contentScripts?: [{ id, matches, js, runAt }] (scripts of the plugin's own that run at a page's start: the background registers each

@@ -18,7 +18,9 @@
   // add-ons (Stardust.use(addon)): features a server module brings, each a script of its own (packages/overlay/README.md, "Add-ons").
   // Registered before or after mount; one registered before this script ran waits in window.__slAddons
   const ADDONS = []; const ADDON_FILES = new Set(); const API_ASSETS = new Set(); let addonUse = null;
-  const use = (a) => { if (!a || !a.name || typeof a.setup !== 'function' || ADDONS.some((x) => x.name === a.name)) return; ADDONS.push(a); addonUse?.(a); };
+  // (an add-on may bring a site renderer instead of hooks, or with them: it is kept in window.__slAddons, where the renderer choice reads it)
+  const use = (a) => { if (!a || !a.name) return; if (a.renderer) { const l = (window.__slAddons = window.__slAddons || []); if (!l.includes(a)) l.push(a); }
+    if (typeof a.setup !== 'function' || ADDONS.some((x) => x.name === a.name)) return; ADDONS.push(a); addonUse?.(a); };
   // what the page says when nothing calls mount(): the extension's globals, a script tag's data-attributes
   const fromPage = () => ({ api: window.__SL_API || script?.dataset.api || '', mode: script?.dataset.mode || window.__SL_MODE || '', transport: window.__SL_BRIDGE ? 'bridge' : 'fetch',
     user: { name: window.__SL_NAME || '' }, code: window.__SL_CODE || '', model: window.__SL_MODEL || '', effort: window.__SL_EFFORT || '', board: window.__SL_BOARD || '', pageUrl: window.__SL_PAGE_URL || '', ...(script?.dataset.auth === 'forwarded' ? { auth: 'forwarded' } : {}) });
@@ -681,7 +683,7 @@
   async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
   /* ---------- the selection and the ask card (as in AWT) ----------
-     With Select on (desktop): the part under the pointer is outlined softly, its block (an EDS or Milo block) is outlined dashed with its
+     With Select on (desktop): the part under the pointer is outlined softly, its block (an Edge Delivery block, or one a site marks with data-block-status) is outlined dashed with its
      name, and a breadcrumb follows the pointer: the site › Section N › ◈ the block ↗ › the part. A click pins that breadcrumb as the ask
      card: a grip to move it (double-click: to the other side), the names as levels to ask about (the deepest by default; the outline and
      the selection chip follow the level), ✕, and one field, "Ask about <level>…" (Enter sends, Shift+Enter breaks a line). Sent, it
@@ -1182,13 +1184,15 @@
   // What came without its styles or code is asked for again in place: the file alone, not the page (a host that refused one file is not
   // asked for all of them once more). The stylesheet's link is put in again; the script is imported again in the page's own realm (under
   // another address when the page keeps the refusal for the first) and the blocks it was for are decorated by it, as the site would have
+  // (through the page's renderer: siteRenderer)
   async function pvRestyle(doc, miss) { const win = doc?.defaultView; if (!win) return;
     for (const m of miss || []) { try {
       if (m.what === 'styles') { for (const l of [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((x) => { const f = pvBlockFile(x.href); return f && f[1] === m.block && f[2] === 'css'; })) {
         const nl = doc.createElement('link'); nl.rel = 'stylesheet'; nl.setAttribute('href', l.getAttribute('href')); await new Promise((ok) => { nl.onload = ok; nl.onerror = ok; setTimeout(ok, 8000); l.replaceWith(nl); }); } }
       else { const again = `${m.url}?sl-again=${Date.now().toString(36)}`; let mod = (await pvImportIn(win, [m.url]).catch(() => null))?.[0] || (await pvImportIn(win, [again]).catch(() => null))?.[0] || null;
         if (!mod && win !== window) mod = await import(again).catch(() => null);
-        if (typeof mod?.default === 'function') for (const b of doc.querySelectorAll(`[data-block-name="${m.block}"]`)) { try { await mod.default(b); delete b.dataset.failed; } catch (e) { console.warn('[stardust live] a block decorated again', e); } } } }
+        if (typeof mod?.default === 'function') { const r = await siteRenderer(win).catch(() => null);
+          for (const b of doc.querySelectorAll(`[data-block-name="${m.block}"]`)) { try { await (r ? r.block(b, mod) : mod.default(b)); delete b.dataset.failed; } catch (e) { console.warn('[stardust live] a block decorated again', e); } } } } }
       catch (e) { console.warn('[stardust live] asked for again', m.block, e); } } }
   // (in words: "the cards block came without its styles", "the cards and hero blocks came without their styles")
   const pvUnstyledWhy = (miss) => { if (!miss?.length) return ''; const names = [...new Set(miss.map((x) => x.block))]; const what = miss.every((x) => x.what === 'code') ? 'code' : 'styles';
@@ -1196,14 +1200,14 @@
   // what the page records of its requests holds 250 at most unless asked for more: a heavy page's later ones (a draft's blocks) would be lost
   const pvKeepRequests = (win) => { try { win.performance.setResourceTimingBufferSize(3000); } catch {} };
   // </see-frame>
-  // a section of a block made in the run, built in a building frame as the site builds its sections (its wrappers, its buttons), then decorated
-  let pvAemP = null; const pvAem = () => (pvAemP ||= import(new URL(`${window.hlx?.codeBasePath || ''}/scripts/aem.js`, location.origin).href).catch(() => null));
-  async function pvMadeSection(el, b, html) { const doc = b.doc; const aem = await pvAem(); const sec = doc.createElement('div'); sec.className = 'section'; const tmp = doc.createElement('div'); tmp.innerHTML = html; let dc = null;
+  // a section of a block made in the run, built in a building frame as the site builds its sections (its wrappers, its buttons: the frame's
+  // renderer decorates its default content), then decorated
+  async function pvMadeSection(el, b, html) { const doc = b.doc; const r = await siteRenderer(doc.defaultView).catch(() => null); const sec = doc.createElement('div'); sec.className = 'section'; const tmp = doc.createElement('div'); tmp.innerHTML = html; let dc = null;
     for (const n of [...tmp.childNodes]) { if (n.nodeType === 1 && n.localName === 'div' && n.classList.length) { const name = n.classList[0];
         if (name === 'section-metadata') { for (const row of n.children) { const k = (row.children[0]?.textContent || '').trim().toLowerCase(); const v = (row.children[1]?.textContent || '').trim(); if (k === 'style' && v) sec.classList.add(...v.split(',').map((x) => x.trim().toLowerCase().replace(/[^0-9a-z]+/g, '-')).filter(Boolean)); } continue; }
         dc = null; const w = doc.createElement('div'); w.className = `${name}-wrapper`; n.classList.add('block'); n.dataset.blockName = name; n.dataset.blockStatus = 'initialized'; w.append(n); sec.append(w); sec.classList.add(`${name}-container`); }
       else if (n.nodeType === 1 || n.textContent.trim()) { if (!dc) { dc = doc.createElement('div'); dc.className = 'default-content-wrapper'; sec.append(dc); } dc.append(n); } }
-    try { aem?.decorateButtons?.(sec); aem?.decorateIcons?.(sec); } catch {} sec.dataset.sectionStatus = 'loaded'; sec.classList.add('sl-on');
+    try { await r?.content(sec); } catch {} sec.dataset.sectionStatus = 'loaded'; sec.classList.add('sl-on');
     b.main.append(sec); sec.style.display = 'none'; pvDress(el); // its CSS in the frame, then its module, as on a written page
     const made = pvMadeOf(el); for (const bk of made.blocks) for (const x of sec.querySelectorAll(`[data-block-name="${bk.name}"]`)) { x.dataset.blockStatus = 'loaded'; }
     for (const bk of made.blocks) { const els = [...sec.querySelectorAll(`[data-block-name="${bk.name}"]`)]; if (!els.length) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
@@ -1237,14 +1241,73 @@
     const sc = d.createElement('script'); sc.type = 'module'; const nonce = d.querySelector('script[nonce]')?.nonce || d.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce;
     const code = `Promise.all(${JSON.stringify(urls)}.map((u) => import(u).catch(() => null))).then((m) => window[${JSON.stringify(id)}]?.(m));`;
     try { sc.textContent = p ? p.createScript(code) : code; d.head.append(sc); } catch (e) { clearTimeout(t); delete win[id]; reject(e); } }); }
-  async function pvDecorate(win, main) { const tag = [...win.document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
-    const src = tag?.src || new URL('/scripts/scripts.js', win.location.origin).href; const urls = [src, new URL('aem.js', src).href, new URL('lib-franklin.js', src).href];
-    let mods = null, here = false; if (win === window) { mods = await Promise.all(urls.map((u) => import(u).catch(() => null))); if (!mods.some(Boolean)) mods = await pvImportIn(win, urls).catch(() => null); }
-    else { mods = await pvImportIn(win, urls).catch(() => null); if (!mods || !mods.some(Boolean)) { here = true; mods = await Promise.all(urls.map((u) => import(u).catch(() => null))); } }
-    const [site, a1, a2] = mods || []; const aem = [a1, a2].find((m) => m?.decorateBlock || m?.decorateBlocks); if (!aem) return false;
-    if (typeof site?.decorateMain === 'function') { try { await site.decorateMain(main); } catch { aem.decorateSections?.(main); aem.decorateBlocks?.(main); } } else { aem.decorateButtons?.(main); aem.decorateIcons?.(main); aem.decorateSections?.(main); aem.decorateBlocks?.(main); }
-    if (typeof aem.loadSections === 'function') await aem.loadSections(main); else { aem.updateSectionsStatus?.(main); for (const b of main.querySelectorAll('.block')) await aem.loadBlock(b); aem.updateSectionsStatus?.(main); }
-    if (here) { const head = win.document.head; const base = window.hlx?.codeBasePath || ''; for (const n of new Set([...main.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName))) { const href = new URL(`${base}/blocks/${n}/${n}.css`, win.location.origin).href;
+  // ---------- site renderers (packages/overlay/README.md, "Site renderers") ----------
+  // An area of a page or of a frame's page (a section, a main) is decorated by the site's own code, as the site does on load: the canvas's
+  // frames, a draft drawn in the board's frames and in the hidden frames, a made block's section, a block whose code came late. Which code
+  // does it is chosen once per page (its window's document: a frame that loads another page is another page), the first of:
+  //   1. the site's own contract: its scripts.js exports stardustDecorate(area) (the site's code, nothing of ours per site);
+  //   2. a renderer an add-on brought (Stardust.use({ name, renderer: { name, match(win, kit), load(win, kit) } })) whose match says yes: a
+  //      site family that decorates its own way, with a library of its own;
+  //   3. the default renderer: the Edge Delivery boilerplate's way (scripts/aem.js, or the older lib-franklin.js).
+  // A renderer whose match throws, or whose load fails or gives no render, is passed over. Renderers are read from window.__slAddons (where
+  // Stardust.use keeps them), so the hidden frames' see-frame.js, which has no Stardust.use, finds those the extension's build put into it.
+  // A renderer's load gives { render(area, opts), content?(area), block?(el, module) }: render decorates and loads the area (opts.block: the
+  // block the caller is about; opts.beforeLoad(area): to run between decorating and loading blocks, for a renderer that has the two steps;
+  // opts.stop(): true when the caller has gone); content decorates an area's default content only (its buttons, its icons), its blocks being
+  // drawn by others; block decorates one block with its own module once that came late (else the module's default export is called).
+  let rendererWait = null; // (the overlay's: the add-ons the server named, loading; a renderer among them is waited for)
+  const RENDERERS = []; const RENDERER_PICKS = new WeakMap();
+  function renderersNow() { for (const a of window.__slAddons || []) { const r = a?.renderer; if (!r || typeof r.match !== 'function' || typeof r.load !== 'function') continue;
+    const name = String(r.name || a.name || ''); if (name && !RENDERERS.some((x) => x.name === name)) RENDERERS.push({ name, match: r.match, load: r.load }); } return RENDERERS; }
+  // what a renderer gets with a page's window (its kit): the address of the site's scripts.js as the page loaded it, the site's scripts.js
+  // module (site()), and import(urls): the page's own modules imported in that page's realm (pvImportIn, under the page's policy), in this
+  // window's when the page refuses that (here is then true: the caller puts the blocks' stylesheets into the page itself)
+  function rendererKit(win) { const tag = [...win.document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
+    const kit = { scripts: tag?.src || new URL('/scripts/scripts.js', win.location.origin).href, here: false, siteP: null,
+      async import(urls) { const list = [].concat(urls); const here = () => Promise.all(list.map((u) => import(u).catch(() => null))); let mods = null;
+        if (win === window) { mods = await here(); if (!mods.some(Boolean)) mods = await pvImportIn(win, list).catch(() => null); }
+        else { mods = await pvImportIn(win, list).catch(() => null); if (!mods || !mods.some(Boolean)) { kit.here = true; mods = await here(); } }
+        return mods || list.map(() => null); },
+      site() { return (kit.siteP ||= kit.import([kit.scripts]).then((m) => m[0] || null, () => null)); } };
+    return kit; }
+  // the default renderer: the site's decorateMain when its scripts.js exports one (buttons, icons, auto blocks, sections, blocks, as its pages
+  // get), else aem.js's decorateSections + decorateBlocks; then loadSections, or loadBlock block by block on an aem.js that has no loadSections
+  const RENDERER_DEFAULT = { name: 'default', match: () => true, async load(win, kit) { const site = await kit.site();
+    // (aem.js first; the older lib-franklin.js only when aem.js has no block loader, so a boilerplate site is not asked for a file it lacks)
+    const loader = (m) => (m?.decorateBlock || m?.decorateBlocks ? m : null); const aem = loader((await kit.import([new URL('aem.js', kit.scripts).href]))[0]) || loader((await kit.import([new URL('lib-franklin.js', kit.scripts).href]))[0]); if (!aem) return null;
+    return { content(area) { aem.decorateButtons?.(area); aem.decorateIcons?.(area); },
+      render: async (area, opts = {}) => { const stop = () => !!opts.stop?.(); const blk = opts.block;
+        // a section's metadata as a block (as the canvas copies a section): a site whose code does not read section-metadata (its sections come
+        // with their styles as classes, rendering v2) would show it as text; its styles go back on the section as classes, the rest as data
+        if (![aem.decorateSections, site?.decorateSections, site?.decorateMain].some((f) => typeof f === 'function' && /section-metadata/.test(String(f)))) {
+          const cls = (v) => String(v).toLowerCase().trim().replace(/[^0-9a-z]+/g, '-').replace(/^-+|-+$/g, '');
+          for (const m of area.querySelectorAll(':scope > div > .section-metadata')) { const sec = m.parentElement;
+            for (const row of m.children) { const k = cls(row.children[0]?.textContent || ''); const v = (row.children[1]?.textContent || '').trim(); if (!k || !v) continue;
+              if (k === 'style') sec.classList.add(...v.split(',').map(cls).filter(Boolean)); else sec.dataset[k.replace(/-([a-z])/g, (x, c) => c.toUpperCase())] = v; }
+            m.remove(); } }
+        // the site's decorateMain as far as it goes (a step may expect the whole page: a site's may throw on a lone section); if it stops, aem.js
+        // finishes only what it left: the sections not decorated yet, and the caller's block if it is not (never a wrapper: decorateBlocks would
+        // take a block's wrapper for a block), or every block when the caller names none
+        if (typeof site?.decorateMain === 'function') { try { await site.decorateMain(area); if (stop()) return; } catch (e) { if (stop()) return; area.dataset.slPartial = String(e?.message || e).slice(0, 120);
+          aem.decorateSections?.(area); if (blk) { for (const b of area.querySelectorAll(`.${CSS.escape(blk)}:not([data-block-status])`)) aem.decorateBlock?.(b); } else aem.decorateBlocks?.(area); } }
+        else { aem.decorateButtons?.(area); aem.decorateIcons?.(area); aem.decorateSections?.(area); aem.decorateBlocks?.(area); }
+        if (stop()) return; if (opts.beforeLoad) { await opts.beforeLoad(area); if (stop()) return; }
+        if (typeof aem.loadSections === 'function') await aem.loadSections(area);
+        else { aem.updateSectionsStatus?.(area); for (const b of area.querySelectorAll('.block')) { await aem.loadBlock(b); if (stop()) return; } aem.updateSectionsStatus?.(area); } } }; } };
+  // the choice (above), for a page's window; null when nothing can decorate it. kit and list: the tests'
+  async function rendererPick(win, kit = rendererKit(win), list = null) {
+    const as = (name, r) => ({ name, render: (area, opts = {}) => r.render(area, opts), content: (area) => r.content?.(area), block: (el, mod) => (typeof r.block === 'function' ? r.block(el, mod) : mod?.default?.(el)), get here() { return kit.here; } });
+    const site = await kit.site(); if (typeof site?.stardustDecorate === 'function') return as('site', { render: (area) => site.stardustDecorate(area) });
+    if (!list && rendererWait) await rendererWait;
+    for (const r of list || renderersNow()) { let yes = false; try { yes = await r.match(win, kit); } catch (e) { console.warn(`[stardust] the ${r.name} renderer: match`, e); } if (!yes) continue;
+      try { const x = await r.load(win, kit); if (typeof x?.render === 'function') return as(r.name, x); } catch (e) { console.warn(`[stardust] the ${r.name} renderer: load`, e); } }
+    const d = await RENDERER_DEFAULT.load(win, kit); return d ? as('default', d) : null; }
+  function siteRenderer(win) { const doc = win.document; let p = RENDERER_PICKS.get(doc);
+    if (!p) { p = rendererPick(win).then((r) => { if (!r) RENDERER_PICKS.delete(doc); return r; }, (e) => { RENDERER_PICKS.delete(doc); throw e; }); RENDERER_PICKS.set(doc, p); } return p; }
+  // a draft's main decorated by the site's renderer, in the frame's page (or this window's, when that page refuses: then the blocks'
+  // stylesheets are put in its head, as the site's code would have)
+  async function pvDecorate(win, main) { const r = await siteRenderer(win).catch(() => null); if (!r) return false; await r.render(main);
+    if (r.here) { const head = win.document.head; const base = window.hlx?.codeBasePath || ''; for (const n of new Set([...main.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName))) { const href = new URL(`${base}/blocks/${n}/${n}.css`, win.location.origin).href;
       if (!head.querySelector(`link[href="${href}"]`)) { const l = win.document.createElement('link'); l.rel = 'stylesheet'; l.href = href; head.append(l); } } }
     return true; }
   // A draft is a document as DA keeps it; a page is what the delivery pipeline makes of one. Before the site's code decorates a draft it gets
@@ -1427,6 +1490,8 @@
       const html = c.outerHTML.replace(/\s(srcset|sizes|style|loading|decoding|fetchpriority|data-(?!block-name)[a-z-]+)="[^"]*"/g, '').replace(/<!--([a-z]+)-->/g, '<$1/>').replace(/>\s+</g, '><').replace(/>([^<]{80})[^<]+</g, '>$1…<');
       out.push({ block: n, classes: [...el.classList].filter((x) => x !== n && x !== 'block'), html: html.slice(0, 9000), css: String(cssOfBlock(n) || '').slice(0, 7000) }); if (out.length >= 24) break; }
     return out; };
+  // (for tests: which renderer a page's window got, and a draft drawn on a frame's page as the board draws one)
+  window.__slRendererOf = async (win) => (await siteRenderer(win || window).catch(() => null))?.name || null; window.__slPvDrawDoc = (doc, html) => pvDrawDoc(doc, html);
   window.__slPvRendered = pvRendered; window.__slPvGateFound = (a) => [...pvGateFound(a)].map(([k, f]) => `${k} | ${f.text}`); window.__slPieceFindings2 = (el, dev) => pvPieceFindings({ el, what: 'x' }, 'x', dev || 'desktop', true); window.__slPvCovered = (el) => pvCovered(el, 'x'); window.__slPvPicsSettled = async (m) => { await pvPicturesSettled(m); return Promise.all([...m.querySelectorAll('img')].map(async (im) => (im.naturalWidth ? 'loaded' : im.complete ? ((await pvPicBroken(im)) ? 'broken' : 'timing') : 'waiting'))); }; window.__slPvOrder = () => pvOrder(); window.__slPvDelivered = (m) => pvDelivered(m); window.__slPvCovered = (a) => pvCovered(a, 'x'); window.__slPvSankey = (f) => pvSankey(f); window.__slPvClickOk = (l) => pvClickOk(l); window.__slPvBrief = (d) => { pvKnow(d); return PV.knowEl?.querySelector('.know')?.value ?? null; }; // for tests
   const pvSiteName = (d) => { const m = /^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(page|live)$/i.exec(d || ''); return m ? m[1] : d; };
   // What the creator knows about the visitors (their words, their files) and what to keep or avoid: in the Usage data panel, under the data,
@@ -3152,7 +3217,7 @@
      (the block class in the rule's text when Stardust wrote it, else the shortest selector inside the block that picks the same elements);
      other ops inside one block are kept to replay after decorate(); an image swap is the picture's place in its block. What has no place
      in the site's code is listed (left). The reach check reads it; an add-on may send it on (kit.plan). */
-  // a block: EDS boilerplate (.block), Milo (data-block-status / data-block), or, on a designer's static page whose EDS copy has one block per
+  // a block: EDS boilerplate (.block), a site that marks its blocks with data-block-status / data-block, or, on a designer's static page whose EDS copy has one block per
   // section (S.page.eds.blocks: { selector, prefix }), the section itself, named by the copy's block name
   // section (S.page.eds.blocks: [[selector, blockName], …]), the designer's element is the block, named as in the copy
   const edsBlocks = () => (Array.isArray(S.page?.eds?.blocks) ? S.page.eds.blocks : null);
@@ -3162,10 +3227,10 @@
   // block whose CSS the page loaded (/blocks/<name>/<name>.css): its rules, and a change to them, are that block's on every page
   let LB = null, LBat = 0; const loadedBlocks = () => { if (LB && Date.now() - LBat < 1000) return LB; LBat = Date.now(); return (LB = new Set([...document.styleSheets].map((x) => /\/blocks\/([a-z0-9-]+)\/\1\.css/.exec(x.href || '')?.[1]).filter(Boolean))); };
   const blockOf = (el) => { if (!el?.closest) return null; const b = el.closest('.block, [data-block-status], [data-block]'); if (b) { const lb = loadedBlocks(); for (let x = el; x && x !== b; x = x.parentElement) if (lb.has(x.classList?.[0])) return x; return b; } return mapped(el)?.el || null; };
-  // an EDS or Milo block is named by its first class (the redesign's own blocks are sl-…, so the name is taken before any filtering)
+  // an Edge Delivery block (the boilerplate's, or a site's own library's) is named by its first class (the redesign's own blocks are sl-…, so the name is taken before any filtering)
   const blockName = (b) => { if (!b.classList.contains('block') && !b.hasAttribute('data-block-status') && !b.hasAttribute('data-block')) { const m = mapped(b); if (m && m.el === b) return m.name; }
     if (b.dataset.blockName) return b.dataset.blockName; if (b.classList[0] && b.classList[0] !== 'block') return b.classList[0]; return [...b.classList].filter((c) => c !== 'block' && c !== 'section' && !/^sl-/.test(c))[0] || null; };
-  // the element's block by name, for the site's memory (the same block on another page): Milo and EDS say it in data-block-name
+  // the element's block by name, for the site's memory (the same block on another page): Edge Delivery sites say it in data-block-name
   const blockKey = (el) => { const b = blockOf(el); return b ? b.dataset.blockName || blockName(b) : null; };
   /* ---------- how far a comment's change reaches (docs/PROMPT-SCOPE-LEVELS.md) ----------
      This page (the default); This variant (every block of the selection's name with the same variant classes, on every page); All <block>
@@ -3287,7 +3352,7 @@
     const ss = soleSel(sec, 'main > .section'); const bySec = ss && one(`${ss} .${name}`); if (bySec) return bySec; const mk = markOf(b); if (mk) return `.${name}.${mk}`;
     // no marks: the shortest path to it from the section (classes, then places)
     return one(`${sectionSel(sec)} .${name}`) || one(`${sectionSel(sec)} ${relSel(sec, [b])}`); };
-  // the blocks of a name in document order (EDS, Milo, or the designer's elements mapped to the copy's blocks): an image's block by its place
+  // the blocks of a name in document order (EDS, a site's own library, or the designer's elements mapped to the copy's blocks): an image's block by its place
   const blocksNamed = (name) => [...new Set([...(document.querySelector('main') || document.body).querySelectorAll('*')].filter((e) => !ours(e)).map(blockOf).filter(Boolean))].filter((b) => blockName(b) === name);
   function sitePlan(v) { MARKS.on = v.runId || !document.querySelector('main .section[data-sl-n]') ? null : new Map();
     // each patch with its reach (a block or style change goes to its layer as written): the version's own, else the proposal's or the site's
@@ -3359,8 +3424,8 @@
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
         if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) continue; const pic = img.closest('picture') || img; if (pics.has(pic)) continue; pics.add(pic); const b = blockOf(pic), root = b || document.querySelector('main') || document.body;
-          // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a Milo section
-          // background is the section-metadata's background, by its path
+          // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
+          // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
           const bg = img.closest('.section-background') ? (() => { try { return new URL(was, location.href).pathname; } catch { return null; } })() : null;
           const all = [...root.querySelectorAll('picture, img')].filter((x) => (x.localName === 'picture' || !x.closest('picture')) && (b || !blockOf(x))); plan.images.push({ block: b ? blockName(b) : null, blockIndex: b ? blocksNamed(blockName(b)).indexOf(b) : 0, index: all.indexOf(pic), media, ...(bg ? { bg } : {}), alt: img.alt || '', ...ref }); continue; }
@@ -3675,7 +3740,7 @@
   // what the probe says a value is, in the engine's words (px, rgb): a token's value and a field's value meet here
   let edProbe = null; const edEval = (prop, v) => { if (!edProbe) { edProbe = document.createElement('i'); edProbe.style.cssText = 'position:absolute;left:-9999px;top:0;width:0;height:0;visibility:hidden;pointer-events:none'; root.appendChild(edProbe); }
     const p = /color$/.test(prop) ? 'color' : /font-family/.test(prop) ? 'font-family' : 'width'; edProbe.style.setProperty(p, ''); edProbe.style.setProperty(p, v); if (!edProbe.style.getPropertyValue(p)) return null; return getComputedStyle(edProbe).getPropertyValue(p); };
-  // the site's tokens: the custom properties its root rules define (:root, html, body and its variants, as Milo sites do; ours left out), typed by their value
+  // the site's tokens: the custom properties its root rules define (:root, html, body and its variants, as some sites do; ours left out), typed by their value
   let EDT = null, EDTat = 0;
   const edType = (name, v) => (/^(#|rgba?\(|hsla?\(|oklch\(|color\()/.test(v) || /^(white|black|transparent|currentcolor)$/i.test(v) ? 'color' : /font-family|-font$|^--font/.test(name) || (/,/.test(v) && /[a-z]/i.test(v) && !/\d/.test(v)) ? 'font' : /^-?[\d.]+(px|rem|em|vw|vh|%|ch)$|^clamp\(|^calc\(/.test(v) ? 'length' : /^-?[\d.]+$/.test(v) ? 'number' : 'other');
   function edTokens() { if (EDT && Date.now() - EDTat < 4000) return EDT; EDTat = Date.now(); const found = new Map();
@@ -4266,7 +4331,7 @@
   function stepList(lines) { let ol = $('.startwrap .run'); if (!ol) { startCard('<ol class="run"></ol>'); ol = $('.startwrap .run'); }
     lines.forEach((l, k) => { const html = `<i></i><b>${esc(l.title)}</b>${l.detail ? `<span>${esc(l.detail)}</span>` : ''}${l.swatches ? `<span class="sw">${l.swatches.map((c, j) => `<em style="background:${esc(c)};animation-delay:${j * 70}ms"></em>`).join('')}</span>` : ''}`;
       let li = ol.children[k]; if (!li) { li = document.createElement('li'); ol.appendChild(li); } if (li.className !== l.state) li.className = l.state; if (li.dataset.h !== html) { li.innerHTML = html; li.dataset.h = html; } }); }
-  // blocks of a Milo or Edge Delivery page: the children of each section
+  // blocks of an Edge Delivery page (the boilerplate's, or a site's own library's): the children of each section
   const pageBlocks = () => { const eds = [...document.querySelectorAll('main > .section, main > div.section, main > section')].flatMap((s) => [...s.children].filter((c) => c.offsetHeight > 0 && !/section-metadata|section-background/.test(c.className || ''))).map((el) => ({ el, name: (el.classList[0] || el.querySelector('[class]')?.classList[0] || el.localName).replace(/-wrapper$/, '') }));
     if (eds.length) return eds; // AEM Sites: the outermost .section components inside main
     return [...document.querySelectorAll('main .section')].filter((el) => !el.parentElement.closest('main .section') && el.offsetHeight > 0).map((el) => ({ el, name: [...el.classList].find((c) => !/^(section|removeFocus|parbase)$/.test(c)) || el.localName })); };
@@ -4345,7 +4410,7 @@
   const runInfo = (v) => { const i = v && typeof v === 'object' ? v : {}; return { ask: txtOf(i.ask, 600), ms: numIn(i.ms, 0, 3600e3), at: numIn(i.at, 0, 1e14) || Date.now(), blocks: Math.round(numIn(i.blocks, 0, 2000)), ...(Number.isInteger(i.from) && i.from >= 0 && i.from < 100 ? { from: i.from } : {}) }; };
   function stepUi(prior) { const lines = prior.map((l) => ({ ...l, state: 'ok' })); const l4 = { title: RUN_STEPS[3], state: 'busy' }; lines.push(l4); stepList(lines);
     return { progress: (d) => { l4.detail = d; stepList(lines); }, done: (d) => { l4.state = 'ok'; l4.detail = d; stepList(lines); } }; }
-  // loaded: EDS boilerplate marks sections (data-section-status), Milo marks blocks (data-block-status, the footer being one)
+  // loaded: EDS boilerplate marks sections (data-section-status), a site with a library of its own may mark only blocks (data-block-status, the footer being one)
   async function pageReady() { const secReady = (s) => s.dataset.sectionStatus === 'loaded' || (s.dataset.status === 'decorated' && [...s.querySelectorAll('[data-block-status]')].every((b) => b.dataset.blockStatus === 'loaded'));
     const footReady = (f) => !f || f.dataset.blockStatus === 'loaded' || f.querySelector('[data-block-status="loaded"]');
     for (let k = 0; k < 80; k++) { const secs = [...document.querySelectorAll('main > .section')]; if (secs.length && secs.every(secReady) && footReady(document.querySelector('footer'))) break; await sleep(100); } }
@@ -5136,7 +5201,7 @@
   // options found on the site's pages) everything around the instances is drawn here and is in neither the page's content nor the site's code:
   // the bar (the way back, one pill per option of the instances shown, On the pages, zoom, docs), the canvas (a dot grid; one frame at real size,
   // or several side by side, fitted) and the docs panel. Each frame is an instance as it is on its page: the page's authored markup (.plain.html)
-  // decorated by the site's own pipeline (Milo's loadArea on an area of its own, a <main>, so the site's `main > .section` rules hold as on a
+  // decorated by the site's own pipeline (its renderer, on an area of its own, a <main>, so the site's `main > .section` rules hold as on a
   // page). The picker offers only what the pages use: a site's variants may come with content of their own, so picking a value
   // shows the instance that has it, and a value no page uses is greyed. The frames are page content: comments, tuners and handles work on them
   // as on any page. /system/components is the list. Data: the API's route `components`.
@@ -5567,45 +5632,21 @@ ${FD_CSS}
   function cvClasses(i) { const x = CV.b.instances[i]; const cls = [CV.id, ...x.other]; for (const d of CV.b.dims) { if (!(d.key in x.values)) continue; for (const c of cvVal(d, x.values[d.key])?.classes || []) if (!cls.includes(c)) cls.push(c); } return cls.join(' '); }
   const cvPage = (i) => { const I = CV.b.instances; return I.filter((x) => x.page === I[i].page).length > 1 ? `${I[i].page} · ${cvLabel(I[i].values)}` : I[i].page; };
   const cvLabel = (vals) => CV.b.dims.filter((d) => d.key in vals && vals[d.key] !== d.default).map((d) => cvVal(d, vals[d.key])?.label).filter(Boolean).join(' · ') || 'Default';
-  // the section metadata folded into a section's attributes (rendering v2) back into its block, as the site's scripts.js does before Milo
+  // the section metadata folded into a section's attributes (rendering v2) back into its block, as a site's scripts.js does before its own library
   function cvSection(src) { const s = src.cloneNode(true); const rows = []; const styles = [...s.classList]; if (styles.length) rows.push(['style', styles.join(', ')]);
     for (const [k, v] of Object.entries(s.dataset)) if (v) rows.push([k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`), v]);
     s.removeAttribute('class'); for (const k of Object.keys(s.dataset)) delete s.dataset[k];
     if (rows.length && !s.querySelector(':scope > .section-metadata')) { const m = document.createElement('div'); m.className = 'section-metadata';
       for (const [k, v] of rows) { const r = document.createElement('div'); const a = document.createElement('div'); a.textContent = k; const b = document.createElement('div'); b.textContent = v; r.append(a, b); m.append(r); } s.append(m); }
     return s; }
-  // A frame is decorated by the site's own code, as its pages are (any Edge Delivery site, not only Milo). The site's scripts.js is
-  // imported by the URL the page loaded it from (the module the page already ran: nothing runs twice). Milo (it exports getLibs): Milo's
-  // loadArea. Any other site (the boilerplate's aem.js, or the older lib-franklin.js): the site's decorateMain when scripts.js exports it
-  // (buttons, icons, auto blocks, sections, blocks, as its pages get), else decorateSections + decorateBlocks; then loadSections, or loadBlock
-  // block by block on an aem.js that has no loadSections.
+  // A frame is decorated by the site's own code, as its pages are: the page's renderer (siteRenderer: the site's stardustDecorate, an add-on's
+  // renderer, or the Edge Delivery boilerplate's), imported by the URL the page loaded it from (the modules the page already ran: nothing
+  // runs twice). The frame's made blocks are decorated by their modules before the site loads the rest (cvMadeDecorate).
   let cvRenderer = null;
   async function cvLoader() { if (forwardedOut) return null; if (cvRenderer) return cvRenderer;
-    const tag = [...document.querySelectorAll('script[src]')].find((x) => /\/scripts\/scripts\.js(\?|$)/.test(x.src));
-    if (forwardedOut) return null;
-    const src = tag?.src || new URL('/scripts/scripts.js', location.origin).href; let site = null; try { site = await import(src); } catch {} if (forwardedOut) return null;
-    if (typeof site?.getLibs === 'function') { let libs = 'https://main--milo--adobecom.aem.live/libs'; try { libs = site.getLibs() || libs; } catch {}
-      if (forwardedOut) return null;
-      const milo = await import(`${libs}/utils/utils.js`); if (forwardedOut) return null; cvRenderer = { kind: 'milo', render: (area) => milo.loadArea(area) }; return cvRenderer; }
-    let aem = null; for (const f of ['aem.js', 'lib-franklin.js']) { if (forwardedOut) return null; try { aem = await import(new URL(f, src).href); if (forwardedOut) return null; if (aem?.decorateBlock || aem?.decorateBlocks) break; } catch {} aem = null; }
-    if (!aem) throw new Error('this site has no Edge Delivery block loader the overlay knows (scripts/aem.js)');
-    cvRenderer = { kind: 'aem', render: async (area, blk = CV.id) => {
-      // the site's decorateMain as far as it goes (a step may expect the whole page: aem.live's throws on a lone section); if it stops, aem.js
-      // finishes only what it left: the sections not decorated yet, and the frame's own block if it is not (never a wrapper: decorateBlocks would
-      // take a block's wrapper for a block)
-      // a section's metadata as a block (as the canvas copies a section): a site whose code does not read section-metadata (its sections come
-      // with their styles as classes, rendering v2) would show it as text; its styles go back on the section as classes, the rest as data
-      if (![aem.decorateSections, site?.decorateSections, site?.decorateMain].some((f) => typeof f === 'function' && /section-metadata/.test(String(f)))) {
-        const cls = (v) => String(v).toLowerCase().trim().replace(/[^0-9a-z]+/g, '-').replace(/^-+|-+$/g, '');
-        for (const m of area.querySelectorAll(':scope > div > .section-metadata')) { const sec = m.parentElement;
-          for (const row of m.children) { const k = cls(row.children[0]?.textContent || ''); const v = (row.children[1]?.textContent || '').trim(); if (!k || !v) continue;
-            if (k === 'style') sec.classList.add(...v.split(',').map(cls).filter(Boolean)); else sec.dataset[k.replace(/-([a-z])/g, (x, c) => c.toUpperCase())] = v; }
-          m.remove(); } }
-      if (typeof site?.decorateMain === 'function') { try { await site.decorateMain(area); if (forwardedOut) return; } catch (e) { if (forwardedOut) return; area.dataset.slPartial = String(e?.message || e).slice(0, 120);
-        aem.decorateSections?.(area); for (const b of area.querySelectorAll(`.${CSS.escape(blk)}:not([data-block-status])`)) aem.decorateBlock?.(b); } }
-      else { aem.decorateButtons?.(area); aem.decorateIcons?.(area); aem.decorateSections?.(area); aem.decorateBlocks?.(area); }
-      if (forwardedOut) return; await cvMadeDecorate(area); if (forwardedOut) return; if (typeof aem.loadSections === 'function') await aem.loadSections(area);
-      else { aem.updateSectionsStatus?.(area); for (const b of area.querySelectorAll('.block')) { await aem.loadBlock(b); if (forwardedOut) return; } aem.updateSectionsStatus?.(area); } } };
+    const r = await siteRenderer(window); if (forwardedOut) return null;
+    if (!r) throw new Error('this site has no renderer the overlay knows (no stardustDecorate in its scripts.js, no add-on\'s, no scripts/aem.js)');
+    cvRenderer = { kind: r.name, render: (area, blk = CV.id) => r.render(area, { block: blk, beforeLoad: cvMadeDecorate, stop: () => forwardedOut }) };
     return cvRenderer; }
   // What a site does to its page after the page has loaded is not done to the frames: an entrance animation that waits for the block to scroll
   // into view (aem.live: .fade-up at opacity 0 until its page-level observer adds .in-view) would leave a frame blank. A frame shows the block's
@@ -5616,7 +5657,7 @@ ${FD_CSS}
       if ((cs.transitionDuration || '0s').split(',').every((x) => parseFloat(x) === 0) && cs.animationName === 'none') continue; el.classList.add(...CV_INVIEW); n += 1; }
     return n; }
   async function cvLoadArea(area) { const r = await cvLoader(); if (forwardedOut || !r) return; await r.render(area); }
-  // the page is decorated by the site first (Milo collects main's sections when it starts: the stage joins main only after)
+  // the page is decorated by the site first (a site's own library may collect main's sections when it starts: the stage joins main only after)
   const cvPageReady = async () => { const done = (m) => m?.querySelector(':scope > .section') && !m.querySelector(':scope > [data-status]') && ![...m.querySelectorAll(':scope > [data-section-status]')].some((x) => x.dataset.sectionStatus !== 'loaded');
     for (let k = 0; k < 60; k += 1) { if (done(document.querySelector('main'))) return; await new Promise((ok) => setTimeout(ok, 250)); } };
   async function cvSource() { const html = await fetch(`${location.pathname.replace(/\/$/, '')}.plain.html`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => ''); if (forwardedOut) return [];
@@ -7180,7 +7221,8 @@ ${FD_CSS}
     loadBoard();
     S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]); $('.svs').classList.toggle('hidden', S.off.has('gallery')); $('.views').classList.toggle('hidden', S.off.has('versions')); if (S.off.has('split')) $('.sps').classList.add('hidden');
     addonUse = addonSetup; for (const a of ADDONS) addonSetup(a); // registered before: set up now the features are known
-    for (const f of Array.isArray(r.addons) ? r.addons : []) loadScript(f).catch((e) => console.warn('[stardust]', e.message)); // the server's add-ons
+    // the server's add-ons (a site renderer among them is waited for by the renderer choice)
+    rendererWait = Promise.allSettled((Array.isArray(r.addons) ? r.addons : []).map((f) => loadScript(f).catch((e) => console.warn('[stardust]', e.message))));
     libDetect().then((l) => { if (l) render(); }).catch(() => {}); // the site's block library, on an Edge Delivery host
     // a canvas opened in a tab of its own (cvOpenTab): the page it came from, for its way back; the address is put back as it was
     { const m = location.hash.match(/[#&]sl-cv-from=([^&]*)/); if (m) { try { sessionStorage.setItem('sl:cv-from', decodeURIComponent(m[1])); sessionStorage.setItem('sl:cv-tab', '1'); } catch {}
