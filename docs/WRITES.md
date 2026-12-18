@@ -20,6 +20,14 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 | `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
 | `writeRules` | rules agreed for the site into its `design/DESIGN.md` (under Do's and Don'ts), on `sl-design-rules` with its pull request (`MEMORY.md`, "The site's memory"); needs only the GitHub token | `api.github.com` |
 
+One read goes the same way, without a grant since it writes nothing: `listVersions`, the page's versions as DA lists their folder
+(`/drafts/stardust/<page path>/versions/`) for the person, for the Versions menu; only that folder of the tab's own site, sent to
+`admin.da.live`.
+
+Where the documents go: a set's drafts among the site's drafts (`/drafts/stardust/<page path>/variants/<set>/<name>`), a version among
+the page's versions there, a new page at its final path (`docs/VERSIONS.md`, "Where drafts are kept"). Kind `drafts` takes only a
+variant's path, there or (a set from before) beside its page.
+
 A changed page saved as a version uses kind `version` (`docs/VERSIONS.md`); a block's own code (Save code on its board) uses kind `block`:
 its new looks and revisions on `sl-block-<name>` with a pull request, no document written (a new look is for authors to apply), the server
 told after (`block/written`). Before that card, the overlay draws the change as drafts on the pages it changes most (the most viewed that
@@ -84,3 +92,25 @@ write the person declined (`code: 'not_confirmed'`) quietly, and after a review 
 The server keeps of these only what it knows to be the place: an address on the request's own site, at the variant's own path, the new
 page's planned path or the version's derived place; a branch named `sl-…`; a pull request of the site's repository. Another address, path,
 branch or pull request is refused with a 400 and nothing of the call is recorded (`RETENTION.md`, "What a person wrote to sites").
+
+## A direction of a block
+
+From a block three things can be made, and each is saved its own way:
+
+- **a variant** (a look): a class layered on the block, applied by authors. Saved by adding its rules to the block's stylesheet and
+  declaring it in the block's contract (Save code, the block's branch `sl-block-<block>`);
+- **a direction**: the block itself rewritten (its whole stylesheet, its module, its contract), a block in its own right beside the one
+  it comes from. While it is a draft it is a block made in Stardust under a name of its own (`<block>-<slug>`, `block.mjs`
+  `directionArgs`), so its rules and the block's never meet on a page that draws both. Saved, it is the block's own code again
+  (`directionAsBlock`: the block's name in its selectors, its module's selectors, its contract and its reference document), written
+  over the block's files on a branch of its own (`directionBranch`: the block and the direction, or where a site's names leave no
+  room, the block's name cut and a few letters of its own), with a pull request that says choosing it replaces the block's code. The
+  confirmation card shows each file as taking the place of the site's. A new block may never take a file the site has; a direction's
+  files are the only ones that do;
+- **a block spun off**: a copy under the name the person gave it, independent from then on: a new block like any other, saved in a
+  folder of its own. From its node it is saved on a branch named for it (`sl-block-<name>`), with its pull request; a name the site
+  already has is refused.
+
+`madeOf` (site-write.mjs) turns a direction into the block's own code wherever code is listed, shown or written, so the card, the
+digest the grant pins and the write all see the same files.
+

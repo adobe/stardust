@@ -1,0 +1,129 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// A design-system request reaches everywhere its idea applies: the inventory of what a site's CSS writes (design-inventory.mjs), exact
+// overrides by number, names that keep their meaning, the request's readings (design-ask.mjs) and what the drawn pages say of it.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { walkCss, inventoryOf, inventoryIndex, inventoryFor, overridesOf, mergeOverrides, nameProblem, familyOf, readSiteSheets } from '../src/design-inventory.mjs';
+import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from '../src/design-ask.mjs';
+import { applyChange, newDraft, changeDraft, draftCss } from '../src/draft.mjs';
+import { makeCtx, post, wordsOf, quiet } from './helpers.mjs';
+
+// a made-up site: its shared styles and two blocks, shadows and corners written partly through tokens, partly as literals
+const STYLES = `/* shared */\n:root { --acme-shadow: 0 2px 4px 0 rgb(0 0 0 / 10%); }\n@font-face { font-family: Acme; src: url(a.woff2); }\nmain > .section { padding: 40px 0; }\na.button { background: var(--acme-blue); border-radius: 4px; }\n@media (width >= 900px) {\n  main > .section { padding: 64px 0; }\n}\n@keyframes spin { from { color: red; } to { color: blue; } }`;
+const CARDS = `.cards .card { box-shadow: var(--acme-shadow); border-radius: 4px; background: #fff; }\n.cards .card:hover { box-shadow: 0 4px 8px rgb(0 0 0 / 20%) !important; }\n@media (width < 600px) { @supports (gap: 1px) { .cards .card { box-shadow: none; gap: 8px; } } }\n.cards .card img { background: url("x;y.png") no-repeat; }`;
+const NAV = `.nav .nav-bar { box-shadow: 0 0 6px 0 rgb(0 0 0 / 8%); background: #000; color: #fff; }\n.nav .nav-bar a { color: inherit; }`;
+const FILES = [{ path: 'styles/styles.css', css: STYLES }, { path: 'blocks/cards/cards.css', css: CARDS }, { path: 'blocks/nav/nav.css', css: NAV }];
+const INV = () => inventoryOf(FILES); const at = (inv, sel, prop) => inv.find((e) => e.selector === sel && e.prop === prop && !e.media)?.at;
+
+describe('design-inventory.mjs: what a site\'s CSS writes', () => {
+  test('rules are walked with the media queries around them; @font-face and @keyframes are passed over', () => {
+    const r = walkCss(`${STYLES}\n${CARDS}`); assert.deepEqual(r.map((x) => `${x.media}|${x.selector}`), ['|:root', '|main > .section', '|a.button', '@media (width >= 900px)|main > .section', '|.cards .card', '|.cards .card:hover', '@media (width < 600px) | @supports (gap: 1px)|.cards .card', '|.cards .card img']);
+    assert.deepEqual(r[5].decls, [{ prop: 'box-shadow', value: '0 4px 8px rgb(0 0 0 / 20%)', important: true }]); });
+  test('the inventory: every design declaration, numbered, with its file, media query, selector, state, and whether it is a token', () => {
+    const inv = INV(); assert.equal(inv.length, 13); assert.deepEqual(inv.map((e) => e.at), inv.map((_, i) => i + 1));
+    const hover = inv.find((e) => e.selector === '.cards .card:hover'); assert.deepEqual([hover.file, hover.state, hover.group, hover.token, hover.important], ['blocks/cards/cards.css', 'hover', 'shadow', false, true]);
+    assert.equal(inv.find((e) => e.selector === '.cards .card' && e.prop === 'box-shadow' && !e.media).token, true); assert.equal(inv.some((e) => e.selector === '.cards .card img'), false, 'a picture is no colour'); assert.equal(inv.some((e) => e.value === 'inherit'), false);
+    assert.equal(inv.find((e) => e.prop === 'gap').media, '@media (width < 600px) | @supports (gap: 1px)'); });
+  test('in short, for the request\'s first reading: per property, its values and how many are literals', () => {
+    const idx = inventoryIndex(INV()); assert.match(idx, /^13 design declarations in 3 stylesheets \(/); assert.match(idx, /shadow:\n  box-shadow \(4, 3 literal\): /); assert.match(idx, /radius:\n  border-radius \(2, 2 literal\): 4px ×2/); assert.equal(inventoryIndex([]), ''); });
+  test('the declarations a request asks to see: by property or group, by words of the value, by where; the literals first; cut at a size', () => {
+    const inv = INV(); const sh = inventoryFor(inv, [{ property: 'shadow' }]); assert.equal(sh.total, 4); assert.equal(sh.entries.at(-1).token, true, 'the token\'s user last');
+    assert.match(sh.text, /^#\d+ blocks\/cards\/cards\.css \| \.cards \.card:hover \| box-shadow: 0 4px 8px rgb\(0 0 0 \/ 20%\) !important$/m); assert.match(sh.text, /\| @media \(width < 600px\) \| @supports \(gap: 1px\) \| \.cards \.card \| box-shadow: none/);
+    assert.deepEqual(inventoryFor(inv, [{ property: 'colour', value: '#000 | #fff' }]).entries.map((e) => e.value), ['#fff', '#000', '#fff']);
+    assert.deepEqual(inventoryFor(inv, [{ property: 'padding', where: 'section' }]).entries.map((e) => e.media), ['', '@media (width >= 900px)']);
+    const cut = inventoryFor(inv, [{ property: 'shadow' }, { property: 'radius' }], { max: 3 }); assert.deepEqual([cut.entries.length, cut.cut, cut.total], [3, 3, 6]); });
+  test('overrides by number: an exact rule of the site each; a number not shown, a property that is no design, a stylesheet\'s own !important', () => {
+    const inv = INV(); const a = at(inv, '.cards .card', 'box-shadow'); const h = inv.find((e) => e.selector === '.cards .card:hover').at; const shown = new Set([a, h]);
+    const r = overridesOf(inv, [{ at: a, set: { 'box-shadow': 'none', border: '1px solid var(--acme-line) !important' } }, { at: h, set: { 'box-shadow': 'none' } }, { at: 999, set: { color: 'red' } }, { at: at(inv, 'a.button', 'border-radius'), set: { 'border-radius': '12px' } }, { at: a, set: { display: 'none', 'border-radius': 'url(x)' } }], { shown });
+    assert.deepEqual(r.overrides, [{ at: a, file: 'blocks/cards/cards.css', media: '', selector: '.cards .card', set: { 'box-shadow': 'none', border: '1px solid var(--acme-line)' } }, { at: h, file: 'blocks/cards/cards.css', media: '', selector: '.cards .card:hover', set: { 'box-shadow': 'none !important' } }]);
+    assert.equal(r.problems.length, 4); assert.match(r.problems.join('\n'), /#999 is not a declaration you were shown/); assert.match(r.problems.join('\n'), /display is not a property of the design/); assert.match(r.problems.join('\n'), /border-radius needs one plain value/); });
+  test('a draft\'s stylesheet with the rules put in: media queries as the site\'s, a rule it has changed in place', () => {
+    const inv = INV(); const narrow = inv.find((e) => e.media && e.prop === 'box-shadow'); const one = mergeOverrides('', overridesOf(inv, [{ at: at(inv, '.cards .card', 'box-shadow'), set: { 'box-shadow': 'none' } }, { at: narrow.at, set: { border: '0' } }]).overrides);
+    assert.equal(one, '.cards .card {\n  box-shadow: none;\n}\n\n@media (width < 600px) {\n  @supports (gap: 1px) {\n    .cards .card {\n      border: 0;\n    }\n  }\n}\n');
+    const two = mergeOverrides(one, [{ media: '', selector: '.cards .card', set: { border: '2px solid var(--acme-line)' } }, { media: '', selector: '.nav .nav-bar', set: { 'box-shadow': 'none' } }]);
+    assert.match(two, /^\.cards \.card \{\n  box-shadow: none;\n  border: 2px solid var\(--acme-line\);\n\}\n\n\.nav \.nav-bar \{\n  box-shadow: none;\n\}\n\n@media/); assert.equal((two.match(/\.cards \.card \{/g) || []).length, 2); });
+  test('a token keeps its name\'s meaning: a colour named for another, a shadow holding a line', () => {
+    assert.deepEqual(['#000', '#fff', '#888888', '#0c6cce', '#008080', '#5b2a86', '#c00000', 'rgb(240, 240, 240)', 'var(--x)'].map(familyOf), ['black', 'white', 'grey', 'blue', 'teal', 'purple', 'red', 'white', null]);
+    assert.match(nameProblem({ path: 'color.black', css: '--acme-black' }, '#3b1e6e'), /color\.black is named black and would hold a purple: keep it, make a token named for the new colour \(e\.g\. color\.purple/);
+    assert.equal(nameProblem({ path: 'color.blue', css: '--acme-blue' }, '#0458ad'), null); assert.equal(nameProblem({ path: 'color.primary', css: '--acme-primary' }, '#008080'), null, 'a role may change its colour');
+    assert.match(nameProblem({ path: 'shadow.card', css: '--acme-shadow' }, '0 0 0 1px #ccc'), /is a shadow and would hold a line/); assert.equal(nameProblem({ path: 'shadow.card' }, 'none'), null); assert.equal(nameProblem({ path: 'shadow.card' }, '0 1px 3px rgb(0 0 0 / 20%)'), null); });
+  test('the site\'s stylesheets, read: the page\'s own, the conventional ones, each block\'s; the site\'s own origin only', async () => {
+    const asked = []; const files = { '/': '<link rel="stylesheet" href="/styles/tokens.css"><link rel="stylesheet" href="https://cdn.example/x.css">', '/styles/tokens.css': ':root{--a:1}', '/styles/styles.css': STYLES, '/blocks/cards/cards.css': CARDS };
+    const get = async (u) => { const x = new URL(u); asked.push(x.origin === 'https://main--web--acme.aem.page' ? x.pathname : u); return x.pathname in files ? new Response(files[x.pathname]) : new Response('<!doctype html>', { status: 404 }); };
+    const got = await readSiteSheets(get, 'https://main--web--acme.aem.page/', ['cards', 'nav', 'Bad Name']); assert.deepEqual(got.map((f) => f.path), ['styles/tokens.css', 'styles/styles.css', 'blocks/cards/cards.css']); assert.equal(asked.some((a) => a.includes('cdn.example')), false); assert.ok(asked.includes('/blocks/nav/nav.css')); });
+});
+
+const DS = { 'DESIGN.md': '# Acme\n\n## Colors\n\nInk and blue.\n', 'tokens/tokens.json': JSON.stringify({ color: { $type: 'color', black: { $value: '#000000' }, blue: { $value: '#0c6cce' } }, shadow: { card: { $type: 'shadow', $value: '0 2px 4px 0 rgb(0 0 0 / 10%)' } } }) };
+const llmOf = (answers, seen = []) => async (messages) => { seen.push(messages); const a = answers.shift(); return typeof a === 'string' ? a : JSON.stringify(a); };
+describe('a draft takes exact overrides', () => {
+  test('applyChange: rules put into the file\'s stylesheet; a file that is not the site\'s, a rule for every element, a value that runs are refused', async () => {
+    const css = {}; const r = applyChange({}, css, { overrides: [{ file: 'blocks/cards/cards.css', media: '', selector: '.cards .card', set: { 'box-shadow': 'none' } }, { file: 'blocks/cards/cards.css', media: '@media (width < 600px)', selector: '.cards .card', set: { border: '0' } }] });
+    assert.equal(r.said, '2 rules of blocks/cards/cards.css overridden'); assert.match(css['blocks/cards/cards.css'], /^\.cards \.card \{\n  box-shadow: none;\n\}\n\n@media \(width < 600px\) \{/);
+    assert.match(applyChange({}, {}, { overrides: [{ file: 'scripts/x.css', selector: '.a', set: { color: 'red' } }] }).error, /one of the site's stylesheets/); assert.match(applyChange({}, {}, { overrides: [{ file: 'styles/styles.css', selector: '*', set: { color: 'red' } }] }).error, /names one rule/);
+    assert.match(applyChange({}, {}, { overrides: [{ file: 'styles/styles.css', selector: '.a', set: { background: 'url(x)' } }] }).error, /one plain value/); assert.match(applyChange({}, {}, { overrides: [{ file: 'styles/styles.css', selector: '.a', set: { position: 'fixed' } }] }).error, /design property/);
+    const d = await newDraft({ site: 'acme/web', name: 'Flat', files: DS }); const v = await changeDraft(d, [{ token: 'shadow.card', value: 'none' }, { overrides: [{ file: 'blocks/nav/nav.css', media: '', selector: '.nav .nav-bar', set: { 'box-shadow': 'none' } }] }], { by: 'Ana' });
+    assert.match(draftCss(v.draft), /--shadow-card: none;[\s\S]*\/\* blocks\/nav\/nav\.css \*\/\n\.nav \.nav-bar \{\n  box-shadow: none;\n\}/); });
+});
+
+describe('design-ask.mjs: a request\'s readings', () => {
+  test('a change the tokens carry is answered at once: one call, the site\'s CSS in short in the message', async () => {
+    const d = await newDraft({ site: 'acme/web', name: 'Deeper', files: DS }); const seen = [];
+    const r = await askDraft({ llm: llmOf([{ say: 'A deeper blue.', changes: [{ token: 'color.blue', value: '#0458ad' }] }], seen), d, text: 'a deeper blue', inv: INV() });
+    assert.deepEqual([r.calls, r.changes.length, r.counts.shown, r.check.tokens], [1, 1, 0, ['--color-blue']]); assert.match(wordsOf(seen[0][0].content), /What the site's CSS writes[\s\S]*13 design declarations in 3 stylesheets[\s\S]*The designer asks:\na deeper blue/); assert.equal(reachSays(r.counts), ''); });
+  test('an idea the site writes in its CSS: the declarations asked for, then the whole change with overrides by number, counted', async () => {
+    const inv = INV(); const d = await newDraft({ site: 'acme/web', name: 'Flat', files: DS }); const seen = []; const a = at(inv, '.nav .nav-bar', 'box-shadow'), h = inv.find((e) => e.selector === '.cards .card:hover').at, c = at(inv, '.cards .card', 'box-shadow');
+    const r = await askDraft({ llm: llmOf([{ needs: [{ property: 'box-shadow' }] }, { say: 'No shadows: hairlines instead.', changes: [{ token: 'shadow.card', value: 'none' }, { token: 'border.line', value: '1px solid #cccccc', type: 'border' }], overrides: [{ at: a, set: { 'box-shadow': 'none', border: 'var(--border-line)' } }, { at: h, set: { 'box-shadow': 'none' } }, { at: c, set: { border: 'var(--border-line)' } }], left: [] }], seen), d, text: 'no shadows, clear borders', inv });
+    assert.equal(r.calls, 2); assert.match(seen[1][2].content, /^The declarations you asked for \(4\), as file \| media query \| selector \| property: value:\n#/);
+    assert.deepEqual(r.counts, { shown: 4, cut: 0, overridden: 3, byToken: 0, left: 1, files: 2 }); assert.equal(reachSays(r.counts), "Of the 4 declarations of the site's CSS it touches: 3 rules overridden in 2 stylesheets, 1 left as written.");
+    assert.deepEqual(r.changes.at(-1).overrides.map((o) => `${o.file} ${o.selector}`), ['blocks/nav/nav.css .nav .nav-bar', 'blocks/cards/cards.css .cards .card:hover', 'blocks/cards/cards.css .cards .card']); assert.deepEqual(r.check.targets[0], { at: a, selector: '.nav .nav-bar', media: '', props: ['box-shadow', 'border'] }); assert.deepEqual(r.check.left, [], 'what is left writes no shadow (none)');
+    const v = await changeDraft(d, r.changes, { by: 'Ana' }); assert.equal(v.error, undefined); assert.match(draftCss(v.draft), /--border-line: 1px solid #cccccc;/); });
+  test('what cannot be taken goes back once: a name that would lie, a number never shown, a stylesheet of its own', async () => {
+    const inv = INV(); const d = await newDraft({ site: 'acme/web', name: 'Purple', files: DS }); const seen = []; const nav = at(inv, '.nav .nav-bar', 'background');
+    const r = await askDraft({ llm: llmOf([{ needs: [{ property: 'background', value: '#000' }] }, { say: 'Purple bands.', changes: [{ token: 'color.black', value: '#3b1e6e' }, { css: 'styles/styles.css', text: '* { box-shadow: none !important }' }], overrides: [{ at: 1, set: { color: 'red' } }] },
+      { say: 'Purple bands, on a token of their own.', changes: [{ token: 'color.purple', value: '#3b1e6e', type: 'color' }], overrides: [{ at: nav, set: { background: 'var(--color-purple)' } }] }], seen), d, text: 'black bands to purple', inv });
+    assert.equal(r.calls, 3); assert.match(seen[2][4].content, /These could not be taken:\n- color\.black is named black and would hold a purple[\s\S]*- a stylesheet of your own \(styles\/styles\.css\) is not taken[\s\S]*- #1 is not a declaration you were shown/);
+    assert.deepEqual(r.changes, [{ token: 'color.purple', value: '#3b1e6e', type: 'color' }, { overrides: [{ file: 'blocks/nav/nav.css', media: '', selector: '.nav .nav-bar', set: { background: 'var(--color-purple)' } }] }]); assert.equal(r.dropped.length, 0, 'put right the second time'); });
+  test('what the drawn pages say: in numbers; nothing visible changed is said as that; the rules that drew no change go back once', async () => {
+    const inv = INV(); const a = at(inv, '.nav .nav-bar', 'box-shadow'), c = at(inv, '.cards .card', 'box-shadow'), h = inv.find((e) => e.selector === '.cards .card:hover').at;
+    const dr = drawnRead({ frames: 6, changed: 14, targets: [{ at: a, matched: 2, changed: 2 }, { at: c, matched: 9, changed: 0 }, { at: h, matched: 0, changed: 0, state: true }], elsewhere: { n: 3, by: [{ where: 'hero', n: 3 }] } });
+    assert.deepEqual([dr.seen.length, dr.missed.map((x) => x.at)], [2, [c]]); assert.equal(drawnSays(dr, { inv }), '14 elements look different on the 6 pages and blocks drawn here; 1 of the 2 overridden rules found there changed what they draw (no change from: .cards .card); 3 of the elements changed outside those rules, through the tokens (hero 3).');
+    assert.match(drawnSays(drawnRead({ frames: 4, changed: 0, targets: [{ at: a, matched: 2, changed: 0 }] }), { inv }), /^Nothing visible changed on the 4 pages and blocks drawn here: the draft is changed, but no element looks different\./); assert.match(drawnSays(drawnRead({})), /not checked on drawn pages/);
+    const d = await newDraft({ site: 'acme/web', name: 'Flat', files: DS }); const seen = []; const narrow = inv.find((e) => e.media && e.prop === 'box-shadow').at;
+    const fx = await fixDraft({ llm: llmOf([{ say: 'The narrow rule too.', overrides: [{ at: narrow, set: { border: '0' } }, { at: a, set: { color: 'red' } }] }], seen), d, text: 'no shadows', inv, dr, did: [a, c, h] });
+    assert.match(wordsOf(seen[0][0].content), /These overrides drew no visible change[\s\S]*\.cards \.card \| box-shadow: var\(--acme-shadow\)[\s\S]*not overridden yet:\n#\d+ blocks\/cards\/cards\.css \| @media \(width < 600px\)/);
+    assert.deepEqual(fx.changes, [{ overrides: [{ file: 'blocks/cards/cards.css', media: '@media (width < 600px) | @supports (gap: 1px)', selector: '.cards .card', set: { border: '0' } }] }], 'a number it was not shown this time is not taken');
+    assert.deepEqual((await fixDraft({ llm: llmOf([]), d, text: 'x', inv, dr: drawnRead({ frames: 1, changed: 1, targets: [] }) })).changes, []);
+    // what it was shown and left as written, where the frames draw it: said, and sent back with the rest
+    const lf = drawnRead({ frames: 3, changed: 4, targets: [{ at: c, matched: 2, changed: 2 }], left: [{ at: a, matched: 3 }, { at: h, matched: 0 }] }); assert.deepEqual(lf.left, [{ at: a, matched: 3 }]);
+    assert.match(drawnSays(lf, { inv }), /1 declaration it touches is left as written and drawn there \(\.nav \.nav-bar\)\.$/); const seen2 = [];
+    const fx2 = await fixDraft({ llm: llmOf([{ say: 'The nav bar too.', overrides: [{ at: a, set: { 'box-shadow': 'none' } }] }], seen2), d, text: 'no shadows', inv, dr: lf, did: [c] });
+    assert.match(wordsOf(seen2[0][0].content), /left as written are drawn on the pages[\s\S]*\.nav \.nav-bar \| box-shadow: 0 0 6px 0 rgb\(0 0 0 \/ 8%\)   \(3 elements\)/); assert.equal(fx2.changes[0].overrides[0].selector, '.nav .nav-bar'); });
+});
+
+describe('design/draft/ask: the request, then what the overlay measured', () => {
+  test('the first answer carries what to measure; a rule that drew no change goes back once (round 1); the last answer says the numbers', async () => {
+    const url = 'https://main--flat--acme.aem.page/'; const files = { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': STYLES, '/blocks/cards/cards.css': CARDS, '/blocks/nav/nav.css': NAV };
+    const real = globalThis.fetch; globalThis.fetch = async (u) => { const x = new URL(String(u)); return x.hostname === 'main--flat--acme.aem.page' && x.pathname in files ? new Response(files[x.pathname]) : new Response('', { status: 404 }); };
+    try { const inv = INV(); const a = at(inv, '.nav .nav-bar', 'box-shadow'), c = at(inv, '.cards .card', 'box-shadow'); const narrow = inv.find((e) => e.media && e.prop === 'box-shadow').at; const calls = [];
+      const answers = [{ needs: [{ property: 'shadow' }] }, { say: 'No shadows.', changes: [{ token: 'shadow.card', value: 'none' }], overrides: [{ at: a, set: { 'box-shadow': 'none' } }, { at: c, set: { 'box-shadow': 'none' } }] }, { say: 'The narrow cards too.', overrides: [{ at: narrow, set: { border: '0' } }] }];
+      const llm = { messages: { async create(o) { calls.push(o); return { content: [{ type: 'text', text: JSON.stringify(answers.shift()) }] }; } } }; const ctx = makeCtx({ llm, seed: { 'blockusage2:acme/flat': { at: new Date().toISOString(), usage: { cards: {}, nav: {} }, where: { cards: ['/'], nav: ['/'] }, pages: 1 } } });
+      await quiet(async () => { await post(ctx, 'design/upload', { url, files: DS }); const id = (await post(ctx, 'design/draft/new', { url, name: 'Flat' })).body.draft.id;
+        const r = (await post(ctx, 'design/draft/ask', { url, id, text: 'no shadows' })).body; assert.deepEqual([r.changed, r.draft.version, calls.length], [true, 2, 2]);
+        assert.equal(r.say, "No shadows. Of the 4 declarations of the site's CSS it touches: 2 rules overridden in 2 stylesheets, 2 left as written."); assert.deepEqual(r.check.targets.map((t) => t.selector), ['.nav .nav-bar', '.cards .card']); assert.match(r.cssText, /\/\* blocks\/cards\/cards\.css \*\/\n\.cards \.card \{\n  box-shadow: none;/);
+        const m1 = { frames: 5, changed: 2, targets: [{ at: a, matched: 2, changed: 2 }, { at: c, matched: 6, changed: 0 }], elsewhere: { n: 0, by: [] } };
+        const f = (await post(ctx, 'design/draft/ask', { url, id, text: 'no shadows', checked: m1, round: 1 })).body; assert.deepEqual([f.changed, f.draft.version, f.say, calls.length], [true, 3, 'The narrow cards too.', 3]); assert.deepEqual(f.drawn, { frames: 5, changed: 2, rules: 2, missed: 1, left: 0, elsewhere: 0 });
+        const m2 = { frames: 5, changed: 8, targets: [{ at: a, matched: 2, changed: 2 }, { at: c, matched: 6, changed: 6 }, { at: narrow, matched: 0, changed: 0, off: true }], elsewhere: { n: 0, by: [] } };
+        const last = (await post(ctx, 'design/draft/ask', { url, id, text: 'no shadows', checked: m2, round: 2 })).body; assert.deepEqual([last.changed, last.final, last.draft.version, calls.length], [false, true, 3, 3]); assert.equal(last.say, '8 elements look different on the 5 pages and blocks drawn here; 2 of the 2 overridden rules found there changed what they draw.');
+        const none = (await post(ctx, 'design/draft/ask', { url, id, text: 'no shadows', checked: { frames: 5, changed: 0, targets: [] }, round: 1 })).body; assert.match(none.say, /^Nothing visible changed on the 5 pages and blocks drawn here/); assert.equal(calls.length, 3, 'no model call for it'); });
+    } finally { globalThis.fetch = real; } });
+});

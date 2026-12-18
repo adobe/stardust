@@ -10,6 +10,12 @@ overlay's Figma tool.
 2. Figma Desktop comes forward on the file where the plugin runs, and the part is pasted there: editable layers with auto layout. The
    plugin links each layer to the element it came from; the page says how many are linked (or names a missing font). Off the local
    server, or without the Accessibility permission for keystrokes, the part is on the clipboard: press ⌘V in Figma.
+   **What the page says** comes with the server's answer (`src/handoff.mjs`): one line when it opened, else a card that stays, with
+   what to do in order ("Start the … plugin in Figma (Plugins › Development › …), so your edits come back here: it is not running.",
+   "Then press ⌘V in Figma: the part is on the clipboard.", "To paste by itself next time, give the app that runs Stardust's server the
+   Accessibility permission…"). While a hand-off is under way a second click is answered, and a server slow to answer is said.
+   A request that asks for Figma by name in a comment ("adjust in figma") opens the tool on that comment's part (`docs/AGENT.md`, the
+   rule `tool`; the add-on's `handoff` hook).
 3. Edit in Figma. Fills, padding, gaps, radii, borders, shadows, opacity, text (content, size, weight, letter-spacing, line height, case,
    alignment), images, icons, links and the order of a frame's children show on the page, live, and stay after a reload.
 4. Reply, resolve or open Figma again: the stretch of work is kept as a change of the thread. With the card's switch at a block or variant
@@ -86,6 +92,27 @@ node packages/figma/plugin/build.mjs --api https://stardust.example.com --name "
 
 Give the Node host the same name (`figmaNodeRoutes({ pluginName })`): it starts the plugin from Figma's menu by that name. Development
 plugins run in Figma Desktop only; Figma in the browser needs the plugin published (privately to an organisation, or publicly).
+
+## What keeps a part true to the page
+
+- **Its size, wherever it is opened from** (`addon/figma.js`, `scaleOf` / `unscale`). A board draws a block at its node's scale, so
+  the capture's boxes came out as drawn while its styles stayed as written: a part 675 px wide with full-size text. The capture reads the
+  scale the part is drawn at, at that moment (the transforms, `scale` and `zoom` of the part and of what holds it; never a number kept),
+  and puts every box of the payload back to its true size. The boxes the plugin asks the page for (a move, a resize) are true sizes too.
+- **Its text in another font** (`plugin/code.js`, `fitText`). A text layer pasted at the height the page measured runs into what is
+  below it when Figma draws it in a fallback font that wraps onto more lines. Before a part's look is recorded, a text layer of fixed
+  size takes its lines' height (auto height, its width kept), and the auto-layout frames that hold it hug it where it no longer fits.
+  A layer that fits stays as it is. A layer whose font Figma does not have takes the height Figma draws it at, where Figma allows.
+- **What is not linked** (`unlinkedOf`). The layers with no element of the page behind them (a wrapper the importer made, a shape's
+  pieces) are listed in the plugin's panel, with **Select them**, and marked in the layers panel (their name ends in "· not linked"):
+  what is changed on them stays in Figma. The page says how many.
+- **Which Stardust** (`plugin/ui.html`, `findPart`). A part is kept by the Stardust it was opened from. Not found on the one the plugin
+  talks to, it is looked for on the other (a plugin built with a hosted server has two): found there, the plugin switches and says so
+  ("This part was opened on this Mac: switched to this Mac."); found nowhere, it says to open it again. The switch reads "this Mac" or
+  "hosted (<host>)".
+
+Inside Figma and in its panel nothing can be driven by a test: these four are taken out of their files by their marks and run on
+made-up payloads and layers (`test/plugin.test.mjs`).
 
 ## Limits
 

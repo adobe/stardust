@@ -21,9 +21,33 @@ or attachments, and the repair round after the page check, still take the one-ca
   document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
   which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
 - **A new page** (the menu's "New page", route `page/new`): the creator's words and files (up to 20) and the path it takes, shown and
-  editable. A run of its own kind (`newPageExtension`) reads the site's design system and how its pages are built, makes the blocks the
-  page needs and the site lacks (`make_block`), then the whole document (`make_page`, checked by `newpage.mjs`: sections as authored,
-  only the site's blocks or the ones just made, only the attached images, the title and description as metadata). Writing it (DA, its
+  editable, in the Ask bar's composer (each file content or evidence; a tall picture says it is read in parts). It is made on the page's
+  board: a node at once, connected to the page it was started from and named by its path; the stream gives an `outline` (how many
+  sections the material's headings promise, and the attached pictures) and, as `make_page` is written, `draft` events with its sections so
+  far (cleaned as the document will be), which the node's frame draws with the site's own code over grey bands holding the places of
+  the sections to come; the run panel tells the run and lists what the checks left out; afterwards the page's draft is a node of the
+  board (open in a tab, save to DA through the card, compare, delete; variants once it is saved, on its own board). The server lists the blocks the page may use (`siteBlockList` in `newpage.mjs`): the blocks of the page it was started
+  from, the design system's components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what
+  its contract says it holds, its looks, how often the site's pages use it and a page that does; the dialog's own list (the page it
+  is open on) is only one of the four sources. A run of its own kind (`newPageExtension`) reads the site's design system, goes
+  through the content part by part looking for the site's block for each kind of part, makes the blocks the
+  page needs and the site lacks (`make_block`, which must say which of the site's blocks it considered, by name, and why none fits:
+  kept in the block's note, which the creator reads), then the whole document (`make_page`, checked by `newpage.mjs`: sections as authored,
+  only the site's blocks or the ones just made, only the attached images, the title and description as metadata). `make_page` also
+  checks the page against what the creator gave (`newpage-checks.mjs`; the route keeps it in the run's document as `material`: the
+  content files' text, the links the words and files give, what was cut). Links: the material's, with their targets as given (another
+  site, a phone number as `tel:`, an email as `mailto:`), and the site's own; a link in neither is refused, and so is `#` where the
+  material gives the words a target. Coverage: the material's sentences that are not on the page word for word are sent back to the
+  agent once (below 98%); the page is written either way and a second `make_page` takes its place. What was left out is kept with
+  the page as data (`newPage.checks`: links not kept, parts not placed, placeholders, images not used, files longer than is read,
+  and `lines`, the same as titled lists), which the dialog and the thread show in full; the agent's own sentence stays short. A new
+  page's content files reach the agent whole (`pack`'s `textMax`), where other outputs get a file's first 30,000 characters. A page
+  may use a block another draft made and the site's code does not have yet (the dialog sends the ones made in Stardust): the creator
+  is told (`newPage.earlier`, first among the lists), `page/draft` gives that block's code with the page's own new blocks (from the
+  site's list of changes; `missing` names a block whose draft is gone), and a save writes the blocks' code before the document: a
+  page is never written with a block the site lacks (no GitHub token, or a missing block: nothing is written, and why is said).
+  A test server can keep pages out of a run's reach (`SL_TEST_HIDE=1`, the paths in its store under `test:hidden`), for
+  measurements that rebuild a page from its own text. Writing it (DA, its
   images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
   is not on the site yet draws it live with its module.
 - **Page variants** (the menu's "Variants of this page", `?sl-variants`): the page canvas. First the data view (`signals.mjs`, read by the
@@ -32,7 +56,8 @@ or attachments, and the repair round after the page check, still take the one-ca
   (where they come from, where they first click, where that goes: a Sankey), its blocks, and the groups of visitors that behave
   differently enough to be worth a variant; from them, the default follow-up, which the creator edits and adds
   context to. Then a run of its own kind (`variantsExtension`, route `variants/make`) reads the page as authored, the design system and
-  the site, makes the blocks the variants need, and writes N variants (`make_variant`): each a whole page under `<page>/variants/<slug>`,
+  the site, makes the blocks the variants need, and writes N variants (`make_variant`): each a whole page among the site's drafts
+  (`/drafts/stardust/<page path>/variants/<set>/<slug>`: `VERSIONS.md`, "Where drafts are kept"),
   made from the page itself (`variant.mjs`). The request carries the page's sections, numbered, as authored; a variant is a plan of
   sections: the page's own by number, in the order its intent needs, or one copied whole from another of the site's pages
   (`read_sections`), with words replaced inside a section (a heading, a line, a button, a link, a picture) and a block's items swapped
@@ -94,6 +119,13 @@ or attachments, and the repair round after the page check, still take the one-ca
   site's own address, and measured there; only its top on a branch's address), after a new branch's code has reached its preview, and
   the set's conversation fixes what is off (`variants/review`), the fixed pages written again. The thread shows the review as Stardust's
   own step.
+- **A run's thread is the board's, not one of the page's comments.** The thread of a run made on a page's board (variants, a changed
+  page: its `variants.setId`) keeps what was asked and made, and the looks made in the run as proposals. The overlay keeps such threads
+  apart from the page's comments: on the page itself nothing of a run is listed, pinned, switched or applied. Its drafts are on the board,
+  each in its node, and a draft's looks are drawn only where the draft is: its node's frame, the draft opened in a tab of its own
+  (`?sl-draft=<set>:<slug>`), its saved page. The page shows the page as it is, plus what its comments changed. The board's run panel
+  reads the thread to tell a selected draft's run. Its first entry is the request in the person's words only (a run's title); what they
+  gave with it (the usage data's box, their notes) is kept beside it (`given`) and reaches the run as the content given.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is
   the server's check of the patch; `read_design` and `read_contract` read the design system. A question needs no tool. If the engine
@@ -125,3 +157,20 @@ or attachments, and the repair round after the page check, still take the one-ca
 
 Pi Durable is pinned to one version in `packages/server/package.json` (1.9.1, the version Cloudflare's Agents SDK supports): its API
 and stored format are experimental, and only `engine.mjs` and `engine-node.mjs` import it.
+
+## A block's canvas: a variant, a direction, a spin-off
+
+The canvas extension has a tool for each thing that can be asked from a block: `make_look` (a variant: a class layered on the block),
+`make_direction` (a direction: the block itself rewritten under its own name, one call per direction; with `spin_off`, a new block under
+the name given) and `make_block` (a new block on its own canvas). The request's own words decide which: a variant is never made as a
+direction, nor a direction as a look. The host (`handlers.mjs`, kind `direction`) makes a direction as a block of a name of its own,
+connected to the node it was asked from, and leaves every other block of the thread as it is, so several directions asked at once all
+stay. Directions of a new block are made the same way (they were looks stacked on the block before).
+
+A request asked from a direction's node, on the board of the block it comes from, is sent as on the direction's own canvas (the overlay
+names that block in `reach.newBlock`): a change revises the direction, a new variant makes a look of it. A direction stays the direction
+it was, and a spun-off block says where it came from, through every revision and look (the host carries `direction` and `spun` over).
+The same on a new block's board, where one thread holds the block and the directions made from it: the block a request is about is the one
+it names (with no name, the thread's own block, never the last direction made), and a new version takes the place only of an earlier
+version of that block: revising one direction leaves the others on the board.
+

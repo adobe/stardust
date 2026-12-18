@@ -15,7 +15,7 @@
 // Plain JavaScript: every request goes through a function the caller hands in (gh, sync), so this module never holds a token. The code a write
 // takes from a client is checked here too (change-checks.mjs codeFindings): whoever writes, nothing is written that would run unchecked.
 import { codeFindings, cssRuns } from './change-checks.mjs';
-import { moduleFindings } from './block.mjs';
+import { moduleFindings, directionAsBlock } from './block.mjs';
 
 export const DA = 'https://admin.da.live'; export const HLX = 'https://admin.hlx.page'; export const GH = 'https://api.github.com';
 // the only hosts the person's Adobe token is sent to (DA's and the admin service's), and the one their GitHub token is sent to
@@ -33,6 +33,10 @@ export const slugify = (s, max = 40) => { let v = String(s || '').toLowerCase().
 // a branch of Stardust's: sl-<slug>, sized so the branch host stays a DNS label; a numbered name leaves room for its suffix
 export function branchOf(site, name, number = null) { const suffix = number == null ? '' : `-${number}`; const max = Math.min(40, 63 - 3 - 4 - site.site.length - site.org.length - suffix.length);
   const stem = slugify(name, max); if (number != null && (max < 1 || stem.length > max)) return null; const slug = `${stem}${suffix}`; return { slug, branch: `sl-${slug}` }; }
+// the name a direction's branch is made from (FEEDBACK F40): the block and the direction; where a site's names leave no room for both,
+// the block's name cut and a few letters that tell this direction from the block's others
+export function directionBranch(site, block, slug) { const max = Math.min(40, 63 - 3 - 4 - site.site.length - site.org.length); const full = `${block}-${slug}`; if (full.length <= max) return full;
+  let h = 0; for (const ch of full) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `${full.slice(0, Math.max(1, max - 5)).replace(/-+$/, '')}-${(h % 0xffff).toString(16).padStart(4, '0')}`; }
 // the name a new page's code or a set's code is kept under: the page's path, and for a set, the set (its branch is branchOf this)
 export const setBranch = (path, set) => `${String(path || '').split('/').filter(Boolean).join('-') || 'home'}-${/^set-[a-z0-9]{1,12}$/.test(String(set || '')) ? set : 'variants'}`;
 export const pageBranch = (path) => String(path || '').split('/').filter(Boolean).join('-');
@@ -51,7 +55,8 @@ export function declareLooksMd(text, looks, day) { if (!text) return null; const
 export const looksOf = (list) => (Array.isArray(list) ? list : []).filter((l) => BLOCK.test(String(l?.block || '')) && LOOK.test(String(l?.class || '')) && typeof l.css === 'string' && l.css.length <= 40000 && !/<\/?script|expression\s*\(|javascript:/i.test(l.css)).slice(0, 12)
   .map((l) => ({ block: l.block, class: l.class, css: l.css, note: typeof l.note === 'string' ? l.note.slice(0, 400) : '', js: typeof l.js === 'string' && l.js.trim() ? l.js : '' }));
 // the new blocks a page or a set may write: a block name, a module and a contract each
-export const madeOf = (list) => (Array.isArray(list) ? list : []).slice(0, 12).filter((b) => BLOCK.test(b?.name || '') && typeof b.js === 'string' && b.contract);
+// (a direction of a block, FEEDBACK F40, is written as the block's own code: under the block's name, in its files, which it replaces)
+export const madeOf = (list) => (Array.isArray(list) ? list : []).slice(0, 12).filter((b) => BLOCK.test(b?.name || '') && typeof b.js === 'string' && b.contract).map((b) => (b.direction?.of && !b.replaces ? directionAsBlock(b) : b));
 // what a write of this code would touch, for the person to confirm before it does (the files it may write; a look whose block has no
 // stylesheet or contract is said afterwards, in left)
 // a block's revisions (Save code on its board): CSS added to the block's own stylesheet for every page that uses it
@@ -77,16 +82,68 @@ export function codeParts({ blocks = [], looks = [], revisions = [] } = {}) { co
   for (const r of revisionsOf(revisions)) { if (r.css.trim()) add(`blocks/${r.block}/${r.block}.css`, 'changed', r.css.trimEnd());
     if (r.ops?.length) { const scripts = r.ops.filter((o) => o.op === 'script').map((o) => String(o.js || '').trimEnd()); const plain = r.ops.filter((o) => o.op !== 'script');
       add(`blocks/${r.block}/${r.block}.js`, 'changed', [...scripts, plain.length ? `/* changes made on the decorated block, replayed after it is decorated */\n${JSON.stringify(plain, null, 2)}` : ''].filter(Boolean).join('\n\n'), true); } }
-  for (const b of made) { add(`blocks/${b.name}/${b.name}.js`, 'new', b.js.trimEnd(), true); if (b.css) add(`blocks/${b.name}/${b.name}.css`, 'new', b.css.trimEnd()); add(`design/components/${b.name}.json`, 'new', madeContract(b).trimEnd()); if (b.md) add(`design/components/${b.name}.md`, 'new', b.md.trimEnd()); }
+  // (a direction's files take the place of the block's own: "replaced", the whole new text shown)
+  for (const b of made) { const st = b.replaces ? 'replaced' : 'new'; add(`blocks/${b.name}/${b.name}.js`, st, b.js.trimEnd(), true); if (b.css) add(`blocks/${b.name}/${b.name}.css`, st, b.css.trimEnd()); add(`design/components/${b.name}.json`, st, madeContract(b).trimEnd()); if (b.md) add(`design/components/${b.name}.md`, st, b.md.trimEnd()); }
   for (const l of ls) { add(`blocks/${l.block}/${l.block}.css`, 'changed', l.css.trimEnd()); add(`design/components/${l.block}.json`, 'changed', `the ${l.class} look, declared`); add(`design/components/${l.block}.md`, 'changed', `the ${l.class} look, described`); }
   let room = PARTS_MAX; return [...parts.values()].map((x) => { const text = x.text.length > room ? `${x.text.slice(0, Math.max(0, room))}\n… (cut)` : x.text; room -= text.length; return { ...x, text }; }); }
 // the scripts among them: { path, state: new | changed }
 export const codeScripts = (parts) => (Array.isArray(parts) ? parts : []).filter((x) => x?.script).map((x) => ({ path: x.path, state: x.state }));
 
-// A version of a page (a changed page, docs/VERSIONS.md "Versions in EDS"): its branch sl-<slug> and its document in the DA folder /<slug>/,
-// the page itself untouched until promoted; it opens at https://sl-<slug>--<site>--<org>.aem.page/<slug>/<the page's path>
-export function versionOf(site, name, page) { const b = branchOf(site, name); const doc = !page || page === '/' ? '/index' : String(page).replace(/\.html$/, '').replace(/\/$/, '/index');
-  const path = `/${b.slug}${doc}`; return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path.replace(/\/index$/, '/')}` }; }
+// Where drafts are kept on a site (docs/VERSIONS.md "Where drafts are kept"): everything Stardust writes that is not yet a page is under
+// /drafts/stardust/, mirroring the page's path, apart from the site's own tree (the boilerplate's index leaves /drafts out of the query
+// index, search, lists and the sitemap; no collision with a real page; one folder for permissions and cleanup):
+//   /drafts/stardust/<page path>/variants/<set>/<name>   a variant of the page
+//   /drafts/stardust/<page path>/versions/<name>         a version of the page (the home page's: /drafts/stardust/versions/<name>)
+// A new page still goes to its final path. What was saved before these (variants at <page>/variants/<set>/<name>, a version at
+// /<name>/<page path>) stays where it is: read, listed and removed there, never written again.
+export const DRAFTS = '/drafts/stardust';
+// a page's path as a folder: '' for the home page ('/', '/index'), else its path without .html, /index or a trailing slash
+export const pageFolder = (page) => String(page || '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, '');
+export const variantsFolder = (page) => `${DRAFTS}${pageFolder(page)}/variants`;
+export const versionsFolder = (page) => `${DRAFTS}${pageFolder(page)}/versions`;
+export const versionPath = (slug, page) => `${versionsFolder(page)}/${slug}`;
+// a version's document where it was kept before: /<slug>/<the page's path> (the home page's: /<slug>/index)
+export const versionPathBefore = (slug, page) => `/${slug}${!page || page === '/' ? '/index' : String(page).replace(/\.html$/, '').replace(/\/$/, '/index')}`;
+// What a draft's path says: what it is and the page it is of (its path, '/' for the home page). Both places are read: under
+// /drafts/stardust (now) and beside the page (a variant from before: before true). A version from before cannot be told from a page by its
+// path (/<slug>/<page>): whoever holds its record names it. null: not a draft's path.
+export function draftOf(path) { const p = String(path || '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/\/+$/, ''); const own = p.startsWith(`${DRAFTS}/`); const rest = own ? p.slice(DRAFTS.length) : p;
+  const v = /^(.*)\/variants\/(?:(set-[a-z0-9]+)\/)?([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(rest); if (v) return { kind: 'variant', page: v[1] || '/', set: v[2] || null, name: v[3], ...(own ? {} : { before: true }) };
+  const n = own ? /^(.*)\/versions\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(rest) : null; return n ? { kind: 'version', page: n[1] || '/', name: n[2] } : null; }
+// the page a set's code is of, from one of its variants' paths or its folder (either place)
+export const pageOfSet = (path) => draftOf(path)?.page || String(path || '').replace(/\/variants(\/.*)?$/, '').replace(/^\/drafts\/stardust(?=\/|$)/, '') || '/';
+// a variant's document of this page, at either place
+export const variantOfPage = (path, page) => { const d = draftOf(path); return !!d && d.kind === 'variant' && pageFolder(d.page) === pageFolder(page); };
+
+// What a draft keeps of its page's metadata, to be drawn like the page where the page's own path no longer decides (the overlay reads it
+// from the page: the metadata in its head, which is its own and what the site's bulk metadata gives its path, and the nav and footer it
+// loaded): how the site draws the page (its template, theme, nav, footer, locale, breadcrumb…), not what is the page's own (its title,
+// description, indexing, social cards)
+const OWN_META = /^(title|description|keywords|robots|canonical|viewport|og:.*|twitter:.*|image|image-alt)$/;
+export const drawnMetaOf = (m) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => /^[a-z][a-z0-9-]{0,40}$/.test(k) && !OWN_META.test(k) && typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v)).slice(0, 24));
+// A document (as DA keeps it) with those as rows of its metadata block, for the names the block does not have: a row the document has is
+// its author's and stays as it is. A document without the block gets one, in a section of its own at the end of its main
+export function withDrawnMeta(html, meta) { const doc = String(html || ''); const all = Object.entries(drawnMetaOf(meta)); if (!all.length) return doc;
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const rows = (list) => list.map(([k, v]) => `<div><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join('');
+  const open = /<div\s+class\s*=\s*["']metadata["']\s*>/i.exec(doc);
+  if (!open) { const at = doc.lastIndexOf('</main>'); return at < 0 ? doc : `${doc.slice(0, at)}<div><div class="metadata">${rows(all)}</div></div>${doc.slice(at)}`; }
+  // the block's rows (its top-level <div>s), each named by its first cell; then where the block ends
+  const have = new Set(); let depth = 0, end = -1, rowAt = -1; const tags = /<(\/?)div\b[^>]*>/gi; tags.lastIndex = open.index;
+  for (let t; (t = tags.exec(doc));) { if (!t[1]) { depth += 1; if (depth === 2) rowAt = t.index + t[0].length; }
+    else { depth -= 1; if (depth === 2 && rowAt >= 0) { have.add(doc.slice(rowAt, t.index).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim().toLowerCase().replace(/\s+/g, '-')); rowAt = -1; } if (!depth) { end = t.index; break; } } }
+  if (end < 0) return doc; const add = all.filter(([k]) => !have.has(k)); return add.length ? `${doc.slice(0, end)}${rows(add)}${doc.slice(end)}` : doc; }
+
+// A version of a page (a changed page, docs/VERSIONS.md "Versions in EDS"): its branch sl-<slug> and its document among the page's versions
+// (/drafts/stardust/<page path>/versions/<slug>), the page itself untouched until promoted; it opens on its branch's host at that path
+export function versionOf(site, name, page) { const b = branchOf(site, name); const path = versionPath(b.slug, page);
+  return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path}` }; }
+// the same version where one saved before is: its document in the DA folder /<slug>/ (an extension from before writes there still; a
+// record from before names it)
+export function versionOfBefore(site, name, page) { const b = branchOf(site, name); const path = versionPathBefore(b.slug, page);
+  return { slug: b.slug, branch: b.branch, path, url: `https://${b.branch}--${site.site}--${site.org}.aem.page${path.replace(/\/index$/, '/')}` }; }
+// a version's record names a place Stardust keeps versions at: its own slug, now or before
+export const versionPlaceOk = (ver) => !!ver && typeof ver.slug === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(ver.slug) && typeof ver.path === 'string' && (ver.path.startsWith(`/${ver.slug}/`) || (draftOf(ver.path)?.kind === 'version' && draftOf(ver.path).name === ver.slug));
 
 // ---------- DA: documents, their images, the preview ----------
 export const IMAGE_EXT = Object.freeze({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' });
@@ -154,7 +211,7 @@ const fromB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(String(s ||
 export async function ghFile(gh, repo, p, ref) { try { const j = await gh('GET', `/repos/${repo}/contents/${p}?ref=${ref}`); return fromB64(j.content || ''); } catch (e) { if (e.status === 404) return ''; throw e; } }
 export const MADE_MARK = /\n\nSaved from Stardust Live \(/;
 // what a set's or a new page's new code is called in its commit and its pull request
-const whatOf = (made, looks) => [made.length ? `new block${made.length === 1 ? '' : 's'} ${made.map((b) => b.name).join(', ')}` : '', looks.length ? `new look${looks.length === 1 ? '' : 's'} ${looks.map((l) => `${l.class} (${l.block})`).join(', ')}` : ''].filter(Boolean).join('; ');
+const whatOf = (all, looks) => [...all.filter((b) => b.replaces).map((b) => `the ${b.direction?.slug || 'new'} direction of ${b.name}, which replaces the block's code when this branch is chosen`), ((made) => (made.length ? `new block${made.length === 1 ? '' : 's'} ${made.map((b) => b.name).join(', ')}` : ''))(all.filter((b) => !b.replaces)), looks.length ? `new look${looks.length === 1 ? '' : 's'} ${looks.map((l) => `${l.class} (${l.block})`).join(', ')}` : ''].filter(Boolean).join('; ');
 
 // The code of a new page or a set: one commit on a branch of the page's, from the ref the page was started from (written again whole, from
 // that ref, each time: a set written again after a review replaces its branch's commit). With no GitHub (gh null), nothing is written and
@@ -174,7 +231,9 @@ export async function writeCode({ site, path, branchName, blocks = [], looks = [
   const base = (await gh('GET', `/repos/${repo}/git/ref/heads/${site.ref}`)).object.sha; const baseTree = (await gh('GET', `/repos/${repo}/git/commits/${base}`)).tree.sha;
   const tree = made.flatMap((b) => [{ path: `blocks/${b.name}/${b.name}.js`, content: `${b.js.trimEnd()}\n` }, ...(b.css ? [{ path: `blocks/${b.name}/${b.name}.css`, content: `/* ${label} */\n${b.css.trimEnd()}\n` }] : []),
     { path: `design/components/${b.name}.json`, content: madeContract(b) }, ...(b.md ? [{ path: `design/components/${b.name}.md`, content: `${b.md.trimEnd()}\n` }] : [])]);
-  for (const f of tree) { const exists = await gh('GET', `/repos/${repo}/contents/${f.path}?ref=${base}`).then(() => true, (e) => (e.status === 404 ? false : Promise.reject(e))); if (exists) return { error: `The site has ${f.path} already: the new block needs another name.`, status: 409 }; }
+  // (a new block must not take a file the site has; a direction is the block's own code rewritten, and takes its files' place)
+  const replaced = new Set(made.filter((b) => b.replaces).flatMap((b) => [`blocks/${b.name}/${b.name}.js`, `blocks/${b.name}/${b.name}.css`, `design/components/${b.name}.json`, `design/components/${b.name}.md`]));
+  for (const f of tree) { if (replaced.has(f.path)) continue; const exists = await gh('GET', `/repos/${repo}/contents/${f.path}?ref=${base}`).then(() => true, (e) => (e.status === 404 ? false : Promise.reject(e))); if (exists) return { error: `The site has ${f.path} already: the new block needs another name.`, status: 409 }; }
   // a block's revisions: added to its own stylesheet, marked, for every page that uses it (the stylesheet read once, the looks added after)
   const sheets = new Map(), was = new Map(); const sheet = async (b) => { const p = `blocks/${b}/${b}.css`; if (!sheets.has(p)) { const t = await ghFile(gh, repo, p, base); sheets.set(p, t); was.set(p, t); } return p; };
   for (const r of revs.filter((x) => x.css.trim())) { const p = await sheet(r.block); if (!sheets.get(p)) { left.push(`the revision of ${r.block}: the site has no ${p} to add it to; drawn live`); continue; }
@@ -216,7 +275,7 @@ export async function openPullRequest({ site, path, branch, blocks = [], looks =
   const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const made = madeOf(blocks); const ls = looksOf(looks); const revs = revisionsOf(revisions); let pr = null;
   const what = [whatOf(made, ls), revs.length ? `${revs.length === 1 ? 'a revision' : `${revs.length} revisions`}` : ''].filter(Boolean).join('; ');
   // a block's own code: what it changes, where it was checked, and that a new look waits for authors (no page's document changed)
-  const body = block ? `${label} made these for the \`${block}\` block, checked on its instances across the site${pages.length ? ` and drawn as drafts on the pages it changes most:\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}` : '.'}\n\n${[...revs.map((r) => `- a revision of \`${block}\`${r.note ? `: ${r.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\n${ls.length ? 'A new look is for authors to apply: no page\'s document is changed. ' : ''}A revision applies to every page that uses the block once this is merged; until then ${label} draws it live.` : `${label} made these for a set of variants of ${path.replace(/\/variants\/.*$/, '') || '/'} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
+  const body = block ? `${label} made these for the \`${block}\` block, checked on its instances across the site${pages.length ? ` and drawn as drafts on the pages it changes most:\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}` : '.'}\n\n${[...revs.map((r) => `- a revision of \`${block}\`${r.note ? `: ${r.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\n${ls.length ? 'A new look is for authors to apply: no page\'s document is changed. ' : ''}A revision applies to every page that uses the block once this is merged; until then ${label} draws it live.` : `${label} made these for a set of variants of ${pageOfSet(path)} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
   try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `${block ? `The ${block} block` : 'Page variants'}: ${what}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
   catch (e) { if (e.status === 422) { const open = await gh('GET', `/repos/${repo}/pulls?head=${org}:${branch}&state=open`).catch(() => []); pr = open?.[0]?.html_url || null; }
     if (!pr) left.push(`the code is on ${branch}; no pull request could be opened for it (${String(e?.message || e).slice(0, 120)})`); }

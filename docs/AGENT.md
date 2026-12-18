@@ -72,6 +72,7 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 
 | Rule | When | Then |
 |---|---|---|
+| tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too), or says where it is when no part was pointed at. Never left to the model, which has no such tool and would say it cannot |
 | question | a question, not a request | act: answer it where it was asked |
 | unread | a page of the site named that it cannot read (404) | ask which page (the closest first), or go on without it |
 | new-page | a new page asked for | act at its path; with none, ask where (under this page first) |
@@ -87,7 +88,7 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
   design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
-  variants made on a page opens the page's board with it, a new page opens the New page dialog filled in (the dialog is the confirmation),
+  variants made on a page opens the page's board with it, a new page is made on the page's board at once, at the path the request gives (else under the page, from its first words): its node there says where,
   a new block opens a new block's board with the request.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
   words in the Ask bar answers too. Never about the reach: options lead to different outputs or intents, never the same thing wider.
@@ -96,6 +97,27 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 - **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
   `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
+
+## Who a request is for
+
+Who a run is for, and what a changed page is called, are read from the request in code (`designer.mjs` `whoOf`, `requestName`), as the
+reach is: never from the findings, the memory or the agent.
+
+- **Who**: the audience the routing gives (`variants/make` `audience`), the group of the intent the creator chose, or a group the request's
+  own words name: one of the groups the page's data knows when every word that tells it apart is in the request ("for visitors coming
+  from … ads on their phones"), or a group written as one ("for existing customers who log in every day"). No group: the request is for
+  every visitor.
+- **A changed page for every visitor** is held to it: its brief says so, its plan's `for` and its draft's audience stay empty whatever the
+  agent writes, and a look for one device (`make_look` with `device`) is refused unless the request names a device. A group the findings
+  name is evidence for the change, not who it is for. (Found in a review: a heading change asked for everyone was planned for the largest
+  group in the page's usage data, with a look for phones only, and recorded as a "page version for" that group.)
+- **Variants** keep the groups they are made for (competing intents: one for each group the creator, their files or the findings name),
+  unless the routing gives the run its audience, which is then every variant's.
+- **The name** of a changed page is the request's own words (its first line, cut at a word when long), or the chosen intent's: on its
+  draft, its node and its record, where the record's words call writes the why and never another name. A variant's name is its plan's.
+- **Memory**: `BRIEF_RULES` say that nothing remembered narrows a change to a group or a device, or widens one made for a group.
+- **What the person gave**: with a changed page the overlay sends what the usage data's box holds only when the person wrote or changed it;
+  untouched, it holds what the data put there, which the run already has as findings.
 
 ## The define stage
 

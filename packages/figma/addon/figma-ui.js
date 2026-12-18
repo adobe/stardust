@@ -13,7 +13,7 @@
 // through figma.js (Figma's capture client, ours); edits made there come back live, as a thread entry that becomes a change. The server
 // side is server/modules.mjs (figmaModule) and the routes of server/node.mjs; this script is loaded when the server names it.
 (() => {
-  const addon = { name: 'figma', feature: 'figma', css: `.rmpin{position:absolute;pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 4px;border-radius:12px;background:var(--sl-bar);color:var(--sl-fg);box-shadow:var(--sl-shadow);border:1.5px dashed #ff7a59;font-size:11.5px;white-space:nowrap;zoom:var(--uz,1)} .rmpin.on{border-style:solid} .rmpin i{width:16px;height:16px;border-radius:50%;background:#ff7a59;color:#fff;display:inline-flex;align-items:center;justify-content:center;font:700 12px/1 -apple-system,sans-serif} .reply .fg.on{background:var(--sl-hover);color:var(--sl-fg)} .reply .fg.on{animation:pulse 1.2s ease-in-out infinite} .reply .fg:hover .fa{fill:#f24e1e;stroke:#f24e1e} .reply .fg:hover .fb{fill:#ff7262;stroke:#ff7262} .reply .fg:hover .fc{fill:#a259ff;stroke:#a259ff} .reply .fg:hover .fd{fill:#0acf83;stroke:#0acf83} .reply .fg:hover .fe{fill:#1abcfe;stroke:#1abcfe}`,
+  const addon = { name: 'figma', feature: 'figma', css: `.rmpin{position:absolute;pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 4px;border-radius:12px;background:var(--sl-bar);color:var(--sl-fg);box-shadow:var(--sl-shadow);border:1.5px dashed #ff7a59;font-size:11.5px;white-space:nowrap;zoom:var(--uz,1)} .rmpin.on{border-style:solid} .rmpin i{width:16px;height:16px;border-radius:50%;background:#ff7a59;color:#fff;display:inline-flex;align-items:center;justify-content:center;font:700 12px/1 -apple-system,sans-serif} .reply .fg.on{background:var(--sl-hover);color:var(--sl-fg)} .reply .fg.on{animation:pulse 1.2s ease-in-out infinite} .reply .fg:hover .fa{fill:#f24e1e;stroke:#f24e1e} .reply .fg:hover .fb{fill:#ff7262;stroke:#ff7262} .reply .fg:hover .fc{fill:#a259ff;stroke:#a259ff} .reply .fg:hover .fd{fill:#0acf83;stroke:#0acf83} .reply .fg:hover .fe{fill:#1abcfe;stroke:#1abcfe} .start .fgs{margin:0 0 4px;padding-left:18px;line-height:1.45} .start .fgs li{margin:0 0 6px}`,
     setup(kit) {
       const { api, apiBase: API, bridged: BR, state: S, patches: P, $, esc, ago, avatar, nameOf, showTgl, toast, startCard, render, dropDrafts, applyPatch, removePatch, setShown, selsOf, labelFor, saveDraft } = kit;
       const bridgeReq = kit.bridge; const TOUCH = kit.touch;
@@ -26,16 +26,31 @@
       if (kit.net) window.__slNet = kit.net;
       const figmaJs = () => (window.__slFigma ? Promise.resolve() : kit.load('figma.js').then(() => { if (!window.__slFigma) throw new Error('figma.js did not load'); }));
     // the comment card's Figma tool: with the local API it pastes into Figma Desktop by itself; hosted, it waits for a ⌘V
-    async function toFigma(t, btn) { if (btn?.classList.contains('on')) return; const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
+    // What the hand-off says (FEEDBACK F48): while it is under way, a second click is answered (never a button that seems dead); a server
+    // slow to answer is said; and when Figma did not take the part by itself, what to do stays on the page until it is closed, in the
+    // server's words (handoff.mjs: press ⌘V there, start the plugin first, give the Accessibility permission to paste by itself)
+    let opening = null;
+    const handoffCard = (said) => startCard(`<p>${esc(said.says)}</p><ol class="fgs">${said.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
+    async function toFigma(t, btn) { if (opening) { toast(`${opening.said} One moment: this says what to do if Figma does not take it by itself.`, 6000); return; } const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
       const pairs = selsOf(t).map((x) => { try { return [x, document.querySelector(x)]; } catch { return [x, null]; } }).filter((p) => p[1]).sort((a, b) => top(a[1]) - top(b[1]) || a[1].getBoundingClientRect().left - b[1].getBoundingClientRect().left); const els = pairs.map((p) => p[1]); if (!els.length) return toast('This part is not on the page now.', 3000);
-      btn?.classList.add('on'); const wide = reachAt(t); const goes = wide ? ` Styles you change there go to ${kit.reach.label(wide).replace(/^All/, 'all').replace(/^This/, 'this')}.` : ''; toast(`${els.length > 1 ? `Opening ${els.length} parts in Figma…` : 'Opening in Figma…'}${goes}`, 60000); const host = location.hostname.replace(/^www\./, ''); let done = 0;
+      btn?.classList.add('on'); const wide = reachAt(t); const goes = wide ? ` Styles you change there go to ${kit.reach.label(wide).replace(/^All/, 'all').replace(/^This/, 'this')}.` : ''; opening = { said: els.length > 1 ? `Opening ${els.length} parts in Figma…` : 'Opening in Figma…' }; toast(`${opening.said}${goes}`, 60000); const host = location.hostname.replace(/^www\./, ''); let done = 0;
+      // a server slow to answer (Figma coming forward, a paste tried again): said, so the wait is not taken for a hang
+      const slow = [setTimeout(() => { if (opening) { opening.said = 'Still opening in Figma: bringing it forward and pasting can take a few seconds…'; toast(opening.said, 60000); } }, 9000),
+        setTimeout(() => { if (opening) { opening.said = 'Figma has not answered yet: still trying…'; toast(opening.said, 60000); } }, 30000)];
       // with the local API, this window goes to the left of the screen and Figma to the right: the page is zoomed to 50% once
       // the parts are captured, so it keeps its desktop layout there; not moved (Figma didn't open), its zoom goes back
       const beside = BR && /^http:\/\/(localhost|127\.)/.test(API);
       try { await figmaJs(); if (!(await saveDraft(t))) return; await window.__slFigma.keepThread(t.id);
         const r = await window.__slFigma.openParts(els.map((el, i) => ({ root: el, rootSel: pairs[i][0], label: `${(el.querySelector('h1,h2,h3,h4')?.textContent || '').trim().slice(0, 50) || labelFor(el)} · ${host}` })), t.id, `${els.length} parts · ${host}`, beside ? () => bridgeReq({ zoom: 0.5 }) : null); done = r.pasted ? els.length : 0;
         if (beside) { if (r.beside) besideFigma(); else bridgeReq({ zoom: 0 }); }
-        toast(`${r.pasted && !r.live ? 'Opened in Figma. To see your edits here, run the Stardust plugin there.' : r.pasted ? (els.length > 1 ? `Opened ${done} parts in Figma. Edits there show here.` : 'Opened in Figma. Edits there show here.') : done ? `Opened ${done} of ${els.length} parts in Figma${r.why ? `: ${r.why}` : ''}.` : r.file ? `Copied for Figma: press ⌘V in “${r.file.name || 'your file'}”.` : `Copied for Figma: press ⌘V there.${r.why && /^http:\/\/(localhost|127\.)/.test(API) ? ` (${r.why})` : ''}`}${goes}`, 6000); } catch (e) { toast(`Figma: ${e.message}`, 6000); } finally { btn?.classList.remove('on'); } }
+        // the server's words for it; steps to take stay in a card until it is closed (a toast would be gone before they are read)
+        const said = r.said && typeof r.said.says === 'string' ? { says: r.said.says, steps: (Array.isArray(r.said.steps) ? r.said.steps : []).map(String).slice(0, 6) } : null;
+        if (said?.steps.length) { toast(goes.trim() || ' ', goes ? 5000 : 1); handoffCard(said); } // (the card says it: the toast only makes way)
+        else if (said) toast(`${said.says}${goes}`, 6000);
+        // no answer from the server at all: what the page itself knows (whether its own copy went through)
+        else if (!r.answered) { const s2 = { says: 'Stardust\'s server did not answer for Figma.', steps: ['Start the Stardust plugin in Figma, if it is not running, so your edits come back here.', r.copied ? 'Then press ⌘V in Figma: the part is on the clipboard.' : 'The part did not reach the clipboard: press the Figma button again.'] }; toast(' ', 1); handoffCard(s2); }
+        // (a server from before these words)
+        else toast(`${r.pasted && !r.live ? 'Opened in Figma. To see your edits here, run the Stardust plugin there.' : r.pasted ? (els.length > 1 ? `Opened ${done} parts in Figma. Edits there show here.` : 'Opened in Figma. Edits there show here.') : done ? `Opened ${done} of ${els.length} parts in Figma${r.why ? `: ${r.why}` : ''}.` : r.file ? `Copied for Figma: press ⌘V in “${r.file.name || 'your file'}”.` : `Copied for Figma: press ⌘V there.${r.why && /^http:\/\/(localhost|127\.)/.test(API) ? ` (${r.why})` : ''}`}${goes}`, 6000); } catch (e) { toast(`Figma: ${e.message}`, 6000); } finally { slow.forEach(clearTimeout); opening = null; btn?.classList.remove('on'); } }
     // out of the Split View with Figma, the window grown (Figma's green button or ⌃⌘F there leaves the browser full screen): the page's zoom
     // goes back. Measured against the window's width beside Figma, at the same zoom
     let besideW = 0; function besideFigma() { if (besideW) return; besideW = outerWidth; const on = () => { if (outerWidth < besideW * 1.4) return; besideW = 0; removeEventListener('resize', on); bridgeReq({ zoom: 0 }); }; addEventListener('resize', on); }
@@ -57,7 +72,9 @@
     const adobeFonts = () => !!document.querySelector('link[href*="typekit.net"], script[src*="typekit.net"]') || performance.getEntriesByType('resource').some((r) => /^https:\/\/(use|p)\.typekit\.net\//.test(r.name));
     addEventListener('sl-figma-linked', (e) => { const d = e.detail; const swapped = (d.swappedFonts || []).map((x) => x.split(' → ')).filter((x) => x.length === 2);
       const shown = swapped.length ? ` Figma shows ${swapped.map(([a, b]) => `${a} as ${b}`).join(', ')}.` : '';
-      if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.${shown}`, swapped.length ? 7000 : 5000);
+      // (the layers with no element of the page behind them: said, since what is changed on them stays in Figma; the plugin lists and marks them)
+      const rest = `${d.unlinked ? ` ${d.unlinked} ${d.unlinked === 1 ? 'is' : 'are'} not: edits to ${d.unlinked === 1 ? 'it' : 'them'} stay in Figma (the plugin lists ${d.unlinked === 1 ? 'it' : 'them'}).` : ''}${d.grown ? ` ${d.grown} text layer${d.grown === 1 ? ' was' : 's were'} made taller there to hold ${d.grown === 1 ? 'its' : 'their'} lines.` : ''}`;
+      if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.${rest}${shown}`, swapped.length || rest ? 8000 : 5000);
       const fams = d.missingFamilies?.length ? d.missingFamilies : d.missingFonts; const missing = `Figma is missing ${esc(d.missingFonts.join(', '))}, so the part there won't match the page.`;
       if (adobeFonts()) { startCard(`<p>${missing}</p><p class="sub">This site's fonts come from Adobe Fonts: activate ${esc(fams.join(', '))} with your Creative Cloud account, then open the part in Figma again.</p><div class="acts"><button data-adobe>Find in Adobe Fonts</button></div>`);
         $('.startwrap [data-adobe]').onclick = () => window.open(`https://fonts.adobe.com/search?query=${encodeURIComponent(String(fams[0]).replace(/[-_]+/g, ' '))}`, '_blank', 'noopener'); return; }
@@ -70,6 +87,8 @@
       figmaJs().catch(() => {}); // parts refined in Figma: their edits come back after a reload
       return {
         tools: () => `<button class="fg${TOUCH() && !BR ? ' hidden' : ''}" title="Refine in Figma: opens this part there, edits come back live">${ICON}</button>`,
+        // a request that asks for Figma by name ("adjust in figma") is this tool, on the comment's part: the button's own way in
+        handoff: () => ({ id: 'figma', name: 'Figma', can: () => !(TOUCH() && !BR), cannot: 'Figma opens from a computer: the Figma button in a comment\'s card, there.', open: (t) => toFigma(t, $('.card:not(.min) .reply .fg')) }),
         card: (c, t) => { c.querySelector('.reply .fg')?.addEventListener('click', (e) => toFigma(t, e.currentTarget));
           c.querySelectorAll('[data-livefig]').forEach((b) => { b.onclick = async () => { b.querySelector('.tgl').classList.remove('on'); await window.__slFigma?.keepThread(t.id); const e = t.entries.find((x) => x.id === b.dataset.livefig); if (e?.proposal) setShown({ [e.proposal.id]: false }); }; });
           c.querySelectorAll('[data-restore]').forEach((b) => { b.onclick = () => restoreRemoved(t, b.dataset.entry, b.dataset.restore); }); },

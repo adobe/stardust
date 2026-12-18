@@ -14,6 +14,8 @@
 // real element. Captures and their accumulated edits are kept per page and space, so a reload shows them. The live line to
 // the page is keyed by space + page (another visitor of the page doesn't get this designer's edits): in memory (SSE) on the
 // local server; on a Worker host, ctx.relay (relay.mjs: the relay Worker of relay/, a Durable Object per key, WebSockets).
+import { handoffBoth } from './handoff.mjs';
+
 const subs = new Map(); // space|page → Set of push(ev)
 const ok = (body, status = 200) => ({ status, body });
 const err = (message, status = 400) => ({ status, body: { error: message } });
@@ -100,7 +102,7 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
   if (route === 'figma/ack') { acks.get(String(body.id || ''))?.({ uiFocused: !!body.uiFocused }); acks.delete(String(body.id || '')); return ok({ ok: true }); }
   if (route === 'figma/linked') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); linkedAt.set(c.cap, Date.now());
     if (body.file?.key) await ctx.store.put(`figma-file:${c.space || '-'}`, { key: String(body.file.key).slice(0, 40), name: String(body.file.name || '').slice(0, 120) }); // where this designer's parts open next time
-    await emit(ctx, lineKey(c.space, c.url), { type: 'linked', cap: c.cap, linked: Number(body.linked) || 0, total: Number(body.total) || 0, missingFonts: list(body.missingFonts), missingFamilies: list(body.missingFamilies), swappedFonts: list(body.swappedFonts, 120) }); return ok({ ok: true }); }
+    await emit(ctx, lineKey(c.space, c.url), { type: 'linked', cap: c.cap, linked: Number(body.linked) || 0, total: Number(body.total) || 0, missingFonts: list(body.missingFonts), missingFamilies: list(body.missingFamilies), swappedFonts: list(body.swappedFonts, 120), unlinked: Math.max(0, Math.min(5000, Number(body.unlinked) || 0)), grown: Math.max(0, Math.min(5000, Number(body.grown) || 0)) }); return ok({ ok: true }); }
   // the part deleted in Figma: its link is closed, the page keeps everything
   if (route === 'figma/closed') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); await emit(ctx, lineKey(c.space, c.url), { type: 'closed', cap: c.cap, label: c.label }); return ok({ ok: true }); }
   if (route === 'figma/probe') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); const key = lineKey(c.space, c.url); if (!ctx.relay && !subs.get(key)?.size) return ok({ error: 'the page is not open' });
@@ -112,6 +114,8 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
   if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(query.space, page)) }; }
   // how the page listens (a relay on Pages), and what a page off this Mac can do to open Figma: the designer's file, for a ⌘V
   if (route === 'figma/info') return ok({ relay: ctx.relay ? ctx.relay.url : null });
-  if (route === 'figma/open') return ok({ pasted: false, ready: false, why: 'Figma opens by itself only with the local server', file: (await ctx.store.get(`figma-file:${/^[a-z0-9_-]{4,40}$/i.test(body.space || '') ? body.space : '-'}`)) || null });
+  if (route === 'figma/open') { const r = { pasted: false, ready: false, why: 'Figma opens by itself only with the local server', file: (await ctx.store.get(`figma-file:${/^[a-z0-9_-]{4,40}$/i.test(body.space || '') ? body.space : '-'}`)) || null };
+    // (what the page says of it: the part waits on the clipboard for a paste, the plugin started there first: handoff.mjs)
+    return ok({ ...r, ...handoffBoth(r, { parts: (Array.isArray(body.parts) ? body.parts : [body]).length, pluginName: ctx.env?.SL_FIGMA_PLUGIN || 'Stardust', local: false }) }); }
   return err('unknown figma route', 404);
 }

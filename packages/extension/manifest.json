@@ -43,19 +43,18 @@
     "contextMenus",
     "offscreen"
   ],
-  "host_permissions": [
-    "<all_urls>"
+  "optional_permissions": [
+    "debugger"
   ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "overlay.js",
-        "bridge.js"
-      ],
-      "matches": [
-        "<all_urls>"
-      ]
-    }
+  "host_permissions": [
+    "https://bundles.aem.page/*",
+    "https://admin.da.live/*",
+    "https://admin.hlx.page/*",
+    "https://api.github.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "sandbox": {
     "pages": [

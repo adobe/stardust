@@ -49,6 +49,9 @@ export const SCHEMA = [
   // the site's memory (sitememory.mjs): who has GitHub access to a site's repository (this server's own check, kept a while), what is agreed
   // for a site (its rules and preferences, one row each), and which of a person's records are the site's (written while they had access)
   'CREATE TABLE IF NOT EXISTS access (owner TEXT NOT NULL, repo TEXT NOT NULL, push INTEGER NOT NULL, at TEXT, PRIMARY KEY (owner, repo))',
+  // why a check answered no (the token could not push, could not see the repository, was refused, or none came), so what is said of it is
+  // what was checked; a table of its own: a database made before it gets it without a change to the one above
+  'CREATE TABLE IF NOT EXISTS access_why (owner TEXT NOT NULL, repo TEXT NOT NULL, why TEXT, PRIMARY KEY (owner, repo))',
   'CREATE TABLE IF NOT EXISTS site_items (site TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, status TEXT, by TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))',
   'CREATE TABLE IF NOT EXISTS site_records (owner TEXT NOT NULL, id TEXT NOT NULL, site TEXT NOT NULL, at TEXT, PRIMARY KEY (owner, id))',
   'CREATE INDEX IF NOT EXISTS site_records_site ON site_records(site, at)',
@@ -134,7 +137,7 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
     mine: async () => null, forget: async () => null,
     // the site's memory, per site (one value each): who has access (per owner and repository), the site's items, its shared records (copies)
     access: (repo) => store.get(accessKey(ownerOf(person, space), repo)),
-    saveAccess: (repo, push) => store.put(accessKey(ownerOf(person, space), repo), { push: !!push, at: new Date().toISOString() }),
+    saveAccess: (repo, push, why = '') => store.put(accessKey(ownerOf(person, space), repo), { push: !!push, at: new Date().toISOString(), ...(!push && why ? { why: clip(why, 40) } : {}) }),
     siteItems: (site) => get(siteItemsKey(site), []),
     async saveSiteItem(site, item) { const k = siteItemsKey(site); const list = (await get(k, [])).filter((x) => x.id !== item.id); list.push(item); await store.put(k, list.slice(-200)); },
     async dropSiteItem(site, id) { const k = siteItemsKey(site); const list = await get(k, []); const left = list.filter((x) => x.id !== id); if (left.length !== list.length) await store.put(k, left); return list.length - left.length; },
@@ -228,10 +231,10 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     async mine() { await ready; const [who, spaces, pages, records, findings, intents, access, signals, taste] = await Promise.all([person ? q('SELECT person, email, name, first_at, last_at FROM people WHERE person = ?', person).first() : null,
       rows(q('SELECT space, at FROM spaces WHERE owner = ?', owner)), rows(q('SELECT site, page, url, name, space, at FROM pages WHERE owner = ? ORDER BY at', owner)),
       rows(q('SELECT id, site, page, thread, block, action, at, data FROM records WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT id, site, page, at, data FROM findings WHERE owner = ? ORDER BY at, ord', owner)),
-      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT repo, push, at FROM access WHERE owner = ? ORDER BY at', owner)),
+      rows(q('SELECT id, site, page, status, at, data FROM intents WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT a.repo AS repo, a.push AS push, a.at AS at, w.why AS why FROM access a LEFT JOIN access_why w ON w.owner = a.owner AND w.repo = a.repo WHERE a.owner = ? ORDER BY a.at', owner)),
       rows(q('SELECT data FROM taste_signals WHERE owner = ? ORDER BY at', owner)), rows(q('SELECT data FROM taste WHERE owner = ? ORDER BY at', owner))]);
       const withData = (list) => list.map(({ data, ...r }) => ({ ...r, data: parse(data) }));
-      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents), access: access.map((a) => ({ ...a, push: !!a.push })), taste: { signals: dataOf(signals), decisions: dataOf(taste) } }; },
+      return { owner, person: who || (person ? { person } : null), spaces, pages, records: withData(records), findings: withData(findings), intents: withData(intents), access: access.map(({ why, ...a }) => ({ ...a, push: !!a.push, ...(!a.push && why ? { why } : {}) })), taste: { signals: dataOf(signals), decisions: dataOf(taste) } }; },
     // delete: everything (all: true), one page's, or one row (kind: record | finding | intent, id); the keys of before they came from are
     // emptied too, and stay marked as copied, so nothing comes back
     async forget({ all = false, page = null, kind = null, id = null } = {}) { await ready; const TABLE = { record: 'records', finding: 'findings', intent: 'intents' };
@@ -240,13 +243,14 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
       else if (page) { stmts = OWNED.map((t) => q(`DELETE FROM ${t} WHERE owner = ? AND page = ?`, owner, page)); keys = (await rows(q('SELECT key FROM imported WHERE owner = ? AND key LIKE ?', owner, `decisions:${page}%`))).map((r) => r.key).filter((k) => k === `decisions:${page}` || k.startsWith(`decisions:${page}:`)); }
       else if (TABLE[kind] && id) stmts = [q(`DELETE FROM ${TABLE[kind]} WHERE owner = ? AND id = ?`, owner, clip(id, 120))];
       else return { error: 'Say what to forget: all, a page, or a record, finding or intent by its id.' };
-      if (all) stmts.push(...OWNED_TOO.map((t) => q(`DELETE FROM ${t} WHERE owner = ?`, owner)), q('DELETE FROM access WHERE owner = ?', owner));
+      if (all) stmts.push(...OWNED_TOO.map((t) => q(`DELETE FROM ${t} WHERE owner = ?`, owner)), q('DELETE FROM access WHERE owner = ?', owner), q('DELETE FROM access_why WHERE owner = ?', owner));
       const out = await db.batch(stmts); for (const k of keys) await (typeof store.delete === 'function' ? store.delete(k) : store.put(k, null));
       return { deleted: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), keys: keys.length }; },
     // ---------- the site's memory (sitememory.mjs) ----------
-    // this person's GitHub access to a repository, as this server last checked it ({ push, at }), else null
-    async access(repo) { await ready; const r = await q('SELECT push, at FROM access WHERE owner = ? AND repo = ?', owner, repo).first(); return r ? { push: !!r.push, at: r.at } : null; },
-    async saveAccess(repo, push) { await ready; await q('INSERT INTO access (owner, repo, push, at) VALUES (?, ?, ?, ?) ON CONFLICT(owner, repo) DO UPDATE SET push = excluded.push, at = excluded.at', owner, repo, push ? 1 : 0, now()).run(); },
+    // this person's GitHub access to a repository, as this server last checked it ({ push, at, why: the reason of a no }), else null
+    async access(repo) { await ready; const r = await q('SELECT a.push AS push, a.at AS at, w.why AS why FROM access a LEFT JOIN access_why w ON w.owner = a.owner AND w.repo = a.repo WHERE a.owner = ? AND a.repo = ?', owner, repo).first(); return r ? { push: !!r.push, at: r.at, ...(!r.push && r.why ? { why: r.why } : {}) } : null; },
+    async saveAccess(repo, push, why = '') { await ready; await db.batch([q('INSERT INTO access (owner, repo, push, at) VALUES (?, ?, ?, ?) ON CONFLICT(owner, repo) DO UPDATE SET push = excluded.push, at = excluded.at', owner, repo, push ? 1 : 0, now()),
+      !push && why ? q('INSERT INTO access_why (owner, repo, why) VALUES (?, ?, ?) ON CONFLICT(owner, repo) DO UPDATE SET why = excluded.why', owner, repo, clip(why, 40)) : q('DELETE FROM access_why WHERE owner = ? AND repo = ?', owner, repo)]); },
     // what is agreed for a site: its items, oldest first (they are the site's: nobody's own memory, never deleted with a person's)
     async siteItems(site) { await ready; return dataOf(await rows(q('SELECT data FROM site_items WHERE site = ? ORDER BY at', site))); },
     async saveSiteItem(site, item) { await ready; await q('INSERT INTO site_items (site, id, kind, status, by, at, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site, id) DO UPDATE SET kind = excluded.kind, status = excluded.status, data = excluded.data',

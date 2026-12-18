@@ -98,7 +98,7 @@ database, one list per site under `records:<site>:<space>`):
 { "id": "r_…", "at": "…", "by": "p:<person>", "scope": { "site": "…", "page": "<page id>", "path": "/attend", "block": "cards", "from": "/" },
   "action": "variants | new-page | block | intent", "step": "run | review | save | discard | gate | show | chosen",
   "intent": "i_…", "findings": ["f_…"],
-  "changes": [{ "what": "…", "kind": "content | structure | design | behaviour | page", "status": "made | saved | discarded | taken-back | promoted", "why": "…", "on": "variant:/attend/variants/set-1/members", "block": "hero" }],
+  "changes": [{ "what": "…", "kind": "content | structure | design | behaviour | page", "status": "made | saved | discarded | taken-back | promoted", "why": "…", "on": "variant:/drafts/stardust/attend/variants/set-1/members", "block": "hero" }],
   "ruledOut": ["…"], "prefs": ["…"], "open": "…", "ref": { "set": "vs_…", "thread": "t_…" } }
 ```
 
@@ -130,7 +130,8 @@ and reach, after the request in the message (nothing is added when nothing is re
 - **A comment**: its own memory as above, plus the other actions' work on the page and on the element's block.
 
 `BRIEF_RULES` are the rules for using it, `MEMORY_RULES` generalised: work at the reach asked for, nothing wider (memory never widens a
-change); a preference holds in the scope it was stated in; never offer again what was ruled out; a discard is a fact about that one; what
+change); who a request is for is the request's to say (memory never narrows a change to a group of visitors or a device: `AGENT.md`, "Who a
+request is for"); a preference holds in the scope it was stated in; never offer again what was ruled out; a discard is a fact about that one; what
 the check took back was broken as drawn; what was saved is kept. The site's rules (agreed with access to the site) and the person's
 confirmed taste have their places in the brief, empty until they exist.
 
@@ -138,6 +139,29 @@ Older and wider history (other pages, earlier runs) is not pasted: the agent cal
 `page`, `block`), which reads the person's records on the run's site where the engine runs (the run's document says whose: `memory`),
 ranked by the words asked about. The same as `POST /api/memory/recall {url, about, page, block}`; `POST /api/memory/brief {url, action,
 blocks}` gives the brief an action would get.
+
+## How far a preference holds
+
+What a person says in one request, a preference or a thing ruled out, is kept at that request's scope (`packages/server/src/prefs.mjs`):
+
+| Said in | Holds |
+|---|---|
+| a comment or a run about a block (its board, a new block's, a part inside it) | for that block, wherever it is worked on: its own board, a page that has it |
+| a run on a page (variants, a changed page), a comment on a part outside any block | for that page; not on a block's own board (its reach is every page), not for a new page |
+| a new page's request | for the page it made |
+| words that say every page themselves ("on every page", "across the site", "everywhere", "from now on") | for the whole site |
+
+- **Nothing is generalised from one instruction.** "Always" and "never" are an emphasis, not a reach: said about one block, they stay
+  that block's. The models that write a record's words are told to keep the person's own words for how far a thing holds, and to add none.
+- **The same thing said again is one item.** In the same scope, sayings that share most of their words (`sameSaying`: half of all their
+  words, or most of the shorter one's, three at least) are one item with the newest words, a count, and the other wordings; said as a
+  preference and again as a thing ruled out counts as the same thing.
+- **Read that way everywhere**, from the records as they are (nothing stored is rewritten): the brief of a run (`briefText`: only what
+  holds for the action, each line saying where it was said), a comment's ledgers (`memory.mjs`: this page's and other pages' preferences
+  only for the same block, or said for every page), and the view (`ownPrefs`: `where`, `count`, `same`).
+- **Editing the words changes how far they hold**: a person who rewrites an item to say "on every page" has said it is general.
+- **Made the site's, an item keeps its scope**: its words gain "(for the cards block)" or "(on /pricing)", since the site's memory is
+  given to every run on the site. People with access edit it there.
 
 ## The site's memory
 
@@ -154,6 +178,13 @@ the routes `memory/site*` in `handlers.mjs`, the view "What Stardust remembers" 
   repository (`GET /repos/<org>/<site>`, `permissions.push`) and keeps the answer for the person (`access`: yes or no, and when), never the
   token. A yes holds 12 hours; a token sent again within 10 minutes of a yes is not asked about again, a no is asked about every time. Without
   the extension there is no token, so nobody changes a site's memory from there. The page's or a client's word for access is never taken.
+- **What is said of it is what was checked**: a token, never the person's account (a person who can push to a repository may hold a
+  token that cannot: one not authorised for the organisation's single sign-on, or limited to other repositories). A no keeps the reason
+  GitHub gave (`access_why`): the token reads the repository and cannot push (`no-push`), cannot see it (`not-visible`: "it may not be
+  authorised for the organisation (single sign-on), or it is limited to other repositories"), is refused (`token-refused`), or none came
+  (`no-token`: "no GitHub token given"; a call without a token also replaces an earlier token's no). `accessLine` and `noAccessText`
+  (`sitememory.mjs`) are the only words for it; the answer carries `says` and `fix` (`replace`, `add`), and the view offers **Use
+  another token** or **Give a token**, which open the extension's options at their GitHub part.
 - **Kept per site**: per repository for an Edge Delivery page (`repo:<org>/<site>`: every branch and host of it), else per the page's site.
 - **The site's items** (`site_items`): its preferences, things ruled out and rules, each in the words it was agreed in, with who made it the
   site's and when. A person with access **promotes** one of their own (`memory/site/promote {record, kind, says}`: only words they stated, in

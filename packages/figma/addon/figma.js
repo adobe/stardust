@@ -128,6 +128,22 @@
     if (!els.size) return () => {}; els.forEach((el) => el.setAttribute('data-sl-still', '')); const st = document.createElement('style'); st.dataset.slStill = '';
     st.textContent = '[data-sl-still], [data-sl-still]::before, [data-sl-still]::after { animation: none !important; transition: none !important; }'; document.head.append(st);
     return () => { st.remove(); els.forEach((el) => el.removeAttribute('data-sl-still')); }; }
+  // A part drawn scaled measures smaller than it is: a board draws a block at its node's scale, so its boxes (as drawn) came out at that
+  // scale while its styles (font sizes, paddings, radii, as written) stayed full size, and in Figma the text overlapped a part too small
+  // for it. The scale is read from the part as it is drawn at this moment (the transforms, scale and zoom of the part and of what holds
+  // it: never a constant, a board's nodes change size), and every box of the payload is put back to its true size.
+  /* SCALE-START */
+  function scaleOf(el, styleOf) { let x = 1, y = 1;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = styleOf(n); if (!cs) continue;
+      const m = /^matrix(3d)?\(([^)]+)\)$/.exec(String(cs.transform || '').trim()); if (m) { const v = m[2].split(',').map(Number); const [a, b, c, d] = m[1] ? [v[0], v[1], v[4], v[5]] : [v[0], v[1], v[2], v[3]]; x *= Math.hypot(a, b) || 1; y *= Math.hypot(c, d) || 1; }
+      const sc = String(cs.scale || '').trim(); if (sc && sc !== 'none') { const v = sc.split(/\s+/).map(Number); if (v[0] > 0) { x *= v[0]; y *= v[1] > 0 ? v[1] : v[0]; } }
+      const z = Number(cs.zoom); if (z > 0 && z !== 1) { x *= z; y *= z; } }
+    const near = (v) => (Math.abs(v - 1) < 0.004 || !(v > 0) ? 1 : v); return { x: near(x), y: near(y) }; }
+  function unscale(d, s) { if (!d || !d.root || !s || (s.x === 1 && s.y === 1)) return false;
+    const fix = (r) => { if (!r) return; r.x /= s.x; r.y /= s.y; r.width /= s.x; r.height /= s.y; delete r.quad; };
+    const visit = (n) => { fix(n.rect); for (const p of Object.values(n.pseudoElementNodes || {})) if (p) fix(p.rect); (n.childNodes || []).forEach(visit); }; visit(d.root);
+    for (const k of ['documentRect', 'viewportRect']) fix(d[k]); return true; }
+  /* SCALE-END */
   async function grab(root, rootSel, cap) { if (!(await loadCapture())) return null; const moving = still(); await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
     // ids are the only attribute the capture keeps that names an element: stamp the ones without, take them off after
     const all = [root, ...root.querySelectorAll('*')]; const stamped = []; all.forEach((el, i) => { if (!el.id) { el.id = `sl-f${i}-${cap}`; stamped.push(el); } });
@@ -142,13 +158,14 @@
       const got = new Promise((ok, no) => { cb.write = async (items) => { for (const it of items) if (it.types.includes('text/html')) html = await (await it.getType('text/html')).text(); ok(); }; setTimeout(() => no(new Error('the capture took too long')), 45000); });
       window.figma.captureForDesign({ selector: `#${CSS.escape(root.id)}` }); await got;
     } finally { delete cb.write; stamped.forEach((el) => el.removeAttribute('id')); setTimeout(() => mo.disconnect(), 6000); sweep(); moving(); }
-    const d = readPayload(html); const res = rewrite(d, cap); const map = mapOf(d, root, rootSel, byId); // after the rewrite: shapes are marked, hidden ones gone
+    const d = readPayload(html); const scale = scaleOf(root, (n) => getComputedStyle(n)); unscale(d, scale); // true sizes first: the shapes below are cut from the boxes
+    const res = rewrite(d, cap); const map = mapOf(d, root, rootSel, byId); // after the rewrite: shapes are marked, hidden ones gone
     // a transparent part shows what is behind it on the page: in Figma that is the canvas, so it takes the colour behind it
     const clear = (c) => !c || c === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(c);
     if (clear(d.root.styles?.backgroundColor)) { for (let n = root.parentElement; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (!clear(c)) { d.root.styles = { ...d.root.styles, backgroundColor: c }; break; } } }
     // stamped ids must not reach Figma's layers or the page's styles
     const unstamp = (n) => { if (n.attributes?.id?.endsWith(`-${cap}`)) delete n.attributes.id; (n.childNodes || []).forEach(unstamp); }; unstamp(d.root);
-    return { d, html, map, res }; }
+    return { d, html, map, res, scale }; }
   async function register(cap, d, html, map, label, threadId, res) {
     await post('figma/capture', { cap, url: pageUrl(), label, tree: treeOf(d.root), map, threadId: threadId || null }); if (threadId) BIND[cap] = threadId;
     load(cap, map); listen(); return { cap, html: writePayload(html, d), ...res }; }
@@ -178,9 +195,11 @@
     const caps = [cap]; list = list.length > 1 ? [{ label: label || `${list.length} parts` }] : list;
     await captured?.(); // the parts are measured: the page may change now (zoomed out beside Figma)
     let o = null; try { o = await post('figma/open', { parts: caps.map((r, i) => ({ cap: r.cap, html: r.html, label: list[i].label })) }); } catch {}
-    if (!o || o.error || !o.ready) { await toClipboard(caps[0], list[0].label).catch(() => {}); if (o?.file?.key) { const a = document.createElement('a'); a.href = `figma://file/${encodeURIComponent(o.file.key)}`; a.click(); }
-      return { caps, total: caps.length, count: 0, pasted: false, file: o?.file || null, why: o?.file ? null : o?.why || o?.error || 'Figma Desktop could not be reached' }; }
-    return { caps, total: caps.length, count: o.count ?? (o.pasted ? caps.length : 0), pasted: !!o.pasted, live: o.live !== false, beside: !!o.browserLeft, why: o.why || null }; }
+    // what the page says of it comes with the server's answer (handoff.mjs: what happened, and what to do when Figma did not take the part
+    // by itself); `copied` says whether the part is on the clipboard: this page's own write here, the server's on its Mac
+    if (!o || o.error || !o.ready) { const copied = await toClipboard(caps[0], list[0].label).then(() => true, () => false); if (o?.file?.key) { const a = document.createElement('a'); a.href = `figma://file/${encodeURIComponent(o.file.key)}`; a.click(); }
+      return { caps, total: caps.length, count: 0, pasted: false, copied, file: o?.file || null, why: o?.file ? null : o?.why || o?.error || 'Figma Desktop could not be reached', said: (copied ? o?.said : o?.saidNoCopy) || null, answered: !!o }; }
+    return { caps, total: caps.length, count: o.count ?? (o.pasted ? caps.length : 0), pasted: !!o.pasted, copied: !/clipboard/i.test(o.why || ''), live: o.live !== false, beside: !!o.browserLeft, why: o.why || null, said: o.said || null, answered: true }; }
   const open = (root, rootSel, label, threadId) => openParts([{ root, rootSel, label }], threadId);
 
   /* ---------- edits from Figma, live ---------- */
@@ -352,7 +371,7 @@
     // the boxes of elements, each from its part's box: what the plugin compares with Figma (hidden: a zero box)
     // boxes as they rest: a scroll-driven or entrance animation would shift them (measured with motion off, put back at once)
     if (a.rects) { out.rects = {}; const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
-      const r = e.el.getBoundingClientRect(), ar = an.el.getBoundingClientRect(); out.rects[x.n] = e.el.getClientRects().length ? { x: r.left - ar.left, y: r.top - ar.top, w: r.width, h: r.height } : { x: 0, y: 0, w: 0, h: 0 }; } moving(); }
+      const r = e.el.getBoundingClientRect(), ar = an.el.getBoundingClientRect(); const sc = scaleOf(an.el, (n) => getComputedStyle(n)); out.rects[x.n] = e.el.getClientRects().length ? { x: (r.left - ar.left) / sc.x, y: (r.top - ar.top) / sc.y, w: r.width / sc.x, h: r.height / sc.y } : { x: 0, y: 0, w: 0, h: 0 }; } moving(); }
     if (a.text) out.text = el.textContent; if (a.html) out.html = el.innerHTML.slice(0, 4000); if (a.src) { const im = imgIn(el); out.src = im ? im.currentSrc || im.src : getComputedStyle(el, node.pseudo).backgroundImage; if (im) out.values = { ...(out.values || {}), 'object-fit': getComputedStyle(im).objectFit }; }
     if (a.order) { const byEl = new Map(Object.entries(NODES[q.cap]).filter(([, x]) => x.kind === 'el').map(([n, x]) => [x.el, n])); out.order = [...el.children].map((c) => byEl.get(c)).filter(Boolean).join(','); }
     return out; }
@@ -399,6 +418,7 @@
   async function unremove(cap, n) { if (!NODES[cap]?.[n]) return false; apply(cap, [{ n, removed: null }]); await post('figma/edit', { cap, edits: [{ n, removed: null }] }).catch(() => {}); return true; }
   const nodeOf = (cap, n) => NODES[cap]?.[n] || null;
 
-  window.__slFigma = { open, openParts, copy, restore, reset, keepThread, fonts, unremove, nodeOf, rewrite, readPayload, dropCap, fromWall };
+  const measure = async (root) => { const g = await grab(root, '', newCap()); return g ? { d: g.d, scale: g.scale } : null; }; // for tests
+  window.__slFigma = { measure, scaleOf, unscale, open, openParts, copy, restore, reset, keepThread, fonts, unremove, nodeOf, rewrite, readPayload, dropCap, fromWall };
   restore();
 })();

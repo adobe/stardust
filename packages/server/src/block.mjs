@@ -14,6 +14,7 @@
 // reference document, which says Stardust made it), and its sample content the rows an author would write, which the canvas draws.
 import { scriptFindings } from './checks.mjs';
 import { scopeCss } from './scope.mjs';
+import { blockFindings } from './site-css.mjs';
 
 export const BLOCK_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 // names a page already gives a meaning to (EDS's own blocks and the page's frame)
@@ -68,22 +69,56 @@ export function referenceOf({ name, title, note, contract, sample }, day) {
   return `---\nid: ${name}\nversion: 0.1.0\nlifecycle: interim\nlast_updated: ${day}\n---\n\n# ${title}\n\nMade in Stardust (${day}): ${String(note || '').replace(/\s+/g, ' ').trim()}\n\n## 1. Requirements\n\n- [review] F1: ${String(note || title).replace(/\s+/g, ' ').trim()}\n\n## 2. Authoring\n\n${rows.length ? `Authoring rows: ${rows.join(' · ')}` : 'See the sample content.'}\n\n## 3. Sample content\n\n\`\`\`html\n${sample}\n\`\`\`\n`;
 }
 
+// A direction of a block (FEEDBACK F40): the block itself rewritten (its own stylesheet, module and contract, under the block's own name),
+// kept beside the block until it is chosen. While it is a draft it is a block of a name of its own (<block>-<slug>), so its rules and the
+// block's never meet on a page that draws both; saved, it goes back under the block's name, in the block's own files, on a branch of its
+// own. (A spin-off is no direction: a new block under the name the person gave it, independent from then on.)
+const reEsc = (x) => String(x).replace(/[-.]/g, '\\$&');
+// a block's class as a selector (.name, not .name-part), in CSS and in a module's selectors, from one name to another
+export const renameBlock = (text, from, to) => (from === to ? String(text || '') : String(text || '').replace(new RegExp(`\\.${reEsc(from)}(?![\\w-])`, 'g'), `.${to}`));
+// (in a module only where a selector is written, in a string: never a property read as in config.name)
+const renameInJs = (text, from, to) => (from === to ? String(text || '') : String(text || '').replace(new RegExp(`(['"\`\\s,>+~(])\\.${reEsc(from)}(?![\\w-])`, 'g'), `$1.${to}`));
+const renameRoot = (html, from, to) => String(html || '').replace(/^(\s*<div\b[^>]*?\bclass\s*=\s*["'])([^"']*)/i, (m, a, cls) => `${a}${[to, ...cls.split(/\s+/).filter((c) => c && c !== from && c !== to)].join(' ')}`);
+export const directionName = (block, slug) => `${block}-${slug}`.slice(0, 40).replace(/-+$/, '');
+// make_direction's arguments as make_block's, under the name it is drawn with. seen: the block's name as its canvas shows it (what the
+// direction's CSS names); of: the block it is a direction of (the same, or the block a direction's own canvas descends from)
+export function directionArgs(args, { seen, of = seen } = {}) { const slug = kebab(args?.slug || args?.title || '').slice(0, 24).replace(/-+$/, '');
+  if (!BLOCK_NAME.test(String(of || '')) || !BLOCK_NAME.test(String(seen || ''))) return { error: 'There is no block here to make a direction of.' };
+  if (!slug || slug === of || slug === 'default') return { error: 'The direction needs a name of its own (slug): lowercase words joined by hyphens, for what makes it different.' };
+  const name = directionName(of, slug); const sample = renameRoot(args.sample, seen, name);
+  return { slug, of, name, args: { name, title: args.title, note: args.note, css: renameBlock(args.css, seen, name), js: renameInJs(args.js, seen, name), contract: args.contract, sample } }; }
+// a direction as the block's own code, for its save: under the block's name again (its rules, its module's selectors, its contract, its
+// reference document); anything else is returned as it is
+export function directionAsBlock(made, day = new Date().toISOString().slice(0, 10)) { const of = made?.direction?.of; if (!of || !BLOCK_NAME.test(of) || !BLOCK_NAME.test(made.name || '') || made.name === of) return made;
+  const contract = { ...(made.contract || {}), name: of }; const sample = renameRoot(made.sample, made.name, of);
+  const b = { ...made, name: of, css: renameBlock(made.css, made.name, of), js: renameInJs(made.js, made.name, of), contract, sample, replaces: true };
+  b.md = referenceOf({ name: of, title: contract.title || made.title || of, note: `${made.note || ''} (the ${made.direction.slug || made.name} direction)`.trim(), contract, sample }, day); return b; }
+
 // make_block's arguments, checked: { block: { name, title, note, css, js, contract, md, sample }, findings } or { error }. taken: the site's blocks and
-// contracts a new name must not be (the block being revised, same: its own name is fine)
+// contracts a new name must not be (the block being revised, same: its own name is fine). site: what the site's own CSS gives every page
+// (site-css.mjs: its custom properties, its button, its fonts) and defined: the names a var() may use (the site's, with the design system's
+// tokens): a block that rests on a variable the site does not have, draws a button of its own or fakes a bold is refused, saying what the
+// site has instead. only: the part of the CSS that is new (a look added to a block made before), the rest left as it was.
 // A block's looks kept through a revision: the looks its contract declares (default aside) that the previous version styled and this one
 // no longer does (a revision that sent only part of the CSS), and those declared with no rule at all. { dropped: [], unstyled: [] }
 const lookNames = (contract) => (Array.isArray(contract?.looks) ? contract.looks : []).map((l) => (typeof l === 'string' ? l : l?.class || l?.name)).filter((n) => typeof n === 'string' && n && n !== 'default');
 const styles = (css, cls) => new RegExp(`\\.${cls.replace(/[-]/g, '\\-')}(?![\\w-])`).test(String(css || '').replace(/\/\*[\s\S]*?\*\//g, ''));
 export function looksKept(prev, next) { const declared = lookNames(next?.contract); const dropped = declared.filter((c) => prev && styles(prev.css, c) && !styles(next.css, c));
   return { dropped, unstyled: declared.filter((c) => !dropped.includes(c) && !styles(next?.css, c)) }; }
-export function madeBlock(args, { taken = [], same = null, prev = null, day = new Date().toISOString().slice(0, 10) } = {}) {
+export function madeBlock(args, { taken = [], same = null, prev = null, day = new Date().toISOString().slice(0, 10), site = null, defined = null, only = null } = {}) {
   const asked = String(args?.name || ''); const name = BLOCK_NAME.test(asked) && asked.length <= 40 ? asked : kebab(asked);
   if (!name) return { error: 'The block needs a name: lowercase words joined by hyphens, for what it is.' };
   if (RESERVED.has(name)) return { error: `"${name}" is a name the page already uses for something else: name the block for what it is.` };
   if (name !== same && taken.includes(name)) return { error: `The site already has a block named "${name}": name the new one for what makes it different, or change that block on its own canvas.` };
-  const note = clip(args.note, 400).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const note = clip(args.note, 800).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
   const css = scopeCss(String(args.css || ''), name); if (/<\/?script|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(css)) return { error: 'That CSS cannot be kept (a script, an expression or a binding in it). Nothing was made.' };
   const js = String(args.js || '').trim(); const why = js ? moduleFindings(js) : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
+  // on the site's design (F38): the names the site defines, its own button, the weights its fonts have
+  if (site || defined) { const names = new Set(defined || Object.keys(site?.vars || {})); for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1]);
+    const off = blockFindings({ name, css: only == null ? css : String(only), js, note }, site, { defined: names });
+    if (off.refuse.length) return { error: `The ${only == null ? 'block' : 'look'} does not fit this site yet:\n- ${off.refuse.join('\n- ')}\nNothing was made: call it again with ${only == null ? 'the whole block' : 'the look'}, these put right.` }; }
+  // (what needs nothing of the site is checked whatever could be read of it: a label that may break inside a word)
+  else { const off = blockFindings({ name, css: only == null ? css : String(only), js, note }, null, { defined: null }); if (off.refuse.length) return { error: `The ${only == null ? 'block' : 'look'} cannot be made as it is:\n- ${off.refuse.join('\n- ')}\nNothing was made: call it again with these put right.` }; }
   const sm = sampleOf(args.sample, name); if (sm.error) return { error: `${sm.error} Nothing was made.` };
   const { contract, dropped } = contractOf(args.contract, name, title);
   // a look made from another look (on the board, a variant of a direction) stays drawn with that look's classes through a revision that does

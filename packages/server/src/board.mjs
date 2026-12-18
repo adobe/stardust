@@ -58,9 +58,13 @@ const whereOf = (w) => (w && typeof w === 'object' && w.sel ? { sel: clip(w.sel,
 // it is still being read. The page that received the drop asks here, so it does not depend on the other pane's message reaching it.
 export async function entry(ctx, space, id) {
   if (!/^r_[a-z0-9]{8,24}$/.test(id)) return null; const r = await ctx.store.get(refKey(space, id)); if (!r) return null;
-  const { image, html, css, computed, behaviour, designMd, ...rest } = r; return rest;
+  const { image, parts, html, css, computed, behaviour, designMd, ...rest } = r; return { ...rest, ...(parts?.length ? { parts: parts.length } : {}) };
 }
 
+// how much of an attached file's text is kept (the rest is said to be left out: `left`, the characters not kept)
+export const FILE_TEXT = 120000;
+// how many parts a tall picture is read in, at most
+export const FILE_PARTS = 12;
 export async function save(ctx, space, body) {
   const src = body.source || {}; let host = ''; try { host = new URL(src.url).host; } catch {}
   // a drag names its reference before it is saved (the drop on the other pane already holds the id)
@@ -69,7 +73,9 @@ export async function save(ctx, space, body) {
     label: clip(body.label, 80), image: b64(body.image, 2_500_000), html: clip(body.html, 14000), behaviour: clip(body.behaviour, 1500), css: clip(body.css, 12000), computed: clip(body.computed, 3000), designMd: clip(body.designMd, 30000), box: body.box || null, where: whereOf(body.where) };
   // a file attached to one message (the card's +): kept with that message's references, not on the board, and not read
   if (body.attach) { const f = { id: ref.id, kind: 'file', at: ref.at, source: { url: '', title: clip(body.label, 200), about: '', host: '' }, label: clip(body.label, 80) || 'Attachment', mime: clip(body.mime, 80),
-    image: ref.image, url: /^https?:\/\//.test(body.url || '') ? clip(body.url, 600) : '', text: clip(body.text, 60000), pdf: b64(body.pdf, 8_000_000), thumb: b64(body.thumb, 120_000) };
+    image: ref.image, url: /^https?:\/\//.test(body.url || '') ? clip(body.url, 600) : '', text: clip(body.text, FILE_TEXT), ...(String(body.text ?? '').length > FILE_TEXT ? { left: String(body.text).length - FILE_TEXT } : {}),
+      // a picture too tall to read whole (a full-page screenshot): its parts, top to bottom, as the browser cut them (image: the whole of it, small)
+      ...((Array.isArray(body.parts) ? body.parts : []).slice(0, FILE_PARTS).map((x) => b64(x, 1_500_000)).filter(Boolean).length > 1 ? { parts: body.parts.slice(0, FILE_PARTS).map((x) => b64(x, 1_500_000)).filter(Boolean) } : {}), pdf: b64(body.pdf, 8_000_000), thumb: b64(body.thumb, 120_000) };
     if (!f.image && !f.text && !f.pdf) throw new Error('Nothing to attach.'); await ctx.store.put(refKey(space, f.id), f, ctx.keep?.upload ? { ttl: ctx.keep.upload } : undefined); return { id: f.id, kind: 'file', label: f.label, mime: f.mime, thumb: f.thumb }; }
   if (!ref.image && !ref.html && !ref.designMd) throw new Error('Nothing to save.');
   // the same thing saved again is the reference already on the board, not a second one (entries keyed before this key's version get theirs here, once)
@@ -132,15 +138,20 @@ export async function remove(ctx, space, id) { const board = (await list(ctx, sp
 
 // The references a reply carries, as message content for Stardust: each one's picture, then what it is and what makes it.
 // roles: a file's role where the creator gave its files to an output (attachments.mjs: evidence or content), said with it to the agent
-export async function pack(ctx, space, ids, max = 3, roles = null) {
+// textMax: how much of a file's text the agent is given (a new page's content files whole, as kept: its words are the page's)
+export async function pack(ctx, space, ids, max = 3, roles = null, { textMax = 30000 } = {}) {
   // a reference dropped a moment ago may still be saving on the other pane: wait for it (up to 20 s)
   const want = (ids || []).slice(0, max).map(String); let refs = [];
   for (let i = 0; i < 40; i += 1) { refs = (await Promise.all(want.map((x) => ctx.store.get(refKey(space, x))))).filter(Boolean); if (refs.length === want.length) break; await new Promise((ok) => setTimeout(ok, 500)); }
+  const img = (data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
+  // a tall picture: the whole of it small, then its parts in order, each named (part k of n), so its words can be read
+  const tall = (r, i) => [{ type: 'text', text: `Attachment ${i + 1}, "${r.label}", is a picture too tall to read whole. First the whole of it, small, for its layout; then its ${r.parts.length} parts from top to bottom, each overlapping the one before a little: read the words in the parts.` },
+    ...(r.image ? [img(r.image)] : []), ...r.parts.flatMap((x, k) => [{ type: 'text', text: `Part ${k + 1} of ${r.parts.length}${k === 0 ? ' (the top)' : k === r.parts.length - 1 ? ' (the bottom)' : ''}:` }, img(x)])];
   return { refs, content: refs.flatMap((r, i) => (r.kind === 'file' ? [
-    ...(r.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } }] : []),
+    ...(r.parts?.length ? tall(r, i) : r.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } }] : []),
     ...(r.pdf ? [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: r.pdf } }] : []),
-    { type: 'text', text: [`Attachment ${i + 1}${r.image ? ' (the picture above)' : r.pdf ? ' (the PDF above)' : ''}: "${r.label}", a file the designer attached to this message.`, roles?.[r.id] ? ROLE_TEXT[roles[r.id]] : '',
-      r.url ? `It is served at ${r.url}: use that URL to put it on the page.` : '', r.text ? `Its content:\n\`\`\`\n${clip(r.text, 30000)}\n\`\`\`` : ''].filter(Boolean).join('\n') }] : [
+    { type: 'text', text: [`Attachment ${i + 1}${r.parts?.length ? ' (the picture and its parts above)' : r.image ? ' (the picture above)' : r.pdf ? ' (the PDF above)' : ''}: "${r.label}", a file the designer attached to this message.`, roles?.[r.id] ? ROLE_TEXT[roles[r.id]] : '',
+      r.url ? `It is served at ${r.url}: use that URL to put it on the page.` : '', r.text ? `Its content${r.text.length > textMax || r.left ? ` (the file is longer: its first ${Math.min(r.text.length, textMax)} characters)` : ''}:\n\`\`\`\n${clip(r.text, textMax)}\n\`\`\`` : ''].filter(Boolean).join('\n') }] : [
     ...(r.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.image } }] : []),
     { type: 'text', text: [`Reference ${i + 1}${r.image ? ' (the picture above)' : ''}: "${r.label}", saved from ${r.source.host}${r.kind === 'style' ? ' (a whole style system)' : ''}.${r.source.about ? ` Its page says: ${r.source.about}` : ''}`,
       r.live && !r.live.miss ? `The picture is from the gallery ${r.source.host}; the HTML and CSS below are the real thing, read on the live site ${r.live.host}${r.live.section ? ` ("${r.live.section}")` : ''}.` : '',

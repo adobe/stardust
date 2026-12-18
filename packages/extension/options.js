@@ -12,6 +12,7 @@
 import { plugins } from './plugins.js';
 import * as shared from './shared/shared.mjs';
 import { siteLabel } from './gate.js';
+import { createAccess, grantOf, EDGE } from './access.js';
 const $ = (id) => document.getElementById(id);
 const clean = (v) => String(v || '').trim().replace(/\/$/, '');
 const fill = (sel, keep, chosen) => { sel.value = chosen && [...sel.options].some((o) => o.value === chosen) ? chosen : ''; };
@@ -114,8 +115,35 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });
 for (const pl of plugins) pl.options?.($('plugins'));
+// Site access (access.js): what is granted beyond the hosts the extension holds from the start, each with Remove; Edge Delivery sites given
+// with one button when they are not; any other site by its address. Chrome is asked in the click itself
+const access = createAccess({ fixed: chrome.runtime.getManifest().host_permissions || [] });
+const pill = 'padding:2px 10px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit';
+async function siteAccess(said = '') { const list = await access.list(); const box = $('granted'); box.replaceChildren(); $('grantSay').textContent = said;
+  const row = (name, says, label, act) => { const d = document.createElement('div'); d.style.cssText = 'display:flex;gap:8px;align-items:baseline;margin:3px 0'; const t = document.createElement('span'); t.style.flex = '1'; t.textContent = name;
+    if (says) { const s = document.createElement('span'); s.style.color = '#6e6e73'; s.textContent = ` ${says}`; t.append(s); } const b = document.createElement('button'); b.style.cssText = pill; b.textContent = label; b.onclick = act; d.append(t, b); box.append(d); };
+  if (!list.some((g) => g.key === 'edge' || g.every)) row('Edge Delivery sites', 'not given', 'Give access', () => { chrome.permissions.request({ origins: EDGE }).then(async (ok) => { if (ok) await access.forget('edge'); siteAccess(ok ? '' : 'Chrome did not give it (it may be forbidden here).'); }, () => siteAccess('Chrome did not give it (it may be forbidden here).')); });
+  for (const g of list) row(g.name, g.says, 'Remove', async () => { await access.remove(g.origins); siteAccess(); });
+  if (!list.length) { const p = document.createElement('p'); p.style.cssText = 'color:#6e6e73;margin:4px 0'; p.textContent = 'No other site yet.'; box.append(p); } }
+$('grantAdd').onclick = () => { const g = grantOf($('grant').value.trim()); if (!g) { $('grantSay').textContent = 'An address, as in https://www.example.com'; return; }
+  chrome.permissions.request({ origins: g.origins }).then(async (ok) => { if (ok) { await access.forget(g.key); $('grant').value = ''; } siteAccess(ok ? '' : 'Chrome did not give it (it may be forbidden here).'); }, () => siteAccess('Chrome did not give it (it may be forbidden here).')); };
+chrome.permissions.onAdded.addListener(() => siteAccess()); chrome.permissions.onRemoved.addListener(() => siteAccess()); siteAccess();
+// looking at pages (see.js): Chrome's screenshot permission, which the extension only may ask for, given or taken back here; and whether
+// pictures are always taken with it
+async function seeing() { const has = await chrome.permissions.contains({ permissions: ['debugger'] }).catch(() => false); const { seeExact } = await chrome.storage.local.get('seeExact');
+  $('seeLeave').textContent = has ? 'Stop using background tabs' : 'Allow background tabs'; $('seeSay').textContent = has ? 'Allowed: a page the hidden frames cannot show is looked at in a background tab.' : 'Not allowed: such a page is looked at on your screen, the tab kept in front.';
+  $('seeExact').checked = has && !!seeExact; $('seeExact').disabled = !has; }
+$('seeLeave').onclick = async () => { const has = await chrome.permissions.contains({ permissions: ['debugger'] }).catch(() => false);
+  if (has) { await chrome.permissions.remove({ permissions: ['debugger'] }).catch(() => {}); await chrome.storage.local.set({ seeAsked: 'no' }); await chrome.storage.local.remove('seeExact'); }
+  else { const ok = await chrome.permissions.request({ permissions: ['debugger'] }).catch(() => false); if (ok) await chrome.storage.local.remove('seeAsked'); else { await seeing(); $('seeSay').textContent = 'Chrome did not give the permission (it may be forbidden here).'; return; } }
+  seeing(); };
+$('seeExact').onchange = async () => { if ($('seeExact').checked) await chrome.storage.local.set({ seeExact: true }); else await chrome.storage.local.remove('seeExact'); };
+seeing();
 $('api').onchange = () => { const api = clean($('api').value); models(api, $('model').value, $('effort').value); auth(api); yours(); };
 $('save').onclick = async () => { const api = clean($('api').value); const model = $('model').value; const effort = $('effort').value; const board = $('board').value.trim();
+  // (a server other than the one this build was made for is a host to ask Chrome for, in this click)
+  let origin = ''; try { origin = new URL(api).origin; } catch { origin = ''; } const held = (chrome.runtime.getManifest().host_permissions || []).some((p) => p === '<all_urls>' || p === `${origin}/*`);
+  if (origin && !held && !(await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false))) { $('ok').style.color = '#d93025'; $('ok').textContent = 'Chrome did not give Stardust this server'; return; }
   if (!/^https?:\/\/[^\s/]+/.test(api)) { $('ok').style.color = '#d93025'; $('ok').textContent = 'Set the Stardust server first (http… or https…)'; $('api').focus(); return; }
   if (board && !/^[a-z0-9_-]{4,40}$/i.test(board)) { $('ok').style.color = '#d93025'; $('ok').textContent = 'That is not a board id'; return; }
   await chrome.storage.sync.set({ api, model, effort }); await chrome.storage.sync.remove('code'); if (board) await chrome.storage.local.set({ board }); $('ok').style.color = '#34a853'; $('ok').textContent = 'Saved'; auth(api); };

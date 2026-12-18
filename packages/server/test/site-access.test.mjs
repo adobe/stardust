@@ -22,7 +22,7 @@ import { recordOf } from '../src/records.mjs';
 import { contentRead, readNow, personalId, personalStore, siteKey, checkable, reachOf, reachWords, GLOBAL, READ_FRESH, READ_RECHECK } from '../src/site-access.mjs';
 import { dropSiteContent, forgetEverything } from '../src/retention.mjs';
 import { sharedKeyOk, keyFor } from '../src/optel.mjs';
-import { makeCtx, memStore, seedThread, URL_ATTEND, PID } from './helpers.mjs';
+import { makeCtx, memStore, seedThread, quiet, URL_ATTEND, PID } from './helpers.mjs';
 
 const REPO = 'example/demo'; const HOST = 'main--demo--example.aem.page';
 const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, cy: { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' },
@@ -65,7 +65,7 @@ describe('the content store\'s answer', () => {
 for (const db of [false, true]) describe(`site/access (${db ? 'with a database' : 'without one'}): asked with the token the call brings, kept as the answer only`, () => {
   test('a yes is kept and holds; asked again soon, the store is not asked; without a token, the answer kept', async () => {
     const ctx = world({ db });
-    assert.deepEqual((await as(ctx, 'ana', 'site/access')).body, { shared: false, why: 'not-checked', repo: REPO, at: null, says: 'Only you see what is kept here: Stardust could not check your access to this site.', checked: false });
+    assert.deepEqual((await as(ctx, 'ana', 'site/access')).body, { shared: false, why: 'not-checked', repo: REPO, at: null, says: 'Only you see what is kept here: your read of this site in DA has not been checked: no Adobe sign-in came with the request to check it with (sign in with the extension).', checked: false });
     const a = (await as(ctx, 'ana', 'site/access', { tok: true })).body; assert.equal(a.shared, true); assert.equal(a.checked, true); assert.equal(a.says, `Shared with the people who can read ${REPO}.`); assert.equal(ctx.asked.length, 1);
     assert.equal((await as(ctx, 'ana', 'site/access', { tok: true })).body.shared, true); assert.equal(ctx.asked.length, 1, 'a fresh yes is not asked about again');
     assert.equal((await as(ctx, 'ana', 'site/access')).body.shared, true); assert.equal((await as(ctx, 'ana', 'identify')).body.reach.shared, true, 'and every call of hers is in the shared reach');
@@ -74,7 +74,7 @@ for (const db of [false, true]) describe(`site/access (${db ? 'with a database' 
   });
   test('a no is kept, and asked again whenever a token comes; with the store down nothing is kept and a yes still holds', async () => {
     const ctx = world({ db });
-    const b = (await as(ctx, 'ben', 'site/access', { tok: true })).body; assert.equal(b.shared, false); assert.equal(b.why, 'no-read'); assert.equal(b.asked, 'forbidden'); assert.match(b.says, /cannot read example\/demo in DA/);
+    const b = (await as(ctx, 'ben', 'site/access', { tok: true })).body; assert.equal(b.shared, false); assert.equal(b.why, 'no-read'); assert.equal(b.asked, 'forbidden'); assert.match(b.says, /DA refused your Adobe sign-in for example\/demo \(403\)/); assert.doesNotMatch(b.says, /account/);
     await as(ctx, 'ben', 'site/access', { tok: true }); assert.equal(ctx.asked.length, 2, 'a no is asked again each time');
     assert.equal((await as(ctx, 'ben', 'identify')).body.reach.shared, false);
     await as(ctx, 'cy', 'site/access', { tok: true }); ctx.state.down = true; const before = ctx.asked.length;
@@ -248,13 +248,13 @@ for (const db of [false, true]) describe(`who sees a site's data (${db ? 'with a
     const rec = recordOf({ action: 'variants', step: 'save', by: 'p:U_ANA', scope: { site: HOST, page: PID, path: '/attend' }, changes: [{ what: 'Ana\'s variant', status: 'saved', on: 'variant:/attend/variants/set-1/a' }], prefs: ['No sticky bars on phones'] });
     await mem.saveRecord(PID, rec); await mem.notePage(HOST, { pid: PID, url: URL_ATTEND, name: 'Attend' }); await mem.shareRecord('repo:example/demo', rec);
     const p = await as(ctx, 'ana', 'memory/site/promote', { record: rec.id, kind: 'preference', says: 'No sticky bars on phones' }); assert.equal(p.status, 200, JSON.stringify(p.body));
-    const cy = await body(ctx, 'cy', 'memory/site'); assert.deepEqual(cy.items.map((i) => i.says), ['No sticky bars on phones']); assert.equal(cy.reach.shared, true); assert.equal(cy.site, 'repo:example/demo');
+    const cy = await body(ctx, 'cy', 'memory/site'); assert.deepEqual(cy.items.map((i) => i.says), ['No sticky bars on phones (on /attend)']); assert.equal(cy.reach.shared, true); assert.equal(cy.site, 'repo:example/demo');
     if (db) assert.equal(cy.shared.length, 1, 'what Ana saved while she had access is the site\'s');
     const ben = await body(ctx, 'ben', 'memory/site'); assert.deepEqual(ben.items, []); assert.deepEqual(ben.shared, []); assert.equal(ben.reach.shared, false); assert.equal(ben.site, 'repo:example/demo', 'named as the site');
     // installing a skill takes the right to push to the site's repository (a skill's code runs for everyone on the site): Ana has it, Cy and Ben not
     const skill = { slot: 'evidence', kind: 'browser-module', repo: 'example/skills', ref: 'def5678', label: 'Reports', files: { module: 'reports/run.js' } };
-    const list = await body(ctx, 'cy', 'skills'); assert.equal(list.can, false); assert.match(list.why, /GitHub access to example\/demo/); assert.equal((await body(ctx, 'ana', 'skills')).can, true);
-    for (const who of ['cy', 'ben']) { const r = await as(ctx, who, 'skills/install', { skill }); assert.equal(r.status, 403, who); assert.match(r.body.error, /GitHub access to example\/demo/); assert.equal((await as(ctx, who, 'skills/remove', { id: 'survey' })).status, 403); }
+    const list = await body(ctx, 'cy', 'skills'); assert.equal(list.can, false); assert.match(list.why, /needs push access to example\/demo: no GitHub token given/); assert.equal((await body(ctx, 'ana', 'skills')).can, true);
+    for (const who of ['cy', 'ben']) { const r = await as(ctx, who, 'skills/install', { skill }); assert.equal(r.status, 403, who); assert.match(r.body.error, /needs push access to example\/demo: no GitHub token given/); assert.equal((await as(ctx, who, 'skills/remove', { id: 'survey' })).status, 403); }
     const ok = await as(ctx, 'ana', 'skills/install', { skill }); assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.equal((await body(ctx, 'cy', 'skills')).skills.length, 2); assert.deepEqual((await body(ctx, 'ben', 'skills')).skills, []);
   });
   test('Ben, once he can read the site, sees what it shares, and what he kept as his own stays out of it; taken away again, he is back to his own', async () => {
@@ -299,4 +299,28 @@ describe('retention knows a person\'s own keys', () => {
     assert.ok(![...ctx.store.map.keys()].some((k) => k.endsWith(`:${me}`)), 'nothing named with his own id is left'); assert.equal((await ctx.db.prepare('SELECT COUNT(*) n FROM drafts WHERE site LIKE ?').bind(`%~${me}`).first()).n, 0);
     assert.equal(raw(ctx, 'skills:example/demo').length, 1, 'the site\'s own stays');
   });
+});
+
+// A design system a person uploads before Stardust has seen that they can read the site is kept for them alone. Their own requests read it,
+// also once their access is proven and they are in the site's shared reach, as long as the site has none shared; nobody else's do, and
+// nothing becomes shared by reading it.
+describe('a person\'s own upload of a design system', () => {
+  const FILES = { 'DESIGN.md': '---\nname: "Ana\'s"\n---\n', 'components/quote.json': JSON.stringify({ name: 'quote', title: 'Quote' }) }; const SHARED = { 'DESIGN.md': '---\nname: "The site\'s"\n---\n' };
+  test('read by that person\'s own requests and runs, before and after their access is proven; never by another person; the site\'s shared one comes first', async () => {
+    const ctx = world(); const up = (await as(ctx, 'ana', 'design/upload', { files: FILES })).body;
+    assert.equal(up.kept, 'you'); assert.match(up.says, /^Kept for you only: Stardust has not yet seen that you can read example\/demo/);
+    let st = (await as(ctx, 'ana', 'design/state')).body; assert.deepEqual([st.state, st.from, st.mine, st.name, st.contracts], ['read', 'upload', true, 'Ana\'s', 1]);
+    await arrive(ctx, ['ana', 'cy']); // both are now seen to read the site: their requests are in its shared reach
+    st = (await as(ctx, 'ana', 'design/state')).body; assert.deepEqual([st.state, st.from, st.mine, st.name, !!st.upload], ['read', 'upload', true, 'Ana\'s', true], 'hers, read by her own request in the shared reach');
+    const cy = (await as(ctx, 'cy', 'design/state')).body; assert.deepEqual([cy.state, cy.mine, cy.upload], ['no-source', undefined, null], 'not by another person');
+    assert.equal(raw(ctx, 'designup:example/demo'), null, 'nothing of hers is in the site\'s shared store'); { const keys = [...ctx.store.map.keys()].filter((k) => /design/.test(k)); assert.ok(keys.length >= 2 && keys.every((k) => /me~/.test(k)), `nor its parsed copy: every key of it is hers (${keys.join(', ')})`); }
+    // her run reads it: the run's document names her store; another person's run has no design system
+    const host = engineHost(ctx.store); const calls = []; const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: calls.length, sub: calls.length }); return { convId: calls.length, subId: calls.length }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'A page.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    for (const who of ['ana', 'cy']) await quiet(async () => { const r = await as(ctx, who, 'page/new', { intent: 'a page', path: `/about/${who}` }); for await (const x of r.stream) void x; });
+    const [a, c] = calls.map((x) => x.doc); assert.ok(a.packKey && a.packMe, 'her run is given her design system'); assert.equal((await host.pack(a)).components.quote.contract.title, 'Quote'); assert.deepEqual(a.blockList.map((b) => b.name), ['quote']);
+    assert.deepEqual([c.packKey, c.packMe, await host.pack(c)], [null, undefined, null]);
+    // the site's shared one, once someone seen to read the site uploads it, comes first for everyone
+    const shared = (await as(ctx, 'cy', 'design/upload', { files: SHARED })).body; assert.equal(shared.kept, 'site'); assert.equal(shared.says, 'Kept for everyone who can read example/demo.');
+    st = (await as(ctx, 'ana', 'design/state')).body; assert.deepEqual([st.name, st.mine], ['The site\'s', undefined]); assert.equal((await as(ctx, 'cy', 'design/state')).body.name, 'The site\'s'); });
 });

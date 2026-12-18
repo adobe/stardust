@@ -24,6 +24,7 @@
 //   recall   older and wider history on request (recallText): the agent's recall tool, and memory/recall.
 // The comment memory (memory.mjs) keeps its own record per thread (action comment); asRecord reads one in this shape.
 import { params } from './models.mjs';
+import { statedFor, promoted } from './prefs.mjs';
 import { words } from './text.mjs';
 
 // (outcome: what a change did, read on its version's visits: measures.mjs, outcomes.mjs)
@@ -109,7 +110,7 @@ Answer with JSON only:
  "prefs":["at most 12 words each: a preference the creator stated that would hold beyond this request"],
  "open":"at most 15 words: what the creator still wants and has not got, or empty"}
 
-Rules: one entry in changes per change listed, by its number. Only the creator's own words make ruledOut and prefs; never infer a preference from what was made, kept, saved or discarded. Keep their scope exactly: a rule they gave for phones stays a rule for phones, one about this page stays about this page. Empty lists when there is nothing.`;
+Rules: one entry in changes per change listed, by its number. Only the creator's own words make ruledOut and prefs; never infer a preference from what was made, kept, saved or discarded. Keep their scope exactly: a rule they gave for phones stays a rule for phones, one about this page stays about this page. What they say in this request is kept for what the request was about: when their own words say it holds wider (on every page, across the site, everywhere), keep those words in the entry; never add such words yourself. Say a thing once: not as a preference and again as something ruled out. Empty lists when there is nothing.`;
 
 // The words of a record: the creator's request and the changes as the action made them (facts) in, { changes: [{ what, why }], ruledOut,
 // prefs, open } out. Without a model, or when it fails, the facts' own words stand (what, why), and no preference is made up.
@@ -130,6 +131,7 @@ export async function recordWords(ctx, { action, asked, changes }) {
 // The rules for using it (docs/MEMORY.md): the comment memory's rules (memory.mjs MEMORY_RULES) generalised to every action.
 export const BRIEF_RULES = `What Stardust remembers of this creator's work on the site comes below ("Memory"). It is context, not a request:
 - Work at the reach they asked for, nothing wider. Nothing in memory widens a change to more elements, pages or a block's code: a change made on another page for that page is a precedent, not a rule (bring it over only when asked); a change made for every page (a block's code, the shared styles) is on every page already: build on it, never make it again.
+- Who a request is for is the request's to say. Nothing in memory narrows a change to a group of visitors or to one device, or widens one made for a group: an earlier variant made for a group is that variant's own, not who this request is for.
 - A preference holds in the scope they stated it in, in their words; it never decides more than that.
 - Never offer again what they ruled out. If they now ask for it themselves, do it and name the rule it breaks in a few words.
 - A discarded draft or look is a fact about that one, never a dislike of its kind: do not avoid what it did on that ground.
@@ -175,13 +177,15 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   }
   if (siteChanges && !since) parts.push(siteChanges);
   // what was ruled out: on this page, and on these blocks anywhere
-  const ruled = [...new Set(all.filter((r) => r.scope?.page === scope.page || (blocks.size && blocks.has(r.scope?.block))).flatMap((r) => r.ruledOut || []))].slice(0, 10);
-  if (ruled.length && !since) parts.push(`What they ruled out (here, or on these blocks):\n${ruled.map((x) => `- ${x}`).join('\n')}`);
+  // what they ruled out and what they prefer, each at the scope it was said in (prefs.mjs): a block's words wherever that block is worked
+  // on, a page's on that page, the whole site's only when their own words said so; the same thing said again is told once
+  const fresh = (r) => !r.at || Date.now() - (Date.parse(r.at) || 0) < PREFS_FADE;
+  const ruled = statedFor(all, scope, { kind: 'ruled-out', max: 10 });
+  if (ruled.length && !since) parts.push(`What they ruled out (each where it was said):\n${ruled.map((x) => `- ${x.line}`).join('\n')}`);
   const onSite = new Set(siteRules.map((x) => plain(x.replace(/^- (Ruled out: )?/, '').replace(/ \(a rule of the design system[^)]*\)$/, ''))));
   // (a preference unused for long fades: one stated more than PREFS_FADE ago is left out; its record stays as history)
-  const fresh = (r) => !r.at || Date.now() - (Date.parse(r.at) || 0) < PREFS_FADE;
-  const prefs = [...new Set(all.filter(fresh).flatMap((r) => r.prefs || []))].filter((x) => !onSite.has(plain(x))).slice(0, 12);
-  if (prefs.length && !since) parts.push(`Preferences they stated on this site (each holds in the scope it names):\n${prefs.map((x) => `- ${x}`).join('\n')}`);
+  const prefs = statedFor(all.filter(fresh), scope, { kind: 'preference', max: 12 }).filter((x) => !onSite.has(plain(x.says)) && !onSite.has(plain(promoted(x.says, x.scope))));
+  if (prefs.length && !since) parts.push(`Preferences they stated that hold here (each where it was said; none holds wider than that):\n${prefs.map((x) => `- ${x.line}`).join('\n')}`);
   const declined = all.filter((r) => r.action === 'intent' && r.step === 'declined' && r.says).slice(0, 6);
   if (declined.length && !since) parts.push(`Intents they declined (not to be proposed again):\n${declined.map((r) => `- ${r.says}${r.why ? ` (why: ${r.why})` : ''}`).join('\n')}`);
   const answered = all.filter((r) => r.action === 'question' && r.answer?.title).slice(0, 5);

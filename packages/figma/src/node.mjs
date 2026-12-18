@@ -47,8 +47,10 @@ export function figmaNodeRoutes({ guard = null, env = process.env, pluginName = 
       return J(res, r.error ? 500 : 200, r.error ? r : { ...r, url: `http://localhost:${port}/figma/fonts/${id}.zip` }); }
     if (p.startsWith('/figma/fonts/')) return F(req, res, path.join(FONTS, path.basename(p)));
     // the comment card's Figma tool: this Mac puts the part on the clipboard and pastes it into Figma Desktop
-    if (p === '/api/figma/open' && req.method === 'POST') { const body = await readBody(req); const { openInFigma } = await import('./desktop.mjs'); const { pluginState, preparePlugin, waitLinked } = await import('./figma.mjs');
-      try { return J(res, 200, await openInFigma(body, { plugin: pluginState(), prepare: preparePlugin, waitLinked })); } catch (e) { return J(res, 500, { error: String(e?.message || e).slice(0, 300) }); } }
+    // (its answer carries what the page says of it: what happened and, when Figma did not take the part by itself, what to do: handoff.mjs)
+    if (p === '/api/figma/open' && req.method === 'POST') { const body = await readBody(req); const { openInFigma, pluginName } = await import('./desktop.mjs'); const { pluginState, preparePlugin, waitLinked } = await import('./figma.mjs'); const { handoffBoth } = await import('./handoff.mjs');
+      const parts = (Array.isArray(body.parts) ? body.parts : [body]).length; const told = (r) => ({ ...r, ...handoffBoth(r, { parts, pluginName: pluginName(), local: true }) });
+      try { return J(res, 200, told(await openInFigma(body, { plugin: pluginState(), prepare: preparePlugin, waitLinked }))); } catch (e) { const error = String(e?.message || e).slice(0, 300); return J(res, 500, told({ error, ready: true, pasted: false, plugin: !!pluginState(), why: error })); } }
     // new plugin code: close the running plugin and start it again
     if (p === '/api/figma/plugin/restart' && req.method === 'POST') { const { restartPlugin } = await import('./desktop.mjs'); const { pluginState } = await import('./figma.mjs'); return J(res, 200, await restartPlugin({ plugin: pluginState(), pluginState })); }
     return false; };

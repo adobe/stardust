@@ -14,14 +14,15 @@
 //              words with figures or evidence), content (quoted words, a pasted table, files given as content), constraints (keep, never,
 //              without…), and the signals the rules read (a count, the outputs it names, a path, links, a question, two competing intents).
 //   decide     the written rules (RULES, in order: the first that applies decides): act on the output that is clear (an element, a changed
-//              page, variants, a new page, a block, the design system, or an answer), saying what was assumed; or ask one question with
+//              page, variants, a new page, a block, the design system, an answer, or one of Stardust's own tools the request names: the
+//              part handed to Figma is the Figma tool's, never a thing the model says it cannot do), saying what was assumed; or ask one question with
 //              options, the likely one first, only when the decision is the creator's (competing intents, exploring or changing, where a new
 //              page goes) or something cannot be read. Never about the reach: the reach is the one the creator pointed at or named.
 //   memory     a question answered before is not asked again (the same key: the kind of question where it was asked); its answer is
 //              assumed and said. Questions and answers are records (records.mjs, action question).
 // The entry points are shortcuts, not gates: where the input came from (scope.where) is where the rules start, never where they stop.
 
-export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system'];
+export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'tool'];
 export const WHERE = ['page', 'board-page', 'board-block', 'board-system', 'comment'];
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
@@ -69,6 +70,34 @@ export function readInput({ text = '', refs = [] } = {}) {
   return { text: t, parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals };
 }
 
+// ---------- a request for one of Stardust's own tools ----------
+// The tools a part of the page is handed to (ctx.tools: [{ id, name }], the ones this Stardust has: its add-ons name them; Figma is the
+// open-source one). A request that asks to go on in such a tool ("adjust in figma", "open this in Figma", "figma", "can I edit it in
+// Figma?") is that tool's, said or done by the overlay; a request that only speaks of the tool (a file or a design from it to follow, a
+// link to it, something to copy "from" it or to make "like" it) is a change as any other.
+const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// working on it there (in, with, using the tool), or taking it there (to, into the tool)
+const WORK_VERB = '(?:open|adjust|edit|tweak|refine|polish|fine-?tune|tune|change|fix|redo|continue|finish|work(?:ing)? on|do|design)';
+const MOVE_VERB = '(?:open|take|send|export|copy|paste|move|bring|push|hand(?: (?:it|this|that)(?: part)? (?:off|over))?|go|switch|jump|get)';
+const HAND_LEAD = "(?:please\\s+|ok(?:ay)?,?\\s+|now\\s+|then\\s+)*(?:(?:can|could|would|will|may|shall|should) (?:you|i|we)\\s+|how (?:do|can|could|would) (?:i|we|you)\\s+|let me\\s+|let'?s\\s+|i(?:'d| would) (?:like|love|prefer) to\\s+|i(?:'ll| will| want to| need to| wanna)\\s+|i'?m going to\\s+)?(?:just\\s+|rather\\s+|quickly\\s+)?";
+// what may follow the tool's name in such a request: its end, or a reason or a politeness (never more of a sentence about the tool)
+const HAND_END = "(?=\\s*(?:$|[.,;:!?]|\\b(?:so|and|to|for|instead|please|now|then|because|where|when|myself|directly|first)\\b))";
+export function toolAsked(text, tools = []) {
+  // (words in quotes are content to put on the page, not a request)
+  const t = String(text || '').replace(/["“][^"”]*["”]|‘[^’]*’/g, ' ').replace(/\s+/g, ' ').trim(); if (!t || t.length > 200) return null;
+  for (const tool of (Array.isArray(tools) ? tools : []).slice(0, 8)) { const n = esc(tool?.name || ''); if (!n || !tool.id) continue; const N = `(?:the\\s+)?${n}(?:\\s+(?:tool|app|plugin|plug-in|desktop|button))?`;
+    if (!new RegExp(`\\b${n}\\b`, 'i').test(t)) continue;
+    // spoken of, not asked for: something from it, like it, a file or a link of it, to match it
+    if (new RegExp(`\\b(?:from|like|as in|match(?:es|ing)?|follow(?:s|ing)?|per|according to|based on)\\s+(?:(?:the|my|our|this|that|a)\\s+)?(?:[a-z-]+\\s+){0,2}${n}\\b|\\b${n}\\s+(?:file|design|designs|mock-?ups?|mocks?|frames?|links?|comps?|exports?|screenshots?|tokens?|variables|library|styles?|specs?|prototype)\\b|${n}\\.com|https?://`, 'i').test(t)) continue;
+    // the tool alone ("figma", "in figma please", "use Figma", "to Figma"), or a verb of working on it there ("adjust in figma", "open this in Figma")
+    const alone = new RegExp(`^(?:please\\s+)?(?:(?:in|into|to|with|via|use|using|try|open|launch|start)\\s+)?${N}(?:\\s+(?:please|instead|now|then|here|for this|for that))*[\\s.!?]*$`, 'i');
+    const work = new RegExp(`^${HAND_LEAD}${WORK_VERB}\\b[^.?!]{0,70}?\\b(?:in|inside|with|using|via)\\s+${N}${HAND_END}`, 'i');
+    const move = new RegExp(`^${HAND_LEAD}${MOVE_VERB}\\b[^.?!]{0,70}?\\b(?:to|into|over to|in|inside)\\s+${N}${HAND_END}`, 'i');
+    if (alone.test(t) || work.test(t) || move.test(t)) return { id: String(tool.id).slice(0, 30), name: String(tool.name).slice(0, 30) }; }
+  return null; }
+// the tools this request may name: the caller's (the overlay's add-ons), checked; none given, none
+export const toolsOf = (list) => (Array.isArray(list) ? list : []).filter((x) => x && /^[a-z0-9-]{1,30}$/.test(x.id || '') && /^[A-Za-z0-9][A-Za-z0-9 .+-]{0,29}$/.test(x.name || '')).slice(0, 8).map((x) => ({ id: x.id, name: x.name }));
+
 // ---------- the rules ----------
 // a new page's path from the request's words ("a page for the spring campaign" → /spring-campaign), under the page it was asked on
 export const slugOf = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\b(a|an|the|new|landing|page|for|about|our|of|make|create|build|add|write|me|with|on)\b/g, ' ').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 5).join('-') || 'new-page';
@@ -83,6 +112,8 @@ const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(
 // The rules, in order; each { id, when(input, scope, ctx) → bool, then(input, scope, ctx) → { act } | { ask } }. ctx: { unread: [paths the site
 // does not have], base: the page's path }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
 export const RULES = [
+  { id: 'tool', says: 'One of Stardust\'s own tools asked for by name (go on in Figma): that tool, opened on the part or pointed to; never left to the model, which has no such tool.',
+    when: (i, s, c) => !!toolAsked(i.text, c.tools), then: (i, s, c) => { const t = toolAsked(i.text, c.tools); return act('tool', i, s, { tool: t.id, name: t.name }); } },
   { id: 'define', says: 'Asked what to improve, or data brought with no intent: the opportunities its findings show, for the creator to choose from.',
     when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'board-system' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
   { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',

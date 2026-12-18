@@ -18,7 +18,7 @@ import { pageTypesOf, blocksByPage } from '../src/pagetypes.mjs';
 import { readInput, decide } from '../src/intake.mjs';
 import { readUsage, usageRecordCheck } from '../src/usage.mjs';
 import { applyChange } from '../src/draft.mjs';
-import { makeCtx, post } from './helpers.mjs';
+import { makeCtx, post, wordsOf } from './helpers.mjs';
 
 const WHERE = { hero: ['/', '/about', '/products/a', '/products/b'], cards: ['/', '/products/a', '/products/b', '/news/x'], columns: ['/about'], quote: ['/news/x', '/news/y'] };
 const CONTENT = ['/', '/about', '/products/a', '/products/b', '/news/x', '/news/y'].map((path) => ({ path, title: path === '/about' ? 'About us | Acme' : '' }));
@@ -62,8 +62,8 @@ describe('a request in the project', () => {
     const llm = { messages: { async create(o) { calls.push(o); return { content: [{ type: 'text', text: JSON.stringify(answer) }] }; } } }; const ctx = makeCtx({ llm });
     await post(ctx, 'design/upload', { url: URL, files: FILES }); const id = (await post(ctx, 'design/draft/new', { url: URL, name: 'Warmer' })).body.draft.id;
     const r = (await post(ctx, 'design/draft/ask', { url: URL, id, text: 'a deeper red; cards are flat' })).body;
-    assert.deepEqual([r.changed, r.draft.version, r.say], [true, 2, 'A deeper red, and flat cards as a rule.']); assert.match(r.cssText, /--color-brand: #a30000/); assert.match(r.files['DESIGN.md'], /- Cards are flat/);
-    assert.match(calls[0].messages[0].content, /color\.brand \(color, --color-brand\): #c00000[\s\S]*The designer asks:\na deeper red; cards are flat/);
+    assert.deepEqual([r.changed, r.draft.version], [true, 2]); assert.equal(r.say, "A deeper red, and flat cards as a rule. The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."); // (a made-up site serves none) assert.match(r.cssText, /--color-brand: #a30000/); assert.match(r.files['DESIGN.md'], /- Cards are flat/);
+    assert.match(wordsOf(calls[0].messages[0].content), /color\.brand \(color, --color-brand\): #c00000[\s\S]*The designer asks:\na deeper red; cards are flat/);
     answer = { say: 'Which red: the buttons\' or the headings\'?', changes: [] }; const q = (await post(ctx, 'design/draft/ask', { url: URL, id, text: 'change the red' })).body; assert.deepEqual([q.changed, q.draft.version], [false, 2]);
     answer = { say: 'x', changes: [{ token: 'nope.x', value: '1' }] }; const bad = (await post(ctx, 'design/draft/ask', { url: URL, id, text: 'x' })).body; assert.match(bad.say, /could not be written: there is no token nope\.x/);
     assert.equal((await post(ctx, 'design/draft/ask', { url: URL, id, text: '' })).status, 400); assert.equal((await post(makeCtx({}), 'design/draft/ask', { url: URL, id, text: 'x' })).status, 503);

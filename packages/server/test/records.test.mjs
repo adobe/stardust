@@ -126,10 +126,12 @@ describe('records for every action: a new page', () => {
     assert.equal(now.get('page:/about/team'), 'saved'); assert.equal(now.get('page:/careers'), 'discarded');
     const run = recs.find((r) => r.action === 'new-page' && r.step === 'run' && r.scope.path === '/about/team'); assert.equal(run.changes[0].what, 'a team page with placeholders for names'); assert.deepEqual(run.prefs, ['no stock photos of people']); assert.equal(run.scope.from, '/attend');
     assert.ok(recs.some((r) => r.action === 'intent' && r.says === 'a careers page'));
-    // the next new page's brief: the new pages made before on this site, where each stands, and the preference as stated
+    // the next new page's brief: the new pages made before on this site and where each stands. What was said for that one page is not
+    // carried to the next (it was one request's: prefs.mjs); work on that page itself is told it
     const brief = (await post(ctx, 'memory/brief', { action: 'new-page', path: '/about/history' })).body.brief;
     assert.match(brief, /New pages made before on this site, where each stands now:/); assert.match(brief, /a team page with placeholders for names \(page\), on \/about\/team: saved/); assert.match(brief, /on \/careers: discarded/);
-    assert.match(brief, /- no stock photos of people/); });
+    assert.doesNotMatch(brief, /no stock photos of people/);
+    const there = briefText({ scope: { reach: 'page', page: 'u_main_demo_example_aem_page_about_team', path: '/about/team', blocks: [] }, records: recs, rules: false }); assert.match(there, /- no stock photos of people \(said for the page \/about\/team\)/); });
 });
 
 describe('records for every action: a block\'s board', () => {
@@ -170,11 +172,11 @@ describe('the memory brief: filtered by scope and reach, never widening a change
     assert.match(b, /for every page: the cards block's code: rounder cards/);
     assert.doesNotMatch(b, /students first/, 'another page\'s variant made for that page is not in this page\'s brief (recall has it)');
     assert.doesNotMatch(b, /slim footer|social icons/, 'a block this page does not have stays out');
-    assert.match(b, /Preferences they stated on this site \(each holds in the scope it names\):\n- on phones, short headings\n- never sticky bars/);
+    assert.match(b, /Preferences they stated that hold here \(each where it was said; none holds wider than that\):\n- on phones, short headings \(said for the page \/attend\)\n- never sticky bars \(said for the cards block\)/);
     assert.match(BRIEF_RULES, /Nothing in memory widens a change/); });
   test('a block\'s board: the block\'s history across the site, its ruled-out, never other blocks\' or other pages\' variants', () => {
     const b = briefText({ scope: { reach: 'block', page: PID, blocks: ['footer'] }, records: RECORDS() });
-    assert.match(b, /The footer block's history across the site:\n- a slim footer \(design\), on \/other: made, a draft/); assert.match(b, /What they ruled out \(here, or on these blocks\):\n- no social icons in the footer/);
+    assert.match(b, /The footer block's history across the site:\n- a slim footer \(design\), on \/other: made, a draft/); assert.match(b, /What they ruled out \(each where it was said\):\n- no social icons in the footer \(said for the footer block\)/); assert.doesNotMatch(b, /short headings|sticky bars/, 'a page\'s words and another block\'s stay out of this block\'s board');
     assert.doesNotMatch(b, /members first|students first|timeline/); });
   test('nothing remembered, no brief; a comment\'s part has no second set of rules', () => {
     assert.equal(briefText({ scope: { reach: 'page', page: PID }, records: [] }), '');

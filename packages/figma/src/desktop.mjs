@@ -111,7 +111,7 @@ async function paste(checked) {
 // The plugin isn't running (closed, or its file reopened): Plugins → Development → <its name> starts it, and it links
 // the parts already on the canvas, so the edits reach the page.
 // the plugin's name in Figma's menus: its manifest's "name" (figmaNodeRoutes({ pluginName }))
-let PLUGIN_NAME = 'Stardust'; export const setPluginName = (n) => { if (n) PLUGIN_NAME = String(n); };
+let PLUGIN_NAME = 'Stardust'; export const setPluginName = (n) => { if (n) PLUGIN_NAME = String(n); }; export const pluginName = () => PLUGIN_NAME;
 async function startPlugin() { const r = await jxa(`Application('System Events').processes['Figma'].menuBars[0].menuBarItems['Plugins'].menus[0].menuItems['Development'].menus[0].menuItems[${JSON.stringify(PLUGIN_NAME)}].click(); 'ok'`); return r.ok && r.out === 'ok'; }
 
 // New plugin code: the running plugin closes itself (or, without that command yet, the file's link reloads the file, which

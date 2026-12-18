@@ -40,9 +40,51 @@ export const BLOCKS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><ti
 <div class="section"><div class="teaser-wrapper"><div class="teaser wide block" data-block-name="teaser" data-block-status="loaded"><h2>A wide teaser</h2><p>Its words.</p></div></div></div>
 <div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
 </main><footer></footer></body></html>`;
+// /eds: a page as an Edge Delivery site serves it, before its code has run: its sections and blocks are decorated in the browser by the
+// site's own scripts (/eds-site/scripts/scripts.js and aem.js, written here after the boilerplate's shape), each block's stylesheet and
+// script asked for then (/eds-site/blocks/<name>/<name>.css, .js) and the block marked "loaded" whether or not they came, as the
+// boilerplate does. /eds-site/refuse?css=N&js=N[&skip=K][&only=<text>]: the next N requests for the cards block's stylesheet or script
+// are refused (a 503, after letting K through; only those whose asking page's address holds <text>), as a host asked for much at once
+// does: a block left on the page without its styles (FEEDBACK F45)
+export const EDS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Edge</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px}</style><script type="module" src="/eds-site/scripts/scripts.js"></script></head><body><header></header><main>
+<div><div class="hero"><div><div><h1>An opening</h1><p>Its words.</p></div></div></div></div>
+<div><div class="cards"><div><div><h3>One</h3><p>The first card.</p></div></div><div><div><h3>Two</h3><p>The second card.</p></div></div><div><div><h3>Three</h3><p>The third card.</p></div></div></div></div>
+<div><p>A closing paragraph.</p></div>
+</main><footer></footer></body></html>`;
+const EDS_FILES = { '/eds-site/scripts/aem.js': `window.hlx = window.hlx || { codeBasePath: '/eds-site' };
+export function loadCSS(href) { return new Promise((resolve, reject) => { if (document.querySelector('head > link[href="' + href + '"]')) { resolve(); return; } const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = href; link.onload = resolve; link.onerror = reject; document.head.append(link); }); }
+export function decorateSections(main) { main.querySelectorAll(':scope > div:not([data-section-status])').forEach((section) => { [...section.children].forEach((el) => { const w = document.createElement('div'); w.className = el.localName === 'div' ? '' : 'default-content-wrapper'; el.replaceWith(w); w.append(el); }); section.classList.add('section'); section.dataset.sectionStatus = 'initialized'; }); }
+export function decorateBlock(block) { const name = block.classList[0]; if (!name || block.dataset.blockStatus) return; block.classList.add('block'); block.dataset.blockName = name; block.dataset.blockStatus = 'initialized'; block.parentElement.classList.add(name + '-wrapper'); }
+export function decorateBlocks(main) { main.querySelectorAll('div.section > div > div[class]').forEach(decorateBlock); }
+export async function loadBlock(block) { const status = block.dataset.blockStatus; if (status === 'loading' || status === 'loaded') return block; block.dataset.blockStatus = 'loading'; const name = block.dataset.blockName;
+  try { const css = loadCSS(window.hlx.codeBasePath + '/blocks/' + name + '/' + name + '.css');
+    const js = (async () => { try { const mod = await import(window.hlx.codeBasePath + '/blocks/' + name + '/' + name + '.js'); if (mod.default) await mod.default(block); } catch (e) { console.log('failed to load module for ' + name, e); } })();
+    await Promise.all([css, js]); } catch (e) { console.log('failed to load block ' + name, e); }
+  block.dataset.blockStatus = 'loaded'; return block; }
+export async function loadSections(main) { for (const section of main.querySelectorAll('div.section')) { if (section.dataset.sectionStatus === 'loaded') continue; section.dataset.sectionStatus = 'loading'; for (const b of section.querySelectorAll('div.block')) await loadBlock(b); section.dataset.sectionStatus = 'loaded'; } }
+`, '/eds-site/scripts/scripts.js': `import { decorateSections, decorateBlocks, loadSections } from './aem.js';
+export function decorateMain(main) { decorateSections(main); decorateBlocks(main); }
+const main = document.querySelector('main'); if (main) { decorateMain(main); loadSections(main); }
+`, '/eds-site/blocks/hero/hero.css': '.hero{padding:48px;background:rgb(20,26,51);color:rgb(255,255,255)}', '/eds-site/blocks/hero/hero.js': 'export default function decorate(block) { block.dataset.decorated = "1"; }',
+  '/eds-site/blocks/cards/cards.css': '.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.cards>div{padding:24px;background:rgb(255,255,255);box-shadow:0 0 0 1px rgb(200,204,220)}',
+  '/eds-site/blocks/cards/cards.js': 'export default function decorate(block) { block.dataset.decorated = "1"; [...block.children].forEach((c) => c.classList.add("cards-card")); }' };
+const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
+  // /walled: the same page behind a wall that lets a tab in and answers any frame with its sign-in (as a login whose cookie a frame of
+  // another site's page does not carry)
+  if (url.pathname === '/walled') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(req.headers['sec-fetch-dest'] === 'iframe' ? '<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body><form><input name="user"><button>Sign in</button></form></body></html>' : BLOCKS_PAGE); return true; }
+  // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
+  if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
+  if (url.pathname === '/eds') { asked.push(Date.now()); if (asked.length > 50) asked.shift(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
+  if (url.pathname === '/eds-site/refuse' && url.searchParams.has('peek')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
+  if (url.pathname === '/eds-site/refuse') { Object.assign(refuse, { css: Number(url.searchParams.get('css')) || 0, js: Number(url.searchParams.get('js')) || 0, skip: Number(url.searchParams.get('skip')) || 0, only: url.searchParams.get('only') || '', crowd: Number(url.searchParams.get('crowd')) || 0, refused: 0 }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
+  if (Object.hasOwn(EDS_FILES, url.pathname)) { const kind = url.pathname.endsWith('.css') ? 'css' : 'js';
+    // (crowd=N: a host asked for more than N of its pages within a moment refuses a block's files, as a host asked for much at once does)
+    if (refuse.crowd && /\/blocks\/cards\//.test(url.pathname) && asked.filter((t) => Date.now() - t < 300).length > refuse.crowd) { refuse.refused += 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; }
+    if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
+    res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there

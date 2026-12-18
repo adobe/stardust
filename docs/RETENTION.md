@@ -92,7 +92,7 @@ the person's own access, and only that access removes them.
 The list holds only what the server itself knows to be the place. When a write is recorded (`variants/written`, `page/written`,
 `block/written`), an address is kept only when it is on the request's own site (the same organisation and site, any branch or host) and
 at the document the server names: a variant's own path, the new page's path as its thread planned it, a version's place as derived from
-its name and the page (`/<slug>/…`, the branch `sl-<slug>`). A branch is kept only when it is named as Stardust names its own (`sl-…`), a
+its name and the page (`/drafts/stardust/<page path>/versions/<slug>`, or `/<slug>/…` for one written before; the branch `sl-<slug>`). A branch is kept only when it is named as Stardust names its own (`sl-…`), a
 pull request only when it is of the site's repository. Anything else is refused (400, "nothing was recorded") and nothing of that call
 is kept. `memory/written` applies the same test again when it lists: a record that holds an address on another site, or at another path
 than its set, thread or version names, is left out, so it is never offered for removal.
