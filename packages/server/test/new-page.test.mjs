@@ -106,6 +106,15 @@ describe('the route lists the site\'s blocks itself', () => {
     assert.match(r.text, /ready: 2 sections, blocks: hero-wide, jump-nav/); });
 });
 
+describe('a test server can keep a page out of a run\'s reach', () => {
+  test('with SL_TEST_HIDE=1 the paths kept under test:hidden are answered as not there; without it nothing is hidden', async () => {
+    const seed = { 'test:hidden': ['/products/secret'] }; const got = []; const get = async (u) => { got.push(String(u)); return new Response('<div><p>the page</p></div>', { status: 200 }); };
+    const hid = engineHost(makeCtx({ seed }).store, { SL_TEST_HIDE: '1' }, { fetch: get }); const doc = { url: URL_ATTEND, pageId: PID, space: '' };
+    assert.equal(await hid.site(doc, '/products/secret'), 'Nothing at /products/secret (HTTP 404).'); assert.equal(await hid.site(doc, '/products/secret.html'), 'Nothing at /products/secret.html (HTTP 404).'); assert.deepEqual(got, []);
+    assert.match(await hid.site(doc, '/products/other'), /The content of \/products\/other as authored/); assert.equal(got.length, 1);
+    const open = engineHost(makeCtx({ seed }).store, {}, { fetch: get }); assert.match(await open.site(doc, '/products/secret'), /The content of \/products\/secret as authored/); });
+});
+
 describe('a new page is a draft until it is saved', () => {
   const made = () => ({ ...thread(), entries: [...thread().entries,
     { id: 'e_b', author: 'stardust', text: 'a block', at: 'x', proposal: { id: 'p_b', block: { name: 'team-grid', title: 'Team grid', note: 'n', js: 'export default function decorate() {}', contract: '{}', md: '# Team grid' }, ops: [{ op: 'style', css: '.team-grid { display: grid; }' }] } },

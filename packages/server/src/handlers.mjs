@@ -519,6 +519,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   // what the site serves (C2): an index as its columns and first rows, or a page's authored content; on the page's own origin only
   const site = async (doc, path) => { let origin; try { origin = new URL(doc.url).origin; } catch { return 'The page has no address to read the site from.'; }
     const p = String(path || ''); if (!/^\/(?!\/)[^\s]*$/.test(p) || /[<>"']/.test(p)) return 'A path on the site, starting with /.';
+    // (a test server only, SL_TEST_HIDE=1: the paths kept in its store under test:hidden are answered as not there, so a measurement can
+    // keep a page out of a run's reach: a page rebuilt from its own text must not be read back from the site)
+    if (env?.SL_TEST_HIDE === '1') { const hid = await store.get('test:hidden').catch(() => null); const key = (x) => String(x || '').replace(/\.(plain\.)?html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1'); if (Array.isArray(hid) && hid.map(key).includes(key(p))) return `Nothing at ${p} (HTTP 404).`; }
     const json = /\.json(\?|$)/.test(p); const u = new URL(json ? p : `${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`, origin); if (u.origin !== origin) return 'Only the site\'s own paths.';
     if (json && !u.searchParams.has('limit')) u.searchParams.set('limit', '500');
     let r; try { r = await fetchFor(doc)(u.href, { signal: AbortSignal.timeout(8000) }); } catch (e) { return `Nothing read at ${p}: ${clip(e?.message || e, 120)}.`; } if (!r?.ok) return `Nothing at ${p} (HTTP ${r?.status}).`;
