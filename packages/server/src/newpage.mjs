@@ -55,6 +55,10 @@ export function consideredOf(considered, blocks = []) { const text = one(conside
   if (names.length && !named.length) return { error: `Say in "considered" which of the site's blocks you looked at for this part, by name (the site has ${names.slice(0, 12).join(', ')}${names.length > 12 ? '…' : ''}), and why none of them fits: read the contract or the examples of the closest ones first. The creator reads it.` };
   return { named, note: (n) => `${one(n, 240)}${text ? `${/[.!?]$/.test(one(n, 240)) || !one(n, 240) ? '' : '.'} Site blocks considered: ${text}`.replace(/^ /, one(n, 240) ? ' ' : '') : ''}` }; }
 
+// how many sections a new page is likely to have, from what the creator gave: its first and second level headings (markdown or HTML), one
+// for the opening; between 2 and 10, 3 when the material says nothing
+export function outlineBands(text) { const t = String(text || ''); const n = (t.match(/^\s{0,3}#{1,2}\s+\S/gm) || []).length + (t.match(/<h[12]\b/gi) || []).length; return n ? Math.max(2, Math.min(10, n)) : 3; }
+
 // the top-level <div>s of a fragment, each with its markup
 export function topDivs(html) { const out = []; let depth = 0, start = -1; for (const t of html.matchAll(/<(\/?)div\b[^>]*>/gi)) { if (!t[1]) { if (!depth) start = t.index; depth += 1; } else if (depth) { depth -= 1; if (!depth) out.push(html.slice(start, t.index + t[0].length)); } } return out; }
 

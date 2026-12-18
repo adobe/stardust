@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
-import { seedPages, SEEDED, SEEDED_EDS } from './seed-pages.mjs';
+import { seedPages, seedNewPage, SEEDED, SEEDED_EDS, SEEDED_NEWPAGE } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
@@ -28,7 +28,7 @@ const PORT = Number(process.env.SMOKE_PORT) || 4394; const API = `http://127.0.0
 const T = (s) => s * 1000;
 
 async function startApi() {
-  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-')); await seedPages(state, { port: PORT, space: PAGES_SPACE });
+  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-')); await seedPages(state, { port: PORT, space: PAGES_SPACE }); await seedNewPage(state, { port: PORT, space: 'sp_smokenewpage' });
   const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', SL_STATE: state };
   const proc = spawn(process.execPath, [path.join(HERE, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
   proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
@@ -196,6 +196,36 @@ async function demo(browser) {
       if (!got.shown.includes(SEEDED.commentChange) || got.comment !== '1') throw new Error(`a comment's change is not drawn: ${JSON.stringify(got)}`);
       if (cards.some((c) => /Make 3 variants|Make a variant of it|a look made in the run/.test(c)) || !cards.some((c) => /More air around the page/.test(c))) throw new Error(`the page's comments: ${JSON.stringify(cards)}`);
       await page.screenshot({ path: path.join(OUT, 'page-as-it-is.png') });
+    });
+    // a new page (FEEDBACK F41): asked for in the Ask bar's composer, made on the page's board; its node afterwards, and the frame it grows in
+    await step('a new page: the composer asks for its words and path; on the page\'s board its node has its tools and its run panel; a frame grows section by section over grey bands', async () => {
+      await page.evaluate(() => localStorage.setItem('sl:space', 'sp_smokenewpage')); await page.goto(`${API}/blocks`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.more').waitFor({ timeout: 15000 });
+      await $('.more').click(); await $('button[data-a=newpage]').click(); await $('.xaskbar .npp input').waitFor({ timeout: 5000 }); if (await $('.npdlg').count()) throw new Error('the New page window is still there');
+      await $('.xaskbar textarea').fill('Our opening hours\nand the rest'); const pathNow = await $('.xaskbar .npp input').inputValue(); if (pathNow !== '/blocks/our-opening-hours') throw new Error(`the path does not follow the first words: ${pathNow}`);
+      const scope = (await $('.xaskbar .scope').textContent()).trim(); if (scope !== 'A new page at /blocks/our-opening-hours') throw new Error(`the composer does not say what it makes: ${scope}`);
+      await $('.xaskbar .npp input').fill('/Not a path'); await $('.xaskbar .send').click(); await page.waitForTimeout(300); if (!(await $('.xaskbar').count()) || !/sl-variants/.test(page.url()) === false) throw new Error('a path that is none was sent');
+      await page.keyboard.press('Escape'); if (await $('.xaskbar').count()) throw new Error('Escape does not close the composer');
+      // its node on the page's board: the draft its thread keeps, drawn by the site's code on the page it was started from
+      await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); const sel = `.sl-pv-frame[data-key="np:${SEEDED_NEWPAGE.thread}"]`;
+      await page.waitForFunction(([q, title]) => document.querySelector(`${q} iframe`)?.contentDocument?.querySelector('main h1')?.textContent.trim() === title, [sel, SEEDED_NEWPAGE.title], { timeout: 25000 });
+      const ns = await page.evaluate(() => [...document.querySelectorAll('.sl-bd-node')].map((n) => `${n.dataset.key}|${n.querySelector('.sl-bd-lbl')?.textContent.trim()}`)); if (ns.length !== 2 || !ns.some((x) => x === `np:${SEEDED_NEWPAGE.thread}|${SEEDED_NEWPAGE.path}`)) throw new Error(`the board's nodes: ${ns.join(', ')}`);
+      const bar = await page.evaluate(() => [...document.querySelectorAll('span.count')].map((x) => x.textContent).join(' ') || [...(document.querySelector('#stardust-host')?.shadowRoot?.querySelectorAll('span.count') || [])].map((x) => x.textContent).join(' ')); if (!/1 new page/.test(bar)) throw new Error(`the top bar does not count the new page: ${bar.trim().slice(0, 120)}`);
+      await page.locator(`${sel} .sl-bd-lbl`).click(); await page.waitForTimeout(400);
+      const tools = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => [b.dataset.t, b.getAttribute('aria-disabled') === 'true' ? b.dataset.tip : 'on'])));
+      if (!['view', 'compare', 'open', 'da', 'del', 'more'].every((t) => tools[t] === 'on') || !/Save it first/.test(tools.ask || '')) throw new Error(`its tools: ${JSON.stringify(tools)}`);
+      const panel = await page.evaluate(() => ({ card: document.querySelector('.sl-pv-card')?.textContent || '', lines: [...document.querySelectorAll('.sl-pv-log > li')].map((l) => l.textContent.trim()), lists: [...document.querySelectorAll('.sl-pv-log .np-ck')].map((d) => `${d.querySelector('.np-ck-t')?.textContent}: ${[...d.querySelectorAll('li')].map((x) => x.textContent).join('; ')}`) }));
+      if (!panel.card.includes(SEEDED_NEWPAGE.path) || !panel.lines.some((l) => /^A draft: drawn on the page it was started from/.test(l)) || panel.lists[0] !== 'Not on the page: 1 part of what you gave (8 of 9 are on it): A part that was left out.' || panel.lists[1] !== '1 link you gave is not a link on the page (1 of 2 are): Our menu: /menu') throw new Error(`its run panel: ${JSON.stringify(panel)}`);
+      await page.screenshot({ path: path.join(OUT, 'new-page-node.png') });
+      // the frame a new page grows in: empty with a band for each section to come, then each closed section drawn by the site's code, a band less
+      await page.evaluate(() => window.__slNpTry('start')); await page.waitForFunction(() => window.__slNpGrow?.sections === 0 && window.__slNpGrow.bands === 3, null, { timeout: 25000 });
+      const growing = () => page.evaluate(() => { const d = [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === 'plan:newpage')?.querySelector('iframe')?.contentDocument; return d ? { h1: d.querySelector('main h1')?.textContent || '', main: getComputedStyle(d.querySelector('main')).display, bands: d.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, quote: !!d.querySelector('main .quote'), script: !!d.querySelector('main script') } : null; });
+      let g = await growing(); if (g.main !== 'none' || g.bands !== 3) throw new Error(`before anything is written: ${JSON.stringify(g)}`);
+      await page.evaluate(() => window.__slNpTry('draw', '<div><h1>Growing</h1><p>First.</p></div><div><div class="quote"><div><div><p>Not closed yet')); await page.waitForFunction(() => window.__slNpGrow?.sections === 1, null, { timeout: 15000 });
+      g = await growing(); if (g.h1 !== 'Growing' || g.main === 'none' || g.bands !== 2 || g.quote) throw new Error(`one section written: ${JSON.stringify(g)}`); await page.screenshot({ path: path.join(OUT, 'new-page-growing.png') });
+      await page.evaluate(() => window.__slNpTry('final', '<div><h1>Growing</h1><p>First.</p></div><div><div class="quote"><div><div><p>Closed.</p></div></div></div></div>')); await page.waitForFunction(() => window.__slNpGrow?.final && window.__slNpGrow.sections === 2, null, { timeout: 15000 });
+      g = await growing(); if (g.bands !== 0 || !g.quote) throw new Error(`made: ${JSON.stringify(g)}`); await page.evaluate(() => window.__slNpTry('end'));
+      // (this board's space has no usage data key, which its board says once: not this step's matter)
+      await page.waitForTimeout(500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1);
     });
     await step('the page\'s board: whole pages top-aligned, change marks, a variant\'s variants, First screen, its tools, the gate', async () => {
       await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/blocks?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
