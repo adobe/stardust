@@ -43,9 +43,12 @@ export function withPage(usage, html) { if (!html) return usage; const u = JSON.
 
 // a block written in a way the site never writes it (it uses the block at least 3 times, never with these looks): what to say, else null.
 // fresh: looks made in the same run ({ block, class }): new design, on top of a way the site does write the block
-export function offPattern(usage, name, looks, { fresh = [] } = {}) {
+// declared: the looks the block's contract declares (the design system's): one of them is a way to write the block whether or not a page
+// read does so yet, alone or on top of a way the site does write it
+export function offPattern(usage, name, looks, { fresh = [], declared = [] } = {}) {
   const mine = new Set(fresh.filter((f) => f?.block === name).map((f) => f.class)); looks = looks.filter((l) => !mine.has(l));
   const x = usage?.[name]; if (!x || x.total < 3) return null; const k = [...looks].sort().join(' '); if (x.combos[k]) return null;
+  { const dec = new Set(declared || []); const rest = looks.filter((l) => !dec.has(l)); if (rest.length < looks.length && (!rest.length || x.combos[[...rest].sort().join(' ')])) return null; }
   const known = new Set(Object.keys(x.combos).flatMap((c) => c.split(' ')).filter(Boolean)); const odd = looks.filter((l) => !known.has(l));
   const used = Object.entries(x.combos).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, n]) => `${c || '(no look)'} ${n}`).join(', ');
   return `${name}${looks.length ? ` with ${looks.join(' ')}` : ' without a look'}: this site never writes it so${odd.length ? ` (${odd.join(', ')} is no look of it)` : ''}; it uses ${used}. Write it as read_block_examples("${name}") shows.`;
@@ -159,3 +162,5 @@ export function contentText(found, query) {
     found.items.length ? `Items:\n${found.items.map((it) => `- "${it.title}"${it.label ? ` [${it.label}]` : ''} → ${it.href}; picture ${pic(it.img)}${it.text ? `; "${it.text}"` : ''} (on ${it.on}, in ${it.block})`).join('\n')}` : '',
     found.pictures.length ? `Large pictures:\n${found.pictures.map((p) => `- ${pic(p)} on ${p.on}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
 }
+// the looks each block's contract declares, by block (the design system's components): { block: [class…] }
+export const declaredLooks = (pack) => Object.fromEntries(Object.entries(pack?.components || {}).map(([name, c]) => [name, (Array.isArray(c?.contract?.looks) ? c.contract.looks : []).map((l) => (typeof l === 'string' ? l : l?.class || l?.name)).filter((x) => typeof x === 'string' && x && x !== 'default')]));
