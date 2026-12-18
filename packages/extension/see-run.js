@@ -36,12 +36,16 @@ export function pick(list, per) { if (list.length <= per) return list; if (per <
 
 // one page opened at a width and made ready: the site's own page (asked again once when another answers: a proxy's "too many requests"),
 // the draft drawn on it (or a written variant dressed with the set's new looks and blocks), its pictures in, as tall as it is
-async function opened(env, url, dev, d, made) { const f = await env.open(url, dev);
+async function opened(env, url, dev, d, made, base = false) { const f = await env.open(url, dev);
   try { let st = await f.call('state', {}, 20000); if (!st.site) { await new Promise((ok) => setTimeout(ok, 3000)); await f.reload(); st = await f.call('state', {}, 20000); }
     if (!st.site) throw new Blocked(`the hidden frame shows another page than the site's${st.title ? ` ("${st.title}")` : ''}`);
-    if (d?.html) { const r = await f.call('draw', { html: d.html, made }, 60000); if (!r.drawn) return { f, error: r.why || 'its frame shows the page without the draft' }; }
+    // a page that came without a block's styles or code (its host refused a file) is not looked at: the page's side asks for what it lacks
+    // again (twice at most); still without them, a draft is not checked and says why, and the page drafts were made from ends the look here
+    const whole = (r) => { env.again = (env.again || 0) + (r.again || 0); return r; };
+    if (d?.html) { const r = whole(await f.call('draw', { html: d.html, made }, 90000)); if (!r.drawn) { if (r.unstyled && base) throw new Blocked(`the page could not be drawn whole in a hidden frame (${r.why})`); return { f, error: r.why || 'its frame shows the page without the draft' }; } }
     else if (made?.looks?.length || made?.blocks?.length) await f.call('dress', { made }, 20000);
-    let h = (await f.call('ready', {}, 60000)).height; for (let i = 0; i < 2; i += 1) { await f.grow(Math.min(TALLEST, h)); const h2 = (await f.call('grown', {}, 30000)).height; if (Math.abs(h2 - h) < 24) { h = h2; break; } h = h2; }
+    const rd = whole(await f.call('ready', {}, 90000)); if (rd.unstyled) { if (base) throw new Blocked(`the page could not be drawn whole in a hidden frame (${rd.unstyled})`); return { f, error: rd.unstyled }; }
+    let h = rd.height; for (let i = 0; i < 2; i += 1) { await f.grow(Math.min(TALLEST, h)); const h2 = (await f.call('grown', {}, 30000)).height; if (Math.abs(h2 - h) < 24) { h = h2; break; } h = h2; }
     return { f, height: Math.min(TALLEST, h) }; }
   catch (e) { await f.close().catch(() => {}); throw e; } }
 
@@ -60,13 +64,13 @@ async function runBlock(b, env, say) { const out = {};
     got.instances = desk.instances; got.replayed = desk.replayed; got.findings = [...new Set([...(desk.findings || []), ...(phone.findings || [])])]; out[pg.url] = got; }
   return out; }
 
-export async function runSee(job, env) { const t0 = Date.now(); const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
+export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
   if (job.block) { out.block = await runBlock(job.block, env, say); if (!job.gate && !rv && !job.original) { out.ms = Date.now() - t0; return out; } }
   const drafts = job.drafts || []; const devs = job.gate || (rv && rv.pieces) || job.original?.phone ? ['desktop', 'phone'] : ['desktop'];
   if (job.gate) out.gate = { desktop: {}, phone: {} }; if (rv) out.review = { pieces: [], pages: [], measured: {} }; let pics = 0; const pagePics = {};
   for (const dev of devs) { say(`${job.gate ? 'Checking' : 'Looking at'} ${drafts.length ? `the draft${drafts.length === 1 ? '' : 's'}` : 'the page'} on a ${dev}…`);
     // the page they were made from (the original, or the variant they start from), at this width
-    const base = await opened(env, job.base?.url || job.url, dev, job.base?.html ? job.base : null, job.base?.made); let orig = [], loads = [], own = {};
+    const base = await opened(env, job.base?.url || job.url, dev, job.base?.html ? job.base : null, job.base?.made, true); let orig = [], loads = [], own = {};
     try { if (base.error) throw new Blocked(`the page these were made from could not be drawn in a hidden frame (${base.error})`);
       if (job.gate) { orig = await base.f.call('gateOrig', {}, 30000); loads = await base.f.call('gateLoads', {}, 10000); }
       if (rv && dev === 'desktop' && drafts.length) own = await base.f.call('measured', { labels: drafts.map((d) => d.slug) }, 30000);
@@ -90,4 +94,5 @@ export async function runSee(job, env) { const t0 = Date.now(); const say = env.
   // each page's pictures, as many as there is room for beside the pieces'
   if (rv?.each) { const used = out.review.pieces.filter((p) => p.data).length; const per = Math.max(1, Math.min(rv.each, Math.floor((rv.total - used) / Math.max(1, drafts.length))));
     out.review.pages = drafts.map((d) => { const got = pick(pagePics[d.slug] || [], per); return { slug: d.slug, pictures: got.map((x, i) => ({ data: x.data, part: got.length === 1 ? x.part : i === 0 ? 'the top' : i === got.length - 1 ? 'the bottom' : 'further down' })) }; }); }
+  if (env.again) out.again = env.again; // (pages asked for again because a block came without its styles or code)
   out.ms = Date.now() - t0; return out; }

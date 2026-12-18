@@ -216,6 +216,35 @@ async function matchFonts(root) { const texts = root.findAll((n) => n.type === '
     const to = fontMatch(fn, available, weightOf); if (!to) continue;
     try { await figma.loadFontAsync(to); n.setRangeFontName(seg.start, seg.end, to); const k = `${fn.family} → ${to.family}`; if (swapped.indexOf(k) < 0) swapped.push(k); } catch (e) { /* stays missing: named on the page */ } } }
   return swapped; }
+// A text layer pasted at the height the page measured runs into what is below it when Figma draws it in another font (a fallback for a
+// font it does not have wraps onto more lines). Before a part's look is recorded, a text layer of fixed size takes its lines' height
+// (auto height, its width kept), and the auto-layout frames that hold it, up to the part, hug it where it no longer fits. A layer that
+// fits stays as it is. One whose font Figma cannot load is given the height Figma draws it at, when it lets us; else it is counted.
+/* TEXT-FIT-START */
+async function fitText(root, loadFont) { const out = { fitted: 0, grown: 0, hugged: 0, left: 0 };
+  for (const n of root.findAll((x) => x.type === 'TEXT')) { if (n.textAutoResize !== 'NONE' && n.textAutoResize !== 'TRUNCATE') continue; const was = n.height;
+    try { if (n.hasMissingFont) throw new Error('its font is not in Figma');
+      const one = n.fontName && typeof n.fontName === 'object' && n.fontName.family ? [n.fontName] : n.getStyledTextSegments(['fontName']).map((s) => s.fontName); for (const f of one) await loadFont(f);
+      n.textAutoResize = 'HEIGHT'; out.fitted += 1; }
+    catch (e) { const rb = n.absoluteRenderBounds; const need = rb ? Math.ceil(rb.height) : 0; if (need <= was + 1) { if (!rb) out.left += 1; continue; }
+      try { n.resize(n.width, need); out.fitted += 1; } catch (e2) { out.left += 1; continue; } }
+    if (n.height <= was + 1) continue; out.grown += 1;
+    for (let p = n.parent; p && p.type !== 'PAGE' && p.type !== 'SECTION'; p = p.parent) {
+      if (p.layoutMode === 'VERTICAL' || p.layoutMode === 'HORIZONTAL') { const over = (p.children || []).some((k) => k.visible !== false && k.layoutPositioning !== 'ABSOLUTE' && k.y + k.height > p.height + 0.5);
+        if (over) { try { if (p.layoutMode === 'VERTICAL') p.primaryAxisSizingMode = 'AUTO'; else p.counterAxisSizingMode = 'AUTO'; out.hugged += 1; } catch (e3) { /* a frame that cannot hug stays */ } } }
+      if (p === root) break; } }
+  return out; }
+/* TEXT-FIT-END */
+// The layers of a part with no element of the page behind them (a wrapper the importer made, a shape's pieces, a layer added since): what
+// is changed on them stays in Figma. They are listed (the largest first), and told apart in Figma's layers panel by their name.
+/* UNLINKED-START */
+const UNLINKED = ' · not linked';
+function unlinkedOf(root, linked) { const out = [];
+  for (const n of root.findAll(() => true)) { const marked = String(n.name).endsWith(UNLINKED);
+    if (linked[n.id]) { if (marked) n.name = n.name.slice(0, -UNLINKED.length); continue; }
+    out.push({ id: n.id, name: marked ? n.name.slice(0, -UNLINKED.length) : n.name, type: n.type, area: n.width * n.height }); if (!marked) n.name = `${n.name}${UNLINKED}`; }
+  return out.sort((a, b) => b.area - a.area).map((x) => ({ id: x.id, name: x.name, type: x.type })); }
+/* UNLINKED-END */
 async function link(root, cap, tree, label, thread) { const flat = flatten(tree); const used = {}; const pairs = [[root, { id: tree.id, kind: 'el', tag: tree.tag, family: tree.family, stack: tree.fontStack }]];
   for (const n of root.findAll(() => true)) { const r = relOf(n, root); let best = null, score = 1e9;
     for (let i = 0; i < flat.length; i += 1) { const f = flat[i]; if (used[f.id]) continue;
@@ -224,6 +253,8 @@ async function link(root, cap, tree, label, thread) { const flat = flatten(tree)
       const s = g + hintCost(n.name, f.tag) + lookCost(n, f.look) + i * 0.001; if (s < score) { score = s; best = f; } }
     if (best) { used[best.id] = 1; pairs.push([n, best]); } }
   const swapped = await matchFonts(root); // before the look is recorded: the page keeps its own font, Figma shows the same one by its name
+  const fit = await fitText(root, (f) => figma.loadFontAsync(f)); // (and before it too: a text layer made taller here is the part as opened, not an edit)
+  const linkedIds = {}; for (const p of pairs) linkedIds[p[0].id] = 1; const unlinked = unlinkedOf(root, linkedIds);
   root.setPluginData('slcap', cap); root.name = label || root.name.replace(CAP, '').trim();
   const rootArea = root.width * root.height;
   for (const [n, f] of pairs) { const d = { cap, n: f.id, kind: f.kind, tag: f.kind === 'text' ? f.ptag : f.tag, shape: !!f.shape, f: n.id, family: f.family || tree.family, stack: f.stack || tree.fontStack, root: n === root, area: n.width * n.height, rootArea };
@@ -233,8 +264,9 @@ async function link(root, cap, tree, label, thread) { const flat = flatten(tree)
   // the designer lands on the part: selected, in view; missing fonts are named (they break the match with the page)
   figma.currentPage.selection = [root]; figma.viewport.scrollAndZoomIntoView([root]);
   const missing = [], families = []; root.findAll((n) => n.type === 'TEXT' && n.hasMissingFont).forEach((n) => { const fn = n.fontName === figma.mixed ? null : n.fontName; const k = fn ? `${fn.family} ${fn.style}` : 'mixed fonts'; if (missing.indexOf(k) < 0) missing.push(k); if (fn && families.indexOf(fn.family) < 0) families.push(fn.family); });
-  ui({ type: 'linked', cap, linked: pairs.length, total, missingFonts: missing, missingFamilies: families, swappedFonts: swapped, root: root.id });
-  ui({ type: 'status', text: missing.length ? `Linked ${pairs.length} of ${total} layers · missing font: ${missing.join(', ')}` : `Linked ${root.name}: ${pairs.length} of ${total} layers` }); }
+  ui({ type: 'linked', cap, linked: pairs.length, total, missingFonts: missing, missingFamilies: families, swappedFonts: swapped, root: root.id, unlinked: unlinked.slice(0, 40), unlinkedCount: unlinked.length, fit });
+  const more = `${unlinked.length ? ` · ${unlinked.length} not linked (listed below)` : ''}${fit.grown ? ` · ${fit.grown} text layer${fit.grown === 1 ? '' : 's'} made taller to hold ${fit.grown === 1 ? 'its' : 'their'} lines` : ''}`;
+  ui({ type: 'status', text: missing.length ? `Linked ${pairs.length} of ${total} layers · missing font: ${missing.join(', ')}${more}` : `Linked ${root.name}: ${pairs.length} of ${total} layers${more}` }); }
 
 // Parts opened from one comment are placed as they sit on the page (their page boxes, relative to each other), in a Figma
 // section named after the page; parts that touch on the page touch in Figma, a large gap between far parts shrinks to 80 px
@@ -585,9 +617,13 @@ figma.ui.onmessage = async (m) => {
   // before a paste from Stardust: nothing selected, so the part lands on the canvas, not inside a selected frame
   // the panel steps aside for a moment: if it had the keyboard, ⌘V would go to it, not to the canvas
   if (m.type === 'prepare') { figma.currentPage.selection = []; figma.ui.hide(); clearTimeout(reshow); reshow = setTimeout(() => figma.ui.show(), 2500); ui({ type: 'ack', id: m.id, uiFocused: m.uiFocused }); return; }
-  if (m.type === 'tree') { const ids = waiting[m.cap] || []; delete waiting[m.cap]; if (!m.tree) return ui({ type: 'status', text: `No part ${m.cap} on Stardust` });
+  if (m.type === 'tree') { const ids = waiting[m.cap] || []; delete waiting[m.cap]; if (!m.tree) return ui({ type: 'status', text: m.why || `Stardust has no part ${m.cap}: open it again from the page.` });
     for (const id of ids) { const root = await figma.getNodeByIdAsync(id); if (root && !root.removed) await link(root, m.cap, m.tree, m.label, m.thread); } }
   if (m.type === 'server') { await figma.clientStorage.setAsync('api', m.api); return; }
+  // the layers the panel lists as not linked: selected and in view
+  if (m.type === 'select') { const ns = []; for (const id of (m.ids || []).slice(0, 60)) { const n = await figma.getNodeByIdAsync(id); if (n && !n.removed) ns.push(n); } if (ns.length) { figma.currentPage.selection = ns; figma.viewport.scrollAndZoomIntoView(ns); } return; }
+  // the panel grows for its list, and goes back
+  if (m.type === 'size') { figma.ui.resize(260, Math.max(84, Math.min(420, Number(m.height) || 84))); return; }
   if (m.type === 'selftest') selfTest(m.only);
   if (m.type === 'imaged') { const w = UPLOADS.get(m.id); if (w) { UPLOADS.delete(m.id); w(m.url || null); } }
   if (m.type === 'probed') { const w = PROBES.get(m.id); if (w) { PROBES.delete(m.id); w(m.result || { error: 'no answer' }); } }
