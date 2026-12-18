@@ -5613,7 +5613,8 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // a request under way (FEEDBACK F37): no planning card. The nodes it will make are there at once under what it was asked from: as many
     // as its words say (a count of looks or directions; one when they do not say, the rest added as the plan names them), unnamed until
     // the plan names each: a named one takes an unnamed one's place
-    for (const [tid, a] of asking) { const named = [...(CV.drafts?.values() || [])].filter((d) => d.thread === tid).length; if (!a.n && named) continue;
+    // (how many it has named so far only grows: a look that is made stops being a draft, and no unnamed node comes back for it)
+    for (const [tid, a] of asking) { const named = (a.named = Math.max(a.named || 0, [...(CV.drafts?.values() || [])].filter((d) => d.thread === tid).length)); if (!a.n && named) continue;
       for (let i = named; i < (a.n || 1); i += 1) out.push({ id: `pending:${tid}:${i}`, kind: 'making', pending: true, planning: true, tid, name: '', parent: a.from || out[0].id, state: 'making', what: '' }); }
     // (the block's own revision: no new node, the node asked from says it is being changed)
     for (const [tid, id] of BD.revising || []) { const n = S.working[tid] && out.find((x) => x.id === id); if (n && n.state !== 'making') n.tip = 'Being changed'; else if (!S.working[tid]) BD.revising.delete(tid); }
