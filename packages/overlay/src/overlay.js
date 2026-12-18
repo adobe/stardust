@@ -1935,7 +1935,7 @@
       const when = (x) => { try { return new Date(x).toLocaleDateString(); } catch { return ''; } };
       const what = st.error ? `It could not be read: ${esc(st.error)}` : st.state === 'read' ? `Stardust follows <b>${esc(st.name || 'its design system')}</b>${st.from === 'upload' ? ', uploaded for this site' : st.from === 'repo' ? ", from the site's repository" : st.from === 'browser' ? ", from the site's repository (read by the extension)" : st.from === 'kept' ? ", as last read from the site's repository" : st.from === 'public' ? ", from the site's public repository" : ''}: ${st.tokens} tokens, ${st.contracts} block contracts.${st.note ? ` ${esc(st.note)}` : ''}`
         : st.state === 'no-source' ? "None yet: no GitHub token was given to read the site's repository with (the extension's options, GitHub), and none was uploaded." : st.state === 'none' ? 'None: the site has no design/ folder, and none was uploaded.' : st.note ? esc(st.note) : `It could not be read (${esc(st.state)}).`;
-      api('design/foundation', {}).then((fr) => { const at = XR.ds?.querySelector('.np-fd'); if (at && fr?.foundation) at.innerHTML = `<h4>Its foundation</h4><p class="np-note">${fr.foundation.counts.fromTokens} from its tokens${fr.foundation.counts.fromCss ? `, ${fr.foundation.counts.fromCss} read from the site's CSS` : ''}${fr.foundation.counts.missing + fr.foundation.counts.broken ? `, ${fr.foundation.counts.missing + fr.foundation.counts.broken} missing or broken` : ''}. To change it, start a redesign below.</p>${fdHtml(fr.foundation, { edit: false })}`; }).catch(() => {});
+      api('design/foundation', {}).then((fr) => { const at = XR.ds?.querySelector('.np-fd'); if (at && fr?.foundation) at.innerHTML = `<style>${FD_CSS}</style><h4>Its foundation</h4><p class="np-note">${fr.foundation.counts.fromTokens} from its tokens${fr.foundation.counts.fromCss ? `, ${fr.foundation.counts.fromCss} read from the site's CSS` : ''}${fr.foundation.counts.missing + fr.foundation.counts.broken ? `, ${fr.foundation.counts.missing + fr.foundation.counts.broken} missing or broken` : ''}. To change it, start a redesign below.</p>${fdHtml(fr.foundation, { edit: false })}`; }).catch(() => {});
       d.innerHTML = `<h2>Design system</h2><p>${what}</p><div class="np-fd"></div>${st.upload ? `<p class="np-note">Uploaded by ${esc(st.upload.by)} on ${esc(when(st.upload.at))}: ${st.upload.files} files. Everyone working on ${esc(st.site || 'this site')} in Stardust gets it${st.from === 'repo' ? ", but the site's own repository comes first" : ''}.</p>` : ''}${note ? `<p class="np-note">${note}</p>` : ''}
         <p class="np-note">Upload a design/ folder (DESIGN.md, PRODUCT.md, tokens/, components/) to have Stardust follow it on ${esc(st.site || 'this site')}, for everyone working on it.</p>
         <div class="np-acts">${st.upload ? '<button type="button" data-ds="remove">Remove the uploaded one</button>' : ''}<span class="sp"></span><button type="button" data-ds="close">Close</button><button type="button" class="go" data-ds="pick">Upload a design/ folder</button></div><input type="file" webkitdirectory multiple hidden>
@@ -5073,6 +5073,28 @@
   // the canvas chrome: its app bar (the mark
   // or the way back, the name, the variants chip, the options as pills, the zoom), its sheet, its labelled frame with corner marks, its dashed
   // grid of frames, its docs under the canvas and its list of components; in the page (light DOM), marked as ours (data-sl-chrome)
+  // the foundation view's own CSS: in the board's stylesheet (the system node's card) and, with the dialog, in the overlay's own root
+  const FD_CSS = `.sl-fd{--fd-fg:#141a33;--fd-mut:#5d6584;--fd-line:#dde0ea;--fd-soft:#e3e6ef;box-sizing:border-box;max-width:100%;overflow:hidden;padding:14px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;color:var(--fd-fg)}
+.npdlg .sl-fd{--fd-fg:var(--sl-fg);--fd-mut:rgba(255,255,255,.62);--fd-line:rgba(255,255,255,.16);--fd-soft:rgba(255,255,255,.12);padding:0}
+.sl-fd h5{margin:14px 0 6px;font-size:11px;font-weight:600;color:var(--fd-mut)}.sl-fd h5:first-child{margin-top:0}.sl-fd h5 small{font-weight:400;font-size:11px}
+.sl-fd .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px 6px}.sl-fd .it{display:flex;flex-direction:column;gap:2px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+.sl-fd .it[data-fd]{cursor:pointer}.sl-fd .it[data-fd]:focus-visible{outline:2px solid #5b7cfa;outline-offset:2px}
+.sl-fd .sw i{display:block;height:28px;box-shadow:inset 0 0 0 1px rgba(128,134,160,.35)}.sl-fd .it b{font-weight:500;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-fd .it em,.sl-fd .row em{font-style:normal;font-size:10px;color:var(--fd-mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sl-fd .it u{text-decoration:none;font-size:10px;font-weight:600}.sl-fd .css{font-size:10px;color:var(--fd-mut)}
+.sl-fd .row{display:flex;align-items:center;gap:8px;min-width:0;padding:3px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;width:100%}.sl-fd .row[data-fd]{cursor:pointer}.sl-fd *{box-sizing:border-box}.sl-fd .row>b{font-weight:500;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sl-fd .row>em{flex:1;min-width:0}.sl-fd .row>.css,.sl-fd .row>.n{flex:none}
+.sl-fd .aa{font-size:22px;line-height:1;flex:none;width:34px}.sl-fd .cx{flex:none;width:34px;height:24px;display:grid;place-items:center;font-size:13px;font-weight:600;box-shadow:inset 0 0 0 1px rgba(128,134,160,.35)}
+.sl-fd .n{font-weight:600;font-variant-numeric:tabular-nums;flex:none}.sl-fd .n.bad{color:#d4372c}.npdlg .sl-fd .n.bad{color:#ff8a80}
+.sl-fd .chips{display:flex;flex-wrap:wrap;gap:6px 10px}.sl-fd .chips .it{flex-direction:row;align-items:baseline;gap:5px}
+.sl-fd .shape{flex:none;width:34px;height:24px;box-shadow:inset 0 0 0 1px rgba(128,134,160,.6)}.sl-fd .bar{flex:none;height:8px;background:var(--fd-soft);max-width:120px;min-width:2px}
+.sl-fd .elev{flex:none;width:34px;height:22px;background:#fff;margin:4px 6px 6px 2px}.sl-fd .line{flex:none;width:34px;height:0}
+.sl-fd ul{margin:0;padding:0;list-style:none}.sl-fd li{padding:3px 0;border-top:1px solid var(--fd-line);color:var(--fd-fg)}.sl-fd li:first-child{border-top:0}
+.sl-fd li.cmp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.sl-fd li.cmp b{font-weight:600;margin-right:4px}.sl-fd li.cmp span{font-size:10px;padding:0 6px;border-radius:999px;background:var(--fd-soft);color:var(--fd-mut)}
+.sl-fd .last{margin:0 0 4px;padding:0 0 10px;border-bottom:1px solid var(--fd-line)}.sl-fd .last p{margin:0 0 4px}.sl-fd .last .ask{font-weight:600}.sl-fd .last .num{color:var(--fd-mut)}
+.sl-fd .ed{display:flex;align-items:center;gap:6px;margin:6px 0 2px;padding:6px 0;border-top:1px solid var(--fd-line);border-bottom:1px solid var(--fd-line)}.sl-fd .ed label{flex:none;font-weight:600;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-fd .ed input{flex:1;min-width:0;height:26px;padding:0 8px;border:1px solid #c5c9d8;border-radius:8px;font:12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#141a33;background:#fff}
+.sl-fd .ed button{flex:none;height:26px;padding:0 10px;border-radius:9px;border:1px solid #c5c9d8;background:#fff;color:#141a33;font:600 12px/1 inherit;cursor:pointer}.sl-fd .ed button.go{background:#141a33;border-color:#141a33;color:#fff}
+.sl-fd .none{color:var(--fd-mut)}`;
   const CV_PAGE_CSS = `body.sl-cv > main > :not(.sl-cv-stage),body.sl-cv > header,body.sl-cv > footer{display:none!important}
 html.sl-cv,body.sl-cv{overflow:hidden!important;overscroll-behavior:none!important}
 body.sl-cv > main{display:block!important;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;min-height:0!important;background:none!important;transform:none!important}
@@ -5362,27 +5384,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-sys-spec .rd{display:flex;gap:8px}.sl-sys-spec .rd span{width:40px;height:28px;display:grid;place-items:center;font-size:10px;color:#444b68;box-shadow:inset 0 0 0 1px rgba(20,26,51,.25)}
 .sl-sys-spec ul{margin:0;padding:0;list-style:none}.sl-sys-spec li{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:3px 0;border-top:1px solid #dde0ea}.sl-sys-spec li b{font-weight:600;margin-right:4px}.sl-sys-spec li span{font-size:10px;padding:0 6px;border-radius:999px;background:#e3e6ef;color:#4f5675}
 .sl-sys-spec em{color:#5d6584;font-style:normal}.sl-sys-system.sib{opacity:.92}
-.sl-fd{--fd-fg:#141a33;--fd-mut:#5d6584;--fd-line:#dde0ea;--fd-soft:#e3e6ef;padding:14px;font:12px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;color:var(--fd-fg)}
-.npdlg .sl-fd{--fd-fg:var(--sl-fg);--fd-mut:rgba(255,255,255,.62);--fd-line:rgba(255,255,255,.16);--fd-soft:rgba(255,255,255,.12);padding:0}
-.sl-fd h5{margin:14px 0 6px;font-size:11px;font-weight:600;color:var(--fd-mut)}.sl-fd h5:first-child{margin-top:0}.sl-fd h5 small{font-weight:400;font-size:11px}
-.sl-fd .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px 6px}.sl-fd .it{display:flex;flex-direction:column;gap:2px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
-.sl-fd .it[data-fd]{cursor:pointer}.sl-fd .it[data-fd]:focus-visible{outline:2px solid #5b7cfa;outline-offset:2px}
-.sl-fd .sw i{display:block;height:28px;box-shadow:inset 0 0 0 1px rgba(128,134,160,.35)}.sl-fd .it b{font-weight:500;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sl-fd .it em,.sl-fd .row em{font-style:normal;font-size:10px;color:var(--fd-mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-.sl-fd .it u{text-decoration:none;font-size:10px;font-weight:600}.sl-fd .css{font-size:10px;color:var(--fd-mut)}
-.sl-fd .row{display:flex;align-items:center;gap:8px;min-width:0;padding:3px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;width:100%}.sl-fd .row[data-fd]{cursor:pointer}.sl-fd .row>b{font-weight:500;flex:none}.sl-fd .row>em{flex:1}
-.sl-fd .aa{font-size:22px;line-height:1;flex:none;width:34px}.sl-fd .cx{flex:none;width:34px;height:24px;display:grid;place-items:center;font-size:13px;font-weight:600;box-shadow:inset 0 0 0 1px rgba(128,134,160,.35)}
-.sl-fd .n{font-weight:600;font-variant-numeric:tabular-nums;flex:none}.sl-fd .n.bad{color:#d4372c}.npdlg .sl-fd .n.bad{color:#ff8a80}
-.sl-fd .chips{display:flex;flex-wrap:wrap;gap:6px 10px}.sl-fd .chips .it{flex-direction:row;align-items:baseline;gap:5px}
-.sl-fd .shape{flex:none;width:34px;height:24px;box-shadow:inset 0 0 0 1px rgba(128,134,160,.6)}.sl-fd .bar{flex:none;height:8px;background:var(--fd-soft);max-width:120px;min-width:2px}
-.sl-fd .elev{flex:none;width:34px;height:22px;background:#fff;margin:4px 6px 6px 2px}.sl-fd .line{flex:none;width:34px;height:0}
-.sl-fd ul{margin:0;padding:0;list-style:none}.sl-fd li{padding:3px 0;border-top:1px solid var(--fd-line);color:var(--fd-fg)}.sl-fd li:first-child{border-top:0}
-.sl-fd li.cmp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.sl-fd li.cmp b{font-weight:600;margin-right:4px}.sl-fd li.cmp span{font-size:10px;padding:0 6px;border-radius:999px;background:var(--fd-soft);color:var(--fd-mut)}
-.sl-fd .last{margin:0 0 4px;padding:0 0 10px;border-bottom:1px solid var(--fd-line)}.sl-fd .last p{margin:0 0 4px}.sl-fd .last .ask{font-weight:600}.sl-fd .last .num{color:var(--fd-mut)}
-.sl-fd .ed{display:flex;align-items:center;gap:6px;margin:6px 0 2px;padding:6px 0;border-top:1px solid var(--fd-line);border-bottom:1px solid var(--fd-line)}.sl-fd .ed label{flex:none;font-weight:600;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sl-fd .ed input{flex:1;min-width:0;height:26px;padding:0 8px;border:1px solid #c5c9d8;border-radius:8px;font:12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#141a33;background:#fff}
-.sl-fd .ed button{flex:none;height:26px;padding:0 10px;border-radius:9px;border:1px solid #c5c9d8;background:#fff;color:#141a33;font:600 12px/1 inherit;cursor:pointer}.sl-fd .ed button.go{background:#141a33;border-color:#141a33;color:#fff}
-.sl-fd .none{color:var(--fd-mut)}
+${FD_CSS}
 .sl-bd-tools{position:fixed;z-index:2147482995;display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 28px rgba(13,19,48,.28);color:#f2f4fb;white-space:nowrap}
 .sl-bd-tools[hidden]{display:none}
 .sl-bd-tools .grp{display:flex;align-items:center}
