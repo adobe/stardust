@@ -40,9 +40,9 @@ describe('how far stated words hold', () => {
     assert.deepEqual(prefScope(OTHERS[0], OTHERS[0].prefs[0]), { level: 'page', page: PRICING, path: '/pricing' });
     assert.deepEqual(prefScope(OTHERS[1], OTHERS[1].prefs[0]), { level: 'site' });
     assert.deepEqual(prefScope({ scope: {} }, 'Rounder buttons'), { level: 'request' });
-    for (const yes of ['on every page', 'Across the site, no shadows', 'everywhere', 'site-wide', 'on all pages', 'for the whole site', 'from now on', 'in general', 'on any block']) assert.ok(GENERAL.test(yes), yes);
+    for (const yes of ['on every page', 'Across the site, no shadows', 'everywhere', 'site-wide', 'on all pages', 'for the whole site', 'from now on', 'in general', 'on any block', 'I never want stock photos of people on our pages', 'No carousels on my pages', 'on the site\'s pages']) assert.ok(GENERAL.test(yes), yes);
     // an emphasis is not a reach: "always", "never", "no … at all" said about one block stay that block's
-    for (const no of ['Always use the site tokens', 'Never use pills', 'No literal colours; use tokens only', 'Buttons get 4px corners', 'on phones', 'in every row of the table']) assert.ok(!GENERAL.test(no), no);
+    for (const no of ['Always use the site tokens', 'Never use pills', 'No literal colours; use tokens only', 'Buttons get 4px corners', 'on phones', 'in every row of the table', 'on the page', 'on this page', 'on our page about loans', 'on the pages of the table']) assert.ok(!GENERAL.test(no), no);
     assert.equal(scopeWords({ level: 'block', block: 'plan-comparison' }), 'for the plan-comparison block'); assert.equal(scopeWords({ level: 'page', path: '/pricing' }), 'for the page /pricing'); assert.equal(scopeWords({ level: 'site' }, { you: true }), 'for the whole site, as you said');
   });
   test('where each holds: a block\'s wherever that block is worked on; a page\'s on that page, not on a block\'s board nor a new page', () => {

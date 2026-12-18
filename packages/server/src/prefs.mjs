@@ -18,7 +18,7 @@
 const line = (s, n = 300) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 // the person's own words for "everywhere": a reach, not an emphasis ("always", "never" alone say nothing of where)
-export const GENERAL = /\b(?:everywhere|every\s?where|site-?wide|across (?:the|this|our|my) (?:whole |entire )?(?:site|website)|(?:on|for|across|in|throughout) (?:the|this|our|my) (?:whole|entire) (?:site|website)|throughout (?:the|this|our) (?:site|website)|(?:on|for|across|in) (?:every|each|all(?: (?:the|our|my))?|any) (?:pages?|blocks?)|all (?:the |our |my )?(?:pages|blocks)|every (?:page|block)|whole site|entire site|in general|as a rule|from now on|by default|for everything|on (?:this|the|our) site)\b/i;
+export const GENERAL = /\b(?:everywhere|every\s?where|site-?wide|across (?:the|this|our|my) (?:whole |entire )?(?:site|website)|(?:on|for|across|in|throughout) (?:the|this|our|my) (?:whole|entire) (?:site|website)|throughout (?:the|this|our) (?:site|website)|(?:on|for|across|in) (?:every|each|all(?: (?:the|our|my))?|any) (?:pages?|blocks?)|all (?:the |our |my )?(?:pages|blocks)|every (?:page|block)|(?:on|across|in|for) (?:our|my|the site['’]s|this site['’]s) (?:pages|blocks)|whole site|entire site|in general|as a rule|from now on|by default|for everything|on (?:this|the|our) site)\b/i;
 
 // Where a stated thing holds: { level: 'site' | 'block' | 'page' | 'request', block?, page?, path? }. record: a record of records.mjs (its
 // scope: the page it was made on, the block it was about); says: the words.
