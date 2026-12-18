@@ -2178,16 +2178,21 @@
   // the sections written so far: the top-level <div>s that are closed
   const npSections = (html) => { const h = String(html || '').replace(/<script\b[\s\S]*$/i, ''); const out = []; let depth = 0, start = -1; for (const t of h.matchAll(/<(\/?)div\b[^>]*>/gi)) { if (!t[1]) { if (!depth) start = t.index; depth += 1; } else if (depth) { depth -= 1; if (!depth) out.push(h.slice(start, t.index + t[0].length)); } } return out; };
   // the places of the sections to come: grey bands under what is written
-  function npBands(doc, n) { const main = doc.querySelector('main'); if (!main) return;
-    if (!doc.getElementById('sl-np-bands')) { const st = doc.createElement('style'); st.id = 'sl-np-bands'; st.textContent = '.sl-np-band{box-sizing:border-box;margin:24px auto;width:min(1200px,calc(100% - 48px));background:#e6e8ee;display:flex;flex-direction:column;gap:14px;padding:32px}.sl-np-band i{display:block;height:14px;background:#d4d8e1}.sl-np-band i:first-child{height:28px;width:42%}.sl-np-band i:nth-child(2){width:78%}.sl-np-band i:nth-child(3){width:61%}'; doc.head.append(st); }
-    main.querySelectorAll(':scope > .sl-np-band').forEach((x) => x.remove()); for (let i = 0; i < n; i += 1) { const b = doc.createElement('div'); b.className = 'sl-np-band'; b.setAttribute('aria-hidden', 'true'); b.style.minHeight = `${[240, 170, 200][i % 3]}px`; b.innerHTML = '<i></i><i></i><i></i>'; main.append(b); } }
+  function npBands(doc, n, hide = false) { const main = doc.querySelector('main'); if (!main) return;
+    if (!doc.getElementById('sl-np-bands')) { const st = doc.createElement('style'); st.id = 'sl-np-bands'; st.textContent = '#sl-np-bandbox{display:block}.sl-np-band{box-sizing:border-box;margin:24px auto;width:min(1200px,calc(100% - 48px));background:#e6e8ee;display:flex;flex-direction:column;gap:14px;padding:32px}.sl-np-band i{display:block;height:14px;background:#d4d8e1}.sl-np-band i:first-child{height:28px;width:42%}.sl-np-band i:nth-child(2){width:78%}.sl-np-band i:nth-child(3){width:61%}html.sl-np-wait main{display:none!important}'; doc.head.append(st); }
+    // (until the new page's first sections are drawn, the page it is drawn on is not shown in its place: only the bands)
+    doc.documentElement.classList.toggle('sl-np-wait', hide);
+    let box = doc.getElementById('sl-np-bandbox'); if (!box) { box = doc.createElement('div'); box.id = 'sl-np-bandbox'; box.setAttribute('aria-hidden', 'true'); main.after(box); } else if (box.previousElementSibling !== main) main.after(box);
+    box.replaceChildren(); for (let i = 0; i < n; i += 1) { const bd = doc.createElement('div'); bd.className = 'sl-np-band'; bd.style.minHeight = `${[240, 170, 200][i % 3]}px`; bd.innerHTML = '<i></i><i></i><i></i>'; box.append(bd); } }
   // the page as written so far, drawn in its node's frame by the site's own code: every closed section, then a band for each one to come
   // (one at least until the page is made); drawn again when a section more is closed
   async function npBuild(el, html = null, final = false) { if (!el) return; if (html != null) el._npHtml = html; if (final) el._npFinal = true; if (el._npBusy) { el._npAgain = true; return; } const doc = pvDoc(el); if (!doc) return; el._npBusy = true;
-    try { if (!(await pvReady(doc)) || doc !== pvDoc(el)) return; const secs = npSections(el._npHtml || '');
+    try { // at once, before the site has finished drawing the page the frame loads: the bands alone, the places of the sections to come
+      if (!el._npDrawn && doc.querySelector('main')) { npBands(doc, Math.max(1, PV.np?.bands || 3), true); el._measure?.(); window.__slNpGrow = { sections: 0, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: false }; }
+      if (!(await pvReady(doc)) || doc !== pvDoc(el)) return; const secs = npSections(el._npHtml || '');
       if (!el._npDrawn || secs.length !== el._npN) { if (!secs.length) doc.querySelector('main')?.replaceChildren(); else { let h = secs.join(''); for (const im of PV.np?.images || []) h = h.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(doc, `<body><main>${h}</main></body>`); }
         el._npN = secs.length; el._npDrawn = true; if (doc !== pvDoc(el)) return; pvDress(el); }
-      npBands(doc, el._npFinal ? 0 : Math.max(1, (PV.np?.bands || 3) - secs.length)); el._measure?.(); window.__slNpGrow = { sections: el._npN, bands: doc.querySelectorAll('main > .sl-np-band').length, final: !!el._npFinal }; }
+      npBands(doc, el._npFinal ? 0 : Math.max(1, (PV.np?.bands || 3) - secs.length)); el._measure?.(); window.__slNpGrow = { sections: el._npN, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: !!el._npFinal }; }
     catch (e) { console.warn('[stardust live] new page', e); } finally { el._npBusy = false; if (el._npAgain) { el._npAgain = false; npBuild(el); } } }
   // a new page's draft, drawn in its node's frame on the page it was started from: its sections by the site's code, its attached images, the
   // blocks made for it (and the ones of another draft it uses) with their own code, until it is written
@@ -6400,7 +6405,7 @@ ${FD_CSS}
     // (a new page's node: its draft opened on the page it was started from, saved through the card, taken off the board; once written, its
     // own page and its own board)
     if (n.kind === 'newpage' && ['open', 'da', 'del', 'ask'].includes(k)) { const tid = n.np.threadId;
-      if (k === 'open') window.open(n.np.written?.url || npDraftHref(tid), '_blank', 'noopener');
+      if (k === 'open') { if (n.np.written?.url) window.open(n.np.written.url, '_blank', 'noopener'); else openOn(npDraftHref(tid)); }
       else if (k === 'da') npSaveNode(n);
       else if (k === 'ask') { const u = new URL(n.np.written.url); u.searchParams.set('sl-variants', ''); window.open(`${u.origin}${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`, '_blank', 'noopener'); }
       else api('thread/delete', { threadId: tid }).then((r) => { if (r?.error) return toast(r.error, 5000); S.threads = S.threads.filter((t) => t.id !== tid); npDrafts.delete(tid); bdSelect(null); bdRender(); toast(`${n.name} is off the board.`, 4000); }).catch(() => {});
