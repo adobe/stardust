@@ -132,6 +132,26 @@ the default text; an `Error`'s message is not shown. A protected route answers w
 continues with `ctx.user` set to `null` after a refusal; `null` stays `null`. The overlay and the extension read `GET /api/auth/config`
 (`{ required, signIn, label }`) to know whether to show a sign-in, and where.
 
+The server names a person by their `userId`, else their `email`: both are strings, the first that is not empty names the person (cut to
+120 characters). A person with neither is nobody: the server serves them as it serves a computer with no people (the reach `no-people`,
+`site-access.mjs`): every key is kept as written, what it keeps per person is kept by the browser's space instead (`s:<space>`), shared
+with whoever else uses it, and a delete of everything of theirs is refused. A person may carry `realm`, the IMS environment they signed in
+at: a string of 1 to 32 of `a-z 0-9 -`, or nothing (absent, `undefined` or `null`). Any other value (`''`, `0`, `false`, a capital, a
+`:`) fails the request where the server first names the person, before the server keeps anything of them: the handler throws a
+`TypeError` that says what a realm is. What an auth did on its own before it answered, and what its own routes do, is its own. The Node
+host answers `500` with the message; on a host that does not catch it (the Worker), the request ends in the platform's own error, without
+the message. A person object an auth returns answers the same `userId`, `email` and `realm` every time they are read: the server reads
+them more than once in a request. A person with a realm is someone else than the same `userId` or email without one or with another
+realm: their name is
+`realm:<realm>:` before their `userId` or email. A person without a realm keeps the name they had, with one exception: an id that, after
+any leading `:`, begins `realm:`, a realm and a `:` (`realm:stage:42`) gets a `:` in front (`:realm:stage:42`), so that nobody without a
+realm is named as someone with one. An auth of your own whose ids begin so would find those people renamed, and what was kept under their
+old names left behind; an id such as `team:42` keeps its name. An auth of your own that already gives its people a property called
+`realm` for something else finds it taken as this one by an upgrade: a value of that shape renames each such person (what was kept of
+them is left behind under their old name), and any other value fails every request that names them, which is every one but
+`auth/config`, an uploaded image (`img/…`) and what the auth's own routes answer (`auth/me`, for example). Rename such a property before
+upgrading.
+
 `imsAuth({ signIn, label })` (`packages/server/src/auth-ims.mjs`) signs people in with **Adobe IMS** through a sign-in website you run:
 
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
@@ -166,6 +186,60 @@ trusted service that has signed the person in already:
   `forwardedAuth`'s own `user` and `route`, never another auth, so every identity it accepts is checked with IMS. The host can require the
   mark but cannot check the promise. Spreading `forwardedAuth()` into another object carries the mark; code that then replaces `user` or
   `route` takes the promise over.
+- `profileUrl` may also be a function, for a service that signs people in at more than one IMS environment (a production one and a stage
+  one) and one deployment that serves both. It gets the token and answers where to check it: an address; or `{ url, realm }`, the address
+  and a name for its environment (1 to 32 of `a-z 0-9 -`), which the checked person then carries as `realm` and `auth/me` answers; or `null`
+  or `undefined`: the token is not taken (the forwarded 401, no request). It answers at once: a promise (its rejection, if it rejects, is
+  caught), a throw or any other answer is `503 Could not check your sign-in: try again.`, with no request, and nothing is remembered. It is
+  asked only for a token neither remembered nor already being looked up. `tokenIssuer(token)` (`packages/server/src/auth-ims.mjs`) reads the
+  environment a token names (its payload's `as`, for example `ims-na1` or `ims-na1-stg1`), else `null`:
+
+  ```js
+  const ims = new Map([['ims-na1', 'https://ims-na1.adobelogin.com/ims/profile/v1'],
+    ['ims-na1-stg1', { url: 'https://ims-na1-stg1.adobelogin.com/ims/profile/v1', realm: 'stage' }]]);
+  forwardedAuth({ profileUrl: (token) => ims.get(tokenIssuer(token)) });
+  ```
+
+  Give a realm only to the environment you add (the stage one here), never to one whose people the deployment already serves (the
+  production one here, or the one `imsAuth`'s own sign-in uses): a realm given to an environment whose people it knew before without one
+  makes them new people. What the server kept of them is then no longer theirs to see, export or delete, their limits start again, and a
+  delete of everything of theirs no longer ends their sessions.
+
+  That field is read, not verified: it only chooses whom to ask. Stardust does not check which environment issued a token: it relies on
+  each IMS accepting only the tokens it issued. The realm a person carries is the one your table gives for the address that accepted their
+  token, never the token's word, which is why the address and the realm belong in one table and are answered together. Answer only the
+  fixed addresses of the environments you take, never an address made from the token, from a table that answers nothing for a name it does
+  not hold (a `Map`, not a plain object). The function sees the token: it must not keep or log it.
+- The same email address in two environments is two people (whoever holds an address in a stage environment is not the production
+  account of it), and nothing promises that their `userId`s differ. Stardust keeps the people of different realms apart in what it keys by
+  person: a person with a realm is `realm:<realm>:<userId>` to it, else `realm:<realm>:<email>`, and a person without one is their
+  `userId`, else their email address, as before, so what it kept of them stays theirs (an id that, after any leading `:`, itself begins
+  `realm:`, a realm and a `:`, which no IMS user id or email address does, gets a `:` in front, so the two never meet: see `realm` above).
+  Keyed by person, and so kept apart: where the server has a database, their memory's records, pages, findings and intents (and so what
+  an engine run recalls); with or without one, their access and taste, their model use (an engine run's too) and its limits, and their
+  uploads' account. What is keyed by a browser's space (threads, versions and variant sets, and, without a database, the memory's records,
+  pages, findings and intents, and so what a run recalls) follows the request's reach ("Who sees a site's data"). A forwarded person's is
+  always personal: a key is kept as written, and so shared with whoever else uses that browser, only when it ends in a space the overlay
+  made (`sp_…`); in another space (one a page's address names, `#space=team-review`) or none it is written as the person's own
+  (`<key>:me~<a hash of their name>`), and so kept apart, by realm too. The inspiration board is the exception: it is kept by its own id,
+  and its keys (`board`, `ref`) are kept as written in every reach. Its id is the extension's board id when there is one, else the
+  request's space, and then it is not kept apart; with neither, the person's own id (`board:me~…`, in a personal reach or a shared one),
+  and then it is. The overlay always sends a space, so that last case is a call made without the overlay. Two people who open
+  `#space=team-review` without the extension see one board; with the extension, two people on one browser share its board in every space.
+  A person signed in with a session has a personal reach too unless the site's read holds; in a shared reach every key is kept as written,
+  so what is kept in a browser's space, whatever its name, is
+  shared by whoever uses that browser, and what is kept in none by everyone who can read the site (such a person has no realm). A delete
+  of everything of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are
+  made only by `imsAuth`'s own sign-in, whose people carry no realm, so a delete of everything of a person with a realm ends none. Without
+  a database, the host's store keeps under the person's name only their access as checked, taste, model use and uploads' account; a
+  personal reach's site data is under their own id (`me~<hash>`) instead. The Node host's file store names a key's `:` and `/` as `_`, so
+  there the first are one file for two people whose names differ only where one has `:` and the other `_` or `/`: two ids that differ only
+  so, or a person with a realm and one without whose id is so (`realm:stage:x@example.com`, of the realm `stage`, and
+  `realm_stage_x@example.com`); the second never are, since each one's `me~` id differs. A deployment that takes more than one IMS
+  environment needs a store that keeps keys as they are, or a database. What a deployment still has to do is the same for the keys of its
+  own: wherever its own code decides by who the person is or keeps something per person (a module, a wrapper, a store of its own), an
+  email address or a domain says nothing of the environment, and `realm` is there to tell the people apart. A person without a realm (a
+  string `profileUrl`, none, or an answer without one) has no `realm` key, as before.
 - `forwarded: true` on `startServer` or `makeWorker` enables the host check. No other present value is usable. The host reads
   `SL_FORWARD_SECRET` and, when present, `SL_FORWARD_SECRET_NEXT`; the option cannot name another entry. The primary entry is required.
   Every present value must be 32 to 256 characters and contain only `A-Z a-z 0-9 . _ ~ + / = -`. Length is not strength: make the
@@ -278,7 +352,8 @@ trusted service that has signed the person in already:
 - Each `forwardedAuth` has its own memory. It remembers up to 300 tokens and drops the oldest first. An entry is used for at most five
   minutes and never into the token's last minute. An entry past that time stays in the map, with its token, until that token comes again or
   300 newer tokens push it out. It remembers no failure. Calls for the same token share one IMS lookup. Every call gets its own copy of the
-  person. The person has `via: 'forwarded'`.
+  person. The person has `via: 'forwarded'`, and the `realm` a `profileUrl` function answered when it answered one; the memory keeps the
+  realm with the person.
 - The memory never uses the store. After the service secret matches, `req.bearer` is the token for an authorization header in the form
   above; it is `''` when that header is absent, unusable or repeated. An open route receives it even when IMS refused it or could not be
   asked. A module or wrapper can read its copy of the checked person from `ctx.user`, including `ctx.user.token`; a refused or unavailable
@@ -287,7 +362,8 @@ trusted service that has signed the person in already:
   do not replace a forwarded person or refusal.
 - A forwarded call never creates, reads, or ends a session. `POST auth/session` with a usable token reaches no auth route and answers
   `404 no such api`; a refused or unavailable token answers its 401 or 503 first. `auth/me` returns `{ name, first, email, exp }` for a
-  checked person, or the forwarded 401/503. `auth/logout` returns `{ ok: true }`, asks IMS nothing, and ends no session.
+  checked person, with `realm` when the person has one, or the forwarded 401/503. `auth/logout` returns `{ ok: true }`, asks IMS nothing,
+  and ends no session.
 - The Node host keeps post-response jobs until they settle. `server.jobsDone()` waits for them. A job that never settles keeps it waiting.
   The host logs a rejected job's message once and consumes the rejection.
 

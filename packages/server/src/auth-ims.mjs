@@ -61,6 +61,9 @@ const SID = /^as_[a-f0-9]{48}$/;
 const key = (sid) => `authsess:${sid}`;
 // an IMS access token's end (its payload carries created_at and expires_in, in ms)
 export const tokenEnd = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); const end = Number(c.created_at) + Number(c.expires_in); return Number.isFinite(end) && end > 0 ? end : null; } catch { return null; } };
+// the IMS environment an access token names as its issuer (its payload's `as`, e.g. ims-na1), or null. Read, not verified: it may choose which
+// IMS to ask about the token (forwardedAuth's profileUrl), and that IMS still has to accept it; it proves nothing about who issued the token
+export const tokenIssuer = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return typeof c.as === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(c.as) ? c.as : null; } catch { return null; } };
 export async function createSession(ctx, token, { profileUrl = IMS_PROFILE, allow = null, denied = SIGNIN_DENIED } = {}) {
   const p = await imsProfile(token, profileUrl); if (p.error) return p; const pr = p.profile || {};
   const email = String(pr.email || '').trim().toLowerCase(); if (!email || pr.emailVerified === false || pr.emailVerified === 'false') return { error: 'This account has no verified email.', status: 403 };
@@ -91,8 +94,10 @@ export function requestToken(user, given) { if (given == null || given === '' ||
   return { token: given }; }
 export async function endSession(ctx, sid) { if (typeof sid === 'string' && SID.test(sid)) await ctx.store.put(key(sid), null, { ttl: 60 }); }
 
-// every session of a person, ended (for a person who deletes everything of theirs): the number. Needs a store that lists its keys
-export async function endSessionsOf(ctx, user) { const store = ctx.store; if (typeof store?.list !== 'function' || !user) return 0; let n = 0; const id = String(user.userId || ''); const email = String(user.email || '').toLowerCase();
+// every session of a person, ended (for a person who deletes everything of theirs): the number. Needs a store that lists its keys. A person of
+// a named IMS environment (realm, forwardedAuth's) has none, and the store is not read: a session is made only by this auth's own sign-in, whose
+// people carry no realm, so the same id or email there is someone else's
+export async function endSessionsOf(ctx, user) { const store = ctx.store; if (typeof store?.list !== 'function' || !user || user.realm != null) return 0; let n = 0; const id = String(user.userId || ''); const email = String(user.email || '').toLowerCase();
   for (const k of await store.list('authsess:')) { const s = await store.get(k).catch(() => null); if (!s || typeof s !== 'object') continue; if (!(id ? s.userId === id : email && s.email === email)) continue;
     if (typeof store.delete === 'function') await store.delete(k); else await store.put(k, null, { ttl: 60 }); n += 1; } return n; }
 

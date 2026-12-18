@@ -17,7 +17,8 @@ import { PassThrough } from 'node:stream';
 import { inspect } from 'node:util';
 import { createHandler } from '../src/handlers.mjs';
 import { bearerOf, forwardedAuth } from '../src/auth-forwarded.mjs';
-import { imsAuth } from '../src/auth-ims.mjs';
+import { imsAuth, tokenIssuer } from '../src/auth-ims.mjs';
+import { nodeDb } from '../src/db-node.mjs';
 import { PROVIDERS } from '../src/client.mjs';
 import { startServer } from '../../node/server.mjs';
 import { makeWorker } from '../../worker/src/index.mjs';
@@ -967,6 +968,95 @@ describe('forwardedAuth', () => {
       assert.equal([...ctx.store.map.values()].some((value) => value.includes(secret)), false);
     }
   });
+
+  const PROD = 'https://ims.example/ims/profile/v1', STAGE = 'https://ims-stage.example/ims/profile/v1';
+  const issued = (end, as, name = `t${serial += 1}`) => `h.${Buffer.from(JSON.stringify({ created_at: String(end - 3600e3), expires_in: String(3600e3), as })).toString('base64url')}.${name}`;
+  // an IMS per address that knows only its own tokens ({ [url]: { [token]: profile } }); the list of [address, token] it was asked
+  const imsAt = (known) => { const asked = []; globalThis.fetch = async (url, init) => { const t = String(init?.headers?.authorization || '').replace(/^Bearer /, ''); asked.push([String(url), t]);
+    const p = known[String(url)]?.[t]; return p ? Response.json(p) : new Response('', { status: 401 }); }; return asked; };
+  test('a profileUrl function is called with the token and the address it answers is the only one asked', async () => {
+    const now = 1760000000000; const t = issued(now + 20 * 60e3, 'ims-na1-stg1'); const asked = imsAt({ [STAGE]: { [t]: profile } }); const given = [];
+    const u = await forwardedAuth({ clock: () => now, profileUrl: (...args) => { given.push(args); return STAGE; } }).user(makeCtx(), { bearer: t });
+    assert.deepEqual(given, [[t]]); assert.deepEqual(asked, [[STAGE, t]]);
+    assert.deepEqual(u, { email: 'user@example.com', name: 'Example User', first: 'Example', userId: 'u1', token: t, via: 'forwarded', exp: now + 20 * 60e3 });
+  });
+  test('a { url, realm } answer is asked at its url, the person and auth/me carry the realm, and { url } alone gives none', async () => {
+    const now = 1760000000000; const end = now + 20 * 60e3;
+    for (const [answer, realm] of [[{ url: STAGE, realm: 'stage' }, 'stage'], [{ url: STAGE, realm: 'ims-na1-stg1' }, 'ims-na1-stg1'], [{ url: STAGE, realm: 'a0-'.repeat(10) + 'z9' }, 'a0-'.repeat(10) + 'z9'], [{ url: STAGE }, null]]) {
+      const t = token(end); const asked = imsAt({ [STAGE]: { [t]: profile } }); const auth = forwardedAuth({ clock: () => now, profileUrl: () => answer }); const also = realm ? { realm } : {};
+      assert.deepEqual(await auth.user(makeCtx(), { bearer: t }), { email: 'user@example.com', name: 'Example User', first: 'Example', userId: 'u1', token: t, via: 'forwarded', exp: end, ...also }, String(realm));
+      const me = await ask(createHandler({ auth }), makeCtx(), 'auth/me', { bearer: t });
+      assert.deepEqual(me.body, { name: 'Example User', first: 'Example', email: 'user@example.com', exp: end, ...also }, String(realm)); assert.deepEqual(asked, [[STAGE, t]], String(realm));
+    }
+  });
+  test('a profileUrl function that answers null or undefined refuses the token with the message and asks no IMS', async () => {
+    const now = 1760000000000;
+    for (const answer of [null, undefined]) { const t = token(now + 20 * 60e3); const asked = imsAt({ [STAGE]: { [t]: profile } }); let given = 0;
+      const auth = forwardedAuth({ clock: () => now, message: 'Sign in here.', profileUrl: () => { given += 1; return answer; } });
+      assert.deepEqual(await auth.user(makeCtx(), { bearer: t }), { error: 'Sign in here.', status: 401 }, String(answer));
+      assert.deepEqual(await ask(createHandler({ auth }), makeCtx(), 'auth/me', { bearer: t }), { status: 401, body: { error: 'Sign in here.' } }, String(answer));
+      assert.equal(given, 2, String(answer)); assert.deepEqual(asked, [], String(answer)); }
+  });
+  test('a profileUrl function that throws or answers another shape is a sign-in that could not be checked, asks no IMS and is asked again', async () => {
+    const now = 1760000000000;
+    for (const [what, bad] of [['a throw', () => { throw new Error('no table'); }], ['an empty string', () => ''], ['a number', () => 17], ['false', () => false], ['true', () => true],
+      ['an array', () => [STAGE]], ['a promise', () => Promise.resolve(STAGE)], ['a function', () => () => STAGE], ['no url', () => ({ realm: 'stage' })], ['an empty url', () => ({ url: '', realm: 'stage' })],
+      ['a url that is no string', () => ({ url: new URL(STAGE) })], ['a url that throws', () => ({ get url() { throw new Error('x'); } })], ['an empty realm', () => ({ url: STAGE, realm: '' })],
+      ['a null realm', () => ({ url: STAGE, realm: null })], ['a number realm', () => ({ url: STAGE, realm: 7 })], ['a capital in the realm', () => ({ url: STAGE, realm: 'Stage' })],
+      ['a realm of 33 characters', () => ({ url: STAGE, realm: 'a'.repeat(33) })], ['a space in the realm', () => ({ url: STAGE, realm: 'st age' })], ['a realm ending in a new line', () => ({ url: STAGE, realm: 'stage\n' })]]) {
+      const t = token(now + 20 * 60e3); const asked = imsAt({ [STAGE]: { [t]: profile } }); let given = 0;
+      const auth = forwardedAuth({ clock: () => now, profileUrl: (x) => { given += 1; return given === 1 ? bad(x) : STAGE; } });
+      assert.deepEqual(await auth.user(makeCtx(), { bearer: t }), { error: 'Could not check your sign-in: try again.', status: 503 }, what); assert.deepEqual(asked, [], what);
+      assert.equal((await auth.user(makeCtx(), { bearer: t })).email, 'user@example.com', what); assert.equal(given, 2, what); assert.deepEqual(asked, [[STAGE, t]], what);
+    }
+  });
+  test('a profileUrl function whose promise rejects is a sign-in that could not be checked: the rejection is caught, no IMS is asked, nothing is remembered', async () => {
+    const now = 1760000000000; const unhandled = []; const note = (e) => unhandled.push(e); process.on('unhandledRejection', note);
+    try {
+      for (const [what, bad] of [['a rejected promise', () => Promise.reject(new Error('no table'))], ['an async function that throws', async () => { throw new Error('no table'); }]]) {
+        const t = token(now + 20 * 60e3); const asked = imsAt({ [STAGE]: { [t]: profile } }); let given = 0;
+        const auth = forwardedAuth({ clock: () => now, profileUrl: (x) => { given += 1; return given === 1 ? bad(x) : STAGE; } });
+        assert.deepEqual(await auth.user(makeCtx(), { bearer: t }), { error: 'Could not check your sign-in: try again.', status: 503 }, what); assert.deepEqual(asked, [], what);
+        await new Promise((ok) => { setImmediate(ok); }); // (a rejection nobody handles is told once this turn is over)
+        assert.equal((await auth.user(makeCtx(), { bearer: t })).email, 'user@example.com', what); assert.equal(given, 2, what); assert.deepEqual(asked, [[STAGE, t]], what);
+      }
+      assert.deepEqual(unhandled, [], 'no unhandled rejection');
+    } finally { process.off('unhandledRejection', note); }
+  });
+  test('a remembered token keeps the realm it was checked with when the profileUrl function answers another, and takes the new one once its memory is over', async () => {
+    let now = 1760000000000; const t = token(now + 60 * 60e3); const asked = imsAt({ [STAGE]: { [t]: profile }, [PROD]: { [t]: profile } }); let answer = { url: STAGE, realm: 'stage' }; let given = 0;
+    const auth = forwardedAuth({ clock: () => now, profileUrl: () => { given += 1; return answer; } }); const h = createHandler({ auth });
+    const realm = async () => [(await auth.user(makeCtx(), { bearer: t })).realm, (await ask(h, makeCtx(), 'auth/me', { bearer: t })).body.realm];
+    assert.deepEqual(await realm(), ['stage', 'stage']); answer = { url: PROD, realm: 'production' };
+    now += 5 * 60e3 - 1; assert.deepEqual(await realm(), ['stage', 'stage'], 'remembered: the realm it was checked with'); assert.equal(given, 1); assert.deepEqual(asked, [[STAGE, t]]);
+    now += 1; assert.deepEqual(await realm(), ['production', 'production'], 'the memory is over: checked again, where the function now says'); assert.equal(given, 2); assert.deepEqual(asked, [[STAGE, t], [PROD, t]]);
+  });
+  test('tokens of two environments are each checked at their own IMS and remembered apart with their realm; the token\'s as only chooses whom to ask', async () => {
+    const now = 1760000000000; const end = now + 20 * 60e3; const a = issued(end, 'ims-na1'), b = issued(end, 'ims-na1-stg1'), claims = issued(end, 'ims-na1'), elsewhere = issued(end, 'ims-elsewhere');
+    const places = new Map([['ims-na1', { url: PROD, realm: 'production' }], ['ims-na1-stg1', { url: STAGE, realm: 'stage' }]]); let given = 0;
+    const asked = imsAt({ [PROD]: { [a]: { ...profile, userId: 'u-production' } }, [STAGE]: { [b]: { ...profile, userId: 'u-stage' }, [claims]: profile } });
+    const auth = forwardedAuth({ clock: () => now, profileUrl: (t) => { given += 1; return places.get(tokenIssuer(t)); } });
+    for (let round = 0; round < 2; round += 1) { const ua = await auth.user(makeCtx(), { bearer: a }), ub = await auth.user(makeCtx(), { bearer: b });
+      assert.equal(ua.email, ub.email); assert.deepEqual([ua.realm, ua.userId], ['production', 'u-production']); assert.deepEqual([ub.realm, ub.userId], ['stage', 'u-stage']); }
+    for (const t of [claims, elsewhere, 'opaque-token']) assert.deepEqual(await auth.user(makeCtx(), { bearer: t }), { error: 'Sign in to use Stardust.', status: 401 });
+    assert.equal(given, 5); assert.deepEqual(asked, [[PROD, a], [STAGE, b], [PROD, claims]]);
+  });
+  test('calls at once for one token share one lookup and one answer of the profileUrl function', async () => {
+    const now = 1760000000000; const t = token(now + 20 * 60e3); let release; const held = new Promise((ok) => { release = ok; }); const calls = fakeIMS(async () => held); let given = 0;
+    const auth = forwardedAuth({ clock: () => now, profileUrl: () => { given += 1; return { url: STAGE, realm: 'stage' }; } });
+    const people = Array.from({ length: 5 }, () => auth.user(makeCtx(), { bearer: t })); release({ body: profile });
+    const found = await Promise.all(people); assert.equal(given, 1); assert.equal(calls.get(t), 1); assert.deepEqual(found.map((u) => u.realm), Array(5).fill('stage'));
+  });
+  test('one email address and user id at two environments, one named by its realm, are two people to what the core keeps; the realm\'s person ends no session of the sign-in', async () => {
+    const now = 1760000000000; const end = now + 20 * 60e3; const prod = issued(end, 'ims-na1'), stage = issued(end, 'ims-na1-stg1'); imsAt({ [PROD]: { [prod]: profile }, [STAGE]: { [stage]: profile } });
+    const places = new Map([['ims-na1', PROD], ['ims-na1-stg1', { url: STAGE, realm: 'stage' }]]); const sid = `authsess:as_${'cd'.repeat(24)}`;
+    const h = createHandler({ auth: forwardedAuth({ clock: () => now, profileUrl: (t) => places.get(tokenIssuer(t)), otherwise: imsAuth({ signIn: 'https://signin.example' }) }) });
+    const ctx = { ...makeCtx({ seed: { [sid]: { email: 'user@example.com', name: 'Example User', first: 'Example', userId: 'u1', exp: end } }, clock: () => now }), db: nodeDb(':memory:') };
+    const owner = async (t) => (await ask(h, ctx, 'memory/mine', { bearer: t })).body.owner; assert.deepEqual([await owner(prod), await owner(stage)], ['p:u1', 'p:realm:stage:u1']);
+    const forget = async (t) => (await ask(h, ctx, 'memory/forget', { bearer: t, body: { url: URL_ATTEND, all: true } })).body.removed.sessions;
+    assert.equal(await forget(stage), 0); assert.ok(await ctx.store.get(sid), 'the session is of the person without a realm');
+    assert.equal(await forget(prod), 1); assert.equal(await ctx.store.get(sid), null);
+  });
 });
 
 describe('forwardedAuth with imsAuth through each host', () => {
@@ -1061,4 +1151,14 @@ describe('forwardedAuth with imsAuth through each host', () => {
 
 test('bearerOf accepts spaces after the token', () => {
   assert.equal(bearerOf('Bearer token  '), 'token');
+});
+
+test('tokenIssuer reads the environment a token names, only as a short plain name, and null for anything else', () => {
+  const t = (payload) => `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.signature`;
+  for (const [payload, issuer] of [[{ as: 'ims-na1', created_at: '1', expires_in: '2' }, 'ims-na1'], [{ as: 'ims-na1-stg1' }, 'ims-na1-stg1'], [{ as: 'A.b_c-9' }, 'A.b_c-9'], [{ as: 'x'.repeat(64) }, 'x'.repeat(64)],
+    [{}, null], [{ as: '' }, null], [{ as: 'x'.repeat(65) }, null], [{ as: 17 }, null], [{ as: true }, null], [{ as: null }, null], [{ as: ['ims-na1'] }, null], [{ as: { name: 'ims-na1' } }, null],
+    [{ as: 'https://ims.example' }, null], [{ as: 'ims-na1/../x' }, null], [{ as: 'ims na1' }, null], [{ as: 'ims-na1\n' }, null], [null, null], ['ims-na1', null], [['ims-na1'], null]]) {
+    assert.equal(tokenIssuer(t(payload)), issuer, JSON.stringify(payload));
+  }
+  for (const notToken of ['opaque-token', '', 'h..s', `h.${Buffer.from('not json').toString('base64url')}.s`, 'h.%%%.s', undefined, null, 17]) assert.equal(tokenIssuer(notToken), null, String(notToken));
 });

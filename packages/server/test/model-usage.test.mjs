@@ -93,6 +93,17 @@ describe('requests an hour, per person', () => {
   test('nobody signed in (a server for its own computer) is not limited; the limit can be turned off', async () => {
     const ctx = ctxOf({ env: { SL_RATE_HOUR: '1' }, llm: stub() }); for (let i = 0; i < 3; i += 1) assert.notEqual((await quiet(() => post(ctx, 'reply', { threadId: 't_none', text: 'x' }))).status, 429);
     const off = ctxOf({ env: { SL_RATE_HOUR: 'off' }, llm: stub() }); for (let i = 0; i < 70; i += 1) assert.notEqual((await as(off, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429); });
+  test('one email address and IMS user id at two IMS environments, one named by its realm: two people, each with their own use and their own hour', async () => {
+    const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }; const twins = { cy, stage: { ...cy, realm: 'stage' } };
+    const h = createHandler({ auth: { config: { required: true, signIn: null }, user: async (ctx, req) => twins[req.body?.who] || null } });
+    for (const db of [true, false]) { const ctx = ctxOf({ db, env: { SL_RATE_HOUR: '2' }, llm: stub(), seed: { [THREADS_KEY]: [] } });
+      const ask = (who, route, body = {}) => quiet(() => h({ method: 'POST', route, body: { url: URL_ATTEND, who, space: `sp_${who}1`, ...body }, query: {} }, ctx));
+      for (const who of ['cy', 'stage', 'stage']) { assert.equal((await ask(who, 'suggest', { part: 'Hero', html: '<h1>Fly cargo</h1>' })).body.suggest.length, 3); await ctx.usage.settled(); }
+      assert.deepEqual([(await ask('cy', 'usage/mine')).body.week.calls, (await ask('stage', 'usage/mine')).body.week.calls], [1, 2], `db: ${db}`);
+      const reply = (who) => ask(who, 'reply', { threadId: 't_none', text: 'x' });
+      for (let i = 0; i < 2; i += 1) assert.notEqual((await reply('cy')).status, 429, `db: ${db}`); assert.equal((await reply('cy')).status, 429, `db: ${db}`);
+      for (let i = 0; i < 2; i += 1) assert.notEqual((await reply('stage')).status, 429, `db: ${db}: the other's requests are not his`); assert.equal((await reply('stage')).status, 429, `db: ${db}`); }
+  });
 });
 
 describe('uploads, per person', () => {

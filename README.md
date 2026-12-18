@@ -82,6 +82,9 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
   (`packages/server/src/auth-ims.mjs`) signs people in with Adobe IMS through a sign-in website you run (it trades their IMS token for a
   Stardust session; the page only ever holds the session; `allow` limits who may sign in, e.g. `allowList('@example.com, org:<id>@AdobeOrg')`). `forwardedAuth({ profileUrl, message, otherwise, timeout, clock })`
   (`packages/server/src/auth-forwarded.mjs`) checks an IMS token added by a trusted forwarding service. The default timeout is 10 seconds.
+  `profileUrl` is the IMS profile address (production IMS by default), or a function of the token for a service that signs people in at
+  more than one IMS environment: it answers the address, `{ url, realm }` (the person then carries `realm`), or `null` (not taken);
+  `tokenIssuer(token)` (`packages/server/src/auth-ims.mjs`) reads the environment a token names, unverified (see `docs/security.md`).
   Set `forwarded: true` on a host and use the marked auth:
 
   ```js
