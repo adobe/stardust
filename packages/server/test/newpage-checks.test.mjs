@@ -15,7 +15,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { linkKey, linksIn, pdfLinks, materialOf, checkLinks, sentencesOf, materialCoverage, coverageAsk, resultsOf, resultLines, textOf, COVERAGE_ASK } from '../src/newpage-checks.mjs';
 import { siteLinks } from '../src/variant.mjs';
-import { engineHost } from '../src/handlers.mjs';
+import { engineHost, handle } from '../src/handlers.mjs';
 import { save as boardSave, pack as boardPack, FILE_TEXT } from '../src/board.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
 
@@ -130,6 +130,19 @@ describe('a new page\'s files reach the run whole', () => {
     const a = await boardSave(ctx, 'sp', { attach: true, label: 'long.md', text: long }); const b = await boardSave(ctx, 'sp', { attach: true, label: 'huge.md', text: 'x'.repeat(FILE_TEXT + 250) });
     const whole = await boardPack(ctx, 'sp', [a.id, b.id], 20, null, { textMax: FILE_TEXT }); assert.match(whole.content[0].text, /THE END/); assert.equal(whole.refs[1].left, 250); assert.match(whole.content[1].text, /the file is longer: its first 120000 characters/);
     const part = await boardPack(ctx, 'sp', [a.id], 3); assert.doesNotMatch(part.content[0].text, /THE END/); assert.match(part.content[0].text, /the file is longer: its first 30000 characters/); });
+  test('a picture too tall to read whole: its parts are kept and given to the run in order, each named, after the whole of it small', async () => {
+    const ctx = makeCtx(); const P = (c) => Buffer.from(`part ${c}`).toString('base64');
+    const a = await boardSave(ctx, 'sp', { attach: true, label: 'page.png', image: P('whole'), parts: [P(1), P(2), P(3)], url: 'https://x.example/api/img/abc.png' }); const one = await boardSave(ctx, 'sp', { attach: true, label: 'photo.jpg', image: P('photo'), parts: [P('only')] });
+    const { content, refs } = await boardPack(ctx, 'sp', [a.id, one.id], 20); assert.equal(refs[0].parts.length, 3); assert.equal(refs[1].parts, undefined, 'one part is no cut');
+    const shape = content.map((b) => (b.type === 'image' ? `img:${Buffer.from(b.source.data, 'base64')}` : b.text.split('\n')[0].slice(0, 46)));
+    assert.deepEqual(shape, ['Attachment 1, "page.png", is a picture too tal', 'img:part whole', 'Part 1 of 3 (the top):', 'img:part 1', 'Part 2 of 3:', 'img:part 2', 'Part 3 of 3 (the bottom):', 'img:part 3', 'Attachment 1 (the picture and its parts above)', 'img:part photo', 'Attachment 2 (the picture above): "photo.jpg",']);
+    assert.match(content[0].text, /its 3 parts from top to bottom, each overlapping the one before a little/);
+    assert.equal((await boardSave(ctx, 'sp', { attach: true, label: 'x.png', image: P('w'), parts: Array.from({ length: 20 }, (_, i) => P(i)) }).then((r) => boardPack(ctx, 'sp', [r.id], 20))).refs[0].parts.length, 12, 'twelve parts at most'); });
+  test('an SVG is kept by the image store as a drawing only (what could run taken out) and served as SVG; text that is no picture is refused', async () => {
+    const ctx = makeCtx(); const enc = (t) => Buffer.from(t).toString('base64'); const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="x()"><script>x()</script><circle r="4"/></svg>';
+    const r = await post(ctx, 'image', { hash: 'a'.repeat(40), data: enc(svg) }); assert.equal(r.status, 200); assert.match(r.body.url, /\/api\/img\/a{40}\.svg$/);
+    const got = await handle({ method: 'GET', route: `img/${'a'.repeat(40)}.svg`, body: {}, query: {} }, ctx); assert.equal(got.raw.type, 'image/svg+xml'); assert.equal(Buffer.from(got.raw.data, 'base64').toString(), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg>');
+    assert.equal((await quiet(() => post(ctx, 'image', { hash: 'b'.repeat(40), data: enc('just some words, no picture at all') }))).status, 400); });
   test('the route gives the run what the creator gave: the material for the checks, the whole text for the agent', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store); const calls = [];
     const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 6, sub: 3 }); return { convId: 6, subId: 3 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'A page.', progress: (k, s) => host.progress(k, s) };
