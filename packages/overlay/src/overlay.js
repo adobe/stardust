@@ -5159,7 +5159,9 @@
 .sl-fd .ed{display:flex;align-items:center;gap:6px;margin:6px 0 2px;padding:6px 0;border-top:1px solid var(--fd-line);border-bottom:1px solid var(--fd-line)}.sl-fd .ed label{flex:none;font-weight:600;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sl-fd .ed input{flex:1;min-width:0;height:26px;padding:0 8px;border:1px solid #c5c9d8;border-radius:8px;font:12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#141a33;background:#fff}
 .sl-fd .ed button{flex:none;height:26px;padding:0 10px;border-radius:9px;border:1px solid #c5c9d8;background:#fff;color:#141a33;font:600 12px/1 inherit;cursor:pointer}.sl-fd .ed button.go{background:#141a33;border-color:#141a33;color:#fff}
-.sl-fd .none{color:var(--fd-mut)}`;
+.sl-fd .none{color:var(--fd-mut)}
+.sl-fd h5,.sl-fd p,.sl-fd li,.sl-fd b,.sl-fd em,.sl-fd u,.sl-fd span,.sl-fd button,.sl-fd label{font-family:inherit;letter-spacing:normal;text-transform:none;text-align:left}.sl-fd h5{line-height:1.3}
+.sl-fd p,.sl-fd li{font-size:12px;line-height:1.4;margin:0}.sl-fd .last p{margin:0 0 4px}.sl-fd p.css{font-size:10px;margin:4px 0 0}`;
   const CV_PAGE_CSS = `body.sl-cv > main > :not(.sl-cv-stage),body.sl-cv > header,body.sl-cv > footer{display:none!important}
 html.sl-cv,body.sl-cv{overflow:hidden!important;overscroll-behavior:none!important}
 body.sl-cv > main{display:block!important;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;min-height:0!important;background:none!important;transform:none!important}
