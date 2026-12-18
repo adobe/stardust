@@ -108,7 +108,8 @@ From a block three things can be made, and each is saved its own way:
   confirmation card shows each file as taking the place of the site's. A new block may never take a file the site has; a direction's
   files are the only ones that do;
 - **a block spun off**: a copy under the name the person gave it, independent from then on: a new block like any other, saved in a
-  folder of its own.
+  folder of its own. From its node it is saved on a branch named for it (`sl-block-<name>`), with its pull request; a name the site
+  already has is refused.
 
 `madeOf` (site-write.mjs) turns a direction into the block's own code wherever code is listed, shown or written, so the card, the
 digest the grant pins and the write all see the same files.
