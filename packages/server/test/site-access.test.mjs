@@ -248,7 +248,7 @@ for (const db of [false, true]) describe(`who sees a site's data (${db ? 'with a
     const rec = recordOf({ action: 'variants', step: 'save', by: 'p:U_ANA', scope: { site: HOST, page: PID, path: '/attend' }, changes: [{ what: 'Ana\'s variant', status: 'saved', on: 'variant:/attend/variants/set-1/a' }], prefs: ['No sticky bars on phones'] });
     await mem.saveRecord(PID, rec); await mem.notePage(HOST, { pid: PID, url: URL_ATTEND, name: 'Attend' }); await mem.shareRecord('repo:example/demo', rec);
     const p = await as(ctx, 'ana', 'memory/site/promote', { record: rec.id, kind: 'preference', says: 'No sticky bars on phones' }); assert.equal(p.status, 200, JSON.stringify(p.body));
-    const cy = await body(ctx, 'cy', 'memory/site'); assert.deepEqual(cy.items.map((i) => i.says), ['No sticky bars on phones']); assert.equal(cy.reach.shared, true); assert.equal(cy.site, 'repo:example/demo');
+    const cy = await body(ctx, 'cy', 'memory/site'); assert.deepEqual(cy.items.map((i) => i.says), ['No sticky bars on phones (on /attend)']); assert.equal(cy.reach.shared, true); assert.equal(cy.site, 'repo:example/demo');
     if (db) assert.equal(cy.shared.length, 1, 'what Ana saved while she had access is the site\'s');
     const ben = await body(ctx, 'ben', 'memory/site'); assert.deepEqual(ben.items, []); assert.deepEqual(ben.shared, []); assert.equal(ben.reach.shared, false); assert.equal(ben.site, 'repo:example/demo', 'named as the site');
     // installing a skill takes the right to push to the site's repository (a skill's code runs for everyone on the site): Ana has it, Cy and Ben not

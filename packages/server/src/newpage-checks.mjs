@@ -118,3 +118,6 @@ export function resultLines(r) { if (!r) return []; const out = []; const n = (k
   if (r.placeholders?.length) out.push({ kind: 'placeholders', title: `${n(r.placeholders.length, 'placeholder', 'placeholders')} to fill in`, items: r.placeholders });
   if (r.images?.unused?.length) out.push({ kind: 'images', title: `${n(r.images.unused.length, 'image', 'images')} you attached ${r.images.unused.length === 1 ? 'is' : 'are'} not on the page`, items: r.images.unused });
   return out; }
+// blocks the page uses that another draft made and the site's code does not have yet: the creator is told, and saving the page writes their
+// code too (a page is never written with a block the site lacks)
+export const earlierLine = (blocks) => ({ kind: 'blocks', title: `This page uses ${blocks.length} block${blocks.length === 1 ? '' : 's'} made in another draft, not in the site's code yet: saving the page writes ${blocks.length === 1 ? 'its' : 'their'} code too`, items: blocks.map((b) => (b.title && b.title !== b.name ? `${b.name}: ${b.title}` : b.name)) });
