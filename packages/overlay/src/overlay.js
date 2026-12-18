@@ -1531,6 +1531,9 @@
   window.__slPvInstall = (on) => pvInstall(on !== false); // for tests
   // how many a request asks for ("3 variants", "two takes"); a request for variants with no number: one for each audience; a change: one
   const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
+  // (whether the request itself says how many: the nodes drawn at once are that many, else one, the rest added as the plan names them)
+  const BD_COUNT = /\b(\d|one|two|three|four|five|six)\s+(?:[a-z-]+\s+){0,2}(?:variants?|looks?|directions?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+  const pvCountSaid = (text) => BD_COUNT.test(text || ''); const bdCountOf = (text) => { const m = BD_COUNT.exec(text || ''); return m ? Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1)) : null; };
   const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
     return BD_GEN.test(text || '') ? 0 : 1; };
   // A request on the page's board (the Ask bar, a page or a variant selected): variants of what is selected, made by the engine as drafts. Their
@@ -1540,7 +1543,7 @@
   async function pvRun({ text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null, intents = null, only = null, audience = '' }) { if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     const kn = PV.know?.() || { context: '', refs: [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
     const n = told || pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = told_out === 'changed-page' && !base ? 'changed-page' : 'variants';
-    PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
+    PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = { n: output === 'changed-page' ? 1 : told || pvCountSaid(text) ? n : 1, output }; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
     const pageMeta = pageMetaNow(); // the server keeps how the site draws the page
@@ -1577,7 +1580,7 @@
       let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
       const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
-    finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; PV.shownRun = set?.id || null; /* (the panel holds this run as it was told: selecting its drafts keeps it) */ pvFrames(); xrAskBarScope(); } }
+    finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; PV.slots = null; PV.shownRun = set?.id || null; /* (the panel holds this run as it was told: selecting its drafts keeps it) */ pvFrames(); xrAskBarScope(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
   const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe:last-of-type'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
@@ -2841,7 +2844,8 @@
     t.entries.push(mine); fresh(mine.id); S.working[t.id] = { thinking: '', agent: named }; S.scroll[t.id] = 1e6; (S.stuck = S.stuck || {})[t.id] = true; render();
     // on the board: the node it is asked from (its lineage, kept by the server), and for a generation a skeleton under it at once
     const bdFrom = CV.on ? bdNodeOf(t) : null; const bdFromId = bdFrom && /^(block|look):/.test(bdFrom) && bdFrom !== 'block:new' ? bdFrom : null; const bdFromCls = bdFromId ? bdClsOf(bdNode(bdFromId)) : [];
-    if (CV.on && bdFrom && !opts.review && (BD_GEN.test(text) || (CV.fresh && !CV.b))) { BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text }); bdRender(); }
+    if (CV.on && bdFrom && !opts.review && (BD_GEN.test(text) || (CV.fresh && !CV.b))) { BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text, n: bdCountOf(text) }); bdRender(); }
+    else if (CV.on && !CV.page && !CV.system && bdFromId && !opts.review && text && !/\?\s*$/.test(text)) { (BD.revising ||= new Map()).set(t.id, bdFromId); bdRender(); }
     const screen = await captureScreen(el).catch(() => null); if (forwardedOut) { delete S.working[t.id]; return; }
     routed.then((a) => { if (a && !forwardedOut) setAgent(t, a); });
     const agent = await routed; if (forwardedOut) { delete S.working[t.id]; return; }
@@ -5541,7 +5545,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // in the gaps between rows. Laid out from the window (the root on the left, its children in columns), every node at one scale (288 px wide, a
   // fifth of a 1440 page: the root and its looks alike), then free to pan, zoom and drag; where nodes were dragged, the connections, reviews and names are kept
   // per site on the server (elements.mjs). Every action on the selection is in one navy toolbar above it. A generation shows its nodes at once
-  // as skeletons: one while Stardust plans, then one per look the plan names, each filled when made.
+  // as skeletons: as many as the request says (one when it does not), unnamed while Stardust plans, each named by the plan and filled when made.
   // One scale on a board (FEEDBACK F39): every node is its element at the same scale, 288 px for a desktop's width (a fifth of a 1440 px
   // page), whatever its place in the tree, so a block and its looks, a page and its variants, compare 1:1. The root is told by its place and
   // its label, not by its size. A phone view is narrower only because a phone is: 390 px at that scale (78 px beside a 1440 px page)
@@ -5593,7 +5597,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function bdLineage() { const m = new Map(); for (const t of S.threads) for (const e of t.entries) if (e.node && e.from) m.set(e.node, e.from); for (const c of S.site || []) if (c.node && c.from && !m.has(c.node)) m.set(c.node, c.from); return m; }
   // the nodes: { id, kind (block | look | new | making), name, parent, state, frame, i, cls, what, pending }
   function bdModel() { if (CV.system) return sysModel(); if (CV.page) return pvModel(); const out = []; const B = CV.b; const I = B?.instances || []; const st = BD.store || { from: {}, review: {}, names: {} }; const lin = bdLineage();
-    const asking = [...BD.asked.entries()].filter(([tid]) => S.working[tid]);
+    const asking = [...BD.asked.entries()].filter(([tid, a]) => S.working[tid] || a.test); /* (test: a request the smoke says is under way) */
     if (!B) { if (CV.fresh) { const busy = asking.length > 0; out.push({ id: 'block:new', kind: busy ? 'making' : 'new', name: 'New block', parent: null, state: busy ? 'making' : 'draft', what: busy ? asking[0][1].text : '' }); } return out; }
     const root = B.made ? 0 : (CV.picked.find((i) => I[i] && !I[i].look && !I[i].gone) ?? I.findIndex((x) => !x.look && !x.gone));
     const rx = I[Math.max(0, root)]; const rootName = st.names[`block:${CV.id}`] || (B.made ? B.name : cvLabel(rx?.values || {}) === 'Default' ? B.name : `${B.name} · ${cvLabel(rx.values)}`);
@@ -5606,7 +5610,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       out.push({ id, kind: 'look', cls, i, name: st.names[id] || d?.title || (lk?.label || cvWords(cls)).replace(/ · new$/, '').replace(/^Default · /, ''), parent: st.from[id] || lin.get(id) || d?.from || byCls || `block:${CV.id}`,
         state: d ? 'making' : st.review[id] || 'draft', skeleton: !!d && !d.css, what: d?.what || '' }); });
     // a request under way that has not named what it makes yet: one pending node under what it was asked from
-    for (const [tid, a] of asking) if (![...(CV.drafts?.values() || [])].some((d) => d.thread === tid)) out.push({ id: `pending:${tid}`, kind: 'making', pending: true, tid, name: 'Planning', parent: a.from || out[0].id, state: 'making', what: a.text });
+    // a request under way (FEEDBACK F37): no planning card. The nodes it will make are there at once under what it was asked from: as many
+    // as its words say (a count of looks or directions; one when they do not say, the rest added as the plan names them), unnamed until
+    // the plan names each: a named one takes an unnamed one's place
+    for (const [tid, a] of asking) { const named = [...(CV.drafts?.values() || [])].filter((d) => d.thread === tid).length; if (!a.n && named) continue;
+      for (let i = named; i < (a.n || 1); i += 1) out.push({ id: `pending:${tid}:${i}`, kind: 'making', pending: true, planning: true, tid, name: '', parent: a.from || out[0].id, state: 'making', what: '' }); }
+    // (the block's own revision: no new node, the node asked from says it is being changed)
+    for (const [tid, id] of BD.revising || []) { const n = S.working[tid] && out.find((x) => x.id === id); if (n && n.state !== 'making') n.tip = 'Being changed'; else if (!S.working[tid]) BD.revising.delete(tid); }
     // the tree: a parent that is not on the board is the root; nothing is its own ancestor
     const ids = new Set(out.map((n) => n.id)); const byId = new Map(out.map((n) => [n.id, n]));
     for (const n of out) { if (n.parent && !ids.has(n.parent)) n.parent = out[0].id; for (let p = byId.get(n.parent), k = 0; p && k < 50; p = byId.get(p.parent), k += 1) if (p === n) { n.parent = out[0].id; break; } }
@@ -5629,8 +5639,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     for (const v of PV.planned || []) out.push({ id: `plan:${v.key || v.slug}`, kind: 'making', page: true, key: `plan:${v.key || v.slug}`, plan: v, run: PV.tid, name: v.title || v.slug, parent: from, state: 'making', what: v.what || v.for || '' });
     // what "Do these" asked for: each a node at once, named by its action's words, until its run plans it (then its planned nodes, then
     // what it made); a block fix waits there until its board is opened
-    for (const t of PV.todo || []) { if (!t.block && PV.doing === t.run && ((PV.planned || []).length || PV.checking || !PV.running)) continue; out.push({ id: t.key, kind: 'making', pending: true, todo: t, run: !t.block && PV.doing === t.run ? PV.tid : null, name: t.name, parent: rid, state: 'making', what: t.what }); }
-    if (PV.running && PV.doing == null && !PV.checking && !(PV.planned || []).length) out.push({ id: 'pending:pv', kind: 'making', pending: true, run: PV.tid, name: 'Planning', parent: from, state: 'making', what: PV.runText || '' });
+    for (const t of PV.todo || []) { if (!t.block && PV.doing === t.run && ((PV.planned || []).length || PV.checking || !PV.running)) continue; out.push({ id: t.key, kind: 'making', pending: true, planning: !t.block && PV.doing === t.run, todo: t, run: !t.block && PV.doing === t.run ? PV.tid : null, name: t.name, parent: rid, state: 'making', what: t.what }); }
+    // a run that has not planned yet (FEEDBACK F37): no planning card. The nodes it will make are there at once, connected to what they are
+    // made from: as many as the request's routing says (a count of variants, one changed page; one when it does not say, the rest added
+    // as the plan names them), unnamed (their state says Planning) until the plan names them and its own nodes take their places
+    if (PV.running && PV.doing == null && !PV.checking && !(PV.planned || []).length) for (let i = 0; i < (PV.slots?.n || 1); i += 1) out.push({ id: `pending:pv:${i}`, kind: 'making', pending: true, planning: true, run: PV.tid, name: '', parent: from, state: 'making', what: '' });
     const ids = new Set(out.map((n) => n.id)); const byId = new Map(out.map((n) => [n.id, n]));
     for (const n of out) { if (n.parent && !ids.has(n.parent)) n.parent = rid; for (let p = byId.get(n.parent), k = 0; p && k < 50; p = byId.get(p.parent), k += 1) if (p === n) { n.parent = rid; break; } }
     // opened on a variant (?sl-root=<its path>): that variant is the root; the pages above it are its breadcrumb
@@ -5870,13 +5883,13 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function bdSkel(n) { let el = BD.skels.get(n.id); if (!el) { el = document.createElement('div'); el.className = 'sl-bd-node'; el.dataset.slChrome = ''; el.innerHTML = '<div class="sl-bd-lbl"></div><div class="sl-bd-card"></div><span class="sl-bd-port in"></span><span class="sl-bd-port out"></span>'; BD.skels.set(n.id, el); }
     const card = el.querySelector('.sl-bd-card');
     if (n.kind === 'new') { if (!card.querySelector('#sl-cv-new')) { card.innerHTML = '<main class="sl-cv-area" id="sl-cv-new"><div class="sl-bd-new"><b>A new block</b><span>Say what it is for, what it shows and how it behaves. Stardust makes it in the site\'s design system.</span><button type="button" class="sl-bd-go">Describe the block</button></div></main>'; card.querySelector('.sl-bd-go').onclick = (e) => { e.stopPropagation(); xrAskBar(); }; } }
-    else { const what = n.what ? esc(n.what.slice(0, 160)) : 'Being made'; if (card.dataset.what !== what) { card.dataset.what = what; card.innerHTML = `<div class="sl-bd-skel" aria-label="Being made"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>${n.id === 'block:new' ? '<main class="sl-cv-area" id="sl-cv-new" hidden></main>' : ''}`; } }
+    else { const what = n.what ? esc(n.what.slice(0, 160)) : n.planning ? '' : 'Being made'; if (card.dataset.what !== what) { card.dataset.what = what; card.innerHTML = `<div class="sl-bd-skel" aria-label="${n.planning && !n.what ? 'Being planned' : 'Being made'}"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>${n.id === 'block:new' ? '<main class="sl-cv-area" id="sl-cv-new" hidden></main>' : ''}`; } }
     return el; }
   // the label row: the type icon, the name (in full in a tooltip when cut short), the state icon with its words in its tooltip
   // a node's type: a block, a new block's direction (a block too), a variant (of a block, or of a direction)
   const bdIcon = (n) => { if (CV.system) return n.kind === 'ptype' || n.kind === 'mpage' ? 'page' : n.kind === 'sblock' ? 'block' : 'look'; if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
-    const making = n.state === 'making' ? `Making${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
+    const making = n.state === 'making' ? `${n.planning ? 'Planning' : 'Making'}${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
     lbl.innerHTML = `${bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span>${n.state === 'making' ? '' : `<button type="button" class="full" aria-label="View at 100%" data-tip="View at 100%">${bdSvg('full')}</button>`}<span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
     lbl.querySelector('.full')?.addEventListener('pointerdown', (e) => e.stopPropagation());
     lbl.querySelector('.full')?.addEventListener('click', (e) => { e.stopPropagation(); BD.touched = true; bdRealSize(n.id); bdApply(); bdSettled(); track('board', { zoom: 'node-real' }); });
@@ -6064,7 +6077,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   const bdSettled = () => { clearTimeout(bdSettled.t); bdSettled.t = setTimeout(() => { if (CV.on) remeasure(); }, 140); };
   // ---------- the board's nodes, in place ----------
   function bdRender() { if (!CV.on || !CV.stage) return; const world = CV.stage.querySelector('.sl-bd-world'); if (!world) return;
-    const model = bdModel(); const was = new Set(BD.model.map((n) => n.id)); BD.model = model; const keep = new Set();
+    const model = bdModel(); const was = new Set(BD.model.map((n) => n.id)); BD.model = model; const keep = new Set(); if (window.__slPending && model.some((n) => n.pending)) window.__slPending(model.filter((n) => n.pending).map((n) => ({ id: n.id, name: n.name, parent: n.parent, planning: !!n.planning })));
     for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : null; n.frame = f; const el = n.sys ? sysNodeEl(n) : n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
       if (f) { el.dataset.id = n.id; f.node = n.id; }
       el.dataset.id = n.id; if (el.parentElement !== world) world.append(el); if (BD.els.get(n.id) !== el) { if (was.has(n.id) && BD.els.get(n.id)) el.classList.add('arrive'); BD.els.set(n.id, el); }
