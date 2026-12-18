@@ -33,6 +33,10 @@ export const slugify = (s, max = 40) => { let v = String(s || '').toLowerCase().
 // a branch of Stardust's: sl-<slug>, sized so the branch host stays a DNS label; a numbered name leaves room for its suffix
 export function branchOf(site, name, number = null) { const suffix = number == null ? '' : `-${number}`; const max = Math.min(40, 63 - 3 - 4 - site.site.length - site.org.length - suffix.length);
   const stem = slugify(name, max); if (number != null && (max < 1 || stem.length > max)) return null; const slug = `${stem}${suffix}`; return { slug, branch: `sl-${slug}` }; }
+// the name a direction's branch is made from (FEEDBACK F40): the block and the direction; where a site's names leave no room for both,
+// the block's name cut and a few letters that tell this direction from the block's others
+export function directionBranch(site, block, slug) { const max = Math.min(40, 63 - 3 - 4 - site.site.length - site.org.length); const full = `${block}-${slug}`; if (full.length <= max) return full;
+  let h = 0; for (const ch of full) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `${full.slice(0, Math.max(1, max - 5)).replace(/-+$/, '')}-${(h % 0xffff).toString(16).padStart(4, '0')}`; }
 // the name a new page's code or a set's code is kept under: the page's path, and for a set, the set (its branch is branchOf this)
 export const setBranch = (path, set) => `${String(path || '').split('/').filter(Boolean).join('-') || 'home'}-${/^set-[a-z0-9]{1,12}$/.test(String(set || '')) ? set : 'variants'}`;
 export const pageBranch = (path) => String(path || '').split('/').filter(Boolean).join('-');

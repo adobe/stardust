@@ -5638,7 +5638,7 @@ ${FD_CSS}
     // directions and spun-off blocks: under the node each was made from (FEEDBACK F40)
     { const mades = bdMades(); for (let grew = true; grew;) { grew = false; for (const [name, m] of mades) { const id = `block:${name}`; const b = m.block; if (!(b.direction || b.spun) || out.some((x) => x.id === id)) continue;
         const from = st.from[id] || b.from || (b.direction?.of ? `block:${b.direction.of}` : `block:${b.spun.from}`); if (!out.some((x) => x.id === from)) continue;
-        out.push({ id, kind: b.direction ? 'direction' : 'spun', made: name, name: st.names[id] || b.title || cvWords(name), parent: from, state: st.review[id] || 'made', tip: b.direction ? 'A direction, a draft: the block rewritten, not saved' : 'A new block, a draft, not saved' }); grew = true; } } }
+        out.push({ id, kind: b.direction ? 'direction' : 'spun', made: name, name: st.names[id] || b.direction?.title || (b.direction ? cvWords(b.direction.slug || name) : b.title) || cvWords(name), parent: from, state: st.review[id] || 'made', tip: b.direction ? 'A direction, a draft: the block rewritten, not saved' : 'A new block, a draft, not saved' }); grew = true; } } }
     // a request under way (FEEDBACK F37): no planning card. The nodes it will make are there at once under what it was asked from: as many
     // as its words say (a count of looks or directions; one when they do not say, the rest added as the plan names them), unnamed until
     // the plan names each: a named one takes an unnamed one's place
@@ -5967,7 +5967,7 @@ ${FD_CSS}
   const bdBoardOf = (name) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask']) u.searchParams.delete(k); u.searchParams.set('sl-component', name); return `${u.pathname}${u.search}`; };
   // a direction saved: the block's own code rewritten, on a branch of its own with its pull request (choosing it, merging, replaces the
   // block's code); written by the extension after its card, as a block's other code is
-  async function cvSaveDirection(name) { const m = cvMadeOf(name); const of = m?.block?.direction?.of; if (!of) return; if (!BR) { toast('Saving a direction to the site needs the Stardust extension.', 6000); return; }
+  async function cvSaveDirection(name) { const mm = cvMadeOf(name); const of = mm?.block?.direction?.of; if (!of) return; const m = { ...mm, block: { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' } }; /* (a made block's rules are its change's own) */ if (!BR) { toast('Saving a direction to the site needs the Stardust extension.', 6000); return; }
     const ex = await extWrites({ kind: 'block', block: of, direction: m.block, looks: [], revisions: [] }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) toast('Saving a direction to the site needs the Stardust extension, signed in.', 6000); return; }
     const w = await ex.op('writeCode', { block: of, blocks: [m.block], looks: [], revisions: [] }); if (w.error) { toast(`Not saved: ${w.error}`, 7000); return; }
     const pr = w.branch ? await ex.op('openPullRequest', { block: of, branch: w.branch, blocks: [m.block], looks: [], revisions: [] }) : null;
@@ -6652,7 +6652,7 @@ ${FD_CSS}
   function cvLookList() { const out = new Map(); const add = (r, id) => { if (!P[id] || r?.level !== 'variant' || r.block !== CV.id || !r.look?.class || out.has(r.look.class)) return; out.set(r.look.class, r.look); };
     for (const pr of proposals()) add(pr.reach, pr.id); for (const c of S.site) add(c, c.proposalId);
     // planned, being made: on the look it was asked from
-    for (const [cls, d] of CV.drafts || []) if (!out.has(cls) && !CV.b?.made) out.set(cls, { class: cls, note: d.what, from: d.fromCls || [], draft: true });
+    for (const [cls, d] of CV.drafts || []) if (!d.direction && !out.has(cls) && !CV.b?.made) out.set(cls, { class: cls, note: d.what, from: d.fromCls || [], draft: true });
     return out; }
   function cvLooks() { if (!CV.on || !CV.b || !CV.src || CV.b.dims?.[0]?.key !== 'variant') return; const looks = cvLookList(); const key = [...looks.keys()].join(); if (key === (CV.lookKey ?? '')) return; CV.lookKey = key;
     const I = CV.b.instances, d = CV.b.dims[0]; const sig = (x) => [...(cvVal(d, x.values.variant)?.classes || [])].sort().join(' ');
@@ -6747,7 +6747,7 @@ ${FD_CSS}
     if (ev.tool === 'make_look' && scope) { draftCss.set(ev.callId, css); const d = CV.drafts.get(ev.class); if (d) d.css = true; } else if (ev.tool === 'make_block' && ev.name && ev.name === CV.id) draftCss.set(ev.callId, css); else return;
     (S.draftOf ||= new Map()).set(ev.callId, t.id); draftStyle(); cvDraftMarks(); }
   function cvDraftDone(t, pr) { if (pr?.callId && draftCss.delete(pr.callId)) draftStyle(); const cls = pr?.reach?.look?.class || null; if (cls) CV.drafts.delete(cls);
-    if (pr?.block) for (const l of pr.block.contract?.looks || []) CV.drafts.delete(l.class || l.name); cvDraftMarks(); }
+    if (pr?.block) for (const l of pr.block.contract?.looks || []) CV.drafts.delete(l.class || l.name); if (pr?.block?.direction) for (const k of [pr.block.direction.slug, pr.block.name]) CV.drafts.delete(`dir:${k}`); cvDraftMarks(); }
   function cvDraftsEnd(t) { BD.asked.delete(t.id); let n = 0; for (const [k, tid] of S.draftOf || []) if (tid === t.id) { draftCss.delete(k); S.draftOf.delete(k); n += 1; } for (const [cls, d] of CV.drafts) if (d.thread === t.id) CV.drafts.delete(cls); if (n) draftStyle(); if (CV.on && CV.b) { if (CV.b.made) cvMadeShow(CV.id); else { CV.lookKey = undefined; cvLooks(); } } if (CV.on) bdRender(); }
   // Looking at what was made (the designer's review, done by Stardust once): a picture of each new frame as drawn (the extension's capture of
   // the tab, cut to the frame, our own chrome hidden), and what can be measured on it; sent back on the same thread, which fixes what is off.

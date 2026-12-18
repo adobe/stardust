@@ -14,7 +14,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { directionArgs, directionAsBlock, directionName, renameBlock, madeBlock } from '../src/block.mjs';
-import { madeOf, codeFiles, codeParts, writeCode, openPullRequest } from '../src/site-write.mjs';
+import { madeOf, codeFiles, codeParts, writeCode, openPullRequest, directionBranch, branchOf } from '../src/site-write.mjs';
 
 const ARGS = { slug: 'Editorial grid', title: 'Editorial grid', note: 'A calmer, editorial take.', css: '.teaser { display: grid; }\n.teaser .teaser-title, main .teaser.wide > div { margin: 0; }\n.teaser-title { color: inherit; }',
   js: "export default function decorate(block) { block.querySelector('.teaser-title'); block.closest('.teaser').dataset.on = '1'; }", contract: '{"title":"Teaser","looks":[{"name":"default"}]}', sample: '<div class="teaser wide"><div><div><h2>A teaser</h2></div></div></div>' };
@@ -52,6 +52,9 @@ describe('a direction of a block', () => {
     const tree = asked.find(([m, p]) => m === 'POST' && p.endsWith('/git/trees'))[2].tree; assert.deepEqual(tree.map((f) => f.path).sort(), ['blocks/teaser/teaser.css', 'blocks/teaser/teaser.js', 'design/components/teaser.json', 'design/components/teaser.md']);
     assert.match(tree.find((f) => f.path.endsWith('.css')).content, /\.teaser \{ display: grid; \}/); assert.ok(!tree.some((f) => f.content.includes('teaser-editorial-grid')));
     assert.match(asked.find(([m, p]) => m === 'POST' && p.endsWith('/git/commits'))[2].message, /^The teaser block: the editorial-grid direction of teaser, which replaces the block's code when this branch is chosen/);
+    // its branch: the block and the direction, or where a site's names leave no room, the block's name cut and letters of its own
+    assert.equal(directionBranch(site, 'teaser', 'editorial-grid'), 'teaser-editorial-grid'); const long = { org: 'an-organisation-name', site: 'a-long-site-name-here', ref: 'main' }; const a = directionBranch(long, 'discover-more', 'editorial-list'), b = directionBranch(long, 'discover-more', 'bold-headings');
+    assert.ok(a !== b && a.startsWith('discover-') && branchOf(long, a).slug === a && branchOf(long, b).slug === b, `${a} ${b}`);
     // a new block of a name the site has is still refused
     const no = await writeCode({ site, path: '', branchName: 'x', blocks: [{ name: 'teaser', js: 'export default function decorate() {}', css: '.teaser{}', contract: { title: 'T' } }], gh }); assert.match(no.error, /needs another name/);
     const pr = await openPullRequest({ site, path: '', branch: r.branch, blocks: madeOf([made()]), block: 'teaser', gh }); assert.ok(pr.pr || pr.html_url || pr, JSON.stringify(pr));
