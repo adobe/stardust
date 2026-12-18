@@ -66,7 +66,8 @@ export function cleanMarkup(html) {
 // { title, description, html } → { html (the DA document), title, blocks, images, sections, left } or { error }. known: the block names the page may
 // use; images: the attached ones ({ n, label, url })
 // fresh: the looks made in the same run ({ block, class }), which the site's pages cannot have used yet
-export function pageDocOf({ title, description, html }, { known = new Set(), images = [], site = null, meta = {}, usage = null, fresh = [] } = {}) {
+// declared: the looks each block's contract declares ({ block: [class…] }): written, they pass the site's way of writing the block
+export function pageDocOf({ title, description, html }, { known = new Set(), images = [], site = null, meta = {}, usage = null, fresh = [], declared = {} } = {}) {
   const tt = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 140); if (!tt) return { error: 'The page needs a title.' };
   const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const body = cleanMarkup(String(html || '').slice(0, 200000)).replace(/^[\s\S]*?<main[^>]*>|<\/main>[\s\S]*$/gi, '').trim();
@@ -74,7 +75,7 @@ export function pageDocOf({ title, description, html }, { known = new Set(), ima
   const left = []; const used = new Set(), unknown = new Set(), att = new Set(), odd = [];
   sections = sections.map((sec) => { const inner = sec.replace(/^<div\b[^>]*>/i, '').replace(/<\/div>$/i, '');
     for (const b of topDivs(inner)) { const cls = (/^<div\s+class\s*=\s*["']([^"']+)["']/i.exec(b)?.[1] || '').toLowerCase().split(/\s+/).filter(Boolean); const name = cls[0]; if (!name) continue; if (DOC_BLOCKS.has(name)) continue;
-      if (known.has(name)) { used.add(name); const why = offPattern(usage, name, cls.slice(1), { fresh }); if (why && !odd.includes(why)) odd.push(why); } else unknown.add(name); }
+      if (known.has(name)) { used.add(name); const why = offPattern(usage, name, cls.slice(1), { fresh, declared: declared?.[name] }); if (why && !odd.includes(why)) odd.push(why); } else unknown.add(name); }
     // images: an attached one by its number (attachment:N), never another
     const out = inner.replace(/<img\b[^>]*>/gi, (tag) => { const src = /\ssrc\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] || ''; const n = /^attachment:(\d+)$/.exec(src)?.[1];
       // a variant may show the site's own images (its media, on its own origin), written with the page's address
