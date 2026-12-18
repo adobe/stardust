@@ -1158,8 +1158,10 @@
   // A file the site does not have (a 404: a block with no stylesheet, a block made in Stardust) is no failure.
   // What comes back: [{ block, what: 'styles' | 'code' }], empty when every block has what the site gives it.
   const pvBlockFile = (u) => /\/blocks\/([^/?#]+)\/\1\.(css|js)(?:[?#]|$)/.exec(String(u || ''));
-  function pvFileGone(u) { PV.gone ||= new Map(); if (PV.gone.get(u)) return Promise.resolve(true);
-    return fetch(u, { cache: 'no-store', credentials: 'include' }).then((r) => { const gone = r.status === 404 || r.status === 410; if (gone) PV.gone.set(u, true); return gone; }, () => false); }
+  // (a file the site does not have: a "not found" this page, or the page this runs in, was once given for it; else it is asked for once more)
+  function pvFileGone(u, win = null) { PV.gone ||= new Map(); const path = (x) => { try { return new URL(x, location.href).pathname; } catch { return ''; } }; const key = path(u); if (PV.gone.get(key)) return Promise.resolve(true);
+    for (const w of [win, window]) { try { if (w?.performance.getEntriesByType('resource').some((e) => (e.responseStatus === 404 || e.responseStatus === 410) && path(e.name) === key)) { PV.gone.set(key, true); return Promise.resolve(true); } } catch {} }
+    return fetch(u, { cache: 'no-store', credentials: 'include' }).then((r) => { const gone = r.status === 404 || r.status === 410; if (gone) PV.gone.set(key, true); return gone; }, () => false); }
   async function pvUnstyled(doc, wait = 3000) { const win = doc?.defaultView; if (!win || !doc.querySelector('main')) return [];
     const names = [...new Set([...doc.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName).filter((x) => BLOCK_RE.test(x || '')))]; if (!names.length) return [];
     const linksOf = (name) => [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((l) => { const m = pvBlockFile(l.href); return m && m[1] === name && m[2] === 'css'; });
@@ -1169,8 +1171,8 @@
     const asked = new Map(); try { for (const e of win.performance.getEntriesByType('resource')) { const m = pvBlockFile(e.name); if (m && new URL(e.name).origin === win.location.origin) asked.set(`${m[1]} ${m[2]}`, e); } } catch {}
     const refused = (e) => { const st = e?.responseStatus; return !!e && typeof st === 'number' && ((st >= 400 && st !== 404 && st !== 410) || (st === 0 && !e.transferSize && !e.decodedBodySize)); };
     const out = []; for (const name of names) { const ls = linksOf(name); const css = asked.get(`${name} css`), js = asked.get(`${name} js`);
-      if (ls.length && (!ls.some((l) => l.sheet) || refused(css)) && !(await pvFileGone(ls[0].href))) out.push({ block: name, what: 'styles', url: ls[0].href });
-      if (refused(js) && !(await pvFileGone(js.name))) out.push({ block: name, what: 'code', url: js.name.split('?')[0] }); }
+      if (ls.length && (!ls.some((l) => l.sheet) || refused(css)) && !(await pvFileGone(ls[0].href, win))) out.push({ block: name, what: 'styles', url: ls[0].href });
+      if (refused(js) && !(await pvFileGone(js.name, win))) out.push({ block: name, what: 'code', url: js.name.split('?')[0] }); }
     return out; }
   // What came without its styles or code is asked for again in place: the file alone, not the page (a host that refused one file is not
   // asked for all of them once more). The stylesheet's link is put in again; the script is imported again in the page's own realm (under
