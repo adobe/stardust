@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-// Directions of a block (docs/BLOCKS.md, FEEDBACK F40): the block itself rewritten, a block of its own name while it is a draft, the block's
+// Directions of a block (docs/WRITES.md "A direction of a block"): the block itself rewritten, a block of its own name while it is a draft, the block's
 // own code when it is saved; a spin-off is a new block.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';

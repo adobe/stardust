@@ -152,3 +152,13 @@ or attachments, and the repair round after the page check, still take the one-ca
 
 Pi Durable is pinned to one version in `packages/server/package.json` (1.9.1, the version Cloudflare's Agents SDK supports): its API
 and stored format are experimental, and only `engine.mjs` and `engine-node.mjs` import it.
+
+## A block's canvas: a variant, a direction, a spin-off
+
+The canvas extension has a tool for each thing that can be asked from a block: `make_look` (a variant: a class layered on the block),
+`make_direction` (a direction: the block itself rewritten under its own name, one call per direction; with `spin_off`, a new block under
+the name given) and `make_block` (a new block on its own canvas). The request's own words decide which: a variant is never made as a
+direction, nor a direction as a look. The host (`handlers.mjs`, kind `direction`) makes a direction as a block of a name of its own,
+connected to the node it was asked from, and leaves every other block of the thread as it is, so several directions asked at once all
+stay. Directions of a new block are made the same way (they were looks stacked on the block before).
+
