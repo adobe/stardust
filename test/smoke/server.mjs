@@ -68,7 +68,7 @@ const main = document.querySelector('main'); if (main) { decorateMain(main); loa
 `, '/eds-site/blocks/hero/hero.css': '.hero{padding:48px;background:rgb(20,26,51);color:rgb(255,255,255)}', '/eds-site/blocks/hero/hero.js': 'export default function decorate(block) { block.dataset.decorated = "1"; }',
   '/eds-site/blocks/cards/cards.css': '.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.cards>div{padding:24px;background:rgb(255,255,255);box-shadow:0 0 0 1px rgb(200,204,220)}',
   '/eds-site/blocks/cards/cards.js': 'export default function decorate(block) { block.dataset.decorated = "1"; [...block.children].forEach((c) => c.classList.add("cards-card")); }' };
-const refuse = { css: 0, js: 0, skip: 0, only: '' };
+const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
@@ -77,10 +77,12 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   if (url.pathname === '/walled') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(req.headers['sec-fetch-dest'] === 'iframe' ? '<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body><form><input name="user"><button>Sign in</button></form></body></html>' : BLOCKS_PAGE); return true; }
   // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
   if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
-  if (url.pathname === '/eds') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
+  if (url.pathname === '/eds') { asked.push(Date.now()); if (asked.length > 50) asked.shift(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
   if (url.pathname === '/eds-site/refuse' && url.searchParams.has('peek')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
-  if (url.pathname === '/eds-site/refuse') { Object.assign(refuse, { css: Number(url.searchParams.get('css')) || 0, js: Number(url.searchParams.get('js')) || 0, skip: Number(url.searchParams.get('skip')) || 0, only: url.searchParams.get('only') || '' }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
+  if (url.pathname === '/eds-site/refuse') { Object.assign(refuse, { css: Number(url.searchParams.get('css')) || 0, js: Number(url.searchParams.get('js')) || 0, skip: Number(url.searchParams.get('skip')) || 0, only: url.searchParams.get('only') || '', crowd: Number(url.searchParams.get('crowd')) || 0, refused: 0 }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
   if (Object.hasOwn(EDS_FILES, url.pathname)) { const kind = url.pathname.endsWith('.css') ? 'css' : 'js';
+    // (crowd=N: a host asked for more than N of its pages within a moment refuses a block's files, as a host asked for much at once does)
+    if (refuse.crowd && /\/blocks\/cards\//.test(url.pathname) && asked.filter((t) => Date.now() - t < 300).length > refuse.crowd) { refuse.refused += 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; }
     if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
