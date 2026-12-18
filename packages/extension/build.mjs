@@ -24,7 +24,7 @@
 // No bundler: the overlay is one classic script, the background a module service worker. The server's plain-JavaScript modules (the
 // checks, the composition: packages/server/src/shared.mjs and what it imports) are copied as they are into shared/, for the background.
 import { cp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
-import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
 import { buildSeeFrame } from './see-build.mjs';
 
@@ -45,8 +45,6 @@ await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
 for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
-// the page's side of a look at drafts in hidden frames: the overlay's own drawing and measuring code with see-frame.glue.js (see-build.mjs)
-await writeFile(path.join(OUT, 'see-frame.js'), await buildSeeFrame());
 for (const f of await sharedFiles()) await cp(path.join(SERVER_SRC, f), path.join(OUT, SHARED_DIR, f));
 let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
 for (const dir of ADD) {
@@ -54,6 +52,13 @@ for (const dir of ADD) {
   const patch = JSON.parse(await readFile(path.join(dir, 'manifest.patch.json'), 'utf8').catch(() => '{}')); delete patch._comment;
   manifest = { ...manifest, ...patch };
 }
+// the page's side of a look at drafts in hidden frames: the overlay's own drawing and measuring code with see-frame.glue.js (see-build.mjs),
+// then the site renderers the plugins list (a plugin's `renderers`), so the hidden frames decorate as the board does (the background loads
+// the same files with the overlay). The plugins are read from the folder built (an add-on's plugins.js replaces the empty one)
+const { plugins = [] } = await import(pathToFileURL(path.join(OUT, 'plugins.js')).href);
+const RENDERERS = [...new Set(plugins.flatMap((pl) => pl.renderers || []))];
+for (const f of RENDERERS) if (!/^[\w.-]+\.js$/.test(f) || f.startsWith('.')) throw new Error(`a plugin's renderer is a file of the extension's folder (name.js), got ${f}`);
+await writeFile(path.join(OUT, 'see-frame.js'), await buildSeeFrame(await Promise.all(RENDERERS.map(async (file) => ({ file, source: await readFile(path.join(OUT, file), 'utf8') })))));
 if (VERSION) manifest.version = VERSION;
 // The hosts held from the start (FEEDBACK F32): the manifest's fixed ones and the Stardust server this build is made for; every site is asked
 // for when Stardust is first used there (access.js). A test build holds every site instead, and says so in its name

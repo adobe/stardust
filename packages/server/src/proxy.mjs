@@ -61,8 +61,8 @@ export async function proxyRequest(request, { host, path, search, inject }) {
 // A request the copy's own scripts made root-relative (nav.plain.html, a block's files, the favicon, a lazy image): it lands on our origin,
 // and the Referer says which copy it came from. Sub-resources are served from that host; a navigation is redirected to the copy's URL, so the
 // page gets the overlay and its own requests find their way back here.
-// A request with no usable Referer (a module Milo imports from its own origin for the copied site: the referrer is then Milo's script, not
-// our copy) falls back to the copy this browser last opened, kept in a cookie by the copy's own document (sl_copy, the host).
+// A request with no usable Referer (a module a site's own library imports from its own origin for the copied site: the referrer is then that
+// library's script, not our copy) falls back to the copy this browser last opened, kept in a cookie by the copy's own document (sl_copy, the host).
 export function copyOf(request, origin) { const ref = request.headers.get('referer');
   if (ref) { try { const u = new URL(ref); if (u.origin === origin) { const c = parsePath(u.pathname); if (c) return c; } } catch {} }
   const m = /(?:^|;\s*)sl_copy=([a-z0-9.-]+(?:%3A|:)?\d*)/i.exec(request.headers.get('cookie') || ''); return m ? { host: decodeURIComponent(m[1]).toLowerCase(), path: '/' } : null; }

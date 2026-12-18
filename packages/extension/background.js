@@ -174,7 +174,10 @@ async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(page
   proving.set(k, p); return p; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
 for (const pl of plugins) pl.setup?.({ apiBase, hex });
-const LOADABLE = new Set(plugins.flatMap((pl) => pl.scripts || []));
+// the plugins' site renderers (packages/overlay/README.md, "Site renderers"): loaded with the overlay, before it decorates anything (the
+// build put the same files into see-frame.js, for the hidden frames)
+const RENDERERS = [...new Set(plugins.flatMap((pl) => pl.renderers || []))];
+const LOADABLE = new Set(plugins.flatMap((pl) => [...(pl.scripts || []), ...(pl.renderers || [])]));
 // the plugins' own content scripts: registered while every host they match is granted (a site given, taken back, the browser started)
 async function pluginScripts() { const want = plugins.flatMap((pl) => pl.contentScripts || []).filter((x) => /^[a-z][a-z0-9-]{0,40}$/.test(x?.id || '') && Array.isArray(x.matches) && Array.isArray(x.js)); if (!want.length) return;
   const have = new Set((await chrome.scripting.getRegisteredContentScripts({ ids: want.map((x) => x.id) }).catch(() => [])).map((x) => x.id));
@@ -207,6 +210,7 @@ async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, f
   let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
   await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl) => { window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null] });
   await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
+  if (RENDERERS.length) await chrome.scripting.executeScript({ target, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
