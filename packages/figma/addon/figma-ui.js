@@ -45,10 +45,10 @@
         if (beside) { if (r.beside) besideFigma(); else bridgeReq({ zoom: 0 }); }
         // the server's words for it; steps to take stay in a card until it is closed (a toast would be gone before they are read)
         const said = r.said && typeof r.said.says === 'string' ? { says: r.said.says, steps: (Array.isArray(r.said.steps) ? r.said.steps : []).map(String).slice(0, 6) } : null;
-        if (said?.steps.length) { toast(`${said.says}${goes}`, 5000); handoffCard(said); }
+        if (said?.steps.length) { toast(goes.trim() || ' ', goes ? 5000 : 1); handoffCard(said); } // (the card says it: the toast only makes way)
         else if (said) toast(`${said.says}${goes}`, 6000);
         // no answer from the server at all: what the page itself knows (whether its own copy went through)
-        else if (!r.answered) { const s2 = { says: 'Stardust\'s server did not answer for Figma.', steps: ['Start the Stardust plugin in Figma, if it is not running, so your edits come back here.', r.copied ? 'Then press ⌘V in Figma: the part is on the clipboard.' : 'The part did not reach the clipboard: press the Figma button again.'] }; toast(s2.says, 5000); handoffCard(s2); }
+        else if (!r.answered) { const s2 = { says: 'Stardust\'s server did not answer for Figma.', steps: ['Start the Stardust plugin in Figma, if it is not running, so your edits come back here.', r.copied ? 'Then press ⌘V in Figma: the part is on the clipboard.' : 'The part did not reach the clipboard: press the Figma button again.'] }; toast(' ', 1); handoffCard(s2); }
         // (a server from before these words)
         else toast(`${r.pasted && !r.live ? 'Opened in Figma. To see your edits here, run the Stardust plugin there.' : r.pasted ? (els.length > 1 ? `Opened ${done} parts in Figma. Edits there show here.` : 'Opened in Figma. Edits there show here.') : done ? `Opened ${done} of ${els.length} parts in Figma${r.why ? `: ${r.why}` : ''}.` : r.file ? `Copied for Figma: press ⌘V in “${r.file.name || 'your file'}”.` : `Copied for Figma: press ⌘V there.${r.why && /^http:\/\/(localhost|127\.)/.test(API) ? ` (${r.why})` : ''}`}${goes}`, 6000); } catch (e) { toast(`Figma: ${e.message}`, 6000); } finally { slow.forEach(clearTimeout); opening = null; btn?.classList.remove('on'); } }
     // out of the Split View with Figma, the window grown (Figma's green button or ⌃⌘F there leaves the browser full screen): the page's zoom
@@ -72,7 +72,9 @@
     const adobeFonts = () => !!document.querySelector('link[href*="typekit.net"], script[src*="typekit.net"]') || performance.getEntriesByType('resource').some((r) => /^https:\/\/(use|p)\.typekit\.net\//.test(r.name));
     addEventListener('sl-figma-linked', (e) => { const d = e.detail; const swapped = (d.swappedFonts || []).map((x) => x.split(' → ')).filter((x) => x.length === 2);
       const shown = swapped.length ? ` Figma shows ${swapped.map(([a, b]) => `${a} as ${b}`).join(', ')}.` : '';
-      if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.${shown}`, swapped.length ? 7000 : 5000);
+      // (the layers with no element of the page behind them: said, since what is changed on them stays in Figma; the plugin lists and marks them)
+      const rest = `${d.unlinked ? ` ${d.unlinked} ${d.unlinked === 1 ? 'is' : 'are'} not: edits to ${d.unlinked === 1 ? 'it' : 'them'} stay in Figma (the plugin lists ${d.unlinked === 1 ? 'it' : 'them'}).` : ''}${d.grown ? ` ${d.grown} text layer${d.grown === 1 ? ' was' : 's were'} made taller there to hold ${d.grown === 1 ? 'its' : 'their'} lines.` : ''}`;
+      if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.${rest}${shown}`, swapped.length || rest ? 8000 : 5000);
       const fams = d.missingFamilies?.length ? d.missingFamilies : d.missingFonts; const missing = `Figma is missing ${esc(d.missingFonts.join(', '))}, so the part there won't match the page.`;
       if (adobeFonts()) { startCard(`<p>${missing}</p><p class="sub">This site's fonts come from Adobe Fonts: activate ${esc(fams.join(', '))} with your Creative Cloud account, then open the part in Figma again.</p><div class="acts"><button data-adobe>Find in Adobe Fonts</button></div>`);
         $('.startwrap [data-adobe]').onclick = () => window.open(`https://fonts.adobe.com/search?query=${encodeURIComponent(String(fams[0]).replace(/[-_]+/g, ' '))}`, '_blank', 'noopener'); return; }

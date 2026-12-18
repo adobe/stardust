@@ -32,6 +32,7 @@ if (!HIDDEN && !TAB && !HERE) return; if (HERE && window.__slSeePicture) return;
 // A page nobody looks at draws no frames: what a site's code waits for from the screen never comes (an animation frame, "this is in view",
 // "this was resized"). Here they come at once: a frame is as tall as its page, so everything on it is in view.
 const observers = new Set();
+if (HIDDEN || TAB) pvKeepRequests(window);
 if (HIDDEN || TAB) { window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16); window.cancelAnimationFrame = (id) => clearTimeout(id);
   const entry = (target) => { const r = target.getBoundingClientRect(); const size = [{ inlineSize: r.width, blockSize: r.height }]; return { target, isIntersecting: true, intersectionRatio: 1, boundingClientRect: r, intersectionRect: r, rootBounds: null, time: performance.now(), contentRect: r, borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size }; };
   const make = () => class { constructor(cb, opts) { this.cb = cb; this.els = new Set(); this.root = opts?.root || null; this.rootMargin = opts?.rootMargin || '0px'; this.thresholds = [].concat(opts?.threshold ?? 0); observers.add(this); }
@@ -55,6 +56,10 @@ async function drawnOut() { try { for (const a of document.getAnimations()) { tr
 const height = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0);
 const dressed = (made) => (made?.looks?.length || made?.blocks?.length ? new Promise((ok) => { pvDressDoc(document, { looks: made.looks || [], blocks: made.blocks || [] }, ok); setTimeout(ok, 8000); }) : null);
 let made0 = null;
+// the page whole: every block with its styles in and its code run (FEEDBACK F45); what a block lacks is asked for again in place, after a
+// pause, twice at most. { again: how often, why: what is still missing }
+async function whole() { for (let again = 0; ; again += 1) { const miss = await pvUnstyled(document); if (!miss.length) return { again }; if (again >= 2) return { again, why: pvUnstyledWhy(miss) };
+  await pause(again ? 5000 : 1500); await pvRestyle(document, miss); } }
 
 const API = {
   // is this the site's page (a login, a proxy's refusal and an error page have no main)?
@@ -63,10 +68,13 @@ const API = {
   // decorated again by the site's own code, then the run's new looks and blocks on it
   async draw({ html, made }) { made0 = made; if (!(await pvReady(document))) return { drawn: false, why: main() ? 'the site did not decorate the page in time' : 'the frame shows another page than the site\'s' };
     try { await pvDrawDoc(document, String(html || '')); } catch (e) { return { drawn: false, why: `drawing it failed: ${words(e)}` }; }
-    document.__slDrawn = true; await dressed(made); return { drawn: !!document.querySelector('main > [data-sl-sec]') }; },
+    await dressed(made); if (!document.querySelector('main > [data-sl-sec]')) return { drawn: false };
+    // (drawn only with every block's styles in and its code run, FEEDBACK F45)
+    const w = await whole(); if (w.why) return { drawn: false, unstyled: true, why: w.why, again: w.again };
+    document.__slDrawn = true; return { drawn: true, again: w.again }; },
   // a written variant: the set's new looks and blocks on it, as on the board
   async dress({ made }) { made0 = made; await settled(); await dressed(made); return {}; },
-  async ready() { await settled(); await dressed(made0); await drawnOut(); return { height: height() }; },
+  async ready() { await settled(); await dressed(made0); const w = document.__slDrawn ? { again: 0 } : await whole(); if (w.why) return { height: height(), unstyled: w.why, again: w.again }; await drawnOut(); return { height: height(), again: w.again }; },
   // the frame has taken the page's height: what watches sizes is told, the pictures that came into view are waited for, the new pieces put
   // last in the head again (after the stylesheets the site has loaded since)
   async grown() { resized(); await pause(250); await dressed(made0); await pvPicturesSettled(main() || document.body); return { height: height() }; },
