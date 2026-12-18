@@ -5515,11 +5515,14 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // The block canvas became the board: the element it is opened for (its root: the block, or one of its looks with ?sl-root=<class>) and its
   // descendants, each a node that IS the element, drawn live by the site's own code in its frame (cvFrame), square, a hairline edge, nothing on
   // it; its name, type and state in an 18 px row above; round ports outside; plain lines from a parent's out-port to its children's in-ports,
-  // in the gaps between rows. Laid out from the window (the root on the left, its children in columns), at real size (the root 288 px wide, a
-  // fifth of a 1440 page; a look 200 px), then free to pan, zoom and drag; where nodes were dragged, the connections, reviews and names are kept
+  // in the gaps between rows. Laid out from the window (the root on the left, its children in columns), every node at one scale (288 px wide, a
+  // fifth of a 1440 page: the root and its looks alike), then free to pan, zoom and drag; where nodes were dragged, the connections, reviews and names are kept
   // per site on the server (elements.mjs). Every action on the selection is in one navy toolbar above it. A generation shows its nodes at once
   // as skeletons: one while Stardust plans, then one per look the plan names, each filled when made.
-  const BD_W = { root: 288, node: 200, phone: 150 }; const BD_PHONE = 390; // a phone node: 150 px wide, the page laid out at 390
+  // One scale on a board (FEEDBACK F39): every node is its element at the same scale, 288 px for a desktop's width (a fifth of a 1440 px
+  // page), whatever its place in the tree, so a block and its looks, a page and its variants, compare 1:1. The root is told by its place and
+  // its label, not by its size. A phone view is narrower only because a phone is: 390 px at that scale (78 px beside a 1440 px page)
+  const BD_W = 288; const BD_PHONE = 390; const bdPhoneW = (desk) => Math.max(40, Math.round((BD_W * BD_PHONE) / (desk || 1440)));
   // the board's gaps, kept tight (Fit makes the elements larger to fill the room, rather than spreading them): between generations, columns, rows
   const BD_PAD = 48, BD_BELOW = 120, BD_G = [110, 110], BD_CG = [64, 64], BD_RG = 44;
   const BI = { // the board's icons: one drawn set, 1.6 px strokes on a 24 px grid (docs/ux)
@@ -5614,7 +5617,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // a page node: the page drawn by the site in a frame (the original, a draft drawn on it, or a variant being built on it as its plan comes)
   // (a node being made that has no plan yet: the board's skeleton card, as wide as the page frame it becomes, so its name reads and the row
   // does not shift when it fills)
-  function pvNodeEl(n) { PV.els ||= new Map(); if (n.pending) { const sk = bdSkel(n); sk.style.width = `${BD_W.root}px`; return sk; }
+  function pvNodeEl(n) { PV.els ||= new Map(); if (n.pending) { const sk = bdSkel(n); sk.style.width = `${BD_W}px`; return sk; }
     const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: (n.set?.output !== 'changed-page' && n.v.url) || pvDraftSrc(n.set, n.v), draft: !n.v.url || n.set?.output === 'changed-page', v: n.v, set: n.set, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
     let el = PV.els.get(n.key);
     // a variant just written takes over the node it was built in
@@ -5783,9 +5786,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function sysPlace(P, root) { P.set(root.id, { x: 0, y: 0 }); let y = bdH(root.id) + 60; for (const n of BD.model.filter((x) => x.sibling)) { P.set(n.id, { x: 0, y }); y += bdH(n.id) + 40; }
     const x0 = bdW(root.id) + 110; let top = 0;
     for (const kind of ['ptype', 'mpage', 'sblock']) { const list = BD.model.filter((x) => x.kind === kind); if (!list.length) continue; let rowH = 0;
-      list.forEach((n, i) => { const c = i % SYS_COLS; if (i && !c) { top += rowH + 44; rowH = 0; } P.set(n.id, { x: x0 + c * (BD_W.root + 64), y: top, col: c }); rowH = Math.max(rowH, bdH(n.id)); }); top += rowH + 90; } }
+      list.forEach((n, i) => { const c = i % SYS_COLS; if (i && !c) { top += rowH + 44; rowH = 0; } P.set(n.id, { x: x0 + c * (BD_W + 64), y: top, col: c }); rowH = Math.max(rowH, bdH(n.id)); }); top += rowH + 90; } }
   function sysSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; if (n.kind === 'system') { el.style.width = `${n.sibling ? 240 : 320}px`; box.style.width = `${n.sibling ? 240 : 320}px`; box.style.height = ''; return; }
-    const w = BD_W.root, W = pvW(), k = w / W; const h = n.kind === 'ptype' || n.kind === 'mpage' ? pvVh() : (RP.h[n.id] || 300); el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(h * k))}px`;
+    const w = BD_W, W = pvW(), k = w / W; const h = n.kind === 'ptype' || n.kind === 'mpage' ? pvVh() : (RP.h[n.id] || 300); el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(h * k))}px`;
     box.querySelectorAll('iframe').forEach((f) => { f.style.width = `${W}px`; f.style.height = `${h}px`; f.style.transform = `scale(${k})`; }); el._k = k; }
   // the draft changed: every node drawn again with it, at once (its CSS swapped in every frame, its specimens drawn again)
   function sysApply(r) { if (!r?.draft) return; const changed = r.draft.version !== RP.d?.version; sysTake(r); if (changed) covAgain(); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} } bdRender(); cvBar(); }
@@ -5794,7 +5797,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     const r = await api('design/draft/ask', { id: CV.system, text }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.error) { toast(`Not changed: ${r.error}`, 6000); return; } if (r.changed) sysApply(r); toast(r.say || (r.changed ? 'Changed.' : 'Nothing changed.'), 6000); }
   window.__slSystem = { migrate: (path) => sysMigrate(path), change: async (changes, note = '') => { const r = await api('design/draft/change', { id: CV.system, changes, note }).catch((e) => ({ error: String(e?.message || e) })); if (!r?.error) sysApply(r); return r; }, get state() { return CV.system ? { id: CV.system, version: RP.d?.version, nodes: BD.model.map((n) => ({ id: n.id, kind: n.kind, name: n.name, sibling: !!n.sibling, state: n.state, tip: n.tip || '', parent: n.parent || null })), types: RP.types, pages: RP.pages, coverage: RP.coverage, here: [...RP.cov.keys()], frames: [...RP.els.values()].map((el) => (el._live ? (el._live.dataset.ready ? 'live' : 'loading') : el._still ? 'still' : el.classList.contains('failed') ? 'failed' : '-')).join('') } : null; } }; // for tests
-  function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? BD_W.phone : BD_W.root; const k = w / W;
+  function pvSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv); const w = dv === 'phone' ? bdPhoneW(pvW('desktop')) : BD_W; const k = w / W;
     const h = n.kind === 'making' ? (PV.h[n.key] || PV.h.original || vh) : el.dataset.top ? vh : (PV.h[n.key] || vh); const shown = PG.first ? Math.min(h, vh) : h;
     el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(shown * k))}px`; box.querySelectorAll('iframe').forEach((f) => { f.style.transform = `scale(${k})`; }); el._k = k; el._fold = Math.round(vh * k);
     if (n.id === pvRootId() && AC.sel) pvActMark();
@@ -5885,16 +5888,16 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   function bdPhone(el, n) { let ph = el.querySelector(':scope > .sl-bd-phone'); const on = bdDev(n.id) === 'phone' && !!n.frame?.done && !n.skeleton; el.classList.toggle('phone', on);
     if (!on) { ph?.remove(); return null; } const key = `${n.frame.area.innerHTML.length}|${Object.keys(P).length}|${n.frame.area.className}`;
     if (!ph) { ph = document.createElement('div'); ph.className = 'sl-bd-card sl-bd-phone'; ph.dataset.slChrome = ''; el.insertBefore(ph, el.querySelector(':scope > .sl-bd-port')); }
-    if (ph.dataset.k !== key) { ph.dataset.k = key; const z = BD_W.phone / BD_PHONE; const fr = bdStill(bdSnapHtml(n.id) || '', BD_PHONE, (h) => { ph.style.height = `${Math.max(40, Math.round(h * z))}px`; bdApply(); });
+    if (ph.dataset.k !== key) { ph.dataset.k = key; const z = bdPhoneW(cvW()) / BD_PHONE; const fr = bdStill(bdSnapHtml(n.id) || '', BD_PHONE, (h) => { ph.style.height = `${Math.max(40, Math.round(h * z))}px`; bdApply(); });
       fr.style.transform = `scale(${z})`; ph.replaceChildren(fr); ph.style.height = ph.style.height || '120px'; }
     return ph; }
   function cvLayout() { if (!CV.stage || !BD.model.length) return; const W = cvW();
-    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.sys) { sysSize(el, n); continue; } if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? BD_W.phone : n.parent && !(CV.page && n.pending) ? BD_W.node : BD_W.root; el.style.width = `${w}px`; if (ph) continue; /* (a page's board: a skeleton is as wide as the page frame it becomes) */
+    for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; if (n.sys) { sysSize(el, n); continue; } if (n.page) { pvSize(el, n); continue; } const ph = n.frame ? bdPhone(el, n) : null; const w = ph ? bdPhoneW(W) : BD_W; el.style.width = `${w}px`; if (ph) continue; /* (one scale: a look as wide as its block, a skeleton as wide as what it becomes) */
       if (n.frame) { const f = n.frame; const h = cvExtent(f); f.h = h; bdSizeBox(cvBox(f), W, w, h);
         if (!n.parent) for (const a of CV.asm || []) bdSizeBox(a.box, W, w, a.h); } }
     bdPlace(); bdApply(); }
   // ---------- layout: from the window (docs/ux/board.js), then where the creator dragged each node ----------
-  const bdW = (id) => bdEl(id)?.offsetWidth || BD_W.node, bdH = (id) => bdEl(id)?.offsetHeight || 140;
+  const bdW = (id) => bdEl(id)?.offsetWidth || BD_W, bdH = (id) => bdEl(id)?.offsetHeight || 140;
   const bdRoom = () => { const sb = CV.stage.getBoundingClientRect(); const l = CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth + 12 : 0, r = CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth + 12 : 0;
     return { w: sb.width, h: sb.height, l, r }; };
   function bdPlace() { const root = BD.model[0]; if (!root || !CV.stage) return; const P = new Map(); const at = { ...(BD.store?.at?.[bdBoardRoot()] || {}), ...(BD.dragAt || {}) };
@@ -6614,7 +6617,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (!want.length) return; const images = []; const findings = []; let moved = null; const via = [];
     for (const f of want.slice(0, 3)) { const label = cvLabel(f.vals) || CV.b.name; let data = await hereShot(cvBox(f)); via.push(data ? 'drawn' : 'screen');
       // (no extension's picture: the board is moved to the look and the visible tab pictured, as before)
-      if (!data) { if (!moved) { moved = { view: { ...BD.view }, fit: BD.fit, sel: BD.sel }; bdSelect(null); } const el = f.cell; const w = el.offsetWidth || BD_W.node; const room = bdRoom(); const s = Math.min(6, (room.w - 160) / w, (room.h - 160) / Math.max(40, bdCard(el).offsetHeight));
+      if (!data) { if (!moved) { moved = { view: { ...BD.view }, fit: BD.fit, sel: BD.sel }; bdSelect(null); } const el = f.cell; const w = el.offsetWidth || BD_W; const room = bdRoom(); const s = Math.min(6, (room.w - 160) / w, (room.h - 160) / Math.max(40, bdCard(el).offsetHeight));
         BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450); data = await shotOf(cvBox(f), 1200, { stay: true }); }
       if (data) images.push({ data, label: `${label}, as drawn` }); findings.push(...measureArea(f.area, label)); }
     if (moved) { BD.view = moved.view; BD.fit = moved.fit; bdApply(); if (moved.sel) bdSelect(moved.sel); } window.__slCvReviewed = { via, images: images.length, findings: findings.length, pictures: images.map((x) => x.data) }; // for tests
