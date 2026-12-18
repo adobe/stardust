@@ -88,7 +88,11 @@ const API = {
   async picture({ rects, max }) { return picture(rects || [], max || 1000); },
   // A block's change on this page before its code is saved (the overlay's Save code card): the new looks and the revisions' styles on the
   // page, each look put on the block's instances as an author would, the revisions' behaviour run, then what the pieces show at this width
-  async blockCheck({ block, looks, revisions, js, dev, label }) { await settled(); const made = { looks: looks || [], blocks: (revisions || []).map((r) => ({ name: block, css: r.css || '' })) }; made0 = made; await dressed(made);
+  async blockCheck({ block, looks, revisions, js, dev, label }) { await settled(); const made = { looks: looks || [], blocks: (revisions || []).map((r) => ({ name: block, css: r.css || '' })) }; made0 = made;
+    // (a revision changes the block itself: its instances are measured before it is put on and after, and only what it brought is held
+    // against it: a row that spills, a label broken inside a word, FEEDBACK F46)
+    const own = () => [...document.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block).slice(0, 4); const at = `${label || 'its page'}, the ${block} block (${dev})`;
+    const before = made.blocks.length ? new Set(own().flatMap((x) => measureArea(x, at))) : null; await dressed(made);
     const inst = [...document.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of made.looks) x.classList.add(l.class);
     if (js) { const sc = document.createElement('script'); const nonce = document.querySelector('script[nonce]')?.nonce || document.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(window);
       try { sc.textContent = tp ? tp.createScript(js) : js; document.body.append(sc); } catch {} await pause(400); }
@@ -96,6 +100,7 @@ const API = {
     try { for (const a of document.getAnimations()) { try { a.finish(); } catch {} } } catch {} const pics = inst.flatMap((x) => [...x.querySelectorAll('img')]); for (const im of pics) im.loading = 'eager';
     await Promise.race([Promise.allSettled(pics.map((im) => (im.complete ? null : im.decode()))), pause(4000)]); await Promise.race([document.fonts?.ready, pause(1500)]);
     const findings = []; for (const pc of pvPieces(document, { looks: made.looks, blocks: [] })) findings.push(...pvPieceFindings(pc, label, dev));
+    if (before) for (const x of own()) for (const f of measureArea(x, at)) if (!before.has(f) && !findings.includes(f)) findings.push(f);
     return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings }; },
 };
 

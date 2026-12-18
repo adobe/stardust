@@ -66,7 +66,7 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, directionArgs, sampleOf, BLOCK_NAME } from './block.mjs';
-import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText } from './site-css.mjs';
+import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
 import { inventoryOf, readSiteSheets } from './design-inventory.mjs';
 import { foundationOf } from './foundation.mjs';
 import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
@@ -539,6 +539,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       same = t.entries.filter((e) => e.proposal && ids.includes(e.proposal.id) && !e.proposal.replacedBy);
       if (args.title) { const tt = clip(String(args.title).replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; } }
     else { reach = doc.reach || null; ops = css.trim() || !args.js ? scopeOps([{ op: 'style', css }], reach) : [];
+      // a change to the block's layout that leaves the old layout's sizing on its items (FEEDBACK F46): told, to be reset in the same change
+      { const lo = reach?.level === 'block' && css.trim() ? layoutLeftovers(css, doc.css || '', doc.block || reach.block || '') : ''; if (lo) more.push(lo); }
       // a behaviour of the block (the block output: a revision's JS), for every block of the name: checked as a look's script is; it is replayed in
       // the block's own module when its code is saved (site-write.mjs)
       const js = String(args.js || '').trim(); if (js) { if (reach?.level !== 'block') return { text: 'A behaviour is made for every block of the name: choose that reach on the card. Nothing changed.' };
