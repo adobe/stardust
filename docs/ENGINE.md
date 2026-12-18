@@ -167,3 +167,10 @@ direction, nor a direction as a look. The host (`handlers.mjs`, kind `direction`
 connected to the node it was asked from, and leaves every other block of the thread as it is, so several directions asked at once all
 stay. Directions of a new block are made the same way (they were looks stacked on the block before).
 
+A request asked from a direction's node, on the board of the block it comes from, is sent as on the direction's own canvas (the overlay
+names that block in `reach.newBlock`): a change revises the direction, a new variant makes a look of it. A direction stays the direction
+it was, and a spun-off block says where it came from, through every revision and look (the host carries `direction` and `spun` over).
+The same on a new block's board, where one thread holds the block and the directions made from it: the block a request is about is the one
+it names (with no name, the thread's own block, never the last direction made), and a new version takes the place only of an earlier
+version of that block: revising one direction leaves the others on the board.
+

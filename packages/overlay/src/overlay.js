@@ -2248,7 +2248,7 @@
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
   // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
   // the page is the block: the comment is on the block in view (the first frame), so Stardust reads its code and can make it a new look.
-  const cvBlockInView = () => { if (!CV.on || !CV.b) return null; const n = (BD.sel && bdNode(BD.sel)) || BD.model[0]; const f = n?.frame && !n.frame.failed ? n.frame : BD.model[0]?.frame; return f?.area.querySelector(`.${CSS.escape(CV.id)}`) || null; };
+  const cvBlockInView = () => { if (!CV.on || !CV.b) return null; const n = (BD.sel && bdNode(BD.sel)) || BD.model[0]; const f = n?.frame && !n.frame.failed ? n.frame : BD.model[0]?.frame; return f?.area.querySelector(`.${CSS.escape(f.made || CV.id)}`) || null; };
   // on the board the Ask bar says what it is about: the node selected, else the board's root; on a page, the page
   const xrAskNode = () => (CV.on && (CV.b || CV.page) ? (BD.sel && bdNode(BD.sel)) || BD.model[0] || null : null);
   const xrAskWhat = () => { const n = xrAskNode(); return n ? n.name : CV.on && CV.fresh && !CV.b ? 'the new block' : cvPageName(location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/'); };
@@ -2906,7 +2906,7 @@
     t.entries.push(mine); fresh(mine.id); S.working[t.id] = { thinking: '', agent: named }; S.scroll[t.id] = 1e6; (S.stuck = S.stuck || {})[t.id] = true; render();
     // on the board: the node it is asked from (its lineage, kept by the server), and for a generation a skeleton under it at once
     const bdFrom = CV.on ? bdNodeOf(t) : null; const bdFromId = bdFrom && /^(block|look):/.test(bdFrom) && bdFrom !== 'block:new' ? bdFrom : null; const bdFromCls = bdFromId ? bdClsOf(bdNode(bdFromId)) : [];
-    if (CV.on && bdFrom && !opts.review && (BD_GEN.test(text) || (CV.fresh && !CV.b))) { BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text, n: bdCountOf(text), before: new Set(bdMades().keys()) }); bdRender(); }
+    if (CV.on && bdFrom && !opts.review && (BD_GEN.test(text) || (CV.fresh && !CV.b))) { const fromMade = bdFromId ? bdNode(bdFromId)?.made || null : null; BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text, n: bdCountOf(text), before: new Set(bdMades().keys()), ...(fromMade && fromMade !== CV.id ? { made: fromMade, looks: new Set((cvMadeOf(fromMade)?.block.contract?.looks || []).map((l) => l.class || l.name)) } : {}) }); bdRender(); }
     else if (CV.on && !CV.page && !CV.system && bdFromId && !opts.review && text && !/\?\s*$/.test(text)) { (BD.revising ||= new Map()).set(t.id, bdFromId); bdRender(); }
     const screen = await captureScreen(el).catch(() => null); if (forwardedOut) { delete S.working[t.id]; return; }
     routed.then((a) => { if (a && !forwardedOut) setAgent(t, a); });
@@ -2922,7 +2922,12 @@
     const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: cvKnownLooks(cvb || rc.block) } : {}),
       ...(cvb ? { canvas: cvb, own: ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
     // on a new block's canvas: the request makes the block, or revises the one made here; the site's blocks are names it must not take
-    const nbr = CV.on && CV.fresh ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } } : null;
+    // (asked from the node of a direction or a spun-off block, on the board of the block it comes from, FEEDBACK F40: the request is for
+    // that block, as on its own board: a change revises it, "a new variant" makes a look of it, from the look asked from when it is one)
+    // (asked from a direction's node, on the site block's board or on a new block's: the request is about that direction)
+    const madeAt = CV.on && !CV.page && !CV.system && bdFrom ? bdNode(bdFrom) : null; const madeNode = madeAt?.made && madeAt.made !== CV.id ? madeAt : null;
+    const nbr = CV.on && CV.fresh && !madeNode ? { level: 'new-block', newBlock: { name: CV.b?.made ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } }
+      : madeNode ? { level: 'new-block', newBlock: { name: madeNode.made, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(madeNode.vcls?.length ? { from: madeNode.vcls } : {}) } } : null;
     await tnFlush(t); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
@@ -5707,14 +5712,18 @@ ${FD_CSS}
     // directions and spun-off blocks: under the node each was made from (FEEDBACK F40)
     { const mades = bdMades(); for (let grew = true; grew;) { grew = false; for (const [name, m] of mades) { const id = `block:${name}`; const b = m.block; if (!(b.direction || b.spun) || out.some((x) => x.id === id)) continue;
         const from = st.from[id] || b.from || (b.direction?.of ? `block:${b.direction.of}` : `block:${b.spun.from}`); if (!out.some((x) => x.id === from)) continue;
-        out.push({ id, kind: b.direction ? 'direction' : 'spun', made: name, name: st.names[id] || b.direction?.title || (b.direction ? cvWords(b.direction.slug || name) : b.title) || cvWords(name), parent: from, state: st.review[id] || 'made', tip: b.direction ? 'A direction, a draft: the block rewritten, not saved' : 'A new block, a draft, not saved' }); grew = true; } } }
+        out.push({ id, kind: b.direction ? 'direction' : 'spun', made: name, name: st.names[id] || b.direction?.title || (b.direction ? cvWords(b.direction.slug || name) : b.title) || cvWords(name), parent: from, state: st.review[id] || 'made', tip: b.direction ? 'A direction, a draft: the block rewritten, not saved' : 'A new block, a draft, not saved' }); grew = true;
+        // its own variants (the looks its contract declares), each under the direction or under the look it was made from
+        const looks = (b.contract?.looks || []).filter((l) => (l.class || l.name) && (l.class || l.name) !== 'default' && (l.class || l.name) !== name).slice(0, 8); const known = new Set(looks.map((l) => l.class || l.name));
+        for (const l of looks) { const cls = l.class || l.name; const lf = (Array.isArray(l.from) ? l.from : []).filter((c) => known.has(c) && c !== cls); const vid = `look:${name}:${cls}`;
+          out.push({ id: vid, kind: 'dvar', made: name, vcls: [...lf, cls], name: st.names[vid] || cvWords(l.name || cls), parent: st.from[vid] || (lf.length ? `look:${name}:${lf.at(-1)}` : id), state: st.review[vid] || 'made', tip: 'A variant of it, a draft, not saved' }); } } } }
     // a request under way (FEEDBACK F37): no planning card. The nodes it will make are there at once under what it was asked from: as many
     // as its words say (a count of looks or directions; one when they do not say, the rest added as the plan names them), unnamed until
     // the plan names each: a named one takes an unnamed one's place
     // (how many it has named so far only grows: a look that is made stops being a draft, and no unnamed node comes back for it)
     // (a direction the plan has named waits as a named node until it is made; what a request has named or made so far only grows)
-    for (const [tid, a] of asking) { const ds = [...(CV.drafts?.values() || [])].filter((d) => d.thread === tid); const mades = bdMades(); const isMade = (d) => [...mades.values()].some((x) => x.block.direction?.slug === d.direction || x.block.name === d.direction);
-      const waiting = ds.filter((d) => d.direction && !isMade(d)); const made = a.before ? [...mades.keys()].filter((k) => !a.before.has(k)).length : 0; const named = (a.named = Math.max(a.named || 0, ds.filter((d) => !d.direction).length + made));
+    for (const [tid, a] of asking) { const ds = [...(CV.drafts?.values() || [])].filter((d) => d.thread === tid); const mades = bdMades(); const isMade = (d) => (d.lookOf ? (mades.get(d.lookOf)?.block.contract?.looks || []).some((l) => (l.class || l.name) === d.direction) : [...mades.values()].some((x) => x.block.direction?.slug === d.direction || x.block.name === d.direction));
+      const waiting = ds.filter((d) => d.direction && !isMade(d)); const made = (a.before ? [...mades.keys()].filter((k) => !a.before.has(k)).length : 0) + (a.made && a.looks ? (mades.get(a.made)?.block.contract?.looks || []).filter((l) => !a.looks.has(l.class || l.name)).length : 0); const named = (a.named = Math.max(a.named || 0, ds.filter((d) => !d.direction).length + made));
       if (!a.n && named && !waiting.length) continue; const dirs = /\bdirections?\b|\bspin\b/i.test(a.text || '');
       for (let i = named; i < Math.max(a.n || 1, named + waiting.length); i += 1) { const d = waiting[i - named]; out.push({ id: `pending:${tid}:${i}`, kind: 'making', pending: true, planning: !d, tid, name: d?.title || '', parent: a.from || out[0].id, state: 'making', what: d?.what || '', dir: dirs || !!d }); } }
     // (the block's own revision: no new node, the node asked from says it is being changed)
@@ -6045,11 +6054,11 @@ ${FD_CSS}
   // from then on). The last two are blocks made in Stardust that descend from a node of this board: each a node of its own in the same
   // tree, drawn from its own sample content by its own module, as on its own board (which Open goes to: its variants and directions there)
   const bdMades = () => { const m = new Map(); for (const c of S.site || []) if (c.block?.name && c.shown !== false) m.set(c.block.name, { id: c.proposalId, block: c.block }); for (const pr of proposals()) if (pr.block?.name && shownOf(pr)) m.set(pr.block.name, { id: pr.id, block: pr.block }); return m; };
-  function bdMadeFrame(name) { const m = cvMadeOf(name); if (!m) return null; const key = `made|${name}`; let f = CV.frames.get(key); if (f && f.sig === m.id) return f; if (f) { f.cell.remove(); CV.frames.delete(key); }
+  function bdMadeFrame(name, classes = []) { const m = cvMadeOf(name); if (!m) return null; const key = `made|${name}|${classes.join('.')}`; let f = CV.frames.get(key); if (f && f.sig === m.id) return f; if (f) { f.cell.remove(); CV.frames.delete(key); }
     const cell = document.createElement('div'); cell.className = 'sl-cv-cell sl-bd-node'; cell.dataset.slBuilding = '';
     cell.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="sl-cv-box"><div class="sl-cv-clip"><div class="sl-cv-scaler"><main class="sl-cv-area"></main></div></div></div><span class="sl-bd-port in" data-sl-chrome hidden></span><span class="sl-bd-port out" data-sl-chrome hidden></span>';
     const sec = new DOMParser().parseFromString(`<main><div>${m.block.sample || `<div class="${name}"></div>`}</div></main>`, 'text/html').querySelector('main > div');
-    const area = cell.querySelector('.sl-cv-area'); area.id = `sl-cv-made-${name}`; area.append(document.importNode(sec, true)); if (CV.b?.frame?.background) cell.querySelector('.sl-cv-box').style.background = CV.b.frame.background;
+    const area = cell.querySelector('.sl-cv-area'); area.id = `sl-cv-made-${name}${classes.length ? `-${classes.join('-')}` : ''}`; area.append(document.importNode(sec, true)); { const root = area.querySelector(`.${CSS.escape(name)}`); for (const c of classes) root?.classList.add(c); } if (CV.b?.frame?.background) cell.querySelector('.sl-cv-box').style.background = CV.b.frame.background;
     f = { key, cell, area, i: null, made: name, sig: m.id, vals: {}, cls: name, ready: null, done: false, failed: '' }; CV.frames.set(key, f);
     new ResizeObserver(() => { cancelAnimationFrame(cvLayout.raf); cvLayout.raf = requestAnimationFrame(cvLayout); }).observe(area); return f; }
   const bdBoardOf = (name) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask']) u.searchParams.delete(k); u.searchParams.set('sl-component', name); return `${u.pathname}${u.search}`; };
@@ -6061,7 +6070,15 @@ ${FD_CSS}
     const pr = w.branch ? await ex.op('openPullRequest', { block: of, branch: w.branch, blocks: [m.block], looks: [], revisions: [] }) : null;
     await api('block/written', { block: of, branch: w.branch, ...(pr?.pr ? { pr: pr.pr } : {}), looks: [], revisions: [], via: 'extension' }).catch(() => null);
     toast(`The ${cvWords(m.block.direction.slug || name)} direction is saved on ${w.branch}${pr?.pr ? ', with its pull request' : ''}: choosing it replaces the ${cvWords(of)} block's code.`, 9000); track('block', { saved: true, direction: true }); return w; }
-  window.__slSaveDirection = (name) => cvSaveDirection(name); /* (for tests) */
+  // a block spun off, saved from its node: a new block's folder on a branch of its own with its pull request (no page uses it until an
+  // author places it); a direction: cvSaveDirection
+  async function cvSaveMade(name) { const mm = cvMadeOf(name); if (!mm) return null; if (mm.block.direction) return cvSaveDirection(name); if (!BR) { toast('Saving a block to the site needs the Stardust extension.', 6000); return null; }
+    const block = { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' };
+    const ex = await extWrites({ kind: 'block', block: name, spun: block, looks: [], revisions: [] }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) toast('Saving a block to the site needs the Stardust extension, signed in.', 6000); return null; }
+    const w = await ex.op('writeCode', { block: name, blocks: [block], looks: [], revisions: [] }); if (w.error) { toast(`Not saved: ${w.error}`, 7000); return w; }
+    const pr = w.branch ? await ex.op('openPullRequest', { block: name, branch: w.branch, blocks: [block], looks: [], revisions: [] }) : null;
+    toast(`${cvWords(name)} is saved as a new block on ${w.branch}${pr?.pr ? ', with its pull request' : ''}.`, 9000); track('block', { saved: true, spun: true }); return w; }
+  window.__slSaveDirection = (name) => cvSaveMade(name); /* (for tests) */
   // a node with no frame: a skeleton (being made), the empty new block
   function bdSkel(n) { let el = BD.skels.get(n.id); if (!el) { el = document.createElement('div'); el.className = 'sl-bd-node'; el.dataset.slChrome = ''; el.innerHTML = '<div class="sl-bd-lbl"></div><div class="sl-bd-card"></div><span class="sl-bd-port in"></span><span class="sl-bd-port out"></span>'; BD.skels.set(n.id, el); }
     const card = el.querySelector('.sl-bd-card');
@@ -6070,10 +6087,10 @@ ${FD_CSS}
     return el; }
   // the label row: the type icon, the name (in full in a tooltip when cut short), the state icon with its words in its tooltip
   // a node's type: a block, a new block's direction (a block too), a variant (of a block, or of a direction)
-  const bdIcon = (n) => { if (n.kind === 'direction' || (n.pending && n.dir)) return 'direction'; if (n.kind === 'spun') return 'block'; if (CV.system) return n.kind === 'ptype' || n.kind === 'mpage' ? 'page' : n.kind === 'sblock' ? 'block' : 'look'; if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
+  const bdIcon = (n) => { if (n.kind === 'direction' || (n.pending && n.dir)) return 'direction'; if (n.kind === 'spun') return 'block'; if (n.kind === 'dvar') return 'look'; if (CV.system) return n.kind === 'ptype' || n.kind === 'mpage' ? 'page' : n.kind === 'sblock' ? 'block' : 'look'; if (CV.page) return n.kind === 'page' ? 'page' : 'look'; if (!n.parent) return n.kind === 'look' ? 'look' : 'block'; const p = bdNode(n.parent); return CV.b?.made && p && !p.parent && !BD.rootCls ? 'block' : 'look'; };
   function bdLabel(el, n) { const lbl = el.querySelector('.sl-bd-lbl'); if (!lbl) return; const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
     const making = n.state === 'making' ? `${n.planning ? 'Planning' : 'Making'}${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words; const key = `${n.kind}|${n.name}|${n.state}|${making}|${bdIcon(n)}`; if (lbl.dataset.k === key) return; lbl.dataset.k = key;
-    const ty = n.kind === 'direction' ? 'A direction: the block itself rewritten, a block in its own right' : n.kind === 'spun' ? 'A new block, spun off: independent from the one it came from' : n.kind === 'look' && !CV.page ? 'A variant: a look layered on the block' : '';
+    const ty = n.kind === 'direction' ? 'A direction: the block itself rewritten, a block in its own right' : n.kind === 'spun' ? 'A new block, spun off: independent from the one it came from' : n.kind === 'dvar' ? 'A variant of it: a look layered on that block' : n.kind === 'look' && !CV.page ? 'A variant: a look layered on the block' : '';
     lbl.innerHTML = `${ty ? bdSvg(bdIcon(n)).replace('<svg ', `<svg data-tip="${esc(ty)}" `) : bdSvg(bdIcon(n))}<span class="name">${esc(n.name)}</span><span class="sp"></span>${n.state === 'making' ? '' : `<button type="button" class="full" aria-label="View at 100%" data-tip="View at 100%">${bdSvg('full')}</button>`}<span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
     lbl.querySelector('.full')?.addEventListener('pointerdown', (e) => e.stopPropagation());
     lbl.querySelector('.full')?.addEventListener('click', (e) => { e.stopPropagation(); BD.touched = true; bdRealSize(n.id); bdApply(); bdSettled(); track('board', { zoom: 'node-real' }); });
@@ -6266,7 +6283,7 @@ ${FD_CSS}
   // ---------- the board's nodes, in place ----------
   function bdRender() { if (!CV.on || !CV.stage) return; const world = CV.stage.querySelector('.sl-bd-world'); if (!world) return;
     const model = bdModel(); const was = new Set(BD.model.map((n) => n.id)); BD.model = model; const keep = new Set(); if (window.__slPending && model.some((n) => n.pending)) window.__slPending(model.filter((n) => n.pending).map((n) => ({ id: n.id, name: n.name, parent: n.parent, planning: !!n.planning })));
-    for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : n.made ? bdMadeFrame(n.made) : null; n.frame = f; const el = n.sys ? sysNodeEl(n) : n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
+    for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : n.made ? bdMadeFrame(n.made, n.vcls || []) : null; n.frame = f; const el = n.sys ? sysNodeEl(n) : n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
       if (f) { el.dataset.id = n.id; f.node = n.id; }
       el.dataset.id = n.id; if (el.parentElement !== world) world.append(el); if (BD.els.get(n.id) !== el) { if (was.has(n.id) && BD.els.get(n.id)) el.classList.add('arrive'); BD.els.set(n.id, el); }
       el.classList.toggle('skeleton', !!n.skeleton); el.classList.toggle('rejected', n.state === 'rejected'); el.classList.toggle('sel', BD.sel === n.id);
@@ -6348,7 +6365,7 @@ ${FD_CSS}
     // a link inside a frame does not leave the board
     st.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && a.closest('.sl-cv-area')) e.preventDefault(); }, true); }
   // ---------- the selection toolbar: every action on the selected element, icon-only, each named in a tooltip (docs/ux/seltools.js) ----------
-  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'], direction: ['open', '|', 'code', '|', 'more'], spun: ['open', '|', 'more'] };
+  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'], direction: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], spun: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], dvar: ['ask', 'view', 'compare', 'open', 'review', '|', 'more'] };
   const bdKind = (n) => (n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
   const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? 'It is saved to DA' : 'It is written to DA: it stays there')
@@ -6359,7 +6376,7 @@ ${FD_CSS}
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
     const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : 'Open in a tab'),
-      review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : 'Save code'), push: btn('push', 'code', 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
+      review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
   function bdToolsPlace() { const t = BD.tools; if (!t || t.hidden) return; const el = BD.sel && bdEl(BD.sel); if (!el) { t.hidden = true; return; } const c = bdCard(el).getBoundingClientRect(); const top = c.top;
@@ -6477,7 +6494,12 @@ ${FD_CSS}
       else api('thread/delete', { threadId: tid }).then((r) => { if (r?.error) return toast(r.error, 5000); S.threads = S.threads.filter((t) => t.id !== tid); npDrafts.delete(tid); bdSelect(null); bdRender(); toast(`${n.name} is off the board.`, 4000); }).catch(() => {});
       return; }
     // (a block fix asked for with "Do these": its board, opened with the request; or taken off the page's board)
-    if (n.made) { if (k === 'open') { location.href = bdBoardOf(n.made); return; } if (k === 'code' && n.kind === 'direction') { cvSaveDirection(n.made); return; } }
+    if (n.made) { if (k === 'open') { location.href = bdBoardOf(n.made); return; } if (k === 'code' && n.kind !== 'dvar') { cvSaveMade(n.made); return; }
+      // Delete: a draft direction or spun-off block is taken off the board (its change switched off, as a look's is; Versions keeps it),
+      // with the variants and directions made from it
+      if (k === 'del' && n.kind !== 'dvar') { const m = cvMadeOf(n.made); if (!m) return; const own = proposals().some((pr) => pr.id === m.id); for (const c of S.site || []) if (c.proposalId === m.id) { c.shown = false; removePatch(c.proposalId); }
+        if (own) setShown({ [m.id]: false }); else api('show', { shown: { [m.id]: false } }).catch(() => {}); bdStore({ at: { [n.id]: null } }); bdSelect(null); for (const [key, f] of [...CV.frames]) if (f.made === n.made) { f.cell.remove(); CV.frames.delete(key); }
+        bdRender(); toast(`${n.name} is off the board: its change is switched off (Versions keeps it).`, 5000); track('board', { removed: n.kind }); return; } }
     if (n.todo?.block) { if (k === 'open') { PV.todo = (PV.todo || []).filter((t) => t.key !== n.todo.key); pvTodoKeep(); location.href = n.todo.href; } else if (k === 'del') { PV.todo = (PV.todo || []).filter((t) => t.key !== n.todo.key); pvTodoKeep(); bdSelect(null); bdRender(); } return; }
     if (n.sys) { if (k === 'open') { if (n.sibling) location.href = sysHref(n.draftId); else if (n.kind === 'mpage') migOpen(n.mig.path); else window.open(n.url, '_blank', 'noopener'); return; }
       if (k === 'migrate' && n.type) { sysMigrate(n.type.example); return; }
@@ -6844,7 +6866,7 @@ ${FD_CSS}
   function cvDraftMarks() { if (CV.on) bdRender(); }
   function cvPlan(t, plan) { if (!CV.on || !CV.b || !plan?.name) return; if (plan.name === CV.id) return; const a = BD.asked.get(t.id);
     // (a direction is no look: its node waits under its name until the block it is has been made)
-    if (plan.kind === 'direction') { CV.drafts.set(`dir:${plan.name}`, { title: plan.title, what: plan.what, thread: t.id, direction: plan.name, from: a?.from || null, fromCls: [] }); setTimeout(cvDraftMarks, 50); return; }
+    if (plan.kind === 'direction' || a?.made) { CV.drafts.set(`dir:${plan.name}`, { title: plan.title, what: plan.what, thread: t.id, direction: plan.name, ...(a?.made && plan.kind !== 'direction' ? { lookOf: a.made } : {}), from: a?.from || null, fromCls: [] }); setTimeout(cvDraftMarks, 50); return; } // (asked from a direction's node: a look of that direction, no look of this board's block)
     CV.drafts.set(plan.name, { title: plan.title, what: plan.what, thread: t.id, from: a?.from || null, fromCls: a?.cls || [] });
     if (CV.b.made) cvMadeShow(CV.id); else { cvLooks(); cvLookShow(plan.name); } setTimeout(cvDraftMarks, 50); }
   function cvDraft(t, ev) { const scope = ev.class ? `.${CSS.escape(ev.class)}` : null; const css = cssDone(String(ev.css || '')); if (!css) return;

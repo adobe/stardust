@@ -428,7 +428,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       if (!seen) return { text: 'There is no block here yet to make a direction of: make it first with make_block.' };
       if (String(args.spin_off || '').trim()) { asDirection = { spun: seen }; kind = 'block'; args = { ...args, name: String(args.spin_off).trim() }; }
       else { const d = directionArgs(args, { seen, of: cur?.direction?.of || doc.made?.direction?.of || seen }); if (d.error) return { text: `${d.error} Nothing was made.` }; asDirection = { of: d.of, slug: d.slug, title: clip(args.title, 60).trim() }; kind = 'block'; args = d.args; } }
-    let asLook = null; if (kind === 'look' && doc.newBlock) { const cur = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).at(-1)?.proposal || (doc.made ? { block: doc.made, ops: [{ op: 'style', css: doc.made.css || '' }] } : null);
+    // (the block a look is added to: the canvas's own, by its name; in a thread that also made directions of it, never the last of those)
+    let asLook = null; if (kind === 'look' && doc.newBlock) { const live = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy);
+      const cur = (doc.made?.name ? live.filter((e) => e.proposal.block.name === doc.made.name).at(-1)?.proposal : null) || (doc.made ? { block: doc.made, ops: [{ op: 'style', css: doc.made.css || '' }] } : null) || live.filter((e) => !e.proposal.block.direction && !e.proposal.block.spun).at(-1)?.proposal;
       if (!cur) return { text: 'There is no block here yet: make it first with make_block.' }; const b = cur.block; const cls = String(args.class || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
       if (!/^[a-z]/.test(cls) || cls === b.name || cls === 'default') return { text: `The look needs a class of its own: lowercase words joined by hyphens, not ${b.name} or default.` };
       const esc = (x) => x.replace(/[-.]/g, (m) => `\\${m}`); const base = (cur.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n').replace(new RegExp(`\\n?/\\* look: ${esc(cls)} \\*/[\\s\\S]*?(?=\\n?/\\* look: |$)`), '');
@@ -478,12 +480,17 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       // what its plan said it would make and it does not show (a look or a new block)
       const missing = (planned?.changes || []).filter((c) => (c.kind === 'block' && c.name && !v.blocks.includes(c.name)) || ((c.kind === 'design' || c.kind === 'behaviour') && c.name && c.block && !plan.looked.some((x) => x.class === c.name && x.block === c.block))).map((c) => (c.kind === 'block' ? `the new block ${c.name}` : `the look ${c.name} on ${c.block}`));
       return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), blocks: ${d.blocks.join(', ') || 'none'}.${made.length ? ` Made in this run and shown in it: ${made.join('; ')}.` : ''}${planned ? '' : ' It is not in the plan: call plan with it first, or write it with a planned slug.'}${missing.length ? ` Its plan has ${missing.join(', ')}, which it does not show: put ${missing.length === 1 ? 'it' : 'them'} in its sections, or say why not.` : ''}${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
-    if (kind === 'block') { const mine = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy && ((!['newpage', 'variants'].includes(doc.kind) && !asDirection) || e.proposal.block.name === args.name)); const p = await pack(doc); // (a direction or a spin-off takes no other block's place: only an earlier version of itself)
+    // (what a new version takes the place of: on a block's canvas, the block made there before, under whatever name; a direction or a
+    // spun-off block only an earlier version of itself, and a revision of the canvas's block leaves the directions made from it as they are)
+    if (kind === 'block') { const live = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy); const named = live.filter((e) => e.proposal.block.name === args.name);
+      const mine = asDirection || ['newpage', 'variants'].includes(doc.kind) || named.some((e) => e.proposal.block.direction || e.proposal.block.spun) ? named : live.filter((e) => !e.proposal.block.direction && !e.proposal.block.spun); const p = await pack(doc);
       // a new page's new block says which of the site's blocks were looked at and why none fits (newpage.mjs): kept in its note, for the creator
       if (doc.kind === 'newpage' && !asLook) { const c = consideredOf(args.considered, doc.blocks || []); if (c.error) return { text: `${c.error} Nothing was made.` }; args = { ...args, note: c.note(args.note) }; }
       site = await siteCss(doc);
       const b = madeBlock(args, { site, defined: site || p ? definedOf(site, p) : null, only: asLook ? asLook.css : null, taken: [...(doc.blocks || []), ...Object.keys(p?.components || {})], same: mine.at(-1)?.proposal.block.name || doc.made?.name || null, prev: (({ proposal: pp } = {}) => (pp ? { ...pp.block, css: (pp.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') } : null))(mine.at(-1)) }); if (b.error) return { text: b.error };
-      made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; if (asDirection?.of) made.direction = { of: asDirection.of, slug: asDirection.slug, ...(asDirection.title ? { title: asDirection.title } : {}) }; else if (asDirection?.spun) made.spun = { from: asDirection.spun }; reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
+      made = b.block; if (doc.for) made.for = doc.for; more = b.findings; same = mine; if (asDirection?.of) made.direction = { of: asDirection.of, slug: asDirection.slug, ...(asDirection.title ? { title: asDirection.title } : {}) }; else if (asDirection?.spun) made.spun = { from: asDirection.spun };
+      // (revised, or given a look: it is still the direction, or the spun-off block, it was)
+      else { const was = [mine.at(-1)?.proposal.block, doc.made].find((x) => x?.name === made.name); if (was?.direction) made.direction = was.direction; if (was?.spun) made.spun = was.spun; } reach = { level: 'block', block: made.name }; ops = [{ op: 'style', css: made.css }];
       if (!asDirection && doc.made?.id && !mine.some((x) => x.proposal.id === doc.made.id)) elsewhere = doc.made.id; } // made in another thread: off in the site's list
     // one of the site's blocks placed by the selection, in a section of its own (a document-level change: the save puts it in the document)
     else if (kind === 'place') { const name = String(args.block || ''); const p = await pack(doc); const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {})]);
@@ -705,8 +712,12 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const ds = await o.dsP;
     // the block made so far: this thread's, else the one the canvas is on (made in another thread, kept in the site's list)
     const asked = typeof body.reach.newBlock.name === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.newBlock.name) ? body.reach.newBlock.name : null;
-    let cur = [...t.entries].reverse().find((e) => e.proposal?.block && !e.proposal.replacedBy)?.proposal;
+    // (a thread can hold several blocks, FEEDBACK F40: the block and the directions made from it. The one asked about is the one named;
+    // with no name, or a name of before a revision renamed it, the thread's own block, never the last direction made)
+    const liveB = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy);
+    let cur = (asked ? liveB.filter((e) => e.proposal.block.name === asked).at(-1) : null)?.proposal;
     if (!cur && asked) { const c = (await siteChanges(ctx, body.url)).filter((x) => x.block?.name === asked && x.shown !== false).at(-1); if (c) cur = { id: c.proposalId, block: c.block, ops: c.ops }; }
+    if (!cur) cur = (liveB.filter((e) => !e.proposal.block.direction && !e.proposal.block.spun).at(-1) || liveB.at(-1))?.proposal;
     const blocks = [...new Set((Array.isArray(body.reach.newBlock.blocks) ? body.reach.newBlock.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 300);
     const made = cur ? { ...cur.block, id: cur.id, css: (cur.ops || []).filter((x) => x.op === 'style').map((x) => x.css).join('\n') } : null;
     const forT = typeof body.reach.newBlock.for === 'string' && /^t_[a-z0-9]{1,40}$/.test(body.reach.newBlock.for) ? body.reach.newBlock.for : (made?.for || null); // the page thread it was asked from
