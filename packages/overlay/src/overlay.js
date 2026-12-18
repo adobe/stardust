@@ -724,6 +724,8 @@
 :is(.xaskbar,.card) textarea::placeholder{color:var(--sl-faint)}
 .xaskbar textarea[readonly]{color:var(--sl-muted)}
 .xaskbar .row2{display:flex;align-items:center;gap:6px}
+.xaskbar .files.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;padding:0 4px;font-size:12px}.xaskbar .files.chips span{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:var(--sl-hover);color:var(--sl-fg)}.xaskbar .files.chips span.pending{opacity:.6}.xaskbar .files.chips button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.14);font-size:10.5px;cursor:pointer}.xaskbar .files.chips span.tall{flex-basis:100%;padding:0;background:none;color:var(--sl-muted);border-radius:0}
+.xaskbar .npp{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 4px;font-size:12px;color:var(--sl-muted)}.xaskbar .npp input{all:unset;flex:1;min-width:0;padding:5px 8px;border-radius:8px;background:var(--sl-field);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}.xaskbar .npp input:focus{outline:1px solid var(--sl-gold-edge)}
 .xaskbar .sp{flex:1}
 :is(.xaskbar,.card) .ic{all:unset;box-sizing:border-box;position:relative;flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;cursor:pointer;color:var(--sl-fg)}
 :is(.xaskbar,.card) .ic:hover{background:var(--sl-hover)}
@@ -1129,6 +1131,7 @@
   // phone view and the review see it as drawn. A set's pieces come with it (set.made); a run's as they stream (PV.made).
   // a written variant's pieces are its set's; a frame being built takes the run's as they come; the original page has none
   const pvMadeOf = (el) => { const it = el?._it; if (!it || it.original) return { looks: [], blocks: [] }; if (it.set) return it.set.made || { looks: [], blocks: [] };
+    if (it.np) return { looks: [], blocks: el._npBlocks || [] }; // (a new page's draft: the blocks made for it, their code the draft's own)
     return { looks: [...(PV.made?.looks || new Map()).values()], blocks: [...(PV.made?.blocks || new Map()).values()] }; };
   const pvBlocksIn = (html) => [...String(html || '').matchAll(/<div class="([a-z0-9-]+)[^"]*"/g)].map((m) => m[1]).filter((n) => n !== 'section-metadata');
   const pvDoc = (el) => { const fr = el?.querySelector('iframe:last-of-type'); try { return fr?.contentDocument?.documentElement ? fr.contentDocument : null; } catch { return null; } };
@@ -1328,7 +1331,7 @@
     const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
-    let first = true; nx.addEventListener('load', () => { pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
+    let first = true; nx.addEventListener('load', () => { pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
   function pvFrames() { if (CV.on && CV.page && CV.stage) bdRender(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
@@ -2158,43 +2161,90 @@
   // what a new page's checks left out (links not kept, parts not placed, placeholders, images not used, files cut), as the server lists it
   // (newpage-checks.mjs resultLines): each list whole under its title; folded behind its title in a thread, open in the dialog
   const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
-  function npOpen(pre = {}) { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
-    const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New page'); let edited = false;
-    d.innerHTML = `<h2>New page</h2><textarea placeholder="What the page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are." aria-label="What the page is for"></textarea>
-      <div class="np-files"></div><label class="np-path">Path <input type="text" spellcheck="false" aria-label="The new page's path" value="${esc(pre.path || `${npBase()}/new-page`)}"></label>
-      <p class="np-note">Stardust makes it as a draft, drawn on this page for you to look at. Save it to DA when you are happy with it: it is written there and previewed, never published, and blocks the page needs that the site lacks go on a branch of their own.</p>
-      <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
-    const ta = d.querySelector('textarea'); if (pre.intent) ta.value = pre.intent; if (pre.path) edited = true; const path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
-    // (a picture too tall to read whole is read in parts: said here, before the run, and again when it starts)
-    const tallSay = () => { const tall = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
-    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${f.parts > 1 ? ` · ${f.parts} parts` : ''}${fileAsChip(f.id, 'newpage')}</span>`).join('') + (tallSay() ? `<p class="np-note np-tall">${esc(tallSay())}</p>` : ''); fileAsBind(files, 'newpage', drawFiles); };
-    ta.oninput = () => { if (!edited) path.value = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; }; path.oninput = () => { edited = true; };
-    for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
-    d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
-    const close = () => { d.remove(); XR.np = null; delete S.attach[t.id]; }; d.querySelector('[data-np=cancel]').onclick = close;
-    const say = (html) => { log.hidden = false; log.insertAdjacentHTML('beforeend', `<li>${html}</li>`); log.scrollTop = log.scrollHeight; };
-    go.onclick = async () => { const intent = ta.value.trim(); if (!intent) return ta.focus(); let p = path.value.trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) { toast('The path: lowercase words joined by hyphens, starting with /.', 5000); return path.focus(); }
-      if ((S.attach[t.id] || []).some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
-      go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
+  // A new page is asked for in the Ask bar's composer and made on the page's board (FEEDBACK F41; the New page window is gone): the words,
+  // the files (each content or evidence), the path; on sending, the board opens with the page's node at once, connected to the page it was
+  // started from; the node draws each section as it is written, the places of the ones to come held by grey bands; what is done is told in
+  // the run panel, with the lists of what was left out; afterwards it is a node like any other (open in a tab, save to DA, compare, delete).
+  const npTallSay = (files) => { const tall = (files || []).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
+  // from a page (or a block's board): the request is kept for the page's board, which opens and makes it
+  function npStart(req) { if (forwardedOut) return; if (CV.on && CV.page) { npRun(req); return; }
+    try { sessionStorage.setItem('sl:np-pending', JSON.stringify({ intent: req.intent, path: req.path || '', refs: req.refs || [], refsAs: req.refsAs || null, at: Date.now() })); } catch {}
+    const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for', 'sl-np', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-variants', ''); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
+  function npPending() { let p = null; try { p = JSON.parse(sessionStorage.getItem('sl:np-pending') || 'null'); sessionStorage.removeItem('sl:np-pending'); } catch {} return p?.intent && Date.now() - (p.at || 0) < 120000 ? p : null; }
+  // a node at once for something asked for, until its run draws its own (the board's pending card, named)
+  function pvTodoAdd(t) { PV.todo = [...(PV.todo || []).filter((x) => x.key !== t.key), t]; bdRender(); }
+  function pvTodoDrop(key) { if (!key) return; PV.todo = (PV.todo || []).filter((x) => x.key !== key); }
+  const npFrame = () => [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === 'plan:newpage') || null;
+  // the sections written so far: the top-level <div>s that are closed
+  const npSections = (html) => { const h = String(html || '').replace(/<script\b[\s\S]*$/i, ''); const out = []; let depth = 0, start = -1; for (const t of h.matchAll(/<(\/?)div\b[^>]*>/gi)) { if (!t[1]) { if (!depth) start = t.index; depth += 1; } else if (depth) { depth -= 1; if (!depth) out.push(h.slice(start, t.index + t[0].length)); } } return out; };
+  // the places of the sections to come: grey bands under what is written
+  function npBands(doc, n, hide = false) { const main = doc.querySelector('main'); if (!main) return;
+    if (!doc.getElementById('sl-np-bands')) { const st = doc.createElement('style'); st.id = 'sl-np-bands'; st.textContent = '#sl-np-bandbox{display:block}.sl-np-band{box-sizing:border-box;margin:24px auto;width:min(1200px,calc(100% - 48px));background:#e6e8ee;display:flex;flex-direction:column;gap:14px;padding:32px}.sl-np-band i{display:block;height:14px;background:#d4d8e1}.sl-np-band i:first-child{height:28px;width:42%}.sl-np-band i:nth-child(2){width:78%}.sl-np-band i:nth-child(3){width:61%}html.sl-np-wait main{display:none!important}'; doc.head.append(st); }
+    // (until the new page's first sections are drawn, the page it is drawn on is not shown in its place: only the bands)
+    doc.documentElement.classList.toggle('sl-np-wait', hide);
+    let box = doc.getElementById('sl-np-bandbox'); if (!box) { box = doc.createElement('div'); box.id = 'sl-np-bandbox'; box.setAttribute('aria-hidden', 'true'); main.after(box); } else if (box.previousElementSibling !== main) main.after(box);
+    box.replaceChildren(); for (let i = 0; i < n; i += 1) { const bd = doc.createElement('div'); bd.className = 'sl-np-band'; bd.style.minHeight = `${[240, 170, 200][i % 3]}px`; bd.innerHTML = '<i></i><i></i><i></i>'; box.append(bd); } }
+  // the page as written so far, drawn in its node's frame by the site's own code: every closed section, then a band for each one to come
+  // (one at least until the page is made); drawn again when a section more is closed
+  async function npBuild(el, html = null, final = false) { if (!el) return; if (html != null) el._npHtml = html; if (final) el._npFinal = true; if (el._npBusy) { el._npAgain = true; return; } const doc = pvDoc(el); if (!doc) return; el._npBusy = true;
+    try { // at once, before the site has finished drawing the page the frame loads: the bands alone, the places of the sections to come
+      if (!el._npDrawn && doc.querySelector('main')) { npBands(doc, Math.max(1, PV.np?.bands || 3), true); el._measure?.(); window.__slNpGrow = { sections: 0, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: false }; }
+      // (the site's first pass over the page the frame loads is waited for once: after it, the frame's main is the new page's alone)
+      if (el._npReady !== doc) { if (!(await pvReady(doc)) || doc !== pvDoc(el)) return; el._npReady = doc; } const secs = npSections(el._npHtml || '');
+      if (!el._npDrawn || secs.length !== el._npN) { if (!secs.length) doc.querySelector('main')?.replaceChildren(); else { let h = secs.join(''); for (const im of PV.np?.images || []) h = h.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(doc, `<body><main>${h}</main></body>`); }
+        el._npN = secs.length; el._npDrawn = true; if (doc !== pvDoc(el)) return; pvDress(el); }
+      npBands(doc, el._npFinal ? 0 : Math.max(1, (PV.np?.bands || 3) - secs.length)); el._measure?.(); window.__slNpGrow = { sections: el._npN, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: !!el._npFinal }; }
+    catch (e) { console.warn('[stardust live] new page', e); } finally { el._npBusy = false; if (el._npAgain) { el._npAgain = false; npBuild(el); } } }
+  // a new page's draft, drawn in its node's frame on the page it was started from: its sections by the site's code, its attached images, the
+  // blocks made for it (and the ones of another draft it uses) with their own code, until it is written
+  const npDrafts = new Map(); const npDraftOf = (threadId, again = false) => { if (again) npDrafts.delete(threadId); if (!npDrafts.has(threadId)) npDrafts.set(threadId, api('page/draft', { threadId }).catch(() => null).then((d) => { if (!d?.html) npDrafts.delete(threadId); return d; })); return npDrafts.get(threadId); };
+  async function npDrawFrame(el) { const it = el._it; const doc = pvDoc(el); if (!it?.np || !doc) return; const x = await npDraftOf(it.np.threadId); if (!x?.html || !el.isConnected) return; await pvReady(doc); if (doc !== pvDoc(el)) return;
+    let html = x.html; for (const im of x.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(doc, html); if (doc !== pvDoc(el)) return; el._npBlocks = (x.blocks || []).map((b) => ({ name: b.name, js: b.js || '', css: b.css || '' })); for (const ms of [0, 1500, 4000]) setTimeout(() => pvDress(el), ms); el._measure?.(); }
+  // (for tests: the frame a new page grows in, without a run)
+  window.__slNpTry = async (step, html = '') => { if (step === 'start') { PV.np = { path: '/try', key: 'newpage:/try', bands: 3, images: [], threadId: null }; PV.running = true; PV.planned = [{ key: 'newpage', slug: 'newpage', title: '/try', state: 'making', newPage: true }]; window.__slNpGrow = null; pvFrames(); return true; }
+    if (step === 'end') { PV.np = null; PV.running = false; PV.planned = []; pvFrames(); return true; } const el = npFrame(); if (!el) return null; await npBuild(el, html, step === 'final'); return window.__slNpGrow; };
+  // the run, on the page's board
+  async function npRun({ intent, path = '', refs = [], refsAs = null }) { if (PV.running) { toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return;
+    let p = String(path || '').trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) p = `${npBase()}/${npSlug(intent.split(/\n/)[0])}`;
+    PV.np = { path: p, key: `newpage:${p}`, bands: 3, images: [], threadId: null }; pvTodoAdd({ key: PV.np.key, run: -1, name: p, what: 'A new page' });
+    PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = intent; PV.runFrom = null; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = null; PV.made = { looks: new Map(), blocks: new Map() }; const say = pvRunPanel(intent);
+    { const card = CV.props?.querySelector('.sl-pv-card'); if (card) { card.hidden = false; card.innerHTML = `<b>A new page</b><span>${esc(p)}</span>`; } } cvPropsSet(true); bdRender(); xrAskBarScope();
+    const files = refs.map((id) => S.files?.[id]).filter(Boolean); if (npTallSay(files)) say(esc(npTallSay(files)));
+    let th = null; const entries = []; let failed = '';
+    try { const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); pvTodoDrop(PV.np.key); p = free; PV.np.path = p; PV.np.key = `newpage:${p}`; pvTodoAdd({ key: PV.np.key, run: -1, name: p, what: 'A new page' }); const card = CV.props?.querySelector('.sl-pv-card span'); if (card) card.textContent = p; }
       const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
-      let th = null; const entries = []; let failed = ''; if (tallSay()) say(esc(tallSay()));
-      await designReady(); await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], refsAs: refsAsOf(S.attach[t.id], 'newpage'), blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
-        else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry);
-          { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) { tt.entries.push(ev.entry); render(); } } // its card shows the run as it goes (the draft's actions with the page)
-          if (ev.entry.newPage) say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); else if (ev.entry.proposal?.block) say(`New block <b>${esc(ev.entry.proposal.block.name)}</b>: ${esc(ev.entry.proposal.block.note || '')}`); else say(esc(ev.entry.text)); }
+      await designReady(); await stream('page/new', { intent, path: p, refs, refsAs: refsAs || refsAsOf(refs, 'newpage'), blocks: cvSiteBlocks(), made }, (ev) => {
+        if (ev.type === 'thread') { th = ev.thread; PV.tid = th.id; PV.np.threadId = th.id; S.threads.push({ ...th }); say('Reading the site and its design system…');
+          // its own node takes the pending one's place: a frame of the page, empty, that grows as the page is written
+          PV.planned = [{ key: 'newpage', slug: 'newpage', title: p, state: 'making', newPage: true, what: 'A new page' }]; pvTodoDrop(PV.np.key); pvFrames(); xrAskBarScope(); }
+        else if (ev.type === 'outline') { PV.np.bands = ev.bands || 3; PV.np.images = ev.images || []; npBuild(npFrame()); }
+        else if (ev.type === 'draft' && ev.tool === 'make_page') npBuild(npFrame(), ev.html, false);
+        else if (ev.type === 'tool') say(esc(ev.label));
+        else if (ev.type === 'design') { if (ev.note) { if (PV.dsNote !== ev.note) { PV.dsNote = ev.note; say(esc(ev.note)); } } else if (ev.state === 'no-source') say("<b>The site's design system could not be read</b>: no GitHub token was given. Add one in the extension's options (GitHub), or upload design/. This page is made without it."); else if (ev.state === 'read') say(`Following the site's design system (${esc(ev.sha || 'design/')})`); }
+        else if (ev.type === 'result') { entries.push(ev.entry); { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) tt.entries.push(ev.entry); }
+          if (ev.entry.newPage) { say(`<b>${esc(ev.entry.newPage.title)}</b>: ${esc(ev.entry.text)}`); npBuild(npFrame(), /<main>([\s\S]*)<\/main>/i.exec(ev.entry.newPage.html || '')?.[1] ?? null, true); }
+          else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); const el = npFrame(); if (el) pvDress(el); }
+          else say(esc(ev.entry.text)); }
         else if (ev.type === 'error') failed = ev.message; });
-      if (forwardedOut) return; const np = [...entries].reverse().find((e) => e.newPage)?.newPage; if (!np) { say(failed ? `It stopped: ${esc(failed)}` : 'No page was made.'); go.disabled = false; ta.readOnly = false; path.readOnly = false; return; }
-      // a draft: nothing is written until the creator saves it (its thread keeps it: it can be opened and saved from there later)
-      window.__slNewPage = { path: np.path, threadId: th?.id || null }; // for tests
-      const acts = d.querySelector('.np-acts'); const draftActs = () => { acts.innerHTML = `<p class="np-done">A draft, not written to DA yet.</p><span class="sp"></span><button type="button" data-np="open">Open draft ↗</button><button type="button" data-np="close">Close</button><button type="button" class="go" data-np="save">Save to DA</button>`;
-        acts.querySelector('[data-np=open]').onclick = () => openOn(npDraftHref(th.id)); acts.querySelector('[data-np=close]').onclick = close; acts.querySelector('[data-np=save]').onclick = async (ev) => { ev.target.disabled = true; say('Writing it…'); const w = await npSave(th.id); if (forwardedOut) return; if (w?.cancelled) { ev.target.disabled = false; return; }
-          if (w?.error) { say(`Not written: ${esc(w.error)}`); ev.target.disabled = false; return; } for (const l of w.left || []) say(esc(l));
-          acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
-          acts.querySelector('[data-np=close]').onclick = close; }; };
-      if (!th?.id) { say('It was made, but its thread is not there to keep it as a draft.'); go.disabled = false; return; }
-      draftActs(); if (np.checks?.lines?.length) say(npChecksHtml(np.checks, true)); window.__slNewPage.checks = np.checks || null;
-      say(`A draft of <b>${esc(np.path)}</b>: open it to look at it, save it to DA when you are happy with it.`); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true }); };
-    xl.append(d); XR.np = d; setTimeout(() => ta.focus(), 0); track('newpage', { open: true }); }
+      if (forwardedOut) return; const np = [...entries].reverse().find((e) => e.newPage)?.newPage;
+      if (!np) { say(failed ? `It stopped: ${esc(failed)}` : 'No page was made.'); return; }
+      // a draft: nothing is written until the creator saves it from its node (its thread keeps it)
+      window.__slNewPage = { path: np.path, threadId: th?.id || null, checks: np.checks || null }; // for tests
+      if (np.checks?.lines?.length) say(npChecksHtml(np.checks, true), 'np-lists');
+      say(`<b>A new page made</b>: a draft of ${esc(np.path)}, nothing written to DA yet. Select its node to open it in a tab or save it.`, 'sum'); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true, board: true }); }
+    catch (e) { say(`It stopped: ${esc(String(e?.message || e).slice(0, 200))}`); }
+    finally { pvTodoDrop(PV.np?.key); PV.npDone = th?.id || null; PV.np = null; PV.running = false; PV.checking = false; PV.planned = []; PV.shownRun = th ? `newpage:${th.id}` : null; pvFrames(); xrAskBarScope(); } }
+  // its node's tools: saved through the extension's card (npSave), told in the run panel
+  async function npSaveNode(n) { const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say('Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
+    if (w?.error) { say(`Not written: ${esc(w.error)}`); toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
+    say(`<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
+  // the run panel for a new page's node: what was asked, what was done, what was left out, where it stands
+  function npRunOf(n) { const run = CV.props; if (!CV.page || !run || PV.running || PV.checking || PV.shownRun === n.id) return; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = n.id; PV.card = null;
+    const say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; PV.say = say; log.innerHTML = '';
+    const t = S.threads.find((x) => x.id === n.np.threadId); const asked = String(t?.entries.find((e) => e.author === 'designer')?.text || '').split('\n')[0]; card.hidden = false; card.innerHTML = `<b>A new page</b><span>${esc(n.np.path)}</span>${asked ? `<span>${esc(asked)}</span>` : ''}`;
+    for (const e of t?.entries || []) { if (e.author !== 'stardust') continue; if (e.newPage) { if (!e.newPage.replacedBy) say(`<b>${esc(e.newPage.title || n.np.path)}</b>: ${esc(e.text)}`); } else if (e.proposal?.block) say(`New block <b>${esc(e.proposal.block.name)}</b>${e.proposal.block.note ? `: ${esc(e.proposal.block.note)}` : ''}`); else say(esc(e.text)); }
+    if (n.np.checks?.lines?.length) say(npChecksHtml(n.np.checks, true), 'np-lists');
+    say(n.np.written ? `<b>Written and previewed</b>: <a href="${esc(n.np.written.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>` : '<b>A draft</b>: drawn on the page it was started from, nothing written to DA yet.', 'sum'); }
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
   // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
   // the page is the block: the comment is on the block in view (the first frame), so Stardust reads its code and can make it a new look.
@@ -2213,23 +2263,34 @@
     const run = xrAskRun(); b.classList.toggle('making', !!run);
     if (run) { const made = CV.page ? (PV.planned || []).length : BD.model.filter((n) => n.state === 'making' && (n.tid === run.tid || CV.drafts?.get(n.cls)?.thread === run.tid) && !n.pending).length; const from = bdNode(run.from)?.name || BD.model[0]?.name || 'it';
       const kind = CV.page ? 'variant' : CV.b?.made && !bdNode(run.from)?.parent ? 'direction' : 'variant';
-      sc.innerHTML = `${xrAskIcon()}<span>${made ? `Making ${made} ${kind}${made === 1 ? '' : 's'} of <b>${esc(from)}</b>` : CV.page && PV.checking ? `Looking at the variants of <b>${esc(from)}</b>` : `Planning what to make from <b>${esc(from)}</b>`}</span>`;
+      sc.innerHTML = CV.page && PV.np ? `${bdSvg('page')}<span>Making a new page at <b>${esc(PV.np.path)}</b></span>` : `${xrAskIcon()}<span>${made ? `Making ${made} ${kind}${made === 1 ? '' : 's'} of <b>${esc(from)}</b>` : CV.page && PV.checking ? `Looking at the variants of <b>${esc(from)}</b>` : `Planning what to make from <b>${esc(from)}</b>`}</span>`;
       if (b.dataset.run !== run.tid) { b.dataset.run = run.tid; b.dataset.typed = ta.value; ta.value = run.text || ta.value; } ta.readOnly = true;
       send.className = 'send stop'; send.disabled = !run.tid || (CV.page && PV.checking); send.setAttribute('aria-label', 'Stop making'); send.dataset.tip = 'Stop making'; delete send.dataset.key; send.innerHTML = bdSvg('stop'); return; }
     if (b.dataset.run) { delete b.dataset.run; ta.value = ''; b.querySelector('.err')?.remove(); }
-    ta.readOnly = false; const what = xrAskWhat(); sc.innerHTML = `${xrAskIcon()}<span>About <b>${esc(what)}</b></span>`; ta.setAttribute('aria-label', `Ask about ${what}`);
+    ta.readOnly = false; const what = xrAskWhat(); sc.innerHTML = XB.np ? `${bdSvg('page')}<span>A new page${PAGE_PATH.test(XB.np.path || '') ? ` at <b>${esc(XB.np.path)}</b>` : ''}</span>` : `${xrAskIcon()}<span>About <b>${esc(what)}</b></span>`; ta.setAttribute('aria-label', XB.np ? 'What the new page is for' : `Ask about ${what}`);
     const has = !!(ta.value.trim() || (S.attach[XB.id] || []).length); send.className = 'send'; send.innerHTML = bdSvg('send'); send.disabled = !has; send.setAttribute('aria-label', 'Send');
     if (has) { send.dataset.tip = b.querySelector('.err') ? 'Send again' : 'Send'; send.dataset.key = '↵'; } else { send.dataset.tip = 'Write a request first'; delete send.dataset.key; }
-    const at = b.querySelector('.files'); const files = (S.attach[XB.id] || []).map((id) => S.files?.[id]).filter(Boolean); at.hidden = !files.length; at.textContent = files.map((f) => f.label).join(', '); }
-  function xrAskBarClose() { XR.bar?.remove(); XR.bar = null; $('.ask')?.classList.remove('on'); }
-  function xrAskBar(o = {}) { if (forwardedOut) return; if (XR.bar) { if (o.placeholder) { XR.bar.querySelector('textarea')?.setAttribute('placeholder', o.placeholder); XR.bar.querySelector('textarea')?.focus(); return; } return xrAskBarClose(); } xrDismiss();
+    const at = b.querySelector('.files'); const files = (S.attach[XB.id] || []).map((id) => S.files?.[id]).filter(Boolean); at.hidden = !files.length;
+    // (a new page's files: each a chip saying whether it is content or evidence, a click switches; a tall picture says it is read in parts)
+    if (XB.np) { at.classList.add('chips'); at.innerHTML = files.map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${f.parts > 1 ? ` · ${f.parts} parts` : ''}${fileAsChip(f.id, 'newpage')}</span>`).join('') + (npTallSay(files) ? `<span class="tall">${esc(npTallSay(files))}</span>` : ''); fileAsBind(at, 'newpage', () => xrAskBarScope()); }
+    else at.textContent = files.map((f) => f.label).join(', '); }
+  function xrAskBarClose() { XR.bar?.remove(); XR.bar = null; XB.np = null; $('.ask')?.classList.remove('on'); }
+  function xrAskBar(o = {}) { if (forwardedOut) return; if (XR.bar && o.newPage) xrAskBarClose(); /* (asked for a new page: the composer opens for it) */ if (XR.bar) { if (o.placeholder) { XR.bar.querySelector('textarea')?.setAttribute('placeholder', o.placeholder); XR.bar.querySelector('textarea')?.focus(); return; } return xrAskBarClose(); } xrDismiss();
     const b = document.createElement('div'); b.className = 'xaskbar'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Ask');
-    const ph = o.placeholder || (CV.on && CV.fresh && !CV.b ? 'Say what the new block is for, what it shows, how it behaves…' : 'Ask for a change, a variant, a new block…');
-    b.innerHTML = `<textarea class="txt" rows="2" placeholder="${esc(ph)}" spellcheck="true"></textarea><p class="files" hidden></p><div class="row2"><button type="button" class="ic at" aria-label="Attach files" data-tip="Attach files">${bdSvg('plus')}</button><span class="scope"></span><span class="sp"></span><span class="hintkey" aria-hidden="true">${CV_MAC ? '⌘K' : 'Ctrl K'}</span><button type="button" class="send" disabled></button></div><input type="file" class="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.markdown,.csv,.json,.css,.html,.htm,.svg,.xml,.yaml,.yml" hidden><i class="progress" aria-hidden="true"></i>`;
+    // (a new page: its words, its files, each content or evidence, and its path, here in the composer; made on the page's board)
+    if (o.newPage) XB.np = { path: o.newPage.path || `${npBase()}/new-page`, edited: !!o.newPage.path };
+    const ph = XB.np ? 'What the new page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are.' : o.placeholder || (CV.on && CV.fresh && !CV.b ? 'Say what the new block is for, what it shows, how it behaves…' : 'Ask for a change, a variant, a new block…');
+    b.innerHTML = `<textarea class="txt" rows="2" placeholder="${esc(ph)}" spellcheck="true"></textarea><p class="files" hidden></p>${XB.np ? `<label class="npp">Path<input type="text" spellcheck="false" aria-label="The new page's path" value="${esc(XB.np.path)}"></label>` : ''}<div class="row2"><button type="button" class="ic at" aria-label="Attach files" data-tip="Attach files">${bdSvg('plus')}</button><span class="scope"></span><span class="sp"></span><span class="hintkey" aria-hidden="true">${CV_MAC ? '⌘K' : 'Ctrl K'}</span><button type="button" class="send" disabled></button></div><input type="file" class="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.markdown,.csv,.json,.css,.html,.htm,.svg,.xml,.yaml,.yml" hidden><i class="progress" aria-hidden="true"></i>`;
     const ta = b.querySelector('textarea'), send = b.querySelector('.send'), file = b.querySelector('.file');
     const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, Math.max(48, ta.scrollHeight))}px`; xrAskBarScope(); xrAskBarPlace(); };
-    b.querySelector('.at').onclick = () => file.click(); file.onchange = () => { attachFiles(XB, [...file.files], 3, () => xrAskBarScope()); file.value = ''; };
+    b.querySelector('.at').onclick = () => file.click(); file.onchange = () => { attachFiles(XB, [...file.files], XB.np ? 20 : 3, () => { xrAskBarScope(); xrAskBarPlace(); }); file.value = ''; };
+    { const pi = b.querySelector('.npp input'); if (pi) { pi.oninput = () => { XB.np.edited = true; XB.np.path = pi.value.trim(); xrAskBarScope(); }; pi.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') xrAskBarClose(); else if (e.key === 'Enter') { e.preventDefault(); go(); } });
+        ta.addEventListener('input', () => { if (XB.np && !XB.np.edited) { XB.np.path = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; pi.value = XB.np.path; } }); } if (o.newPage?.intent) ta.value = o.newPage.intent; }
     const go = async () => { const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; } const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])]; if (!v && !refs.length) return;
+      // a new page: made on the page's board, from these words and files, at this path
+      if (XB.np) { const path = String(XB.np.path || '').trim().replace(/\/+$/, ''); if (!v) return ta.focus(); if (!PAGE_PATH.test(path)) { toast('The path: lowercase words joined by hyphens, starting with /.', 5000); return b.querySelector('.npp input')?.focus(); }
+        if (refs.some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
+        const req = { intent: v, path, refs, refsAs: refsAsOf(refs, 'newpage') }; delete S.attach[XB.id]; xrAskBarClose(); track('ask-bar', { sent: true, newPage: true, files: refs.length }); npStart(req); return; }
       b.querySelector('.err')?.remove(); const stays = CV.on && !!(CV.b || CV.page); if (!stays) xrAskBarClose(); else { ta.value = ''; delete S.attach[XB.id]; grow(); }
       // act or ask (intake.mjs): the request read by the server; what is clear is made at once (what was assumed said), else one question
       const decided = v ? await askRoute(v, refs, askWhere(), askSelected()) : null; if (forwardedOut) return;
@@ -2388,7 +2449,7 @@
     if (a.output === 'define') { if (CV.page) { xrAskBarClose(); usageOpen('ask'); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
     if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
       pvHandTo(a.text, { n: a.n }); return true; }
-    if (a.output === 'new-page') { xrAskBarClose(); npOpen({ intent: a.text, path: a.path || '' }); return true; }
+    if (a.output === 'new-page') { const refs = [...(o.refs || [])]; delete S.attach[XB.id]; xrAskBarClose(); npStart({ intent: a.text, path: a.path || '', refs, refsAs: refsAsOf(refs, 'newpage') }); if (a.assumed?.length) askSaid(a, 'Making a new page'); return true; }
     // an existing block named for every page that uses it: its own board, the request sent there (the block output); on that board already,
     // today's path takes it. A new block: a new block's board
     if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = '';
@@ -3581,7 +3642,7 @@
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;
     openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="design">Design system<span class="sub">what Stardust follows on this site; add one</span></button><button data-a="memory">What Stardust remembers<span class="sub">agreed for this site, and yours</span></button>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button>'}${(CV.on && !CV.page) || S.off?.has('variants') ? '' : '<button data-a="improve">Improve this page<span class="sub">what could be better, from what its visitors do; or say what you want</span></button>'}${CV.on || S.off?.has('variants') ? '' : '<button data-a="board">The page\'s board<span class="sub">this page, its variants and versions, side by side · B</span></button>'}${CV.on || !sysProject() ? '' : '<button data-a="migrate">Migrate this page<span class="sub">to the redesign open: a draft, the site untouched</span></button>'}${PV.explain ? '<button data-a="why">Why this variant<span class="sub">its intent and the data behind it</span></button>' : ''}<hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
-      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { npOpen(); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
+      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
           // the page from scratch: no read, no tints, no run card, the original page back
           try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
           render(); boot(true); } }; }), $('.more')); };
@@ -5253,6 +5314,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pg-panel .sl-pv-log li{font:inherit;color:inherit;margin:0;padding:0;list-style:none}
 .sl-pg-panel .sl-pv-log b{color:#f2f4fb;font-weight:600}
 .sl-pg-panel .sl-pv-log a{color:#c4d0ff}
+/* (the lists of what a new page left out: a title in the panel's bright weight, its items whole under it, in the log's own type) */
+.sl-pg-panel .sl-pv-log .np-ck{margin:2px 0 0}.sl-pg-panel .sl-pv-log .np-ck+.np-ck{margin-top:8px}.sl-pg-panel .sl-pv-log .np-ck-t{color:#f2f4fb;font-weight:600}
+.sl-pg-panel .sl-pv-log .np-ck ul{list-style:disc;margin:3px 0 0;padding:0 0 0 16px}.sl-pg-panel .sl-pv-log .np-ck ul li{list-style:disc;overflow-wrap:anywhere;font:400 12px/1.45 var(--bd-font);color:#aeb7da;margin:0;padding:0}
+.sl-pg-panel .sl-pv-log li.sum{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb}
 .sl-pg-panel .sl-pv-log li.done{margin-top:6px;padding-top:10px;border-top:1px solid rgba(180,196,255,.16);color:#f2f4fb;font-size:13px}
 .sl-pg-panel p.sl-pg-empty{margin:12px 14px}
 .sl-pg-panel .hd .ib[hidden],.sl-pg-panel .ls[hidden],.sl-pg-panel .sl-pg-install[hidden]{display:none}
@@ -5662,6 +5727,9 @@ ${FD_CSS}
     const out = [{ id: rid, kind: 'page', page: true, key: 'original', name: st.names[rid] || PV.name || 'This page', parent: null, state: 'live' }];
     for (const set of pvRuns()) for (const v of set.variants.filter(pvShown)) { const id = `variant:${v.path}`; if (out.some((x) => x.id === id)) continue;
       out.push({ id, kind: 'variant', page: true, key: v.path, v, set, name: st.names[id] || v.name || v.title || v.slug, parent: set.from || rid, state: st.review[id] || (set.output === 'changed-page' ? (v.url ? 'version' : 'changed') : v.url ? 'saved' : 'draft') }); }
+    // the new pages made from this page (drafts kept by their threads, or written): each a node of its own, connected to the page
+    for (const t of (S.threads || []).filter((x) => x.newPage)) { const e = [...(t.entries || [])].reverse().find((x) => x.newPage && !x.newPage.replacedBy); const np = e?.newPage; if (!np?.html || PV.np?.threadId === t.id) continue; const id = `newpage:${t.id}`;
+      out.push({ id, kind: 'newpage', page: true, key: `np:${t.id}`, np: { threadId: t.id, path: np.path, title: np.title || '', written: np.written || null, checks: np.checks || null }, name: st.names[id] || np.path, parent: rid, state: np.written ? 'saved' : 'draft' }); }
     const from = PV.runFrom || rid;
     for (const v of PV.planned || []) out.push({ id: `plan:${v.key || v.slug}`, kind: 'making', page: true, key: `plan:${v.key || v.slug}`, plan: v, run: PV.tid, name: v.title || v.slug, parent: from, state: 'making', what: v.what || v.for || '' });
     // what "Do these" asked for: each a node at once, named by its action's words, until its run plans it (then its planned nodes, then
@@ -5670,7 +5738,7 @@ ${FD_CSS}
     // a run that has not planned yet (FEEDBACK F37): no planning card. The nodes it will make are there at once, connected to what they are
     // made from: as many as the request's routing says (a count of variants, one changed page; one when it does not say, the rest added
     // as the plan names them), unnamed (their state says Planning) until the plan names them and its own nodes take their places
-    if (PV.running && PV.doing == null && !PV.checking && !(PV.planned || []).length) for (let i = 0; i < (PV.slots?.n || 1); i += 1) out.push({ id: `pending:pv:${i}`, kind: 'making', pending: true, planning: true, run: PV.tid, name: '', parent: from, state: 'making', what: '' });
+    if (PV.running && !PV.np && PV.doing == null && !PV.checking && !(PV.planned || []).length) for (let i = 0; i < (PV.slots?.n || 1); i += 1) out.push({ id: `pending:pv:${i}`, kind: 'making', pending: true, planning: true, run: PV.tid, name: '', parent: from, state: 'making', what: '' });
     const ids = new Set(out.map((n) => n.id)); const byId = new Map(out.map((n) => [n.id, n]));
     for (const n of out) { if (n.parent && !ids.has(n.parent)) n.parent = rid; for (let p = byId.get(n.parent), k = 0; p && k < 50; p = byId.get(p.parent), k += 1) if (p === n) { n.parent = rid; break; } }
     // opened on a variant (?sl-root=<its path>): that variant is the root; the pages above it are its breadcrumb
@@ -5681,19 +5749,25 @@ ${FD_CSS}
   // (a node being made that has no plan yet: the board's skeleton card, as wide as the page frame it becomes, so its name reads and the row
   // does not shift when it fills)
   function pvNodeEl(n) { PV.els ||= new Map(); if (n.pending) { const sk = bdSkel(n); sk.style.width = `${BD_W}px`; return sk; }
-    const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: (n.set?.output !== 'changed-page' && n.v.url) || pvDraftSrc(n.set, n.v), draft: !n.v.url || n.set?.output === 'changed-page', v: n.v, set: n.set, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
+    const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: (n.set?.output !== 'changed-page' && n.v.url) || pvDraftSrc(n.set, n.v), draft: !n.v.url || n.set?.output === 'changed-page', v: n.v, set: n.set, kind: 'page' }
+      // (a new page: written, its own address; a draft, the page it was started from with the draft drawn on it)
+      : n.kind === 'newpage' ? { key: n.key, title: n.np.title || n.np.path, url: n.np.written?.url || pvPageUrl(), np: n.np.written ? null : n.np, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
     let el = PV.els.get(n.key);
+    // a new page just made takes over the node it grew in
+    if (!el && n.kind === 'newpage' && PV.npDone === n.np.threadId && PV.els.has('plan:newpage')) { el = PV.els.get('plan:newpage'); PV.els.delete('plan:newpage'); PV.els.set(n.key, el); el.dataset.key = n.key; delete el._npHtml; el._npDrawn = false; }
     // a variant just written takes over the node it was built in
     if (!el && n.kind === 'variant') { const k = PV.els.has(`plan:${n.v.slug}`) ? `plan:${n.v.slug}` : [...PV.els.keys()].find((x) => x.startsWith('plan:') && PV.els.get(x)._slug === n.v.slug); const was = k && PV.els.get(k); if (was) { PV.els.delete(k); PV.els.set(n.key, (el = was)); el.dataset.key = n.key; } }
     const fresh = !el; if (fresh) { el = document.createElement('div'); el.className = 'sl-bd-node sl-pv-frame'; el.dataset.key = n.key; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span><div class="sl-pg-marks" data-sl-chrome></div><p class="sl-pg-below" data-sl-chrome hidden></p>'; PV.els.set(n.key, el); }
     el.dataset.node = n.id; el._it = it; el.classList.toggle('building', it.kind === 'plan'); const box = el.querySelector(':scope > .box'); const dv = pvDevOf(el); const W = pvW(dv), vh = pvVh(dv);
     if (it.kind === 'plan') { el.dataset.state = it.v.state; if (!box.querySelector('iframe')) { el._slug = it.v.slug; box.innerHTML = `<iframe src="${esc(pvPageUrl())}" title="${esc(it.v.title || it.v.slug)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
-      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => pvBuild(el), 600); }, { once: true }); } return el; }
+      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => (el._it?.v?.newPage ? npBuild(el) : pvBuild(el)), 600); }, { once: true });
+      // (a new page's frame holds its bands as soon as the page it is drawn on has a main, before all of that page has loaded)
+      if (it.v.newPage) { const tick = setInterval(() => { if (!el.isConnected || el._npDrawn || el._it?.kind !== 'plan') return clearInterval(tick); if (pvDoc(el)?.querySelector('main')) { clearInterval(tick); npBuild(el); } }, 300); setTimeout(() => clearInterval(tick), 30000); } } return el; }
     const src = pvSrc(it); if (el.dataset.id === src) return el;
     if (!fresh && box.querySelector('iframe')) { el.dataset.id = src; delete el.dataset.state; pvSwap(el, src, it.title); }
     else { el.dataset.id = src; delete PV.h[it.key]; box.innerHTML = `<iframe src="${esc(src)}" title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
       // (every load, not only the first: a site whose page loads itself again, in its frame, loses the draft drawn on it, so it is drawn again)
-      box.querySelector('iframe').addEventListener('load', (e) => { pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); }
+      box.querySelector('iframe').addEventListener('load', (e) => { pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.np) npDrawFrame(el).catch((x) => console.warn('[stardust live] new page', x)); else if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); }
     return el; }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
@@ -6220,10 +6294,11 @@ ${FD_CSS}
     // a link inside a frame does not leave the board
     st.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && a.closest('.sl-cv-area')) e.preventDefault(); }, true); }
   // ---------- the selection toolbar: every action on the selected element, icon-only, each named in a tooltip (docs/ux/seltools.js) ----------
-  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'] };
+  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'] };
   const bdKind = (n) => (n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
-  const bdWhyNot = (k, n) => (k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
+  const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? 'It is saved to DA' : 'It is written to DA: it stays there')
+    : k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
       t.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('aria-disabled') === 'true') return; bdAct(b.dataset.t, b); }); }
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
@@ -6339,6 +6414,14 @@ ${FD_CSS}
     const r = await api('engine/stop', { threadId: tid }).catch((e) => ({ error: String(e?.message || e) })); BD.stopping.delete(tid); if (forwardedOut) return;
     if (r?.error) { toast(`It could not be stopped: ${r.error}`, 5000); return; } toast(r?.done ? 'It was already done.' : 'Stopped: what was made so far stays.', 3500); }
   function bdAct(k, b) { const n = bdNode(BD.sel); if (!n) return; track('board', { tool: k, kind: n.kind });
+    // (a new page's node: its draft opened on the page it was started from, saved through the card, taken off the board; once written, its
+    // own page and its own board)
+    if (n.kind === 'newpage' && ['open', 'da', 'del', 'ask'].includes(k)) { const tid = n.np.threadId;
+      if (k === 'open') { if (n.np.written?.url) window.open(n.np.written.url, '_blank', 'noopener'); else openOn(npDraftHref(tid)); }
+      else if (k === 'da') npSaveNode(n);
+      else if (k === 'ask') { const u = new URL(n.np.written.url); u.searchParams.set('sl-variants', ''); window.open(`${u.origin}${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`, '_blank', 'noopener'); }
+      else api('thread/delete', { threadId: tid }).then((r) => { if (r?.error) return toast(r.error, 5000); S.threads = S.threads.filter((t) => t.id !== tid); npDrafts.delete(tid); bdSelect(null); bdRender(); toast(`${n.name} is off the board.`, 4000); }).catch(() => {});
+      return; }
     // (a block fix asked for with "Do these": its board, opened with the request; or taken off the page's board)
     if (n.todo?.block) { if (k === 'open') { PV.todo = (PV.todo || []).filter((t) => t.key !== n.todo.key); pvTodoKeep(); location.href = n.todo.href; } else if (k === 'del') { PV.todo = (PV.todo || []).filter((t) => t.key !== n.todo.key); pvTodoKeep(); bdSelect(null); bdRender(); } return; }
     if (n.sys) { if (k === 'open') { if (n.sibling) location.href = sysHref(n.draftId); else if (n.kind === 'mpage') migOpen(n.mig.path); else window.open(n.url, '_blank', 'noopener'); return; }
@@ -6398,6 +6481,7 @@ ${FD_CSS}
     PV.siteRead = pvSiteRead().catch(() => {}); designRead(); PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || []; if (forwardedOut) return; pvMeasures().catch(() => {});
     try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); PV.dataDone = false; PV.dataP = pvData().finally(() => { PV.dataDone = true; }); PV.friction = PV.dataP.then(() => pvFriction(), () => null); pvTodoRead(); AC.read = false; AC.list = []; AC.sel = null; AC.split = null; pvActs();
     // a request handed from the page (act or ask chose variants): sent once, taken out of the address so a reload does not send it again
+    { const pend = npPending(); if (pend) setTimeout(() => npRun(pend), 1200); } // (a new page asked for on the page: made here)
     const q = new URLSearchParams(location.search); const handed = (q.get('sl-ask') || '').trim().slice(0, 2000); if (handed) { const n = Number.parseInt(q.get('sl-n') || '', 10) || null; const output = q.get('sl-out') === 'changed-page' ? 'changed-page' : q.get('sl-out') === 'define' ? 'define' : null;
       try { const u = new URL(location.href); for (const k of ['sl-ask', 'sl-n', 'sl-out']) u.searchParams.delete(k); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}${u.hash}`); } catch {}
       setTimeout(() => (output === 'define' ? usageOpen('handed') : pvRun({ text: handed, ...(n ? { n } : {}), ...(output ? { output } : {}) })), 1500); } }
@@ -6418,7 +6502,7 @@ ${FD_CSS}
   // person's words, what was planned and what Stardust said as it made it, from the draft's set and its thread. So a draft selected after
   // the page was loaded again, or a draft of an earlier run, has its run there (it stayed empty: FEEDBACK.md F28). A run that starts takes
   // the panel back (pvRunPanel)
-  function pvRunOf(n) { const run = CV.props; const set = n?.kind === 'variant' ? n.set : null; if (!CV.page || !run || !set?.id || PV.running || PV.checking || PV.shownRun === set.id) return;
+  function pvRunOf(n) { if (n?.kind === 'newpage') return npRunOf(n); const run = CV.props; const set = n?.kind === 'variant' ? n.set : null; if (!CV.page || !run || !set?.id || PV.running || PV.checking || PV.shownRun === set.id) return;
     const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = set.id; PV.card = null; PV.say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; /* (what is said of it from here on, a save, joins its log) */
     const changed = set.output === 'changed-page'; const k = set.variants?.length || 0; const asked = String(set.intent?.says || set.followUp || '').split('\n')[0]; const from = set.from && bdNode(set.from)?.name;
     card.hidden = false; card.innerHTML = `<b>${changed ? 'A changed page' : `${k} variant${k === 1 ? '' : 's'}`}${from ? ` of ${esc(from)}` : ''}</b><span>${esc(asked)}</span>${pvMeasuresHtml(set)}`;
@@ -6484,8 +6568,8 @@ ${FD_CSS}
       count = RP.d ? [`version ${RP.d.version}`, `${t} page type${t === 1 ? '' : 's'}`, `${b} block${b === 1 ? '' : 's'}`, ...(look ? [`${look} to look at`] : [])].join(' · ') : 'Reading the draft…'; }
     else if (CV.page) { crumbs.length = 0; const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40); const site = pvSiteName(location.hostname); crumbs.push(`<a class="sl-cv-back" href="${esc(pvPageUrl())}" title="${esc(`Back to the page: ${PV.name || 'this page'}`)}">${esc(og || (site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site)))}</a>`);
       for (const p of BD.up || []) crumbs.push(`<a href="${esc(bdHref(p.id))}" data-root="${esc(p.kind === 'variant' ? p.key : '')}">${esc(p.name)}</a>`);
-      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, making = all.length - vs.length;
-      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
+      const root = BD.model[0]; name = root?.name || PV.name || 'This page'; const all = BD.model.slice(1); const vs = all.filter((x) => x.kind === 'variant'), changed = vs.filter((x) => x.set?.output === 'changed-page').length, made = vs.length - changed, pages = all.filter((x) => x.kind === 'newpage').length, making = all.length - vs.length - pages;
+      count = [made ? `${made} variant${made === 1 ? '' : 's'}` : changed || pages ? '' : 'No variants yet', changed ? `${changed} changed page${changed === 1 ? '' : 's'}` : '', pages ? `${pages} new page${pages === 1 ? '' : 's'}` : '', making ? `making ${making}` : ''].filter(Boolean).join(' · '); }
     else if (!CV.b && CV.fresh) { name = 'New block'; count = 'Not made yet'; }
     else if (!CV.b && CV.id) { name = cvWords(CV.id); count = 'Reading this page…'; }
     else if (!CV.b) { name = CV.data ? 'Components' : 'Blocks'; count = CV.data ? `${Object.keys(CV.data.blocks).length} components` : ''; }
@@ -7018,7 +7102,7 @@ ${FD_CSS}
       if (nt) api('page/draft', { threadId: nt }).then(async (x) => { if (!x?.html) return toast('That new page is not there any more.', 4000); await pvReady(document);
         let html = x.html; for (const im of x.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(document, html);
         if (x.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, { looks: [], blocks: x.blocks }), ms); if (x.title) document.title = x.title;
-        toast(x.written ? `The new page ${x.path} is written: ${x.written.url}` : `Draft of the new page ${x.path}: drawn by Stardust, not written to DA yet. Save it from its thread or the New page window.`, 6000); }).catch(() => {}); }
+        toast(x.written ? `The new page ${x.path} is written: ${x.written.url}` : `Draft of the new page ${x.path}: drawn by Stardust, not written to DA yet. Save it from its node on the board of the page it was started from, or from its thread.`, 6000); }).catch(() => {}); }
     // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
     if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
       if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});

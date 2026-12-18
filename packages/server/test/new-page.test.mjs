@@ -12,7 +12,7 @@
 // A new page (GENERATION.md use case 1): newpage.mjs's checks of the document, the host writing it into its thread, and the route.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageDocOf, pagePathOf, cleanMarkup, sitePictures, siteBlockList, blockListText, consideredOf } from '../src/newpage.mjs';
+import { pageDocOf, pagePathOf, cleanMarkup, sitePictures, siteBlockList, blockListText, consideredOf, outlineBands } from '../src/newpage.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { offPattern, declaredLooks } from '../src/usage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -98,6 +98,8 @@ describe('the route', () => {
     const ev = await quiet(async () => { const r = await post(ctx, 'page/new', { intent: 'a page for our team', path: '/about/team', blocks: ['cards'] }); const out = []; for await (const x of r.stream) out.push(x); return out; });
     assert.equal(ev[0].type, 'thread'); assert.equal(calls[0].kind, 'newpage'); assert.equal(calls[0].doc.path, '/about/team'); assert.deepEqual(calls[0].doc.blocks, ['cards']); assert.deepEqual(calls[0].doc.blockList.map((b) => b.name), ['cards']); assert.match(calls[0].input[0].text, /new page at \/about\/team/);
     const t = (await stored(ctx))[0]; assert.equal(t.newPage.path, '/about/team'); assert.equal(t.entries[0].text, 'a page for our team'); assert.equal(t.entries.at(-1).text, 'A team page.');
+    // the board's node: the places of the page's parts, told before anything is written (the material's headings), and its pictures
+    assert.deepEqual(ev[1], { type: 'outline', bands: 3, images: [] }); assert.equal(outlineBands('# A\n\ntext\n\n## B\n\n## C\n### not counted\n'), 3); assert.equal(outlineBands('<h1>A</h1><h2>B</h2><h3>c</h3>'), 2); assert.equal(outlineBands(Array.from({ length: 30 }, (_, i) => `## H${i}`).join('\n')), 10); assert.equal(outlineBands(''), 3);
     assert.equal((await quiet(() => post(ctx, 'page/new', { intent: 'x', path: '/About Us' }))).status, 400);
     const off = makeCtx(); assert.equal((await quiet(() => post(off, 'page/new', { intent: 'x', path: '/a' }))).status, 409); });
 });
@@ -120,6 +122,17 @@ describe('the route lists the site\'s blocks itself', () => {
     for (const name of ['quote', 'jump-nav', 'cards']) { const no = await host.made({ ...d, threadId: t.id }, 'block', { ...BLOCK, name, sample: `<div class="${name}"><div><div>x</div></div></div>`, considered: 'cards does not hold this.' }, `cb-${name}`);
       assert.match(no.text, new RegExp(`The site already has a block named "${name}"`), `${name} is taken`); }
     assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal?.block).length, 0); });
+});
+
+describe('a new page as it is written', () => {
+  test('what make_page is writing is streamed to the board as it grows, cleaned as the document will be', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host = engineHost(ctx.store); let polls = 0;
+    const partial = async () => { polls += 1; return [{ name: 'make_page', callId: 'c9', args: { title: 'Team', html: `<div><h1>Team</h1><p onclick="x()">We are here.</p></div><div><script>steal()</script><p>${'More words. '.repeat(30)}</p></div><div><p>unfinished` } }]; };
+    const engine = { async start(o) { host.started(o.doc, { conv: 7, sub: 4 }); return { convId: 7, subId: 4 }; }, tools: async () => [], partial, wait: async () => (polls >= 3 ? { status: 'done', answer: 1 } : { status: 'running' }), answer: async () => 'A page.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ev = await quiet(async () => { const r = await post(ctx, 'page/new', { intent: 'a team page', path: '/about/team' }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const drafts = ev.filter((x) => x.type === 'draft' && x.tool === 'make_page'); assert.ok(drafts.length >= 1, `${drafts.length} drafts`); assert.equal(drafts[0].callId, 'c9'); assert.equal(drafts[0].title, 'Team');
+    assert.match(drafts.at(-1).html, /<div><h1>Team<\/h1><p>We are here\.<\/p><\/div><div><p>More words\./); assert.match(drafts.at(-1).html, /<div><p>unfinished$/, 'as far as it is written'); assert.doesNotMatch(drafts.at(-1).html, /script|onclick|steal/); });
 });
 
 describe('a test server can keep a page out of a run\'s reach', () => {

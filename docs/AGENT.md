@@ -88,7 +88,7 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
   design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
-  variants made on a page opens the page's board with it, a new page opens the New page dialog filled in (the dialog is the confirmation),
+  variants made on a page opens the page's board with it, a new page is made on the page's board at once, at the path the request gives (else under the page, from its first words): its node there says where,
   a new block opens a new block's board with the request.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
   words in the Ask bar answers too. Never about the reach: options lead to different outputs or intents, never the same thing wider.

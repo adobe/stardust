@@ -55,3 +55,13 @@ export async function seedPages(dir, { port, space }) {
   await writeFile(file(`threads:${pid}:${space}`), JSON.stringify([...runs, comment]));
   await writeFile(file(`variants:${pid}:${space}`), JSON.stringify([set('vs_aaaaa1', AT, 't_a', 'Make 3 variants', A), set('vs_bbbbb2', AT2, 't_b', 'Make a variant of it', B, `variant:${A[0].path}`)]));
 }
+
+// A new page made from /blocks, kept as a draft by its thread (FEEDBACK F41: its node on the page's board), in a space of its own: the
+// site's own blocks, and what its checks left out as the server lists it
+export const SEEDED_NEWPAGE = { thread: 't_seednp', path: '/blocks/a-seeded-new-page', title: 'A seeded new page' };
+export async function seedNewPage(dir, { port, space }) { const pid = `u_127_0_0_1_${port}_blocks`; const file = (k) => path.join(dir, `${k.replace(/[:/]/g, '_')}.json`);
+  const html = `<body><header></header><main><div><h1>${SEEDED_NEWPAGE.title}</h1><p>Made by the smoke test's seed.</p></div><div>${SEC.quote}</div><div>${SEC.teaser}<div class="metadata"><div><div>Title</div><div>${SEEDED_NEWPAGE.title}</div></div></div></div></main><footer></footer></body>`;
+  const checks = { links: { given: 2, kept: 1, plain: [{ label: 'Our menu', href: '/menu' }] }, parts: { total: 9, placed: 8, missing: ['A part that was left out.'] }, placeholders: [], images: { given: 0, unused: [] }, cut: [],
+    lines: [{ kind: 'parts', title: 'Not on the page: 1 part of what you gave (8 of 9 are on it)', items: ['A part that was left out.'] }, { kind: 'links', title: '1 link you gave is not a link on the page (1 of 2 are)', items: ['Our menu: /menu'] }] };
+  await writeFile(file(`threads:${pid}:${space}`), JSON.stringify([{ id: SEEDED_NEWPAGE.thread, kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'New page', title: `New page ${SEEDED_NEWPAGE.path}`, createdAt: AT, newPage: { path: SEEDED_NEWPAGE.path },
+    entries: [{ id: 'e_np0', author: 'designer', text: 'A page for the smoke test, from the words attached.', at: AT }, { id: 'e_np1', author: 'stardust', text: 'The page with its opening, a quote and a teaser.', at: AT, newPage: { path: SEEDED_NEWPAGE.path, title: SEEDED_NEWPAGE.title, description: '', html, blocks: [], images: [], checks } }] }])); }

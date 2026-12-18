@@ -70,7 +70,7 @@ import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText } from '.
 import { inventoryOf, readSiteSheets } from './design-inventory.mjs';
 import { foundationOf } from './foundation.mjs';
 import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
-import { siteBlockList, consideredOf, pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
+import { siteBlockList, consideredOf, pageDocOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
@@ -647,6 +647,10 @@ async function* engineStream(ctx, pid, t, text, { kind, doc: given, input, targe
     for (const c of pc || []) { // a variant's plan of sections as it is written, for the page canvas to build the variant on the original as it comes
       if (c.name === 'make_variant' && typeof c.args?.sections === 'string') { const n = c.args.sections.length; if (n - (drafted.get(c.callId) || 0) < 40) continue; drafted.set(c.callId, n);
         queue.push({ type: 'draft', tool: c.name, callId: c.callId, ...(typeof c.args.slug === 'string' ? { slug: c.args.slug } : {}), sections: c.args.sections.slice(0, 60000) }); continue; }
+      // a new page's sections as they are written, for the page's board to draw the page as it grows (cleaned as the document will be: what
+      // is drawn runs nothing)
+      if (c.name === 'make_page' && typeof c.args?.html === 'string') { const n = c.args.html.length; if (n - (drafted.get(c.callId) || 0) < 200) continue; drafted.set(c.callId, n);
+        queue.push({ type: 'draft', tool: c.name, callId: c.callId, ...(typeof c.args.title === 'string' ? { title: clip(c.args.title, 140) } : {}), html: cleanMarkup(c.args.html.slice(0, 200000)) }); continue; }
       if (!/^(make_look|make_block)$/.test(c.name) || typeof c.args?.css !== 'string') continue; const n = c.args.css.length; if (n - (drafted.get(c.callId) || 0) < 80) continue; drafted.set(c.callId, n);
       queue.push({ type: 'draft', tool: c.name, callId: c.callId, ...(typeof c.args.class === 'string' ? { class: c.args.class } : {}), ...(typeof c.args.name === 'string' ? { name: c.args.name } : {}), ...(typeof c.args.block === 'string' ? { block: c.args.block } : {}), css: c.args.css.slice(0, 40000) }); } };
   while (!done && Date.now() - t0 < 15 * 60000) { await sleep(500); await Promise.all([poll(), draft()]); while (queue.length) yield queue.shift(); yield* fresh(); }
@@ -942,6 +946,8 @@ async function newPage(ctx, page, body) {
   const images = (pk?.refs || []).map((r, i) => (r.image && r.url ? { n: i + 1, label: clip(r.label, 80), url: r.url, ...(r.parts?.length ? { parts: r.parts.length } : {}) } : null)).filter(Boolean); // (parts: a picture read in parts, a screenshot given as content)
   let done; const job = new Promise((res) => { done = res; }); // the run's record, after the stream
   return { job, stream: (async function* () { try { yield { type: 'thread', thread: t };
+    // how many parts the page is likely to have (the material's headings), for the board's node to hold their places, and its pictures
+    yield { type: 'outline', bands: outlineBands(material.text), images: images.map((im) => ({ n: im.n, url: im.url })) };
     const ds = await dsP; yield designEvent(ds);
     // the blocks the page may use, listed here and not by the dialog (which knows the page it was opened on): that page's, the design system's
     // components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what it holds and where it is used
