@@ -213,6 +213,14 @@ describe('the background\'s write operations', () => {
     const pr = await run(w, 'openPullRequest', { grant: c.grant, branch: r.branch, blocks: [dir], looks: [], revisions: [] }); assert.ok(pr.pr, JSON.stringify(pr));
     assert.match(JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body).title, /editorial direction of cards/); });
 
+  test('a block spun off, saved from its node: a new block\'s folder on a branch named for it, its files new; never as another block\'s code', async () => {
+    const w = writes(); const spun = { name: 'offer-cards', title: 'Offer cards', note: 'Cards for offers.', css: '.offer-cards { display: grid; }', js: 'export default function decorate(block) { block.dataset.d = "1"; }', contract: { title: 'Offer cards', looks: [{ name: 'default' }] }, sample: '<div class="offer-cards"><div><div>One</div></div></div>', md: '# Offer cards\n', spun: { from: 'cards' } };
+    assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', spun } })).code, 'bad_plan', 'a new block is not the code of the block it came from');
+    const c = await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'offer-cards', spun, looks: [], revisions: [] } }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-block-offer-cards');
+    const shown = said.at(-1).plan.code; assert.deepEqual(shown.files.sort(), ['blocks/offer-cards/offer-cards.css', 'blocks/offer-cards/offer-cards.js', 'design/components/offer-cards.json', 'design/components/offer-cards.md']); assert.ok(shown.parts.every((x) => x.state === 'new'));
+    const r = await run(w, 'writeCode', { grant: c.grant, blocks: [spun], looks: [], revisions: [] }); assert.equal(r.branch, 'sl-block-offer-cards', JSON.stringify(r)); assert.ok(r.files.includes('blocks/offer-cards/offer-cards.js'));
+    const pr = await run(w, 'openPullRequest', { grant: c.grant, branch: r.branch, blocks: [spun], looks: [], revisions: [] }); assert.ok(pr.pr, JSON.stringify(pr)); });
+
   test('a block\'s own code: its branch named for the block, only its looks and revisions, its pull request; no document written', async () => {
     const w = writes(); const looks = [{ block: 'cards', class: 'tap-cards', css: '.cards.tap-cards li { cursor: pointer; }' }]; const revisions = [{ css: '.cards img { border-radius: 4px; }', note: 'Rounder' }];
     assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', looks: [{ ...looks[0], block: 'hero' }] } })).code, 'bad_plan', 'only the block\'s own looks');
