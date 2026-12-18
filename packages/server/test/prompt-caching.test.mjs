@@ -173,6 +173,15 @@ describe('a request in a redesign project', () => {
     // a request that changed nothing: the next one reads the whole draft
     assert.deepEqual(kc, kb); assert.match(c.messages[0].content[3].text, /The designer asks:\nthe buttons' red$/);
   });
+  test('what the site\'s CSS writes goes in the first marked part: only the name, the version and the request come after the last mark', () => { const d = { name: 'Warmer', version: 2, files: FILES };
+    const index = '12 design declarations in 2 stylesheets (styles/styles.css 8, blocks/cards/cards.css 4).\nshadow:\n  box-shadow (3, 3 literal): 0 2px 4px #0003 ×3';
+    const [a, b] = [askContent(d, 'no shadows', index), askContent({ ...d, version: 3 }, 'clear borders', index)];
+    assert.deepEqual(a.map((x) => !!x.cache_control), [true, true, true, false]); assert.match(a[0].text, /^What the site's CSS writes[\s\S]*box-shadow \(3, 3 literal\)[\s\S]*\n\nDESIGN\.md:\n# Warm/);
+    assert.equal(a[3].text, 'The draft "Warmer", version 2.\n\nThe designer asks:\nno shadows'); assert.doesNotMatch(a[3].text, /box-shadow/);
+    // two requests that differ in their words and the draft's version begin with the very same three parts
+    assert.deepEqual(b.slice(0, 3), a.slice(0, 3)); assert.notEqual(b[3].text, a[3].text);
+    // without the site's CSS the first part is DESIGN.md alone, as before
+    assert.match(askContent(d, 'x')[0].text, /^DESIGN\.md:\n# Warm/); });
   test('the draft as one text says the same, its name and version first', () => { const d = { name: 'Warmer', version: 2, files: FILES, css: { 'styles/styles.css': 'a{}' } }; const one = draftBrief(d); const parts = askContent(d, 'x').map((b) => b.text);
     assert.match(one, /^The draft "Warmer", version 2\.\n\nDESIGN\.md:/); assert.equal(one, [parts[3].split('\n\n')[0], parts[0], parts[1], parts[2]].join('\n\n')); assert.match(parts[2], /Stylesheets the draft adds:\nstyles\/styles\.css:\na\{\}$/); });
 });

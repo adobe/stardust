@@ -753,7 +753,7 @@
 :is(.xaskbar,.card) [data-tip]::before{content:"";position:absolute;z-index:31;bottom:calc(100% + 6px);left:calc(50% - 4px);width:8px;height:8px;background:var(--sl-tip);box-shadow:1px 1px 0 0 var(--sl-tip-edge);transform:rotate(45deg);opacity:0;pointer-events:none;transition:opacity .08s linear}
 :is(.xaskbar,.card) :is([data-tip]:hover,[data-tip]:focus-visible)::after,:is(.xaskbar,.card) :is([data-tip]:hover,[data-tip]:focus-visible)::before{opacity:1;transition-delay:.35s}
 .bartip{position:fixed;z-index:40;transform:translate(-50%,-100%);padding:5px 9px;border-radius:6px;background:var(--sl-tip);color:var(--sl-tip-fg);box-shadow:0 0 0 1px var(--sl-tip-edge),0 6px 18px rgba(13,19,48,.20);font:500 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .08s linear}
-.bartip.on{opacity:1}.bartip::after{content:"";position:absolute;left:calc(50% - 4px);bottom:-4px;width:8px;height:8px;background:var(--sl-tip);box-shadow:1px 1px 0 0 var(--sl-tip-edge);transform:rotate(45deg)}
+.bartip.on{opacity:1}.bartip.on ~ .first b{visibility:hidden}.bartip::after{content:"";position:absolute;left:calc(50% - 4px);bottom:-4px;width:8px;height:8px;background:var(--sl-tip);box-shadow:1px 1px 0 0 var(--sl-tip-edge);transform:rotate(45deg)}
 .xaskbar .send[data-tip]::after,.card .send[data-tip]::after,.card .hd [data-tip]::after{left:auto;right:-4px;transform:none}
 .card .hd [data-tip]::after{bottom:auto;top:calc(100% + 10px)}
 .card .hd [data-tip]::before{bottom:auto;top:calc(100% + 6px);box-shadow:-1px -1px 0 0 var(--sl-tip-edge)}
@@ -5401,11 +5401,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-cmp .tag{position:absolute;z-index:2;bottom:12px;max-width:40%;padding:4px 9px;border-radius:6px;background:#151e42;color:#f2f4fb;font:600 12px/1.3 var(--bd-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.16)}
 .sl-bd-cmp .tag.l{left:12px}.sl-bd-cmp .tag.r{right:12px}
 .sl-bd-cmp .note{position:absolute;z-index:2;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:4px 9px;border-radius:6px;background:#151e42;color:#aeb7da;font:500 12px/1.3 var(--bd-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.16)}
-.sl-bd-port{position:absolute;z-index:2;top:0;width:26px;height:26px;transform:scale(var(--bdi,1));box-sizing:border-box;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #eceef4,inset 0 0 0 1px rgba(20,26,51,.16);display:grid;place-items:center;color:#353c5c}
+.sl-bd-port{position:absolute;z-index:2;top:0;width:26px;height:26px;transform:scale(var(--bdp,var(--bdi,1)));box-sizing:border-box;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #eceef4,inset 0 0 0 1px rgba(20,26,51,.16);display:grid;place-items:center;color:#353c5c}
 .sl-bd-port[hidden]{display:none}
 .sl-bd-port > svg{width:13px;height:13px}
-.sl-bd-port.in{left:calc(-17px * var(--bdi,1) - 13px)}
-.sl-bd-port.out{right:calc(-17px * var(--bdi,1) - 13px)}
+.sl-bd-port.in{left:calc(-17px * var(--bdp,var(--bdi,1)) - 13px)}
+.sl-bd-port.out{right:calc(-17px * var(--bdp,var(--bdi,1)) - 13px)}
 .sl-bd-port .badge{position:absolute;top:-7px;right:-8px;min-width:17px;height:17px;box-sizing:border-box;padding:0 5px;border-radius:9px;background:#4f69f2;color:#fff;font:700 11px/17px var(--bd-font);text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px #eceef4}
 .sl-bd-st{position:relative;flex:none;width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;cursor:default;outline:none}
 .sl-bd-st svg{width:11px;height:11px}
@@ -6263,6 +6263,10 @@ ${FD_CSS}
     world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`; world.classList.add('on');
     // names, states, ports, lines and edges keep Stardust's own sizes at any zoom: only the elements are drawn larger or smaller
     world.style.setProperty('--bds', String(v.s)); world.style.setProperty('--bdi', String(1 / v.s));
+    // (the project's board lays its page types and blocks in columns 64 apart, and its lines run in those gaps: a port there stops growing at
+    // twice its size, so it stays in the gap before its node however far the board is zoomed out. The system's card can be tall, and Fit then
+    // zooms far out: a port at its full size reached over the node of the column before, and the line into it passed over that node)
+    world.style.setProperty('--bdp', String(CV.system ? Math.min(1 / v.s, 2) : 1 / v.s));
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const c = bdCard(el);
       const ch = el._fold ? Math.min(c.offsetHeight || 40, el._fold) : (c.offsetHeight || 40); for (const pt of el.querySelectorAll(':scope > .sl-bd-port')) pt.style.top = `${(c.offsetTop || 21) + ch / 2 - 13}px`; }
     if (CV.page) pgStick(); if (CV.system) sysSync();
