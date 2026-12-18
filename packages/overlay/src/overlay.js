@@ -1273,7 +1273,8 @@
   // the default renderer: the site's decorateMain when its scripts.js exports one (buttons, icons, auto blocks, sections, blocks, as its pages
   // get), else aem.js's decorateSections + decorateBlocks; then loadSections, or loadBlock block by block on an aem.js that has no loadSections
   const RENDERER_DEFAULT = { name: 'default', match: () => true, async load(win, kit) { const site = await kit.site();
-    const [a1, a2] = await kit.import([new URL('aem.js', kit.scripts).href, new URL('lib-franklin.js', kit.scripts).href]); const aem = [a1, a2].find((m) => m?.decorateBlock || m?.decorateBlocks); if (!aem) return null;
+    // (aem.js first; the older lib-franklin.js only when aem.js has no block loader, so a boilerplate site is not asked for a file it lacks)
+    const loader = (m) => (m?.decorateBlock || m?.decorateBlocks ? m : null); const aem = loader((await kit.import([new URL('aem.js', kit.scripts).href]))[0]) || loader((await kit.import([new URL('lib-franklin.js', kit.scripts).href]))[0]); if (!aem) return null;
     return { content(area) { aem.decorateButtons?.(area); aem.decorateIcons?.(area); },
       render: async (area, opts = {}) => { const stop = () => !!opts.stop?.(); const blk = opts.block;
         // a section's metadata as a block (as the canvas copies a section): a site whose code does not read section-metadata (its sections come

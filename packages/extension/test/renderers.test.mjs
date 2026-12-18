@@ -52,7 +52,10 @@ describe('the renderer choice', () => {
     steps.length = 0; await r.content('sec'); assert.deepEqual(steps, ['buttons sec', 'icons sec']);
     // the older lib-franklin.js when aem.js has no block loader; nothing at all: no renderer
     assert.equal((await rendererPick(page, kitOf(null, { 'aem.js': {}, 'lib-franklin.js': aem }), [])).name, 'default');
-    assert.equal(await rendererPick(page, kitOf(null, {}), []), null); });
+    assert.equal(await rendererPick(page, kitOf(null, {}), []), null);
+    // (lib-franklin.js asked for only when aem.js has no block loader)
+    const asked = []; const k = kitOf(null, { 'aem.js': aem }); const imp = k.import; k.import = (urls) => { asked.push(...[].concat(urls).map((u) => u.split('/').pop())); return imp(urls); };
+    await rendererPick(page, k, []); assert.deepEqual(asked, ['aem.js']); });
   test('the default\'s decorateMain stopping half way: aem.js finishes the caller\'s block only, and says so on the area', async () => { const { rendererPick } = choice(); const steps = [];
     const aem = { decorateSections: () => steps.push('sections'), decorateBlock: (b) => steps.push(`block ${b}`), decorateBlocks: () => steps.push('every block'), loadSections: async () => steps.push('load') };
     const site = { decorateMain: () => { throw new Error('a lone section'); } }; const area = { querySelectorAll: (q) => (/^\.cards:not/.test(q) ? ['c1'] : []), dataset: {} };
