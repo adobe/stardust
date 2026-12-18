@@ -1254,11 +1254,16 @@
   // again. A draft counts as drawn (for the gate, Compare and the review) only with its blocks' styles in.
   async function pvStyled(el, doc = pvDoc(el)) { if (!doc || !el.isConnected) return false; const gen = (el._styleGen = (el._styleGen || 0) + 1);
     for (let i = 0; i < 40 && doc.querySelector('main [data-section-status]:not([data-section-status="loaded"]), main [data-block-status="loading"]'); i += 1) await pause(250);
-    const miss = await pvUnstyled(doc); if (gen !== el._styleGen || doc !== pvDoc(el) || !el.isConnected) return false; window.__slStyled?.(el.dataset.key, miss); // (for tests)
-    if (!miss.length) { el._unstyled = 0; delete doc.__slUnstyled; el.classList.remove('unstyled'); pvFail(el, ''); return true; }
-    doc.__slUnstyled = pvUnstyledWhy(miss); el._unstyled = (el._unstyled || 0) + 1; el.classList.add('unstyled'); console.warn(`[stardust live] ${el.dataset.key}: ${doc.__slUnstyled}${el._unstyled <= 2 ? ', drawn again' : ''}`);
-    if (el._unstyled > 2) { pvFail(el, doc.__slUnstyled); return false; }
-    setTimeout(() => { if (el.isConnected && doc === pvDoc(el) && gen === el._styleGen) { try { doc.defaultView.location.reload(); } catch {} } }, el._unstyled === 1 ? 1500 : 5000); return false; }
+    // (the site's host can also answer the frame with a page of its own, when asked for much at once: no picture of this page either)
+    const other = !doc.querySelector('main') && doc.readyState === 'complete' && !!document.querySelector('main'); const miss = other ? [] : await pvUnstyled(doc);
+    if (gen !== el._styleGen || doc !== pvDoc(el) || !el.isConnected) return false;
+    const said = other ? (doc.title || doc.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : ''; const why = other ? `the site answered with another page${said ? ` (“${said}”)` : ''}` : pvUnstyledWhy(miss);
+    window.__slStyled?.(el.dataset.key, miss, why); /* (for tests) */
+    if (!why) { el._unstyled = 0; delete doc.__slUnstyled; el.classList.remove('unstyled'); pvFail(el, ''); return true; }
+    doc.__slUnstyled = why; el._unstyled = (el._unstyled || 0) + 1; el.classList.add('unstyled'); console.warn(`[stardust live] ${el.dataset.key}: ${why}${el._unstyled <= 2 ? ', asked for again' : ''}`);
+    if (el._unstyled > 2) { pvFail(el, why); return false; }
+    // (asked for again after a pause, a longer one each time and when the host itself refused: asking at once is what it refuses)
+    setTimeout(() => { if (el.isConnected && doc === pvDoc(el) && gen === el._styleGen) { try { doc.defaultView.location.reload(); } catch {} } }, (el._unstyled === 1 ? 2500 : 8000) * (other ? 2 : 1)); return false; }
   // the node's card when its page keeps coming without a block's styles: what is wrong in plain words, and Draw again
   function pvFail(el, why) { const box = el.querySelector(':scope > .box'); let card = box?.querySelector(':scope > .sl-bd-fail'); el.classList.toggle('failed', !!why); if (!why) { card?.remove(); return; } if (!box) return;
     if (!card) { card = document.createElement('div'); card.className = 'sl-bd-fail'; card.dataset.slChrome = ''; box.append(card); }
@@ -1266,7 +1271,7 @@
     card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); el._unstyled = 0; pvFail(el, ''); try { pvDoc(el)?.defaultView.location.reload(); } catch {} }; }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
     await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); if (doc !== pvDoc(el)) return; pvDressSoon(el); el._measure?.();
-    if (await pvStyled(el, doc)) doc.__slDrawn = true; }
+    if ((await pvStyled(el, doc)) && doc.querySelector('main > [data-sl-sec]')) doc.__slDrawn = true; }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
