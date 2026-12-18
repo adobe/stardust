@@ -25,7 +25,7 @@ import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent } from './agents.mjs';
-import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
+import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
@@ -66,6 +66,7 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, sampleOf, BLOCK_NAME } from './block.mjs';
 import { siteBlockList, consideredOf, pageDocOf, PAGE_PATH, sitePictures } from './newpage.mjs';
+import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
@@ -385,14 +386,19 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // the whole new page (use case 1): its document, checked in code (newpage.mjs); called again it takes the place of the one before
     if (kind === 'newpage') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]);
-      // its links only where the site already links (a new page's words are all new: each is checked)
-      const linkOk = siteLinks(doc.url, { content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] }); const stray = hrefsOf(args.html).find((h) => !linkOk(h));
-      if (stray) return { text: `A link the site does not have: ${stray}. ${LINK_RULE} Nothing was written.` };
+      // its links: where the creator's material links (other sites, phone numbers, emails, as given) and where the site does; a link in
+      // neither is refused, and "#" where the material gives the words a target (newpage-checks.mjs)
+      const siteOk = siteLinks(doc.url, { content: (await siteRecord(storeOf(doc), doc.url, get).catch(() => null))?.content || [] }); const material = doc.material || { text: '', links: [], cut: [] };
+      const lk = checkLinks(args.html, { material, siteOk, base: doc.url }); if (lk.error) return { text: `${lk.error} Nothing was written.` };
       const d = pageDocOf(args, { known, images: doc.images || [], usage: await usageFor(doc) }); if (d.error) return { text: `${d.error} Nothing was written.` };
-      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
+      // what the material says and the page does not: sent back once (the page is written either way; a second make_page takes its place),
+      // then listed to the creator with the rest of what was left out (links left as plain text, placeholders, images not used)
+      const checks = resultsOf({ html: d.html, material, images: doc.images || [], used: d.images, base: doc.url }); checks.lines = resultLines(checks);
+      const cov = materialCoverage(material.text, d.html); const ask = cov.total > 0 && cov.share < COVERAGE_ASK && !t.newPage?.coverageAsked; if (ask) t.newPage = { ...t.newPage, coverageAsked: true };
+      const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), images: (doc.images || []).filter((im) => d.images.includes(im.n)), checks, callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
-      return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
+      return { text: `The page for ${doc.path} is ready: ${d.sections} section${d.sections === 1 ? '' : 's'}, blocks: ${d.blocks.join(', ') || 'none'}.${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}${ask ? ` But ${coverageAsk(cov)}` : cov.missing.length ? ` ${cov.missing.length} part${cov.missing.length === 1 ? '' : 's'} of the creator's material ${cov.missing.length === 1 ? 'is' : 'are'} still not on it: the creator is shown which. Do not list them in your answer.` : ''}${checks.links.plain.length ? ` ${checks.links.plain.length} of the material's ${checks.links.given} links are not links on the page: the creator is shown which.` : ''}` }; }
     // one variant of a page (use case 5): a whole page of its own among the site's drafts (/drafts/stardust/<page path>/variants/<set>/), never
     // indexed, pointing at the page; the same slug replaces it
     if (kind === 'variant') { const p = await pack(doc); const madeHere = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal.block.name);
@@ -857,7 +863,10 @@ async function newPage(ctx, page, body) {
   const path = String(body.path || ''); if (!PAGE_PATH.test(path) || path.length > 200) return err('The page needs a path: lowercase words joined by hyphens, e.g. /about/our-team.');
   const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20);
   // (each file content or evidence: the creator's toggle, else content for a new page: attachments.mjs)
-  const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, rolesOf(refs, body.refsAs, 'newpage')) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // (a new page's files are its words: their text goes to the agent whole, as kept)
+  const roles = rolesOf(refs, body.refsAs, 'newpage'); const pk = refs.length ? await boardPack(ctx, body.board, refs, 20, roles, { textMax: FILE_TEXT }) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  // what the creator gave, for make_page's checks (newpage-checks.mjs): their files' text, the links their words and files give, what was cut
+  const material = materialOf({ intent, files: (pk?.refs || []).map((r) => ({ label: r.label, text: r.text, pdf: r.pdf, image: r.image, role: roles[r.id], left: r.left })) });
   const threads = await loadThreads(ctx, page.id); const at = now();
   const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'New page', title: `New page ${path}`, createdAt: at, newPage: { path },
     entries: [{ id: mkId('e'), author: 'designer', text: intent, at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
@@ -871,7 +880,7 @@ async function newPage(ctx, page, body) {
     // components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what it holds and where it is used
     const pb = pageBlocks(body); const rec = await siteRecord(ctx.store, clip(body.url, 400)).catch(() => null);
     const blockList = siteBlockList({ page: pb.blocks, components: ds.pack?.components, usage: rec?.usage, where: rec?.where, made: pb.made });
-    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, blocks: blockList.filter((b) => !b.made).map((b) => b.name), made: pb.made.filter((m) => blockList.some((b) => b.made && b.name === m.name)), blockList, packKey: ds.key || null, target: { selector: 'main' } };
+    const doc = { kind: 'newpage', threadId: t.id, pageId: page.id, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), path, images, blocks: blockList.filter((b) => !b.made).map((b) => b.name), made: pb.made.filter((m) => blockList.some((b) => b.made && b.name === m.name)), blockList, material, packKey: ds.key || null, target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), kept with their memory; the brief: what the memory holds for a new page here
     const site = siteOf(doc.url, ctx.profiles); const it = intentOf({ id: intentId('newpage', page.id, t.id), says: intent, reach: 'page', where: { site: site || undefined, page: path }, rests: [], source: 'stated', status: 'chosen' });
     if (!it.error) { await memoryFor(ctx).saveIntent(page.id, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
