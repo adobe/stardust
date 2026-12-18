@@ -130,9 +130,17 @@ async function demo(browser) {
     await step('the board: variants asked from a node are connected to it; a node dragged stays where it was put', async () => { if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape');
       const askFrom = async (id, words) => { await page.evaluate((i) => window.__slBoard.select(i), id); await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar textarea').fill(words); await $('.xaskbar textarea').press('Enter');
         await page.waitForFunction(() => document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.card .entries > .en').length >= 2 && !document.querySelector('#stardust-host').shadowRoot.querySelector('.card .en.work'), null, { timeout: T(30) }); await page.waitForTimeout(800); };
+      await page.evaluate(() => { window.__slPendLog = []; window.__slPending = (l) => window.__slPendLog.push(l); });
       await askFrom('block:teaser', 'Make a new variant with a bolder title'); let n = await nodes(); const v1 = n.find((x) => x.kind === 'look'); if (!v1 || v1.parent !== 'block:teaser') throw new Error(`after the first request: ${JSON.stringify(n)}`);
       await askFrom(v1.id, 'Make another variant of it'); n = await nodes(); const v2 = n.find((x) => x.kind === 'look' && x.id !== v1.id); if (!v2 || v2.parent !== v1.id) throw new Error(`after the second request: ${JSON.stringify(n)}`);
       if (await page.evaluate(() => document.querySelectorAll('.sl-bd-wires path').length) !== 2) throw new Error('not two connections');
+      // no planning card (FEEDBACK F37): while a request was under way its node was there at once, unnamed, under what it was asked from;
+      // a request that says how many shows that many, each as wide as the block
+      { const seen = await page.evaluate(() => { const l = window.__slPendLog; delete window.__slPending; return l; }); if (!seen.length || seen.some((l) => l.some((x) => x.name || !x.planning)) || seen[0].length !== 1 || seen[0][0].parent !== 'block:teaser') throw new Error(`while the looks were made: ${JSON.stringify(seen).slice(0, 300)}`);
+        await page.evaluate(() => { window.__slBoard.state.asked.set('t_smoke3', { from: 'block:teaser', cls: [], text: 'Three more', n: 3, test: true }); window.__slBoard.render(); }); await page.waitForTimeout(300);
+        const three = (await nodes()).filter((x) => x.kind === 'making'); const tips = await page.evaluate(() => [...document.querySelectorAll('.sl-bd-node .sl-bd-st.making')].map((x) => x.dataset.tip));
+        if (three.length !== 3 || three.some((x) => x.name || x.parent !== 'block:teaser' || x.w !== 288) || tips.join('|') !== 'Planning 1 of 3|Planning 2 of 3|Planning 3 of 3') throw new Error(`three looks asked for: ${JSON.stringify(three)} ${tips}`);
+        await page.evaluate(() => { window.__slBoard.state.asked.delete('t_smoke3'); window.__slBoard.render(); }); await page.waitForTimeout(300); }
       await page.evaluate((i) => window.__slBoard.select(i), v1.id); const tools = await page.locator('.sl-bd-tools button[data-tip]:not(.chev)').evaluateAll((b) => b.map((x) => x.dataset.tip)); if (!tools.includes('Compare with what it came from') || !tools.includes('Review')) throw new Error(`its tools: ${tools}`);
       await page.keyboard.press('Escape'); await page.evaluate(() => window.__slBoard.select(null));
       const lb = await page.locator(`.sl-bd-node[data-id="${v1.id}"] .sl-bd-lbl .name`).boundingBox(); await page.mouse.move(lb.x + 4, lb.y + 4); await page.mouse.down(); await page.mouse.move(lb.x + 40, lb.y + 160, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(600);
@@ -232,6 +240,13 @@ async function demo(browser) {
       await page.evaluate((id) => { const pv = window.__slBoard.pages.state; Object.assign(pv, { running: true, tid: 't_smoke', runText: 'Two takes on it', runFrom: id }); window.__slBoard.render(); window.__slBoard.select(id); }, qf.id);
       await page.locator('.sl-bd-tools [data-t="ask"]').click(); await $('.xaskbar.making .send.stop').waitFor({ timeout: 5000 }); const sc = await $('.xaskbar .scope').innerText(); const pend = (await nodes()).find((x) => x.kind === 'making');
       if (!/Planning what to make from Quote first/.test(sc) || pend?.parent !== qf.id) throw new Error(`while making: ${sc}, ${JSON.stringify(pend)}`);
+      // no planning card (FEEDBACK F37): the nodes the request will make are there at once, as many as it says, unnamed, at the size of what
+      // they become, their state saying Planning; one when the request does not say how many
+      { const one = (await nodes()).filter((x) => x.kind === 'making'); if (one.length !== 1 || one[0].name || (await nodes()).some((x) => x.name === 'Planning')) throw new Error(`a run that does not say how many: ${JSON.stringify(one)}`);
+        await page.evaluate(() => { window.__slBoard.pages.state.slots = { n: 3, output: 'variants' }; window.__slBoard.render(); }); const three = (await nodes()).filter((x) => x.kind === 'making');
+        const tips = await page.evaluate(() => [...document.querySelectorAll('.sl-bd-node .sl-bd-st.making')].map((x) => x.dataset.tip)); const wires = await page.evaluate(() => document.querySelectorAll('.sl-bd-wires path').length);
+        if (three.length !== 3 || three.some((x) => x.name || x.parent !== qf.id || x.w !== 288) || new Set(three.map((x) => x.x)).size !== 3 || tips.join('|') !== 'Planning 1 of 3|Planning 2 of 3|Planning 3 of 3' || wires < 3) throw new Error(`three variants asked for: ${JSON.stringify(three)} ${tips} ${wires}`);
+        await page.evaluate(() => { window.__slBoard.pages.state.slots = null; }); }
       await page.evaluate(() => { Object.assign(window.__slBoard.pages.state, { running: false, tid: null, runFrom: null }); window.__slBoard.render(); }); await page.keyboard.press('Escape');
       // opened on a variant: that variant is the root, the page its breadcrumb
       await page.goto(`${API}/blocks?sl-variants&sl-root=${SEEDED.quoteFirst}`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
