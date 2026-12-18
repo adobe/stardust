@@ -45,8 +45,11 @@ export function jobOf(raw, url, siteKey) { if (!raw || typeof raw !== 'object') 
   if (raw.gate === true && drafts.length) job.gate = true;
   if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4) };
   if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3), ...(raw.original.phone === true ? { phone: true } : {}) };
-  return job.gate || job.review || job.original ? job : null; }
-export const originsOf = (job) => [...new Set([job.url, job.base?.url, ...job.drafts.map((d) => d.url)].filter(Boolean).map((u) => new URL(u).origin))];
+  // a block's change checked on its pages (Save code): the pages on this site only, at most three
+  if (raw.block && typeof raw.block === 'object' && NAME.test(raw.block.name || '')) { const pages = []; for (const pg of (Array.isArray(raw.block.pages) ? raw.block.pages : []).slice(0, 3)) { const u = pg?.url ? mine(pg.url) : null; if (!u) return null; pages.push({ url: u, label: str(pg.label, 120) }); }
+    if (pages.length) job.block = { name: raw.block.name, pages, looks: madeOf({ looks: raw.block.looks }).looks, revisions: (Array.isArray(raw.block.revisions) ? raw.block.revisions : []).slice(0, 20).map((r) => ({ css: str(r?.css, 200000) })), js: str(raw.block.js, 200000) }; }
+  return job.gate || job.review || job.original || job.block ? job : null; }
+export const originsOf = (job) => [...new Set([job.url, job.base?.url, ...job.drafts.map((d) => d.url), ...(job.block?.pages || []).map((p) => p.url)].filter(Boolean).map((u) => new URL(u).origin))];
 // the rule that lets a site into this extension's own frames, and no others: answers to frames asked for by this extension's page, outside
 // any tab, for the looked-at hosts. A site's page in a tab, or a frame inside any page, keeps its refusal
 export const ruleFor = (hosts, id, policy = false) => ({ id: SEE_RULE, priority: 1, action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }, ...(policy ? [{ header: 'content-security-policy', operation: 'remove' }] : [])] },

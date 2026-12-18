@@ -61,6 +61,9 @@ describe('see-frame.js, built from the overlay and the glue', () => {
     // its own parent asks for a step that does not exist: answered with an error, to that page only
     onMessage({ source: win.parent, origin: SELF, data: { see: 'call', id: 'c', fn: 'constructor' } }); await new Promise((ok) => setTimeout(ok, 20));
     assert.equal(JSON.stringify(posted.slice(1)), JSON.stringify([[{ see: 'done', id: 'c', error: 'No such step.' }, SELF]]));
+    // on the overlay's own page, when the background has said so: one thing, a picture of an element; the page's timing left alone
+    const here = { addEventListener: () => assert.fail('listens'), location: { ancestorOrigins: [] }, performance, setTimeout, clearTimeout, __slSeeHere: true }; here.window = here; here.top = here; here.parent = here;
+    vm.runInNewContext(src, here, { filename: `${SELF}/see-frame.js` }); assert.equal(typeof here.__slSeePicture, 'function'); assert.equal(here.requestAnimationFrame, undefined); assert.equal(here.__slSee, undefined);
     // a frame inside the page's frame (the site's own embed): its timing made to run, but it is asked nothing
     const inner = { top: {}, addEventListener: () => assert.fail('listens'), location: { ancestorOrigins: ['https://www.example.com', SELF] }, performance, setTimeout, clearTimeout, parent: { postMessage: () => assert.fail('says hello') } }; inner.window = inner;
     vm.runInNewContext(src, inner, { filename: `${SELF}/see-frame.js` }); assert.equal(typeof inner.requestAnimationFrame, 'function'); });
