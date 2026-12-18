@@ -1329,9 +1329,9 @@
     say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
   async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
     const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
-  function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
+  function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.title = title || ''; // (its address when its turn comes, at the end: pvTurn)
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
-    let first = true; nx.addEventListener('load', () => { pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
+    let first = true; nx.addEventListener('load', () => { if (!nx.getAttribute('src')) return; pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); pvTurn(el, nx, src); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
   function pvFrames() { if (CV.on && CV.page && CV.stage) bdRender(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
@@ -5217,7 +5217,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail{position:absolute;left:0;top:0;width:100%;box-sizing:border-box;aspect-ratio:auto;gap:calc(10px * var(--bdi,1));padding:calc(18px * var(--bdi,1)) calc(12px * var(--bdi,1));font-size:calc(12px * var(--bdi,1))}
 .sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail svg{width:calc(20px * var(--bdi,1));height:calc(20px * var(--bdi,1))}
 .sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail .sl-bd-retry{padding:calc(6px * var(--bdi,1)) calc(12px * var(--bdi,1));border-radius:calc(8px * var(--bdi,1));font-size:calc(12px * var(--bdi,1))}
-.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.unstyled:not(.failed) .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
+.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.waiting .box::after,.sl-bd-node.sl-pv-frame.unstyled:not(.failed) .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
 .sl-bd-node.sl-pv-frame.fresh .box{animation:sl-bd-arrive .5s cubic-bezier(.16,1,.3,1)}
 .sl-pg-marks{position:absolute;left:0;top:0;width:0;height:0}
 .sl-pg-marks .mark-ch{position:absolute;left:calc(-9px * var(--bdi,1));width:calc(3px * var(--bdi,1));border-radius:2px;background:#4f69f2;outline:none;cursor:default}
@@ -5773,12 +5773,22 @@ ${FD_CSS}
       box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); setTimeout(() => (el._it?.v?.newPage ? npBuild(el) : pvBuild(el)), 600); }, { once: true });
       // (a new page's frame holds its bands as soon as the page it is drawn on has a main, before all of that page has loaded)
       if (it.v.newPage) { const tick = setInterval(() => { if (!el.isConnected || el._npDrawn || el._it?.kind !== 'plan') return clearInterval(tick); if (pvDoc(el)?.querySelector('main')) { clearInterval(tick); npBuild(el); } }, 300); setTimeout(() => clearInterval(tick), 30000); } } return el; }
-    const src = pvSrc(it); if (el.dataset.id === src) return el;
-    if (!fresh && box.querySelector('iframe')) { el.dataset.id = src; delete el.dataset.state; pvSwap(el, src, it.title); }
-    else { el.dataset.id = src; delete PV.h[it.key]; box.innerHTML = `<iframe src="${esc(src)}" title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
+    // (the page a frame holds is kept under its own name: the board writes the node's id on data-id at every drawing, and a frame that took
+    // that for another page loaded its page again each time, twice as the board opened: FEEDBACK F45, a host asked for much at once)
+    const src = pvSrc(it); if (el.dataset.src === src) return el;
+    if (!fresh && box.querySelector('iframe')) { el.dataset.src = src; delete el.dataset.state; pvSwap(el, src, it.title); }
+    else { el.dataset.src = src; delete PV.h[it.key]; box.innerHTML = `<iframe title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`; // (its address when its turn comes: pvTurn)
       // (every load, not only the first: a site whose page loads itself again, in its frame, loses the draft drawn on it, so it is drawn again)
-      box.querySelector('iframe').addEventListener('load', (e) => { pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.np) npDrawFrame(el).catch((x) => console.warn('[stardust live] new page', x)); else if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); }
+      box.querySelector('iframe').addEventListener('load', (e) => { if (!e.target.getAttribute('src')) return; pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.np) npDrawFrame(el).catch((x) => console.warn('[stardust live] new page', x)); else if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); pvTurn(el, box.querySelector('iframe'), src); }
     return el; }
+  // A board's frames are opened a few at a time (FEEDBACK F45): asking a site's host for every page of a board at once is what makes it
+  // refuse some of their files, and leaves blocks without their styles. A frame waits its turn (its node covered, as while it is built)
+  // and gives the turn on a moment after its page has loaded, or after a while should it never load
+  const PV_AT_ONCE = 2; const pvTurns = { busy: 0, max: 0, queued: 0, waiting: [] }; window.__slTurns = pvTurns; /* (for tests) */
+  function pvTurn(el, fr, src) { const next = () => { const nx = pvTurns.waiting.shift(); if (nx) nx(); };
+    const start = (waited = false) => { if (waited && !fr.isConnected) { next(); return; } pvTurns.busy += 1; pvTurns.max = Math.max(pvTurns.max, pvTurns.busy); el.classList.remove('waiting'); let done = false;
+      const end = () => { if (done) return; done = true; pvTurns.busy -= 1; next(); }; fr.addEventListener('load', () => setTimeout(end, 400), { once: true }); setTimeout(end, 12000); fr.src = src; };
+    if (pvTurns.busy < PV_AT_ONCE) start(); else { pvTurns.queued += 1; el.classList.add('waiting'); pvTurns.waiting.push(() => start(true)); } }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
   // screen; its change marks beside it at the height of what changed
@@ -6300,7 +6310,12 @@ ${FD_CSS}
       let card = f.cell.querySelector(':scope > .sl-bd-card.fail'); if (bad && !card) { card = document.createElement('div'); card.className = 'sl-bd-card fail'; card.dataset.slChrome = '';
         card.innerHTML = `<div class="sl-bd-fail">${bdSvg('alert')}<span>The site's code did not draw this block${f.failed ? `: ${esc(f.failed.slice(0, 80))}` : ''}.</span><button type="button" class="sl-bd-retry">Try again</button></div>`;
         card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); CV.frames.delete(f.key); f.cell.remove(); cvShow(); }; f.cell.insertBefore(card, f.cell.querySelector(':scope > .sl-bd-port')); } else if (!bad && card) card.remove(); }
-    bdRender(); render(); }
+    bdRender(); render();
+    // F45's rule on a block's own board: its cells are drawn in this page by the site's own code, so a block's file the site's host refused
+    // this page leaves them without its styles too. Checked once the cells are drawn; what is lacking is asked for again here (the file
+    // alone), then the cells are measured again
+    if (!CV.page && !CV.system && !BD.styled) { BD.styled = true; pvUnstyled(document, 1500).then(async (miss) => { window.__slStyled?.('board', miss, pvUnstyledWhy(miss)); if (!miss.length || forwardedOut) return;
+      console.warn(`[stardust live] this page: ${pvUnstyledWhy(miss)}, asked for again`); await pause(1500); await pvRestyle(document, miss); if (CV.on) cvLayout(); }).catch(() => {}); } }
   // ---------- the pointer: a node selects and drags (by its card, or by its label while Select picks parts); the board pans; ⌘/pinch zooms ----------
   function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar) xrAskBarScope(); if (CV.page && BD.sel) pvRunOf(bdNode(BD.sel)); }
   function bdWire() { const st = CV.stage; if (!st || st.dataset.wired) return; st.dataset.wired = '1';
