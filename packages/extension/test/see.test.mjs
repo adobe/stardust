@@ -66,6 +66,21 @@ function fakeEnv(pages, log = []) { return { log, progress: (t) => log.push(`say
     grow: async (h) => { log.push(`grow ${h}`); }, picture: async (rects) => rects.map((r, i) => (p.noPictures ? null : `pic-${dev}-${r.y}-${i}`)), reload: async () => { log.push('reload'); }, close: async () => { log.push('close'); } }; } }; }
 
 describe('the steps of a look', () => {
+  test('a page that came without a block\'s styles is asked for again, twice at most; then a draft is not checked and says why, and the page itself sends the look elsewhere (FEEDBACK F45)', async () => {
+    // the draft's first drawing comes without its cards block's styles, the second with them
+    let draws = 0; const env = fakeEnv(() => ({})); const open = env.open; const waits = []; env.pause = async (ms) => { waits.push(ms); };
+    env.open = async (u, d) => { const f = await open(u, d); const call = f.call; f.call = async (fn, a) => { if (fn === 'draw' && d === 'desktop') { draws += 1; if (draws === 1) return { drawn: false, unstyled: true, why: 'the cards block came without its styles' }; } return call(fn, a); }; return f; };
+    const r = await runSee({ url: PAGE, made, base: null, drafts: [draft('good')], gate: true }, env);
+    assert.equal(r.gate.desktop.good.undrawn, undefined); assert.equal(draws, 2); assert.deepEqual(waits, [1500]); assert.equal(env.log.filter((l) => l === 'reload').length, 1);
+    // it keeps coming without them: not checked, and the gate is told which block
+    const env2 = fakeEnv(() => ({})); const open2 = env2.open; env2.pause = async () => {};
+    env2.open = async (u, d) => { const f = await open2(u, d); const call = f.call; f.call = async (fn, a) => (fn === 'draw' ? { drawn: false, unstyled: true, why: 'the cards block came without its styles' } : call(fn, a)); return f; };
+    const r2 = await runSee({ url: PAGE, made, base: null, drafts: [draft('good')], gate: true }, env2);
+    assert.deepEqual(r2.gate.desktop.good, { undrawn: true, undrawnWhy: 'the cards block came without its styles' }); assert.equal(env2.log.filter((l) => l === 'reload').length, 4, 'twice at each width');
+    // the page they were made from, without a block's code: nothing can be held against it, so the look is not made here
+    const env3 = fakeEnv(() => ({})); const open3 = env3.open; env3.pause = async () => {};
+    env3.open = async (u, d) => { const f = await open3(u, d); const call = f.call; f.call = async (fn, a) => (fn === 'ready' ? { height: 900, unstyled: 'the hero block came without its code' } : call(fn, a)); return f; };
+    await assert.rejects(runSee({ url: PAGE, made, base: null, drafts: [draft('good')], gate: true }, env3), (e) => e.blocked && /could not be drawn whole in a hidden frame \(the hero block came without its code\)/.test(e.message)); });
   test('a page\'s pictures: whole when short, else windows from its top to its bottom, never past what a frame grows to', () => {
     assert.deepEqual(slicesOf(1500, 'desktop', 4), [{ part: 'the whole page', rect: { x: 0, y: 0, w: 1440, h: 1500 } }]);
     const three = slicesOf(9000, 'desktop', 3); assert.deepEqual(three.map((s) => [s.part, s.rect.y, s.rect.h]), [['the top', 0, 1600], ['further down', 3700, 1600], ['the bottom', 7400, 1600]]);

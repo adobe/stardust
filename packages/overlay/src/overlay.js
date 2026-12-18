@@ -1151,6 +1151,31 @@
     if (await PV.hasCode.get(bk.name)) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
     for (const x of els) { for (let i = 0; i < 20 && x.dataset.blockStatus && x.dataset.blockStatus !== 'loaded'; i += 1) await pause(250); if (x.dataset.slMade) continue; x.dataset.slMade = '1';
       try { await mod.default?.(x); x.dataset.blockStatus = 'loaded'; delete x.dataset.failed; } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } } }
+  // A block's own code in a page: its stylesheet in, its script run (FEEDBACK F45). The site marks a block "loaded" whether or not its files
+  // came: a stylesheet or a script its host refused once (asked for with many others) leaves the block on the page without its styles, and
+  // nothing on it says so. So what "loaded" says is checked: the stylesheet the site added for the block holds its rules (one still on its
+  // way is waited for a moment), and its script is not one the page asked for and was refused (what the page recorded of its own requests).
+  // A file the site does not have (a 404: a block with no stylesheet, a block made in Stardust) is no failure.
+  // What comes back: [{ block, what: 'styles' | 'code' }], empty when every block has what the site gives it.
+  const pvBlockFile = (u) => /\/blocks\/([^/?#]+)\/\1\.(css|js)(?:[?#]|$)/.exec(String(u || ''));
+  function pvFileGone(u) { PV.gone ||= new Map(); if (PV.gone.get(u)) return Promise.resolve(true);
+    return fetch(u, { cache: 'no-store', credentials: 'include' }).then((r) => { const gone = r.status === 404 || r.status === 410; if (gone) PV.gone.set(u, true); return gone; }, () => false); }
+  async function pvUnstyled(doc, wait = 3000) { const win = doc?.defaultView; if (!win || !doc.querySelector('main')) return [];
+    const names = [...new Set([...doc.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName).filter((x) => BLOCK_RE.test(x || '')))]; if (!names.length) return [];
+    const linksOf = (name) => [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((l) => { const m = pvBlockFile(l.href); return m && m[1] === name && m[2] === 'css'; });
+    const pending = () => names.some((name) => { const ls = linksOf(name); return ls.length && !ls.some((l) => l.sheet); });
+    for (const t0 = Date.now(); Date.now() - t0 < wait && pending();) await pause(200);
+    const out = []; for (const name of names) { const ls = linksOf(name); if (ls.length && !ls.some((l) => l.sheet) && !(await pvFileGone(ls[0].href))) out.push({ block: name, what: 'styles' }); }
+    const asked = new Map(); try { for (const e of win.performance.getEntriesByType('resource')) { const m = pvBlockFile(e.name); if (m && m[2] === 'js' && new URL(e.name).origin === win.location.origin) asked.set(m[1], e); } } catch {}
+    for (const name of names) { const e = asked.get(name); if (!e || out.some((x) => x.block === name)) continue; const st = e.responseStatus;
+      const refused = typeof st === 'number' && ((st >= 400 && st !== 404 && st !== 410) || (st === 0 && !e.transferSize && !e.decodedBodySize));
+      if (refused && !(await pvFileGone(e.name))) out.push({ block: name, what: 'code' }); }
+    return out; }
+  // (in words: "the cards block came without its styles", "the cards and hero blocks came without their styles")
+  const pvUnstyledWhy = (miss) => { if (!miss?.length) return ''; const names = [...new Set(miss.map((x) => x.block))]; const what = miss.every((x) => x.what === 'code') ? 'code' : 'styles';
+    return `the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} blocks` : `${names[0]} block`} came without ${names.length > 1 ? 'their' : 'its'} ${what}`; };
+  // what the page records of its requests holds 250 at most unless asked for more: a heavy page's later ones (a draft's blocks) would be lost
+  const pvKeepRequests = (win) => { try { win.performance.setResourceTimingBufferSize(3000); } catch {} };
   // </see-frame>
   // a section of a block made in the run, built in a building frame as the site builds its sections (its wrappers, its buttons), then decorated
   let pvAemP = null; const pvAem = () => (pvAemP ||= import(new URL(`${window.hlx?.codeBasePath || ''}/scripts/aem.js`, location.origin).href).catch(() => null));
@@ -1222,8 +1247,25 @@
     src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2').replace(/^(\.\/)?(media_)/, '/$2'))); pvDelivered(src);
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
   // </see-frame>
+  // A frame is the node's picture only once every block in it has its styles in and its code run (FEEDBACK F45). One that has not is not
+  // kept: it is covered (the node's sheen, as while it is built), its page loaded and drawn again after a pause (twice at most: what a
+  // host refuses when asked for much at once, it gives a moment later); still without them, the node says which block and offers to draw it
+  // again. A draft counts as drawn (for the gate, Compare and the review) only with its blocks' styles in.
+  async function pvStyled(el, doc = pvDoc(el)) { if (!doc || !el.isConnected) return false; const gen = (el._styleGen = (el._styleGen || 0) + 1);
+    for (let i = 0; i < 40 && doc.querySelector('main [data-section-status]:not([data-section-status="loaded"]), main [data-block-status="loading"]'); i += 1) await pause(250);
+    const miss = await pvUnstyled(doc); if (gen !== el._styleGen || doc !== pvDoc(el) || !el.isConnected) return false; window.__slStyled?.(el.dataset.key, miss); // (for tests)
+    if (!miss.length) { el._unstyled = 0; delete doc.__slUnstyled; el.classList.remove('unstyled'); pvFail(el, ''); return true; }
+    doc.__slUnstyled = pvUnstyledWhy(miss); el._unstyled = (el._unstyled || 0) + 1; el.classList.add('unstyled'); console.warn(`[stardust live] ${el.dataset.key}: ${doc.__slUnstyled}${el._unstyled <= 2 ? ', drawn again' : ''}`);
+    if (el._unstyled > 2) { pvFail(el, doc.__slUnstyled); return false; }
+    setTimeout(() => { if (el.isConnected && doc === pvDoc(el) && gen === el._styleGen) { try { doc.defaultView.location.reload(); } catch {} } }, el._unstyled === 1 ? 1500 : 5000); return false; }
+  // the node's card when its page keeps coming without a block's styles: what is wrong in plain words, and Draw again
+  function pvFail(el, why) { const box = el.querySelector(':scope > .box'); let card = box?.querySelector(':scope > .sl-bd-fail'); el.classList.toggle('failed', !!why); if (!why) { card?.remove(); return; } if (!box) return;
+    if (!card) { card = document.createElement('div'); card.className = 'sl-bd-fail'; card.dataset.slChrome = ''; box.append(card); }
+    card.innerHTML = `${bdSvg('alert')}<span>This page was not drawn whole: ${esc(why)}.</span><button type="button" class="sl-bd-retry">Draw again</button>`;
+    card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); el._unstyled = 0; pvFail(el, ''); try { pvDoc(el)?.defaultView.location.reload(); } catch {} }; }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
-    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); doc.__slDrawn = true; pvDressSoon(el); el._measure?.(); }
+    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); if (doc !== pvDoc(el)) return; pvDressSoon(el); el._measure?.();
+    if (await pvStyled(el, doc)) doc.__slDrawn = true; }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
@@ -1262,7 +1304,7 @@
     const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
-    let first = true; nx.addEventListener('load', () => { if (!first) { if (el._it?.draft && pvDoc(el) === nx.contentDocument) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
+    let first = true; nx.addEventListener('load', () => { pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
   function pvFrames() { if (CV.on && CV.page && CV.stage) bdRender(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
@@ -1791,11 +1833,11 @@
       if ((i === 14 || (i >= 4 && d?.readyState === 'complete' && d.querySelector('main') && !d.querySelector('main > [data-sl-sec]'))) && redrawn < 2 && el()) { redrawn += 1; await pvDrawDraft(el()).catch((e) => { v._undrawnWhy = String(e?.message || e).slice(0, 160); }); } await pause(500); }
     return doc(); }
   // why a draft could not be checked, in a few words (the gate says it)
-  const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? `its frame shows another page than the site's${v._framePage ? ` ("${v._framePage}")` : ''}, loaded again and still so` : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : 'its frame shows the page without the draft');
+  const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? `its frame shows another page than the site's${v._framePage ? ` ("${v._framePage}")` : ''}, loaded again and still so` : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : doc.__slUnstyled ? doc.__slUnstyled : 'its frame shows the page without the draft');
   async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const od = pvWin(base)?.document; const orig = pvGateOrig(od);
     await pvPicturesSettled(od?.querySelector('main')); await pvGrown(base); const loads = pvGateLoads(od);
     for (const v of vs) { const doc = await pvDrawnDoc(v);
-      if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { pvGateMerge(bad, shows, v, made, { undrawn: true, undrawnWhy: pvUndrawnWhy(v, doc) }); continue; }
+      if (!doc || (v.draft && (!doc.querySelector('main > [data-sl-sec]') || !doc.__slDrawn)) || (!v.draft && doc.__slUnstyled)) { pvGateMerge(bad, shows, v, made, { undrawn: true, undrawnWhy: pvUndrawnWhy(v, doc) }); continue; }
       await pvPicturesSettled(doc.querySelector('main')); await pvGrown(v.path);
       pvGateMerge(bad, shows, v, made, await pvGateOne(doc, v, pvMadeFor(v, made), dev, orig, loads)); } }
   // what the gate finds, before anything is taken back: by route (the extension's hidden frames first; "board": the board's own frames)
@@ -5005,7 +5047,9 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node.sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
 .sl-bd-node.dragging.sl-pv-frame .box{cursor:grabbing;box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
 .sl-bd-node.rejected.sl-pv-frame .box{opacity:.55;filter:grayscale(1)}
-.sl-bd-node.sl-pv-frame.building .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
+.sl-bd-node.sl-pv-frame.unstyled .box iframe{visibility:hidden}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail{position:absolute;left:0;top:0;width:100%;box-sizing:border-box}
+.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.unstyled:not(.failed) .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
 .sl-bd-node.sl-pv-frame.fresh .box{animation:sl-bd-arrive .5s cubic-bezier(.16,1,.3,1)}
 .sl-pg-marks{position:absolute;left:0;top:0;width:0;height:0}
 .sl-pg-marks .mark-ch{position:absolute;left:calc(-9px * var(--bdi,1));width:calc(3px * var(--bdi,1));border-radius:2px;background:#4f69f2;outline:none;cursor:default}
@@ -5017,7 +5061,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node .sl-pg-below[hidden]{display:none}
 .sl-bd-node:has(.sl-bd-lbl :is(:hover,:focus-visible)){z-index:6}
 .sl-bd-node .sl-bd-lbl.stuck{z-index:5;background:rgba(236,238,244,.94);box-shadow:0 0 0 4px rgba(236,238,244,.94),0 6px 14px rgba(20,26,51,.10);border-radius:4px}
-@media (prefers-reduced-motion:reduce){.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.fresh .box{animation:none}}
+@media (prefers-reduced-motion:reduce){.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.unstyled .box::after,.sl-bd-node.sl-pv-frame.fresh .box{animation:none}}
 .sl-cv-bar .tog{display:inline-flex;align-items:center;gap:7px;margin-right:14px;color:#aeb7da;font:500 13px/1 var(--bd-font);cursor:pointer;white-space:nowrap}
 .sl-cv-bar .tog input{all:revert;margin:0;width:14px;height:14px;accent-color:#4f69f2;cursor:pointer}
 .sl-cv-bar .seg{display:flex;gap:2px;padding:3px;border-radius:9px;background:rgba(255,255,255,.07);margin-right:10px}
@@ -5530,7 +5574,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (!fresh && box.querySelector('iframe')) { el.dataset.id = src; delete el.dataset.state; pvSwap(el, src, it.title); }
     else { el.dataset.id = src; delete PV.h[it.key]; box.innerHTML = `<iframe src="${esc(src)}" title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
       // (every load, not only the first: a site whose page loads itself again, in its frame, loses the draft drawn on it, so it is drawn again)
-      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }); }
+      box.querySelector('iframe').addEventListener('load', (e) => { pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); }
     return el; }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
@@ -5768,7 +5812,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // the still is taken once they are drawn, and carries that CSS, so a draft is drawn in a still as in its node (the other styles Stardust
   // puts in a frame, its marks and the canvas's own, stay out). A draft whose document is not drawn in its frame yet has no still.
   function bdSnapHtml(id) { const n = bdNode(id); if (!n) return null; const pg = n.frame ? null : bdPageDoc(n); const d = pg || document;
-    if (pg) { const el = bdEl(n.id); if (el?._it?.draft && !pg.__slDrawn) return null; if (el?._it) { const made = pvMadeOf(el); if (made.looks.length || made.blocks.length) pvDressDoc(pg, made); } }
+    if (pg) { const el = bdEl(n.id); if ((el?._it?.draft && !pg.__slDrawn) || pg.__slUnstyled) return null; if (el?._it) { const made = pvMadeOf(el); if (made.looks.length || made.blocks.length) pvDressDoc(pg, made); } }
     const keepHead = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].filter((x) => (x.id === 'sl-pv-made' || !/^sl-(cv|pv)-/.test(x.id || '')) && !x.closest('[data-sl-chrome]')).map((x) => x.outerHTML).join('');
     const cls = (x) => [...x.classList].filter((c) => !/^sl-/.test(c)).join(' '); let body = '';
     if (pg) { const b = d.body.cloneNode(true); b.querySelectorAll('script, [data-sl-chrome], #stardust-host, iframe').forEach((x) => x.remove()); body = `<body class="${esc(cls(d.body))}">${b.innerHTML}</body>`; }
@@ -6689,7 +6733,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     track('canvas', { block: CV.id }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); }
   window.__slCanvas = { state: CV, show: async (picked) => { if (Array.isArray(picked)) CV.picked = picked.filter((i) => CV.b.instances[i]); cvBar(); await cvShow(); return CV.shown?.map((f) => ({ i: f.i, vals: f.vals, cls: f.cls, failed: f.failed, h: f.area.offsetHeight })); } };
   // the board, for tests: its nodes as drawn, the view, a node selected
-  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
+  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth, ...(el?.classList.contains('unstyled') ? { unstyled: el.classList.contains('failed') ? 'failed' : 'again' } : {}) }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
     // the page's board: its state, and the gate run on a set as drawn on the board (for tests)
     pages: { state: PV, gate: async (setId) => { const said = []; const r = await pvGate(setId, (h) => said.push(h)); return { r, said, gate: window.__slGate || null }; } } };
   // a normal page of the site: the comment card of a block's part links to the block's component page (the page it came from is the way back)

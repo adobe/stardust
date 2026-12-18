@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
-import { seedPages, SEEDED } from './seed-pages.mjs';
+import { seedPages, SEEDED, SEEDED_EDS } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
@@ -270,6 +270,25 @@ async function demo(browser) {
       await page.waitForTimeout(1500); for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1); });
     // a file given to the variants (the board's Usage data panel) is evidence by default (read into findings before the run), content with a
     // click on its chip (DESIGNER.md, decided 8)
+    await step('a frame is the node\'s picture only with its blocks\' styles in: a draft whose block came without its stylesheet and script is covered and drawn again; one that keeps coming so says which block and offers Draw again', async () => {
+      const open = async () => { await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/eds?sl-variants`); await page.evaluate(() => { window.__slStyledLog = []; window.__slStyled = (key, miss) => window.__slStyledLog.push([key, miss.map((x) => `${x.block} ${x.what}`).join(', ')]); }); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); };
+      const draft = () => page.evaluate((key) => { const el = [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === key); const d = el?.querySelector('iframe:last-of-type')?.contentDocument; const c = d?.querySelector('main .cards'); const link = d?.querySelector('link[href$="/blocks/cards/cards.css"]');
+        return { drawn: !!d?.__slDrawn, first: d?.querySelector('main > div [data-block-name]')?.dataset.blockName || '', status: c?.dataset.blockStatus || '', sheet: !!link?.sheet, decorated: c?.dataset.decorated === '1', ground: c ? d.defaultView.getComputedStyle(c.children[0]).backgroundColor : '', cls: el ? [...el.classList].filter((x) => ['unstyled', 'failed'].includes(x)).join(' ') : 'no node', card: el?.querySelector('.sl-bd-fail span')?.textContent || '', log: window.__slStyledLog }; }, SEEDED_EDS.cardsFirst);
+      // refused once (only the draft's frame, by the address that asks): the first drawing is not kept, the second has everything
+      await page.request.get(`${API}/eds-site/refuse?css=1&js=1&only=sl-df`); await open();
+      await page.waitForFunction((key) => { const el = [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === key); return el?.querySelector('iframe:last-of-type')?.contentDocument?.__slDrawn === true; }, SEEDED_EDS.cardsFirst, { timeout: 30000 });
+      const once = await draft(); const seen = once.log.filter(([k]) => k === SEEDED_EDS.cardsFirst).map(([, m]) => m);
+      if (!once.drawn || once.first !== 'cards' || !once.sheet || !once.decorated || once.ground !== 'rgb(255, 255, 255)' || once.cls || seen[0] !== 'cards styles' || seen.at(-1) !== '') throw new Error(`refused once: ${JSON.stringify(once)}`);
+      const on = (await nodes()).find((x) => x.id === `variant:${SEEDED_EDS.cardsFirst}`); if (on?.unstyled) throw new Error(`the node still says ${on.unstyled}`);
+      // refused every time: never counted as drawn, covered, then the card that says which block; Draw again once the site answers
+      await page.request.get(`${API}/eds-site/refuse?css=99&only=sl-df`); await open();
+      await page.waitForFunction((key) => [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === key)?.classList.contains('failed'), SEEDED_EDS.cardsFirst, { timeout: 40000 });
+      const kept = await draft(); if (kept.drawn || kept.cls !== 'unstyled failed' || !/not drawn whole: the cards block came without its styles\./.test(kept.card) || kept.log.filter(([k]) => k === SEEDED_EDS.cardsFirst).length !== 3) throw new Error(`refused every time: ${JSON.stringify(kept)}`);
+      const gate = await page.evaluate((id) => window.__slGateRead(id, 'board'), SEEDED_EDS.set); if (gate.undrawn.join() !== 'cards-first' || !/the cards block came without its styles/.test(gate.undrawnWhy['cards-first'])) throw new Error(`the gate on a draft without its block's styles: ${JSON.stringify(gate)}`);
+      await page.screenshot({ path: path.join(OUT, 'frame-without-styles.png') });
+      await page.request.get(`${API}/eds-site/refuse`); await page.locator('.sl-pv-frame.failed .sl-bd-retry').click();
+      await page.waitForFunction((key) => { const el = [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === key); return el?.querySelector('iframe:last-of-type')?.contentDocument?.__slDrawn === true && !el.classList.contains('unstyled'); }, SEEDED_EDS.cardsFirst, { timeout: 30000 });
+      const back = await draft(); if (!back.sheet || !back.decorated || back.cls || back.card) throw new Error(`after Draw again: ${JSON.stringify(back)}`); });
     await step('Improve this page from the menu (no Variants item): the Usage data panel with what is suggested, beside the page; with nothing to suggest, the Ask bar ready for what to improve', async () => {
       if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); const items = await $('.menu').textContent();
       if (!/Improve this page/.test(items) || /Variants of this page/.test(items) || /The page's board/.test(items)) throw new Error(`the menu: ${items.slice(0, 200)}`); await $('.menu [data-a="improve"]').click();
