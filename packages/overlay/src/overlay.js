@@ -2944,7 +2944,7 @@
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
           const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
         if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
-        if (CV.on && ev.entry.proposal) { const lk = ev.entry.proposal.reach?.look?.class || (ev.entry.proposal.block ? /^([a-z0-9-]+):/.exec(ev.entry.text || '')?.[1] : null); if (lk && lk !== ev.entry.proposal.block?.name) madeHere.add(lk); else if (ev.entry.proposal.block && !ev.entry.proposal.block.direction && !ev.entry.proposal.block.spun) madeHere.add('*'); if (ev.entry.proposal.block?.direction || ev.entry.proposal.block?.spun) bdRender();
+        if (CV.on && ev.entry.proposal) { const lk = ev.entry.proposal.reach?.look?.class || (ev.entry.proposal.block ? /^([a-z0-9-]+):/.exec(ev.entry.text || '')?.[1] : null); if (lk && lk !== ev.entry.proposal.block?.name) madeHere.add(lk); else if (ev.entry.proposal.block && !ev.entry.proposal.block.direction && !ev.entry.proposal.block.spun) madeHere.add('*'); if (ev.entry.proposal.block?.direction || ev.entry.proposal.block?.spun) { madeHere.add(`@${ev.entry.proposal.block.name}`); bdRender(); }
           // (a revision of the block itself, FEEDBACK F46: looked at as drawn once the run is over, as a new look is)
           if (!ev.entry.proposal.block && !lk && ev.entry.proposal.reach?.level === 'block' && !CV.page && !CV.system) madeHere.add('~'); }
         // the answer shows now; what follows in the stream (the tuners, then the check) is a line under it, not a new entry
@@ -6881,6 +6881,10 @@ ${FD_CSS}
       if (!text || text.length > 48 || el.querySelector('img, picture, svg, video, br') || el.closest('[aria-hidden="true"]')) continue; const cs = win.getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || el.offsetParent === null) continue;
       const r = doc.createRange(); r.selectNodeContents(el); const rects = [...r.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5).sort((a, b) => a.top - b.top); let lines = 0, last = -1e9; for (const x of rects) if (x.top - last > x.height * 0.5) { lines += 1; last = x.top; }
       const words = text.split(' ').length; if (lines > words || (lines >= 3 && lines === words)) out.push(`${label}: "${text.slice(0, 40)}" is ${lines > words ? 'broken inside a word' : 'drawn one word a line'} (${lines} lines for ${words} word${words === 1 ? '' : 's'}, in a box ${Math.round(el.offsetWidth)}px wide): its column is too narrow for it`); }
+    // (and running text: a paragraph or a list item drawn nearly one word a line is in a column a few letters wide)
+    for (const el of area.querySelectorAll('p, li, dd, td')) { if (out.length >= 4) break; if (el.querySelector('p, li, ul, ol, div, table')) continue; const text = (el.textContent || '').replace(/\s+/g, ' ').trim(); const words = text.split(' ').length; if (words < 6 || el.closest('[aria-hidden="true"]') || el.offsetParent === null) continue;
+      const r = doc.createRange(); r.selectNodeContents(el); const rects = [...r.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5).sort((a, b) => a.top - b.top); let lines = 0, last = -1e9; for (const x of rects) if (x.top - last > x.height * 0.5) { lines += 1; last = x.top; }
+      if (lines >= 6 && lines >= words * 0.7) out.push(`${label}: "${text.slice(0, 40)}…" is drawn nearly one word a line (${lines} lines for ${words} words, in a column ${Math.round(el.offsetWidth)}px wide): its column is too narrow for text`); }
     return out; }
   window.__slLabels = (el) => labelsBroken(el, 'here'); /* (for tests) */
   // </see-frame>
@@ -6892,9 +6896,11 @@ ${FD_CSS}
     try { return await Promise.race([window.__slSeePicture(el, max), pause(20000).then(() => null)]); } catch { return null; } }
   async function cvReview(t, made) { if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const rev = made.includes('~');
     // (a revision: the block itself, as its node draws it, then on the other pages that use it)
-    const want = made.includes('*') ? (CV.shown || []).slice(0, 2) : [...(rev ? (CV.shown || []).filter((f) => f.i != null && I[f.i] && !I[f.i].look).slice(0, 1) : []), ...(CV.shown || []).filter((f) => made.includes(I[f.i]?.look || (CV.b.made ? I[f.i]?.values.variant : '')))];
+    // (a direction or a block spun off: its own node, drawn by its own code: FEEDBACK F40, looked at as a new block is)
+    const own = (CV.shown || []).filter((f) => f.made && made.includes(`@${f.made}`)); if (made.some((x) => x.startsWith('@')) && !own.length) { await pause(2500); own.push(...BD.model.map((n) => n.frame).filter((f) => f?.made && made.includes(`@${f.made}`))); }
+    const want = made.includes('*') ? (CV.shown || []).filter((f) => !f.made).slice(0, 2) : [...own, ...(rev ? (CV.shown || []).filter((f) => f.i != null && I[f.i] && !I[f.i].look).slice(0, 1) : []), ...(CV.shown || []).filter((f) => !f.made && made.includes(I[f.i]?.look || (CV.b.made ? I[f.i]?.values.variant : '')))];
     if (!want.length) return; const images = []; const findings = []; let moved = null; const via = [];
-    for (const f of want.slice(0, 3)) { const label = cvLabel(f.vals) || CV.b.name; let data = await hereShot(cvBox(f)); via.push(data ? 'drawn' : 'screen');
+    for (const f of want.slice(0, 3)) { const label = f.made ? `${bdNode(`block:${f.made}`)?.name || f.made} (${f.made})` : cvLabel(f.vals) || CV.b.name; if (f.made && f.ready) await Promise.race([f.ready, pause(8000)]); let data = await hereShot(cvBox(f)); via.push(data ? 'drawn' : 'screen');
       // (no extension's picture: the board is moved to the look and the visible tab pictured, as before)
       if (!data) { if (!moved) { moved = { view: { ...BD.view }, fit: BD.fit, sel: BD.sel }; bdSelect(null); } const el = f.cell; const w = el.offsetWidth || BD_W; const room = bdRoom(); const s = Math.min(6, (room.w - 160) / w, (room.h - 160) / Math.max(40, bdCard(el).offsetHeight));
         BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450); data = await shotOf(cvBox(f), 1200, { stay: true }); }
