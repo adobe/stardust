@@ -71,6 +71,29 @@ Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, 
   answers the changes as JSON in the shapes above, written as one version with every change's checks, then drawn; a question or an unclear
   request changes nothing and says what it needs. Its record: action `design-system`.
 
+## The foundation
+
+One view of what a design system stands on (`packages/server/src/foundation.mjs`, the route `design/foundation { id? }`: a draft's, or
+the site's system as Stardust reads it), made to hold for a system that is incomplete or written by hand:
+
+- **Every token is drawn by what it is.** Its `$type` when it has one the view knows, else its value: a colour, a font stack, a shadow,
+  a dimension, a line, a weight, a duration (`kindOfValue`). A dimension is a corner, a space, a size of type or a measure of the layout
+  by its name. A value that names another token (`{group.name}`, or its custom property) is followed.
+- **What the tokens lack is filled from the site's own CSS**, marked "from the CSS": its custom properties the tokens do not have
+  (`site-css.mjs`), and, for a part the tokens have nothing of, what its stylesheets write (`design-inventory.mjs`): the sizes of type,
+  the corners, the spacing of its sections, its shadows, its lines, most used first.
+- **Roles and contrast.** The role a colour plays (text, background, accent, link) from the token, else from its name, else from what
+  the site's CSS does with it (the body's colour and ground, a link's colour, the button's ground and text); how text reads on its
+  ground as a ratio (text and link on the background, the button's text on the accent), under 4.5:1 said as broken.
+- **What is missing or broken is said**: a part of a foundation the tokens do not have (with how much was read from the CSS in its
+  place), a role nothing plays, tokens with no type, a value that points at a name nothing defines, a reference in the system's own
+  files (`{rounded.primary}` in DESIGN.md or a contract) to no token.
+- **On a draft's board** the system node's card draws it (the overlay's `fdHtml`), read again whenever the draft changes. Each item
+  can be changed there: a token's value at once (`design/draft/change`), then looked at on the board's frames as a request's change
+  is; a value read from the CSS, which has no token, as a request (below), which makes its token and points the site's rules to it.
+  What the last change did (its words, the answer, the numbers) is the card's first part, kept for the tab; the toast is one line.
+- **In the menu's Design system** the same view, read-only, for the site's current system.
+
 ## A request reaches the site's CSS
 
 A site's CSS draws part of its design outside the tokens: a shadow, a radius or a section's spacing written in a block's stylesheet.
