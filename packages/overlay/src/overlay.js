@@ -2189,7 +2189,8 @@
   async function npBuild(el, html = null, final = false) { if (!el) return; if (html != null) el._npHtml = html; if (final) el._npFinal = true; if (el._npBusy) { el._npAgain = true; return; } const doc = pvDoc(el); if (!doc) return; el._npBusy = true;
     try { // at once, before the site has finished drawing the page the frame loads: the bands alone, the places of the sections to come
       if (!el._npDrawn && doc.querySelector('main')) { npBands(doc, Math.max(1, PV.np?.bands || 3), true); el._measure?.(); window.__slNpGrow = { sections: 0, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: false }; }
-      if (!(await pvReady(doc)) || doc !== pvDoc(el)) return; const secs = npSections(el._npHtml || '');
+      // (the site's first pass over the page the frame loads is waited for once: after it, the frame's main is the new page's alone)
+      if (el._npReady !== doc) { if (!(await pvReady(doc)) || doc !== pvDoc(el)) return; el._npReady = doc; } const secs = npSections(el._npHtml || '');
       if (!el._npDrawn || secs.length !== el._npN) { if (!secs.length) doc.querySelector('main')?.replaceChildren(); else { let h = secs.join(''); for (const im of PV.np?.images || []) h = h.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(doc, `<body><main>${h}</main></body>`); }
         el._npN = secs.length; el._npDrawn = true; if (doc !== pvDoc(el)) return; pvDress(el); }
       npBands(doc, el._npFinal ? 0 : Math.max(1, (PV.np?.bands || 3) - secs.length)); el._measure?.(); window.__slNpGrow = { sections: el._npN, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: !!el._npFinal }; }
@@ -2199,6 +2200,9 @@
   const npDrafts = new Map(); const npDraftOf = (threadId, again = false) => { if (again) npDrafts.delete(threadId); if (!npDrafts.has(threadId)) npDrafts.set(threadId, api('page/draft', { threadId }).catch(() => null).then((d) => { if (!d?.html) npDrafts.delete(threadId); return d; })); return npDrafts.get(threadId); };
   async function npDrawFrame(el) { const it = el._it; const doc = pvDoc(el); if (!it?.np || !doc) return; const x = await npDraftOf(it.np.threadId); if (!x?.html || !el.isConnected) return; await pvReady(doc); if (doc !== pvDoc(el)) return;
     let html = x.html; for (const im of x.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(doc, html); if (doc !== pvDoc(el)) return; el._npBlocks = (x.blocks || []).map((b) => ({ name: b.name, js: b.js || '', css: b.css || '' })); for (const ms of [0, 1500, 4000]) setTimeout(() => pvDress(el), ms); el._measure?.(); }
+  // (for tests: the frame a new page grows in, without a run)
+  window.__slNpTry = async (step, html = '') => { if (step === 'start') { PV.np = { path: '/try', key: 'newpage:/try', bands: 3, images: [], threadId: null }; PV.running = true; PV.planned = [{ key: 'newpage', slug: 'newpage', title: '/try', state: 'making', newPage: true }]; window.__slNpGrow = null; pvFrames(); return true; }
+    if (step === 'end') { PV.np = null; PV.running = false; PV.planned = []; pvFrames(); return true; } const el = npFrame(); if (!el) return null; await npBuild(el, html, step === 'final'); return window.__slNpGrow; };
   // the run, on the page's board
   async function npRun({ intent, path = '', refs = [], refsAs = null }) { if (PV.running) { toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return;
     let p = String(path || '').trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) p = `${npBase()}/${npSlug(intent.split(/\n/)[0])}`;
