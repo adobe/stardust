@@ -1309,8 +1309,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         const llm = async (messages) => { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.system'), system: stableSystem(SYSTEM_ASK), messages }); return (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); };
         // what an earlier answer drew, as the overlay measured it on its pages and blocks before and after: said in numbers; once (round 1),
         // the overrides that drew no change go back to the model with what those stylesheets still write
-        if (body.checked && typeof body.checked === 'object') { const dr = drawnRead(body.checked); const numbers = { frames: dr.frames, changed: dr.changed, rules: dr.seen.length, missed: dr.missed.length, elsewhere: dr.elsewhere.n };
-          if (Number(body.round) === 1 && dr.missed.length && inv.length) { let fx; try { fx = await fixDraft({ llm, d: d0, text, inv, dr, did: dr.targets.map((x) => x.at) }); } catch (er) { fx = { error: String(er?.message || er) }; }
+        if (body.checked && typeof body.checked === 'object') { const dr = drawnRead(body.checked); const numbers = { frames: dr.frames, changed: dr.changed, rules: dr.seen.length, missed: dr.missed.length, left: dr.left.length, elsewhere: dr.elsewhere.n };
+          if (Number(body.round) === 1 && (dr.missed.length || dr.left.length) && inv.length) { let fx; try { fx = await fixDraft({ llm, d: d0, text, inv, dr, did: dr.targets.map((x) => x.at) }); } catch (er) { fx = { error: String(er?.message || er) }; }
             if (fx && !fx.error && fx.changes.length) { const r = await drafts.commit(site, id, (d) => changeDraft(d, fx.changes, { by, note: clip(`${text} (after drawing)`, 200) }));
               if (!r.error) return ok({ say: fx.say, changed: true, said: r.said, check: fx.check, drawn: numbers, ...shown(r.draft) }); } }
           return ok({ say: drawnSays(dr, { inv }), changed: false, final: true, drawn: numbers, ...shown(d0) }); }

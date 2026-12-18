@@ -5717,7 +5717,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // What the board's own frames draw, element by element (the properties a design system speaks of), so a request is checked on what it
   // changed: taken before the draft changes, compared after (the same elements: only the draft's CSS is swapped in a frame)
   const sysVals = (el) => { const s = getComputedStyle(el); return [s.boxShadow, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomColor, s.borderTopLeftRadius, s.backgroundColor, s.color, s.fontFamily, s.fontWeight, s.fontSize, s.paddingTop, s.paddingBottom, s.marginTop, s.marginBottom, s.outlineWidth].join('|'); };
-  function sysSnap() { const out = []; for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.body || fr.classList.contains('still')) continue;
+  function sysSnap() { const out = []; for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.body) continue; // (a still copy of a frame too: the draft's CSS is swapped in it as in a live one)
     const els = [...doc.body.querySelectorAll('*')].filter((x) => x.localName !== 'script' && x.localName !== 'style').slice(0, 4000); out.push({ fr, doc, els, vals: els.map(sysVals) }); } return out; }
   // against what a request overrode (check.targets: each an exact rule of the site): how many elements each rule matches in the frames and
   // how many of those look different now; and the elements that changed outside those rules (through the tokens), by where they are
@@ -5727,17 +5727,19 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       for (const f of snap) { const conds = String(t.media || '').split(' | ').filter((c) => /^@media\b/i.test(c)).map((c) => c.replace(/^@media\s*/i, '')); let ok = true; try { ok = conds.every((c) => f.fr.contentWindow.matchMedia(c).matches); } catch {} if (!ok) continue; on = true;
         let list = []; try { list = [...f.doc.querySelectorAll(t.selector)]; } catch {} for (const el of list) { o.matched += 1; inTarget.add(el); if (changed.has(el)) o.changed += 1; } }
       return on ? o : { ...o, off: true }; });
+    // what the request was shown and left as written: how many elements each still draws in the frames
+    const left = (check?.left || []).slice(0, 80).map((t) => { let k = 0; if (!STATE.test(t.selector)) for (const f of snap) { const conds = String(t.media || '').split(' | ').filter((c) => /^@media\b/i.test(c)).map((c) => c.replace(/^@media\s*/i, '')); let ok = true; try { ok = conds.every((c) => f.fr.contentWindow.matchMedia(c).matches); } catch {} if (!ok) continue; try { k += f.doc.querySelectorAll(t.selector).length; } catch {} } return { at: t.at, matched: k }; });
     const by = new Map(); let n = 0; for (const el of changed) { if (inTarget.has(el)) continue; n += 1; const w = el.closest('.block')?.classList[0] || (el.closest('header') ? 'header' : el.closest('footer') ? 'footer' : el.localName); by.set(w, (by.get(w) || 0) + 1); }
-    return { frames: snap.length, changed: changed.size, targets, elsewhere: { n, by: [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([where, k]) => ({ where, n: k })) } }; }
+    return { frames: snap.length, changed: changed.size, targets, left, elsewhere: { n, by: [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([where, k]) => ({ where, n: k })) } }; }
   // a request in the project: the changes it makes, written into the draft (design/draft/ask: it reads what the site's CSS writes and
   // overrides exact rules of it), drawn in every frame, and checked there: what looks different is sent back, once more for the rules that
   // drew no change, and the answer says in numbers what changed, or that nothing visible did
   async function sysAsk(text) { if (!text || forwardedOut) return null; track('redesign', { ask: true }); toast('Stardust is changing the draft…', 120000); const snap = sysSnap();
     let r = await api('design/draft/ask', { id: CV.system, text }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return null;
     if (r?.error) { toast(`Not changed: ${r.error}`, 6000); return r; } if (!r.changed) { toast(r.say || 'Nothing changed.', 8000); return r; }
-    const says = [r.say]; let drawn = null; let targets = []; const rounds = [];
+    const says = [r.say]; let drawn = null; let targets = []; const rounds = []; const left = r.check?.left || [];
     for (let round = 1; round <= 2 && r?.changed; round += 1) { sysApply(r); targets = [...targets.filter((t) => !(r.check?.targets || []).some((x) => x.at === t.at)), ...(r.check?.targets || [])];
-      toast(round === 1 ? 'Looking at what changed on the pages…' : 'Looking again…', 120000); await new Promise((ok) => setTimeout(ok, 900)); const m = sysCompare(snap, { targets }); rounds.push(m);
+      toast(round === 1 ? 'Looking at what changed on the pages…' : 'Looking again…', 120000); await new Promise((ok) => setTimeout(ok, 900)); const m = sysCompare(snap, { targets, left: left.filter((l) => !targets.some((t) => t.at === l.at)) }); rounds.push(m);
       const c = await api('design/draft/ask', { id: CV.system, text, checked: m, round }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return null; if (!c || c.error) break;
       drawn = c.drawn || drawn; if (c.changed) { says.push(c.say); r = c; continue; } says.push(c.say); r = { ...c, changed: false }; break; }
     const say = says.filter(Boolean).join(' '); toast(say || 'Changed.', 12000); return { say, drawn, rounds, version: RP.d?.version }; }

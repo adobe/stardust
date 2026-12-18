@@ -54,7 +54,10 @@ export async function askDraft({ llm, d, text, inv = [] }) {
   return { say: a.say, changes: t.changes, calls, dropped: t.problems.length ? [...new Set(t.problems)].slice(0, 8) : [],
     counts: { shown: es.length, cut: given?.cut || 0, overridden: t.overrides.length, byToken: byToken.length, left: left.length, files: new Set(t.overrides.map((o) => o.file)).size },
     // what the overlay measures on the drawn pages: the rules overridden, and the properties they set
-    check: { targets: t.overrides.map((o) => ({ at: o.at, selector: o.selector, media: o.media, props: Object.keys(o.set) })), tokens: [...t.touched] } }; }
+    // (and what it was shown and left as written, where that draws something: the overlay says how many elements each still draws)
+    check: { targets: t.overrides.map((o) => ({ at: o.at, selector: o.selector, media: o.media, props: Object.keys(o.set) })), tokens: [...t.touched],
+      left: left.filter((e) => !NOTHING.test(e.value)).slice(0, 80).map((e) => ({ at: e.at, selector: e.selector, media: e.media })) } }; }
+const NOTHING = /^(none|0|0px|transparent|unset|initial|inherit|normal|auto)$/i;
 
 // What was written, in a sentence after the model's own: how much of what the site writes the change reached
 export function reachSays(c) { if (!c?.shown) return ''; const parts = [c.overridden ? `${plural(c.overridden, 'rule')} overridden in ${plural(c.files, 'stylesheet')}` : '', c.byToken ? `${c.byToken} changed through the tokens` : '', c.left ? `${c.left} left as written` : ''].filter(Boolean);
@@ -65,22 +68,25 @@ export function reachSays(c) { if (!c?.shown) return ''; const parts = [c.overri
 export function drawnRead(m) { const targets = (Array.isArray(m?.targets) ? m.targets : []).slice(0, 400).map((x) => ({ at: Number(x?.at), matched: Number(x?.matched) || 0, changed: Number(x?.changed) || 0, state: !!x?.state, off: !!x?.off })).filter((x) => Number.isInteger(x.at));
   const frames = Number(m?.frames) || 0; const changed = Number(m?.changed) || 0; const seen = targets.filter((x) => !x.state && !x.off && x.matched > 0); const missed = seen.filter((x) => !x.changed);
   const else_ = { n: Number(m?.elsewhere?.n) || 0, by: (Array.isArray(m?.elsewhere?.by) ? m.elsewhere.by : []).slice(0, 8).map((x) => ({ where: clip(x?.where, 60), n: Number(x?.n) || 0 })) };
-  return { frames, changed, targets, seen, missed, elsewhere: else_ }; }
+  // (the declarations the request left as written that the frames draw: [{ at, matched }])
+  const left = (Array.isArray(m?.left) ? m.left : []).slice(0, 80).map((x) => ({ at: Number(x?.at), matched: Number(x?.matched) || 0 })).filter((x) => Number.isInteger(x.at) && x.matched > 0);
+  return { frames, changed, targets, seen, missed, left, elsewhere: else_ }; }
 export function drawnSays(dr, { inv = [] } = {}) { if (!dr.frames) return 'It was not checked on drawn pages (none was drawn here).'; const where = `the ${plural(dr.frames, 'page or block', 'pages and blocks')} drawn here`;
   if (!dr.changed) return `Nothing visible changed on ${where}: the draft is changed, but no element looks different. Say what should look different, or where.`;
   const by = new Map(inv.map((e) => [e.at, e])); const names = (xs) => [...new Set(xs.map((x) => by.get(x.at)?.selector).filter(Boolean))].slice(0, 4).map((s) => clip(s, 50)).join('; ');
   const parts = [`${plural(dr.changed, 'element')} look${dr.changed === 1 ? 's' : ''} different on ${where}`];
   if (dr.seen.length) parts.push(`${dr.seen.length - dr.missed.length} of the ${plural(dr.seen.length, 'overridden rule')} found there changed what they draw${dr.missed.length ? ` (no change from: ${names(dr.missed)}${dr.missed.length > 4 ? '…' : ''})` : ''}`);
   if (dr.elsewhere.n) parts.push(`${dr.elsewhere.n} of the elements changed outside those rules, through the tokens${dr.elsewhere.by.length ? ` (${dr.elsewhere.by.slice(0, 5).map((x) => `${x.where} ${x.n}`).join(', ')})` : ''}`);
+  if (dr.left.length) parts.push(`${plural(dr.left.length, 'declaration')} it touches ${dr.left.length === 1 ? 'is' : 'are'} left as written and drawn there (${names(dr.left)}${dr.left.length > 4 ? '…' : ''})`);
   return `${parts.join('; ')}.`; }
 
 // The one more round, after drawing: the overrides that drew no change, with what those stylesheets still write for the same properties.
 // { say, changes, check, counts } (changes may be none: what is left is right), or { error }
-export async function fixDraft({ llm, d, text, inv, dr, did = [] }) { const by = new Map(inv.map((e) => [e.at, e])); const missed = dr.missed.map((x) => by.get(x.at)).filter(Boolean); if (!missed.length) return { say: '', changes: [], check: { targets: [], tokens: [] }, calls: 0 };
-  const done = new Set(did); const props = new Set(missed.map((e) => e.group)); const files = new Set(missed.map((e) => e.file));
-  const near = inv.filter((e) => files.has(e.file) && props.has(e.group) && !done.has(e.at)).slice(0, 220); const shown = new Set([...near.map((e) => e.at), ...missed.map((e) => e.at)]);
+export async function fixDraft({ llm, d, text, inv, dr, did = [] }) { const by = new Map(inv.map((e) => [e.at, e])); const missed = dr.missed.map((x) => by.get(x.at)).filter(Boolean); const leftDrawn = (dr.left || []).map((x) => ({ e: by.get(x.at), n: x.matched })).filter((x) => x.e); if (!missed.length && !leftDrawn.length) return { say: '', changes: [], check: { targets: [], tokens: [] }, calls: 0 };
+  const done = new Set([...did, ...leftDrawn.map((x) => x.e.at)]); const props = new Set(missed.map((e) => e.group)); const files = new Set(missed.map((e) => e.file));
+  const near = inv.filter((e) => files.has(e.file) && props.has(e.group) && !done.has(e.at)).slice(0, 220); const shown = new Set([...near.map((e) => e.at), ...missed.map((e) => e.at), ...leftDrawn.map((x) => x.e.at)]);
   const line = (e) => `#${e.at} ${e.file}${e.media ? ` | ${e.media}` : ''} | ${e.selector} | ${e.prop}: ${e.value}`;
-  const messages = [{ role: 'user', content: [...askContent(d, text, ''), { type: 'text', text: `Your change is written into the draft (above, as it is now) and was drawn on the site's pages. These overrides drew no visible change on the elements they match, so another rule of the site still draws them:\n${missed.map(line).join('\n')}\n\nThe other declarations those stylesheets write for the same properties, not overridden yet:\n${near.map(line).join('\n') || '(none)'}\n\nAnswer what is still needed for the request to show there (say, overrides by number; a token only if one is missing), or {"say":"<why what is left is right>","changes":[]} if nothing is.` }] }];
+  const messages = [{ role: 'user', content: [...askContent(d, text, ''), { type: 'text', text: `Your change is written into the draft (above, as it is now) and was drawn on the site's pages.${missed.length ? ` These overrides drew no visible change on the elements they match, so another rule of the site still draws them:\n${missed.map(line).join('\n')}\n\nThe other declarations those stylesheets write for the same properties, not overridden yet:\n${near.map(line).join('\n') || '(none)'}` : ''}${leftDrawn.length ? `\n\nThese declarations you were shown and left as written are drawn on the pages (how many elements each matches): the request said where it applies, so override each one it applies to.\n${leftDrawn.map((x) => `${line(x.e)}   (${x.n} element${x.n === 1 ? '' : 's'})`).join('\n')}` : ''}\n\nAnswer what is still needed for the request to show there (say, overrides by number; a token only if one is missing), or {"say":"<why what is left is right>","changes":[]} if nothing is.` }] }];
   let a; try { a = askAnswerOf(await llm(messages)); } catch (e) { return { error: clip(e?.message || e, 200) }; } if (a.error) return a; const t = taken(d, inv, a, shown);
   return { say: a.say, changes: t.changes, calls: 1, counts: { overridden: t.overrides.length }, check: { targets: t.overrides.map((o) => ({ at: o.at, selector: o.selector, media: o.media, props: Object.keys(o.set) })), tokens: [...t.touched] } }; }
 export { SYSTEM_ASK };
