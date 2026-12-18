@@ -22,6 +22,8 @@
 // A site's memory is kept per repository for an Edge Delivery page (every branch and host of it), else per the page's site (optel.mjs).
 import { edsOf } from './eds-url.mjs';
 import { siteOf } from './optel.mjs';
+import { statedOf, scopeWords, promoted } from './prefs.mjs';
+export { promoted };
 
 export const ITEM_KINDS = ['preference', 'ruled-out', 'rule'];
 // how long the answer GitHub gave holds for changing the site's memory and sharing records; a token sent again sooner is not asked about
@@ -101,13 +103,14 @@ export function itemOf(x) {
     status: x.kind === 'rule' && design ? 'proposed' : 'kept', design, edited: x.edited?.owner ? { ...who(x.edited), at: line(x.edited.at, 40) } : undefined }).filter(([, v]) => v !== undefined));
 }
 
-// A person's own preferences and things ruled out on the site, from their records (newest first, each once): what they may promote
+// A person's own preferences and things ruled out on the site, from their records (newest first): what they may promote. Each is kept
+// at the scope of the request it was said in (prefs.mjs: the block it was about, else its page; the whole site only in their own words),
+// said in `where`; the same thing said again in that scope is one item, with its count and the other wordings (`same`: edited or
+// forgotten with it)
 export function ownPrefs(records, items = []) {
-  const there = new Set((items || []).map((i) => norm(i.says))); const seen = new Set(); const out = [];
-  for (const r of [...(records || [])].sort((a, b) => String(b.at).localeCompare(String(a.at)))) {
-    for (const [kind, list] of [['preference', r?.prefs], ['ruled-out', r?.ruledOut]]) for (const says of Array.isArray(list) ? list : []) { const k = `${kind}:${norm(says)}`; if (!norm(says) || seen.has(k)) continue; seen.add(k);
-      out.push({ kind, says: line(says, 300), record: r.id, ...(r.scope?.path ? { path: r.scope.path } : {}), at: r.at || '', ...(there.has(norm(says)) ? { site: true } : {}) }); } }
-  return out.slice(0, 60);
+  const there = new Set((items || []).map((i) => norm(i.says)));
+  return statedOf(records).slice(0, 60).map((x) => ({ kind: x.kind, says: x.says, record: x.record, ...(x.path ? { path: x.path } : {}), at: x.at, scope: x.scope, where: scopeWords(x.scope, { you: true }), count: x.count, same: x.same,
+    ...(there.has(norm(x.says)) || there.has(norm(promoted(x.says, x.scope))) ? { site: true } : {}) }));
 }
 // is this one of the person's own (the words they stated, in a record of theirs)?
 export const isOwn = (records, { record, kind, says }) => { const r = (records || []).find((x) => x?.id === record); if (!r) return false;

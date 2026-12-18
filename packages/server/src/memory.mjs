@@ -19,6 +19,7 @@
 //   site       the other pages of the same site (OpTel's domain, so copies of a page count as the site) the memory has seen for
 //              this person (memorydb.mjs sitePages): their preferences, and what was decided on the same block, with its CSS (siteLedger)
 import { params } from './models.mjs';
+import { GENERAL } from './prefs.mjs';
 import { words } from './text.mjs';
 
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
@@ -35,7 +36,7 @@ Answer with JSON only:
  "prefs":["at most 12 words each: a preference the designer stated that would hold beyond this element (e.g. no sticky bars on phones)"],
  "open":"at most 15 words: what the designer still wants and has not got, or empty"}
 
-Rules: one entry in changes per proposal listed, in order. Only the designer's own words make ruledOut and prefs; never infer a preference from a change they merely kept. Keep their scope exactly: a rule they gave for phones stays a rule for phones, one about this section stays about this section. Empty lists when there is nothing.`;
+Rules: one entry in changes per proposal listed, in order. Only the designer's own words make ruledOut and prefs; never infer a preference from a change they merely kept. Keep their scope exactly: a rule they gave for phones stays a rule for phones, one about this section stays about this section. What they say here is kept for the part this comment is about: when their own words say it holds wider (on every page, across the site, everywhere), keep those words in the entry; never add such words yourself. Say a thing once: not as a preference and again as something ruled out. Empty lists when there is nothing.`;
 
 // the thread as the memory reads it: who said what, each change with its id, status and CSS
 export function threadText(t, used) {
@@ -66,8 +67,11 @@ export async function remember(ctx, { keep, thread: t, views }) {
 }
 
 // The other comments on the page, newest last, as the reply's context. Empty when the designer has done nothing elsewhere.
-export function ledger({ threads, decisions = {}, views, current }) {
-  const status = statusOf(views);
+// (a preference is told where it holds, prefs.mjs: one stated in a comment on a block is that block's, so another block's comment is not
+// told it, unless the designer's own words said every page; blocks: for a request about the whole page, the blocks it touches)
+export function ledger({ threads, decisions = {}, views, current, blocks = null }) {
+  const status = statusOf(views); const mine = threads.find((t) => t.id === current)?.block || decisions[current]?.block || null;
+  const holds = (b, p) => GENERAL.test(p) || !b || (current ? b === mine : !blocks || blocks.includes(b));
   const last = (t) => t.entries[t.entries.length - 1]?.at || t.createdAt || '';
   const worked = threads.filter((t) => t.id !== current && t.entries.some((e) => e.author === 'designer' || e.proposal)).sort((a, b) => last(a).localeCompare(last(b))).slice(-20);
   const lines = []; const prefs = new Set();
@@ -79,12 +83,12 @@ export function ledger({ threads, decisions = {}, views, current }) {
       lines.push(`  · ${status(pr)}: ${c?.what || words(pr.note || e.text, 18)}${c?.intent ? ` (why: ${c.intent})` : ''}${reachText(pr) ? ` (${reachText(pr)})` : ''}`); }
     for (const x of rec?.ruledOut || []) lines.push(`  · ruled out: ${x}`);
     if (rec?.open) lines.push(`  · still wants: ${rec.open}`);
-    for (const p of rec?.prefs || []) prefs.add(p); }
+    for (const p of rec?.prefs || []) if (holds(t.block || rec?.block || null, p)) prefs.add(p); }
   // preferences stated in this thread count too, though its own words are already in the message
   for (const p of decisions[current]?.prefs || []) prefs.add(p);
   if (!lines.length && !prefs.size) return '';
   return [lines.length ? `Elsewhere on this page, the designer's other comments (oldest first):\n${lines.join('\n')}` : '',
-    prefs.size ? `Preferences the designer has stated on this page:\n${[...prefs].map((p) => `- ${p}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
+    prefs.size ? `Preferences the designer has stated that hold here${mine ? ` (for the ${mine} block, or for every page in their own words)` : ''}:\n${[...prefs].map((p) => `- ${p}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
 }
 
 // The other pages of the site, for this thread: what was decided on the same block (with its CSS: the way to bring it here exactly),
@@ -93,7 +97,7 @@ export function siteLedger({ pages, block, site, max = 12 }) {
   const same = [], other = [], prefs = new Set();
   for (const pg of pages) { const status = statusOf(pg.views);
     for (const t of pg.threads || []) { const rec = pg.decisions?.[t.id]; const b = t.block || rec?.block || null; const byId = Object.fromEntries((rec?.changes || []).map((c) => [c.proposal, c]));
-      for (const p of rec?.prefs || []) prefs.add(p);
+      for (const p of rec?.prefs || []) if (GENERAL.test(p) || (block && b === block)) prefs.add(p); // (the same block's, or said for every page: prefs.mjs)
       const at = `${pg.name}, ${rec?.target || t.label || t.title || 'part of the page'}${b ? ` (block ${b})` : ''}`; const mine = !!(block && b === block);
       // a change made for every page (a block's code, the shared styles) is listed from the site's own store (siteChangesText), not here
       for (const e of t.entries) { const pr = e.proposal; if (!pr || pr.reach) continue; const st = status(pr); if (!mine && st === 'tried, then hidden') continue; const c = byId[pr.id];
@@ -104,7 +108,7 @@ export function siteLedger({ pages, block, site, max = 12 }) {
   if (!same.length && !rest.length && !prefs.size) return '';
   return [same.length ? `On other pages of this site (${site}), the same block as this element (${block}):\n${same.slice(0, max).join('\n')}` : '',
     rest.length ? `Other changes the designer made on other pages of this site (newest first):\n${rest.join('\n')}` : '',
-    prefs.size ? `Preferences the designer has stated on other pages of this site:\n${[...prefs].map((p) => `- ${p}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
+    prefs.size ? `Preferences the designer has stated on other pages of this site that hold here (for ${block ? `the ${block} block, or for ` : ''}every page in their own words):\n${[...prefs].map((p) => `- ${p}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
 }
 
 // The changes made for every page of the site from other pages (the site's store, handlers.mjs siteChanges), as the reply's context: they are
