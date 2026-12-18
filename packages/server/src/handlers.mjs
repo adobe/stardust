@@ -430,7 +430,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       else { const d = directionArgs(args, { seen, of: cur?.direction?.of || doc.made?.direction?.of || seen }); if (d.error) return { text: `${d.error} Nothing was made.` }; asDirection = { of: d.of, slug: d.slug, title: clip(args.title, 60).trim() }; kind = 'block'; args = d.args; } }
     // (the block a look is added to: the canvas's own, by its name; in a thread that also made directions of it, never the last of those)
     let asLook = null; if (kind === 'look' && doc.newBlock) { const live = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy);
-      const cur = (doc.made?.name ? live.filter((e) => e.proposal.block.name === doc.made.name).at(-1)?.proposal : null) || live.filter((e) => !e.proposal.block.direction && !e.proposal.block.spun).at(-1)?.proposal || (doc.made ? { block: doc.made, ops: [{ op: 'style', css: doc.made.css || '' }] } : null);
+      const cur = (doc.made?.name ? live.filter((e) => e.proposal.block.name === doc.made.name).at(-1)?.proposal : null) || (doc.made ? { block: doc.made, ops: [{ op: 'style', css: doc.made.css || '' }] } : null) || live.filter((e) => !e.proposal.block.direction && !e.proposal.block.spun).at(-1)?.proposal;
       if (!cur) return { text: 'There is no block here yet: make it first with make_block.' }; const b = cur.block; const cls = String(args.class || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
       if (!/^[a-z]/.test(cls) || cls === b.name || cls === 'default') return { text: `The look needs a class of its own: lowercase words joined by hyphens, not ${b.name} or default.` };
       const esc = (x) => x.replace(/[-.]/g, (m) => `\\${m}`); const base = (cur.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n').replace(new RegExp(`\\n?/\\* look: ${esc(cls)} \\*/[\\s\\S]*?(?=\\n?/\\* look: |$)`), '');
@@ -712,8 +712,12 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const ds = await o.dsP;
     // the block made so far: this thread's, else the one the canvas is on (made in another thread, kept in the site's list)
     const asked = typeof body.reach.newBlock.name === 'string' && /^[a-z0-9-]{1,60}$/.test(body.reach.newBlock.name) ? body.reach.newBlock.name : null;
-    let cur = [...t.entries].reverse().find((e) => e.proposal?.block && !e.proposal.replacedBy)?.proposal;
+    // (a thread can hold several blocks, FEEDBACK F40: the block and the directions made from it. The one asked about is the one named;
+    // with no name, or a name of before a revision renamed it, the thread's own block, never the last direction made)
+    const liveB = t.entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy);
+    let cur = (asked ? liveB.filter((e) => e.proposal.block.name === asked).at(-1) : null)?.proposal;
     if (!cur && asked) { const c = (await siteChanges(ctx, body.url)).filter((x) => x.block?.name === asked && x.shown !== false).at(-1); if (c) cur = { id: c.proposalId, block: c.block, ops: c.ops }; }
+    if (!cur) cur = (liveB.filter((e) => !e.proposal.block.direction && !e.proposal.block.spun).at(-1) || liveB.at(-1))?.proposal;
     const blocks = [...new Set((Array.isArray(body.reach.newBlock.blocks) ? body.reach.newBlock.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)))].slice(0, 300);
     const made = cur ? { ...cur.block, id: cur.id, css: (cur.ops || []).filter((x) => x.op === 'style').map((x) => x.css).join('\n') } : null;
     const forT = typeof body.reach.newBlock.for === 'string' && /^t_[a-z0-9]{1,40}$/.test(body.reach.newBlock.for) ? body.reach.newBlock.for : (made?.for || null); // the page thread it was asked from
