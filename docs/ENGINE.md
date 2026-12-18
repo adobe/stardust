@@ -36,7 +36,13 @@ or attachments, and the repair round after the page check, still take the one-ca
   agent once (below 98%); the page is written either way and a second `make_page` takes its place. What was left out is kept with
   the page as data (`newPage.checks`: links not kept, parts not placed, placeholders, images not used, files longer than is read,
   and `lines`, the same as titled lists), which the dialog and the thread show in full; the agent's own sentence stays short. A new
-  page's content files reach the agent whole (`pack`'s `textMax`), where other outputs get a file's first 30,000 characters. Writing it (DA, its
+  page's content files reach the agent whole (`pack`'s `textMax`), where other outputs get a file's first 30,000 characters. A page
+  may use a block another draft made and the site's code does not have yet (the dialog sends the ones made in Stardust): the creator
+  is told (`newPage.earlier`, first among the lists), `page/draft` gives that block's code with the page's own new blocks (from the
+  site's list of changes; `missing` names a block whose draft is gone), and a save writes the blocks' code before the document: a
+  page is never written with a block the site lacks (no GitHub token, or a missing block: nothing is written, and why is said).
+  A test server can keep pages out of a run's reach (`SL_TEST_HIDE=1`, the paths in its store under `test:hidden`), for
+  measurements that rebuild a page from its own text. Writing it (DA, its
   images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
   is not on the site yet draws it live with its module.
 - **Page variants** (the menu's "Variants of this page", `?sl-variants`): the page canvas. First the data view (`signals.mjs`, read by the
