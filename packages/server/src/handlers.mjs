@@ -346,7 +346,7 @@ export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') re
 // changes the draft alone, and says so).
 const SITE_INV = new Map();
 export async function siteInventory(ctx, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const had = SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) return had.inv;
-  const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set([...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])];
+  const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set(['header', 'footer', ...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])]; // (the header and the footer are blocks of every page, though no page's content names them)
   const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value); return inv; }
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
