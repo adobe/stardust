@@ -39,5 +39,5 @@ async function open(url, dev) { const el = document.createElement('iframe'); con
 
 const port = chrome.runtime.connect({ name: 'sl-see' });
 port.onMessage.addListener(async (m) => { if (!m?.job) return;
-  try { port.postMessage({ done: await runSee(m.job, { open, progress: (text) => port.postMessage({ progress: text }) }) }); }
+  try { port.postMessage({ done: await runSee(m.job, { open, parallel: true, progress: (text) => port.postMessage({ progress: text }) }) }); }
   catch (e) { port.postMessage({ done: e?.blocked ? { blocked: String(e.message), refused: !!e.refused } : { error: String(e?.message || e).slice(0, 300) } }); } });

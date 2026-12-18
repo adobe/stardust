@@ -37,7 +37,23 @@ when there is none), for the new-block board and for a new page's blocks alike.
 
 One GitHub call resolves `design/` at the branch to its tree SHA, which also proves the token can read the repository. The parsed
 pack is cached under that SHA (`design:<source>@<sha>`, `packages/server/src/design.mjs`), so a second call reads the files only
-when the folder changed. A token GitHub refuses, or one that cannot see the repository, is said once in the overlay.
+when the folder changed.
+
+**When the repository cannot be read with the token that came** (GitHub refuses the token, does not show it the repository, or does not
+answer), nothing stops: Stardust follows the design system it has without that token, the repository's own first (`designOf`,
+`sourceFor`'s `instead`):
+
+1. what the creator's browser last read from the repository (kept a week);
+2. what was last read here with a token that worked (`designlast:<site>@<ref>` points at that pack);
+3. the one uploaded for the site;
+4. the repository as anyone reads it, when it is public and the token was refused (GitHub's REST trees and raw files, no token).
+
+The read then says `instead: { code, of }`, and `designNote` puts it in words that say what was checked: the token, never the person's
+account ("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust follows the design system
+as it was last read from the repository. Replace the token in the extension's options (GitHub: Replace)."). A run's `design` event
+carries that `note`, its thread keeps it, the Design system dialog shows it, and the overlay offers **Use another token**, which opens
+the extension's options at their GitHub part. With nothing kept anywhere, what is made is made without the design system and says so.
+Only a run asked to require the design system (`requireDesign`) stops for it.
 
 ## What the model gets
 

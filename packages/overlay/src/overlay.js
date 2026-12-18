@@ -217,7 +217,9 @@
     if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); if (c.error) return { error: c.error, code: c.code || '' };
     return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
-  let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null); return designP; };
+  let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null);
+    designP.then((r) => { if (r?.state === 'error' && (r.code === 'token' || r.code === 'repo')) dsSay({ state: 'error', code: r.code, note: `${r.code === 'token' ? 'GitHub does not accept the GitHub token the extension has (it has expired or was revoked)' : "The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation, or it is limited to other repositories)"}: the site's design system is not read afresh, and Stardust follows what it read before, if anything. Replace the token in the extension's options (GitHub: Replace).` }); });
+    return designP; };
   const designReady = () => Promise.race([designRead(), pause(15000)]);
   const viaBridge = (url, init, stream, onEvent, binary, capture) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve, onEvent }; window.postMessage({ __sl: 'req', id, url, init, stream, binary: !!binary, capture: !!capture }, '*'); });
   // the screen as the designer sees it now, for Stardust (extension only): our own UI hidden for the instant, scaled to ≤1568 px
@@ -712,7 +714,7 @@
 .xmem .it .say{grid-column:1;grid-row:1}.xmem .it .sub{grid-column:1;grid-row:2}.xmem .it .acts{display:flex;gap:2px;align-items:center;align-self:center;grid-row:1 / span 2;grid-column:2}.xmem .it .sub a{color:var(--sl-link)}
 .xmem .it .acts button{border:0;background:transparent;color:var(--sl-muted);font:600 12px/1 inherit;cursor:pointer;padding:6px 6px;border-radius:6px}.xmem .it .acts button:hover{color:var(--sl-fg);background:var(--sl-hover)}.xmem .it .acts button:disabled{opacity:.45;cursor:default}
 .xmem .it .acts button.ask{color:var(--sl-fg)}.xmem details{border-bottom:0}.xmem details li{padding:3px 0;color:var(--sl-muted);line-height:1.4}.xmem details ul{margin:6px 0 0;padding:0;list-style:none}
-.xmem .ft .note{font-size:12px;color:var(--sl-muted);line-height:1.4;max-width:420px}
+.xmem .ft .note{font-size:12px;color:var(--sl-muted);line-height:1.4;max-width:420px}.xmem .ft button{white-space:nowrap;flex:none}
 .xmem .it.dim .say,.xmem .it.dim .sub{opacity:.6}.xmem .all{display:flex;gap:4px;padding:10px 12px;flex-wrap:wrap}.xmem .all button{border:0;background:transparent;color:var(--sl-muted);font:600 12px/1 inherit;cursor:pointer;padding:6px;border-radius:6px}.xmem .all button:hover,.xmem .all button.ask{color:var(--sl-fg);background:var(--sl-hover)}
 .xmem .q{padding:12px 16px 4px;border-bottom:1px solid var(--sl-line)}.xmem .q p{margin:0 0 8px;font-size:14px;line-height:1.45}.xmem .q .opt{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;border:0;border-top:1px solid var(--sl-line);background:transparent;color:var(--sl-fg);font:600 13px/1.4 inherit;padding:8px 0;cursor:pointer}
 .xmem .q .opt::before{content:"";width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--sl-muted);flex:none;align-self:center}.xmem .q .opt.likely::before{background:var(--sl-gold);box-shadow:none}.xmem .q .opt small{font-weight:400;font-size:12px;color:var(--sl-muted)}.xmem .q .opt:hover{background:var(--sl-hover)}
@@ -773,6 +775,7 @@
 .npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
 .npdlg .np-log{margin:0;padding:0;list-style:none;color:var(--sl-muted);font-size:12px;display:flex;flex-direction:column;gap:3px;max-height:min(240px,30vh);overflow-y:auto;flex:none}.npdlg .np-log b{color:var(--sl-fg);font-weight:500}
 .npdlg .np-done a{color:var(--sl-accent);font-weight:600}
+.np-ck{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--sl-muted)}.np-ck summary,.np-ck .np-ck-t{color:var(--sl-fg);font-weight:600;cursor:default}.np-ck summary{cursor:pointer}.np-ck ul{margin:3px 0 0;padding:0 0 0 16px;list-style:disc}.np-ck li{overflow-wrap:anywhere}
 .npdlg .np-redesign{border-top:1px solid var(--sl-bar-line);padding-top:12px;display:flex;flex-direction:column;gap:8px}.npdlg .np-drafts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.npdlg .np-drafts>li{padding:8px 0;border-bottom:1px solid var(--sl-bar-line);display:flex;flex-direction:column;gap:6px}
 .npdlg .np-drafts>li>div:first-child{display:flex;flex-direction:column;gap:2px}.npdlg .np-drafts .np-acts{justify-content:flex-start;flex-wrap:wrap}
 .np-prompt{display:flex;flex-direction:column;gap:6px}
@@ -1046,7 +1049,7 @@
   // while its page is the same (zooming moves and scales it, never loads it again). A page on this site's own address is measured to its full
   // height, its screen-height units held at this screen's (a hero "as tall as the screen" stays so, not as tall as the whole frame); a page
   // on another address (a branch of its own) shows its first screen only.
-  const pvW = (dev = PV.force || 'desktop') => (dev === 'phone' ? 390 : PV.pageW || 1440); const pvVh = (dev = PV.force || 'desktop') => (dev === 'phone' ? 844 : PV.vh || 900);
+  const pvW = (dev = PV.force || 'desktop') => (dev === 'phone' ? 390 : PV.gating ? 1440 : PV.pageW || 1440); const pvVh = (dev = PV.force || 'desktop') => (dev === 'phone' ? 844 : PV.vh || 900);
   const pvDevOf = (el) => PV.force || bdDev(el?.dataset?.node || '');
   const pvSrc = (f) => (PV.bust && !f.original ? `${f.url}${f.url.includes('?') ? '&' : '?'}r=${PV.bust}` : f.url);
   function pvZoom(el = PV.els?.get('original')) { const box = el?.querySelector('.box'); return box ? (box.getBoundingClientRect().width || 1) / pvW(pvDevOf(el)) : 1; }
@@ -1472,7 +1475,7 @@
   async function pvRun({ text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null, intents = null, only = null, audience = '' }) { if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     const kn = PV.know?.() || { context: '', refs: [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
     const n = told || pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = told_out === 'changed-page' && !base ? 'changed-page' : 'variants';
-    PV.running = true; PV.checking = false; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
+    PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; const say = pvRunPanel(text); cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
     const pageMeta = pageMetaNow(); // the server keeps how the site draws the page
@@ -1496,7 +1499,7 @@
         else if (ev.type === 'tool') say(esc(ev.label));
         else if (ev.type === 'result') { entries.push(ev.entry); if (ev.entry.variant) { const vv = ev.entry.variant; pvDraft(vv.callId, vv.slug, vv.plan || '', true); say(`Variant <b>${esc(vv.slug)}</b>: ${esc(vv.intent)}`); const pl = PV.planned.find((v) => v.callId && v.callId === vv.callId) || PV.planned.find((v) => v.slug === vv.slug); if (pl) pl.state = 'made'; else PV.planned.push({ slug: vv.slug, title: vv.title, for: vv.audience, what: vv.intent, state: 'made' }); pvFrames(); }
           else if (ev.entry.proposal?.block) { const pr = ev.entry.proposal; PV.made.blocks.set(pr.block.name, { name: pr.block.name, js: pr.block.js || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') }); say(`New block <b>${esc(pr.block.name)}</b>${pr.block.note ? `: ${esc(pr.block.note)}` : ''}`); } else say(esc(ev.entry.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')); }
-        else if (ev.type === 'design') { if (ev.state === 'no-source') say("<b>The site's design system could not be read</b>: add your GitHub token in the extension's options, or upload design/. These variants are made without it."); else if (ev.state === 'read') say(`Following the site's design system (${esc(ev.sha || 'design/')})`); }
+        else if (ev.type === 'design') { if (ev.note) { if (PV.dsNote !== ev.note) { PV.dsNote = ev.note; say(esc(ev.note)); } } /* (said once a run, however often the run reads it) */ else if (ev.state === 'no-source') say("<b>The site's design system could not be read</b>: no GitHub token was given. Add one in the extension's options (GitHub), or upload design/. These variants are made without it."); else if (ev.state === 'read') say(`Following the site's design system (${esc(ev.sha || 'design/')})`); }
         else if (ev.type === 'set') set = ev.set; else if (ev.type === 'error') failed = ev.message; });
       if (forwardedOut) return; if (!set?.variants.length) { PV.planned = []; say(failed ? `It stopped: ${esc(failed)}` : 'No variant was made.'); return; }
       // drafts: nothing is written to DA; each is drawn on the original page in its node, from its document. Saved on request (Save to DA)
@@ -1689,9 +1692,11 @@
   // <see-frame>
   const PV_HARD = /text drawn over other text|is covered by .* drawn over it|cannot be seen|spills \d+px out sideways|was not decorated/;
   // </see-frame>
-  async function pvAtDevice(dev, fn) { const was = PV.force; const all = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])]; const moves = all.some((el) => (was || bdDev(el.dataset.node || '')) !== dev);
-    if (moves) { PV.force = dev; pvDevice(); await pause(3500); }
-    try { return await fn(); } finally { if (moves) { PV.force = was; pvDevice(); await pause(3000); } } }
+  // (gate: the frames are measured at the widths the hidden frames use, 1440 and 390 px, so what the gate says does not depend on how wide
+  // the person's window is; the board's own desktop frames are as wide as the window)
+  async function pvAtDevice(dev, fn, gate = false) { const was = PV.force; const all = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])]; const moves = all.some((el) => (was || bdDev(el.dataset.node || '')) !== dev) || (gate && dev === 'desktop' && (PV.pageW || 1440) !== 1440);
+    if (moves) { PV.force = dev; PV.gating = gate; pvDevice(); await pause(3500); }
+    try { return await fn(); } finally { if (moves) { PV.force = was; PV.gating = false; pvDevice(); await pause(3000); } } }
   // <see-frame>
   // does a look change what is on screen? its class taken off and put back, the block's elements compared (on the device it is for)
   function pvLookShows(el, cls) { const win = el.ownerDocument.defaultView; const els = [el, ...el.querySelectorAll('*')].slice(0, 80);
@@ -1800,7 +1805,7 @@
     // and they are checked on the board's own frames as before (each frame taking each width in turn)
     const seen = route === 'board' ? null : await pvSee(await pvSeeJob(st, vs, { gate: true }).catch(() => null)); const hidden = !!seen?.gate && !vs.some((v) => ['desktop', 'phone'].some((dev) => !seen.gate[dev]?.[v.slug] || seen.gate[dev][v.slug].undrawn));
     if (hidden) { for (const dev of ['desktop', 'phone']) for (const v of vs) pvGateMerge(bad, shows, v, st.made, seen.gate[dev][v.slug]); }
-    else { await pvSettled(); await pause(2500); for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, async () => pvGateAt(dev, vs, st.made, bad, shows, pvBaseKey(st))); }
+    else { await pvSettled(); await pause(2500); for (const dev of ['desktop', 'phone']) await pvAtDevice(dev, async () => pvGateAt(dev, vs, st.made, bad, shows, pvBaseKey(st)), true); }
     for (const [k, seen] of shows) if (!seen) { const [slug, block, cls] = k.split(' '); const it = bad.get(slug); const l = (st.made?.looks || []).find((x) => x.block === block && x.class === cls); if (it && l && !it.looks.has(`${block} ${cls}`)) { it.looks.set(`${block} ${cls}`, l); it.why.push(`the ${cls} look of ${block} changes nothing on screen`); } }
     const reverts = [...bad.entries()].map(([slug, it]) => ({ slug, looks: [...it.looks.values()].map(({ block, class: cls }) => ({ block, class: cls })), blocks: [...it.blocks], sections: [...it.sections], why: it.why })).filter((r) => r.looks.length || r.blocks.length || r.sections.length);
     const undrawn = [...bad.entries()].filter(([, it]) => it.undrawn).map(([slug]) => slug); const why = Object.fromEntries([...bad.entries()].filter(([, it]) => it.undrawn).map(([slug, it]) => [slug, it.undrawnWhy || '']));
@@ -1863,8 +1868,8 @@
     const close = () => { d.remove(); XR.ds = null; }; xl.append(d);
     const draw = async (note = '') => { d.innerHTML = '<h2>Design system</h2><p class="np-note">Reading it…</p>'; await designReady(); const st = await api('design/state', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !XR.ds) return;
       const when = (x) => { try { return new Date(x).toLocaleDateString(); } catch { return ''; } };
-      const what = st.error ? `It could not be read: ${esc(st.error)}` : st.state === 'read' ? `Stardust follows <b>${esc(st.name || 'its design system')}</b>${st.from === 'upload' ? ', uploaded for this site' : st.from === 'repo' ? ", from the site's repository" : st.from === 'browser' ? ", from the site's repository (read by the extension)" : ''}: ${st.tokens} tokens, ${st.contracts} block contracts.`
-        : st.state === 'no-source' ? "None yet: the site's repository cannot be read without your GitHub token (the extension's options), and none was uploaded." : st.state === 'none' ? 'None: the site has no design/ folder, and none was uploaded.' : `It could not be read (${esc(st.state)}).`;
+      const what = st.error ? `It could not be read: ${esc(st.error)}` : st.state === 'read' ? `Stardust follows <b>${esc(st.name || 'its design system')}</b>${st.from === 'upload' ? ', uploaded for this site' : st.from === 'repo' ? ", from the site's repository" : st.from === 'browser' ? ", from the site's repository (read by the extension)" : st.from === 'kept' ? ", as last read from the site's repository" : st.from === 'public' ? ", from the site's public repository" : ''}: ${st.tokens} tokens, ${st.contracts} block contracts.${st.note ? ` ${esc(st.note)}` : ''}`
+        : st.state === 'no-source' ? "None yet: no GitHub token was given to read the site's repository with (the extension's options, GitHub), and none was uploaded." : st.state === 'none' ? 'None: the site has no design/ folder, and none was uploaded.' : st.note ? esc(st.note) : `It could not be read (${esc(st.state)}).`;
       d.innerHTML = `<h2>Design system</h2><p>${what}</p>${st.upload ? `<p class="np-note">Uploaded by ${esc(st.upload.by)} on ${esc(when(st.upload.at))}: ${st.upload.files} files. Everyone working on ${esc(st.site || 'this site')} in Stardust gets it${st.from === 'repo' ? ", but the site's own repository comes first" : ''}.</p>` : ''}${note ? `<p class="np-note">${note}</p>` : ''}
         <p class="np-note">Upload a design/ folder (DESIGN.md, PRODUCT.md, tokens/, components/) to have Stardust follow it on ${esc(st.site || 'this site')}, for everyone working on it.</p>
         <div class="np-acts">${st.upload ? '<button type="button" data-ds="remove">Remove the uploaded one</button>' : ''}<span class="sp"></span><button type="button" data-ds="close">Close</button><button type="button" class="go" data-ds="pick">Upload a design/ folder</button></div><input type="file" webkitdirectory multiple hidden>
@@ -1889,9 +1894,19 @@
   let accessP = null; const memAccess = (again = false) => { if (!accessP || again) accessP = api('memory/site/access', {}).catch(() => null); return accessP; };
   const memWho = (who) => (who?.owner && who.owner === MEM.data?.me ? 'you' : who?.name ? esc(who.name) : 'someone with access');
   const memDay = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } };
-  const memAccessLine = (a, repo) => (!repo ? 'This page is not on a site with a GitHub repository: what is agreed for it is read here, not changed.'
-    : a?.has ? `You can change the site's memory: you can push to ${esc(repo)}.` : a?.why === 'no-push' ? `Your GitHub account cannot push to ${esc(repo)}: you see the site's memory and change only yours.`
-      : a?.why === 'expired' ? `Your access to ${esc(repo)} is checked again when Stardust opens on the page.` : `Only people with GitHub access to ${esc(repo)} change the site's memory. With a GitHub token in the extension that can push to it, you can too.`);
+  // who may change the site's memory, in the server's words: what GitHub answered about the token the extension has (never about the
+  // person's account: a person who can push may hold a token that cannot); a server from before says less, in the same spirit
+  const memAccessLine = (a, repo) => (a?.says ? esc(a.says) : !repo ? 'This page is not on a site with a GitHub repository: what is agreed for it is read here, not changed.'
+    : a?.has ? `You can change the site's memory: the GitHub token the extension has can push to ${esc(repo)}.` : a?.why === 'no-push' ? `The GitHub token the extension has cannot push to ${esc(repo)}: it may not be authorised for the organisation, or it is limited to other repositories. You see the site's memory and change only yours.`
+      : a?.why === 'expired' ? `The GitHub token's access to ${esc(repo)} is checked again when Stardust opens on the page.` : `No GitHub token given: people whose token can push to ${esc(repo)} change the site's memory.`);
+  // the way out of a token that cannot (or of none): the extension's options at its GitHub part, where a token is replaced or given. Only
+  // with the extension (the token is the extension's); the check is asked again when the person comes back to this tab
+  const tokenFixOf = (a) => (!BR || !a || a.has ? null : a.fix === 'replace' || (!a.fix && ['no-push', 'not-visible', 'token-refused', 'token-no'].includes(a.why)) ? 'Use another token' : a.fix === 'add' ? 'Give a token' : null);
+  let tokenAsked = false;
+  async function tokenFix() { const r = await bridgeReq({ github: true }); if (forwardedOut) return; track('token', { fix: true, ok: !r?.error });
+    if (r?.error) { toast("The extension's options could not be opened from here: right-click the Stardust icon, Options, then GitHub.", 7000); return; } tokenAsked = true; }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || !tokenAsked || forwardedOut) return; tokenAsked = false; designAt = 0; DS_SAID.clear();
+    memAccess(true).then(() => { if (MEM.el) memLoad(); }); });
   async function memOpen() { if (forwardedOut) return; memClose(); const d = document.createElement('div'); d.className = 'xdef xmem'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'What Stardust remembers'); d.dataset.slChrome = '';
     MEM.el = d; xl.append(d); d.innerHTML = `<div class="hd"><div class="who">${bdSvg('mark')}Stardust</div><p>Reading what is remembered…</p></div>`; memPlace(); d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') memClose(); });
     await memAccess(); await memLoad(); track('memory', { open: true, items: MEM.data?.items?.length || 0, mine: MEM.data?.mine?.length || 0, access: !!MEM.data?.access?.has }); }
@@ -1929,8 +1944,8 @@
         <h4 class="sec">Yours<span>only you see these</span></h4>${mine.length ? mine.map(mineRow).join('') : '<div class="empty">Nothing of yours yet: your preferences come from what you say when you ask for a change.</div>'}
         <h4 class="sec">Your taste<span>only you, on every site; a default, never a rule</span></h4>${tastes.length ? tastes.map(tasteRow).join('') : '<div class="empty">Nothing yet: Stardust proposes a tendency once you have done the same thing on different pages, and goes by it only once you say it is yours.</div>'}
         <div class="all"><button type="button" data-m="export">Export everything of yours</button><button type="button" data-m="wipe"${MEM.sure === 'all' ? ' class="ask"' : ''}>${MEM.sure === 'all' ? 'Delete everything of yours: sure?' : 'Delete everything of yours'}</button></div>`}</div>
-      <div class="ft"><span class="note">${note ? esc(note) : memAccessLine(m.access, m.repo)}</span><span class="sp"></span><button type="button" data-m="close">Close</button></div>`;
-    memPlace(); d.querySelector('[data-m=close]').onclick = memClose;
+      <div class="ft"><span class="note">${note ? esc(note) : memAccessLine(m.access, m.repo)}</span><span class="sp"></span>${tokenFixOf(m.access) ? `<button type="button" data-m="token">${tokenFixOf(m.access)}</button>` : ''}<button type="button" data-m="close">Close</button></div>`;
+    memPlace(); d.querySelector('[data-m=close]').onclick = memClose; { const tk = d.querySelector('[data-m=token]'); if (tk) tk.onclick = tokenFix; }
     const rowOn = (row) => (k, f) => { const b = row.querySelector(`[data-m=${k}]`); if (b) b.onclick = f; };
     d.querySelectorAll('.it[data-id]').forEach((row) => { const it = items.find((x) => x.id === row.dataset.id); const on = rowOn(row);
       on('edit', () => { MEM.edit = it.id; MEM.sure = null; memDraw(); MEM.el?.querySelector(`.it[data-id="${it.id}"] textarea`)?.focus(); });
@@ -2063,8 +2078,11 @@
     track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
   // in the new page's thread: its draft, opened or saved from there; once written, where
   const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
-    return np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
-      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`; };
+    return `${npChecksHtml(np.checks)}${np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
+      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`}`; };
+  // what a new page's checks left out (links not kept, parts not placed, placeholders, images not used, files cut), as the server lists it
+  // (newpage-checks.mjs resultLines): each list whole under its title; folded behind its title in a thread, open in the dialog
+  const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
   function npOpen(pre = {}) { if (forwardedOut || XR.np) return; xrAskBarClose(); const t = { id: `np_${Date.now()}` }; S.attach[t.id] = [];
     const d = document.createElement('div'); d.className = 'npdlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'New page'); let edited = false;
     d.innerHTML = `<h2>New page</h2><textarea placeholder="What the page is for, and the words it should say: paste them, or attach files (text, PDF, images). Stardust keeps your words as they are." aria-label="What the page is for"></textarea>
@@ -2097,7 +2115,8 @@
           acts.innerHTML = `<p class="np-done">Written and previewed${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p><span class="sp"></span><button type="button" data-np="close">Close</button>`;
           acts.querySelector('[data-np=close]').onclick = close; }; };
       if (!th?.id) { say('It was made, but its thread is not there to keep it as a draft.'); go.disabled = false; return; }
-      draftActs(); say(`A draft of <b>${esc(np.path)}</b>: open it to look at it, save it to DA when you are happy with it.`); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true }); };
+      draftActs(); if (np.checks?.lines?.length) say(npChecksHtml(np.checks, true)); window.__slNewPage.checks = np.checks || null;
+      say(`A draft of <b>${esc(np.path)}</b>: open it to look at it, save it to DA when you are happy with it.`); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true }); };
     xl.append(d); XR.np = d; setTimeout(() => ta.focus(), 0); track('newpage', { open: true }); }
   // the toolbar's Ask (AWT's ✦ Ask): a request about the whole page, no part selected; ⌘K opens and closes it. Sent, it is a comment on the
   // page (main, else the body) whose first request is the words; that comment's card goes on from there, as for a part. On a block's canvas
@@ -2162,7 +2181,18 @@
   // where the input comes from (a shortcut, never a gate) and what is selected on a board
   const askWhere = () => (CV.on && CV.system ? 'board-system' : CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
   const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  // Stardust's own tools a part is handed to (an add-on's `handoff` hook: { id, name, open(thread), can?() }; Figma is one): a request that
+  // asks for one by name is that tool's (act or ask's rule 'tool', intake.mjs), opened on the part the request was made on, never the
+  // model's to answer (it has no such tool, and would say it cannot)
+  const handoffs = () => hooks('handoff').filter((h) => h && h.id && h.name && typeof h.open === 'function');
+  const toolNamed = (text) => { const t = String(text || '').toLowerCase(); return !!t && handoffs().some((h) => t.includes(String(h.name).toLowerCase())); };
+  async function toolAct(a, o = {}) { const h = handoffs().find((x) => x.id === a.tool); track('ask', { act: 'tool', tool: a.tool, on: o.thread ? 'part' : 'page' });
+    if (!h) { toast(`${a.name || 'That tool'} is not part of this Stardust.`, 5000); return true; }
+    if (h.can && !h.can()) { toast(h.cannot || `${h.name} opens from a computer, with the ${h.name} button in a comment's card.`, 7000); return true; }
+    // asked with no part pointed at (the Ask bar): where the tool is
+    if (!o.thread) { toast(`${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.`, 9000); return true; }
+    try { await h.open(o.thread); } catch (e) { toast(`${h.name}: ${String(e?.message || e).slice(0, 160)}`, 6000); } return true; }
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -2272,6 +2302,7 @@
     get state() { return { read: AC.read, sel: AC.sel, busy: AC.busy, split: AC.split, todo: (PV.todo || []).map((t) => ({ key: t.key, name: t.name, block: t.block || null })), list: AC.list.map((a) => ({ id: a.id, text: a.text, does: a.does, tick: a.tick, side: acSide(a), chip: acChip(a, acSide(a)), sides: a.sides, where: a.where, who: a.who?.label || null, chosen: !!a.chosen, issue: !!a.issue, because: a.because })) }; } }; // for tests
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
   async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
+    if (a.output === 'tool') return toolAct(a, o);
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
     if (CV.system) { await sysAsk(a.text); return true; }
     if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
@@ -2695,8 +2726,11 @@
   async function reply(t, text, refs = [], opts = {}) {
     // a comment's first request, read as any input (act or ask): a change of its part goes on here; another output (variants, a new page, a
     // new block) is made as such, the comment left; one question when it is the creator's call
+    // (a request that names one of Stardust's own tools is read first, whatever the comment holds already: "adjust in figma" after an
+    // answer is the Figma tool on this comment's part)
+    let toolRoute = null; if (!opts.routed && text && toolNamed(text)) { toolRoute = await askRoute(text, refs, 'comment', { kind: 'element', selector: t.selector || '' }); if (forwardedOut) return; if (toolRoute?.act?.output === 'tool') { await toolAct(toolRoute.act, { thread: t }); return; } }
     if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = { kind: 'element', selector: t.selector || '' };
-      const r = await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
+      const r = toolRoute || await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
       const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };
       if (r?.ask) { xrQuestion(r.ask, async (o) => { const r2 = await askRoute(text, refs, 'comment', sel, { key: r.ask.key, id: o.id }); return on(r2?.act); }, cardNodes.get(t.id)?.el || null); return; }
       if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
@@ -3823,14 +3857,17 @@
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
   const DS_SAID = new Set();
-  function dsSay(ev) { const host = location.host; const k = `${host}|${ev.state}`;
+  function dsSay(ev) { const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`;
     // (a new block on a site whose design system was not read: said in a line here, the whole sentence kept in the block's thread by the server)
-    if (ev.said) { DS_SAID.add(k); toast(String(ev.brief || ev.said).slice(0, 240), 8000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
+    if (ev.said && !ev.note) { DS_SAID.add(k); toast(String(ev.brief || ev.said).slice(0, 240), 8000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
     const eds = /\.aem\.(page|live)$/.test(host); const ext = window.__SL_MODE === 'extension';
-    if (ev.state === 'read') toast(`Following this site's design system (${ev.sha || 'design/'}).`, 3500);
-    else if (ev.state === 'no-source' && eds) toast(`Stardust is not reading this site's design system: ${ext ? "add your GitHub token in the extension's options" : 'give it your GitHub token'} and every change follows it.`, 7000);
-    else if (ev.state === 'error' && ev.code === 'token') toast("GitHub refused your token: Stardust works without the site's design system.", 7000);
-    else if (ev.state === 'error' && ev.code === 'repo') toast("Your GitHub token cannot read this site's repository: Stardust works without its design system.", 7000); }
+    // not read as asked (a token GitHub refuses, a repository it cannot see): what was checked and what Stardust follows instead, in the
+    // server's words, with the way to another token
+    if (ev.note) toast(ev.note, 10000, BR && (ev.code === 'token' || ev.code === 'repo') ? { label: 'Use another token', run: tokenFix } : null);
+    else if (ev.state === 'read') toast(`Following this site's design system (${ev.sha || 'design/'}).`, 3500);
+    else if (ev.state === 'no-source' && eds) toast(`Stardust is not reading this site's design system: no GitHub token was given. ${ext ? "Add one in the extension's options (GitHub)" : 'Give it a GitHub token'} and every change follows it.`, 7000, BR ? { label: 'Give a token', run: tokenFix } : null);
+    else if (ev.state === 'error' && ev.code === 'token') toast("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust works without the site's design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null);
+    else if (ev.state === 'error' && ev.code === 'repo') toast("The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation): Stardust works without its design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null); }
   function tnHtml(t, e) { if (!e.tuners?.length) return e.tunote ? `<div class="tnr"><div class="tnd">${esc(e.tunote)}</div></div>` : ''; const lines = tnLines(e);
     return `<div class="tnr" data-tne="${esc(e.id)}">${e.tuners.map((tn, i) => { if (tnWords(tn)) return `<div class="tnf words${tn.value !== tn.from ? ' tuned' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${esc(tn.selector)}">${esc(tn.label)}</label><div class="tnc">${tn.kind === 'text' ? `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place">` : `<span class="tnu" style="max-width:none">${esc(fileOf(tn.value) || 'image')}</span>`}</div></div>`; const col = tnColor(tn); const hex = col && /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888'; return `<div class="tnf${tn.value !== tn.from || tn.token ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${col ? '' : 'grip'}" title="${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.why || '')}${col ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${esc(tn.label)}</label>${col ? `<input class="tsw" type="color" value="${hex}" title="${esc(tn.why || tn.label)}: pick a colour">` : `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || tn.label)}">`}<div class="tnc"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu">${esc(tn.unit || '')}</span><button class="etok${tn.token ? ' on' : ''}" title="${tn.token ? `Bound to ${esc(tn.token)} · a token of the site` : 'A token of the site'}">◇</button></div></div>`; }).join('')}<div class="tnd">${esc(lines.length ? `Tuned by you: ${lines.join(', ')}` : '')}</div>${e.tunote ? `<div class="tnd note">${esc(e.tunote)}</div>` : ''}</div>`; }
   // the tuners of a card wired: label drags scrub (⇧ ×10), typing and ↑ ↓ set, ◇ binds a token; a tuner without a value yet (an older save) is filled from the page
@@ -6043,7 +6080,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // of this site with the change on (a new look put on the block's instances there, as an author would), checked on a desktop and on a phone
   // (the gate's measures). Then Save code: its branch and pull request, written by the extension's background once the person says yes in
   // its card (writes.js, kind block), else by the server (blocks/code); a new look is for authors to apply: no page's document changes
-  async function cvSaveCode(block) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
+  async function cvSaveCode(block, route = null) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
     const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
     const close = () => { d.remove(); XR.cvSave = null; }; const what = [code.looks.length ? `${code.looks.length} new look${code.looks.length === 1 ? '' : 's'} (${code.looks.map((l) => l.class).join(', ')})` : '', code.revisions.length ? `${code.revisions.length} revision${code.revisions.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
     d.innerHTML = `<h2>Save the ${esc(cvWords(block))} block's code</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
@@ -6054,23 +6091,29 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     // its behaviour, as the block's module will run it (block/replay: the same replay, checked as the code is), drawn on each draft
     const ops = code.revisions.flatMap((r) => r.ops || []); const replay = ops.length ? await api('block/replay', { block, ops }).catch((e) => ({ error: String(e?.message || e) })) : null;
     if (replay?.error) { say(`Its behaviour cannot be drawn: ${esc(replay.error)}`); code.refused.push(replay.error); }
+    // (the pages checked in the extension's hidden frames meanwhile, one look for all of them; no answer: each on its frame in the card)
+    const abs = (p) => new URL(p, location.origin).href; const look = pages.length && route !== 'card' ? pvSee({ block: { name: block, pages: pages.map((p) => ({ url: abs(p), label: cvPageName(p) })), looks: code.looks, revisions: code.revisions.map((r) => ({ css: r.css })), js: replay?.js || '' }, made: { looks: [], blocks: [] }, drafts: [], base: null }).catch(() => null) : null;
+    const hiddenOf = (p) => (look ? look.then((r) => r?.block?.[abs(p)] || null) : null);
     for (const p of pages) { const fig = document.createElement('figure'); fig.innerHTML = `<div class="cvs-fr"></div><figcaption>${esc(cvPageName(p))}<small>checking…</small></figcaption>`; box.append(fig);
-      const r = await cvDraftOn(fig.querySelector('.cvs-fr'), p, block, code, replay?.js || '').catch((e) => ({ error: String(e?.message || e) })); if (!XR.cvSave) return; rep.push({ page: p, replayed: r.replayed || 0 });
+      const r = await cvDraftOn(fig.querySelector('.cvs-fr'), p, block, code, replay?.js || '', hiddenOf(p)).catch((e) => ({ error: String(e?.message || e) })); if (!XR.cvSave) return; rep.push({ page: p, replayed: r.replayed || 0, via: r.via || '' });
       fig.querySelector('small').textContent = r.error ? `not drawn: ${r.error}` : r.findings.length ? `${r.findings.length} to look at` : r.instances ? `${r.instances} instance${r.instances === 1 ? '' : 's'}, desktop and phone: nothing broken` : 'the block is not on it now';
       found.push(...(r.findings || [])); }
     for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found, replayed: rep }; // for tests
     if (code.refused.length) { say(`Its code cannot be saved: ${esc(code.refused.slice(0, 3).join('; '))}.`); go.textContent = 'Cannot be saved'; return; }
     go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
   // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
-  async function cvDraftOn(holder, path, block, code, js = '') { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
+  async function cvDraftOn(holder, path, block, code, js = '', hidden = null) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
     await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
     const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
     const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
     // the revision's behaviour running on the instances, as the block's module will run it after decorate()
     if (js) { const sc = doc.createElement('script'); sc.textContent = js; doc.body.append(sc); await pause(400); }
-    const findings = []; for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); }
-    fr.style.width = '1440px'; await pause(300); try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
-    return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings: [...new Set(findings)] }; }
+    // checked on a desktop and on a phone: in the extension's hidden frames when they answered (hidden: that page's result), so the card's
+    // frame keeps its width; else on this frame, made a phone's width for a moment
+    const seen = hidden ? await hidden : null; const findings = seen ? [...seen.findings] : [];
+    if (!seen) { for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); } fr.style.width = '1440px'; await pause(300); }
+    try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
+    return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings: [...new Set(findings)], via: seen ? 'hidden frames' : 'the card' }; }
   async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
     else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
@@ -6078,7 +6121,10 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (w?.error) { if (!heldNo(w)) say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
     await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
     say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
-  window.__slCvSaveCode = (block) => cvSaveCode(block || CV.id); window.__slCvCodeOf = (block) => cvCodeOf(block || CV.id); window.__slCvEvidence = (block) => cvEvidence(block || CV.id); // for tests
+  window.__slCvSaveCode = (block, route) => cvSaveCode(block || CV.id, route); // for tests: a change checked on one page by one route (hidden: the extension's frames; card: a frame of this page, as the card's), nothing shown
+  window.__slCvCheckOn = async (path, block, code, route) => { const holder = document.createElement('div'); holder.style.cssText = 'position:fixed;left:-9999px;top:0;width:200px;height:120px;overflow:hidden'; document.body.append(holder); const abs = new URL(path, location.origin).href;
+    const hidden = route === 'hidden' ? pvSee({ block: { name: block, pages: [{ url: abs, label: cvPageName(path) }], looks: code.looks || [], revisions: (code.revisions || []).map((r) => ({ css: r.css })), js: code.js || '' }, made: { looks: [], blocks: [] }, drafts: [], base: null }).then((r) => r?.block?.[abs] || null) : null;
+    try { return await cvDraftOn(holder, path, block, { looks: code.looks || [], revisions: code.revisions || [] }, code.js || '', hidden); } finally { holder.remove(); } }; window.__slCvCodeOf = (block) => cvCodeOf(block || CV.id); window.__slCvEvidence = (block) => cvEvidence(block || CV.id); // for tests
   // the changes that make a look of one of the site's blocks: this page's and the site's
   const bdLookChanges = (cls) => ({ own: proposals().filter((p) => p.reach?.look?.class === cls && p.reach.block === CV.id && shownOf(p)).map((p) => p.id), site: (S.site || []).filter((c) => c.look?.class === cls && c.block === CV.id && c.shown !== false).map((c) => c.proposalId) });
   // the run a node being made comes from (its request's thread)
@@ -6483,12 +6529,21 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       if (ratio < (big ? 3 : 4.5)) { n += 1; out.push(`${label}: "${el.textContent.trim().slice(0, 40)}" reads at ${ratio.toFixed(1)}:1 on its ground (${big ? 3 : 4.5}:1 needed)`); } }
     return out; }
   // </see-frame>
+  // a picture of one of the board's own elements, drawn by the browser from the element itself (the extension's see-frame.js, put on this
+  // page on request: FEEDBACK F31): nothing is captured, the board is not moved and the tab may be anywhere. Nothing where the element
+  // holds a frame (a frame's page is not drawn this way)
+  async function hereShot(el, max = 1200) { if (!BR || SERVER_ONLY || SEE_OFF || !el || el.querySelector?.('iframe')) return null;
+    if (!window.__slSeePicture) { const r = await Promise.race([extReq({ seeHere: true }), pause(8000).then(() => null)]).catch(() => null); if (!r || r.error || !window.__slSeePicture) return null; }
+    try { return await Promise.race([window.__slSeePicture(el, max), pause(20000).then(() => null)]); } catch { return null; } }
   async function cvReview(t, made) { if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const want = made.includes('*') ? (CV.shown || []).slice(0, 2) : (CV.shown || []).filter((f) => made.includes(I[f.i]?.look || (CV.b.made ? I[f.i]?.values.variant : '')));
-    if (!want.length) return; const view = { ...BD.view }, fit = BD.fit, sel = BD.sel; bdSelect(null); const images = []; const findings = [];
-    for (const f of want.slice(0, 3)) { const label = cvLabel(f.vals) || CV.b.name; const el = f.cell; const w = el.offsetWidth || BD_W.node; const room = bdRoom(); const s = Math.min(6, (room.w - 160) / w, (room.h - 160) / Math.max(40, bdCard(el).offsetHeight));
-      BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450);
-      const data = await shotOf(cvBox(f), 1200, { stay: true }); if (data) images.push({ data, label: `${label}, as drawn` }); findings.push(...measureArea(f.area, label)); }
-    BD.view = view; BD.fit = fit; bdApply(); if (sel) bdSelect(sel); if (!images.length) return; track('review', { canvas: true, images: images.length, findings: findings.length }, { thread: t.id }); await reply(t, 'Look at the result as drawn and fix what is off.', [], { review: { images, findings } }); }
+    if (!want.length) return; const images = []; const findings = []; let moved = null; const via = [];
+    for (const f of want.slice(0, 3)) { const label = cvLabel(f.vals) || CV.b.name; let data = await hereShot(cvBox(f)); via.push(data ? 'drawn' : 'screen');
+      // (no extension's picture: the board is moved to the look and the visible tab pictured, as before)
+      if (!data) { if (!moved) { moved = { view: { ...BD.view }, fit: BD.fit, sel: BD.sel }; bdSelect(null); } const el = f.cell; const w = el.offsetWidth || BD_W.node; const room = bdRoom(); const s = Math.min(6, (room.w - 160) / w, (room.h - 160) / Math.max(40, bdCard(el).offsetHeight));
+        BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450); data = await shotOf(cvBox(f), 1200, { stay: true }); }
+      if (data) images.push({ data, label: `${label}, as drawn` }); findings.push(...measureArea(f.area, label)); }
+    if (moved) { BD.view = moved.view; BD.fit = moved.fit; bdApply(); if (moved.sel) bdSelect(moved.sel); } window.__slCvReviewed = { via, images: images.length, findings: findings.length, pictures: images.map((x) => x.data) }; // for tests
+    if (!images.length) return; track('review', { canvas: true, images: images.length, findings: findings.length }, { thread: t.id }); await reply(t, 'Look at the result as drawn and fix what is off.', [], { review: { images, findings } }); }
   // a made block's canvas opens on all its looks at once
   const cvMadePicked = () => (CV.b?.made ? CV.b.instances.map((_, k) => k) : [0]);
   // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)
@@ -6574,7 +6629,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
       const GN = { page: 'On this page', made: 'Made in Stardust', library: 'In the library', site: 'On other pages of the site', design: 'In the design system' };
       nav.querySelector('.ls').innerHTML = `${groups.map(([why, xs, kind]) => `<div class="gr"><span class="gn">${GN[kind]}</span>${xs.map((x) => { const label = esc((x.title || cvWords(x.name)).split(/\s+[—–-]\s+/)[0]);
         const on = (CV.where?.[x.name] || []).map(cvPageName).slice(0, 3).join(', ');
-        return `<a class="it${kind === 'page' ? ' here' : ''}${kind === 'design' ? ' dim' : ''}${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}${kind === 'site' && on ? ` (${on})` : ''}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: add your GitHub token in the extension\'s options.</p>' : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
+        return `<a class="it${kind === 'page' ? ' here' : ''}${kind === 'design' ? ' dim' : ''}${x.name === CV.id ? ' cur' : ''}" href="${esc(cvNavHref(x.name))}" title="${esc(`${x.name} · ${why.toLowerCase()}${kind === 'site' && on ? ` (${on})` : ''}`)}">${label}</a>`; }).join('')}</div>`).join('') || '<p class="muted">No block matches.</p>'}${ds?.state === 'no-source' ? '<p class="muted">The site\'s design system was not read: no GitHub token was given (the extension\'s options, GitHub).</p>' : ds?.note ? `<p class="muted">${esc(ds.note)}</p>` : ds?.state === 'error' ? '<p class="muted">The site\'s design system could not be read.</p>' : ''}`; };
     q.oninput = draw; draw(); CV.navDraw = draw; CV.navReload = async () => { ({ ds, items } = await cvBlockItems()); if (!forwardedOut) draw(); }; // the list again: a component page's data arrived, a block was made
     // a block or a new block: switched in place (a modified click is the browser's: a new tab)
     // with Command (Ctrl off a Mac) a block goes below the ones shown, assembled (the same block again, another copy); a plain click shows it alone

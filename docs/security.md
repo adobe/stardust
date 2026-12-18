@@ -54,6 +54,12 @@ or read, a redesign's drafts with their versions, pages and coverage, what is ag
   | `200` with an empty listing, `404` | no (it says nothing of access: a folder the store does not have lists nothing, to anyone) | the same |
   | `401`, `5xx`, no answer, an answer that is not a listing | nothing | nothing: what was kept stands |
 
+  What the overlay is told (`reachWords`) is what was checked, the person's Adobe sign-in asked of the store, and what the store answered,
+  never more: "DA refused your Adobe sign-in for … (403)" for a refusal, "DA lists nothing in … for your Adobe sign-in: the site's content
+  may be kept elsewhere, or not shared with it" for an empty listing (the reason is kept with the no), "DA no longer accepts your Adobe
+  sign-in" when the check could not be made for a sign-in that ended, and that no sign-in came with the request when none did. Never
+  that the person's account cannot read the site.
+
 - **The reach of a request**, known once the person is (`reachOf`): `shared` only for a person signed in with a session, on an Edge
   Delivery page that is not a prepared one (a profile's), with a yes still holding. Everything else is `personal`: no answer yet or a no,
   a page that signs in by itself (no token ever comes), a forwarding service's person, the developer's own token, a page off Edge

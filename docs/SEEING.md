@@ -24,6 +24,21 @@ permission: Chrome treats a frame of the extension's own page as the site's own 
 cookies in headless Chromium). A login that still does not get through (another kind of wall, a browser set to refuse it) is what the
 fallback is for.
 
+## A block's board, and its code before it is saved
+
+- **Stardust's look at a new look** (a block's own board): the look's cell is one of the board's own elements, in the page the overlay
+  is on. It is pictured from the element itself by the same picture step, which the background puts on the overlay's page when the
+  overlay asks (`seeHere`: there `see-frame.js` does that one thing, and leaves the page's timing alone). Nothing is captured, and the
+  board is not moved to the look.
+- **Save code's check** (the change drawn on the pages it changes most, checked on a desktop and on a phone): the steps have a part for
+  it (`job.block`, the page's `blockCheck`): each page in a hidden frame at 1440 and 390 px, the new looks and the revisions' styles on
+  it, each look put on the block's instances, the revisions' behaviour run, then what the pieces show. The card still draws each page
+  in a small frame of its own, which keeps its width.
+- Both fall back to what they did before when the extension gives no answer: the visible tab's picture with the board moved to the
+  look, and the card's own frame made a phone's width for a moment.
+- **Coverage** (a redesign's page types and blocks) is measured on the board's own frames as each loads: they are what the board shows,
+  and measuring them scrolls nothing, resizes nothing and captures nothing.
+
 ## One source for drawing and measuring
 
 A hidden frame must judge a draft as the board does. So `see-frame.js` is not written twice: the build (`see-build.mjs`) makes it from
@@ -82,7 +97,8 @@ One offscreen document exists at a time: a look and a skill's run wait for each 
 
 ## Tests
 
-- `packages/extension/test/see.test.mjs`: what a page may ask, the rule, the steps with a made-up page, which route is taken when.
+- `packages/extension/test/see.test.mjs`: what a page may ask, the rule, the steps with a made-up page (a block's check among them), which
+  route is taken when.
 - `packages/extension/test/see-frame.test.mjs`: the built script, its parts, where it wakes.
 - `test/smoke/run.mjs`: in a real Chromium with the built extension: a draft checked at both widths and pictured in hidden frames, the
   tab untouched; a site that refuses frames; a page behind a wall, the permission's window and a "Not now"; the background tab with the
