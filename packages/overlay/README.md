@@ -36,6 +36,8 @@ When the page's host signs the person in and forwards the overlay's calls throug
     headers: { authorization: `Bearer ${appToken}` },   // on every API call
     // or a fetch of your own (it must return a Response; streamed replies are read from its body)
     // fetch: (url, init) => myFetch(url, init),
+    // and how add-ons are loaded (the served /overlay.js brings a loader of its own; see "Add-ons")
+    // load: ({ name, url, api }) => myLoad(url),
     off: ['versions'],
   });
 </script>
@@ -118,9 +120,17 @@ returned to its caller; callers that report errors may show a toast, while the s
 
 A feature that lives outside the core (in another tool, or behind a service of your own) is an add-on: a script that registers itself
 with `Stardust.use(addon)`. A server module names the scripts it brings (`{ name, features, overlay: ['my-addon.js'] }`, see
-`createHandler({ modules })`); `identify` lists the ones whose feature is on (`addons`), and the overlay loads each from the API's origin
-(or, inside the extension, from the extension: a plugin of its background lists it in `scripts`). An app may also include an add-on's
-script itself, before or after the overlay.
+`createHandler({ modules })`); `identify` lists the ones whose feature is on (`addons`). The overlay never loads a script itself: whoever
+starts it does.
+
+- Inside the extension, from the extension's own files (a plugin of its background lists them in `scripts`).
+- A page that includes the overlay by a script element gets `/overlay.js` as the server serves it: `overlay.js` followed by its starter
+  (`src/web-start.js`, joined by `served.mjs`), which loads each add-on by a script element from the API's origin, as before.
+- A host that mounts the overlay itself passes the way: `Stardust.mount({ …, load })`, where `load({ name, url, api })` returns a promise
+  that settles once the add-on's script has run (`url` is its address on the API's origin; the script reads the API from `api`). Without
+  `load` and without the starter, the add-ons are not loaded and the console says so.
+
+An app may also include an add-on's script itself, before or after the overlay.
 
 ```js
 (() => {

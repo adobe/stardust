@@ -18,6 +18,7 @@ import path from 'node:path';
 import { readFile, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { servedOverlay } from '../../packages/overlay/served.mjs';
 import { chromium } from 'playwright';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const ROOT = path.resolve(HERE, '../..');
@@ -132,7 +133,7 @@ const hostServer = http.createServer(async (req, res) => {
   if (u.pathname === '/other-service') return json(res, 401, { error: 'The other service refused the call.' });
   if (u.pathname === '/unrelated.png') { state.resources.push(req.url); res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); return res.end('unavailable'); }
   if (u.pathname === `${PREFIX}/overlay.js`) { const failed = state.assetFail[u.pathname]; if (failed) { res.writeHead(failed); return res.end('unavailable'); }
-    res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); return res.end(await readFile(path.join(ROOT, 'packages/overlay/src/overlay.js'))); }
+    res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); return res.end(await servedOverlay(path.join(ROOT, 'packages/overlay/src'))); }
   if (u.pathname === `${PREFIX}/late.js` || u.pathname === '/late.js') { state.resources.push(req.url); const failed = state.assetFail[u.pathname]; if (failed) { res.writeHead(failed); return res.end('unavailable'); } const h = state.scriptHold; if (h) { h.arrived(); await h.go; if (state.scriptHold === h) state.scriptHold = null; }
     if (h) res.once('finish', h.finished);
     res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); return res.end("Stardust.use({name:'loaded-late',setup(){window.__loadedLate=(window.__loadedLate||0)+1;return{}}});"); }
