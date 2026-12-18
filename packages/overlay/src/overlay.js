@@ -769,7 +769,7 @@
 .npdlg textarea{all:unset;box-sizing:border-box;width:100%;min-height:140px;padding:10px 12px;border-radius:10px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.35);color:var(--sl-fg);font-size:13px;line-height:1.45;white-space:pre-wrap}
 .npdlg label.np-path{display:flex;align-items:center;gap:8px;color:var(--sl-muted)}
 .npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
-.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}.np-files button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.12);font-size:10px;cursor:pointer}
+.npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files .np-tall{flex-basis:100%;margin:2px 0 0}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}.np-files button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.12);font-size:10px;cursor:pointer}
 .npdlg .np-note{color:var(--sl-muted);font-size:12px;margin:0}
 .npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
 .npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
@@ -1153,6 +1153,45 @@
     if (await PV.hasCode.get(bk.name)) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
     for (const x of els) { for (let i = 0; i < 20 && x.dataset.blockStatus && x.dataset.blockStatus !== 'loaded'; i += 1) await pause(250); if (x.dataset.slMade) continue; x.dataset.slMade = '1';
       try { await mod.default?.(x); x.dataset.blockStatus = 'loaded'; delete x.dataset.failed; } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } } }
+  // A block's own code in a page: its stylesheet in, its script run (FEEDBACK F45). The site marks a block "loaded" whether or not its files
+  // came: a stylesheet or a script its host refused once (asked for with many others) leaves the block on the page without its styles, and
+  // nothing on it says so. So what "loaded" says is checked: the stylesheet the site added for the block holds its rules (one still on its
+  // way is waited for a moment), and its script is not one the page asked for and was refused (what the page recorded of its own requests).
+  // A file the site does not have (a 404: a block with no stylesheet, a block made in Stardust) is no failure.
+  // What comes back: [{ block, what: 'styles' | 'code' }], empty when every block has what the site gives it.
+  const pvBlockFile = (u) => /\/blocks\/([^/?#]+)\/\1\.(css|js)(?:[?#]|$)/.exec(String(u || ''));
+  // (a file the site does not have: a "not found" this page, or the page this runs in, was once given for it; else it is asked for once more)
+  function pvFileGone(u, win = null) { PV.gone ||= new Map(); const path = (x) => { try { return new URL(x, location.href).pathname; } catch { return ''; } }; const key = path(u); if (PV.gone.get(key)) return Promise.resolve(true);
+    for (const w of [win, window]) { try { if (w?.performance.getEntriesByType('resource').some((e) => (e.responseStatus === 404 || e.responseStatus === 410) && path(e.name) === key)) { PV.gone.set(key, true); return Promise.resolve(true); } } catch {} }
+    return fetch(u, { cache: 'no-store', credentials: 'include' }).then((r) => { const gone = r.status === 404 || r.status === 410; if (gone) PV.gone.set(key, true); return gone; }, () => false); }
+  async function pvUnstyled(doc, wait = 3000) { const win = doc?.defaultView; if (!win || !doc.querySelector('main')) return [];
+    const names = [...new Set([...doc.querySelectorAll('[data-block-name]')].map((b) => b.dataset.blockName).filter((x) => BLOCK_RE.test(x || '')))]; if (!names.length) return [];
+    const linksOf = (name) => [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((l) => { const m = pvBlockFile(l.href); return m && m[1] === name && m[2] === 'css'; });
+    const pending = () => names.some((name) => { const ls = linksOf(name); return ls.length && !ls.some((l) => l.sheet); });
+    for (const t0 = Date.now(); Date.now() - t0 < wait && pending();) await pause(200);
+    // the page's own record of what it asked for: the last answer to each block file (a refusal leaves a sheet with nothing in it, not none)
+    const asked = new Map(); try { for (const e of win.performance.getEntriesByType('resource')) { const m = pvBlockFile(e.name); if (m && new URL(e.name).origin === win.location.origin) asked.set(`${m[1]} ${m[2]}`, e); } } catch {}
+    const refused = (e) => { const st = e?.responseStatus; return !!e && typeof st === 'number' && ((st >= 400 && st !== 404 && st !== 410) || (st === 0 && !e.transferSize && !e.decodedBodySize)); };
+    const out = []; for (const name of names) { const ls = linksOf(name); const css = asked.get(`${name} css`), js = asked.get(`${name} js`);
+      if (ls.length && (!ls.some((l) => l.sheet) || refused(css)) && !(await pvFileGone(ls[0].href, win))) out.push({ block: name, what: 'styles', url: ls[0].href });
+      if (refused(js) && !(await pvFileGone(js.name, win))) out.push({ block: name, what: 'code', url: js.name.split('?')[0] }); }
+    return out; }
+  // What came without its styles or code is asked for again in place: the file alone, not the page (a host that refused one file is not
+  // asked for all of them once more). The stylesheet's link is put in again; the script is imported again in the page's own realm (under
+  // another address when the page keeps the refusal for the first) and the blocks it was for are decorated by it, as the site would have
+  async function pvRestyle(doc, miss) { const win = doc?.defaultView; if (!win) return;
+    for (const m of miss || []) { try {
+      if (m.what === 'styles') { for (const l of [...doc.querySelectorAll('link[rel~="stylesheet"][href]')].filter((x) => { const f = pvBlockFile(x.href); return f && f[1] === m.block && f[2] === 'css'; })) {
+        const nl = doc.createElement('link'); nl.rel = 'stylesheet'; nl.setAttribute('href', l.getAttribute('href')); await new Promise((ok) => { nl.onload = ok; nl.onerror = ok; setTimeout(ok, 8000); l.replaceWith(nl); }); } }
+      else { const again = `${m.url}?sl-again=${Date.now().toString(36)}`; let mod = (await pvImportIn(win, [m.url]).catch(() => null))?.[0] || (await pvImportIn(win, [again]).catch(() => null))?.[0] || null;
+        if (!mod && win !== window) mod = await import(again).catch(() => null);
+        if (typeof mod?.default === 'function') for (const b of doc.querySelectorAll(`[data-block-name="${m.block}"]`)) { try { await mod.default(b); delete b.dataset.failed; } catch (e) { console.warn('[stardust live] a block decorated again', e); } } } }
+      catch (e) { console.warn('[stardust live] asked for again', m.block, e); } } }
+  // (in words: "the cards block came without its styles", "the cards and hero blocks came without their styles")
+  const pvUnstyledWhy = (miss) => { if (!miss?.length) return ''; const names = [...new Set(miss.map((x) => x.block))]; const what = miss.every((x) => x.what === 'code') ? 'code' : 'styles';
+    return `the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} blocks` : `${names[0]} block`} came without ${names.length > 1 ? 'their' : 'its'} ${what}`; };
+  // what the page records of its requests holds 250 at most unless asked for more: a heavy page's later ones (a draft's blocks) would be lost
+  const pvKeepRequests = (win) => { try { win.performance.setResourceTimingBufferSize(3000); } catch {} };
   // </see-frame>
   // a section of a block made in the run, built in a building frame as the site builds its sections (its wrappers, its buttons), then decorated
   let pvAemP = null; const pvAem = () => (pvAemP ||= import(new URL(`${window.hlx?.codeBasePath || ''}/scripts/aem.js`, location.origin).href).catch(() => null));
@@ -1224,8 +1263,33 @@
     src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2').replace(/^(\.\/)?(media_)/, '/$2'))); pvDelivered(src);
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
   // </see-frame>
+  // A frame is the node's picture only once every block in it has its styles in and its code run (FEEDBACK F45). One that has not is not
+  // kept: it is covered (the node's sheen, as while it is built) and what it lacks is asked for again after a pause (twice at most: what a
+  // host refuses when asked for much at once, it gives a moment later); still without them, the node says which block and offers to draw it
+  // again. A draft counts as drawn (for the gate, Compare and the review) only with its blocks' styles in.
+  async function pvStyled(el, doc = pvDoc(el)) { if (!doc || !el.isConnected) return false; const gen = (el._styleGen = (el._styleGen || 0) + 1); const stale = () => gen !== el._styleGen || doc !== pvDoc(el) || !el.isConnected;
+    for (let round = 0; ; round += 1) {
+      for (let i = 0; i < 40 && doc.querySelector('main [data-section-status]:not([data-section-status="loaded"]), main [data-block-status="loading"]'); i += 1) await pause(250);
+      // (the site's host can also answer the frame with a page of its own, when asked for much at once: no picture of this page either)
+      const other = !doc.querySelector('main') && doc.readyState === 'complete' && !!document.querySelector('main'); const miss = other ? [] : await pvUnstyled(doc); if (stale()) return false;
+      const said = other ? (doc.title || doc.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : ''; const why = other ? `the site answered with another page${said ? ` (“${said}”)` : ''}` : pvUnstyledWhy(miss);
+      window.__slStyled?.(el.dataset.key, miss, why); /* (for tests) */
+      if (!why) { el._others = 0; delete doc.__slUnstyled; el.classList.remove('unstyled'); pvFail(el, ''); if (el._it?.draft && doc.querySelector('main > [data-sl-sec]')) doc.__slDrawn = true; if (round) el._measure?.(); return true; }
+      doc.__slUnstyled = why; el.classList.add('unstyled'); const tries = other ? (el._others = (el._others || 0) + 1) : round + 1; console.warn(`[stardust live] ${el.dataset.key}: ${why}${tries <= 2 ? ', asked for again' : ''}`);
+      if (tries > 2) { pvFail(el, why); return false; }
+      // (after a pause, a longer one each time: asking at once is what a host refuses. Another page than the site's: the whole page again,
+      // its load draws and checks it once more; a block's file: that file alone)
+      await pause((tries === 1 ? 2500 : 8000) * (other ? 3 : 1)); if (stale()) return false;
+      if (other) { try { doc.defaultView.location.reload(); } catch {} return false; }
+      await pvRestyle(doc, miss); if (stale()) return false; } }
+  // the node's card when its page keeps coming without a block's styles: what is wrong in plain words, and Draw again
+  function pvFail(el, why) { const box = el.querySelector(':scope > .box'); let card = box?.querySelector(':scope > .sl-bd-fail'); el.classList.toggle('failed', !!why); if (!why) { card?.remove(); return; } if (!box) return;
+    if (!card) { card = document.createElement('div'); card.className = 'sl-bd-fail'; card.dataset.slChrome = ''; box.append(card); }
+    card.innerHTML = `${bdSvg('alert')}<span>This page was not drawn whole: ${esc(why)}.</span><button type="button" class="sl-bd-retry">Draw again</button>`;
+    card.querySelector('.sl-bd-retry').onclick = (e) => { e.stopPropagation(); el._others = 0; pvFail(el, ''); try { pvDoc(el)?.defaultView.location.reload(); } catch {} }; }
   async function pvDrawDraft(el) { const it = el._it; const doc = pvDoc(el); if (!it?.draft || !doc) return; const d = await pvDraftDoc(it.set.id, it.v.slug); if (!d?.html || !el.isConnected) return;
-    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); doc.__slDrawn = true; pvDressSoon(el); el._measure?.(); }
+    await pvReady(doc); if (doc !== pvDoc(el)) return; await pvDrawDoc(doc, d.html); if (doc !== pvDoc(el)) return; pvDressSoon(el); el._measure?.();
+    await pvStyled(el, doc); }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
@@ -1264,7 +1328,7 @@
     const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.src = src; nx.title = title || '';
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
-    let first = true; nx.addEventListener('load', () => { if (!first) { if (el._it?.draft && pvDoc(el) === nx.contentDocument) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
+    let first = true; nx.addEventListener('load', () => { pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); }
   const pvMoment = (m) => (m ? `${m.kind === 'block' ? `new block ${m.name}` : `${m.name} look${m.block ? ` of ${m.block}` : ''}`}${m.what ? `: ${m.what}` : ''}` : '');
   function pvFrames() { if (CV.on && CV.page && CV.stage) bdRender(); }
   // Desktop ↔ Phone at once: every frame keeps its page and takes the device's width (the page lays itself out for it, as a window resized
@@ -1793,11 +1857,11 @@
       if ((i === 14 || (i >= 4 && d?.readyState === 'complete' && d.querySelector('main') && !d.querySelector('main > [data-sl-sec]'))) && redrawn < 2 && el()) { redrawn += 1; await pvDrawDraft(el()).catch((e) => { v._undrawnWhy = String(e?.message || e).slice(0, 160); }); } await pause(500); }
     return doc(); }
   // why a draft could not be checked, in a few words (the gate says it)
-  const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? `its frame shows another page than the site's${v._framePage ? ` ("${v._framePage}")` : ''}, loaded again and still so` : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : 'its frame shows the page without the draft');
+  const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? `its frame shows another page than the site's${v._framePage ? ` ("${v._framePage}")` : ''}, loaded again and still so` : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : doc.__slUnstyled ? doc.__slUnstyled : 'its frame shows the page without the draft');
   async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const od = pvWin(base)?.document; const orig = pvGateOrig(od);
     await pvPicturesSettled(od?.querySelector('main')); await pvGrown(base); const loads = pvGateLoads(od);
     for (const v of vs) { const doc = await pvDrawnDoc(v);
-      if (!doc || (v.draft && !doc.querySelector('main > [data-sl-sec]'))) { pvGateMerge(bad, shows, v, made, { undrawn: true, undrawnWhy: pvUndrawnWhy(v, doc) }); continue; }
+      if (!doc || (v.draft && (!doc.querySelector('main > [data-sl-sec]') || !doc.__slDrawn)) || (!v.draft && doc.__slUnstyled)) { pvGateMerge(bad, shows, v, made, { undrawn: true, undrawnWhy: pvUndrawnWhy(v, doc) }); continue; }
       await pvPicturesSettled(doc.querySelector('main')); await pvGrown(v.path);
       pvGateMerge(bad, shows, v, made, await pvGateOne(doc, v, pvMadeFor(v, made), dev, orig, loads)); } }
   // what the gate finds, before anything is taken back: by route (the extension's hidden frames first; "board": the board's own frames)
@@ -2097,7 +2161,9 @@
       <p class="np-note">Stardust makes it as a draft, drawn on this page for you to look at. Save it to DA when you are happy with it: it is written there and previewed, never published, and blocks the page needs that the site lacks go on a branch of their own.</p>
       <ul class="np-log" hidden></ul><div class="np-acts"><button type="button" data-np="attach">Attach files</button><span class="sp"></span><button type="button" data-np="cancel">Cancel</button><button type="button" class="go" data-np="go">Make the page</button></div><input type="file" multiple hidden>`;
     const ta = d.querySelector('textarea'); if (pre.intent) ta.value = pre.intent; if (pre.path) edited = true; const path = d.querySelector('.np-path input'), files = d.querySelector('.np-files'), log = d.querySelector('.np-log'), pick = d.querySelector('input[type=file]'), go = d.querySelector('[data-np=go]');
-    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${fileAsChip(f.id, 'newpage')}</span>`).join(''); fileAsBind(files, 'newpage', drawFiles); };
+    // (a picture too tall to read whole is read in parts: said here, before the run, and again when it starts)
+    const tallSay = () => { const tall = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
+    const drawFiles = () => { files.innerHTML = (S.attach[t.id] || []).map((id) => S.files?.[id]).filter(Boolean).map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${f.parts > 1 ? ` · ${f.parts} parts` : ''}${fileAsChip(f.id, 'newpage')}</span>`).join('') + (tallSay() ? `<p class="np-note np-tall">${esc(tallSay())}</p>` : ''); fileAsBind(files, 'newpage', drawFiles); };
     ta.oninput = () => { if (!edited) path.value = `${npBase()}/${npSlug(ta.value.split(/\n/)[0])}`; }; path.oninput = () => { edited = true; };
     for (const el of [ta, path]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     d.querySelector('[data-np=attach]').onclick = () => pick.click(); pick.onchange = () => { attachFiles(t, [...pick.files], 20, drawFiles); pick.value = ''; };
@@ -2107,7 +2173,7 @@
       if ((S.attach[t.id] || []).some((id) => S.files?.[id]?.pending)) { toast('The files are still being read.', 3000); return; }
       go.disabled = true; ta.readOnly = true; path.readOnly = true; const free = await npFree(p); if (free !== p) { say(`A page is at ${esc(p)} already: this one takes <b>${esc(free)}</b>.`); p = free; path.value = p; }
       const made = [...new Map((S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
-      let th = null; const entries = []; let failed = '';
+      let th = null; const entries = []; let failed = ''; if (tallSay()) say(esc(tallSay()));
       await designReady(); await stream('page/new', { intent, path: p, refs: S.attach[t.id] || [], refsAs: refsAsOf(S.attach[t.id], 'newpage'), blocks: cvSiteBlocks(), made }, (ev) => { if (ev.type === 'thread') { th = ev.thread; S.threads.push({ ...th }); render(); say('Reading the site and its design system…'); }
         else if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result') { entries.push(ev.entry);
           { const tt = th && S.threads.find((x) => x.id === th.id); if (tt && !tt.entries.some((x) => x.id === ev.entry.id)) { tt.entries.push(ev.entry); render(); } } // its card shows the run as it goes (the draft's actions with the page)
@@ -2676,15 +2742,36 @@
   const refsAsOf = (ids, output) => Object.fromEntries((ids || []).map((id) => [id, fileAs(id, output)]));
   const fileAsChip = (id, output) => `<button type="button" class="as" data-as="${esc(id)}" title="Evidence says why (Stardust reads it into findings); content is what the page should say (kept as it is). Click to switch.">${fileAs(id, output)}</button>`;
   const fileAsBind = (el, output, redraw) => el.querySelectorAll('button.as').forEach((b) => { b.onclick = () => { S.fileAs = S.fileAs || {}; S.fileAs[b.dataset.as] = fileAs(b.dataset.as, output) === 'evidence' ? 'content' : 'evidence'; redraw(); }; });
+  // How a tall picture is cut to be read: nothing for one that is not much taller than wide; else parts { y, h (source px), k (the scale it is
+  // drawn at) } from top to bottom, each at most 1568 px on its longest side once drawn (what a model reads without shrinking it), overlapping
+  // by 8% of a part; at most 12 parts (a taller picture gets taller parts, read at a smaller scale)
+  function tallParts(w, h, { most = 12, side = 1568, ratio = 2.5 } = {}) { if (!(w > 0 && h > 0) || h <= ratio * w || h <= side) return [];
+    let ph = Math.round(side / Math.min(1, side / w)); const lap = (x) => Math.round(x * 0.08); let n = Math.ceil((h - lap(ph)) / (ph - lap(ph)));
+    if (n > most) { n = most; ph = Math.ceil((h + (n - 1) * lap(h / n)) / n); } ph = Math.min(ph, h); if (n < 2) return [];
+    return Array.from({ length: n }, (_, i) => ({ y: Math.round((i * (h - ph)) / (n - 1)), h: ph, k: Math.min(1, side / Math.max(w, ph)) })); }
+  window.__slTallParts = tallParts; // for tests
+  // an SVG as a picture Stardust can look at: drawn by the browser at its own size (its width and height, else its viewBox, else 512 px square)
+  async function svgBitmap(text) { const tag = /<svg\b[^>]*>/i.exec(text)?.[0] || ''; const num = (re) => { const v = parseFloat(re.exec(tag)?.[1]); return v > 0 ? v : 0; };
+    const vb = /\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(tag); let w = num(/\swidth\s*=\s*["']([\d.]+)(?:px)?["']/i), h = num(/\sheight\s*=\s*["']([\d.]+)(?:px)?["']/i);
+    if (!w || !h) { w = vb ? parseFloat(vb[1]) : 512; h = vb ? parseFloat(vb[2]) : 512; } if (!(w > 0 && h > 0)) { w = 512; h = 512; }
+    // (its size written on its root, so the browser can draw it as an image; nothing of it runs: an image has no scripts)
+    const sized = tag ? text.replace(tag, tag.replace(/\s(width|height)\s*=\s*["'][^"']*["']/gi, '').replace(/<svg\b/i, `<svg width="${w}" height="${h}"`)) : text; const blob = new Blob([sized], { type: 'image/svg+xml' });
+    try { return await createImageBitmap(blob); } catch {}
+    const url = URL.createObjectURL(blob); try { const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('this SVG cannot be drawn')); im.src = url; }); const cv = document.createElement('canvas'); cv.width = Math.round(w); cv.height = Math.round(h); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); return await createImageBitmap(cv); } finally { URL.revokeObjectURL(url); } }
   async function attachFiles(t, files, max = 3, onDraw = null) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); onDraw?.(); };
-    for (const f of files.slice(0, max)) { const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
+    for (const f of files.slice(0, max)) { const svg = f.type === 'image/svg+xml' || /\.svg$/i.test(f.name); const kind = svg || /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
       if (!kind) { toast(`Can't read ${f.name}: attach an image, a PDF or a text file.`, 4000); continue; }
       if (f.size > (kind === 'pdf' ? 6e6 : kind === 'text' ? 1e6 : 15e6)) { toast(`${f.name} is too large to attach.`, 4000); continue; }
       const id = `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; S.files[id] = { id, label: f.name, mime: f.type || kind, thumb: '', pending: true }; S.attach[t.id] = [...(S.attach[t.id] || []), id].slice(-max); redraw();
       const stopped = () => { if (!forwardedOut) return false; S.attach[t.id] = (S.attach[t.id] || []).filter((x) => x !== id); delete S.files[id]; return true; };
       try { const ref = { id, attach: true, label: f.name, mime: f.type || kind };
-        if (kind === 'image') { const bm = await createImageBitmap(f); if (stopped()) return; const jpg = (max, q) => { const k = Math.min(1, max / Math.max(bm.width, bm.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', q).split(',')[1]; };
-          ref.image = jpg(1568, 0.85); ref.thumb = jpg(160, 0.7); S.files[id].thumb = ref.thumb; redraw();
+        if (kind === 'image') { const bm = svg ? await svgBitmap(await f.text()) : await createImageBitmap(f); if (stopped()) return; const jpg = (max, q) => { const k = Math.min(svg ? 8 : 1, max / Math.max(bm.width, bm.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', q).split(',')[1]; };
+          // (an SVG is drawn for Stardust to see, at 512 px on its longest side or its own size when larger; the file itself is kept for the page)
+          ref.image = jpg(svg ? Math.min(1568, Math.max(512, bm.width, bm.height)) : 1568, 0.85); ref.thumb = jpg(160, 0.7); S.files[id].thumb = ref.thumb;
+          // a picture too tall to read whole (a full-page screenshot is shrunk until its words cannot be read): cut into parts, top to bottom,
+          // each at a scale its words can be read at, overlapping the one before a little; read in order (board.mjs pack)
+          const cut = svg ? [] : tallParts(bm.width, bm.height); if (cut.length > 1) { ref.parts = cut.map((c) => { const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * c.k); cv.height = Math.round(c.h * c.k); const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bm, 0, c.y, bm.width, c.h, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', 0.8).split(',')[1]; }); S.files[id].parts = cut.length; }
+          redraw();
           const bytes = new Uint8Array(await f.arrayBuffer()); if (stopped()) return; const hash = await hashOf(bytes); if (stopped()) return; const up = await api('image', { hash, data: b64of(bytes) }); if (stopped()) return; if (up.url) ref.url = up.url; }
         else if (kind === 'pdf') { ref.pdf = b64of(new Uint8Array(await f.arrayBuffer())); if (stopped()) return; }
         else { ref.text = await f.text(); if (stopped()) return; }
@@ -5034,7 +5121,11 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node.sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
 .sl-bd-node.dragging.sl-pv-frame .box{cursor:grabbing;box-shadow:0 0 0 calc(2px * var(--bdi,1)) #4f69f2,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
 .sl-bd-node.rejected.sl-pv-frame .box{opacity:.55;filter:grayscale(1)}
-.sl-bd-node.sl-pv-frame.building .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
+.sl-bd-node.sl-pv-frame.unstyled .box iframe{visibility:hidden}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail{position:absolute;left:0;top:0;width:100%;box-sizing:border-box;aspect-ratio:auto;gap:calc(10px * var(--bdi,1));padding:calc(18px * var(--bdi,1)) calc(12px * var(--bdi,1));font-size:calc(12px * var(--bdi,1))}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail svg{width:calc(20px * var(--bdi,1));height:calc(20px * var(--bdi,1))}
+.sl-bd-node.sl-pv-frame.failed .box>.sl-bd-fail .sl-bd-retry{padding:calc(6px * var(--bdi,1)) calc(12px * var(--bdi,1));border-radius:calc(8px * var(--bdi,1));font-size:calc(12px * var(--bdi,1))}
+.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.unstyled:not(.failed) .box::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(238,240,246,.55) 45%,transparent 70%);transform:translateX(-100%);animation:sl-bd-sheen 2.2s cubic-bezier(.16,1,.3,1) infinite;pointer-events:none}
 .sl-bd-node.sl-pv-frame.fresh .box{animation:sl-bd-arrive .5s cubic-bezier(.16,1,.3,1)}
 .sl-pg-marks{position:absolute;left:0;top:0;width:0;height:0}
 .sl-pg-marks .mark-ch{position:absolute;left:calc(-9px * var(--bdi,1));width:calc(3px * var(--bdi,1));border-radius:2px;background:#4f69f2;outline:none;cursor:default}
@@ -5046,7 +5137,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-bd-node .sl-pg-below[hidden]{display:none}
 .sl-bd-node:has(.sl-bd-lbl :is(:hover,:focus-visible)){z-index:6}
 .sl-bd-node .sl-bd-lbl.stuck{z-index:5;background:rgba(236,238,244,.94);box-shadow:0 0 0 4px rgba(236,238,244,.94),0 6px 14px rgba(20,26,51,.10);border-radius:4px}
-@media (prefers-reduced-motion:reduce){.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.fresh .box{animation:none}}
+@media (prefers-reduced-motion:reduce){.sl-bd-node.sl-pv-frame.building .box::after,.sl-bd-node.sl-pv-frame.unstyled .box::after,.sl-bd-node.sl-pv-frame.fresh .box{animation:none}}
 .sl-cv-bar .tog{display:inline-flex;align-items:center;gap:7px;margin-right:14px;color:#aeb7da;font:500 13px/1 var(--bd-font);cursor:pointer;white-space:nowrap}
 .sl-cv-bar .tog input{all:revert;margin:0;width:14px;height:14px;accent-color:#4f69f2;cursor:pointer}
 .sl-cv-bar .seg{display:flex;gap:2px;padding:3px;border-radius:9px;background:rgba(255,255,255,.07);margin-right:10px}
@@ -5559,7 +5650,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     if (!fresh && box.querySelector('iframe')) { el.dataset.id = src; delete el.dataset.state; pvSwap(el, src, it.title); }
     else { el.dataset.id = src; delete PV.h[it.key]; box.innerHTML = `<iframe src="${esc(src)}" title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`;
       // (every load, not only the first: a site whose page loads itself again, in its frame, loses the draft drawn on it, so it is drawn again)
-      box.querySelector('iframe').addEventListener('load', () => { pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else pvDressSoon(el); }); }
+      box.querySelector('iframe').addEventListener('load', (e) => { pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); }
     return el; }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
@@ -5822,7 +5913,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
   // the still is taken once they are drawn, and carries that CSS, so a draft is drawn in a still as in its node (the other styles Stardust
   // puts in a frame, its marks and the canvas's own, stay out). A draft whose document is not drawn in its frame yet has no still.
   function bdSnapHtml(id) { const n = bdNode(id); if (!n) return null; const pg = n.frame ? null : bdPageDoc(n); const d = pg || document;
-    if (pg) { const el = bdEl(n.id); if (el?._it?.draft && !pg.__slDrawn) return null; if (el?._it) { const made = pvMadeOf(el); if (made.looks.length || made.blocks.length) pvDressDoc(pg, made); } }
+    if (pg) { const el = bdEl(n.id); if ((el?._it?.draft && !pg.__slDrawn) || pg.__slUnstyled) return null; if (el?._it) { const made = pvMadeOf(el); if (made.looks.length || made.blocks.length) pvDressDoc(pg, made); } }
     const keepHead = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].filter((x) => (x.id === 'sl-pv-made' || !/^sl-(cv|pv)-/.test(x.id || '')) && !x.closest('[data-sl-chrome]')).map((x) => x.outerHTML).join('');
     const cls = (x) => [...x.classList].filter((c) => !/^sl-/.test(c)).join(' '); let body = '';
     if (pg) { const b = d.body.cloneNode(true); b.querySelectorAll('script, [data-sl-chrome], #stardust-host, iframe').forEach((x) => x.remove()); body = `<body class="${esc(cls(d.body))}">${b.innerHTML}</body>`; }
@@ -6743,7 +6834,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
     track('canvas', { block: CV.id }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); }
   window.__slCanvas = { state: CV, show: async (picked) => { if (Array.isArray(picked)) CV.picked = picked.filter((i) => CV.b.instances[i]); cvBar(); await cvShow(); return CV.shown?.map((f) => ({ i: f.i, vals: f.vals, cls: f.cls, failed: f.failed, h: f.area.offsetHeight })); } };
   // the board, for tests: its nodes as drawn, the view, a node selected
-  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
+  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth, ...(el?.classList.contains('unstyled') ? { unstyled: el.classList.contains('failed') ? 'failed' : 'again' } : {}) }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
     // the page's board: its state, and the gate run on a set as drawn on the board (for tests)
     pages: { state: PV, gate: async (setId) => { const said = []; const r = await pvGate(setId, (h) => said.push(h)); return { r, said, gate: window.__slGate || null }; } } };
   // a normal page of the site: the comment card of a block's part links to the block's component page (the page it came from is the way back)

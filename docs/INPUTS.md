@@ -70,6 +70,14 @@ source again replaces only that source's (`saveFindings`). The brief writes them
 - **Reading the site** is the browser's first: the site's map is crawled in the extension and kept a day for everyone on the site; during
   a run the page's own site is read through the browser first, the server's read the fallback; the design system is read by the
   extension with its own GitHub token, so a server without one still has it.
+- **A tall picture is read in parts.** A picture much taller than wide (more than 2.5 times: a full-page screenshot) would be shrunk
+  until its words cannot be read (a picture reaches the model at 1568 px on its longest side). The browser cuts it when it is attached
+  (`tallParts` in the overlay): parts from top to bottom, each at most 1568 px on its longest side once drawn, overlapping by 8%, twelve
+  at most (a taller picture gets taller parts at a smaller scale). The run gets the whole of it small, then each part named ("Part 3 of
+  10"), `board.mjs` `pack`. The New page dialog says so when the file is attached and when the run starts.
+- **An SVG is a picture**, not text: drawn by the browser for the run to look at (512 px on its longest side, or its own size when
+  larger), and kept by the image store as SVG (`svgOnly`: scripts, handlers, script addresses, foreign content and frames taken out) so
+  that a new page saved with it keeps the drawing.
 - **Attachments** are evidence or content: a toggle on each file, evidence by default for variants, content for a new page. Evidence is
   read into findings the creator ticks before the run.
 

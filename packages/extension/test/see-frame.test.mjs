@@ -33,7 +33,7 @@ function leaks(source, glueSource) { const { parts, rest } = partsOf(source); co
 
 describe('see-frame.js, built from the overlay and the glue', () => {
   test('the overlay marks its shared parts in pairs, and they hold what the page\'s side asks of them', () => { const { parts } = partsOf(overlay); assert.ok(parts.length >= 8); const body = parts.join('\n');
-    for (const name of ['pvReady', 'pvDrawDoc', 'pvDressDoc', 'pvMadeBlocks', 'pvPolicy', 'pvMadeFor', 'pvPieces', 'pvPieceFindings', 'pvGateFound', 'pvGateOrig', 'pvGateLoads', 'pvGateOne', 'pvPicturesSettled', 'measureArea', 'cvMadeModule', 'pause', 'BLOCK_RE'])
+    for (const name of ['pvReady', 'pvDrawDoc', 'pvDressDoc', 'pvMadeBlocks', 'pvPolicy', 'pvMadeFor', 'pvPieces', 'pvPieceFindings', 'pvGateFound', 'pvGateOrig', 'pvGateLoads', 'pvGateOne', 'pvPicturesSettled', 'pvUnstyled', 'pvRestyle', 'pvUnstyledWhy', 'pvKeepRequests', 'measureArea', 'cvMadeModule', 'pause', 'BLOCK_RE'])
       assert.match(body, new RegExp(`(?:function|const)\\s+${name}\\b`), `${name} is in a part`);
     assert.throws(() => partsOf('  // <see-frame>\n  const a = 1;\n'), /without its pair|no <see-frame>/); assert.throws(() => partsOf('const a = 1;\n'), /no <see-frame>/); });
   test('the built script is one script that compiles, the parts where the glue says', async () => { const src = await buildSeeFrame(); assert.doesNotThrow(() => new vm.Script(src, { filename: 'see-frame.js' }));
