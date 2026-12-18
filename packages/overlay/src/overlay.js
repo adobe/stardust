@@ -2944,7 +2944,9 @@
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
           const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
         if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
-        if (CV.on && ev.entry.proposal) { const lk = ev.entry.proposal.reach?.look?.class || (ev.entry.proposal.block ? /^([a-z0-9-]+):/.exec(ev.entry.text || '')?.[1] : null); if (lk && lk !== ev.entry.proposal.block?.name) madeHere.add(lk); else if (ev.entry.proposal.block && !ev.entry.proposal.block.direction && !ev.entry.proposal.block.spun) madeHere.add('*'); if (ev.entry.proposal.block?.direction || ev.entry.proposal.block?.spun) bdRender(); }
+        if (CV.on && ev.entry.proposal) { const lk = ev.entry.proposal.reach?.look?.class || (ev.entry.proposal.block ? /^([a-z0-9-]+):/.exec(ev.entry.text || '')?.[1] : null); if (lk && lk !== ev.entry.proposal.block?.name) madeHere.add(lk); else if (ev.entry.proposal.block && !ev.entry.proposal.block.direction && !ev.entry.proposal.block.spun) madeHere.add('*'); if (ev.entry.proposal.block?.direction || ev.entry.proposal.block?.spun) bdRender();
+          // (a revision of the block itself, FEEDBACK F46: looked at as drawn once the run is over, as a new look is)
+          if (!ev.entry.proposal.block && !lk && ev.entry.proposal.reach?.level === 'block' && !CV.page && !CV.system) madeHere.add('~'); }
         // the answer shows now; what follows in the stream (the tuners, then the check) is a line under it, not a new entry
         if (S.working[t.id] && ev.entry.author === 'stardust' && !ev.entry.plan) { S.working[t.id].tuning = ev.entry.id; S.working[t.id].thinking = 'Finding what to tune…'; render(); } }
       else if (ev.type === 'tuners') tnOffered(t, ev); }).catch((e) => { broke = true; console.warn('[stardust live] the answer stream stopped', e?.message || e); }); if (CV.on) { if (!broke) cvDraftsEnd(t); else { BD.asked.delete(t.id); bdRender(); } } if (!broke && CV.on && madeHere.size && !opts.review) setTimeout(() => cvReview(t, [...madeHere]).catch((e) => console.warn('[stardust live] review', e)), 1800); if (forwardedOut) { delete S.working[t.id]; return; } // a run on the engine goes on: followed below
@@ -6855,7 +6857,17 @@ ${FD_CSS}
     let n = 0; for (const el of area.querySelectorAll('h1,h2,h3,h4,p,a,li,span,button')) { if (n >= 3 || !el.textContent.trim() || el.closest('[aria-hidden="true"]')) continue; const cs = cs$(el); if (cs.visibility === 'hidden' || cs.display === 'none' || el.offsetParent === null) continue;
       const gr = ground(el); if (!gr) continue; const a = lum(cs.color), g = lum(gr); const ratio = (Math.max(a, g) + 0.05) / (Math.min(a, g) + 0.05); const big = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.6 && Number(cs.fontWeight) >= 700);
       if (ratio < (big ? 3 : 4.5)) { n += 1; out.push(`${label}: "${el.textContent.trim().slice(0, 40)}" reads at ${ratio.toFixed(1)}:1 on its ground (${big ? 3 : 4.5}:1 needed)`); } }
+    out.push(...labelsBroken(area, label)); return out; }
+  // A short label drawn in a box narrower than its words (FEEDBACK F46): a button squeezed into a strip, a heading in a column a third of
+  // a third wide. It takes more lines than it has words (broken inside a word), or as many, three or more (one word a line). Read from
+  // the lines the browser laid the label's text on, at whatever scale the area is drawn
+  function labelsBroken(area, label) { const out = []; const doc = area.ownerDocument; const win = doc.defaultView || window;
+    for (const el of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, h6, th, summary, label')) { if (out.length >= 3) break; const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 48 || el.querySelector('img, picture, svg, video, br') || el.closest('[aria-hidden="true"]')) continue; const cs = win.getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || el.offsetParent === null) continue;
+      const r = doc.createRange(); r.selectNodeContents(el); const rects = [...r.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5).sort((a, b) => a.top - b.top); let lines = 0, last = -1e9; for (const x of rects) if (x.top - last > x.height * 0.5) { lines += 1; last = x.top; }
+      const words = text.split(' ').length; if (lines > words || (lines >= 3 && lines === words)) out.push(`${label}: "${text.slice(0, 40)}" is ${lines > words ? 'broken inside a word' : 'drawn one word a line'} (${lines} lines for ${words} word${words === 1 ? '' : 's'}, in a box ${Math.round(el.offsetWidth)}px wide): its column is too narrow for it`); }
     return out; }
+  window.__slLabels = (el) => labelsBroken(el, 'here'); /* (for tests) */
   // </see-frame>
   // a picture of one of the board's own elements, drawn by the browser from the element itself (the extension's see-frame.js, put on this
   // page on request: FEEDBACK F31): nothing is captured, the board is not moved and the tab may be anywhere. Nothing where the element
@@ -6863,13 +6875,23 @@ ${FD_CSS}
   async function hereShot(el, max = 1200) { if (!BR || SERVER_ONLY || SEE_OFF || !el || el.querySelector?.('iframe')) return null;
     if (!window.__slSeePicture) { const r = await Promise.race([extReq({ seeHere: true }), pause(8000).then(() => null)]).catch(() => null); if (!r || r.error || !window.__slSeePicture) return null; }
     try { return await Promise.race([window.__slSeePicture(el, max), pause(20000).then(() => null)]); } catch { return null; } }
-  async function cvReview(t, made) { if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const want = made.includes('*') ? (CV.shown || []).slice(0, 2) : (CV.shown || []).filter((f) => made.includes(I[f.i]?.look || (CV.b.made ? I[f.i]?.values.variant : '')));
+  async function cvReview(t, made) { if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const rev = made.includes('~');
+    // (a revision: the block itself, as its node draws it, then on the other pages that use it)
+    const want = made.includes('*') ? (CV.shown || []).slice(0, 2) : [...(rev ? (CV.shown || []).filter((f) => f.i != null && I[f.i] && !I[f.i].look).slice(0, 1) : []), ...(CV.shown || []).filter((f) => made.includes(I[f.i]?.look || (CV.b.made ? I[f.i]?.values.variant : '')))];
     if (!want.length) return; const images = []; const findings = []; let moved = null; const via = [];
     for (const f of want.slice(0, 3)) { const label = cvLabel(f.vals) || CV.b.name; let data = await hereShot(cvBox(f)); via.push(data ? 'drawn' : 'screen');
       // (no extension's picture: the board is moved to the look and the visible tab pictured, as before)
       if (!data) { if (!moved) { moved = { view: { ...BD.view }, fit: BD.fit, sel: BD.sel }; bdSelect(null); } const el = f.cell; const w = el.offsetWidth || BD_W; const room = bdRoom(); const s = Math.min(6, (room.w - 160) / w, (room.h - 160) / Math.max(40, bdCard(el).offsetHeight));
         BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450); data = await shotOf(cvBox(f), 1200, { stay: true }); }
-      if (data) images.push({ data, label: `${label}, as drawn` }); findings.push(...measureArea(f.area, label)); }
+      // (a revision: of what its node shows, only what a change of layout brings: a row that spills, a label broken inside a word; how the
+      // block read before is not the revision's)
+      if (data) images.push({ data, label: `${label}, as drawn` }); findings.push(...measureArea(f.area, label).filter((x) => !rev || !I[f.i] || I[f.i].look || /spills|broken inside a word|one word a line|not decorated/.test(x))); }
+    // a revision changes every page that uses the block (FEEDBACK F46): it is also drawn on the pages that use it most, on a desktop and a
+    // phone, in the extension's hidden frames, and what is off there is sent back with the rest
+    if (rev) { try { const block = CV.id; const code = cvCodeOf(block); const here = location.pathname.replace(/\.html$/, ''); const pages = [...new Set(CV.where?.[block] || [])].filter((p) => p !== here).slice(0, 2);
+        const ops = code.revisions.flatMap((r) => r.ops || []); const replay = ops.length ? await api('block/replay', { block, ops }).catch(() => null) : null; const abs = (p) => new URL(p, location.origin).href;
+        const seen = pages.length && code.revisions.length ? await pvSee({ block: { name: block, pages: pages.map((p) => ({ url: abs(p), label: cvPageName(p) })), looks: [], revisions: code.revisions.map((r) => ({ css: r.css })), js: replay?.js || '' }, made: { looks: [], blocks: [] }, drafts: [], base: null }).catch(() => null) : null;
+        for (const p of pages) findings.push(...(seen?.block?.[abs(p)]?.findings || [])); via.push(seen?.block ? `pages:${pages.length}` : 'pages:none'); } catch (e) { console.warn('[stardust live] a revision on its pages', e); } }
     if (moved) { BD.view = moved.view; BD.fit = moved.fit; bdApply(); if (moved.sel) bdSelect(moved.sel); } window.__slCvReviewed = { via, images: images.length, findings: findings.length, pictures: images.map((x) => x.data) }; // for tests
     if (!images.length) return; track('review', { canvas: true, images: images.length, findings: findings.length }, { thread: t.id }); await reply(t, 'Look at the result as drawn and fix what is off.', [], { review: { images, findings } }); }
   // a made block's canvas opens on all its looks at once

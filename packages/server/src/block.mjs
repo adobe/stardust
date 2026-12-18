@@ -117,6 +117,8 @@ export function madeBlock(args, { taken = [], same = null, prev = null, day = ne
   if (site || defined) { const names = new Set(defined || Object.keys(site?.vars || {})); for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1]);
     const off = blockFindings({ name, css: only == null ? css : String(only), js, note }, site, { defined: names });
     if (off.refuse.length) return { error: `The ${only == null ? 'block' : 'look'} does not fit this site yet:\n- ${off.refuse.join('\n- ')}\nNothing was made: call it again with ${only == null ? 'the whole block' : 'the look'}, these put right.` }; }
+  // (what needs nothing of the site is checked whatever could be read of it: a label that may break inside a word)
+  else { const off = blockFindings({ name, css: only == null ? css : String(only), js, note }, null, { defined: null }); if (off.refuse.length) return { error: `The ${only == null ? 'block' : 'look'} cannot be made as it is:\n- ${off.refuse.join('\n- ')}\nNothing was made: call it again with these put right.` }; }
   const sm = sampleOf(args.sample, name); if (sm.error) return { error: `${sm.error} Nothing was made.` };
   const { contract, dropped } = contractOf(args.contract, name, title);
   // a look made from another look (on the board, a variant of a direction) stays drawn with that look's classes through a revision that does

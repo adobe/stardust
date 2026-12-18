@@ -34,6 +34,11 @@ fallback is for.
   it (`job.block`, the page's `blockCheck`): each page in a hidden frame at 1440 and 390 px, the new looks and the revisions' styles on
   it, each look put on the block's instances, the revisions' behaviour run, then what the pieces show. The card still draws each page
   in a small frame of its own, which keeps its width.
+- **A revision of the block** (a change of the block itself, asked on its board): once it is made, Stardust looks at the block as its
+  node draws it (pictured from the element; measured for what a change of layout brings: a row that spills, a label broken inside a
+  word or drawn one word a line) and, in hidden frames, on the two other pages that use the block most, at 1440 and 390 px: the block's
+  instances are measured before the revision is put on and after, and only what it brought is said. What is off goes back to the same
+  conversation once, with the picture, as for a new look.
 - Both fall back to what they did before when the extension gives no answer: the visible tab's picture with the board moved to the
   look, and the card's own frame made a phone's width for a moment.
 - **Coverage** (a redesign's page types and blocks) is measured on the board's own frames as each loads: they are what the board shows,

@@ -89,10 +89,33 @@ export function siteTokens(site) { const out = []; const fonts = new Set(site?.f
 
 const list = (names, n = 8) => `${names.slice(0, n).join(', ')}${names.length > n ? ` and ${names.length - n} more` : ''}`;
 const varsLines = (site, n = 90) => { const all = Object.entries(site?.vars || {}); return `${all.slice(0, n).map(([k, v]) => `${k}: ${String(v).slice(0, 110)}`).join('\n')}${all.length > n ? `\n… and ${all.length - n} more` : ''}`; };
+// A change to a block's layout that leaves the old layout's sizing in place (FEEDBACK F46): the new CSS makes a part of the block a grid
+// (or sets its columns) while the block's own CSS still sizes the items for the layout it had (a width in per cent, a flex basis, a
+// float): each item is then drawn at that share of its new column (a third of a third). What is left, as a sentence for the model that
+// made the change, or '' (next: the change's CSS; was: every rule the block has; block: its name)
+const SIZED = /^(width|max-width|min-width|flex|flex-basis|float)$/i;
+export function layoutLeftovers(next, was, block) { const nx = rulesOf(next), old = rulesOf(was); if (!nx.length || !old.length) return '';
+  const grid = nx.filter((r) => r.decls.some((d) => (/^display$/i.test(d.prop) && /\b(inline-)?grid\b/i.test(d.value)) || /^grid-template(-columns)?$/i.test(d.prop))); if (!grid.length) return '';
+  const subject = (sel) => sel.trim().split(/[\s>+~]+/).pop() || ''; const flexy = (p) => /^flex(-basis)?$/i.test(p);
+  const resets = (sel, prop) => nx.some((r) => r.selector.split(',').some((x) => x.trim() === sel || subject(x) === subject(sel)) && r.decls.some((d) => d.prop.toLowerCase() === prop.toLowerCase() || (flexy(prop) && flexy(d.prop))));
+  const left = []; for (const r of old) for (const sel of r.selector.split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('@') && (!block || x.includes(`.${block}`)))) {
+    if (grid.some((g) => g.selector.split(',').some((x) => x.trim() === sel))) continue; // (the part that becomes the grid: its own size stays its own)
+    for (const d of r.decls) { if (!SIZED.test(d.prop)) continue; const v = d.value.replace(/!important/i, '').trim();
+      const sized = /^float$/i.test(d.prop) ? /^(left|right)$/i.test(v) : /%|calc\(/.test(v) && !/^(100%|auto|none|initial|unset|inherit)$/i.test(v) && !/^(1|0) (1|0) (auto|0%?|100%)$/.test(v);
+      if (sized && !resets(sel, d.prop)) left.push(`${sel} { ${d.prop}: ${v} }`); } }
+  const uniq = [...new Set(left)]; if (!uniq.length) return '';
+  return `the block's own CSS still sizes its items for the layout it had (${uniq.slice(0, 4).join('; ')}${uniq.length > 4 ? `; and ${uniq.length - 4} more` : ''}): inside the grid this change sets, each item is drawn at that share of its new column. Reset them at the same selectors in the same change (width: auto; max-width: none; flex: initial; float: none), inside the same media queries, or say why they stay`; }
+
 // A new block's CSS (and what its module sets) against the site: what makes it refused (each a sentence that says what to do), and what is only
 // said. block: { name, css, js, note }; defined: the names a var() may use (definedOf), null when nothing of the site could be read.
 export function blockFindings(block, site, { defined = site ? definedOf(site) : null } = {}) {
-  const refuse = [], flags = []; const css = strip(block?.css); const rules = rulesOf(css); if (!site && !defined) return { refuse, flags };
+  const refuse = [], flags = []; const css = strip(block?.css); const rules = rulesOf(css);
+  // (0) a button's or a link's label allowed to break inside a word: in a narrow column it is drawn a letter a line (FEEDBACK F46). Whatever
+  // the site is: this needs nothing of it
+  { const brk = rules.filter((r) => r.decls.some((d) => (/^word-break$/i.test(d.prop) && /break-all/i.test(d.value)) || (/^(overflow-wrap|word-wrap)$/i.test(d.prop) && /anywhere/i.test(d.value)))
+      && r.selector.split(',').some((x) => { const c = x.trim().split(/[\s>+~]+/).pop() || ''; return /^(a|button)(?![\w-])/.test(c) || (c.match(/\.[\w-]+/g) || []).some((k) => /(^|[-_])(btn|button|cta|link)([-_]|$)/i.test(k.slice(1))); }));
+    if (brk.length) refuse.push(`it lets a button's or a link's label break inside a word (${list(brk.map((r) => r.selector.trim().slice(0, 60)), 3)}): in a narrow column the label is drawn a letter a line. Take that out: let the label wrap between its words, or keep it on one line (white-space: nowrap) and give its column the room`); }
+  if (!site && !defined) return { refuse, flags };
   // (1) a var() of a name the site does not define (the block's own properties, set in its CSS or by its module, are its own)
   if (defined) { const own = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1])); for (const m of String(block?.js || '').matchAll(/['"`](--[\w-]+)['"`]/g)) own.add(m[1]);
     const unknown = [...new Set([...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]).filter((n) => !own.has(n) && !defined.has(n)))];
