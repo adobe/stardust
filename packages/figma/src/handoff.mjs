@@ -33,11 +33,13 @@ export function handoffSaid(result = {}, { parts = 1, pluginName = 'Stardust', l
   if (r.pasted && r.live !== false) return { state: 'opened', says: n > 1 ? `Opened ${n} parts in Figma. Edits there show here.` : 'Opened in Figma. Edits there show here.', steps: [], needs: [] };
   if (r.pasted) return { state: 'not-live', says: n > 1 ? `Opened ${n} parts in Figma.` : 'Opened in Figma.', steps: [`${startPlugin}, so your edits there show here: it is not running.`], needs: ['plugin'] };
   const steps = []; const needs = []; const said = plain(why); const where = r.file?.name ? ` in “${String(r.file.name).slice(0, 60)}”` : ' in Figma';
+  // in the order they are done: Figma open, its plugin running (so the paste is linked and the edits come back), then the paste
   if (/did not open/i.test(why)) { steps.push('Open Figma Desktop.'); needs.push('figma'); }
-  if (copied && !/clipboard/i.test(why)) { steps.push(`Press ⌘V${where}: the part is on the clipboard.`); needs.push('paste'); }
-  else { steps.push('The part did not reach the clipboard: press the Figma button again.'); needs.push('clipboard'); }
   // the plugin: known not to be running on this Mac's server; a server elsewhere cannot tell, so it is said as a thing to check
-  if (local ? r.plugin === false : true) { steps.push(`${startPlugin}${local ? ' first, so your edits come back here: it is not running.' : ' first, if it is not running, so your edits come back here.'}`); needs.push('plugin'); }
+  const plugin = local ? r.plugin === false : true;
+  if (plugin) { steps.push(`${startPlugin}${local ? ', so your edits come back here: it is not running.' : ', if it is not running, so your edits come back here.'}`); needs.push('plugin'); }
+  if (copied && !/clipboard/i.test(why)) { steps.push(`${plugin ? 'Then press' : 'Press'} ⌘V${where}: the part is on the clipboard.`); needs.push('paste'); }
+  else { steps.push('The part did not reach the clipboard: press the Figma button again.'); needs.push('clipboard'); }
   if (ACCESS.test(why)) { steps.push('To paste by itself next time, give the app that runs Stardust\'s server (Node, or the terminal it was started from) the Accessibility permission: System Settings › Privacy & Security › Accessibility.'); needs.push('accessibility'); }
   if (!local) steps.push('Figma opens and pastes by itself only with Stardust\'s server running on this Mac.');
   const says = count ? `Opened ${count} of ${n} parts in Figma${said ? `: ${said}` : ''}.` : !local && r.ready === false && !said ? 'Copied for Figma.' : `Figma did not take the part by itself${said ? `: ${said}` : ''}.`;

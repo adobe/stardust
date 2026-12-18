@@ -24,9 +24,9 @@ const LOCAL = { parts: 1, pluginName: 'Stardust Live', local: true };
 test('this Mac may not press keys, and the plugin is not running: paste it yourself, start the plugin first, and how to let it paste by itself', () => {
   const s = handoffSaid({ ready: true, pasted: false, count: 0, plugin: false, why: 'no Accessibility permission for keystrokes' }, LOCAL);
   assert.equal(s.state, 'paste'); assert.equal(s.says, 'Figma did not take the part by itself: Stardust may not press keys or use menus on this Mac yet.');
-  assert.deepEqual(s.needs, ['paste', 'plugin', 'accessibility']);
-  assert.equal(s.steps[0], 'Press ⌘V in Figma: the part is on the clipboard.');
-  assert.equal(s.steps[1], 'Start the Stardust Live plugin in Figma (Plugins › Development › Stardust Live) first, so your edits come back here: it is not running.');
+  assert.deepEqual(s.needs, ['plugin', 'paste', 'accessibility']);
+  assert.equal(s.steps[0], 'Start the Stardust Live plugin in Figma (Plugins › Development › Stardust Live), so your edits come back here: it is not running.');
+  assert.equal(s.steps[1], 'Then press ⌘V in Figma: the part is on the clipboard.');
   assert.match(s.steps[2], /^To paste by itself next time, give the app that runs Stardust's server \(Node, or the terminal it was started from\) the Accessibility permission: System Settings › Privacy & Security › Accessibility\.$/);
 });
 test('opened and linked: one line, nothing to do; opened with the plugin not running: how to see the edits', () => {
@@ -37,20 +37,20 @@ test('opened and linked: one line, nothing to do; opened with the plugin not run
 });
 test('the plugin running, the paste not landing: only the paste is asked for; Figma not opening: open it first', () => {
   const s = handoffSaid({ ready: true, pasted: false, count: 0, plugin: true, why: 'the paste did not land in Figma' }, LOCAL);
-  assert.equal(s.says, 'Figma did not take the part by itself: the paste did not land on the canvas.'); assert.deepEqual(s.needs, ['paste']); assert.equal(s.steps.length, 1);
+  assert.equal(s.says, 'Figma did not take the part by itself: the paste did not land on the canvas.'); assert.deepEqual(s.needs, ['paste']); assert.deepEqual(s.steps, ['Press ⌘V in Figma: the part is on the clipboard.']);
   const o = handoffSaid({ ready: true, pasted: false, count: 0, plugin: false, why: 'Figma Desktop did not open' }, LOCAL);
-  assert.deepEqual(o.needs, ['figma', 'paste', 'plugin']); assert.equal(o.steps[0], 'Open Figma Desktop.');
+  assert.deepEqual(o.needs, ['figma', 'plugin', 'paste']); assert.equal(o.steps[0], 'Open Figma Desktop.');
   const part = handoffSaid({ ready: true, pasted: false, count: 1, plugin: true, why: 'you left Figma: the rest waits on the page' }, { ...LOCAL, parts: 3 });
   assert.equal(part.says, 'Opened 1 of 3 parts in Figma: you left Figma before it was done.');
 });
 test('a server that is not on this Mac: the part waits on the clipboard, the plugin is a thing to check, and why Figma did not open by itself', () => {
   const r = { ready: false, pasted: false, why: 'Figma opens by itself only with the local server', file: { key: 'abc', name: 'Campaign' } };
   const s = handoffSaid(r, { parts: 1, pluginName: 'Stardust', local: false });
-  assert.equal(s.says, 'Copied for Figma.'); assert.equal(s.steps[0], 'Press ⌘V in “Campaign”: the part is on the clipboard.');
-  assert.equal(s.steps[1], 'Start the Stardust plugin in Figma (Plugins › Development › Stardust) first, if it is not running, so your edits come back here.');
+  assert.equal(s.says, 'Copied for Figma.'); assert.equal(s.steps[0], 'Start the Stardust plugin in Figma (Plugins › Development › Stardust), if it is not running, so your edits come back here.');
+  assert.equal(s.steps[1], 'Then press ⌘V in “Campaign”: the part is on the clipboard.');
   assert.equal(s.steps[2], 'Figma opens and pastes by itself only with Stardust\'s server running on this Mac.');
   // the page's own copy did not go through (the browser refused the clipboard): never "copied"
-  const no = handoffSaid(r, { parts: 1, local: false, copied: false }); assert.equal(no.state, 'failed'); assert.equal(no.steps[0], 'The part did not reach the clipboard: press the Figma button again.'); assert.ok(!no.steps.some((x) => /⌘V/.test(x)));
+  const no = handoffSaid(r, { parts: 1, local: false, copied: false }); assert.equal(no.state, 'failed'); assert.equal(no.steps[1], 'The part did not reach the clipboard: press the Figma button again.'); assert.ok(!no.steps.some((x) => /⌘V/.test(x)));
   assert.equal(handoffSaid({ ready: true, pasted: false, count: 0, plugin: true, why: 'could not write the clipboard' }, LOCAL).steps[0], 'The part did not reach the clipboard: press the Figma button again.');
   const both = handoffBoth(r, { local: false }); assert.equal(both.said.state, 'paste'); assert.equal(both.saidNoCopy.state, 'failed');
 });
