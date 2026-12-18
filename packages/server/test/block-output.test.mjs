@@ -82,6 +82,21 @@ describe('a block\'s behaviour asked on its board', () => {
     await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'tapping a card follows its link', ...(output ? { output } : {}), target: { html: '<div class="cards"></div>' }, reach: { level, block: 'cards', canvas: 'cards', own: [], looks: [] } })));
     for (const e of (await stored(ctx)).find((x) => x.id === 't_1').entries) said.push(e); return said; };
   const js = "document.querySelectorAll('.cards li').forEach((li) => { const a = li.querySelector('a'); if (a) li.addEventListener('click', () => a.click()); });";
+  // a direction (FEEDBACK F40): the engine's make_direction on the block's board
+  const runCalls = async (calls) => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, calls);
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'two new directions for this block', output: 'block', target: { html: '<div class="cards"></div>' }, reach: { level: 'block', block: 'cards', canvas: 'cards', own: [], looks: [] } })));
+    return (await stored(ctx)).find((x) => x.id === 't_1').entries; };
+  const dir = (slug, more = {}) => ({ kind: 'direction', args: { slug, title: slug, note: 'Another take on the cards.', css: '.cards { display: grid; }\n.cards .cards-item { margin: 0; }', js: 'export default function decorate(block) { block.dataset.d = "1"; }', contract: '{"title":"Cards"}', sample: '<div class="cards"><div><div>One</div></div></div>', ...more } });
+  test('a direction of the block: a block of its own name beside the block, connected to it; two asked at once both stay; spun off, a new block', async () => {
+    const es = await runCalls([dir('editorial'), dir('compact')]); const made = es.filter((e) => e.proposal?.block); assert.equal(made.length, 2, JSON.stringify(es.map((e) => e.text)));
+    assert.deepEqual(made.map((e) => e.proposal.block.name), ['cards-editorial', 'cards-compact']); assert.deepEqual(made.map((e) => e.node), ['block:cards-editorial', 'block:cards-compact']);
+    assert.ok(made.every((e) => e.from === 'block:cards' && e.proposal.block.direction.of === 'cards' && !e.proposal.replacedBy && e.proposal.shown !== false), JSON.stringify(made.map((e) => [e.from, e.proposal.block.direction, e.proposal.replacedBy, e.proposal.shown])));
+    assert.match(made[0].proposal.ops[0].css, /^\.cards-editorial \{ display: grid; \}\n\.cards-editorial \.cards-item/); assert.match(made[0].proposal.block.sample, /^<div class="cards-editorial">/); assert.equal(made[0].proposal.reach.block, 'cards-editorial');
+    const none = await runCalls([dir('')]); assert.ok(!none.some((e) => e.proposal?.block), 'a direction with no name of its own is not made');
+    const sp = (await runCalls([dir('x', { spin_off: 'offer-cards', css: '.offer-cards { display: grid; }', sample: '<div class="offer-cards"><div><div>One</div></div></div>' })])).find((e) => e.proposal?.block); assert.ok(sp, 'spun off');
+    assert.equal(sp.proposal.block.name, 'offer-cards'); assert.deepEqual(sp.proposal.block.spun, { from: 'cards' }); assert.equal(sp.proposal.block.direction, undefined); assert.equal(sp.node, 'block:offer-cards'); assert.equal(sp.from, 'block:cards'); });
+
   test('a revision\'s behaviour (change with js) at every block of the name: a script op beside its CSS, checked; at one instance, or not finding its blocks, refused', async () => {
     let es = await runWith({ note: 'The whole card follows its link', css: '', js }, 'block'); const pr = es.find((e) => e.proposal)?.proposal; assert.ok(pr, JSON.stringify(es.map((e) => e.text)));
     assert.deepEqual(pr.ops.map((o) => o.op), ['script']); assert.equal(pr.ops[0].js, js);
