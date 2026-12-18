@@ -39,6 +39,27 @@ fallback is for.
 - **Coverage** (a redesign's page types and blocks) is measured on the board's own frames as each loads: they are what the board shows,
   and measuring them scrolls nothing, resizes nothing and captures nothing.
 
+## A page is looked at only whole
+
+A site's code marks a block "loaded" whether or not its stylesheet and script came: a host asked for much at once refuses some files, and
+the block stays on the page without its styles, with nothing on it that says so. Neither the board nor a hidden frame takes such a page
+for what the draft looks like (`pvUnstyled`, one of the shared parts):
+
+- what is read is the page's own record of its requests: the last answer to each block's stylesheet and script (`/blocks/<name>/<name>.css`,
+  `.js`). A refusal counts (a 4xx or 5xx, or no answer), unless asking again shows the site has no such file (a 404: a block without a
+  stylesheet, a block made in Stardust); so does a stylesheet's link that still has no sheet after a moment;
+- what a block lacks is asked for again in place (`pvRestyle`): the file alone, not the page, since a host that refused one file would be
+  asked for all of them once more. The stylesheet's link is put in again; the script is imported again in the page's own realm and the
+  blocks it was for are decorated by it. After a pause, twice at most;
+- on the board, the node is covered meanwhile; still without them, it says which block came without its styles and offers to draw the page
+  again. When the host answers a frame with a page of its own (a "too many requests"), the page itself is asked for again after a longer
+  pause, twice at most, then the node says so. A draft counts as drawn (for the gate, Compare and the review) only once its blocks' styles
+  are in;
+- in a hidden frame (the page's side: `draw` and `ready`), the same; a draft that still lacks them is reported as not checked, with the
+  block named; the page the drafts were made from sends the look to the other route. The look's answer says how often it asked again.
+
+Not seen: a script that loads and then fails, and a site that does not load its blocks' code a file per block.
+
 ## One source for drawing and measuring
 
 A hidden frame must judge a draft as the board does. So `see-frame.js` is not written twice: the build (`see-build.mjs`) makes it from

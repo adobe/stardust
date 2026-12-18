@@ -28,6 +28,9 @@ function variant(setId, folder, slug, title, secs, from, changed, extra = 0, bas
 const LOOKS = [{ block: 'quote', class: 'bold-quote', note: 'A bolder quote', css: '.quote.bold-quote p { letter-spacing: 3px; }', js: '' },
   { block: 'teaser', class: 'clicky', note: 'A teaser that opens', css: '.teaser.clicky h2 { letter-spacing: 2px; }', js: "(function(){document.querySelectorAll('.teaser.clicky').forEach(function(b){b.dataset.clicky='1';});})()" }];
 export const SEEDED = { quoteFirst: `${BESIDE}/set-aaaaa1/quote-first`, bolder: `${DRAFTS}/set-bbbbb2/quote-first-bold`, runLook: 'p_runlook1', commentChange: 'p_comment1', short: `${BESIDE}/set-aaaaa1/short` };
+// /eds (an Edge Delivery page decorated by its site's code in the browser): one run, one draft, the cards block moved to the top
+const EDS = { hero: '<div class="hero"><div><div><h1>An opening</h1><p>Its words.</p></div></div></div>', cards: '<div class="cards"><div><div><h3>One</h3><p>The first card.</p></div></div><div><div><h3>Two</h3><p>The second card.</p></div></div><div><div><h3>Three</h3><p>The third card.</p></div></div></div>', text: '<p>A closing paragraph.</p>' };
+export const SEEDED_EDS = { set: 'vs_eeeee5', cardsFirst: '/drafts/stardust/eds/variants/set-eeeee5/cards-first' };
 export async function seedPages(dir, { port, space }) {
   const pid = `u_127_0_0_1_${port}_blocks`; const file = (k) => path.join(dir, `${k.replace(/[:/]/g, '_')}.json`);
   const A = [variant('vs_aaaaa1', 'set-aaaaa1', 'quote-first', 'Quote first', [SEC.quote, SEC.teaser.replace('A teaser', 'The teaser, sharper'), SEC.wide], [2, 0, 1], [false, true, false], 10),
@@ -43,6 +46,12 @@ export async function seedPages(dir, { port, space }) {
   const runs = [thread('t_a', 'vs_aaaaa1', AT, 'Make 3 variants', A, 'page:/blocks'), thread('t_b', 'vs_bbbbb2', AT2, 'Make a variant of it', B, `variant:${A[0].path}`)];
   runs[0].entries.push({ id: 'e_runlook', author: 'stardust', text: 'run-look: a look made in the run', at: AT, proposal: { id: SEEDED.runLook, note: 'A look made in the run', shown: true, ops: [{ op: 'style', css: '.teaser.run-look { outline: 3px solid rgb(255, 0, 0); }\nmain { --sl-run-look: 1; }' }], reach: { level: 'variant', block: 'teaser', classes: ['run-look'], look: { class: 'run-look', note: 'A look made in the run', from: [] } } } });
   const comment = { id: 't_c', kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Page', createdAt: AT2, entries: [{ id: 'e_c1', author: 'designer', text: 'More air around the page', at: AT2 }, { id: 'e_c2', author: 'stardust', text: 'More air around the page.', at: AT2, proposal: { id: SEEDED.commentChange, note: 'More air', shown: true, ops: [{ op: 'style', css: 'main { --sl-comment-change: 1; }' }] } }] };
+  { const epid = `u_127_0_0_1_${port}_eds`; const html = `<body><header></header><main><div>${EDS.cards}</div><div>${EDS.hero}</div><div>${EDS.text}</div></main><footer></footer></body>`;
+    const v = { setId: SEEDED_EDS.set, path: SEEDED_EDS.cardsFirst, slug: 'cards-first', title: 'Cards first', description: 'Cards first', intent: 'Cards first.', audience: 'Everyone', signals: '', bends: '', html, plan: '[]', blocks: [], looks: [], from: [1, 0, 2], changed: [false, false, false], callId: 'c_cards-first' };
+    const t = { id: 't_e', kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Variants of this page', title: 'Variants of this page', createdAt: AT, variants: { setId: SEEDED_EDS.set }, engine: { conv: 1, sub: 1, done: true }, entries: [{ id: 'e_t_e', author: 'designer', text: 'Cards first', at: AT }, { id: 'e_cards-first', author: 'stardust', text: v.title, at: AT, variant: v, node: `variant:${v.path}`, from: 'page:/eds' }] };
+    const { html: _h, callId: _c, plan: _p, ...rest } = v;
+    await writeFile(file(`threads:${epid}:${space}`), JSON.stringify([t]));
+    await writeFile(file(`variants:${epid}:${space}`), JSON.stringify([{ id: SEEDED_EDS.set, folder: SEEDED_EDS.cardsFirst.replace(/\/[^/]+$/, ''), at: AT, threadId: 't_e', doc: { kind: 'variants', url: `http://127.0.0.1:${port}/eds`, path: '/eds' }, followUp: 'Cards first', variants: [{ ...rest, draft: true }], made: { looks: [], blocks: [] } }])); }
   await writeFile(file(`threads:${pid}:${space}`), JSON.stringify([...runs, comment]));
   await writeFile(file(`variants:${pid}:${space}`), JSON.stringify([set('vs_aaaaa1', AT, 't_a', 'Make 3 variants', A), set('vs_bbbbb2', AT2, 't_b', 'Make a variant of it', B, `variant:${A[0].path}`)]));
 }
