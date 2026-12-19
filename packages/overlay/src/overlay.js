@@ -934,7 +934,7 @@
   // no words and no model call, then the tool opens on it as from that comment's card (what comes back from it goes to that comment)
   async function xrTool(id) { const h = handoffs().find((x) => x.id === id); const lv = XR.level; if (!h || !lv?.el) return; const n = lv.el; const r = n.getBoundingClientRect(); const cl = (k) => Math.max(0, Math.min(1, k));
     const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; const refs = [...(S.attach[XC.id] || [])]; xrDismiss(); delete S.attach[XC.id];
-    await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (!t) return; if (refs.length) S.attach[t.id] = refs; await toolAct({ tool: id, name: h.name }, { thread: t }); }
+    await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (!t) return; if (refs.length) S.attach[t.id] = refs; await toolAct({ tool: id, name: h.name }, { thread: t, from: 'part' }); }
   async function xrGo() { const ta = XR.card?.querySelector('textarea'); const v = ta?.value.trim(); const refs = [...(S.attach[XC.id] || [])]; const lv = XR.level; if ((!v && !refs.length) || !lv?.el) return; const n = lv.el; const r = n.getBoundingClientRect(); const cl = (k) => Math.max(0, Math.min(1, k));
     const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; xrDismiss(); delete S.attach[XC.id];
     await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) S.attach[t.id] = refs; await reply(t, v, refs); } }
@@ -2395,7 +2395,7 @@
   // where the input comes from (a shortcut, never a gate) and what is selected on a board
   const askWhere = () => (CV.on && CV.system ? 'board-system' : CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
   const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
-  // Stardust's own tools a part is handed to (an add-on's `handoff` hook: { id, name, open(thread), can?() }; Figma is one): a request that
+  // Stardust's own tools a part is handed to (an add-on's `handoff` hook: { id, name, open(thread, { from: 'comment' | 'part' }), can?() }; Figma is one): a request that
   // asks for one by name is that tool's (act or ask's rule 'tool', intake.mjs), opened on the part the request was made on, never the
   // model's to answer (it has no such tool, and would say it cannot)
   const handoffs = () => hooks('handoff').filter((h) => h && h.id && h.name && typeof h.open === 'function');
@@ -2405,7 +2405,7 @@
     if (h.can && !h.can()) { toast(h.cannot || `${h.name} opens from a computer, with the ${h.name} button in a comment's card.`, 7000); return true; }
     // asked with no part pointed at (the Ask bar): where the tool is
     if (!o.thread) { toast(`${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.`, 9000); return true; }
-    try { await h.open(o.thread); } catch (e) { toast(`${h.name}: ${String(e?.message || e).slice(0, 160)}`, 6000); } return true; }
+    try { await h.open(o.thread, { from: o.from || 'comment' }); } catch (e) { toast(`${h.name}: ${String(e?.message || e).slice(0, 160)}`, 6000); } return true; }
   const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)

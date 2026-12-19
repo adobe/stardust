@@ -31,7 +31,7 @@
     // server's words (handoff.mjs: press ⌘V there, start the plugin first, give the Accessibility permission to paste by itself)
     let opening = null;
     const handoffCard = (said) => startCard(`<p>${esc(said.says)}</p><ol class="fgs">${said.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
-    async function toFigma(t, btn) { if (opening) { toast(`${opening.said} One moment: this says what to do if Figma does not take it by itself.`, 6000); return; } const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
+    async function toFigma(t, btn, o = {}) { if (opening) { toast(`${opening.said} One moment: this says what to do if Figma does not take it by itself.`, 6000); return; } const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
       const pairs = selsOf(t).map((x) => { try { return [x, document.querySelector(x)]; } catch { return [x, null]; } }).filter((p) => p[1]).sort((a, b) => top(a[1]) - top(b[1]) || a[1].getBoundingClientRect().left - b[1].getBoundingClientRect().left); const els = pairs.map((p) => p[1]); if (!els.length) return toast('This part is not on the page now.', 3000);
       btn?.classList.add('on'); const wide = reachAt(t); const goes = wide ? ` Styles you change there go to ${kit.reach.label(wide).replace(/^All/, 'all').replace(/^This/, 'this')}.` : ''; opening = { said: els.length > 1 ? `Opening ${els.length} parts in Figma…` : 'Opening in Figma…' }; toast(`${opening.said}${goes}`, 60000); const host = location.hostname.replace(/^www\./, ''); let done = 0;
       // a server slow to answer (Figma coming forward, a paste tried again): said, so the wait is not taken for a hang
@@ -41,8 +41,8 @@
       // the parts are captured, so it keeps its desktop layout there; not moved (Figma didn't open), its zoom goes back
       const beside = BR && /^http:\/\/(localhost|127\.)/.test(API);
       try { await figmaJs(); if (!(await saveDraft(t))) return;
-        // a part sent from its own card, with no comment yet: its new comment says what it is for (what comes back from Figma lands here)
-        if (!t.entries.length) { const r0 = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Sent to Figma from this part: what you change there comes back here.' }] }).catch(() => null); if (r0?.thread) { Object.assign(t, r0.thread); render(); } }
+        // a part sent from its own card (the button there), with no comment yet: its new comment says what it is for (what comes back lands there)
+        if (o.from === 'part' && !t.entries.length) { const r0 = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Sent to Figma from this part: what you change there comes back here.' }] }).catch(() => null); if (r0?.thread) { Object.assign(t, r0.thread); render(); } }
         await window.__slFigma.keepThread(t.id);
         const r = await window.__slFigma.openParts(els.map((el, i) => ({ root: el, rootSel: pairs[i][0], label: `${(el.querySelector('h1,h2,h3,h4')?.textContent || '').trim().slice(0, 50) || labelFor(el)} · ${host}` })), t.id, `${els.length} parts · ${host}`, beside ? () => bridgeReq({ zoom: 0.5 }) : null); done = r.pasted ? els.length : 0;
         if (beside) { if (r.beside) besideFigma(); else bridgeReq({ zoom: 0 }); }
@@ -93,7 +93,7 @@
         // the same button in the card of a part with no comment yet: the overlay makes the part a comment, then opens this tool on it (handoff)
         partTools: () => `<button type="button" class="ic fg${TOUCH() && !BR ? ' hidden' : ''}" data-tool="figma" title="Refine in Figma: opens this part there, edits come back live">${ICON}</button>`,
         // a request that asks for Figma by name ("adjust in figma") is this tool, on the comment's part: the button's own way in
-        handoff: () => ({ id: 'figma', name: 'Figma', can: () => !(TOUCH() && !BR), cannot: 'Figma opens from a computer: the Figma button in a comment\'s card, there.', open: (t) => toFigma(t, $('.card:not(.min) .reply .fg')) }),
+        handoff: () => ({ id: 'figma', name: 'Figma', can: () => !(TOUCH() && !BR), cannot: 'Figma opens from a computer: the Figma button in a comment\'s card, there.', open: (t, o) => toFigma(t, $('.card:not(.min) .reply .fg'), o) }),
         card: (c, t) => { c.querySelector('.reply .fg')?.addEventListener('click', (e) => toFigma(t, e.currentTarget));
           c.querySelectorAll('[data-livefig]').forEach((b) => { b.onclick = async () => { b.querySelector('.tgl').classList.remove('on'); await window.__slFigma?.keepThread(t.id); const e = t.entries.find((x) => x.id === b.dataset.livefig); if (e?.proposal) setShown({ [e.proposal.id]: false }); }; });
           c.querySelectorAll('[data-restore]').forEach((b) => { b.onclick = () => restoreRemoved(t, b.dataset.entry, b.dataset.restore); }); },
