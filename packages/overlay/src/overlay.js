@@ -1073,7 +1073,9 @@
   function pvMeasure(el, fr = el.querySelector('iframe:last-of-type')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.documentElement) { el.dataset.top = '1'; return; } delete el.dataset.top;
     const once = () => { if (!el.isConnected || !fr.isConnected) return false; const vh = pvVh(pvDevOf(el)); try { pvHold(doc, vh);
       // a frame taller than one screen (a page swapped in at the height of the one before) is measured by what it draws, not by its own height
-      const fh = parseFloat(fr.style.height) || 0; const y = doc.defaultView?.scrollY || 0; const drawn = Math.ceil(Math.max(0, ...[...(doc.body?.children || [])].filter((c) => !/^(script|style|link|template)$/i.test(c.localName)).map((c) => c.getBoundingClientRect().bottom + y)));
+      // (what the page fixes to the window, a chat button or a cookie bar at its foot, is not what it draws: in a frame its window is the
+      // frame, so it would hold the frame at the height it has, with an empty area below the footer)
+      const fh = parseFloat(fr.style.height) || 0; const y = doc.defaultView?.scrollY || 0; const drawn = Math.ceil(Math.max(0, ...[...(doc.body?.children || [])].filter((c) => !/^(script|style|link|template)$/i.test(c.localName) && doc.defaultView?.getComputedStyle(c).position !== 'fixed').map((c) => c.getBoundingClientRect().bottom + y)));
       const h = Math.max(vh, fh > vh + 4 && drawn > 0 ? drawn : Math.ceil(doc.documentElement.scrollHeight)); if (Math.abs(h - (PV.h[el.dataset.key] || 0)) > 4) { PV.h[el.dataset.key] = h; el.querySelectorAll('iframe').forEach((f) => { f.style.height = `${h}px`; }); pvLayout(); } } catch {} return true; };
     el._measure = once;
     // to another device: the same page, its frame at the device's width and one screen tall, so it lays out as there and is measured from the start
