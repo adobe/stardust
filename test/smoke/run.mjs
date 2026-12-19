@@ -384,16 +384,20 @@ async function demo(browser) {
       // (back to the page's board, where the next step starts)
       await page.goto(`${API}/eds?sl-variants`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await page.waitForFunction(() => (window.__slBoard?.nodes() || []).length >= 1, null, { timeout: 20000 });
       for (let i = problems.length - 1; i >= n0; i -= 1) if (/no usage data key/.test(problems[i])) problems.splice(i, 1); });
-    await step('Fit on a block\'s board shows every node: fitted again when a node grows after it, and clear of an open comment card on the right; a spin-off planned is its own node', async () => {
+    await step('Fit on a block\'s board shows every node: fitted again when a node grows after it, never below 18% (a board too tall shows its tops), clear of an open comment card on the right; a spin-off planned is its own node', async () => {
       const n0 = problems.length; await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/eds?sl-component=cards`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
       await page.waitForFunction(() => (window.__slBoard?.nodes() || []).some((x) => x.kind === 'direction'), null, { timeout: 40000 }).catch(async (e) => { throw new Error(`${e.message.split('\n')[0]}; the board holds ${JSON.stringify(await nodes().catch(() => null))}`); }); await page.waitForTimeout(1500);
       const seen = () => page.evaluate(() => { const sb = document.querySelector('.sl-cv-stage').getBoundingClientRect(); const cards = [...document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.card:not(.min)')].map((c) => c.getBoundingClientRect());
         const ns = [...document.querySelectorAll('.sl-bd-node')].map((n) => ({ id: n.dataset.id, b: n.getBoundingClientRect() }));
-        return { out: ns.filter(({ b }) => b.left < sb.left - 1 || b.right > sb.right + 1 || b.top < sb.top - 1 || b.bottom > sb.bottom + 1).map((x) => x.id), under: ns.filter(({ b }) => cards.some((c) => b.right > c.left && b.left < c.right && b.bottom > c.top && b.top < c.bottom)).map((x) => x.id), fit: window.__slBoard.view().fit }; });
+        return { out: ns.filter(({ b }) => b.left < sb.left - 1 || b.right > sb.right + 1 || b.top < sb.top - 1 || b.bottom > sb.bottom + 1).map((x) => x.id), tops: ns.filter(({ b }) => b.left < sb.left - 1 || b.right > sb.right + 1 || b.top < sb.top - 1 || b.top > sb.bottom - 40).map((x) => x.id), under: ns.filter(({ b }) => cards.some((c) => b.right > c.left && b.left < c.right && b.bottom > c.top && b.top < c.bottom)).map((x) => x.id), fit: window.__slBoard.view().fit, pct: parseInt(document.querySelector('.sl-cv-bar .zoom .pct')?.textContent || '0', 10) }; });
       await page.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click(); await page.waitForTimeout(500);
-      // a node drawn much taller after Fit (as a block's frame is once its code has run): still all in view, Fit still on
-      await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '5000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
-      { const g = await seen(); if (g.out.length || !g.fit) throw new Error(`after a node grew: ${JSON.stringify(g)}`); }
+      // a node drawn taller after Fit (as a block's frame is once its code has run): still all in view, Fit still on
+      await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '2000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
+      { const g = await seen(); if (g.out.length || !g.fit || g.pct < 18) throw new Error(`after a node grew: ${JSON.stringify(g)}`); }
+      // much taller, too tall to fit whole at a zoom where it can be read: Fit stops at 18% (of the real size), the nodes' tops in view
+      await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '9000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
+      { const g = await seen(); if (g.tops.length || !g.fit || g.pct !== 18) throw new Error(`after a node grew too tall to fit: ${JSON.stringify(g)}`); }
+      await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '2000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
       // a comment card open on the right (as a thread's card is on a board): Fit leaves the nodes clear of it
       await page.evaluate(() => { const c = document.createElement('div'); c.className = 'card smoke-fit'; c.style.cssText = 'position:fixed;top:52px;right:8px;width:330px;height:420px'; document.querySelector('#stardust-host').shadowRoot.append(c); });
       await page.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click(); await page.waitForTimeout(500);

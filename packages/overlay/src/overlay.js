@@ -5700,7 +5700,7 @@ ${FD_CSS}
   // One scale on a board (FEEDBACK F39): every node is its element at the same scale, 288 px for a desktop's width (a fifth of a 1440 px
   // page), whatever its place in the tree, so a block and its looks, a page and its variants, compare 1:1. The root is told by its place and
   // its label, not by its size. A phone view is narrower only because a phone is: 390 px at that scale (78 px beside a 1440 px page)
-  const BD_W = 288; const BD_PHONE = 390; const bdPhoneW = (desk) => Math.max(40, Math.round((BD_W * BD_PHONE) / (desk || 1440)));
+  const BD_W = 288; const BD_PHONE = 390; const BD_FIT_MIN = 0.18; const bdPhoneW = (desk) => Math.max(40, Math.round((BD_W * BD_PHONE) / (desk || 1440)));
   // the board's gaps, kept tight (Fit makes the elements larger to fill the room, rather than spreading them): between generations, columns, rows
   const BD_PAD = 48, BD_BELOW = 120, BD_G = [110, 110], BD_CG = [64, 64], BD_RG = 44;
   const BI = { // the board's icons: one drawn set, 1.6 px strokes on a 24 px grid (docs/ux)
@@ -6290,9 +6290,11 @@ ${FD_CSS}
   // zoom by a step around the middle of the room (− and +), up to twice the elements' real size
   function bdZoomBy(f) { BD.lockX = false; const room = bdRoom(); const cx = room.l + (room.w - room.l - room.r) / 2, cy = (room.h - BD_BELOW) / 2; const v = BD.view; const s = Math.min(bdMaxS(), Math.max(0.05, v.s * f));
     BD.fit = false; BD.view = { s, x: cx - (cx - v.x) * s / v.s, y: cy - (cy - v.y) * s / v.s }; bdApply(); bdSettled(); }
+  // (never below a zoom where a page can still be read, BD_FIT_MIN of its real size as the zoom's readout says it: a board that does not fit
+  // whole at that zoom, a very tall page and its drafts, shows the nodes' tops there, the rest reached by scrolling; a board that fits, as before)
   function bdFitTo(ids, max = bdReal(BD.model[0]?.id)) { BD.lockX = false; const b = bdBox(ids); if (!b) return; const room = bdRoom(); const pad = 40, w = room.w - room.l - room.r - 2 * pad, h = room.h - BD_BELOW - 2 * 24;
-    const bw = b.x1 - b.x0 + 60, bh = b.y1 - b.y0 + 24; const s = Math.max(0.05, Math.min(max, w / bw, h / bh));
-    BD.view = { s, x: room.l + pad + (w - bw * s) / 2 - (b.x0 - 30) * s, y: 24 + 21 * s + Math.max(0, (h - bh * s) / 2) - b.y0 * s }; }
+    const bw = b.x1 - b.x0 + 60, bh = b.y1 - b.y0 + 24; const whole = Math.min(max, w / bw, h / bh); const min = CV.system ? 0.05 : Math.min(max, BD_FIT_MIN * bdReal(BD.model[0]?.id)); const s = Math.max(0.05, min, whole);
+    BD.view = { s, x: room.l + pad + Math.max(0, (w - bw * s) / 2) - (b.x0 - 30) * s, y: 24 + 21 * s + Math.max(0, (h - bh * s) / 2) - b.y0 * s }; }
   const bdSkelCard = (what) => { const c = document.createElement('div'); c.className = 'sl-bd-card'; c.dataset.slChrome = ''; c.dataset.what = what; c.innerHTML = `<div class="sl-bd-skel" aria-label="Being made"><i></i><i></i><i></i><i></i><span class="what">${what}</span></div>`; return c; };
   // a node's element as drawn: its assembly, its skeleton or failure card, else its frame
   const bdCard = (el) => (el.classList.contains('sl-pv-frame') && el.querySelector(':scope > .box')) || (el.classList.contains('phone') && el.querySelector(':scope > .sl-bd-phone')) || el.querySelector(':scope > .sl-bd-asm') || ((el.classList.contains('skeleton') || el.classList.contains('failed') || !el.querySelector(':scope > .sl-cv-box')) ? el.querySelector(':scope > .sl-bd-card') : el.querySelector(':scope > .sl-cv-box')) || el;
