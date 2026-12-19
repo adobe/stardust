@@ -16,6 +16,7 @@
 import { startServer } from '../../packages/node/server.mjs';
 
 export const REPLY = '<title>Hero heading weight</title>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
+export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
 const short = (system) => { const s = JSON.stringify(system || '');
@@ -25,9 +26,13 @@ const short = (system) => { const s = JSON.stringify(system || '');
   return 'Bolder hero'; };
 export const fake = { providers: { claude: { via: 'fake' } }, messages: {
   stream: () => ({ async* [Symbol.asyncIterator]() {
-      yield { type: 'message_start', message: { model: 'fake', usage } }; yield { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } };
-      for (let i = 0; i < REPLY.length; i += 40) yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: REPLY.slice(i, i + 40) } };
-      yield { type: 'content_block_stop', index: 0 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
+      yield { type: 'message_start', message: { model: 'fake', usage } };
+      // its working text first, in pieces cut anywhere (inside words), as a model streams it
+      yield { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } };
+      for (let i = 0; i < THINKING.length; i += 7) yield { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: THINKING.slice(i, i + 7) } };
+      yield { type: 'content_block_stop', index: 0 }; yield { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } };
+      for (let i = 0; i < REPLY.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: REPLY.slice(i, i + 40) } };
+      yield { type: 'content_block_stop', index: 1 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
     finalMessage: async () => message(REPLY) }),
   create: async (req) => message(short(req.system)) } };
 
