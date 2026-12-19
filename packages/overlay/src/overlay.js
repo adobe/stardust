@@ -231,12 +231,15 @@
   // panels are blanked out. Their boxes go along, so the model knows what each area is.
   const grab = async () => { const r = await Promise.race([viaBridge('', {}, false, null, false, true), pause(8000).then(() => null)]); if (!r?.dataUrl) return null;
     return new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); setTimeout(() => res(null), 8000); i.src = r.dataUrl; }); };
-  // the clean picture: retaken (quietly, at most about once a second) whenever the page settles with no card open
-  let bg = null; let bgTimer = 0; let bgLast = 0; let patchedAt = 0;
-  function scheduleBg() { if (!BR) return; clearTimeout(bgTimer); bgTimer = setTimeout(async () => {
-    if (!S.visible || root.querySelector('.card') || document.visibilityState !== 'visible') return; if (Date.now() - bgLast < 1200) { scheduleBg(); return; }
-    bgLast = Date.now(); const at = { scrollY: Math.round(scrollY), w: innerWidth, h: innerHeight }; const img = await grab().catch(() => null);
-    if (img && !root.querySelector('.card') && Math.round(scrollY) === at.scrollY) bg = { img, ...at, at: Date.now() }; }, 450); }
+  // the clean picture: the page under a comment card, as it was just before the card was drawn. Taken on demand, when a comment is
+  // started on the page itself with no card on it (newThread, before its card is drawn), and only when the one kept is not of this scroll,
+  // this window and the page as changed now: never on a redraw, never on a board (no comment there uses it)
+  let bg = null; let patchedAt = 0;
+  const bgFresh = () => !!bg && bg.scrollY === Math.round(scrollY) && bg.w === innerWidth && bg.h === innerHeight && bg.at > patchedAt && Date.now() - bg.at < 10 * 60e3;
+  async function takeBg() { if (!BR || CV.on || !S.visible || root.querySelector('.card') || document.visibilityState !== 'visible' || bgFresh()) return;
+    const at = { scrollY: Math.round(scrollY), w: innerWidth, h: innerHeight }; window.__slBgTaken = (window.__slBgTaken || 0) + 1; /* (for tests: how many it took) */
+    const img = await Promise.race([grab().catch(() => null), pause(1500).then(() => null)]);
+    if (img && !root.querySelector('.card') && Math.round(scrollY) === at.scrollY) bg = { img, ...at, at: Date.now() }; }
   async function captureScreen(target) { if (!BR) return null; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const vis = (b) => b.width && b.height && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && b.width * b.height < innerWidth * innerHeight * 0.9;
     const ui = [...root.querySelectorAll('.card, .bar, .toast, .runwrap > *, .startwrap > *')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
@@ -410,7 +413,7 @@
     .menu{position:fixed;bottom:123px;left:50%;transform:translateX(-50%);background:var(--sl-bar);color:var(--sl-fg);border:1px solid var(--sl-bar-line);border-radius:12px;box-shadow:var(--sl-shadow);backdrop-filter:blur(18px) saturate(1.4);padding:6px;width:max-content;min-width:220px;max-width:340px;pointer-events:auto;font-size:12.5px;box-sizing:border-box}
     .menu button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;width:100%;padding:7px 10px;border-radius:6px;gap:10px;align-items:center;color:var(--sl-fg);white-space:nowrap} .menu button:hover{background:var(--sl-hover)}
     .menu button::before{content:"";display:inline-block;width:12px;flex:none;font-size:11px;line-height:1;text-align:center} .menu button.on::before{content:"✓"}
-    .menu .sub{color:var(--sl-muted);font-size:11px;margin-left:auto;padding-left:18px;flex:none} .menu hr{border:0;border-top:1px solid var(--sl-line);margin:4px 0} .menu .sw{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--sl-line)}
+    .menu .sub{color:var(--sl-muted);font-size:11px;margin-left:auto;padding-left:18px;flex:0 1 auto;min-width:0;white-space:normal;text-align:right;text-wrap:balance} .menu hr{border:0;border-top:1px solid var(--sl-line);margin:4px 0} .menu .sw{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--sl-line)}
     .start input{all:unset;box-sizing:border-box;font-size:12.5px;padding:7px 10px;border-radius:8px;border:1.5px solid var(--sl-accent);background:var(--sl-field);color:var(--sl-fg)}
     .start{position:fixed;bottom:123px;left:50%;transform:translateX(-50%);background:var(--sl-bar);border:1px solid var(--sl-bar-line);border-radius:12px;box-shadow:var(--sl-shadow);backdrop-filter:blur(24px);padding:14px 16px;width:340px;pointer-events:auto;font-size:13px;color:var(--sl-fg);animation:startIn .2s ease-out} @keyframes startIn{from{opacity:0;translate:0 4px}} .start p{margin:0 0 10px;line-height:1.4} .start > .x{all:unset;float:right;cursor:pointer;color:var(--sl-muted);font-size:16px;line-height:1;margin:-6px -8px 0 8px;padding:2px 4px;position:relative;z-index:1} .start > .x:hover{color:var(--sl-fg)} .start .acts{margin:0} .start:has(.slcf){backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(var(--sl-bar),var(--sl-bar)),var(--sl-under,#10162e);animation:none} .start:has(.slcf){z-index:2147483000} .start:has(.slcf) > .x{display:none} :host(.t-light) .start:has(.slcf){--sl-under:#fff} :host(.t-cream) .start:has(.slcf){--sl-under:#fbf7ef} .start .slcf{display:block;width:100%;min-width:min(440px,calc(100vw - 64px));height:220px;border:0;background:transparent;color-scheme:normal} .tour{position:fixed;inset:0;z-index:2147483600;pointer-events:auto;font:13px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif} .tour svg{position:absolute;inset:0;width:100%;height:100%} .tour .tsel{position:fixed;border:1.5px solid #6b8cff;border-radius:5px;box-shadow:0 0 0 4px rgba(107,140,255,.22);pointer-events:none} .tour .tsel .tag{position:absolute;left:-1px;top:-24px;background:#e9efff;color:#1b2a6b;font:500 12px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:1px 8px;border-radius:5px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.2)} .tour .tring{position:fixed;border-radius:12px;pointer-events:none;box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(107,140,255,.65);animation:tpulse 1.4s ease-in-out infinite} @keyframes tpulse{50%{box-shadow:0 0 0 2px #fff,0 0 0 11px rgba(107,140,255,.2)}} .tour .tip{position:fixed;width:330px;zoom:var(--uz,1);background:var(--sl-bar);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border:1px solid var(--sl-bar-line);border-radius:14px;box-shadow:var(--sl-shadow),0 12px 40px rgba(0,0,0,.35);color:var(--sl-fg);padding:15px 18px 14px;transition:left .22s ease,top .22s ease} .tour .tk{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sl-muted)} .tour .tt{display:block;font-size:15.5px;margin:1px 0 6px} .tour p{margin:0 0 14px;line-height:1.5} .tour p i{font-style:normal;color:var(--sl-fg);opacity:.85} .tour .tchip{display:inline-block;padding:0 8px;border-radius:999px;background:rgba(107,140,255,.2);font-weight:600;white-space:nowrap} .tour .ta{display:flex;align-items:center;gap:12px} .tour .skip,.tour .back{all:unset;cursor:pointer;color:var(--sl-muted);font-size:12.5px} .tour .skip:hover,.tour .back:hover{color:var(--sl-fg)} .tour .dots{flex:1;display:flex;gap:5px;justify-content:center} .tour .dots i{width:6px;height:6px;border-radius:50%;background:var(--sl-muted);opacity:.45} .tour .dots i.on{opacity:1} .tour .dots i.on{background:var(--sl-accent)} .tour .next{all:unset;cursor:pointer;background:var(--sl-accent);color:#fff;font-weight:600;font-size:13.5px;padding:8px 22px;border-radius:999px;box-shadow:0 2px 10px rgba(59,99,251,.4)} .tour .next:hover{filter:brightness(1.08)} .tour .next:focus-visible{outline:2px solid #fff;outline-offset:2px} .run{list-style:none;margin:0;padding:0;display:grid;gap:7px} .run li{display:grid;grid-template-columns:14px 1fr;column-gap:8px;animation:fade .2s ease-out} .run li i{width:10px;height:10px;margin-top:3px;border-radius:50%;border:1.5px solid #0d99ff;border-right-color:transparent;animation:slSpin .7s linear infinite} .run li.ok i{border:0;animation:none;margin-top:0} .run li.ok i::before{content:'✓';color:#34a853;font:700 12px/16px -apple-system,sans-serif;font-style:normal} .run b{font-weight:600} .run span{grid-column:2;color:var(--sl-muted);font-size:12px} .run .sw{display:flex;gap:4px;padding-top:4px} .run .sw em{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.35);animation:fade .3s ease-out backwards} @keyframes slSpin{to{transform:rotate(360deg)}} .start textarea{width:100%;height:120px;font:11px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--sl-line);background:var(--sl-field);color:var(--sl-fg);border-radius:6px;padding:6px;margin-bottom:8px;resize:none}
     .toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--sl-bar);color:var(--sl-bar-fg);box-shadow:var(--sl-shadow);font-size:12px;padding:8px 14px;border-radius:999px;pointer-events:none;animation:fade .2s ease-out;max-width:calc(var(--vw,100vw) * .7 / var(--uz,1))} .toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px} .toast.act button{all:unset;cursor:pointer;font-weight:600;color:var(--sl-accent)}
@@ -681,7 +684,7 @@
   const typedIn = (t) => cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.value.trim() || '';
   const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid)); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
   const firstDone = () => { if (!bar.classList.contains('named')) return; bar.classList.remove('named'); bar.parentNode.querySelector('.first')?.remove(); try { localStorage.setItem('sl:seen', '1'); } catch {} };
-  async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
+  async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
   /* ---------- the selection and the ask card (as in AWT) ----------
      With Select on (desktop): the part under the pointer is outlined softly, its block (an Edge Delivery block, or one a site marks with data-block-status) is outlined dashed with its
@@ -2548,7 +2551,7 @@
   // first line and its Show switches, or expanded (any number at once). Cards are persistent nodes, so typing, scrolling and transitions
   // survive re-renders. The marks layer (pinNodes) holds the highlight of the elements commented on.
   const pinNodes = new Map(); const cardNodes = new Map(); const nowMs = () => performance.now();
-  function render() { if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); scheduleBg(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
+  function render() { if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
     paintDock(); const dk = dockId();
     if (!show || !(S.comments || S.select)) { if (S.edit) edClose(); pinsL.innerHTML = ''; pinNodes.clear(); cardsL.innerHTML = ''; for (const id of [...cardNodes.keys()]) if (id !== dk) cardNodes.delete(id); ui.classList.remove('focus'); return; }
     const seen = new Set(); const shown = new Set(); let due = 0; const order = [];
@@ -2690,6 +2693,12 @@
     for (const ev of ['wheel', 'touchmove', 'touchstart']) c.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === 'wheel' && (edge(en, e.deltaY) || !e.composedPath().includes(en)) && edge(cardsL, e.deltaY)) e.preventDefault(); }, { passive: false });
     return c; }
   // Who is working shows only once known: until then the dots alone (no avatar that could turn out wrong).
+  // the model's working text, as a card shows it while it works: its last whole sentence, never a fragment cut at its start or inside a
+  // word; none finished yet, nothing (the line keeps what it said before). Its markup out; a sentence longer than the line, cut at a word
+  const thoughtLine = (raw) => { const txt = String(raw || '').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim(); const done = txt.split(/(?<=[.!?…])\s+(?=["“'(]?[A-Z0-9])/);
+    if (!/[.!?…]["”')]?$/.test(txt)) done.pop(); const last = (done.pop() || '').trim(); if (last.length < 12) return '';
+    return last.length <= 160 ? last : `${last.slice(0, 157).replace(/\s+\S*$/, '')}…`; };
+  window.__slThoughtLine = thoughtLine; /* (for tests) */
   const workingHtml = (w) => `<div class="en work${w.agent ? '' : ' pending'}"><span class="wav">${w.agent ? avatar(w.agent) : '<span class="av ghost"></span>'}</span><div class="b"><div class="who"><b>${w.agent ? nameOf(w.agent) : '&nbsp;'}</b></div><p><span class="dots"><i></i><i></i><i></i></span></p><div class="thinking">${esc(w.thinking || '')}</div></div></div>`;
   function setAgent(t, agent) { const w = S.working[t.id]; if (!w || w.agent === agent) return; w.agent = agent; const el = cardNodes.get(t.id)?.el.querySelector('.en.work'); if (!el) return;
     el.classList.remove('pending'); el.querySelector('.wav').innerHTML = avatar(agent); const b = el.querySelector('.who b'); b.textContent = nameOf(agent); el.classList.add('known'); }
@@ -2939,8 +2948,8 @@
   window.addEventListener('drop', (e) => { if (forwardedOut || !ourDrag(e) || e.composedPath().some(ours)) return; e.preventDefault(); e.stopImmediatePropagation(); hl.style.display = 'none'; hl.classList.remove('save'); const el = dropEl; dropEl = null; if (!el) return; if (S.gal) galleryClose();
     let d = {}; try { d = JSON.parse(e.dataTransfer.getData(DT)); } catch { return; } if (!/^r_[a-z0-9]{8,24}$/.test(d.id || '')) return;
     if (!S.board.some((r) => r.id === d.id)) { S.incoming[d.id] = { id: d.id, label: `Reading it from ${d.host}…`, source: { host: d.host }, thumb: '' }; watchIncoming(d.id, d.host); }
-    const r = el.getBoundingClientRect(); newThread(el, { x: r.width ? (e.clientX - r.left) / r.width : 0, y: r.height ? (e.clientY - r.top) / r.height : 0 }); const t = S.threads[S.threads.length - 1]; S.attach[t.id] = [d.id]; render();
-    cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: true }); }, true);
+    const r = el.getBoundingClientRect(); newThread(el, { x: r.width ? (e.clientX - r.left) / r.width : 0, y: r.height ? (e.clientY - r.top) / r.height : 0 }).then(() => { const t = S.threads[S.threads.length - 1]; S.attach[t.id] = [d.id]; render();
+      cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: true }); }); }, true);
 
   /* ---------- actions ---------- */
   async function deleteThread(t) { if (!t.draft) { const r = await api('thread/delete', { threadId: t.id }); if (forwardedOut) return; if (r.error) return toast(r.error, 4000); S.views = r.views || S.views; }
@@ -3002,12 +3011,12 @@
     // (the block's evidence across the site, read before its first run here: block/evidence; the read is bounded, and the card says it while it waits)
     if (cvb && !nbr) { CVE.line = (x) => line(String(x).slice(0, 120)); if (!CVE.done?.has(cvb)) line(`Reading how visitors use the ${cvb} block…`, true); await cvEvidence(cvb).catch(() => null); CVE.line = null; (CVE.done = CVE.done || new Set()).add(cvb); }
     await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
-      else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; line(`${ev.label}…`, true); w.step = true;
+      else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; w.raw = ''; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
       else if (ev.type === 'draft') { if (CV.on) cvDraft(t, ev); }
       else if (ev.type === 'progress') { line(`Reading the whole site… ${Math.round((ev.done / ev.total) * 100)}%`); S.working[t.id].step = true; }
-      else if (ev.type === 'thinking') { const w = S.working[t.id]; line(((w.step ? '' : w.thinking) + ev.text).slice(-160), w.step); w.step = false; }
+      else if (ev.type === 'thinking') { const w = S.working[t.id]; w.raw = `${w.raw || ''}${ev.text}`.slice(-6000); const s = thoughtLine(w.raw); if (s && s !== w.thinking) { line(s, w.step); w.step = false; } }
       else if (ev.type === 'error') { toast(ev.message, 6000); }
       else if (ev.type === 'design') dsSay(ev);
       else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
@@ -3142,11 +3151,11 @@
     // a change made for every page must stay at its level (reachFindings) as well as work on this page (checkChange)
     const miss0 = reachFindings(e.proposal); const found = [...miss0, ...checkChange(id, before)].slice(0, 5);
     const ck = (result, more = {}) => track('check', { result, findings: found.map((f) => String(f).slice(0, 200)), ...more }, { thread: t.id, proposal: id }); if (!found.length) { ck('ok'); return; }
-    removePatch(id); await pause(400); if (forwardedOut) return; line('Fixing what the check found…'); let got = null, th = '';
+    removePatch(id); render(); await pause(400); if (forwardedOut) return; line('Fixing what the check found, the change off the page meanwhile…'); let got = null, th = '';
     const active = t.entries.filter((x) => x.proposal && P[x.proposal.id]).map((x) => x.proposal.id); const took = e.proposal.replaces || [];
     const repairMap = window.__SL_NOMAP ? null : await mapScripts(pageMap(el, { text: found.join(' ') })); if (forwardedOut) return;
     await stream('reply', { threadId: t.id, repair: { entryId: e.id, findings: found }, target, agent: 'stardust', map: repairMap, device: RD.dev, block: blockKey(el), reach, active }, (ev) => {
-      if (ev.type === 'thinking') { th = (th + ev.text).slice(-160); line(th); } else if (ev.type === 'error') toast(ev.message, 6000);
+      if (ev.type === 'thinking') { th = `${th}${ev.text}`.slice(-6000); const s = thoughtLine(th); if (s) line(s); } else if (ev.type === 'error') toast(ev.message, 6000);
       else if (ev.type === 'result') { tnAdopt(t, ev.thread); got = ev.entry; render(); } else if (ev.type === 'tuners') tnOffered(t, ev); }); if (forwardedOut) return;
     // no second answer: the first change comes back, switched off when it reached beyond its level (it would land on every page)
     if (!got) { ck(miss0.length ? 'no-repair-off' : 'no-repair'); const m0 = CKM.get(id) || []; applyPatch({ id, ops: e.proposal.ops }); CKM.set(id, m0); if (miss0.length) setShown({ [id]: false }); const r0 = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: `Checked on the page: ${found[0]}${miss0.length ? ' Switched off.' : ''}` }] }); if (forwardedOut) return; if (r0.thread) Object.assign(t, r0.thread); ckShow(t, id); return; }
@@ -6202,7 +6211,9 @@ ${FD_CSS}
     bdPlace(); bdApply(); }
   // ---------- layout: from the window (docs/ux/board.js), then where the creator dragged each node ----------
   const bdW = (id) => bdEl(id)?.offsetWidth || BD_W, bdH = (id) => bdEl(id)?.offsetHeight || 140;
-  const bdRoom = () => { const sb = CV.stage.getBoundingClientRect(); const l = CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth + 12 : 0, r = CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth + 12 : 0;
+  // (an open comment card on the right of the board, as a thread's card is docked there, is room taken too: Fit leaves every node clear of it)
+  const bdRoom = () => { const sb = CV.stage.getBoundingClientRect(); const l = CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth + 12 : 0; let r = CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth + 12 : 0;
+    for (const c of root.querySelectorAll('.card:not(.min)')) { const b = c.getBoundingClientRect(); if (b.width && b.height && b.left > sb.left + sb.width / 2 && b.left < sb.right) r = Math.max(r, sb.right - b.left + 12); }
     return { w: sb.width, h: sb.height, l, r }; };
   function bdPlace() { const root = BD.model[0]; if (!root || !CV.stage) return; const P = new Map(); const at = { ...(BD.store?.at?.[bdBoardRoot()] || {}), ...(BD.dragAt || {}) };
     // where the creator put a node stays (per root, on the server); its own children follow it
@@ -6244,7 +6255,8 @@ ${FD_CSS}
     const freeUp = (n) => { for (let p = n, k = 0; p && k < 50; p = bdNode(p.parent), k += 1) if (pos.get(p.id)?.kept || BD.free?.has(p.id)) return p !== root || n === root; return false; };
     for (const n of BD.model) { const el = bdEl(n.id); if (!el) continue; const q = pos.get(n.id);
       el.style.left = `${q.x}px`; el.style.top = `${q.y}px`; el.dataset.col = q.col ?? ''; el.dataset.free = freeUp(n) ? '1' : ''; }
-    BD.lane = lane; if (!BD.touched) { bdFitTo(); BD.fit = true; } }
+    // (Fit stays fitted: nodes that come, grow as their frames are drawn or change their view are fitted again, until the view is moved)
+    BD.lane = lane; if (!BD.touched || BD.fit) { bdFitTo(); BD.fit = true; } }
   // the page's board (docs/ux/board-page.js): the page on the left, its variants in a row to its right, their variants after them, all
   // top-aligned so their sections compare; spare width opens the gaps (150 to 240 px between generations, 80 to 140 between pages)
   function pgRow(P, root, bw) { const gens = []; const seen = new Set([root.id]); let cur = [root];
@@ -6390,7 +6402,7 @@ ${FD_CSS}
         const move = (m) => { if (!moved && Math.abs(m.clientX - sx) + Math.abs(m.clientY - sy) < 4) return; moved = true; BD.touched = true; el.classList.add('dragging'); el.dataset.free = '1'; (BD.free ||= new Set()).add(id);
           BD.dragAt = { [id]: [ox + (m.clientX - sx) / BD.view.s, oy + (m.clientY - sy) / BD.view.s] }; bdPlace(); bdApply(); };
         const up = () => { st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up); el.classList.remove('dragging'); BD.dragAt = null;
-          if (moved) { BD.touched = true; bdStore({ at: { [id]: [Math.round(el.offsetLeft), Math.round(el.offsetTop)] } }); track('board', { dragged: true }); cvLayout(); bdSettled(); } };
+          if (moved) { BD.touched = true; BD.fit = false; bdStore({ at: { [id]: [Math.round(el.offsetLeft), Math.round(el.offsetTop)] } }); track('board', { dragged: true }); cvLayout(); bdSettled(); } };
         st.addEventListener('pointermove', move); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); return; }
       if (el) return;
       // the board: it pans; a click on it (no move) clears the selection
@@ -6907,8 +6919,10 @@ ${FD_CSS}
   function draftStyle() { let st = document.getElementById('sl-draft-css'); if (!st) { st = document.createElement('style'); st.id = 'sl-draft-css'; document.head.append(st); } st.textContent = [...draftCss.values()].join('\n'); }
   function cvDraftMarks() { if (CV.on) bdRender(); }
   function cvPlan(t, plan) { if (!CV.on || !CV.b || !plan?.name) return; if (plan.name === CV.id) return; const a = BD.asked.get(t.id);
-    // (a direction is no look: its node waits under its name until the block it is has been made)
-    if (plan.kind === 'direction' || a?.made) { CV.drafts.set(`dir:${plan.name}`, { title: plan.title, what: plan.what, thread: t.id, direction: plan.name, ...(a?.made && plan.kind !== 'direction' ? { lookOf: a.made } : {}), from: a?.from || null, fromCls: [] }); setTimeout(cvDraftMarks, 50); return; } // (asked from a direction's node: a look of that direction, no look of this board's block)
+    // (a direction is no look: its node waits under its name until the block it is has been made; so does a block spun off, planned as a
+    // new block or asked for as a spin-off: it is never a look of this board's block)
+    const own = plan.kind === 'direction' || /\bspin\b|\bspun\b/i.test(a?.text || '') || (plan.kind === 'block' && !CV.fresh);
+    if (own || a?.made) { CV.drafts.set(`dir:${plan.name}`, { title: plan.title, what: plan.what, thread: t.id, direction: plan.name, ...(a?.made && !own ? { lookOf: a.made } : {}), from: a?.from || null, fromCls: [] }); setTimeout(cvDraftMarks, 50); return; } // (asked from a direction's node: a look of that direction, no look of this board's block)
     CV.drafts.set(plan.name, { title: plan.title, what: plan.what, thread: t.id, from: a?.from || null, fromCls: a?.cls || [] });
     if (CV.b.made) cvMadeShow(CV.id); else { cvLooks(); cvLookShow(plan.name); } setTimeout(cvDraftMarks, 50); }
   function cvDraft(t, ev) { const scope = ev.class ? `.${CSS.escape(ev.class)}` : null; const css = cssDone(String(ev.css || '')); if (!css) return;
@@ -6918,7 +6932,7 @@ ${FD_CSS}
     if (ev.tool === 'make_look' && scope) { draftCss.set(ev.callId, css); const d = CV.drafts.get(ev.class); if (d) d.css = true; } else if (ev.tool === 'make_block' && ev.name && ev.name === CV.id) draftCss.set(ev.callId, css); else return;
     (S.draftOf ||= new Map()).set(ev.callId, t.id); draftStyle(); cvDraftMarks(); }
   function cvDraftDone(t, pr) { if (pr?.callId && draftCss.delete(pr.callId)) draftStyle(); const cls = pr?.reach?.look?.class || null; if (cls) CV.drafts.delete(cls);
-    if (pr?.block) for (const l of pr.block.contract?.looks || []) CV.drafts.delete(l.class || l.name); if (pr?.block?.direction) for (const k of [pr.block.direction.slug, pr.block.name]) CV.drafts.delete(`dir:${k}`); cvDraftMarks(); }
+    if (pr?.block) for (const l of pr.block.contract?.looks || []) CV.drafts.delete(l.class || l.name); if (pr?.block?.direction) for (const k of [pr.block.direction.slug, pr.block.name]) CV.drafts.delete(`dir:${k}`); if (pr?.block?.spun) CV.drafts.delete(`dir:${pr.block.name}`); cvDraftMarks(); }
   function cvDraftsEnd(t) { BD.asked.delete(t.id); let n = 0; for (const [k, tid] of S.draftOf || []) if (tid === t.id) { draftCss.delete(k); S.draftOf.delete(k); n += 1; } for (const [cls, d] of CV.drafts) if (d.thread === t.id) CV.drafts.delete(cls); if (n) draftStyle(); if (CV.on && CV.b) { if (CV.b.made) cvMadeShow(CV.id); else { CV.lookKey = undefined; cvLooks(); } } if (CV.on) bdRender(); }
   // Looking at what was made (the designer's review, done by Stardust once): a picture of each new frame as drawn (the extension's capture of
   // the tab, cut to the frame, our own chrome hidden), and what can be measured on it; sent back on the same thread, which fixes what is off.
@@ -7150,7 +7164,7 @@ ${FD_CSS}
     track('canvas', { block: CV.id }); try { history.scrollRestoration = 'manual'; } catch {} scrollTo(0, 0); await cvShow(); }
   window.__slCanvas = { state: CV, show: async (picked) => { if (Array.isArray(picked)) CV.picked = picked.filter((i) => CV.b.instances[i]); cvBar(); await cvShow(); return CV.shown?.map((f) => ({ i: f.i, vals: f.vals, cls: f.cls, failed: f.failed, h: f.area.offsetHeight })); } };
   // the board, for tests: its nodes as drawn, the view, a node selected
-  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth, ...(el?.classList.contains('unstyled') ? { unstyled: el.classList.contains('failed') ? 'failed' : 'again' } : {}) }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
+  window.__slBoard = { state: BD, nodes: () => BD.model.map((n) => { const el = bdEl(n.id); return { id: n.id, kind: n.kind, name: n.name, parent: n.parent, state: n.state, x: el?.offsetLeft, y: el?.offsetTop, w: el?.offsetWidth, ...(el?.classList.contains('unstyled') ? { unstyled: el.classList.contains('failed') ? 'failed' : 'again' } : {}) }; }), view: () => ({ ...BD.view, fit: BD.fit }), select: (id) => bdSelect(id), plan: (tid, p) => cvPlan({ id: tid }, p), planEnd: (tid) => cvDraftsEnd({ id: tid }), reveal: (id) => { bdReveal([id]); bdApply(); }, render: () => bdRender(),
     // the page's board: its state, and the gate run on a set as drawn on the board (for tests)
     pages: { state: PV, gate: async (setId) => { const said = []; const r = await pvGate(setId, (h) => said.push(h)); return { r, said, gate: window.__slGate || null }; } } };
   // a normal page of the site: the comment card of a block's part links to the block's component page (the page it came from is the way back)
