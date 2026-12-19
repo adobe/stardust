@@ -34,6 +34,7 @@ import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, forwardingDigests, forwar
 import { ADOBE_TOKEN_HEADER, pageHeaders } from '../server/src/auth-ims.mjs';
 import { client, describe } from '../server/src/client.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../server/src/proxy.mjs';
+import { servedOverlay } from '../overlay/served.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OVERLAY = path.resolve(HERE, '../overlay/src');
@@ -147,7 +148,9 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
       if (r.raw) { res.writeHead(r.status, { 'content-type': r.raw.type, 'cache-control': r.raw.immutable ? 'public, max-age=31536000, immutable' : 'no-store', ...cors }); return res.end(Buffer.from(r.raw.data, 'base64')); }
       if (r.status === 204) { res.writeHead(204, cors); return res.end(); } return json(res, r.status, r.body);
     }
-    if (/^\/[a-z-]+\.js$/.test(p)) return sendFile(req, res, path.join(OVERLAY, p.slice(1))); // the overlay and the scripts it loads
+    // the overlay as pages get it (with its starter, served.mjs), and the scripts it loads
+    if (p === '/overlay.js') { const body = await servedOverlay(OVERLAY); if (res.destroyed) return; res.writeHead(200, { 'content-type': MIME['.js'] || 'text/javascript', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body), ...cors }); return res.end(body); }
+    if (/^\/[a-z-]+\.js$/.test(p)) return sendFile(req, res, path.join(OVERLAY, p.slice(1)));
     // the demo page: a fictional product page to try the overlay on (with the extension, or ?overlay to have it added here)
     if (p === '/demo' || p === '/demo/') { if (!url.searchParams.has('overlay')) return sendFile(req, res, path.join(HERE, 'demo/index.html'));
       const html = (await readFile(path.join(HERE, 'demo/index.html'), 'utf8')).replace('</body>', `<script src="/overlay.js" data-api="" data-mode="viewer"></script></body>`); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(html); }

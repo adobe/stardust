@@ -25,7 +25,8 @@
   const fromPage = () => ({ api: window.__SL_API || script?.dataset.api || '', mode: script?.dataset.mode || window.__SL_MODE || '', transport: window.__SL_BRIDGE ? 'bridge' : 'fetch',
     user: { name: window.__SL_NAME || '' }, code: window.__SL_CODE || '', model: window.__SL_MODEL || '', effort: window.__SL_EFFORT || '', board: window.__SL_BOARD || '', pageUrl: window.__SL_PAGE_URL || '', ...(script?.dataset.auth === 'forwarded' ? { auth: 'forwarded' } : {}) });
   // Stardust.mount(options): { api, mode ('extension' | 'viewer' | 'app'), transport ('fetch' | 'bridge'), fetch, headers, user: { name }, code,
-  // model, effort, board, pageUrl, off: [features to hide], auth: false | 'forwarded' | { signIn, required, label } } — see packages/overlay/README.md
+  // model, effort, board, pageUrl, off: [features to hide], auth: false | 'forwarded' | { signIn, required, label },
+  // load({ name, url, api }) → Promise: how the host loads an add-on the server names } — see packages/overlay/README.md
   function start(O) {
   if (window.__stardustLive) {
     if (O.auth === 'forwarded' && !window.__stardustLive.forwarded) { if (window.__stardustLive !== mounted && window.Stardust?.mount === publishedMount) restorePriorStardust(); if (!window.__stardustForwardedConflict) { window.__stardustForwardedConflict = true; console.warn('[stardust] another overlay is on this page: the forwarded copy did not mount'); } return window.__stardustLive; }
@@ -7184,9 +7185,16 @@ ${FD_CSS}
     catch (e) { if (forwardedOut || e?.name === 'AbortError') return { signedOut: forwardedOut }; throw e; } finally { LINES.delete(line); } }
   function forwardedNetSocket(url) { if (forwardedOut) return null; const ws = new WebSocket(url); LINES.add(ws); let checked = false;
     ws.addEventListener('error', () => { if (!checked) { checked = true; forwardedCheckAuth(); } }); ws.addEventListener('close', () => LINES.delete(ws)); return ws; }
+  // An add-on the server names is loaded by whoever started the overlay, never by the overlay itself: inside the extension, from the
+  // extension's own files (the bridge's load); else by the host's way (Stardust.mount's `load` option), else by the starter that is served
+  // joined after this file to pages that include it by a script element (web-start.js: window.__slLoadAddon). Without any of them the
+  // add-on is not loaded, and the console says so. The loader gets the add-on's name, its address on the API's origin and the API.
+  const hostLoad = () => (typeof O.load === 'function' ? O.load : typeof window.__slLoadAddon === 'function' ? window.__slLoadAddon : null);
   const loadScript = (name) => { if (forwardedOut) return Promise.reject(new Error(FORWARDED_ENDED)); if (ADDON_FILES.has(name)) return Promise.resolve();
+    const host = BR ? null : hostLoad();
     const loaded = BR ? bridgeReq({ load: name }).then((r) => { if (r.error) throw new Error(r.error); })
-      : new Promise((ok, no) => { const s = document.createElement('script'); s.src = assetAddress(`/${name}`); s.dataset.api = API; s.onload = ok; s.onerror = () => { if (!FORWARDED) return no(new Error(`${name} did not load`)); forwardedCheckAuth().then(() => no(new Error(`${name} did not load`))); }; document.head.appendChild(s); });
+      : host ? Promise.resolve().then(() => host({ name, url: assetAddress(`/${name}`), api: API })).catch((e) => { const err = e instanceof Error ? e : new Error(`${name} did not load`); if (!FORWARDED) throw err; return forwardedCheckAuth().then(() => { throw err; }); })
+      : Promise.reject(new Error(`${name} was not loaded: nothing gave the overlay a way to load its add-ons (Stardust.mount's load option)`));
     return loaded.then(() => { ADDON_FILES.add(name); }); };
   function addonSetup(a) { if (forwardedOut || AD.on.some((x) => x.a === a) || (a.feature && S.off?.has(a.feature))) return;
     try { if (a.css) { const st = document.createElement('style'); st.textContent = a.css; root.appendChild(st); } AD.on.push({ a, hooks: a.setup(addonKit()) || {} }); render(); }
