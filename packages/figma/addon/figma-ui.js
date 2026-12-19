@@ -13,7 +13,7 @@
 // through figma.js (Figma's capture client, ours); edits made there come back live, as a thread entry that becomes a change. The server
 // side is server/modules.mjs (figmaModule) and the routes of server/node.mjs; this script is loaded when the server names it.
 (() => {
-  const addon = { name: 'figma', feature: 'figma', css: `.rmpin{position:absolute;pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 4px;border-radius:12px;background:var(--sl-bar);color:var(--sl-fg);box-shadow:var(--sl-shadow);border:1.5px dashed #ff7a59;font-size:11.5px;white-space:nowrap;zoom:var(--uz,1)} .rmpin.on{border-style:solid} .rmpin i{width:16px;height:16px;border-radius:50%;background:#ff7a59;color:#fff;display:inline-flex;align-items:center;justify-content:center;font:700 12px/1 -apple-system,sans-serif} .reply .fg.on{background:var(--sl-hover);color:var(--sl-fg)} .reply .fg.on{animation:pulse 1.2s ease-in-out infinite} .reply .fg:hover .fa{fill:#f24e1e;stroke:#f24e1e} .reply .fg:hover .fb{fill:#ff7262;stroke:#ff7262} .reply .fg:hover .fc{fill:#a259ff;stroke:#a259ff} .reply .fg:hover .fd{fill:#0acf83;stroke:#0acf83} .reply .fg:hover .fe{fill:#1abcfe;stroke:#1abcfe} .start .fgs{margin:0 0 4px;padding-left:18px;line-height:1.45} .start .fgs li{margin:0 0 6px}`,
+  const addon = { name: 'figma', feature: 'figma', css: `.rmpin{position:absolute;pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 4px;border-radius:12px;background:var(--sl-bar);color:var(--sl-fg);box-shadow:var(--sl-shadow);border:1.5px dashed #ff7a59;font-size:11.5px;white-space:nowrap;zoom:var(--uz,1)} .rmpin.on{border-style:solid} .rmpin i{width:16px;height:16px;border-radius:50%;background:#ff7a59;color:#fff;display:inline-flex;align-items:center;justify-content:center;font:700 12px/1 -apple-system,sans-serif} :is(.reply,.xchip) .fg.on{background:var(--sl-hover);color:var(--sl-fg)} .xchip .fg{color:var(--sl-muted)} .xchip .fg:hover{color:var(--sl-fg)} .xchip .fg svg{width:16px;height:16px} :is(.reply,.xchip) .fg.on{animation:pulse 1.2s ease-in-out infinite} :is(.reply,.xchip) .fg:hover .fa{fill:#f24e1e;stroke:#f24e1e} :is(.reply,.xchip) .fg:hover .fb{fill:#ff7262;stroke:#ff7262} :is(.reply,.xchip) .fg:hover .fc{fill:#a259ff;stroke:#a259ff} :is(.reply,.xchip) .fg:hover .fd{fill:#0acf83;stroke:#0acf83} :is(.reply,.xchip) .fg:hover .fe{fill:#1abcfe;stroke:#1abcfe} .start .fgs{margin:0 0 4px;padding-left:18px;line-height:1.45} .start .fgs li{margin:0 0 6px}`,
     setup(kit) {
       const { api, apiBase: API, bridged: BR, state: S, patches: P, $, esc, ago, avatar, nameOf, showTgl, toast, startCard, render, dropDrafts, applyPatch, removePatch, setShown, selsOf, labelFor, saveDraft } = kit;
       const bridgeReq = kit.bridge; const TOUCH = kit.touch;
@@ -31,7 +31,7 @@
     // server's words (handoff.mjs: press ⌘V there, start the plugin first, give the Accessibility permission to paste by itself)
     let opening = null;
     const handoffCard = (said) => startCard(`<p>${esc(said.says)}</p><ol class="fgs">${said.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
-    async function toFigma(t, btn) { if (opening) { toast(`${opening.said} One moment: this says what to do if Figma does not take it by itself.`, 6000); return; } const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
+    async function toFigma(t, btn, o = {}) { if (opening) { toast(`${opening.said} One moment: this says what to do if Figma does not take it by itself.`, 6000); return; } const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
       const pairs = selsOf(t).map((x) => { try { return [x, document.querySelector(x)]; } catch { return [x, null]; } }).filter((p) => p[1]).sort((a, b) => top(a[1]) - top(b[1]) || a[1].getBoundingClientRect().left - b[1].getBoundingClientRect().left); const els = pairs.map((p) => p[1]); if (!els.length) return toast('This part is not on the page now.', 3000);
       btn?.classList.add('on'); const wide = reachAt(t); const goes = wide ? ` Styles you change there go to ${kit.reach.label(wide).replace(/^All/, 'all').replace(/^This/, 'this')}.` : ''; opening = { said: els.length > 1 ? `Opening ${els.length} parts in Figma…` : 'Opening in Figma…' }; toast(`${opening.said}${goes}`, 60000); const host = location.hostname.replace(/^www\./, ''); let done = 0;
       // a server slow to answer (Figma coming forward, a paste tried again): said, so the wait is not taken for a hang
@@ -40,7 +40,10 @@
       // with the local API, this window goes to the left of the screen and Figma to the right: the page is zoomed to 50% once
       // the parts are captured, so it keeps its desktop layout there; not moved (Figma didn't open), its zoom goes back
       const beside = BR && /^http:\/\/(localhost|127\.)/.test(API);
-      try { await figmaJs(); if (!(await saveDraft(t))) return; await window.__slFigma.keepThread(t.id);
+      try { await figmaJs(); if (!(await saveDraft(t))) return;
+        // a part sent from its own card (the button there), with no comment yet: its new comment says what it is for (what comes back lands there)
+        if (o.from === 'part' && !t.entries.length) { const r0 = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Sent to Figma from this part: what you change there comes back here.' }] }).catch(() => null); if (r0?.thread) { Object.assign(t, r0.thread); render(); } }
+        await window.__slFigma.keepThread(t.id);
         const r = await window.__slFigma.openParts(els.map((el, i) => ({ root: el, rootSel: pairs[i][0], label: `${(el.querySelector('h1,h2,h3,h4')?.textContent || '').trim().slice(0, 50) || labelFor(el)} · ${host}` })), t.id, `${els.length} parts · ${host}`, beside ? () => bridgeReq({ zoom: 0.5 }) : null); done = r.pasted ? els.length : 0;
         if (beside) { if (r.beside) besideFigma(); else bridgeReq({ zoom: 0 }); }
         // the server's words for it; steps to take stay in a card until it is closed (a toast would be gone before they are read)
@@ -87,8 +90,10 @@
       figmaJs().catch(() => {}); // parts refined in Figma: their edits come back after a reload
       return {
         tools: () => `<button class="fg${TOUCH() && !BR ? ' hidden' : ''}" title="Refine in Figma: opens this part there, edits come back live">${ICON}</button>`,
+        // the same button in the card of a part with no comment yet: the overlay makes the part a comment, then opens this tool on it (handoff)
+        partTools: () => `<button type="button" class="ic fg${TOUCH() && !BR ? ' hidden' : ''}" data-tool="figma" title="Refine in Figma: opens this part there, edits come back live">${ICON}</button>`,
         // a request that asks for Figma by name ("adjust in figma") is this tool, on the comment's part: the button's own way in
-        handoff: () => ({ id: 'figma', name: 'Figma', can: () => !(TOUCH() && !BR), cannot: 'Figma opens from a computer: the Figma button in a comment\'s card, there.', open: (t) => toFigma(t, $('.card:not(.min) .reply .fg')) }),
+        handoff: () => ({ id: 'figma', name: 'Figma', can: () => !(TOUCH() && !BR), cannot: 'Figma opens from a computer: the Figma button in a comment\'s card, there.', open: (t, o) => toFigma(t, $('.card:not(.min) .reply .fg'), o) }),
         card: (c, t) => { c.querySelector('.reply .fg')?.addEventListener('click', (e) => toFigma(t, e.currentTarget));
           c.querySelectorAll('[data-livefig]').forEach((b) => { b.onclick = async () => { b.querySelector('.tgl').classList.remove('on'); await window.__slFigma?.keepThread(t.id); const e = t.entries.find((x) => x.id === b.dataset.livefig); if (e?.proposal) setShown({ [e.proposal.id]: false }); }; });
           c.querySelectorAll('[data-restore]').forEach((b) => { b.onclick = () => restoreRemoved(t, b.dataset.entry, b.dataset.restore); }); },
