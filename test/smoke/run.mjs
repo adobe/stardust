@@ -412,11 +412,13 @@ async function demo(browser) {
       await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '9000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
       { const g = await seen(); if (g.tops.length || !g.fit || g.pct !== 18) throw new Error(`after a node grew too tall to fit: ${JSON.stringify(g)}`); }
       await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = ''; window.__slBoard.render(); }); await page.waitForTimeout(800);
-      // a comment card open on the right (as a thread's card is on a board): Fit leaves the nodes clear of it (a card narrow enough for this
-      // board to fit beside it above 18%; at 18% a board wider than the room starts on the left, the rest reached by panning)
-      await page.evaluate(() => { const c = document.createElement('div'); c.className = 'card smoke-fit'; c.style.cssText = 'position:fixed;top:52px;right:8px;width:280px;height:420px'; document.querySelector('#stardust-host').shadowRoot.append(c); });
+      // a comment card open on the right (as a thread's card is on a board): Fit leaves the nodes clear of it (this board fits beside it above
+      // 18%; at 18% a board wider than the room starts on the left, the rest reached by panning)
+      // (the side panels shut for it, as earlier steps left them open, then as they were)
+      const shut = []; for (const [panel, tg] of [['.sl-cv-nav', '.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)'], ['.sl-cv-props', '.sl-cv-bar .sl-cv-proptg']]) if (await page.locator(`${panel}:not(.shut)`).count() && await page.locator(tg).count()) { await page.locator(tg).click(); shut.push(tg); await page.waitForTimeout(300); }
+      await page.evaluate(() => { const c = document.createElement('div'); c.className = 'card smoke-fit'; c.style.cssText = 'position:fixed;top:52px;right:8px;width:260px;height:420px'; document.querySelector('#stardust-host').shadowRoot.append(c); });
       await page.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click(); await page.waitForTimeout(500);
-      { const g = await seen(); await page.evaluate(() => { document.querySelector('#stardust-host').shadowRoot.querySelector('.smoke-fit')?.remove(); document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = ''; }); if (g.out.length || g.under.length) throw new Error(`Fit with a card open: ${JSON.stringify(g)}`); }
+      { const g = await seen(); await page.evaluate(() => { document.querySelector('#stardust-host').shadowRoot.querySelector('.smoke-fit')?.remove(); document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = ''; }); for (const tg of shut) await page.locator(tg).click(); if (g.out.length || g.under.length || g.pct <= 18) throw new Error(`Fit with a card open: ${JSON.stringify(g)}`); }
       // a block spun off, planned under its name (as a new block, or with no kind, the request saying spin): one node being made under the
       // block it is asked from, named as planned; never a look of this block (a skeleton left once the spun-off block is made)
       for (const kind of ['block', '']) { const tid = `t_spin_${kind || 'none'}`;
