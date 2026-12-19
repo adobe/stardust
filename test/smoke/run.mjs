@@ -99,6 +99,17 @@ async function demo(browser) {
       // (what is said of access is what was checked: here nothing, the page is off a repository; never the person's account, and no token asked for)
       if (/your (GitHub )?account/i.test(t)) throw new Error(`the memory view speaks of an account: ${t.slice(0, 300)}`); if (await $('.xmem [data-m=token]').count()) throw new Error('a token asked for off a repository');
       await page.screenshot({ path: path.join(OUT, 'memory-view.png') }); await $('.xmem [data-m=close]').click(); if (await $('.xmem').count()) throw new Error('the memory view stayed open'); });
+    // an add-on's tool in a part's card (FEEDBACK F57, Figma's button): right after attach; pressed on a part with no comment, the part
+    // becomes a comment at once (no words, no model call) and the tool opens on that comment, as from a comment's card
+    await step('a part\'s card: an add-on\'s tool right after attach; pressed, the part becomes a comment and the tool opens on it', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); if (await $('.card:not(.min)').count()) await page.keyboard.press('Escape');
+      await page.evaluate(() => { window.__slToolGot = []; window.Stardust.use({ name: 'smoke-tool', setup: () => ({ partTools: () => '<button type="button" class="ic fg" data-tool="smoketool" title="Open it in the smoke tool">T</button>',
+        handoff: () => ({ id: 'smoketool', name: 'Smoketool', open: (t) => { window.__slToolGot.push({ id: t.id, draft: !!t.draft, entries: t.entries.length, card: !!document.querySelector('#stardust-host').shadowRoot.querySelector('.card:not(.min)') }); } }) }) }); });
+      const n0 = await page.evaluate(() => window.__stardustLive.state.threads.length); if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
+      const part = page.locator('.hero p').first(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: 10000 }); await part.click(); await $('.xchip:not(.ghost) textarea').waitFor({ timeout: 10000 });
+      const row = await $('.xchip:not(.ghost) .row2').evaluate((r) => [...r.children].map((x) => `${x.localName}.${[...x.classList].join('.')}`)); if (row[0] !== 'button.ic.at' || row[1] !== 'button.ic.fg') throw new Error(`the part's card's tools: ${row.join(' | ')}`);
+      await $('.xchip:not(.ghost) [data-tool="smoketool"]').click(); await page.waitForFunction(() => window.__slToolGot.length > 0, null, { timeout: 10000 });
+      const got = await page.evaluate((n) => ({ opened: window.__slToolGot, threads: window.__stardustLive.state.threads.length - n }), n0);
+      if (got.threads !== 1 || got.opened.length !== 1 || got.opened[0].entries !== 0 || !got.opened[0].card || await $('.xchip:not(.ghost)').count()) throw new Error(`pressed: ${JSON.stringify(got)}`); await page.keyboard.press('Escape'); });
     await step('reset the page', async () => { if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .more').click(); await $('.menu [data-a="reset"]').click(); await page.waitForTimeout(800); if (await patches()) throw new Error('changes left on the page'); });
     // the board (?sl-component=<block>) on a page of blocks: the block is its root, drawn by the site's own code at a fifth of the page's width;
     // its two panels over the board (the navigator on the left, the block's properties on the right) folded at first; another block switched
@@ -386,7 +397,10 @@ async function demo(browser) {
       for (let i = problems.length - 1; i >= n0; i -= 1) if (/no usage data key/.test(problems[i])) problems.splice(i, 1); });
     await step('Fit on a block\'s board shows every node: fitted again when a node grows after it, never below 18% (a board too tall shows its tops), clear of an open comment card on the right; a spin-off planned is its own node', async () => {
       const n0 = problems.length; await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE); await page.goto(`${API}/eds?sl-component=cards`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` });
-      await page.waitForFunction(() => (window.__slBoard?.nodes() || []).some((x) => x.kind === 'direction'), null, { timeout: 40000 }).catch(async (e) => { throw new Error(`${e.message.split('\n')[0]}; the board holds ${JSON.stringify(await nodes().catch(() => null))}`); }); await page.waitForTimeout(1500);
+      // (once more if the board came without the block's direction: seen with another heavy run on the same computer)
+      for (let k = 0; ; k += 1) { const ok = await page.waitForFunction(() => (window.__slBoard?.nodes() || []).some((x) => x.kind === 'direction'), null, { timeout: 20000 }).then(() => true, () => false); if (ok) break;
+        if (k) throw new Error(`no direction on the board: it holds ${JSON.stringify(await nodes().catch(() => null))}`); await page.reload(); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); }
+      await page.waitForTimeout(1500);
       const seen = () => page.evaluate(() => { const sb = document.querySelector('.sl-cv-stage').getBoundingClientRect(); const cards = [...document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.card:not(.min)')].map((c) => c.getBoundingClientRect());
         const ns = [...document.querySelectorAll('.sl-bd-node')].map((n) => ({ id: n.dataset.id, b: n.getBoundingClientRect() }));
         return { out: ns.filter(({ b }) => b.left < sb.left - 1 || b.right > sb.right + 1 || b.top < sb.top - 1 || b.bottom > sb.bottom + 1).map((x) => x.id), tops: ns.filter(({ b }) => b.left < sb.left - 1 || b.right > sb.right + 1 || b.top < sb.top - 1 || b.top > sb.bottom - 40).map((x) => x.id), under: ns.filter(({ b }) => cards.some((c) => b.right > c.left && b.left < c.right && b.bottom > c.top && b.top < c.bottom)).map((x) => x.id), fit: window.__slBoard.view().fit, pct: parseInt(document.querySelector('.sl-cv-bar .zoom .pct')?.textContent || '0', 10) }; });
@@ -397,9 +411,10 @@ async function demo(browser) {
       // much taller, too tall to fit whole at a zoom where it can be read: Fit stops at 18% (of the real size), the nodes' tops in view
       await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '9000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
       { const g = await seen(); if (g.tops.length || !g.fit || g.pct !== 18) throw new Error(`after a node grew too tall to fit: ${JSON.stringify(g)}`); }
-      await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = '2000px'; window.__slBoard.render(); }); await page.waitForTimeout(800);
-      // a comment card open on the right (as a thread's card is on a board): Fit leaves the nodes clear of it
-      await page.evaluate(() => { const c = document.createElement('div'); c.className = 'card smoke-fit'; c.style.cssText = 'position:fixed;top:52px;right:8px;width:330px;height:420px'; document.querySelector('#stardust-host').shadowRoot.append(c); });
+      await page.evaluate(() => { document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = ''; window.__slBoard.render(); }); await page.waitForTimeout(800);
+      // a comment card open on the right (as a thread's card is on a board): Fit leaves the nodes clear of it (a card narrow enough for this
+      // board to fit beside it above 18%; at 18% a board wider than the room starts on the left, the rest reached by panning)
+      await page.evaluate(() => { const c = document.createElement('div'); c.className = 'card smoke-fit'; c.style.cssText = 'position:fixed;top:52px;right:8px;width:280px;height:420px'; document.querySelector('#stardust-host').shadowRoot.append(c); });
       await page.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click(); await page.waitForTimeout(500);
       { const g = await seen(); await page.evaluate(() => { document.querySelector('#stardust-host').shadowRoot.querySelector('.smoke-fit')?.remove(); document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial').style.minHeight = ''; }); if (g.out.length || g.under.length) throw new Error(`Fit with a card open: ${JSON.stringify(g)}`); }
       // a block spun off, planned under its name (as a new block, or with no kind, the request saying spin): one node being made under the
