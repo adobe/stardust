@@ -39,15 +39,16 @@
   // the switch (docs/NEXT.md): which interface this overlay shows, today's or the one being built. Set once here, it never changes while
   // the overlay is mounted. First that speaks: a build without the switch ('off': the address says nothing); the address, for one tab
   // (?sl-ui=next or ?sl-ui=now: read once, kept for the tab, taken out of the address); the mount option ui; otherwise off. A server
-  // that said no before (boot) keeps it off for this site, and a phone keeps today's interface: fit()'s own measure, written out
-  // because the host is not made yet
+  // that said no before (boot) keeps it off for this site (nxRefused: that is why this start is today's), and a phone keeps today's
+  // interface: fit()'s own measure, written out because the host is not made yet
+  let nxRefused = false;
   const NEXT = (() => { if (O.ui === 'off') return false; let word = null;
     try { const q = location.search.slice(1).split('&'); const said = (p) => p === 'sl-ui=next' || p === 'sl-ui=now'; const w = q.find(said);
       /* (the rest of the address is kept letter for letter: a page's own words in it are part of which page it is) */
       if (w) { sessionStorage.setItem('sl:ui-next', w === 'sl-ui=next' ? '1' : '0'); const rest = q.filter((p) => !said(p)).join('&'); history.replaceState(history.state, '', location.pathname + (rest ? `?${rest}` : '') + location.hash); }
       const kept = sessionStorage.getItem('sl:ui-next'); word = kept === '1' ? 'next' : kept === '0' ? 'now' : null; } catch {}
     if ((word || (O.ui === 'next' ? 'next' : 'now')) !== 'next') return false;
-    try { if (localStorage.getItem('sl:ui-refused') === API) return false; } catch {}
+    try { if (localStorage.getItem('sl:ui-refused') === API) { nxRefused = true; return false; } } catch {}
     const VV0 = window.visualViewport; const w0 = (VV0 ? VV0.width * VV0.scale : innerWidth) * (window.__SL_ZOOM > 0 ? window.__SL_ZOOM : 1);
     return w0 >= 600; })();
   const assetAddress = (path) => { const url = `${ASSETS}${path}`; try { API_ASSETS.add(new URL(url, location.href).pathname); } catch {} return url; };
@@ -7282,9 +7283,9 @@ ${FD_CSS}
     S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]);
     // the new interface where the server keeps it off (docs/NEXT.md): this overlay started in it before the answer came, and nothing takes a
     // mounted overlay down, so the page is loaded again, once: today's interface for the tab, and the refusal remembered for the site until
-    // that server stops saying no
+    // that server stops saying no (which the start it kept in today's interface finds out here)
     if (NEXT && S.off.has('next')) { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) { location.reload(); return; } }
-    if (!S.off.has('next')) { try { if (localStorage.getItem('sl:ui-refused') === API) localStorage.removeItem('sl:ui-refused'); } catch {} }
+    if (nxRefused && !S.off.has('next')) { nxRefused = false; try { localStorage.removeItem('sl:ui-refused'); } catch {} }
     $('.svs').classList.toggle('hidden', S.off.has('gallery')); $('.views').classList.toggle('hidden', S.off.has('versions')); if (S.off.has('split')) $('.sps').classList.add('hidden');
     addonUse = addonSetup; for (const a of ADDONS) addonSetup(a); // registered before: set up now the features are known
     // the server's add-ons (a site renderer among them is waited for by the renderer choice)
