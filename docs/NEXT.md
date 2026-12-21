@@ -53,11 +53,11 @@ is true once boot has drawn. Where boot stops on a card instead, `ready` is true
 
 | Where | The line | Since |
 |---|---|---|
-| `start(O)`, beside `MODE` | `const NEXT = …` | step 0 |
+| `start(O)`, beside `MODE` | `let nxRefused`, `const NEXT = …` | step 0 |
 | the `start` event | `ui: NEXT ? 'next' : 'now'` | step 0 |
 | where the host is made, and `setTheme` | `data-ui`, the class `sl-nx`, the theme's class | step 0 |
 | `addonKit` | `next: NEXT` | step 0 |
-| `boot`, after `off` is read | start again when the server says no | step 0 |
+| `boot`, after `off` is read | start again when the server says no; forget a refusal the server took back | step 0 |
 | `window.__stardustLive` | `ui` | step 0 |
 
 ## The tests

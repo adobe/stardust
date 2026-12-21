@@ -7284,8 +7284,7 @@ ${FD_CSS}
     // the new interface where the server keeps it off (docs/NEXT.md): this overlay started in it before the answer came, and nothing takes a
     // mounted overlay down, so the page is loaded again, once: today's interface for the tab, and the refusal remembered for the site until
     // that server stops saying no (which the start it kept in today's interface finds out here)
-    if (NEXT && S.off.has('next')) { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) { location.reload(); return; } }
-    if (nxRefused && !S.off.has('next')) { nxRefused = false; try { localStorage.removeItem('sl:ui-refused'); } catch {} }
+    if (NEXT && S.off.has('next')) { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) { location.reload(); return; } } if (nxRefused && !S.off.has('next')) { nxRefused = false; try { localStorage.removeItem('sl:ui-refused'); } catch {} }
     $('.svs').classList.toggle('hidden', S.off.has('gallery')); $('.views').classList.toggle('hidden', S.off.has('versions')); if (S.off.has('split')) $('.sps').classList.add('hidden');
     addonUse = addonSetup; for (const a of ADDONS) addonSetup(a); // registered before: set up now the features are known
     // the server's add-ons (a site renderer among them is waited for by the renderer choice)
