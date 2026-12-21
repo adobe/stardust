@@ -20,6 +20,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
 import { seedPages, seedNewPage, SEEDED, SEEDED_EDS, SEEDED_NEWPAGE } from './seed-pages.mjs';
+import { startApi, before, watch, inHost, stepper } from './harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out');
 const HEADED = process.argv.includes('--headed');
@@ -27,34 +28,15 @@ const HEADED = process.argv.includes('--headed');
 const PORT = Number(process.env.SMOKE_PORT) || 4394; const API = `http://127.0.0.1:${PORT}`; const PAGES_SPACE = 'sp_smokepages';
 const T = (s) => s * 1000;
 
-async function startApi() {
-  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-')); await seedPages(state, { port: PORT, space: PAGES_SPACE }); await seedNewPage(state, { port: PORT, space: 'sp_smokenewpage' });
-  const env = { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', SL_STATE: state };
-  const proc = spawn(process.execPath, [path.join(HERE, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
-  proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
-  await new Promise((ok, no) => { const t = setTimeout(() => no(new Error(`the API did not start:\n${log}`)), 15000); proc.stdout.on('data', () => { if (/Stardust →/.test(log)) { clearTimeout(t); ok(); } }); proc.on('exit', () => no(new Error(log))); });
-  console.log(log.trim().split('\n').map((l) => `  ${l}`).join('\n'));
-  return { state, stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
-}
-
 const steps = [];
 async function demo(browser) {
   await rm(OUT, { recursive: true, force: true }); await mkdir(OUT, { recursive: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // what the extension sets before it injects (the designer's name, so the name prompt stays away)
-  await ctx.addInitScript(({ api }) => { window.__SL_API = api; try { localStorage.setItem('sl:name', 'Sam'); } catch {} }, { api: API });
-  const page = await ctx.newPage(); const problems = [];
-  page.on('pageerror', (e) => { if (/\/(overlay|capture)\.js/.test(e.stack || '')) problems.push(`overlay error: ${e.message}`); });
-  page.on('requestfinished', async (rq) => { const u = rq.url(); if (!u.startsWith(`${API}/api/`)) return; const r = await rq.response().catch(() => null); if (!r) return;
-    const route = new URL(u).pathname.slice(5); if (r.status() >= 500) problems.push(`API ${r.status()} on ${route}`);
-    if ((r.headers()['content-type'] || '').includes('event-stream')) { const body = await r.text().catch(() => ''); for (const l of body.split('\n')) if (l.includes('"type":"error"')) problems.push(`${route}: ${JSON.parse(l.slice(6)).message}`); } });
-  page.on('request', (rq) => { const u = new URL(rq.url()); if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !/^(data|blob):$/.test(u.protocol)) problems.push(`a request off this machine: ${u.origin}`); }); // (blob: a block made in Stardust, its module loaded from this page's own memory)
-  const $ = (s) => page.locator(`#stardust-host ${s}`);
-  let n = 0;
-  const step = async (label, fn) => { const s0 = Date.now(); const before = problems.length;
-    try { await fn(); if (problems.length > before) throw new Error(problems.slice(before).join('; ')); steps.push({ label, ok: true, ms: Date.now() - s0 }); }
-    catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); throw e; }
-    finally { await page.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`) }).catch(() => {}); } };
+  await before(ctx, { __SL_API: API });
+  const page = await ctx.newPage(); const problems = watch(page, API);
+  const $ = inHost(page);
+  const step = stepper({ page, problems, steps, out: OUT });
   const ask = async (text, timeout) => { const before = await $('.card .entries > .en:not(.work)').count(); await $('.card:not(.min) .reply textarea').fill(text); await $('.card:not(.min) .reply textarea').press('Enter');
     await page.waitForFunction(([b]) => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= b + 2; }, [before], { timeout }); };
   const patches = () => page.evaluate(() => Object.keys(window.__slPatches || {}).length);
@@ -806,6 +788,8 @@ async function access() { const label = 'site access: nothing held from the star
     const n = ctx.pages().length; const again = await sw.evaluate(([id, u]) => stardustClicked({ id, url: u }), [tabId, site]); if (again !== 'no' || ctx.pages().length !== n) throw new Error('asked a second time after a no');
     // the options page: nothing given yet, Edge Delivery offered as one answer
     const id = new URL(sw.url()).host; let opt = await ctx.newPage(); await opt.setViewportSize({ width: 392, height: 900 }); await opt.goto(`chrome-extension://${id}/options.html`); await opt.waitForSelector('#granted div');
+    // this build was made without --ui, as the one people get: its options page shows no row for the switch "The new interface" (docs/NEXT.md)
+    await opt.waitForFunction((a) => document.getElementById('api').value === a, API); if (!(await opt.locator('#ui').count()) || await opt.locator('#uiRow').isVisible()) throw new Error('a build made without --ui shows the switch on its options page');
     const none = await opt.textContent('#granted'); if (!/Edge Delivery sites not given\s*Give access/.test(none.replace(/\s+/g, ' ')) || !/No other site yet/.test(none)) throw new Error(`the options with nothing given: ${none}`); await opt.locator('#access').screenshot({ path: path.join(OUT, 'access-options-none.png') }); await stop();
     // 3. the same extension with this site and Edge Delivery already Chrome's to give (held at a first start, optional after): used, listed, removed
     await held([pattern, 'https://*.aem.page/*', 'https://*.aem.live/*', 'https://*.preview.aem.new/*']); await start('granted'); await stop(); await writeFile(path.join(ext, 'manifest.json'), shipped);
@@ -823,7 +807,7 @@ async function access() { const label = 'site access: nothing held from the star
   catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); }
   finally { await stop(); fx.srv.close(); await rm(dir, { recursive: true, force: true }); } }
 
-const api = await startApi();
+const api = await startApi({ port: PORT, seed: async (state) => { await seedPages(state, { port: PORT, space: PAGES_SPACE }); await seedNewPage(state, { port: PORT, space: 'sp_smokenewpage' }); } });
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
 const t0 = Date.now();
 try { await demo(browser); } finally { await browser.close(); }
