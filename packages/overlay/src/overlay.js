@@ -7155,6 +7155,7 @@ ${FD_CSS}
     CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
     document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
+    if (NEXT && !document.getElementById('sl-nx-css')) { const st = document.createElement('style'); st.id = 'sl-nx-css'; st.textContent = NX_PAGE_CSS; document.getElementById('sl-cv-css').after(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
     document.body.append(CV.bar); if (CV.system) { /* (the project's board: no panels yet) */ } else if (CV.page) pvPanels(); else { cvNav(); cvProps(); } cvBar();
     const [r] = await Promise.all([page.virtual || CV.page ? null : api('components', {}, 'GET').catch(() => null), cvPageReady(), BD.storeP]);
@@ -7319,6 +7320,49 @@ ${FD_CSS}
     :host([data-ui="next"]) .bar .x:focus-visible{outline-offset:-3px}
   `;
   if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
+  // A board's own bars are drawn in the page's document, where the shadow root's properties do not reach: NX_PAGE_CSS goes into the page's
+  // head as #sl-nx-css, after #sl-cv-css (canvasMount), every rule under html.sl-nx. It declares the same --nx-… set there (the light
+  // values on html.sl-nx.sl-nx-light, the class setTheme mirrors), for the board's pieces of later steps. Today's board keeps its navy
+  // bars in both themes, so the rules that answer it write their colours out: amber for the selected frame's ring, its line and the place
+  // of a selected suggested action; lines at rest grey; the main buttons white with navy; counts and marks in the label's grey; white for
+  // ticks, the compare divider, Stardust's mark, Ask, the carets. Focus, the status chips, ports, the row above a frame stay as they are
+  const NX_PAGE_CSS = `
+    html.sl-nx{--nx-ground:#1d2a63;--nx-box:#293778;--nx-line:rgba(255,255,255,.12);--nx-line-2:rgba(255,255,255,.24);--nx-ink:#ffffff;--nx-ink-2:#a9b3e0;--nx-ink-3:#7c89c2;--nx-fill:#ffffff;--nx-fill-ink:#1d2a63;
+      --nx-signal:#f2a93b;--nx-signal-ink:#1d2a63;--nx-signal-edge:#f2a93b;--nx-signal-soft:rgba(242,169,59,.18);--nx-hover:rgba(255,255,255,.08);--nx-shadow:0 12px 36px rgba(8,12,40,.45),0 0 0 1px rgba(255,255,255,.06);--nx-focus:#6b8cff;
+      --nx-d1:#00a888;--nx-d1-soft:rgba(0,168,136,.40);--nx-d2:#9887ef;--nx-d3:#e24d8b}
+    html.sl-nx.sl-nx-light{--nx-ground:#ffffff;--nx-box:#f3f4f8;--nx-line:rgba(20,26,51,.10);--nx-line-2:rgba(20,26,51,.20);--nx-ink:#1d1d1f;--nx-ink-2:#63636b;--nx-ink-3:#8e8e96;--nx-fill:#1d1d1f;--nx-fill-ink:#ffffff;
+      --nx-signal-edge:#a66d00;--nx-signal-soft:rgba(166,109,0,.12);--nx-hover:#eef0f5;--nx-shadow:0 10px 28px rgba(20,26,51,.12),0 0 0 1px rgba(20,26,51,.06);--nx-focus:#4f69f2}
+    /* 1: the selected and the dragged frame's ring (width, lift and place as they are) */
+    html.sl-nx .sl-bd-node.sel .sl-cv-box,html.sl-nx .sl-bd-node.sel .sl-bd-card{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
+    html.sl-nx .sl-bd-node.dragging .sl-cv-box,html.sl-nx .sl-bd-node.dragging .sl-bd-card{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
+    html.sl-nx .sl-bd-node.sel .sl-bd-asm{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b}
+    html.sl-nx .sl-bd-node.sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
+    html.sl-nx .sl-bd-node.dragging.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
+    /* 2: the lines: grey at rest, amber from the selected frame, pale to a frame being made (as today) */
+    html.sl-nx .sl-bd-wires path{stroke:#aab0c0}
+    html.sl-nx .sl-bd-wires path.sel{stroke:#f2a93b}
+    html.sl-nx .sl-bd-wires path.pending{stroke:#ccd2e8}
+    /* 3: where a selected suggested action applies */
+    html.sl-nx .sl-pg-at{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 0 0 calc(5px * var(--bdi,1)) rgba(242,169,59,.28);background:rgba(242,169,59,.10)}
+    /* 4: "Do these" and a panel's main button: white with navy, hover at 90%, disabled at 45% */
+    html.sl-nx .sl-pg-acts .go,html.sl-nx .sl-pg-panel button.pri{background:#fff;color:#1d2a63}
+    html.sl-nx .sl-pg-acts .go:hover,html.sl-nx .sl-pg-panel button.pri:hover{background:rgba(255,255,255,.9)}
+    html.sl-nx .sl-pg-acts .go[aria-disabled=true],html.sl-nx .sl-pg-acts .go[aria-disabled=true]:hover,html.sl-nx .sl-pg-panel button.pri:disabled{background:#fff;color:#1d2a63;opacity:.45}
+    /* 5: the button on a white frame: the fill pair on a light surface */
+    html.sl-nx .sl-bd-node button.sl-bd-go{background:#141a33;color:#fff}
+    html.sl-nx .sl-bd-node button.sl-bd-go:hover{background:rgba(20,26,51,.9)}
+    /* 6: the count on a port, a change mark: the label's colours */
+    html.sl-nx .sl-bd-port .badge{background:#353c5c;color:#fff}
+    html.sl-nx .sl-pg-marks .mark-ch{background:#5d6584}
+    /* 7: ticks */
+    html.sl-nx .sl-cv-bar .tog input,html.sl-nx .sl-pg-acts .act input{accent-color:#fff}
+    /* 8: the compare divider and its handle (a hairline each side, so the white divider is seen on a white page) */
+    html.sl-nx .sl-bd-cmp .div{background:#fff;box-shadow:0 0 0 1px rgba(20,26,51,.28)}
+    html.sl-nx .sl-bd-cmp .div .h{background:#1d2a63;color:#fff}
+    /* 9: Stardust on a board: the top bar's mark, Ask in the selection's toolbar, the carets of the board's fields */
+    html.sl-nx .sl-cv-bar .mark,html.sl-nx .sl-bd-tools button.ask svg{color:#fff}
+    html.sl-nx .sl-pg-panel textarea,html.sl-nx .sl-pg-panel label.sk-f input,html.sl-nx .sl-bd-menu input,html.sl-nx .sl-cv-nav input{caret-color:#fff}
+  `;
 
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
