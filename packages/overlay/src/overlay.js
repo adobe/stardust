@@ -23,9 +23,10 @@
     if (typeof a.setup !== 'function' || ADDONS.some((x) => x.name === a.name)) return; ADDONS.push(a); addonUse?.(a); };
   // what the page says when nothing calls mount(): the extension's globals, a script tag's data-attributes
   const fromPage = () => ({ api: window.__SL_API || script?.dataset.api || '', mode: script?.dataset.mode || window.__SL_MODE || '', transport: window.__SL_BRIDGE ? 'bridge' : 'fetch',
-    user: { name: window.__SL_NAME || '' }, code: window.__SL_CODE || '', model: window.__SL_MODEL || '', effort: window.__SL_EFFORT || '', board: window.__SL_BOARD || '', pageUrl: window.__SL_PAGE_URL || '', ...(script?.dataset.auth === 'forwarded' ? { auth: 'forwarded' } : {}) });
+    user: { name: window.__SL_NAME || '' }, code: window.__SL_CODE || '', model: window.__SL_MODEL || '', effort: window.__SL_EFFORT || '', board: window.__SL_BOARD || '', pageUrl: window.__SL_PAGE_URL || '', ui: window.__SL_UI || script?.dataset.ui || '', ...(script?.dataset.auth === 'forwarded' ? { auth: 'forwarded' } : {}) });
   // Stardust.mount(options): { api, mode ('extension' | 'viewer' | 'app'), transport ('fetch' | 'bridge'), fetch, headers, user: { name }, code,
   // model, effort, board, pageUrl, off: [features to hide], auth: false | 'forwarded' | { signIn, required, label },
+  // ui ('next': the interface being built, behind a switch; 'off': no switch here, whatever the address says; docs/NEXT.md),
   // load({ name, url, api }) → Promise: how the host loads an add-on the server names } — see packages/overlay/README.md
   function start(O) {
   if (window.__stardustLive) {
@@ -35,6 +36,19 @@
   const own = (() => { try { return script?.src ? new URL(script.src).origin : null; } catch { return null; } })();
   const API = (O.api || own || (location.port === '4330' ? here : 'http://127.0.0.1:4330')).replace(/\/$/, '');
   const ASSETS = API; const MODE = O.mode || 'extension'; const FORWARDED = O.auth === 'forwarded';
+  // the switch (docs/NEXT.md): which interface this overlay shows, today's or the one being built. Set once here, it never changes while
+  // the overlay is mounted. First that speaks: a build without the switch ('off': the address says nothing); the address, for one tab
+  // (?sl-ui=next or ?sl-ui=now: read once, kept for the tab, taken out of the address); the mount option ui; otherwise off. A server
+  // that said no before (boot) keeps it off for this site, and a phone keeps today's interface: fit()'s own measure, written out
+  // because the host is not made yet
+  const NEXT = (() => { if (O.ui === 'off') return false; let word = null;
+    try { const u = new URL(location.href); const w = u.searchParams.get('sl-ui');
+      if (w === 'next' || w === 'now') { sessionStorage.setItem('sl:ui-next', w === 'next' ? '1' : '0'); u.searchParams.delete('sl-ui'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+      const kept = sessionStorage.getItem('sl:ui-next'); word = kept === '1' ? 'next' : kept === '0' ? 'now' : null; } catch {}
+    if ((word || (O.ui === 'next' ? 'next' : 'now')) !== 'next') return false;
+    try { if (localStorage.getItem('sl:ui-refused') === API) return false; } catch {}
+    const VV0 = window.visualViewport; const w0 = (VV0 ? VV0.width * VV0.scale : innerWidth) * (window.__SL_ZOOM > 0 ? window.__SL_ZOOM : 1);
+    return w0 >= 600; })();
   const assetAddress = (path) => { const url = `${ASSETS}${path}`; try { API_ASSETS.add(new URL(url, location.href).pathname); } catch {} return url; };
   // the transport: through the extension's bridge, or fetch (the host's own, which may add its auth, and its headers on every API call)
   const BRIDGE = !FORWARDED && O.transport === 'bridge'; const FETCH = typeof O.fetch === 'function' ? O.fetch : (...a) => fetch(...a); const XH = O.headers && typeof O.headers === 'object' ? O.headers : {};
@@ -162,7 +176,7 @@
   function flushTrack() { if (forwardedOut) TQ.length = 0; if (!TQ.length) return; const body = JSON.stringify({ sess: SESS, space: SPACE, url: pageUrl(), ...(INTERNAL ? { internal: true } : {}), events: TQ.splice(0, 60) }); const to = `${API}/api/t`;
     try { if (BRIDGE) { viaBridge(to, { method: 'POST', headers: { 'content-type': 'text/plain' }, body }, false); return; } if (!FORWARDED && navigator.sendBeacon?.(to, new Blob([body], { type: 'text/plain' }))) return;
       (FORWARDED ? apiFetch(to, { method: 'POST', body, keepalive: true }).then((r) => forwardedRefused(r)) : window.fetch(to, { method: 'POST', body, keepalive: true })).catch(() => {}); } catch {} }
-  track('start', { mode: MODE, copy: !!PAGE_URL(), frame: window.top === window ? 'top' : 'frame', ref: document.referrer.slice(0, 300), src: (location.search + '&' + location.hash).match(/[?&#]src=([\w-]{1,40})/)?.[1] || '', vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, touch: matchMedia('(pointer: coarse)').matches, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  track('start', { mode: MODE, ui: NEXT ? 'next' : 'now', copy: !!PAGE_URL(), frame: window.top === window ? 'top' : 'frame', ref: document.referrer.slice(0, 300), src: (location.search + '&' + location.hash).match(/[?&#]src=([\w-]{1,40})/)?.[1] || '', vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, touch: matchMedia('(pointer: coarse)').matches, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const ownJs = (f) => { const n = String(f || '').split(/[?#]/)[0].split('/').pop(); return n === 'overlay.js' || ADDON_FILES.has(n); };
   addEventListener('error', (e) => { if (ownJs(e.filename)) track('jserror', { msg: String(e.message).slice(0, 300), at: `${(e.filename || '').split('/').pop()}:${e.lineno}:${e.colno}` }); });
   addEventListener('unhandledrejection', (e) => { const st = String(e.reason?.stack || ''); if (/overlay\.js/.test(st) || [...ADDON_FILES].some((f) => st.includes(`/${f}`))) track('jserror', { msg: String(e.reason?.message || e.reason).slice(0, 300), at: st.split('\n')[1]?.trim().slice(0, 200) || '' }); });
@@ -298,7 +312,11 @@
 
   /* ---------- shadow UI ---------- */
   const THEMES = { dark: 'Dark', light: 'Light', indigo: 'Indigo', cream: 'Cream' };
-  const host = document.createElement('div'); host.id = 'stardust-host'; host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;'; document.documentElement.appendChild(host); const setTheme = (t) => { const k = THEMES[t] ? t : 'dark'; host.className = `t-${k}`; localStorage.setItem('sl:theme', k); }; setTheme(localStorage.getItem('sl:theme') || 'dark');
+  const host = document.createElement('div'); host.id = 'stardust-host'; host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;'; document.documentElement.appendChild(host);
+  // the new interface (NEXT): the host says so (its styles hang on the attribute), <html> too (a board's styles in the page's document), and
+  // it has two themes: a stored Indigo or Cream draws as dark (the stored value is kept as it is); sl-nx-light on <html> follows the theme
+  if (NEXT) { host.setAttribute('data-ui', 'next'); document.documentElement.classList.add('sl-nx'); }
+  const setTheme = (t) => { const k = THEMES[t] ? t : 'dark'; host.className = NEXT ? (k === 'light' ? 't-light' : 't-dark') : `t-${k}`; if (NEXT) document.documentElement.classList.toggle('sl-nx-light', k === 'light'); localStorage.setItem('sl:theme', k); }; setTheme(localStorage.getItem('sl:theme') || 'dark');
   if (TILE) host.setAttribute('data-tile', '');
   const root = host.attachShadow({ mode: 'open' }); if (FORWARDED) root.addEventListener('error', (e) => { if (e.target?.localName === 'img' && !e.target.hasAttribute('data-sl-image-watched') && apiAddress(e.target.currentSrc || e.target.src)) forwardedImageFailed(e); }, true); fit();
   if (VV) { let raf = 0; const onVV = (e) => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const was = UZ + (PH() ? 'p' : ''); fit(); if (e.type === 'resize' || was !== UZ + (PH() ? 'p' : '')) { placeBar(); render(); } }); }; VV.addEventListener('resize', onVV); VV.addEventListener('scroll', onVV); }
@@ -7193,6 +7211,13 @@ ${FD_CSS}
     const href = cvHref(n, b);
     return `<a class="cmpl" data-cmpl href="${esc(href)}" title="Every variant of this block on the site, side by side (opens in a new tab)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${[[8, 4], [12, 8], [8, 12], [4, 8]].map(([x, y]) => `M${x} ${y - 2.2}l2.2 2.2-2.2 2.2-2.2-2.2z`).join('')}"/></svg>Open the ${esc(pnHuman(n))} canvas</a>`; }
 
+  /* ---------- next: the ground ---------- */
+  // The new interface's own code lives in sections like this one, together, just before the add-ons section, in the order of its steps
+  // (docs/NEXT.md): names start with nx, classes with nx-, and today's functions hand over to them by one line that names NEXT.
+  // NX is its state; window.__slNext is there only while it is on (for tests: each step adds what its checks need)
+  const NX = {};
+  if (NEXT) window.__slNext = { on: true };
+
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
      registers itself with Stardust.use(addon). Set up once the server says which features are on: an add-on whose feature is off stays
@@ -7224,7 +7249,7 @@ ${FD_CSS}
     catch (e) { console.error(`[stardust] add-on ${a.name}`, e); } }
   // what an add-on may use of the overlay: deliberately the parts the features need, not the whole of it
   function addonKit() { return {
-    version: VERSION, api: (route, body, method, headers) => api(route, body, method, headers), apiBase: API, assets: ASSETS, bridged: BR, space: SPACE, mode: MODE,
+    version: VERSION, api: (route, body, method, headers) => api(route, body, method, headers), apiBase: API, assets: ASSETS, bridged: BR, space: SPACE, mode: MODE, next: NEXT,
     load: loadScript, bridge: FORWARDED ? () => Promise.resolve({ error: forwardedOut ? FORWARDED_ENDED : 'Forwarded mode has no bridge.' }) : (msg) => bridgeReq(msg), touch: () => TOUCH(),
     // a network for add-on scripts: through the extension's background when there is one (its calls skip the page's CSP)
     net: BR ? { json: async (url, init = {}) => { const r = await viaBridge(url, init, false); if (r.error) throw new Error(r.error); return JSON.parse(r.text); }, stream: (url, onEvent) => viaBridge(url, {}, true, onEvent) }
@@ -7246,11 +7271,20 @@ ${FD_CSS}
     inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { inp.value = ''; } }; }); }
   function cannotStart(message, firstStart) { if (forwardedOut) return; startCard(`<p><b>The overlay could not start.</b></p><p class="sub">${esc(String(message || '').slice(0, 200))}</p><div class="acts"><button data-again>Try again</button></div>`);
     $('.startwrap [data-again]').onclick = () => { startCard(''); forwardedProblemText = ''; boot(true, firstStart); imsUi(); }; }
+  // one hook says the overlay is up, in both interfaces (window.__stardustLive): ready is true once boot has drawn the page's threads, or
+  // has stopped on a card instead, and stopped then says which ('no-server', 'signed-out', 'no-page'; 'no-start' in forwarded mode)
+  const bootDone = (why = null) => { mounted.stopped = why; mounted.ready = true; };
   async function boot(again, retry) { const firstStart = !again || retry; if (!AUTHOR.name && MODE !== 'viewer' && !BR) await askName(); if (!AUTHOR.name && !again) chameleon.watch();
-    if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
-    if (forwardedOut) return; if (isSignIn(r?.error)) { signedOut(); return; } if (FORWARDED && r?.error) return cannotStart(r.error, firstStart); maybeTour();
+    if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { bootDone('no-server'); if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
+    if (forwardedOut) return; if (isSignIn(r?.error)) { bootDone('signed-out'); signedOut(); return; } if (FORWARDED && r?.error) { bootDone('no-start'); return cannotStart(r.error, firstStart); } maybeTour();
     loadBoard();
-    S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]); $('.svs').classList.toggle('hidden', S.off.has('gallery')); $('.views').classList.toggle('hidden', S.off.has('versions')); if (S.off.has('split')) $('.sps').classList.add('hidden');
+    S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]);
+    // the new interface where the server keeps it off (docs/NEXT.md): this overlay started in it before the answer came, and nothing takes a
+    // mounted overlay down, so the page is loaded again, once: today's interface for the tab, and the refusal remembered for the site until
+    // that server stops saying no
+    if (NEXT && S.off.has('next')) { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) { location.reload(); return; } }
+    if (!S.off.has('next')) { try { if (localStorage.getItem('sl:ui-refused') === API) localStorage.removeItem('sl:ui-refused'); } catch {} }
+    $('.svs').classList.toggle('hidden', S.off.has('gallery')); $('.views').classList.toggle('hidden', S.off.has('versions')); if (S.off.has('split')) $('.sps').classList.add('hidden');
     addonUse = addonSetup; for (const a of ADDONS) addonSetup(a); // registered before: set up now the features are known
     // the server's add-ons (a site renderer among them is waited for by the renderer choice)
     rendererWait = Promise.allSettled((Array.isArray(r.addons) ? r.addons : []).map((f) => loadScript(f).catch((e) => console.warn('[stardust]', e.message))));
@@ -7287,7 +7321,7 @@ ${FD_CSS}
     // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
     if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
       if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});
-    if (!r.page) { startCard('<p>Stardust works on web pages (http and https) only.</p>'); wireStart(); return; }
+    if (!r.page) { startCard('<p>Stardust works on web pages (http and https) only.</p>'); wireStart(); bootDone('no-page'); return; }
     if (r.page.flow === 'direct') { $('.op').classList.add('hidden'); const b = $('.rdz'); b.classList.toggle('hidden', S.off.has('direct')); b.disabled = false; b.title = r.page.draft ? 'Stardust: how this redesign was made' : 'Stardust: redesign this page from a direction';
       let info = null; if (/sl-reveal=/.test(location.hash) && firstStart) { try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || 'null'); } catch {} history.replaceState(null, '', location.pathname + location.search); }
       let sp = null; if (/sl-split=/.test(location.hash) && firstStart) { try { sp = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-split') || '{}'); } catch { sp = {}; } history.replaceState(null, '', location.pathname + location.search); }
@@ -7295,7 +7329,7 @@ ${FD_CSS}
       if (info) await directResume(info); if (forwardedOut) return;
       S.threads = pageThreads(r.threads); S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null;
       proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume();
-      hooks('ready'); // as on any page (add-ons set up above saw no rows yet); before the direction card, so a card an add-on starts here gives way to it
+      hooks('ready'); bootDone(); // as on any page (add-ons set up above saw no rows yet); before the direction card, so a card an add-on starts here gives way to it
       if (!r.page.draft && firstStart && !S.off.has('direct')) directAsk(); return; }
     if (r.page.redesign?.draftUrl || (r.page.draft && r.page.run)) { const b = $('.rdz'); b.classList.remove('hidden'); b.classList.add('top'); b.disabled = false; b.title = r.page.draft ? 'How this redesign was made' : 'Redesign this page'; b.innerHTML = I.wand; }
     let fromRun = false; // the designer arrives from a redesign run: its card and the select tool are what they see, not an offer to read
@@ -7306,7 +7340,7 @@ ${FD_CSS}
     if (/sl-reveal=/.test(location.hash) && /sl-direct=/.test(location.hash) && firstStart && r.page.run) { let info = {}; try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || '{}'); } catch {} history.replaceState(null, '', location.pathname + location.search); await directResume(runInfo(info)); if (forwardedOut) return; fromRun = true; }
     if (/sl-reveal=/.test(location.hash) && firstStart) { let prior = []; try { prior = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-run') || '[]'); } catch {} history.replaceState(null, '', location.pathname + location.search); await reveal(stepUi(runLines(prior))); if (forwardedOut) return; startCard(''); toast('Every word and image kept. This is a draft: edit it here, or in its editor.', 5000); }
     S.threads = pageThreads(r.threads); S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null; cvKnown.go?.();
-    proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume(); hooks('ready');
+    proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume(); hooks('ready'); bootDone();
     S.threads.filter((x) => x.engine && !x.engine.done).forEach(followRun); // a run still going (the page was reloaded during it)
     const savedRd = S.views.find((v) => v.id === S.viewId && v.kind === 'redesign'); if (savedRd) showRedesign(savedRd);
     // pages without a prepared reading are read live by OpTel (any page); the redesign button needs the site's design
@@ -7361,7 +7395,7 @@ ${FD_CSS}
   const optelPresent = () => !!(window.hlx?.rum || typeof window.sampleRUM === 'function' || [...document.scripts].some((x) => RUM.test(x.src || '') || (!x.src && RUM.test((x.textContent || '').slice(0, 4000)))) || performance.getEntriesByType('resource').some((e) => RUM.test(e.name)));
   // re-render on scroll/resize only (cheaper than every frame)
   let tick = false; const onScroll = () => { if (tick) return; tick = true; requestAnimationFrame(() => { tick = false; render(); }); }; addEventListener('scroll', onScroll, true); addEventListener('resize', onScroll);
-  mounted = window.__stardustLive = { toggle, state: S, applyPatch, removePatch, analyse, reveal, redesign: redesignRun, optel: { read: optelRun, state: RD }, captureScreen, api: API, src: script?.src || null, mode: MODE, ...(FORWARDED ? { forwarded: true } : {}) };
+  mounted = window.__stardustLive = { toggle, state: S, applyPatch, removePatch, analyse, reveal, redesign: redesignRun, optel: { read: optelRun, state: RD }, captureScreen, api: API, src: script?.src || null, mode: MODE, ui: NEXT ? 'next' : 'now', ready: false, stopped: null, ...(FORWARDED ? { forwarded: true } : {}) };
   if (window.__SL_ZOOM && window.__SL_ZOOM !== 1) setZoom(window.__SL_ZOOM);
   if (BR) window.postMessage({ __sl: 'shown', on: true }, '*'); // on this tab until closed: a reload brings it back
   boot();
