@@ -3678,7 +3678,7 @@
     if (e.data.close) { if ($('.startwrap .slcf')) startCard(''); return; } if (!CONFIRM_SRC.test(e.data.src || '')) return;
     // nothing of ours may lie over the frame (Chrome then counts it as covered): the first-use coach goes, a save being a real action
     firstDone(); const theme = /t-(light|cream)/.test(host.className) ? 'light' : 'dark';
-    startCard(`<iframe class="slcf" title="Confirm the save" src="${esc(e.data.src)}&theme=${theme}"></iframe>`); });
+    startCard(`<iframe class="slcf" title="Confirm the save" src="${esc(e.data.src)}&theme=${theme}${NEXT ? '&ui=next' : ''}"></iframe>`); });
   window.addEventListener('message', (e) => { const f = $('.startwrap .slcf'); if (!f || e.source !== f.contentWindow || typeof e.data?.__slConfirmH !== 'number') return;
     f.style.height = `${Math.round(Math.min(Math.max(e.data.__slConfirmH, 80), innerHeight * 0.72))}px`; });
 
