@@ -25,6 +25,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)); const ROOT = path.res
 const OUT = path.join(HERE, 'out/forwarded'); const PREFIX = '/stand-in/overlay';
 const HEADED = process.argv.includes('--headed'); const MATCH = process.env.FORWARDED_STEP || ''; const SESSION = `as_${'5e'.repeat(24)}`;
 let hostBase = ''; let apiBase = '';
+// (E2E_UI=next: the page's script element asks for the interface being built, docs/NEXT.md; the stand-in API keeps nothing off)
+const UI = process.env.E2E_UI === 'next' ? ' data-ui="next"' : '';
 const allSockets = new Set();
 const state = { all: 0, fail: {}, assetFail: {}, me: 'person', identify: 'ok', busy: false, component: false, direct: false, directFlow: false, directRun: null, optelSource: null, replyResult: false, bodyFirst: false, fixList: [], addons: [], entry: null, board: [], hold: null, bodyHold: null, resourceHold: null, scriptHold: null, libraryRows: [], hostReqs: [], apiReqs: [], resources: [], beacons: [], sockets: [], streamCancelled: false, replyCancelled: false };
 const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -112,7 +114,7 @@ const page = (kind, origin) => {
   return `<!doctype html><html${marked}><head><meta charset="utf-8"><title>Forwarded smoke</title></head><body>
 ${state.direct ? '<div id="sl-veil"></div>' : ''}<main><div class="section" data-section-status="loaded"><div class="hero block" data-block-name="hero" data-block-status="loaded"><div><div><h1>Host page</h1><p>The page is signed in by its host.</p><img alt="A square" width="100" height="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='80'%3E%3Crect width='100' height='80' fill='%23999'/%3E%3C/svg%3E"></div></div></div></div></main>${add}
 <script>window.__extensionWanted=0;window.__rendererCalls=0;document.addEventListener('stardust:extension-wanted',()=>window.__extensionWanted++);window.__SL_PAGE_URL=${pageUrl};</script>
-${hostObject}${siteScript}${kind === 'inline' ? '' : `<script src="${PREFIX}/overlay.js" data-api="${api}" data-mode="viewer"${auth}${manual || kind === 'custom' ? ' data-manual' : ''}></script>`}
+${hostObject}${siteScript}${kind === 'inline' ? '' : `<script src="${PREFIX}/overlay.js" data-api="${api}" data-mode="viewer"${UI}${auth}${manual || kind === 'custom' ? ' data-manual' : ''}></script>`}
 ${['mount', 'mount-headers'].includes(kind) ? `<script>Stardust.mount({api:'${api}',mode:'viewer',auth:'forwarded',transport:'bridge',pageUrl:window.__SL_PAGE_URL${kind === 'mount-headers' ? ",headers:{'x-sl-session':'mount-supplied'}" : ''}})</script>` : ''}
 ${custom}
 </body></html>`;
