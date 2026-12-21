@@ -85,6 +85,7 @@ forwarded script leaves it as it is, does not mount, and warns once in the conso
 | `board` | string | The inspiration board's id (default: this browser's space). |
 | `pageUrl` | string | The page's identity when it is served from elsewhere (a hosted copy, a dev server). |
 | `off` | string[] | Tools to hide, added to the ones the server switches off (`identify` → `off`). |
+| `ui` | `'next'` | The interface being built, behind a switch (`docs/NEXT.md`). Also the script's `data-ui`, or `?sl-ui=next` in the address for one tab. Ignored where the server keeps it off (`identify` → `off` holds `next`). |
 | `auth` | `false` \| `'forwarded'` \| `{ signIn, required, label }` | The sign-in, instead of asking the server (`GET /api/auth/config`). |
 
 ## Sign-in
@@ -168,6 +169,7 @@ An app may also include an add-on's script itself, before or after the overlay.
 | `relay(message)` | a message from another frame (a split, a wall) | `true` when it was the add-on's own |
 
 `kit` is what an add-on may use of the overlay: `api(route, body, method, headers)`, `apiBase`, `assets`, `bridged`, `space`, `mode`,
+`next` (true while the new interface is on: `docs/NEXT.md`),
 `load(script)` (another script, the same way), `bridge(message)`, `net` (with the extension `{ json, stream }`; in forwarded mode
 `{ fetch, out, json, stream, socket }`; otherwise `null`), `touch()`,
 `state` (threads, views, `off`…), `patches`, `root` (the overlay's shadow root), `host`, `$(selector)`, `esc`, `ago`, `avatar`, `nameOf`,
