@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "smoke": "node run.mjs",
-    "smoke:forwarded": "node forwarded.mjs"
+    "smoke:forwarded": "node forwarded.mjs",
+    "smoke:next": "node next.mjs"
   },
   "dependencies": {
     "playwright": "1.59.1"
