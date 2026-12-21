@@ -97,8 +97,9 @@ export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Ui
   const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)
 const OPTIONAL = ['eds', 'figma', 'express'];
-// tools not ready yet: off unless the server turns them on (SL_ON=gallery,split)
-const UNREADY = ['gallery', 'split'];
+// tools not ready yet: off unless the server turns them on (SL_ON=gallery,split). 'next' is the interface being built behind a switch
+// (docs/NEXT.md): off unless the server turns it on (SL_ON=next), so a server that sets nothing keeps it off
+const UNREADY = ['gallery', 'split', 'next'];
 
 const now = () => new Date().toISOString();
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
