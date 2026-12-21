@@ -42,8 +42,9 @@
   // that said no before (boot) keeps it off for this site, and a phone keeps today's interface: fit()'s own measure, written out
   // because the host is not made yet
   const NEXT = (() => { if (O.ui === 'off') return false; let word = null;
-    try { const u = new URL(location.href); const w = u.searchParams.get('sl-ui');
-      if (w === 'next' || w === 'now') { sessionStorage.setItem('sl:ui-next', w === 'next' ? '1' : '0'); u.searchParams.delete('sl-ui'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+    try { const q = location.search.slice(1).split('&'); const said = (p) => p === 'sl-ui=next' || p === 'sl-ui=now'; const w = q.find(said);
+      /* (the rest of the address is kept letter for letter: a page's own words in it are part of which page it is) */
+      if (w) { sessionStorage.setItem('sl:ui-next', w === 'sl-ui=next' ? '1' : '0'); const rest = q.filter((p) => !said(p)).join('&'); history.replaceState(history.state, '', location.pathname + (rest ? `?${rest}` : '') + location.hash); }
       const kept = sessionStorage.getItem('sl:ui-next'); word = kept === '1' ? 'next' : kept === '0' ? 'now' : null; } catch {}
     if ((word || (O.ui === 'next' ? 'next' : 'now')) !== 'next') return false;
     try { if (localStorage.getItem('sl:ui-refused') === API) return false; } catch {}
