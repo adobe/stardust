@@ -892,7 +892,7 @@
 
   // a new comment with nothing in it goes when the designer moves on; one with words or attachments waiting stays, and one whose Edit panel is open
   const typedIn = (t) => cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.value.trim() || '';
-  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid && !(NEXT && nxDraftKept(t)))); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
+  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && (!t.entries.length || (NEXT && nxQuickIdle(t))) && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid && !(NEXT && nxDraftKept(t)))); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
   const firstDone = () => { if (!bar.classList.contains('named')) return; bar.classList.remove('named'); bar.parentNode.querySelector('.first')?.remove(); try { localStorage.setItem('sl:seen', '1'); } catch {} };
   async function newThread(el, offset) { if (NEXT && nxDraftNoComment()) return; firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
@@ -4212,7 +4212,7 @@
   const tnVal = (tn) => (tn.token ? `var(${tn.token})` : tnColor(tn) ? String(tn.value) : `${tn.value}${tn.unit || ''}`);
   // the value the page has now for a tuner: the change's own declaration when it is a plain number in the tuner's unit, else the computed style
   // (a length in px; line-height as a ratio of the font size; rem and em from the root's or the element's font size; % cannot be measured: px then)
-  function tnFill(tn, ops) { const el = tnEl(tn.selector); if (!el) return false; let n = null;
+  function tnFill(tn, ops) { const el = tnEl(tn.selector); if (!el) return false; if (tn.kind === 'choice') return nxChoiceFill(tn, el); /* (NEXT: a keyword, a kind only the new interface makes) */ let n = null;
     const ruled = tnRuleValue(el, tn.selector, tn.property); const cs = tnCs(tn, el); const read = (p) => (ruled != null ? edEval(p, ruled) || ruled : cs.getPropertyValue(p).trim());
     if (tnColor(tn)) { tn.kind = 'color'; tn.unit = ''; const c = read(tn.property); if (!c) return false; tn.value = edShort(c); if (tn.from == null) tn.from = tn.value; return true; }
     if (tnTime(tn)) { const secs = parseFloat((ruled ?? cs.getPropertyValue(tn.property)).split(',')[0]); if (!Number.isFinite(secs)) return false; tn.value = tnRound(tn.unit === 'ms' ? secs * 1000 : secs, tn.step); if (tn.from == null) tn.from = tn.value; return true; }
@@ -4254,7 +4254,7 @@
   function tnMeasure(tn, el, fn) { if (tnTime(tn)) return fn(); let sh; try { sh = new CSSStyleSheet(); sh.replaceSync(`${tnPlain(tn.selector)}${tnPseudo(tn.selector)} { transition: none !important; animation: none !important; }`); } catch { return fn(); }
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; try { return fn(); } finally { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== sh); } }
   // (a state cannot be measured unhovered: written, not checked)
-  const tnTakes = (tn, el) => { if (tnState(tn.selector)) return true; const want = tnExpect(tn, el); if (want == null) return true; return tnMeasure(tn, el, () => { if (tnColor(tn)) return tnCs(tn, el).getPropertyValue(tn.property).trim() === want; const got = tnRead(tn, el); return Number.isFinite(got) && Math.abs(got - want) <= Math.max(0.5, Math.abs(want) * 0.01); }); };
+  const tnTakes = (tn, el) => { if (tn.kind === 'choice') return nxChoiceTakes(tn, el); /* (NEXT: a keyword is measured as a keyword) */ if (tnState(tn.selector)) return true; const want = tnExpect(tn, el); if (want == null) return true; return tnMeasure(tn, el, () => { if (tnColor(tn)) return tnCs(tn, el).getPropertyValue(tn.property).trim() === want; const got = tnRead(tn, el); return Number.isFinite(got) && Math.abs(got - want) <= Math.max(0.5, Math.abs(want) * 0.01); }); };
   // the strongest rule on the page that sets the property on the element: the site's sheets (competing) and the live patches' own sheets
   // (for a state selector: the rules of the site and of the patches that name that state on this element, matched with the state taken out)
   function tnCompeting(el, prop, sel = '') { const state = !!sel && tnState(sel), pseudo = sel ? tnPseudo(sel) : ''; const own = state || !!pseudo; let top = own ? [0, 0, 0] : competing(el, [prop]); const sheets = own ? [...document.styleSheets, ...document.adoptedStyleSheets] : [...document.adoptedStyleSheets];
@@ -4278,7 +4278,7 @@
     if (!pr.base) pr.base = pr.ops; pr.ops = tnBuild(pr.id, pr.base, tnTuners(t, pr)).ops; if (pr.shown === false) setShown({ [pr.id]: true }); }
   const tnPush = (T, item) => { if (!T.scrub.keys.has(item.key)) { T.scrub.keys.add(item.key); T.scrub.items.push(item); } };
   // a tuner set to a value (clamped to its range, rounded to its step) or bound to a token: part of the running gesture, else a gesture of its own
-  function tnSet(t, e, tn, value, token = null) { const T = tnOf(t); const typed = T.scrub?.src === 'type'; const color = tnColor(tn) || tnWords(tn); const v = token || color ? value : typed ? tnRound(value, tn.step) : Math.max(tn.min, Math.min(tn.max, tnRound(value, tn.step))); if (typed && !token && !color) { tn.min = Math.min(tn.min, v); tn.max = Math.max(tn.max, v); } if (v === tn.value && (token || null) === (tn.token || null)) return;
+  function tnSet(t, e, tn, value, token = null) { const T = tnOf(t); const typed = T.scrub?.src === 'type'; const color = tnColor(tn) || tnWords(tn) || tn.kind === 'choice'; /* (NEXT: a keyword is set as it is) */ const v = token || color ? value : typed ? tnRound(value, tn.step) : Math.max(tn.min, Math.min(tn.max, tnRound(value, tn.step))); if (typed && !token && !color) { tn.min = Math.min(tn.min, v); tn.max = Math.max(tn.max, v); } if (v === tn.value && (token || null) === (tn.token || null)) return;
     const solo = !T.scrub; if (solo) tnScrubOn(t, 'set'); tnPush(T, { key: tnKey(tn), prev: { value: tn.value, token: tn.token || null }, ...(NEXT ? { eid: e.id } : {}) }); tn.value = v; if (token) tn.token = token; else delete tn.token; tnApply(t, e); tnRefresh(t); if (solo) tnScrubOff(t); }
   // a continuous gesture (a drag on a label or a handle, a value typed, ↑ ↓ held) is one edit and one undo step: the page follows every frame,
   // the thread and the API hear of it when it ends
@@ -4289,7 +4289,7 @@
   const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key, u.eid); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur, ...(u.eid ? { eid: u.eid } : {}) }; });
   function tnUndo(t) { const T = TN[t.id]; const g = T?.undo.pop(); if (!g) return false; T.redo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
   function tnRedo(t) { const T = TN[t.id]; const g = T?.redo.pop(); if (!g) return false; T.undo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
-  const tnSched = (t, e) => { const T = tnOf(t); T.dirty.set(e.id, (T.dirty.get(e.id) || 0) + 1); clearTimeout(T.timers[e.id]); T.timers[e.id] = setTimeout(() => { delete T.timers[e.id]; tnKeep(t, e.id); }, 700); };
+  const tnSched = (t, e) => { if (NEXT && nxQuickSched(t, e)) return; const T = tnOf(t); T.dirty.set(e.id, (T.dirty.get(e.id) || 0) + 1); clearTimeout(T.timers[e.id]); T.timers[e.id] = setTimeout(() => { delete T.timers[e.id]; tnKeep(t, e.id); }, 700); };
   // the saves that are waiting go now: before a request (Stardust reads the thread), and when the page is left (kept alive past the unload)
   function tnFlush(t, leaving) { const T = TN[t.id]; if (!T) return Promise.resolve(); const ids = Object.keys(T.timers); for (const id of ids) { clearTimeout(T.timers[id]); delete T.timers[id]; } return Promise.all(ids.map((id) => tnKeep(t, id, leaving).catch(() => {}))); }
   addEventListener('pagehide', () => { for (const t of S.threads || []) if (TN[t.id]) { tnScrubOff(t); tnFlush(t, true); } });
@@ -4338,7 +4338,7 @@
     else if (ev.state === 'error' && ev.code === 'token') NEXT ? nxSetupGithub('token') : toast("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust works without the site's design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null);
     else if (ev.state === 'error' && ev.code === 'repo') NEXT ? nxSetupGithub('repo') : toast("The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation): Stardust works without its design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null); }
   function tnHtml(t, e) { if (!e.tuners?.length) return e.tunote ? `<div class="tnr"><div class="tnd">${esc(e.tunote)}</div></div>` : ''; const lines = tnLines(e);
-    return `<div class="tnr" data-tne="${esc(e.id)}">${e.tuners.map((tn, i) => { if (tnWords(tn)) return `<div class="tnf words${tn.value !== tn.from ? ' tuned' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${esc(tn.selector)}">${esc(tn.label)}</label><div class="tnc">${tn.kind === 'text' ? `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place">` : `<span class="tnu" style="max-width:none">${esc(fileOf(tn.value) || 'image')}</span>`}</div></div>`; const col = tnColor(tn); const hex = col && /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888'; return `<div class="tnf${tn.value !== tn.from || tn.token ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${col ? '' : 'grip'}" title="${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.why || '')}${col ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${esc(tn.label)}</label>${col ? `<input class="tsw" type="color" value="${hex}" title="${esc(tn.why || tn.label)}: pick a colour">` : `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || tn.label)}">`}<div class="tnc"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu">${esc(tn.unit || '')}</span><button class="etok${tn.token ? ' on' : ''}" title="${tn.token ? `Bound to ${esc(tn.token)} · a token of the site` : 'A token of the site'}">◇</button></div></div>`; }).join('')}<div class="tnd">${esc(lines.length ? `Tuned by you: ${lines.join(', ')}` : '')}</div>${e.tunote ? `<div class="tnd note">${esc(e.tunote)}</div>` : ''}</div>`; }
+    return `<div class="tnr" data-tne="${esc(e.id)}">${e.tuners.map((tn, i) => { if (tn.kind === 'choice') return ''; /* (NEXT: a keyword has no row in today's card) */ if (tnWords(tn)) return `<div class="tnf words${tn.value !== tn.from ? ' tuned' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${esc(tn.selector)}">${esc(tn.label)}</label><div class="tnc">${tn.kind === 'text' ? `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place">` : `<span class="tnu" style="max-width:none">${esc(fileOf(tn.value) || 'image')}</span>`}</div></div>`; const col = tnColor(tn); const hex = col && /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888'; return `<div class="tnf${tn.value !== tn.from || tn.token ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${col ? '' : 'grip'}" title="${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.why || '')}${col ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${esc(tn.label)}</label>${col ? `<input class="tsw" type="color" value="${hex}" title="${esc(tn.why || tn.label)}: pick a colour">` : `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || tn.label)}">`}<div class="tnc"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu">${esc(tn.unit || '')}</span><button class="etok${tn.token ? ' on' : ''}" title="${tn.token ? `Bound to ${esc(tn.token)} · a token of the site` : 'A token of the site'}">◇</button></div></div>`; }).join('')}<div class="tnd">${esc(lines.length ? `Tuned by you: ${lines.join(', ')}` : '')}</div>${e.tunote ? `<div class="tnd note">${esc(e.tunote)}</div>` : ''}</div>`; }
   // the tuners of a card wired: label drags scrub (⇧ ×10), typing and ↑ ↓ set, ◇ binds a token; a tuner without a value yet (an older save) is filled from the page
   function tnWire(c, t) { if (NEXT && c.classList.contains('nx-card')) return nxTunersWire(c, t); for (const box of c.querySelectorAll('.tnr')) { const eid = box.dataset.tne; const E = () => t.entries.find((x) => x.id === eid); let filled = false; for (const tn of E()?.tuners || []) if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
       box.querySelectorAll('.tnf.words').forEach((row) => { const i = +row.dataset.i; const TNi = () => E()?.tuners?.[i]; const input = row.querySelector('input.ein'); const rich = () => /<[a-z]/i.test(String(TNi()?.value ?? '')); row._refresh = () => { const tn = TNi(); if (tn && input && root.activeElement !== input) input.value = tnPlainText(tn.value); if (input) { input.readOnly = rich(); input.title = rich() ? 'These words have formatting (a link, emphasis, a line break): double-click them on the page to edit' : 'the words, in place'; } row.classList.toggle('tuned', !!tn && tn.value !== tn.from); }; row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid); row.onmouseleave = () => tnhHot(row.dataset.tk, false); row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid)); row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
@@ -8074,8 +8074,54 @@ ${FD_CSS}
     :host([data-ui="next"]) .tnh .chip.nx-w{font-weight:800}
 
     /* next: the quick edit */
+    /* its icon in the ask, after the words and before the reach and send: two sliders, in the ask's 30 px button; lit while pressed, as the ask's other
+       buttons are while their list is open (the box ground with an inset line). The dots of the icon are solid, in its ink */
+    :host([data-ui="next"]) .nx-ask-row .nx-quick{--sl-bar:currentColor}
+    :host([data-ui="next"]) .nx-ask-row .nx-quick:active{background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-ask-row .nx-quick[hidden]{display:none}
 
     /* next: more to tune */
+    /* the fold at the foot of a card's sliders: one line with a chevron, then its groups, each a line with a chevron and, open, its
+       rows: a name (88 px), then a track and a value, a colour's disc and its value, or a choice's list. A choice among the card's
+       sliders has the same list, with its start value in grey before it once it moved */
+    :host([data-ui="next"]) .nx-mt-box{margin:2px 4px 0 0}
+    :host([data-ui="next"]) .nx-mt-box.nx-tn{margin-top:10px}
+    :host([data-ui="next"]) :is(.nx-mt-h,.nx-mt-gh){all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;min-height:26px;border-radius:6px;color:var(--nx-ink-2);font-size:12px;line-height:18px;cursor:pointer}
+    :host([data-ui="next"]) :is(.nx-mt-h,.nx-mt-gh):hover,:host([data-ui="next"]) .nx-mt-gh[aria-expanded="true"]{color:var(--nx-ink)}
+    :host([data-ui="next"]) :is(.nx-mt-h,.nx-mt-gh):focus-visible{outline:2px solid var(--nx-focus);outline-offset:-2px}
+    :host([data-ui="next"]) :is(.nx-mt-h,.nx-mt-gh) svg{flex:none;width:12px;height:12px}
+    :host([data-ui="next"]) :is(.nx-mt-h,.nx-mt-gh)[aria-expanded="true"] svg{transform:rotate(90deg)}
+    :host([data-ui="next"]) .nx-mt-g{padding-left:12px}
+    :host([data-ui="next"]) .nx-mt-rows{padding:0 0 4px 18px}
+    :host([data-ui="next"]) .nx-mt-row{display:grid;grid-template-columns:88px minmax(40px,1fr) auto;align-items:center;column-gap:10px;min-height:28px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-mt-row:is(.choice,.color){grid-template-columns:88px minmax(0,1fr) auto}
+    :host([data-ui="next"]) .nx-mt-row>label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:none}
+    :host([data-ui="next"]) .nx-mt-row>label.grip{cursor:ew-resize}
+    :host([data-ui="next"]) .nx-mt-row:is(:hover,:focus-within)>label{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-mt-row .tns{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:none;cursor:pointer;--p:0%}
+    :host([data-ui="next"]) .nx-mt-row .tns::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:linear-gradient(to right,var(--nx-ink-2) var(--p),var(--nx-line-2) var(--p))}
+    :host([data-ui="next"]) .nx-mt-row .tns::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px var(--nx-ground)}
+    :host([data-ui="next"]) .nx-mt-row .tns::-moz-range-track{height:2px;border-radius:1px;background:var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-mt-row .tns::-moz-range-progress{height:2px;border-radius:1px;background:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-mt-row .tns::-moz-range-thumb{width:12px;height:12px;border:none;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px var(--nx-ground)}
+    :host([data-ui="next"]) .nx-mt-v{display:inline-flex;align-items:center;justify-content:flex-end;min-width:56px;color:var(--nx-ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+    :host([data-ui="next"]) .nx-mt-row .ein{all:unset;box-sizing:border-box;width:5ch;min-width:14px;height:22px;padding:0 4px;color:var(--nx-ink);font:inherit;font-variant-numeric:tabular-nums;text-align:right;cursor:text}
+    :host([data-ui="next"]) .nx-mt-row .ein:hover{box-shadow:inset 0 0 0 1px var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-mt-row .ein:focus{background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-focus)}
+    :host([data-ui="next"]) .nx-mt-row .tnu{padding-right:4px}
+    :host([data-ui="next"]) .nx-mt-row .tnu:empty{display:none}
+    :host([data-ui="next"]) .nx-mt-c{display:flex;align-items:center;gap:6px;min-width:0;color:var(--nx-ink);font-weight:600}
+    :host([data-ui="next"]) .nx-mt-row .tsw{all:unset;box-sizing:border-box;flex:none;width:12px;height:12px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px var(--nx-line-2);cursor:pointer}
+    :host([data-ui="next"]) .nx-mt-row .tsw::-webkit-color-swatch-wrapper{padding:0}
+    :host([data-ui="next"]) .nx-mt-row .tsw::-webkit-color-swatch{border:none}
+    :host([data-ui="next"]) .nx-mt-row .tsw::-moz-color-swatch{border:none}
+    :host([data-ui="next"]) .nx-mt-left{color:var(--nx-ink-3);cursor:help}
+    :host([data-ui="next"]) .nx-ch{all:unset;box-sizing:border-box;min-width:0;max-width:100%;height:22px;padding:0 18px 0 6px;border-radius:5px;color:var(--nx-ink);font:inherit;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-shadow:inset 0 0 0 1px var(--nx-line-2);background:linear-gradient(45deg,transparent 50%,var(--nx-ink-2) 50%) right 9px top 9px/4px 4px no-repeat,linear-gradient(-45deg,transparent 50%,var(--nx-ink-2) 50%) right 5px top 9px/4px 4px no-repeat}
+    :host([data-ui="next"]) .nx-ch:hover{box-shadow:inset 0 0 0 1px var(--nx-ink-3)}
+    :host([data-ui="next"]) .nx-ch:focus-visible{box-shadow:inset 0 0 0 1px var(--nx-focus)}
+    :host([data-ui="next"]) .nx-ch option{color:#1d1d1f;background:#fff}
+    :host([data-ui="next"]) .nx-chw{align-items:center;justify-content:flex-end;gap:6px}
+    :host([data-ui="next"]) .nx-tnf.off .nx-ch{opacity:.45}
 
     /* next: where you are */
     /* the chip at full size: at the bottom left, on the toolbar's line, with the toolbar pill's ground, edge and shadow (its tokens, so it is
@@ -8712,6 +8758,7 @@ ${FD_CSS}
       // one sentence under the words: a request that did not go, files still being read (gone once they are read), or why the last file was refused
       if (A.note?.wait && !pend && !(CV.page && PV.know?.()?.pending)) A.note = null;
       const n = A.note && A.note.key === A.key ? A.note : no.length ? { text: no.at(-1).text, alert: true } : null; const nsig = n ? `${n.alert ? '!' : ''}${n.text}` : ''; if (was.note !== nsig) { was.note = nsig; note.hidden = !n; note.innerHTML = n ? `${n.alert ? bdSvg('alert') : ''}<span>${esc(n.text)}</span>` : ''; }
+      nxEach('ask:drawn', el, at, t);
       place(); };
     // a file that cannot be taken (a kind that cannot be read, too large, an upload that failed) is said in the ask, never in a toast:
     // its label stays, struck through, with the sentence under the words, until attach is used again or its × is pressed
@@ -9580,6 +9627,7 @@ ${FD_CSS}
     const A = { e, off: !!e && !on, did: e?.did ? String(e.did) : '', lines: lines.slice(0, 4), more: Math.max(0, lines.length - 4), note: e ? String(e.text || '') : '', plain, grey: '' };
     A.grey = nxGrey(t, A);
     nxHandAnswer(t, A);
+    nxQuickAnswer(t, A);
     return A;
   }
   function nxAnswer(t, A = nxAnswerOf(t)) {
@@ -13199,6 +13247,7 @@ ${FD_CSS}
   // value and the token's name are written by the row's refresh. A dropped picture has no row: there is nothing to move in one, and
   // the card's answer shows the two pictures
   function nxTunerRow(t, tn, i) {
+    if (tn.kind === 'choice') return nxChoiceRow(t, tn, i);
     const tk = esc(tnKey(tn));
     const label = nxTunerLabel(tn, t);
     const moved = nxTunerMoved(tn);
@@ -13701,8 +13750,908 @@ ${FD_CSS}
   };
 
   /* ---------- next: the quick edit ---------- */
+  // Step 4 (docs/NEXT.md, "the quick edit"). A part is tuned with no request. The ask has an icon while it has one part with no
+  // sliders yet (nxQuickPart; never above the toolbar: there is no part). Pressed (nxQuick), the part becomes a draft comment as a
+  // request would make it, with one entry that only this browser holds ({ quick: true, kind: 'hand', tuners: [] }), the panel opens
+  // on its card, and the server is asked once what a designer most often adjusts by hand on a part like this (tune/offer: nothing is
+  // stored there). While it chooses, the card has one live line, the tag a spinner, and the ask's send is Stop (the answer of a call
+  // that was stopped, or whose card is gone, is ignored). The answer's sliders are filled from the page (tnFill); one that matches
+  // nothing, that matches outside the part, or that would frame a picture whose frame does not clip is left out. Then the card shows
+  // the sliders at the page's own values and one grey line; with nothing to tune it says why. Nothing is stored until the first
+  // gesture: when it ends (tnSched's seam) the draft is saved, an entry of kind hand is added to it, the set and its change move
+  // onto that entry, the comment's stack and its steps on the line follow the new id and the new entry, and the set is kept as any
+  // tuning is (nxQuickKeep). A part left with nothing moved leaves no card (dropDrafts' seam: nxQuickIdle).
+  // The state is on the entry itself: choosing while the call runs, keeping while its first keep runs, kept once it moved to a stored
+  // entry. NX.quick.of keeps, for each comment, the set it was last given, for the one case where the draft is saved by someone
+  // else before a slider moved (words typed in place, a dropped picture): the sliders then join the entry made for that change
+  NX.quick = { of: new WeakMap() };
+  const NX_QUICK_READY = 'Nothing is changed yet. Move a handle on the page or a slider here, or ask.';
+  const NX_QUICK_NONE = 'Nothing here can be tuned by hand: ask for a change in words.';
+  const NX_QUICK_LOST = 'The quick edit did not answer. Press it again, or ask for a change in words.';
+  const NX_QUICK_WORK = 'Choosing what to tune here…';
+  // the entry of a comment that holds a quick set not stored yet
+  function nxQuickEntry(t) {
+    return (t?.entries || []).find((e) => e.quick && !e.kept) || null;
+  }
+  // 'choosing' while the call runs, 'ready' while the sliders wait for the first gesture, else 'idle'
+  function nxQuickState(t) {
+    const e = nxQuickEntry(t);
+    if (!e) return 'idle';
+    if (e.choosing) return 'choosing';
+    return e.tuners.length && !e.proposal ? 'ready' : 'idle';
+  }
+  // a draft that holds nothing but a quick set nobody moved: it counts as empty (dropDrafts)
+  function nxQuickIdle(t) {
+    return !!t && t.entries.length > 0 && t.entries.every((e) => e.quick && !e.kept && !e.proposal && !e.keeping);
+  }
+  // The part the quick edit is offered on, for the ask at `at` (in a card: of the comment t); null where it is not offered: above
+  // the toolbar, on a touch screen, on a board, on a draft shown at full size, on the page itself, on a request about several parts, on a card that works, asks or
+  // failed, and wherever the part has sliders already
+  function nxQuickPart(at, t) {
+    if (!NEXT || forwardedOut || TOUCH() || CV.on || nxHandOff(false)) return null;
+    let el = null;
+    if (at === 'part') {
+      const has = NX.ask.has;
+      if (NX.ask.parts.length) return null;
+      if (has && (tnEntry(has) || nxQuickEntry(has) || !/^(plain|change)$/.test(nxKind(has)))) return null;
+      el = XR.level?.el || null;
+    } else if (at === 'panel' && t) {
+      if (t.own || isDock(t) || t.selectors?.length > 1) return null;
+      if (tnEntry(t) || nxQuickEntry(t) || !/^(plain|change)$/.test(nxKind(t))) return null;
+      el = targetOf(t);
+    }
+    if (!el || !el.isConnected || ours(el) || nxPageEl(el)) return null;
+    return el;
+  }
+  // a slider as the server offers it, read again here: a number or a colour on one selector, nothing else (words, a picture and a
+  // keyword never come from an offer). Its label and its why are plain text and are only ever drawn as text
+  function nxQuickShape(x) {
+    if (!x || typeof x !== 'object') return null;
+    const selector = String(x.selector || '').trim();
+    const property = String(x.property || '').trim().toLowerCase();
+    if (!selector || selector.length > 600 || /[{};]/.test(selector) || !/^[a-z-]{2,40}$/.test(property)) return null;
+    if (x.kind && x.kind !== 'color') return null;
+    const color = x.kind === 'color' || /color$|^(fill|stroke)$/.test(property);
+    const min = Number(x.min);
+    const max = Number(x.max);
+    const step = Number(x.step);
+    if (!color && !(Number.isFinite(min) && Number.isFinite(max) && step > 0 && max > min)) return null;
+    const label = String(x.label || property.replace(/-/g, ' ')).slice(0, 40);
+    const why = String(x.why || '').slice(0, 160);
+    if (color) return { label, selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why, value: null, from: null };
+    const unit = ['px', '%', 'rem', 'em', 's', 'ms', ''].includes(String(x.unit ?? '')) ? String(x.unit ?? '') : 'px';
+    return { label, selector, property, unit, min, max, step, why, value: null, from: null };
+  }
+  // A slider's selector is held to the part: it must match something in the part, and nothing outside it (the part's markup is what
+  // the server read, and a page can talk a model into `body`). At a wider reach what it matches outside the part must be in another
+  // block of the reach's name; at the site's reach it must not be something the part is in
+  function nxQuickInPart(sel, part, rc) {
+    let all = [];
+    try {
+      all = [...document.querySelectorAll(tnPlain(sel))].filter((x) => !ours(x));
+    } catch {
+      return false;
+    }
+    const inside = (x) => x === part || part.contains(x);
+    if (!all.some(inside)) return false;
+    if (rc.level === 'element') return all.every(inside);
+    if (rc.block) return all.every((x) => inside(x) || !!x.closest(`.${CSS.escape(rc.block)}`));
+    return all.every((x) => inside(x) || !x.contains(part));
+  }
+  // The framing of a picture (its zoom, its place) needs a frame that clips: a request's change sets the clip when the frame has
+  // none, and the quick edit has no change. The frame is the nearest thing around the picture that is a box of its own
+  function nxQuickClips(el) {
+    let f = el.parentElement;
+    while (f && f !== document.body && /^(inline|contents)$/.test(getComputedStyle(f).display)) f = f.parentElement;
+    if (!f || f === document.body || f === document.documentElement) return false;
+    const cs = getComputedStyle(f);
+    return cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
+  }
+  // the offer's sliders that this part takes, each at the page's own value; the same property on the same element is one slider
+  function nxQuickFill(t, list) {
+    const part = targetOf(t);
+    const rc = reachOf(t);
+    const out = [];
+    const seen = new Set();
+    if (!part) return out;
+    for (const x of Array.isArray(list) ? list.slice(0, 6) : []) {
+      const tn = nxQuickShape(x);
+      if (!tn || !nxQuickInPart(tn.selector, part, rc)) continue;
+      if (!tnFill(tn, null)) continue;
+      const el = tnEl(tn.selector);
+      if (!el) continue;
+      if ((tn.property === 'scale' || /^translate-/.test(tn.property)) && !nxQuickClips(el)) continue;
+      const k = `${tn.property}|${selectorFor(el)}|${tnState(tn.selector) ? 'state' : ''}${tnPseudo(tn.selector)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(tn);
+    }
+    return out;
+  }
+  // what the server said when it refused the call, as a sentence for the card (the passcode in today's words); none for a call
+  // that did not reach it or an answer with no words: the card then says the quick edit did not answer
+  function nxQuickRefused(r) {
+    if (!r || r.thrown || typeof r.error !== 'string') return '';
+    const said = r.error.trim();
+    if (said === 'passcode') return 'Live changes need the passcode.';
+    return /\s/.test(said) && !/^HTTP \d+$/.test(said) ? said.slice(0, 200) : '';
+  }
+  // the call is over, or is no longer waited for: the card's live line ends
+  function nxQuickQuiet(t) {
+    if (NX.live[t.id]?.text === NX_QUICK_WORK) nxTell(t, { work: '' });
+  }
+  // The quick edit pressed. At a part the part becomes a comment first (the one it has, or a draft as a request makes it: nxAskThread),
+  // the words typed there go with it, and the panel opens on its card. A promise of the comment, or of null where it is not offered
+  async function nxQuick() {
+    const A = NX.ask;
+    const at = A.at;
+    let t = at === 'panel' ? A.el?._nx?.t || null : null;
+    /* (a draft shown at full size is changed by asking: 4d's guard, which says so on the toolbar's line) */
+    if (nxHandOff(true)) return null;
+    if (!nxQuickPart(at, t)) return null;
+    if (at === 'part') {
+      const typed = XR.card?._nx?.ta.value || '';
+      const has = A.has;
+      t = has ? nxAskHas() : await nxAskThread();
+      if (!t || forwardedOut) return null;
+      nxPanelOpen('quick');
+      if (has && !nxIsOpen(t)) nxOpen(t);
+      const c = cardNodes.get(t.id)?.el;
+      const box = c?.querySelector('.reply textarea');
+      if (box && typed.trim() && !box.value) {
+        box.value = typed;
+        c._upd?.();
+      }
+    }
+    const el = targetOf(t);
+    if (!el || nxQuickEntry(t)) return null;
+    const e = { id: `q${edRand()}`, author: 'stardust', kind: 'hand', quick: true, choosing: true, tuners: [], at: new Date().toISOString() };
+    t.entries.push(e);
+    NX.quick.of.set(t, e);
+    track('quick', { what: 'asked', at });
+    nxTell(t, { work: NX_QUICK_WORK });
+    const rc = reachOf(t);
+    const html = (el.outerHTML.length > 8000 ? compactHtml(el) : el.outerHTML).slice(0, 8000);
+    const css = cssPack(el, 4000, blocksIn(el)).css;
+    let r = null;
+    try {
+      r = await api('tune/offer', { part: nxPart(t).full, selector: t.selector, html, css, ...(rc.level !== 'element' ? { reach: rc } : {}) });
+    } catch (err) {
+      r = { error: String(err?.message || err), thrown: true };
+    }
+    if (forwardedOut) return null;
+    /* (stopped, or its card is gone: the answer is not looked at) */
+    if (!e.choosing || !S.threads.includes(t) || !t.entries.includes(e)) return null;
+    delete e.choosing;
+    nxQuickQuiet(t);
+    if (!r || r.error || !Array.isArray(r.tuners)) {
+      t.entries = t.entries.filter((x) => x !== e);
+      NX.quick.of.delete(t);
+      track('quick', { what: 'failed' });
+      nxTell(t, nxQuickRefused(r) || NX_QUICK_LOST);
+      return t;
+    }
+    e.tuners = nxQuickFill(t, r.tuners);
+    if (!e.tuners.length) e.tunote = (r.tuners.length ? '' : String(r.tunote || '').slice(0, 200)) || NX_QUICK_NONE;
+    track('quick', { what: e.tuners.length ? 'offered' : 'none', n: e.tuners.length, dropped: r.tuners.length - e.tuners.length, from: r.from === 'code' ? 'code' : 'model', props: e.tuners.map((x) => x.property).join(',') });
+    render();
+    return t;
+  }
+  // Stop, while it chooses: the entry goes, and the card is the empty draft a click on the part makes (the ask keeps its words)
+  function nxQuickStop(t) {
+    const e = nxQuickEntry(t);
+    if (!e?.choosing) return false;
+    delete e.choosing;
+    t.entries = t.entries.filter((x) => x !== e);
+    NX.quick.of.delete(t);
+    track('quick', { what: 'stopped' });
+    nxQuickQuiet(t);
+    render();
+    return true;
+  }
+  // a request was sent on the comment, or is asked a question first: a set nobody moved does not outlive it (the request's answer
+  // brings its own sliders, and a card with a question waiting holds the question and the words, nothing to move)
+  function nxQuickDrop(t) {
+    const e = NX.quick.of.get(t);
+    if (!e || e.proposal || e.keeping || e.kept) return;
+    delete e.choosing;
+    NX.quick.of.delete(t);
+    if (t.entries.includes(e)) t.entries = t.entries.filter((x) => x !== e);
+    nxQuickQuiet(t);
+  }
+  // The first keep of a quick set, when its first gesture ends: the draft is saved (it gets its real id, and the server's entries:
+  // none), the comment's stack and its steps on the line follow the id, an entry of kind hand is added as words typed in place add
+  // one, and the set with the change the gesture made moves onto it. From there it is kept as any tuning (tnSched). A gesture that
+  // ends while this runs is on the same sliders and is kept with them; a save that fails is said in the card and tried again at
+  // the next gesture
+  async function nxQuickKeep(t, e) {
+    if (e.keeping || e.kept) return;
+    e.keeping = true;
+    const old = t.id;
+    if (NX.said[old]?.text === NX_QUICK_LOST || /^Not kept: /.test(NX.said[old]?.text || '')) delete NX.said[old];
+    try {
+      const failed = NX.fail[old];
+      if (!(await saveDraft(t))) {
+        /* (saveDraft says a save that did not go as a request that failed: here no request was made, and the page is changed) */
+        const F = NX.fail[t.id];
+        if (forwardedOut || !F || F === failed) return;
+        delete NX.fail[t.id];
+        nxTell(t, { note: String(F.why || 'the card could not be saved'), lead: 'Not kept', under: 'sliders' });
+        return;
+      }
+      if (forwardedOut) return;
+      if (t.id !== old) nxLineRekey(old, t.id);
+      if (!t.entries.includes(e)) t.entries.push(e);
+      let r = null;
+      try {
+        r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] });
+      } catch (err) {
+        r = { error: String(err?.message || err) };
+      }
+      if (forwardedOut) return;
+      const holder = [...(r?.thread?.entries || [])].reverse().find((x) => x.author === 'stardust' && x.kind === 'hand' && !x.tuners?.length && !x.proposal) || null;
+      if (!holder) {
+        nxTell(t, { note: r?.error || 'the card could not be saved', lead: 'Not kept', under: 'sliders' }, 4000);
+        return;
+      }
+      /* (a gesture still held on a row of the card: the set moves once it ends, or the row would lose its set under the hand) */
+      for (let i = 0; i < 400 && TN[t.id]?.scrub; i += 1) {
+        await new Promise((ok) => {
+          setTimeout(ok, 50);
+        });
+      }
+      if (forwardedOut || !S.threads.includes(t)) return;
+      holder.tuners = e.tuners;
+      if (e.proposal) holder.proposal = e.proposal;
+      /* (a gesture's items keep the entry they were made on, 4d's nxTunerOwner: they follow the set to its stored entry) */
+      const T = TN[t.id];
+      for (const g of [...(T?.undo || []), ...(T?.redo || []), T?.scrub?.items || []]) {
+        for (const it of g) {
+          if (it.eid === e.id) it.eid = holder.id;
+        }
+      }
+      e.kept = true;
+      NX.quick.of.delete(t);
+      tnAdopt(t, r.thread);
+      track('quick', { what: 'kept', n: holder.tuners.length });
+      render();
+      tnSched(t, holder);
+    } finally {
+      e.keeping = false;
+    }
+  }
+  // tnSched's seam. True when the save is the quick edit's own (the first keep). Else, where the comment was saved by a change made
+  // another way before any slider moved (words typed in place, a dropped picture: tnThreadFor saves the draft and adds the entry),
+  // the sliders nobody moved join that entry's set, so the card keeps its rows and the part its handles
+  function nxQuickSched(t, e) {
+    if (nxChoiceBack(t, e)) return true;
+    if (e.quick && !e.kept) {
+      nxQuickKeep(t, e);
+      return true;
+    }
+    const q = NX.quick.of.get(t);
+    if (!q || q === e || q.kept || q.keeping || q.proposal || t.entries.includes(q) || !nxHandHolder(e) || !e.tuners) return false;
+    for (const tn of q.tuners) {
+      if (!e.tuners.some((x) => tnKey(x) === tnKey(tn))) e.tuners.push(tn);
+    }
+    q.kept = true;
+    NX.quick.of.delete(t);
+    return false;
+  }
+  // The card's grey line for a quick set (nxAnswerOf, after the hand's own): while nothing is moved, what to do; with nothing to
+  // tune, why. A card that already says something keeps it
+  function nxQuickAnswer(t, A) {
+    const e = nxQuickEntry(t);
+    if (!e || e.choosing || e.proposal) return;
+    if (e.tuners.length) {
+      if (!A.e && !A.grey) A.grey = NX_QUICK_READY;
+      return;
+    }
+    const why = String(e.tunote || NX_QUICK_NONE);
+    if (!A.grey.includes(why)) A.grey = [A.grey, why].filter(Boolean).join(' ');
+  }
+  // The ask, each time it is drawn (the seam at the end of its draw): the icon after the words, before the reach and send, while the
+  // quick edit is offered there (attach, an add-on's tool and the words keep their places: step 1's rule); while the card's quick edit chooses, send is Stop and the grey words offer the other way
+  function nxQuickAsk(el, at, t) {
+    const row = el.querySelector('.nx-ask-row');
+    const send = el.querySelector('.nx-send');
+    const ta = el.querySelector('textarea');
+    if (!row || !send || !ta) return;
+    let b = row.querySelector('.nx-quick');
+    const can = !!nxQuickPart(at, t);
+    if (can && !b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nx-ic nx-quick';
+      b.setAttribute('aria-label', 'Quick edit');
+      b.dataset.tip = 'Quick edit';
+      b.innerHTML = I.sliders;
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        el._nx?.shut();
+        b.classList.add('on');
+        nxQuick();
+      };
+      row.querySelector('.nx-ask-reach').before(b);
+    }
+    if (b && b.hidden === can) b.hidden = !can;
+    if (b && !can) b.classList.remove('on');
+    if (!el._nxQuick) {
+      el._nxQuick = { stop: false };
+      el.addEventListener('click', (ev) => {
+        if (!el._nxQuick.stop || !ev.composedPath().includes(send)) return;
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+        const of = el._nx?.t;
+        if (of) nxQuickStop(of);
+      }, true);
+    }
+    const Q = el._nxQuick;
+    const choosing = at === 'panel' && !!t && nxQuickState(t) === 'choosing';
+    if (choosing) {
+      if (!Q.stop) {
+        Q.stop = true;
+        send.innerHTML = bdSvg('stop');
+        send.classList.add('nx-stop');
+        send.setAttribute('aria-label', 'Stop choosing');
+      }
+      if (send.disabled) send.disabled = false;
+      if (send.dataset.tip !== 'Stop choosing') send.dataset.tip = 'Stop choosing';
+      delete send.dataset.key;
+      const ph = `Or ask for a change to ${nxName(t)}…`;
+      if (ta.placeholder !== ph) {
+        ta.placeholder = ph;
+        ta.setAttribute('aria-label', ph.replace(/…$/, ''));
+      }
+      return;
+    }
+    if (!Q.stop) return;
+    Q.stop = false;
+    send.innerHTML = bdSvg('send');
+    send.classList.remove('nx-stop');
+    send.setAttribute('aria-label', 'Send');
+    el._nx?.draw();
+  }
+  // the tag on the part while its card's quick edit chooses: the outline dashed, a spinner in the icon's place (nxMarks draws a
+  // working tag only for a request at work; its nodes are put back as it drew them when the choosing ends)
+  function nxQuickMarks() {
+    for (const m of NX.mk?.items || []) {
+      if (m.quiet || !m.node) continue;
+      const on = nxQuickState(m.t) === 'choosing';
+      if (!!m.node._nxQuick === on) continue;
+      m.node._nxQuick = on;
+      m.node.classList.toggle('dashed', on || !!m.dashed);
+      m.node.innerHTML = on ? nxTagHtml(m.t, { word: m.part === 0 ? nxWord(m.t) : '', working: true, part: m.part }) : m.html;
+    }
+  }
+  if (NEXT) {
+    nxOn('ask:drawn', nxQuickAsk);
+    nxOn('drawn', nxQuickMarks);
+    nxOn('reply:sent', (t) => nxQuickDrop(t));
+    nxOn('reply:asked', (t) => nxQuickDrop(t));
+    // for tests: where the quick edit is, for a comment (the open one when none is named)
+    window.__slNext.quick = (tid) => nxQuickState(S.threads.find((x) => x.id === (tid || S.open)) || null);
+  }
 
   /* ---------- next: more to tune ---------- */
+  // Step 4 (docs/NEXT.md, "more to tune"). What the retired Edit panel offered sits folded at the foot of a card's sliders: one line,
+  // "More to tune", then eight groups, each folded (Layout, Size, Typography, Fill, Stroke, Corner radius, Effects, Visibility). A
+  // row is a slider, a colour or a choice, at the page's own value. Touching one makes it a slider of the card's set, at the card's
+  // reach, and sets it, in one gesture: it then stands among the card's sliders and is kept like any other (nxMoreTake, nxMoreRow).
+  // A keyword (display, alignment, case, a border's style, a preset shadow, a font of the page, hidden or shown) is a slider of kind
+  // choice: its property and its values are a closed list here (NX_CH), the same the server keeps (tunerList, proposal/tune only).
+  // The fold is put into the open card after each draw (nxMoreSync on 'drawn'): no line of the card's own code draws it.
+  // The state, by comment (the object: a draft gets another id when it is saved): open, the comments whose fold is open; groups,
+  // for each the groups that are open
+  NX.tune = { open: new WeakSet(), groups: new WeakMap() };
+  const NX_MT_GROUPS = ['Layout', 'Size', 'Typography', 'Fill', 'Stroke', 'Corner radius', 'Effects', 'Visibility'];
+  const NX_MT_FULL = 'This card holds 24 sliders: ask in words for more.';
+  const NX_SHADOWS = ['none', 'rgba(0, 0, 0, 0.08) 0px 1px 2px 0px', 'rgba(0, 0, 0, 0.12) 0px 8px 24px 0px', 'rgba(0, 0, 0, 0.18) 0px 24px 64px 0px'];
+  // the keywords a choice may be set to, each with the word the row says; `as` are other names CSS has for the same thing, for
+  // reading the page's own value
+  const NX_CH = {
+    display: [['block', 'Block'], ['flex', 'Flex'], ['grid', 'Grid'], ['inline-flex', 'Inline flex'], ['inline-block', 'Inline block'], ['inline', 'Inline'], ['none', 'Hidden']],
+    'flex-direction': [['row', 'Across'], ['column', 'Down'], ['row-reverse', 'Across, reversed'], ['column-reverse', 'Down, reversed']],
+    'flex-wrap': [['nowrap', 'No wrap'], ['wrap', 'Wrap']],
+    'align-items': [['flex-start', 'Start', ['start', 'normal']], ['center', 'Centre'], ['flex-end', 'End', ['end']], ['stretch', 'Stretch']],
+    'justify-content': [['flex-start', 'Start', ['start', 'normal']], ['center', 'Centre'], ['flex-end', 'End', ['end']], ['space-between', 'Between']],
+    'text-align': [['left', 'Left', ['start']], ['center', 'Centre'], ['right', 'Right', ['end']], ['justify', 'Justify']],
+    'text-transform': [['none', 'As typed'], ['uppercase', 'Uppercase'], ['lowercase', 'Lowercase'], ['capitalize', 'Capitalised']],
+    'text-decoration-line': [['none', 'None'], ['underline', 'Underline'], ['line-through', 'Line through']],
+    'border-style': [['none', 'None'], ['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['double', 'Double']],
+    'box-shadow': [[NX_SHADOWS[0], 'None'], [NX_SHADOWS[1], 'Small'], [NX_SHADOWS[2], 'Medium'], [NX_SHADOWS[3], 'Large']],
+  };
+
+  /* ---- a choice: a keyword as a slider ---- */
+  // a list of family names as the server keeps one: each quoted, or plain words (letters of the basic alphabet, digits, a few signs)
+  const nxFamiliesOk = (v) => typeof v === 'string' && v.length <= 200 && v.split(',').every((f) => /^\s*("[\w .-]{1,60}"|'[\w .-]{1,60}'|[A-Za-z][\w -]{0,60})\s*$/.test(f));
+  // the families the page has loaded, each as a value to set (the family first, then the part's own list when the server would
+  // keep it), and the ones that cannot be offered: the server keeps no name with other letters
+  function nxChoiceFonts(cur) {
+    const all = [...new Set([...document.fonts].map((f) => String(f.family).replace(/^["']|["']$/g, '').trim()).filter(Boolean))];
+    const ok = (f) => /^[\w .-]{1,60}$/.test(f) && /^[A-Za-z]/.test(f);
+    const tail = nxFamiliesOk(cur) ? cur : '';
+    const item = (f) => {
+      const name = /^[A-Za-z][\w-]*$/.test(f) ? f : `"${f}"`;
+      const rest = tail.split(',').map((x) => x.trim()).filter((x) => x && x.replace(/^["']|["']$/g, '') !== f).join(', ');
+      const v = rest && `${name}, ${rest}`.length <= 200 ? `${name}, ${rest}` : name;
+      return [v, f];
+    };
+    return { list: all.filter(ok).map(item), left: all.filter((f) => !ok(f)) };
+  }
+  // the values a choice's row offers: its property's list (for a font, the page's families); the value it has, or started from,
+  // comes first when the list does not hold it, said as it is
+  function nxChoiceOptions(prop, value, from) {
+    const list = prop === 'font-family' ? nxChoiceFonts(String(from ?? value ?? '')).list : NX_CH[prop] || [];
+    const out = list.map((o) => [o[0], o[1]]);
+    for (const v of [from, value]) {
+      if (v == null || v === '' || out.some((o) => o[0] === v)) continue;
+      const known = list.find((o) => (o[2] || []).includes(v));
+      const short = String(v).split(',')[0].replace(/["']/g, '').trim();
+      out.unshift([v, known ? known[1] : prop === 'box-shadow' ? 'As it is' : `${short[0]?.toUpperCase() || ''}${short.slice(1)}`]);
+    }
+    return out;
+  }
+  const nxChoiceSays = (prop, v, from) => (v == null ? '' : (nxChoiceOptions(prop, v, from).find((o) => o[0] === v) || [])[1] || String(v));
+  function nxChoiceSelect(prop, value, from, name) {
+    const opts = nxChoiceOptions(prop, value, from).map((o) => `<option value="${esc(o[0])}"${o[0] === value ? ' selected' : ''}>${esc(o[1])}</option>`).join('');
+    return `<select class="nx-ch" aria-label="${esc(name)}">${opts}</select>`;
+  }
+  // the keyword the page has for a choice (a border's style is read on its top side)
+  function nxChoiceRead(tn, el) {
+    return tnCs(tn, el).getPropertyValue(tn.property === 'border-style' ? 'border-top-style' : tn.property).trim();
+  }
+  // tnFill's branch for a choice: the page's own keyword is its value, and where it started
+  function nxChoiceFill(tn, el) {
+    const v = nxChoiceRead(tn, el);
+    if (!v) return false;
+    tn.unit = '';
+    tn.value = v;
+    if (tn.from == null) tn.from = v;
+    return true;
+  }
+  // tnTakes' branch for a choice: the page shows the keyword that was set. A shadow and a font are written and not measured (a
+  // browser gives them back in its own words); a state cannot be measured unhovered
+  function nxChoiceTakes(tn, el) {
+    if (tnState(tn.selector) || tn.property === 'box-shadow' || tn.property === 'font-family') return true;
+    return tnMeasure(tn, el, () => nxChoiceRead(tn, el) === String(tn.value));
+  }
+  // the start values the server keeps for a choice: its list's own, the other names CSS has for them, a family list it would keep
+  function nxChoiceKept(prop, v) {
+    if (prop === 'font-family') return nxFamiliesOk(v);
+    return (NX_CH[prop] || []).some((o) => o[0] === v || (o[2] || []).includes(v));
+  }
+  // A choice put back to where it started (in its list, by Command-Z, by the card's Undo), where that start value is not one the
+  // server keeps (a list item's display, a table cell's): the server would refuse the whole keep, and the stored change would go
+  // on saying what was taken back. So the slider leaves the set: it is a row of the fold again. The set's other sliders are kept
+  // as any tuning (false: tnSched goes on). When it was the set's only slider nothing of the set is left to keep (true: tnSched
+  // stops): a set only the browser holds goes with its change; a stored one is retired (nxChoiceRetire). Called from tnSched's
+  // seam, which every gesture's end and every undo pass
+  function nxChoiceBack(t, e) {
+    if (!e?.tuners?.length || TN[t.id]?.scrub) return false;
+    const back = e.tuners.filter((tn) => tn.kind === 'choice' && tn.value === tn.from && !nxChoiceKept(tn.property, tn.from));
+    if (!back.length) return false;
+    for (const tn of back) e.tuners.splice(e.tuners.indexOf(tn), 1);
+    track('more', { what: 'back', props: back.map((x) => x.property).join(',') });
+    if (e.tuners.length) return false;
+    if (e.quick && !e.kept) {
+      /* (its first keep is on its way: the set it moves is empty by now, and nothing of it is kept) */
+      if (e.keeping) return true;
+      if (e.proposal) removePatch(e.proposal.id);
+      delete e.proposal;
+      t.entries = t.entries.filter((x) => x !== e);
+      NX.quick.of.delete(t);
+      render();
+      return true;
+    }
+    nxChoiceRetire(t, e, back);
+    return true;
+  }
+  // A stored set whose only slider was a choice put back: the set is retired, and its change is kept as the page now has it. Two
+  // posts, after the saves that wait: the change's ops as they are now, with the choice as one that is not set (the server keeps
+  // ops only with a set); then the set with nothing in it, which takes it off the entry. The change stays, with nothing of the
+  // choice in it: for a change made by hand, an empty one, as a tuning taken back whole is
+  function nxChoiceRetire(t, e, back) {
+    const T = tnOf(t);
+    clearTimeout(T.timers[e.id]);
+    delete T.timers[e.id];
+    T.dirty.delete(e.id);
+    const pr = tnProposal(t, e);
+    const unset = back.map((tn) => ({ ...tn, value: null }));
+    delete e.tuners;
+    e.tuned = [];
+    const run = async () => {
+      if (forwardedOut || t.draft || !S.threads.includes(t)) return;
+      if (pr) {
+        const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr.id, ops: pr.ops, tuners: unset, tuned: [], reach: pr.reach || null, learn: true });
+        if (forwardedOut) return;
+        if (r.error) {
+          nxTell(t, { note: r.error, lead: 'Not kept', under: 'sliders' }, 4000);
+          return;
+        }
+      }
+      await api('proposal/tune', { threadId: t.id, entryId: e.id, tuners: [], tuned: [] });
+    };
+    T.chain = T.chain.then(run, run).catch(() => {});
+    render();
+  }
+  // a choice's row among the card's sliders (4d's nxTunerRow hands over here): its name, its start value in grey once it moved, the
+  // list. It carries the class of a words row, so that 4d's wiring gives it its hot state and nothing else; nxChoiceWire does the rest
+  function nxChoiceRow(t, tn, i) {
+    const label = nxTunerLabel(tn, t);
+    const moved = nxTunerMoved(tn);
+    const cls = `tnf nx-tnf words choice${moved ? ' tuned' : ''}${tn.off ? ' off' : ''}`;
+    const tip = `${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.property)} on ${esc(tn.selector)}`;
+    return `<div class="${cls}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${tip}">${esc(label)}</label><span class="nx-tnw nx-chw"><span class="nx-tn-from"></span>${nxChoiceSelect(tn.property, tn.value, tn.from, label)}</span></div>`;
+  }
+  // the choice rows of a card wired, once for each row drawn: choosing a value is one gesture
+  function nxChoiceWire(c, t) {
+    for (const row of c.querySelectorAll('.nx-tnf.choice')) {
+      if (row._nxChoice) continue;
+      row._nxChoice = true;
+      const i = +row.dataset.i;
+      const eid = row.closest('.nx-tnr')?.dataset.tne;
+      const E = () => t.entries.find((x) => x.id === eid);
+      const TNi = () => E()?.tuners?.[i];
+      const sel = row.querySelector('select');
+      const from = row.querySelector('.nx-tn-from');
+      row._refresh = () => {
+        const tn = TNi();
+        if (!tn) return;
+        if (sel.value !== String(tn.value)) {
+          if (![...sel.options].some((o) => o.value === String(tn.value))) sel.innerHTML = nxChoiceOptions(tn.property, tn.value, tn.from).map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('');
+          sel.value = String(tn.value);
+        }
+        from.textContent = tn.off ? 'not taking' : nxTunerMoved(tn) && tn.from != null ? `${nxChoiceSays(tn.property, tn.from, tn.from)} →` : '';
+        row.classList.toggle('tuned', nxTunerMoved(tn));
+        row.classList.toggle('off', !!tn.off);
+      };
+      sel.onchange = () => {
+        const tn = TNi();
+        if (!tn) return;
+        tnScrubOn(t, 'choice');
+        tnSet(t, E(), tn, sel.value);
+        tnScrubOff(t);
+      };
+      sel.onkeydown = (ev) => ev.stopPropagation();
+      row._refresh();
+    }
+  }
+
+  /* ---- the fold ---- */
+  // where a card has the fold: a comment's open card on one part of the page, at full size, with a pointer; not while it works,
+  // asks or failed, not while it shows its part as it was, not when its change is off the page, not on a draft shown at full size
+  // (4d's guard: a draft is changed by asking). The part, or null
+  function nxMorePart(t) {
+    if (!NEXT || forwardedOut || !t || t.own || isDock(t) || TOUCH() || CV.on || NX.cmp === t.id || nxHandOff(false)) return null;
+    if (t.selectors?.length > 1 || !/^(plain|change)$/.test(nxKind(t))) return null;
+    if (t.entries.some((e) => e.proposal) && !t.entries.some((e) => nxLit(e.proposal))) return null;
+    const el = targetOf(t);
+    if (!el || !el.isConnected || ours(el) || nxPageEl(el)) return null;
+    return el;
+  }
+  // the selector a row's slider is made on: the card's part, or at a wider reach what that reach's selector is for the part
+  function nxMoreSel(t, el) {
+    const rc = reachOf(t);
+    if (rc.level === 'element') return t.selector;
+    try {
+      return edSel(el, rc.level === 'variant' ? 'block' : rc.level) || t.selector;
+    } catch {
+      return t.selector;
+    }
+  }
+  // The rows a part can have, by group, as the Edit panel had them: each { g, label, kind, props, … }. A row on several properties
+  // (the four sides of a padding while they are equal) sets them together. The flex rows only on a flex part, the gap only where
+  // there is one to set
+  function nxMoreDefs(el) {
+    const cs = getComputedStyle(el);
+    const flex = /flex/.test(cs.display);
+    const grid = /grid/.test(cs.display);
+    const same = (ps) => new Set(ps.map((p) => cs.getPropertyValue(p))).size === 1;
+    const num = (g, label, prop, min, max, step = 1, unit = 'px') => ({ g, label, kind: 'num', props: [prop], min, max, step, unit });
+    const col = (g, label, prop) => ({ g, label, kind: 'color', props: [prop] });
+    const pick = (g, label, prop) => ({ g, label, kind: 'choice', props: [prop] });
+    const sides = (g, label, stem, tail, min, max) => {
+      const ps = ['top', 'right', 'bottom', 'left'].map((k) => `${stem}-${k}${tail}`);
+      if (same(ps)) return [{ g, label, kind: 'num', props: ps, min, max, step: 1, unit: 'px', each: ps.map((p) => `${label} ${p.slice(stem.length + 1, p.length - tail.length)}`) }];
+      return ps.map((p) => num(g, `${label} ${p.slice(stem.length + 1, p.length - tail.length)}`, p, min, max));
+    };
+    const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((k) => `border-${k}-radius`);
+    const out = [];
+    if (flex || grid) out.push(num('Layout', 'Gap', 'gap', 0, 240));
+    out.push(...sides('Layout', 'Padding', 'padding', '', 0, 240));
+    out.push(...sides('Layout', 'Margin', 'margin', '', -240, 240));
+    out.push(pick('Layout', 'Display', 'display'));
+    if (flex) out.push(pick('Layout', 'Direction', 'flex-direction'), pick('Layout', 'Wrap', 'flex-wrap'), pick('Layout', 'Distribute', 'justify-content'));
+    if (flex || grid) out.push(pick('Layout', 'Align', 'align-items'));
+    out.push(num('Size', 'Width', 'width', 0, 1600), num('Size', 'Height', 'height', 0, 1600));
+    out.push(num('Size', 'Min width', 'min-width', 0, 1600), num('Size', 'Max width', 'max-width', 0, 1600), num('Size', 'Min height', 'min-height', 0, 1600), num('Size', 'Max height', 'max-height', 0, 1600));
+    out.push(num('Typography', 'Weight', 'font-weight', 100, 900, 100, ''), num('Typography', 'Size', 'font-size', 10, 160), num('Typography', 'Line height', 'line-height', 0.8, 2.4, 0.05, ''), num('Typography', 'Tracking', 'letter-spacing', -4, 12, 0.1));
+    out.push(col('Typography', 'Colour', 'color'), pick('Typography', 'Font', 'font-family'), pick('Typography', 'Align', 'text-align'), pick('Typography', 'Case', 'text-transform'), pick('Typography', 'Line', 'text-decoration-line'));
+    out.push(col('Fill', 'Colour', 'background-color'));
+    out.push(...(same(['top', 'right', 'bottom', 'left'].map((k) => `border-${k}-width`)) ? [num('Stroke', 'Width', 'border-width', 0, 40)] : sides('Stroke', 'Width', 'border', '-width', 0, 40)));
+    out.push(col('Stroke', 'Colour', 'border-color'), pick('Stroke', 'Style', 'border-style'));
+    out.push(...(same(corners) ? [num('Corner radius', 'Radius', 'border-radius', 0, 160)] : corners.map((p) => num('Corner radius', `Radius ${p.slice(7, -7).replace('-', ' ')}`, p, 0, 160))));
+    out.push(num('Effects', 'Opacity', 'opacity', 0, 1, 0.05, ''), pick('Effects', 'Shadow', 'box-shadow'));
+    out.push({ g: 'Visibility', label: 'This part', kind: 'choice', props: ['display'], shown: true });
+    return out;
+  }
+  // a row's sliders as they would be made, each at the page's own value (null where the page gives none). A widest size the part
+  // does not have starts at the size the part is drawn at, so that the first nudge changes little
+  function nxMoreCands(t, el, def) {
+    const sel = nxMoreSel(t, el);
+    const out = [];
+    for (const [k, prop] of def.props.entries()) {
+      const base = def.each ? def.each[k] : def.shown ? 'Visibility' : def.label;
+      const label = def.g === 'Fill' || def.g === 'Stroke' ? `${def.g} ${nxLineLow(base)}` : base;
+      const tn = { label, selector: sel, property: prop, ...(def.kind === 'num' ? {} : { kind: def.kind }), unit: def.kind === 'num' ? def.unit : '', min: def.kind === 'num' ? def.min : 0, max: def.kind === 'num' ? def.max : 0, step: def.kind === 'num' ? def.step : 0, why: 'from More to tune', value: null, from: null };
+      if (!tnFill(tn, null)) return null;
+      if (/^max-(width|height)$/.test(prop) && getComputedStyle(el).getPropertyValue(prop) === 'none') {
+        const r = el.getBoundingClientRect();
+        tn.value = Math.round(prop === 'max-width' ? r.width : r.height);
+        tn.from = tn.value;
+      }
+      if (def.kind === 'num') {
+        tn.min = Math.min(tn.min, tn.value);
+        tn.max = Math.max(tn.max, tn.value);
+      }
+      out.push(tn);
+    }
+    return out;
+  }
+  // the sliders the card's live sets already hold on this part, by property: such a row is among the sliders, not in the fold
+  function nxMoreTaken(t, el) {
+    const sel = nxMoreSel(t, el);
+    const has = new Set();
+    for (const e of nxTunerLive(t)) {
+      for (const tn of e.tuners) {
+        if (tn.selector === sel || tnEl(tn.selector) === el) has.add(tn.property);
+      }
+    }
+    return has;
+  }
+  // the groups of a card's fold with the rows that apply and are not sliders yet: [{ name, open, rows: [{ def, key }] }]
+  function nxMoreGroups(t) {
+    const el = nxMorePart(t);
+    if (!el) return [];
+    const taken = nxMoreTaken(t, el);
+    const open = NX.tune.groups.get(t) || new Set();
+    const defs = nxMoreDefs(el).flatMap((d) => (d.props.length > 1 && d.props.some((p) => taken.has(p)) ? d.props.map((p, k) => ({ ...d, props: [p], label: d.each[k], each: null })) : [d]));
+    const free = defs.filter((d) => !d.props.some((p) => taken.has(p)));
+    return NX_MT_GROUPS.map((name) => ({ name, open: open.has(name), rows: free.filter((d) => d.g === name).map((def) => ({ def, key: def.shown ? 'shown' : def.props.join('+') })) })).filter((g) => g.rows.length);
+  }
+  // The set that takes a row's sliders, and they in it: the last live set of the card that holds one of them, else the set the
+  // handles are for, else Stardust's last answer whose change is on the page, made into a set (as words typed in place do), else
+  // a set of its own that only the browser holds until its first gesture ends (the quick edit's way: nxQuickKeep saves the comment
+  // and adds the entry). A set that would pass 24 sliders takes none, and the card says so. { e, tns } or null
+  function nxMoreTake(t, cands) {
+    const sets = nxTunerSets(t);
+    const mine = (x) => cands.some((c) => tnKey(c) === tnKey(x));
+    let e = [...sets].reverse().find((x) => x.tuners.some(mine)) || nxTunerSet(t);
+    if (!e) e = [...t.entries].reverse().find((x) => x.author === 'stardust' && !x.tuners?.length && !x.tunes && !!x.proposal && nxLit(x.proposal)) || null;
+    if (!e) e = nxQuickEntry(t);
+    if (!e) {
+      e = { id: `q${edRand()}`, author: 'stardust', kind: 'hand', quick: true, tuners: [], at: new Date().toISOString() };
+      t.entries.push(e);
+      NX.quick.of.set(t, e);
+    }
+    if (!e.tuners) e.tuners = [];
+    const fresh = cands.filter((c) => !e.tuners.some((x) => tnKey(x) === tnKey(c)));
+    if (e.tuners.length + fresh.length > 24) {
+      nxTell(t, { note: NX_MT_FULL, under: 'sliders' });
+      return null;
+    }
+    e.tuners.push(...fresh);
+    track('more', { what: 'added', props: fresh.map((x) => x.property).join(',') });
+    return { e, tns: cands.map((c) => e.tuners.find((x) => tnKey(x) === tnKey(c))) };
+  }
+  // for the page's name (nxMoreTuner): a row's slider made on the card's part and added to its set, by property; the slider, or null
+  function nxMoreTuner(t, property) {
+    const el = nxMorePart(t);
+    const def = el ? nxMoreDefs(el).find((d) => d.props.includes(property)) : null;
+    const cands = def ? nxMoreCands(t, el, { ...def, props: [property], each: def.each ? [def.each[def.props.indexOf(property)]] : null }) : null;
+    const took = cands ? nxMoreTake(t, cands) : null;
+    return took ? took.tns[0] : null;
+  }
+  // one row of an open group: its name, then a slider with its value, a colour's disc with its value, or a choice's list
+  function nxMoreRowHtml(row, cands) {
+    const d = row.def;
+    const tn = cands[0];
+    const head = `<div class="nx-mt-row${d.kind === 'num' ? '' : ` ${d.kind}`}" data-k="${esc(row.key)}"><label${d.kind === 'num' ? ' class="grip"' : ''} title="${esc(d.props.join(', '))}${d.kind === 'num' ? ' · drag to change, ⇧ faster' : ''}">${esc(d.label)}</label>`;
+    if (d.kind === 'choice') {
+      if (d.shown) {
+        const on = tn.value !== 'none';
+        const back = on ? tn.value : 'block';
+        return `${head}<select class="nx-ch" aria-label="${esc(d.label)}"><option value="${esc(back)}"${on ? ' selected' : ''}>Shown</option><option value="none"${on ? '' : ' selected'}>Hidden</option></select></div>`;
+      }
+      const left = d.props[0] === 'font-family' ? nxChoiceFonts(tn.value).left : [];
+      const note = left.length ? `<span class="nx-mt-left" title="Not offered: ${esc(left.join(', '))}. A font whose name has other letters than a to z is asked for in words.">+${left.length}</span>` : '';
+      return `${head}${nxChoiceSelect(d.props[0], tn.value, tn.from, d.label)}${note}</div>`;
+    }
+    if (d.kind === 'color') {
+      const hex = /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888';
+      return `${head}<span class="nx-mt-c"><input class="tsw" type="color" value="${esc(hex)}" aria-label="${esc(d.label)}: pick a colour"><span class="nx-mt-cv">${esc(tnFmt(tn.value))}</span></span></div>`;
+    }
+    const at = tn.max > tn.min ? Math.max(0, Math.min(100, ((tn.value - tn.min) / (tn.max - tn.min)) * 100)) : 0;
+    return `${head}<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value))}" style="--p:${at}%" aria-label="${esc(d.label)}"><span class="nx-mt-v"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" aria-label="${esc(d.label)}${tn.unit ? `, in ${esc(tn.unit)}` : ''}"><span class="tnu">${esc(tn.unit || '')}</span></span></div>`;
+  }
+  // the fold as markup: the line, and when it is open its groups, each with its rows when it is open
+  function nxMoreHtml(t) {
+    const el = nxMorePart(t);
+    if (!el) return '';
+    const open = NX.tune.open.has(t);
+    const groups = open ? nxMoreGroups(t) : [];
+    const one = (g) => {
+      const rows = g.open ? g.rows.map((r) => {
+        const cands = nxMoreCands(t, el, r.def);
+        return cands ? nxMoreRowHtml(r, cands) : '';
+      }).join('') : '';
+      return `<div class="nx-mt-g"><button type="button" class="nx-mt-gh" data-g="${esc(g.name)}" aria-expanded="${g.open}">${bdSvg('chev')}<span>${esc(g.name)}</span></button>${rows ? `<div class="nx-mt-rows">${rows}</div>` : ''}</div>`;
+    };
+    return `<div class="nx-mt${open ? ' open' : ''}"><button type="button" class="nx-mt-h" aria-expanded="${open}">${bdSvg('chev')}<span>More to tune</span></button>${open ? groups.map(one).join('') : ''}</div>`;
+  }
+  // A row wired. Its first touch that changes a value makes its sliders and sets them, as one gesture; when the gesture ends the
+  // card is drawn again, and the row stands among its sliders. The track, the name dragged and ↑ ↓ in the field move it; a value
+  // typed is set at Enter or when the field is left; a colour is picked; a choice is chosen
+  function nxMoreRowWire(node, t, el, def) {
+    const cands = nxMoreCands(t, el, def);
+    if (!cands) return;
+    const first = cands[0];
+    let took = null;
+    let live = false;
+    const fit = (v, typed) => (typed ? tnRound(v, first.step) : Math.max(first.min, Math.min(first.max, tnRound(v, first.step))));
+    const set = (v, src) => {
+      if (!took) {
+        if (def.kind === 'num' ? fit(v, src === 'type') === first.value : v === first.value) return;
+        took = nxMoreTake(t, cands);
+        if (!took) return;
+      }
+      tnScrubOn(t, src);
+      live = true;
+      for (const tn of took.tns) tnSet(t, took.e, tn, v);
+    };
+    /* (a gesture ends once: the draw that follows takes the row out of the page, which fires its control's blur, and that asks
+       for the end again, inside the draw) */
+    const end = () => {
+      if (!took || !live) return;
+      live = false;
+      const moved = !!TN[t.id]?.scrub?.items.length;
+      tnScrubOff(t);
+      if (!moved) render();
+    };
+    const sel = node.querySelector('select');
+    if (sel) {
+      sel.onkeydown = (ev) => ev.stopPropagation();
+      sel.onchange = () => {
+        set(sel.value, 'choice');
+        end();
+      };
+      return;
+    }
+    const sw = node.querySelector('input.tsw');
+    if (sw) {
+      sw.oninput = () => {
+        set(sw.value, 'swatch');
+        node.querySelector('.nx-mt-cv').textContent = sw.value;
+      };
+      sw.onchange = () => end();
+      return;
+    }
+    const track = node.querySelector('input.tns');
+    const field = node.querySelector('input.ein');
+    const show = (v) => {
+      const n = took ? took.tns[0].value : fit(v, false);
+      if (root.activeElement !== field) field.value = tnFmt(n);
+      if (root.activeElement !== track) track.value = n;
+      const span = first.max - first.min;
+      track.style.setProperty('--p', `${span > 0 ? Math.max(0, Math.min(100, ((n - first.min) / span) * 100)) : 0}%`);
+    };
+    track.oninput = () => {
+      set(parseFloat(track.value), 'slider');
+      show(parseFloat(track.value));
+    };
+    track.onpointerup = () => end();
+    track.onpointercancel = () => end();
+    track.onkeyup = () => end();
+    track.onblur = () => end();
+    track.onkeydown = (ev) => ev.stopPropagation();
+    field.onfocus = () => field.select();
+    field.onblur = () => {
+      const n = parseFloat(field.value);
+      if (Number.isFinite(n) && n !== (took ? took.tns[0].value : first.value)) set(n, 'type');
+      end();
+    };
+    field.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') {
+        field.value = tnFmt(first.value);
+        field.blur();
+        return;
+      }
+      const n = parseFloat(field.value);
+      if (ev.key === 'Enter') {
+        if (Number.isFinite(n)) set(n, 'type');
+        field.blur();
+        return;
+      }
+      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+      ev.preventDefault();
+      const next = tnRound((Number.isFinite(n) ? n : first.value) + (ev.shiftKey ? 10 : 1) * first.step * (ev.key === 'ArrowUp' ? 1 : -1), first.step);
+      field.value = tnFmt(next);
+      set(next, 'key');
+      show(next);
+    };
+    node.querySelector('label').onpointerdown = (ev) => {
+      if (ev.button !== 0) return;
+      const start = first.value;
+      edDrag(ev, (dx, _dy, e2) => {
+        const v = start + dx * first.step * (e2.shiftKey ? 10 : 1);
+        set(v, 'drag');
+        show(v);
+      }, () => end());
+    };
+  }
+  // The fold in the open card, after each draw: put at the foot of the card's sliders (in a block of its own where the card has
+  // none), drawn again only when what it shows changed, its line, its groups and its rows wired. A card's choice rows are wired here too
+  function nxMoreSync() {
+    const t = nxOpenT();
+    const c = t && !t.own ? cardNodes.get(t.id)?.el : null;
+    if (!c || !c.classList.contains('nx-card') || !c.classList.contains('open')) return;
+    nxChoiceWire(c, t);
+    const el = nxMorePart(t);
+    const html = el && !TN[t.id]?.scrub ? nxMoreHtml(t) : el ? null : '';
+    let box = c.querySelector('.nx-mt-box');
+    if (html === null) return;
+    if (!html) {
+      box?.remove();
+      return;
+    }
+    const tn = c.querySelector(':scope > .nx-tn:not(.nx-mt-box)');
+    if (box && box._html === html && box.isConnected && (tn ? box.previousElementSibling === tn : true)) return;
+    box?.remove();
+    box = document.createElement('div');
+    box.className = `nx-mt-box${tn ? '' : ' nx-tn'}`;
+    box.innerHTML = html;
+    box._html = html;
+    const next = tn ? null : c.querySelector(':scope > .nx-said, :scope > .nx-need, :scope > .nx-reqs');
+    if (tn) tn.after(box);
+    else if (next) next.before(box);
+    else c.appendChild(box);
+    box.querySelector('.nx-mt-h').onclick = (ev) => {
+      ev.stopPropagation();
+      if (!NX.tune.open.delete(t)) NX.tune.open.add(t);
+      track('more', { what: NX.tune.open.has(t) ? 'opened' : 'closed' });
+      nxMoreSync();
+    };
+    box.querySelectorAll('.nx-mt-gh').forEach((b) => {
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        const G = NX.tune.groups.get(t) || new Set();
+        NX.tune.groups.set(t, G);
+        if (!G.delete(b.dataset.g)) G.add(b.dataset.g);
+        nxMoreSync();
+      };
+    });
+    const rows = nxMoreGroups(t).flatMap((g) => g.rows);
+    box.querySelectorAll('.nx-mt-row').forEach((node) => {
+      const r = rows.find((x) => x.key === node.dataset.k);
+      if (r) nxMoreRowWire(node, t, el, r.def);
+    });
+  }
+  if (NEXT) {
+    nxOn('drawn', nxMoreSync);
+    // for tests: a card's fold: whether it is open, and its groups with their rows (the open card's when none is named)
+    window.__slNext.more = (tid) => {
+      const t = S.threads.find((x) => x.id === (tid || S.open)) || null;
+      const el = t ? nxMorePart(t) : null;
+      if (!el) return null;
+      const rows = (g) => g.rows.map((r) => {
+        const cands = nxMoreCands(t, el, r.def);
+        return { key: r.key, label: r.def.label, kind: r.def.kind === 'num' ? 'number' : r.def.kind, value: cands ? cands[0].value : null };
+      });
+      return { open: NX.tune.open.has(t), drawn: !!cardNodes.get(t.id)?.el.querySelector('.nx-mt'), groups: nxMoreGroups(t).map((g) => ({ name: g.name, open: g.open, rows: rows(g) })) };
+    };
+  }
 
   /* ---------- next: where you are ---------- */
   // One address and one state, in sight in every view (step 5, the first piece): the address is Site > Page or Block > Draft, the
