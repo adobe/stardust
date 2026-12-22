@@ -36,10 +36,10 @@ export default async function systemCards({ browser, step, before, watch, up, AP
     return got;
   };
   // a draft with a colour to click, a rule that draws with it, and two page types
-  const draft = async (name) => {
+  const draft = async (name, first = []) => {
     const d = await post('design/draft/new', { name, empty: true });
     const id = d.draft.id;
-    await post('design/draft/change', { id, note: 'what the smoke starts from', changes: [{ token: 'color.brand', value: '#ffffff', type: 'color' }, { css: 'styles/styles.css', text: QUOTE }, { pageTypes: [{ name: 'Blocks', example: '/blocks', blocks: ['teaser', 'quote'] }, { name: 'Demo', example: '/demo' }] }] });
+    await post('design/draft/change', { id, note: 'what the smoke starts from', changes: [...first, { token: 'color.brand', value: '#ffffff', type: 'color' }, { css: 'styles/styles.css', text: QUOTE }, { pageTypes: [{ name: 'Blocks', example: '/blocks', blocks: ['teaser', 'quote'] }, { name: 'Demo', example: '/demo' }] }] });
     return id;
   };
   // a window of its own: the switch as asked (null: today's interface), a theme; its design routes get the site's address
@@ -56,8 +56,9 @@ export default async function systemCards({ browser, step, before, watch, up, AP
     const problems = watch(p, MINE);
     const sent = [];
     await p.route(`${MINE}/api/design/**`, (rt) => {
-      const body = JSON.parse(rt.request().postData() || '{}');
-      sent.push({ route: new URL(rt.request().url()).pathname.slice(5), body });
+      const raw = rt.request().postData() || '{}';
+      const body = JSON.parse(raw);
+      sent.push({ route: new URL(rt.request().url()).pathname.slice(5), body, raw });
       return rt.continue({ postData: JSON.stringify({ ...body, url: EDS }) });
     });
     return { p, problems, sent };
@@ -109,6 +110,34 @@ export default async function systemCards({ browser, step, before, watch, up, AP
   const pick = async (p) => {
     await p.locator('.sl-fd [data-fd="colours:0"]').click();
     await p.waitForFunction(() => window.__slNext.ask().at === 'part' && !!window.__slNext.system().picked, null, { timeout: T(5) });
+  };
+  // a click on the colour of a token, wherever the foundations list it
+  const pickAt = async (p, token) => {
+    const i = await p.evaluate((t) => (window.__slSystem.foundation?.colours || []).findIndex((c) => c.path === t), token);
+    if (i < 0) throw new Error(`the foundations have no colour ${token}`);
+    await p.locator(`.sl-fd [data-fd="colours:${i}"]`).click();
+    await p.waitForFunction((t) => window.__slNext.ask().at === 'part' && window.__slNext.system().picked?.path === t, token, { timeout: T(5) });
+  };
+  // the draft as the server holds it: its version, its versions' notes (newest first), a token's value in its CSS
+  const kept = async (id) => {
+    const d = await post('design/draft', { id });
+    const css = (name) => (new RegExp(`--${name}:\\s*([^;]+);`).exec(d.cssText || '') || [])[1] || '';
+    return { version: d.draft.version, notes: d.versions.map((v) => v.note), css };
+  };
+  const said = (p) => p.evaluate(() => window.__slNext.line().said);
+  const openCard = async (p, n) => {
+    if (!(await panel(p)).open) await p.keyboard.press('c');
+    await host(p)('.nx-panel.open').waitFor({ timeout: T(5) });
+    const cid = await p.evaluate((k) => window.__slNext.system().cards.find((c) => c.n === k)?.id, n);
+    if (!cid) throw new Error(`no card for version ${n}`);
+    if (!(await p.evaluate((x) => window.__slNext.system().cards.find((c) => c.id === x).open, cid))) {
+      await p.evaluate((x) => {
+        const el = [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.nx-sys')].find((c) => c._tid === x);
+        el.click();
+      }, cid);
+    }
+    await p.waitForFunction((x) => window.__slNext.system().cards.find((c) => c.id === x)?.open, cid, { timeout: T(5) });
+    return (await panel(p)).cards.find((c) => c.id === cid);
   };
   const say = async (p, words) => {
     await host(p)('.nx-ask[data-at="part"] textarea').fill(words);
@@ -259,6 +288,14 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       await host(p)('.nx-card.nx-sys.open [data-nx-sys="leave"]').click();
       let drawn = await card(p);
       if (drawn.buttons.map((b) => b.words).join('|') !== 'Undo' || !/1 needs a look$/.test(drawn.reach)) throw new Error(`after Leave it: ${j(drawn)}`);
+      await board(p, id);
+      await until(p, () => {
+        const c = window.__slNext.system().cards.at(-1);
+        return !!c.look && !c.look.waiting && c.look.n === 1;
+      }, null, 'what needs a look did not come back with the frames measured again');
+      drawn = await openCard(p, (await sys(p)).cards.at(-1).n);
+      if (!(await sys(p)).cards.at(-1).look.left || drawn.buttons.map((b) => b.words).join('|') !== 'Undo') throw new Error(`"Leave it" did not stay away after a reload: ${j(drawn.buttons)}`);
+      // (the offer brought back by hand, for the next check: what "Leave it" wrote is taken out of what the tab kept)
       await p.evaluate(() => {
         const k = Object.keys(sessionStorage).find((x) => x.startsWith('sl:nx-sys-tab:'));
         const v = JSON.parse(sessionStorage.getItem(k));
@@ -349,7 +386,12 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       if (!/The last change/.test(last.last) || !/color\.brand: #ffffff becomes #c8102e/.test(last.last) || last.hook?.text !== 'color.brand: #ffffff becomes #c8102e' || !(await seen()).some((x) => /More on the system's card\.|Changed\./.test(x))) throw new Error(`today's change by hand: ${j({ last, toasts: await seen() })}`);
       // a request through today's hook: the toasts, the answer in today's shape, the measure with the count for each frame
       const r = await off.p.evaluate(() => window.__slSystem.ask('a deeper red'));
-      if (!r || typeof r.say !== 'string' || !Array.isArray(r.rounds) || !Array.isArray(r.rounds[0]?.by) || r.rounds[0].by.length < 2 || r.rounds[0].by.some((x) => !/^ptype:/.test(x.node)) || !(await seen()).some((x) => /Stardust is changing the draft/.test(x))) throw new Error(`today's request: ${j({ r, toasts: await seen() })}`);
+      if (!r || typeof r.say !== 'string' || !Array.isArray(r.rounds) || !r.rounds.length || !(await seen()).some((x) => /Stardust is changing the draft/.test(x))) throw new Error(`today's request: ${j({ r, toasts: await seen() })}`);
+      // every measure is byte for byte today's: the five fields sysCompare answers today, in their order, and no version, place or reach
+      const today = (m) => ({ frames: m.frames, changed: m.changed, targets: m.targets, left: m.left, elsewhere: m.elsewhere });
+      const measures = off.sent.filter((x) => x.route === 'design/draft/ask' && x.body.checked);
+      const odd = measures.filter((x) => x.raw !== JSON.stringify({ ...x.body, checked: today(x.body.checked) }) || 'n' in x.body || 'on' in x.body);
+      if (measures.length < 2 || odd.length || r.rounds.some((m) => j(m) !== j(today(m)))) throw new Error(`with the switch off a measure is not today's: ${j({ measures: measures.length, odd: odd.map((x) => Object.keys(x.body.checked)), rounds: r.rounds.map((m) => Object.keys(m)) })}`);
       clean(off.problems, 'problems with the switch off');
       // a phone, with the switch asked for: today's interface
       const ph = await tab({ width: 480, height: 900 });

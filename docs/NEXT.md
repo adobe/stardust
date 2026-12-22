@@ -1140,9 +1140,9 @@ Lines added to old functions (none is in a `see-frame` part):
 | `sysEdit`, first statement | `if (NEXT) return nxSysSet(changes, note);` |
 | `sysTake`, last statement | `if (NEXT) nxEach('sysTake', r);` (the draft as an answer gives it: the load, a request, a value by hand, a version brought back) |
 
-Shared code changed in place: `sysCompare` answers `by: [{ node, changed }]` too, for each frame the id of its node on the board
-and how many of its elements look different. It rides in `checked` with the switch off too; the server reads no field it does
-not know.
+Shared code changed in place: with the switch on `sysCompare` answers `by: [{ node, changed }]` too, for each frame the id of
+its node on the board and how many of its elements look different (`...(NEXT ? { by } : {})`). With the switch off its answer,
+and so every measure sent and what `window.__slSystem.ask()` answers, is today's field for field: the smoke compares the bytes.
 
 Parts added with `nxOn`: `sysAsk` (the request is a card; the same answer, `{ say, drawn, rounds, version }`), `sysLoad` (the says
 are read; the call passes on), `sysTake`, `fdHtml` ("The last change" is not drawn: the call is made again with `last: null`),

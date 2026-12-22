@@ -6284,8 +6284,9 @@ ${FD_CSS}
     // what the request was shown and left as written: how many elements each still draws in the frames
     const left = (check?.left || []).slice(0, 80).map((t) => { let k = 0; if (!STATE.test(t.selector)) for (const f of snap) { const conds = String(t.media || '').split(' | ').filter((c) => /^@media\b/i.test(c)).map((c) => c.replace(/^@media\s*/i, '')); let ok = true; try { ok = conds.every((c) => f.fr.contentWindow.matchMedia(c).matches); } catch {} if (!ok) continue; try { k += f.doc.querySelectorAll(t.selector).length; } catch {} } return { at: t.at, matched: k }; });
     const by = new Map(); let n = 0; for (const el of changed) { if (inTarget.has(el)) continue; n += 1; const w = el.closest('.block')?.classList[0] || (el.closest('header') ? 'header' : el.closest('footer') ? 'footer' : el.localName); by.set(w, (by.get(w) || 0) + 1); }
-    // (by: for each frame, the id of its node on the board and how many of its elements look different: how far a change reached)
-    return { frames: snap.length, changed: changed.size, targets, left, elsewhere: { n, by: [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([where, k]) => ({ where, n: k })) }, by: snap.map((f) => { const nd = f.fr.closest?.('.sl-bd-node'); return { node: nd?.dataset.node || nd?.dataset.id || '', changed: f.els.reduce((k, el) => k + (changed.has(el) ? 1 : 0), 0) }; }) }; }
+    // (NEXT, by: for each frame, the id of its node on the board and how many of its elements look different: how far a change reached.
+    // With the switch off the answer is today's, field for field)
+    return { frames: snap.length, changed: changed.size, targets, left, elsewhere: { n, by: [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([where, k]) => ({ where, n: k })) }, ...(NEXT ? { by: snap.map((f) => { const nd = f.fr.closest?.('.sl-bd-node'); return { node: nd?.dataset.node || nd?.dataset.id || '', changed: f.els.reduce((k, el) => k + (changed.has(el) ? 1 : 0), 0) }; }) } : {}) }; }
   // a request in the project: the changes it makes, written into the draft (design/draft/ask: it reads what the site's CSS writes and
   // overrides exact rules of it), drawn in every frame, and checked there: what looks different is sent back, once more for the rules that
   // drew no change, and the answer says in numbers what changed, or that nothing visible did

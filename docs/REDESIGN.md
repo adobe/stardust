@@ -142,7 +142,8 @@ and reaches too far. So a request works from what the site's CSS writes (`packag
   the route `design/draft/says`): the request and what it was asked at, Stardust's words, each token's value before and after
   (read in code where the token is set, never written by the model), the counts above, the numbers measured after drawing, and
   how far the change reached on the board's frames. A value set by hand keeps the same, marked as by hand. The last 30 are
-  kept, as versions are. The overlay sends the request's version (`n`) with every measure, so the numbers join their own request.
+  kept, as versions are. With the new interface the overlay sends the request's version (`n`) with every measure, so the
+  numbers join their own request; today's interface sends none, and the server takes the newest say of the same words.
 - **Said on a card** (the new interface). The card of a request is built from that record: the values ("Red #e1163c → #c8102e"),
   then how far it reaches and what needs a look, then Stardust's words. "Reaches" counts the page types whose example drew a
   change (the board's measure answers the count for each frame, `by`), and says their pages only when the server says it holds
