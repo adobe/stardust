@@ -2618,7 +2618,7 @@
     // asked with no part pointed at (the Ask bar): where the tool is
     if (!o.thread) { nxTell(nxPage(a.text), { note: `${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.` }, 9000); return true; }
     try { await h.open(o.thread, { from: o.from || 'comment' }); } catch (e) { nxTell(o.thread, { failed: `${h.name}: ${String(e?.message || e).slice(0, 160)}`, again: () => toolAct(a, o) }, 6000); } return true; }
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}), ...(NEXT && where === 'page' && !selected ? nxPageSent() : {}) }).catch(() => null);
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}), ...(NEXT && where === 'page' && !selected ? nxPageSent() : {}), ...(NEXT ? { outsideQuotes: true } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { if (NEXT) return nxQuestion(q, pick, anchor); xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -2667,11 +2667,11 @@
   // the actions, read once the page's data and friction are in (the board reads them as it opens); what was ticked, reworded or moved stays
   async function pvActs() { if (NEXT) { const r = nxSeam('pvActs'); if (r !== undefined) return r; } const host = CV.nav?.querySelector('.sl-pg-acts'); if (!host || forwardedOut) return;
     if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(30000)]); else if (PV.friction) await Promise.race([PV.friction, pause(8000)]); if (forwardedOut || !CV.page) return;
-    const r = await api('define/actions', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; const was = new Map(AC.list.map((a) => [a.id, a]));
+    const r = await api('define/actions', { ...(NEXT ? { outsideQuotes: true } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; const was = new Map(AC.list.map((a) => [a.id, a]));
     AC.error = r?.error || null; AC.read = true; AC.list = (r?.actions || []).map((a) => { const w = was.get(a.id); return { ...a, tick: !!w?.tick, text: w?.text ?? a.does, forced: w?.forced || null, edit: false }; });
     if (AC.sel && !AC.list.some((a) => a.id === AC.sel)) AC.sel = null; track('define', { open: true, n: AC.list.length }); if (AC.list.some((a) => a.tick)) await pvActsSplit(); else { AC.split = null; pvActsDraw(); } }
   async function pvActsSplit() { const ticked = AC.list.filter((a) => a.tick); if (!ticked.length) { AC.split = null; pvActsDraw(); return; }
-    const r = await api('define/split', { ticked: ticked.map((a) => ({ id: a.id, ...(a.forced ? { forced: a.forced } : {}) })) }).catch(() => null); if (forwardedOut) return; AC.split = r?.split || null; pvActsDraw(); }
+    const r = await api('define/split', { ticked: ticked.map((a) => ({ id: a.id, ...(a.forced ? { forced: a.forced } : {}) })), ...(NEXT ? { outsideQuotes: true } : {}) }).catch(() => null); if (forwardedOut) return; AC.split = r?.split || null; pvActsDraw(); }
   function pvActsDraw() { if (NEXT) { const r = nxSeam('pvActsDraw'); if (r !== undefined) return r; } const host = CV.nav?.querySelector('.sl-pg-acts'); if (!host) return; const list = host.querySelector('.list'); const ticked = AC.list.filter((a) => a.tick); const name = (id) => AC.list.find((x) => x.id === id)?.text || '';
     const row = (a) => { const side = acSide(a); const sp = a.tick ? AC.split?.sides?.[a.id] : null; const why = [a.because, ...a.findings.map((f) => f.says)].filter(Boolean);
       return `<div class="act${AC.sel === a.id ? ' sel' : ''}${a.chosen && !a.tick ? ' done' : ''}" data-id="${esc(a.id)}"><input type="checkbox" aria-label="Do this"${a.tick ? ' checked' : ''}>
@@ -2705,7 +2705,7 @@
   // the page itself, the variants in one run, a block fix on its own board. Their nodes are set on the board at once, each named by the
   // action's own words, and fill as the runs make them, one run after the other
   async function pvDoThese() { if (NEXT) { const r = nxSeam('pvDoThese'); if (r !== undefined) return r; } const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { if (NEXT) return nxRunWait('these'); toast('Something is being made: wait for it, or stop it.', 3500); return; }
-    AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+    AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })), ...(NEXT ? { outsideQuotes: true } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.error || !r?.runs?.length) { AC.busy = false; toast(`Nothing was started: ${r?.error || 'no run came back'}`, 5000); pvActsDraw(); return; }
     track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') });
     const href = (run) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask', 'sl-out', 'sl-n']) u.searchParams.delete(k); u.searchParams.set('sl-component', run.block); u.searchParams.set('sl-ask', run.text); return `${u.pathname}${u.search}`; };
@@ -19259,7 +19259,8 @@ ${FD_CSS}
   // the suggested actions, on the shared state AC (what was ticked, reworded or moved stays), and the sources they rest on
   async function nxSgActs() {
     const G = NX.sig;
-    const r = await api('define/actions', {}).catch((e) => ({ error: String(e?.message || e) }));
+    /* (outsideQuotes: the mark of a request of the new interface, for which the server reads quoted words as content) */
+    const r = await api('define/actions', { outsideQuotes: true }).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut) return;
     const was = new Map(AC.list.map((a) => [a.id, a]));
     AC.error = r?.error || null;

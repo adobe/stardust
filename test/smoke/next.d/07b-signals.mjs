@@ -908,6 +908,104 @@ export default async function signals({ browser, page, $, step, problems, before
       forget(n0);
     });
 
+    await step('act or ask and the suggested actions are sent the mark "outsideQuotes" by the new interface; with the switch off their bodies are today\'s, byte for byte', async () => {
+      // (the server reads quoted words as content only for a request that carries the mark: every request the new interface
+      // makes to these four routes carries it, and today's interface sends what it always sent)
+      const ROUTES = ['ask/route', 'define/actions', 'define/split', 'define/do'];
+      const WORDS = 'Make “A place to start” bolder';
+      const grab = (store, origin) => (rq) => {
+        if (rq.method() !== 'POST') return;
+        const u = new URL(rq.url());
+        const r = u.pathname.replace(/^\/api\//, '');
+        if (u.origin === origin && ROUTES.includes(r) && !(r in store)) store[r] = rq.postData() || '';
+      };
+      const have = async (store, route, what) => {
+        for (let i = 0; i < 160 && !(route in store); i += 1) await new Promise((ok) => { setTimeout(ok, 250); });
+        if (!(route in store)) throw new Error(`${what}: nothing was sent to ${route}`);
+      };
+      // act or ask is answered here, the same both ways (the request is made at the part, as asked); "Do these" is held
+      const held = async (p, api) => {
+        await p.route(`${api}/api/ask/route`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ act: { output: 'element', text: JSON.parse(rt.request().postData() || '{}').text } }) }));
+        await p.route(`${api}/api/define/do`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'held by the smoke' }) }));
+      };
+      const ask = async (p, store, what) => {
+        await p.evaluate((tx) => { window.__slAsk(document.querySelector('.hero h1'), tx).catch(() => {}); }, WORDS);
+        await have(store, 'ask/route', what);
+        await p.waitForFunction(() => window.__stardustLive.state.threads.length > 0 && !Object.keys(window.__stardustLive.state.working || {}).length, null, { timeout: T(60) });
+      };
+      const n0 = problems.length;
+      // ---- the switch on: the ask at a part, then the signals' actions ----
+      const on = {};
+      const gOn = grab(on, API);
+      await fresh(`${API}/used-m`);
+      page.on('request', gOn);
+      await held(page, API);
+      try {
+        await ask(page, on, 'the switch on');
+        await page.keyboard.press('Escape');
+        await shut();
+        await page.mouse.move(700, 450);
+        await blur();
+        await page.keyboard.press('d');
+        await read('D did not show the signals');
+        await have(on, 'define/actions', 'the switch on');
+        await until(() => window.__slNext.signals().rows.length > 0, null, 'the signals list no suggested action');
+        await $('.nx-sg-main .nx-sg-act >> nth=0').locator('input[type="checkbox"]').check({ timeout: T(8) }).catch(async (e) => { throw new Error(`the first suggested action could not be ticked: ${String(e.message).split('\n').slice(0, 8).join(' / ').slice(0, 600)}; ${j((await sig()).rows)}`); });
+        await have(on, 'define/split', 'the switch on');
+        await until(() => !!window.__slNext.signals().go, null, 'one ticked: no "Do these"');
+        await $('.nx-sg-foot [data-sg="go"]').click();
+        await have(on, 'define/do', 'the switch on');
+      } finally {
+        page.off('request', gOn);
+        await page.unroute(`${API}/api/ask/route`).catch(() => {});
+        await page.unroute(`${API}/api/define/do`).catch(() => {});
+      }
+      // ---- the switch off: the same, in today's interface (the page's board has the suggested actions) ----
+      const off = {};
+      const p = await context({ api: API_OFF, ui: null });
+      p.on('request', grab(off, API_OFF));
+      await p.route(`${API_OFF}/api/variants/data`, async (rt) => {
+        const body = JSON.parse(rt.request().postData() || '{}');
+        const r = await p.request.post(`${API_OFF}/api/variants/data/keep`, { data: { url: body.url, space: body.space, sess: body.sess, data: VIEW } });
+        const kept = await r.json();
+        if (!kept.data) throw new Error(`the server that keeps the new interface off did not keep the view: ${j(kept)}`);
+        return rt.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'data', data: kept.data })}\n\n` });
+      });
+      await held(p, API_OFF);
+      await open(p, `${API_OFF}/used-m`);
+      await p.locator('#stardust-host .bar').waitFor({ timeout: T(15) });
+      await ask(p, off, 'the switch off');
+      await open(p, `${API_OFF}/used-m?sl-variants`);
+      await p.locator('.sl-cv-nav .sl-pg-acts').waitFor({ timeout: T(20) });
+      await p.waitForFunction(() => /Tick the ones to do/.test(document.querySelector('.sl-cv-nav .sl-pg-acts').textContent), null, { timeout: T(40) }).catch(async () => { throw new Error(`today's board lists no suggested action: ${j(await p.evaluate(() => document.querySelector('.sl-cv-nav .sl-pg-acts')?.textContent.replace(/\s+/g, ' ').slice(0, 300)))}`); });
+      await have(off, 'define/actions', 'the switch off');
+      // (the board's own bars lie over the panel's rows for a pointer here: the tick and the press are made on the elements)
+      await p.evaluate(() => document.querySelector('.sl-pg-acts .act input[type="checkbox"]').click());
+      await have(off, 'define/split', 'the switch off');
+      await p.waitForFunction(() => { const g = document.querySelector('.sl-pg-acts .go'); return !!g && !g.hidden && !g.disabled; }, null, { timeout: T(10) });
+      await p.evaluate(() => document.querySelector('.sl-pg-acts .go').click());
+      await have(off, 'define/do', 'the switch off');
+      // ---- each body both ways ----
+      // (what differs between the two windows by itself: the page's address and what names the window, set to the other's)
+      const OWN = ['url', 'title', 'code', 'space', 'sess', 'board'];
+      for (const route of ROUTES) {
+        const a = JSON.parse(on[route]);
+        const b = JSON.parse(off[route]);
+        if (a.outsideQuotes !== true) throw new Error(`with the switch on, ${route} is sent no mark: ${on[route].slice(0, 600)}`);
+        if (/outsideQuotes/.test(off[route])) throw new Error(`with the switch off, ${route} is sent the mark: ${off[route].slice(0, 600)}`);
+        const want = { ...a };
+        delete want.outsideQuotes;
+        for (const k of OWN) {
+          if (k in b) want[k] = b[k];
+        }
+        // (an action's id is given by the server that suggested it: each window has its own server)
+        if (Array.isArray(want.ticked) && want.ticked.length === 1 && b.ticked?.length === 1) want.ticked = [{ ...want.ticked[0], id: b.ticked[0].id }];
+        if (JSON.stringify(want) !== off[route]) throw new Error(`${route}, the switch off: its body is not the new interface's without the mark, byte for byte: ${j({ off: off[route].slice(0, 500), on: on[route].slice(0, 500) })}`);
+      }
+      if (JSON.parse(on['ask/route']).text !== WORDS || JSON.parse(on['ask/route']).where !== 'comment') throw new Error(`the request at the part, as sent to act or ask: ${on['ask/route'].slice(0, 400)}`);
+      forget(n0);
+    });
+
     await step("with the switch off: D is today's usage tool, the page's board with its Usage data panel, as it is; no signals, no marks", async () => {
       const n0 = problems.length;
       const p = await context({ api: API_OFF, ui: null });
