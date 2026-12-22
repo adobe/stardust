@@ -49,15 +49,22 @@ const NO_TOKEN = 'To save, sign in again: Stardust keeps your Adobe sign-in only
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 const list = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
 // what is in a save, as the page describes it (a plan's `says`: "Heading · weight 300 → 500"): six lines at most, each a name of 60
-// characters and 140 of words, strings only, without control or direction characters. A card draws them as text. Nothing the background
-// checks, pins or writes reads them: a plan without the list, or with an empty one, is shown exactly as before
-const sayOf = (x, n) => (typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
-const saysOf = (x) => list(x, 6).map((l) => ({ name: sayOf(l?.name, 60), what: sayOf(l?.what, 140) })).filter((l) => l.name || l.what);
+// characters and 140 of words, strings only. Any script of the page can send a plan, so the words are the page's: a card draws them as
+// text, and they are cleaned here, in one place. SAY_CTL (a control becomes a space): the C0 and C1 controls and DEL. SAY_OUT (taken
+// out): the soft hyphen; every character that sets, overrides or isolates a direction (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066
+// to U+2069); the zero-width and invisible ones (U+180E, U+200B to U+200D, U+2060 to U+2065, U+FEFF); the interlinear marks (U+FFF9 to
+// U+FFFB); the tag characters (U+E0000 to U+E007F); half a surrogate pair. A line is cut by characters, never through one. Nothing the
+// background checks, pins or writes reads the list: a plan without it, or with an empty one, is shown exactly as before. It is passed on
+// only in a build that has the new interface's switch (`says`, from the build's own config.json): the published build drops it
+export const SAY_CTL = /[\u0000-\u001f\u007f-\u009f]/g;
+export const SAY_OUT = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
+export const sayOf = (x, n) => (typeof x === 'string' ? [...x.replace(SAY_CTL, ' ').replace(SAY_OUT, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('').trim() : '');
+export const saysOf = (x) => list(x, 6).map((l) => ({ name: sayOf(l?.name, 60), what: sayOf(l?.what, 140) })).filter((l) => l.name || l.what);
 // the page a set or its code is of: its path, '' for the site's home page; null when it is not a page's path
 const baseOf = (p) => { const s = typeof p === 'string' ? p : ''; if (/^\/?$/.test(s)) return ''; return W.pathOk(s) ? s : null; };
 const shaOf = async (x) => W.sha1(new TextEncoder().encode(JSON.stringify(x)));
 
-export function createWrites({ apiBase, session, confirm = null, fetch: get = (...a) => fetch(...a), now = () => Date.now() }) {
+export function createWrites({ apiBase, session, confirm = null, fetch: get = (...a) => fetch(...a), now = () => Date.now(), says: saysOn = async () => false }) {
   // ---------- the tokens ----------
   // the Adobe token, while the session it was kept with is the one signed in (the same server, not about to end)
   async function adobeToken() { const a = await session(); if (!a) return null; const { [ADOBE_KEY]: t } = await chrome.storage.session.get(ADOBE_KEY);
@@ -118,7 +125,7 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && W.variantOfPage(x, path || '/')) : kind === 'block' ? list(p.pages, 3).filter((x) => x === '/' || W.pathOk(x)) : [];
     // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
     const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', NO_TOKEN);
-    const gh = code ? await ghToken() : null; const says = saysOf(p.says);
+    const gh = code ? await ghToken() : null; const says = (await Promise.resolve().then(saysOn).catch(() => false)) ? saysOf(p.says) : [];
     const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}),
         // (what each file gets and which are scripts, for the card to flag and show: made from the very pieces the grant's digest pins)

@@ -17381,9 +17381,14 @@ ${FD_CSS}
 
   /* ---- what is in a save, and what a save says ---- */
   // a list of says as a card may be given it: six lines at most, strings only, a name of 60 characters and 140 of words, no
-  // control or direction characters (the extension and the server clip it again: it is the page's description, drawn as text)
+  // control, direction or invisible characters (the extension and the server clip it again: it is the page's description, drawn
+  // as text)
+  // (the two classes are the extension's own, letter for letter: writes.js SAY_CTL and SAY_OUT, where each is said; a unit test
+  // of the extension holds the two files together)
+  const NX_SAY_CTL = /[\u0000-\u001f\u007f-\u009f]/g;
+  const NX_SAY_OUT = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
   function nxSaysClip(list) {
-    const plain = (x, n) => String(x ?? '').replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+    const plain = (x, n) => [...String(x ?? '').replace(NX_SAY_CTL, ' ').replace(NX_SAY_OUT, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('').trim();
     const all = (Array.isArray(list) ? list : []).map((l) => ({ name: plain(l?.name, 60), what: plain(l?.what, 140) })).filter((l) => l.name || l.what);
     if (all.length <= 6) return all;
     return [...all.slice(0, 5), { name: '', what: `and ${all.length - 5} more` }];
