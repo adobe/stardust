@@ -13814,9 +13814,12 @@ ${FD_CSS}
     if (lead) return `${nxHandNames(H)}: by hand.`;
     return `${nxHandNames(H)}: moved by hand${H.onPage ? ', on the page' : ''}`;
   }
-  // a picture's line: the one it was and the one it is, small, side by side
+  // a picture's line: the one it was and the one it is, small, side by side. The one it is now has an address of the API's (the
+  // API keeps a dropped picture). Behind a host's sign-in (forwarded) that has ended nothing asks the API for anything: a card
+  // drawn then gives no picture an address of the API's, as imgUrl gives none to a card's other pictures
   function nxHandPics(pics) {
-    const one = (tn) => `<div class="nx-pics"><img src="${esc(tn.from)}" alt="The picture as it was"><span class="nx-pics-to" aria-hidden="true">${bdSvg('chev')}</span><img src="${esc(tn.value)}" alt="The picture now"></div>`;
+    const src = (u) => (forwardedOut && apiAddress(u) ? '' : ` src="${esc(u)}"`);
+    const one = (tn) => `<div class="nx-pics"><img${src(tn.from)} alt="The picture as it was"><span class="nx-pics-to" aria-hidden="true">${bdSvg('chev')}</span><img${src(tn.value)} alt="The picture now"></div>`;
     return pics.map(one).join('');
   }
   // The card's answer (nxAnswerOf) with the hand in it: a holder entry's own words are not drawn; a dropped picture is said in bold
