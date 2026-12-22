@@ -117,7 +117,7 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
-  function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level }; if (NEXT) rec.n = (patchN += 1);
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
@@ -298,7 +298,7 @@
   // several changes taken off in one go: last first, so that none comes off and on for another's sake. With the switch off, in the
   // order they are given, as before. idOf: the id of an item's change ('' for an item that is not going off)
   const patchLastFirst = (list, idOf) => (NEXT ? [...list].sort((a, b) => (P[idOf(b)]?.n || 0) - (P[idOf(a)]?.n || 0)) : list);
-  function removePatch(id, quiet) { if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
+  function removePatch(id, quiet) { if (NEXT) nxDraftLets(id); if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
     // with the switch on, the later changes that meet this one come off first, last first, and go back on after it, in their order
     // (none, in the usual case: the change taken off is the last that came on, or the others are elsewhere). With the switch off
     // there is never one: the change is taken off as before
@@ -447,7 +447,7 @@
     if (img && !root.querySelector('.card, .nx-panel.open') && Math.round(scrollY) === at.scrollY) bg = { img, ...at, at: Date.now() }; }
   async function captureScreen(target) { if (!BR) return null; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const vis = (b) => b.width && b.height && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && b.width * b.height < innerWidth * innerHeight * 0.9;
-    const ui = [...root.querySelectorAll('.card, .nx-panel, .bar, .toast, .runwrap > *, .startwrap > *, .nx-ask, .nx-where, .nx-gone, .nx-note-at, .nx-prog-chip')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
+    const ui = [...root.querySelectorAll('.card, .nx-panel, .bar, .nx-bar, .toast, .runwrap > *, .startwrap > *, .nx-ask, .nx-where, .nx-gone, .nx-note-at, .nx-prog-chip')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar, .nx-bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
     const img = await grab(); if (!img) return null;
     const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); const sx = c.width / innerWidth, sy = c.height / innerHeight;
     const clean = bg && bg.scrollY === Math.round(scrollY) && bg.w === innerWidth && bg.h === innerHeight && Date.now() - bg.at < 10 * 60e3 ? bg : null;
@@ -656,8 +656,8 @@
     <button class="rdz hidden" title="Redesign the page for its open issues">${MARK(16)}</button>
     <button class="views" title="Versions">${I.layers}</button><span class="sps${BR ? '' : ' hidden'}"><button class="spl" title="Split view: open a page beside this one">${I.split}</button><button class="spm" title="Split view or wall">${I.chev}</button></span></span>
     <span class="sep"></span><button class="ims hidden" title="Sign in">${I.user}</button><button class="more" title="Menu">${I.menu}</button><button class="x" aria-label="Close Stardust" data-tip="Close Stardust" data-key="Esc">${I.x}</button>
-  </div></div>`;
-  const $ = (s) => root.querySelector(s); const ui = $('.ui'); const hl = $('.hl'); const pinsL = $('.pins'); const cardsL = $('.cards'); const bar = $('.bar');
+  </div>${NEXT ? '<div class="nx-bar" role="toolbar" aria-label="Stardust"></div>' : ''}</div>`;
+  const $ = (s) => root.querySelector(s); const ui = $('.ui'); const hl = $('.hl'); const pinsL = $('.pins'); const cardsL = $('.cards'); const bar = $(NEXT ? '.nx-bar' : '.bar');
   const forwardedInert = (el) => { if (el?.nodeType === 1 && !el.closest('.startwrap')) el.inert = true; }; let forwardedObserver = null;
   const showBar = () => { bar.classList.remove('mini'); ui.classList.remove('mini'); const mark = $('.bar .lg'); if (mark) mark.title = 'Tuck the toolbar away'; };
   if (TILE) { bar.classList.add('mini'); ui.classList.add('mini'); }
@@ -892,9 +892,9 @@
 
   // a new comment with nothing in it goes when the designer moves on; one with words or attachments waiting stays, and one whose Edit panel is open
   const typedIn = (t) => cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.value.trim() || '';
-  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid)); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
+  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid && !(NEXT && nxDraftKept(t)))); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
   const firstDone = () => { if (!bar.classList.contains('named')) return; bar.classList.remove('named'); bar.parentNode.querySelector('.first')?.remove(); try { localStorage.setItem('sl:seen', '1'); } catch {} };
-  async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
+  async function newThread(el, offset) { if (NEXT && nxDraftNoComment()) return; firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
   /* ---------- the selection and the ask card (as in AWT) ----------
      With Select on (desktop): the part under the pointer is outlined softly, its block (an Edge Delivery block, or one a site marks with data-block-status) is outlined dashed with its
@@ -3710,7 +3710,7 @@
       m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
-      hooks('versionsMenu', m); }, $('.views')); }
+      hooks('versionsMenu', m); }, NEXT ? nxBarItem('versions') : $('.views')); }
   function rename(v, r) { r.innerHTML = `<input value="${esc(v.name)}" maxlength="60">`; const i = r.querySelector('input'); i.focus(); i.select();
     i.onkeydown = async (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return versionsMenu(); if (ev.key !== 'Enter') return; const name = i.value.trim(); if (!name || name === v.name) return versionsMenu(); i.disabled = true; const x = await api('views/rename', { viewId: v.id, name }); if (x.views) S.views = x.views; else if (x.error) toast(x.error, 4000); versionsMenu(); }; }
 
@@ -3734,7 +3734,7 @@
   // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above),
   // with a notch pointing at the icon that opened it (a tool's chevron: the tool), and that icon lit while it is open
   // want: a width of its own (the gallery: as wide as its references), at least the toolbar's and at most the window's, centred on the toolbar
-  function dock(el, from, want = 0) { el._from = from; el._want = want; const b = bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
+  function dock(el, from, want = 0) { el._from = from; el._want = want; const b = NEXT ? nxDockBox(el) : bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
     const o = vp(), bl = b.left - o.x, bt = b.top - o.y, bb = b.bottom - o.y;
     const w = Math.min(o.w - 16, Math.max(b.width, want * UZ)), x = Math.max(8, Math.min(o.w - 8 - w, bl + b.width / 2 - w / 2)); Object.assign(el.style, { width: `${w / UZ}px`, minWidth: '0', maxWidth: 'none', maxHeight: PH() ? `${(o.h * 0.5) / UZ}px` : '', overflowY: PH() ? 'auto' : '' });
     const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : bb + 10;
@@ -3744,7 +3744,7 @@
   function redock() { for (const el of [$('.menu'), $('.galwrap > .gal'), $('.startwrap > *')]) if (el) dock(el, el._from, el._want); }
   new ResizeObserver(() => redock()).observe(bar);
   // a card from the toolbar's Stardust or OpTel points at that icon; when the toolbar doesn't show it, at the menu it was in
-  const startFrom = (c) => { const k = c.querySelector('[data-kind]')?.dataset.kind; const b = k === 'optel' ? $('.op') : k === 'stardust' ? $('.rdz') : null; return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width ? b : k ? $('.more') : null; };
+  const startFrom = (c) => { if (NEXT) return nxBarFrom(c); const k = c.querySelector('[data-kind]')?.dataset.kind; const b = k === 'optel' ? $('.op') : k === 'stardust' ? $('.rdz') : null; return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width ? b : k ? $('.more') : null; };
   function closeMenu() { S.menu = null; $('.menuwrap').innerHTML = ''; bar.querySelectorAll('button.open').forEach((x) => x.classList.remove('open')); if (PH()) placeCards(); }
   function openMenu(html, wire, from) { closeMenu(); S.menu = true; $('.menuwrap').innerHTML = `<div class="menu">${html}</div>`; const m = $('.menu'); wire(m); dock(m, from); from?.classList.add('open'); if (PH()) placeCards(); }
   // the comment tool: Select (a click opens a new comment; only the comments opened in this round show) or Comments (every comment,
@@ -3761,7 +3761,7 @@
   $('.sel').onclick = () => setCm('select', !S.select); $('.cmt').onclick = () => (NEXT ? nxPanelToggle() : setCm('comments', !S.comments));
   // the Save tool: Select (pick parts of the page to keep, or drag them onto the page being redesigned) or Gallery (the references); its chevron chooses
   S.svMode = !BR || localStorage.getItem('sl:svmode') === 'gallery' ? 'gallery' : 'select'; if (!BR) $('.svm').classList.add('hidden');
-  function saveToggle(on = !S.save) { track('board', { on: !!on }); if (S.gal) galleryClose(); setSave(on); if (S.save) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); if (!S.board.length) toast('Click anything worth keeping, or drag it onto the page being redesigned.', 3500); } hl.style.display = 'none'; render(); }
+  function saveToggle(on = !S.save) { track('board', { on: !!on }); if (S.gal) galleryClose(); setSave(on); if (S.save) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); if (!NEXT && !S.board.length) toast('Click anything worth keeping, or drag it onto the page being redesigned.', 3500); } hl.style.display = 'none'; render(); }
   $('.sv').onclick = () => { if (S.svMode === 'gallery') { if (!S.gal) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); } galleryToggle(); } else saveToggle(); };
   $('.svm').onclick = () => { if (S.menu) return closeMenu(); openMenu(`<button data-m="select" class="${S.svMode === 'select' ? 'on' : ''}">Select<span class="sub">keep or drag parts of this page</span></button><button data-m="gallery" class="${S.svMode === 'gallery' ? 'on' : ''}">Gallery<span class="sub">your references</span></button>`, (m) => m.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { closeMenu(); S.svMode = b.dataset.m; localStorage.setItem('sl:svmode', S.svMode); if (S.svMode === 'gallery') { if (S.save) setSave(false); if (S.select || S.comments) setCm(S.cmMode, false); if (!S.gal) galleryToggle(); else render(); } else saveToggle(true); }; }), $('.svm')); };
   $('.views').onclick = () => { if (S.menu) return closeMenu(); versionsMenu(); };
@@ -3844,7 +3844,9 @@
     if (FORWARDED) { if (!imsSigned) return imsUi(); const who = imsProfile?.displayName || imsProfile?.email || 'you'; const email = imsProfile?.email || '';
       return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}`, () => {}, $('.ims')); }
     if (!imsSigned) return imsSignIn(); const who = imsProfile?.displayName || imsProfile?.email || 'you'; const email = imsProfile?.email || '';
-    return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}<hr><button data-a="out">Sign out</button>`, (m) => { m.querySelector('[data-a="out"]').onclick = async () => { closeMenu(); track('signout'); flushTrack(); if (BR) await extReq({ auth: 'signout' }); else { await api('auth/logout', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } imsUi(); signedOut(); }; }, $('.ims')); };
+    return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}<hr><button data-a="out">Sign out</button>`, (m) => { m.querySelector('[data-a="out"]').onclick = () => imsSignOut(); }, $('.ims')); };
+  // "Sign out" (from the person's menu, and from the new interface's menu behind the mark)
+  async function imsSignOut() { closeMenu(); track('signout'); flushTrack(); if (BR) await extReq({ auth: 'signout' }); else { await api('auth/logout', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } imsUi(); signedOut(); }
   // what the API asks of the people who use it: the host's own answer (mount option `auth`: false, or { signIn, required, label }), else the API's
   const authReady = (FORWARDED ? Promise.resolve(null) : O.auth !== undefined ? Promise.resolve(O.auth || null) : api('auth/config', {}, 'GET').catch(() => null)).then((c) => {
     const u = typeof c?.signIn === 'string' ? c.signIn.trim().replace(/\/$/, '') : ''; AUTH.url = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$))/.test(u) ? u : null;
@@ -3857,7 +3859,7 @@
     startCard(FORWARDED ? FORWARDED_GATE : imsOn ? `<p><b>${esc(AUTH.label)}</b> to use Stardust here.</p><p class="sub">What you ask, change and save goes out as you.</p><div class="acts"><button data-signin>${esc(AUTH.label)}</button></div>`
       : `<p>Stardust needs a sign-in, and this host cannot sign in.</p><p class="sub">Use the Stardust extension, or open the page where the sign-in can return.</p>`);
     $('.startwrap [data-signin]')?.addEventListener('click', () => imsSignIn()); if (FORWARDED) forwardedShut(); }
-  function forwardedShut() { $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
+  function forwardedShut() { if (NEXT) nxShut(); $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
     for (const el of root.children) { if (el === ui) for (const child of ui.children) forwardedInert(child); else forwardedInert(el); } if (!forwardedObserver) { forwardedObserver = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) forwardedInert(n); }); forwardedObserver.observe(root, { childList: true, subtree: true }); } for (const [id, w] of Object.entries(waiting)) { w.disconnect(); clearTimeout(w.t); delete waiting[id]; } clearTimeout(resume.t); for (const id of Object.keys(S.incoming)) delete S.incoming[id];
     if (rmPending) { clearTimeout(rmPending.t); rmPending = null; } if (S.edit) { clearTimeout(S.edit.t); edClose(); } for (const T of Object.values(TN)) { for (const id of Object.keys(T.timers)) { clearTimeout(T.timers[id]); delete T.timers[id]; } T.undo.length = 0; T.redo.length = 0; T.scrub = null; T.dirty.clear(); } for (const stop of edDragStops) stop();
     hl.style.display = 'none'; clearTimeout(press?.lp); press = null; undrag(); tnTextCommit(true); dzHide(); root.querySelectorAll('.dname, .dstage').forEach((el) => el.remove()); document.querySelectorAll('[data-sl-run]').forEach((el) => el.remove()); for (const cancel of FRAME_WAITS) cancel(); FRAME_WAITS.clear(); clearTimeout(toast.t); $('.toastwrap').innerHTML = ''; $('.first')?.remove(); tourAway(); bdMenuClose(); for (const el of [CV.bar, CV.stage, CV.nav, CV.props, BD.tools]) if (el) el.inert = true; for (const line of LINES) line.close(); LINES.clear();
@@ -3945,10 +3947,13 @@
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;
     openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="design">Design system<span class="sub">what Stardust follows on this site; add one</span></button><button data-a="memory">What Stardust remembers<span class="sub">agreed for this site, and yours</span></button>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button>'}${(CV.on && !CV.page) || S.off?.has('variants') ? '' : '<button data-a="improve">Improve this page<span class="sub">what could be better, from what its visitors do; or say what you want</span></button>'}${CV.on || S.off?.has('variants') ? '' : '<button data-a="board">The page\'s board<span class="sub">this page, its variants and versions, side by side · B</span></button>'}${CV.on || !sysProject() ? '' : '<button data-a="migrate">Migrate this page<span class="sub">to the redesign open: a draft, the site untouched</span></button>'}${PV.explain ? '<button data-a="why">Why this variant<span class="sub">its intent and the data behind it</span></button>' : ''}<hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
-      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
-          // the page from scratch: no read, no tints, no run card, the original page back
-          try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
-          render(); boot(true); } }; }), $('.more')); };
+      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') await resetPage(); }; }), $('.more')); };
+  // "Reset this page": my threads and views go, on the server and here, and the page starts over (from the menu, and from the new
+  // interface's menu behind the mark)
+  async function resetPage() { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
+    // the page from scratch: no read, no tints, no run card, the original page back
+    try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
+    render(); boot(true); }
   /* ---------- edit on the page (EDIT.md): the comment card's Edit tool ----------
      The card's Edit tool opens a panel under the card, in the
      same column. The designer picks a part of the page (a click; ↑ ↓ for a bigger or smaller part; a click on a sibling stays at the same
@@ -4171,7 +4176,7 @@
   const tnOf = (t) => TN[t.id] || (TN[t.id] = { undo: [], redo: [], scrub: null, timers: {}, dirty: new Map(), chain: Promise.resolve() }); // timers: one pending save per entry; dirty: the entries tuned since their last save landed
   const tnKey = (tn) => `${tn.selector}|${tn.property}`;
   const tnEntry = (t) => [...t.entries].reverse().find((e) => e.tuners?.length) || null; // the latest tuner set: where the handles and ⌘Z go
-  const tnOwner = (t, key) => t.entries.find((e) => e.tuners?.some((x) => tnKey(x) === key)) || null;
+  const tnOwner = (t, key, eid) => (NEXT && nxTunerOwner(t, key, eid)) || t.entries.find((e) => e.tuners?.some((x) => tnKey(x) === key)) || null;
   // the proposal a tuner set edits: the entry's own, or the earlier one it was added to (tunes)
   const tnProposal = (t, e) => e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null;
   const tnTuners = (t, pr) => t.entries.filter((e) => e.tuners?.length && tnProposal(t, e) === pr).flatMap((e) => e.tuners); // every set that edits this proposal
@@ -4273,14 +4278,14 @@
   const tnPush = (T, item) => { if (!T.scrub.keys.has(item.key)) { T.scrub.keys.add(item.key); T.scrub.items.push(item); } };
   // a tuner set to a value (clamped to its range, rounded to its step) or bound to a token: part of the running gesture, else a gesture of its own
   function tnSet(t, e, tn, value, token = null) { const T = tnOf(t); const typed = T.scrub?.src === 'type'; const color = tnColor(tn) || tnWords(tn); const v = token || color ? value : typed ? tnRound(value, tn.step) : Math.max(tn.min, Math.min(tn.max, tnRound(value, tn.step))); if (typed && !token && !color) { tn.min = Math.min(tn.min, v); tn.max = Math.max(tn.max, v); } if (v === tn.value && (token || null) === (tn.token || null)) return;
-    const solo = !T.scrub; if (solo) tnScrubOn(t, 'set'); tnPush(T, { key: tnKey(tn), prev: { value: tn.value, token: tn.token || null } }); tn.value = v; if (token) tn.token = token; else delete tn.token; tnApply(t, e); tnRefresh(t); if (solo) tnScrubOff(t); }
+    const solo = !T.scrub; if (solo) tnScrubOn(t, 'set'); tnPush(T, { key: tnKey(tn), prev: { value: tn.value, token: tn.token || null }, ...(NEXT ? { eid: e.id } : {}) }); tn.value = v; if (token) tn.token = token; else delete tn.token; tnApply(t, e); tnRefresh(t); if (solo) tnScrubOff(t); }
   // a continuous gesture (a drag on a label or a handle, a value typed, ↑ ↓ held) is one edit and one undo step: the page follows every frame,
   // the thread and the API hear of it when it ends
   const tnScrubOn = (t, src) => { const T = tnOf(t); if (!T.scrub) T.scrub = { keys: new Set(), items: [], src }; };
   function tnScrubOff(t) { const T = tnOf(t); const sc = T.scrub; if (!sc) return; T.scrub = null; if (!sc.items.length) return; T.undo.push(sc.items); T.redo = []; if (NEXT) nxHandStep(t, sc);
-    for (const it of sc.items) { const e = tnOwner(t, it.key); const tn = e?.tuners.find((x) => tnKey(x) === it.key); if (tn) track('tune', { what: 'used', property: tn.property, from: it.prev.value, to: tn.token || tn.value, src: sc.src }, { thread: t.id, proposal: tnProposal(t, e)?.id }); if (e) tnSched(t, e); }
+    for (const it of sc.items) { const e = tnOwner(t, it.key, it.eid); const tn = e?.tuners.find((x) => tnKey(x) === it.key); if (tn) track('tune', { what: 'used', property: tn.property, from: it.prev.value, to: tn.token || tn.value, src: sc.src }, { thread: t.id, proposal: tnProposal(t, e)?.id }); if (e) tnSched(t, e); }
     render(); tnRefresh(t); }
-  const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur }; });
+  const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key, u.eid); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur, ...(u.eid ? { eid: u.eid } : {}) }; });
   function tnUndo(t) { const T = TN[t.id]; const g = T?.undo.pop(); if (!g) return false; T.redo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
   function tnRedo(t) { const T = TN[t.id]; const g = T?.redo.pop(); if (!g) return false; T.undo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
   const tnSched = (t, e) => { const T = tnOf(t); T.dirty.set(e.id, (T.dirty.get(e.id) || 0) + 1); clearTimeout(T.timers[e.id]); T.timers[e.id] = setTimeout(() => { delete T.timers[e.id]; tnKeep(t, e.id); }, 700); };
@@ -4295,7 +4300,7 @@
   const tnLines = (e) => { const all = e.tuners || []; const dup = (tn) => all.filter((x) => x.property === tn.property).length > 1; return all.filter((tn) => tn.value != null && (tn.value !== tn.from || tn.token)).map((tn) => tn.kind === 'text' ? `words → “${tnPlainText(tn.value).slice(0, 40)}${tnPlainText(tn.value).length > 40 ? '…' : ''}”` : tn.kind === 'image' ? `${tn.label}: new image` : `${dup(tn) ? tn.label : tn.property} ${tnFmt(tn.from)} → ${tn.token ? tn.token.replace(/^--/, '') : `${tnFmt(tn.value)}${tn.unit || ''}`}${tn.off ? ' (not taking on this page)' : ''}`); };
   // the tuned proposal kept in place (debounced while tuning): its ops and base, the tuners with their values, the entry's lines
   function tnKeep(t, eid, leaving) { const T = tnOf(t); const run = async () => { if (leaving ? t.draft : !(await saveDraft(t))) return; if (forwardedOut) return; const e = t.entries.find((x) => x.id === eid); if (!e?.tuners?.length) return; const pr = tnProposal(t, e); const lines = tnLines(e); e.tuned = lines; const rev = T.dirty.get(eid);
-    const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr?.id, ops: pr?.ops, tuners: e.tuners, tuned: lines, reach: pr?.reach || null }, 'POST', {}, leaving ? { keepalive: true } : {}); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not kept', under: 'sliders' }, 4000); if (T.dirty.get(eid) === rev) T.dirty.delete(eid);
+    const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr?.id, ops: pr?.ops, tuners: e.tuners, tuned: lines, reach: pr?.reach || null, ...(NEXT ? { learn: true } : {}) }, 'POST', {}, leaving ? { keepalive: true } : {}); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not kept', under: 'sliders' }, 4000); if (T.dirty.get(eid) === rev) T.dirty.delete(eid);
     if (r.entry) { e.updatedAt = r.entry.updatedAt; if (pr && r.entry.proposal?.id === pr.id) pr.note = r.entry.proposal.note; } };
     if (leaving) return run(); T.chain = T.chain.then(run, run).catch(() => {}); return T.chain; } /* one save at a time per thread, in the order the gestures ended */
   // tuners arrived with an answer (or a later request for more): their values filled from the page (a tuner whose selector matches nothing is dropped),
@@ -4334,7 +4339,7 @@
   function tnHtml(t, e) { if (!e.tuners?.length) return e.tunote ? `<div class="tnr"><div class="tnd">${esc(e.tunote)}</div></div>` : ''; const lines = tnLines(e);
     return `<div class="tnr" data-tne="${esc(e.id)}">${e.tuners.map((tn, i) => { if (tnWords(tn)) return `<div class="tnf words${tn.value !== tn.from ? ' tuned' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${esc(tn.selector)}">${esc(tn.label)}</label><div class="tnc">${tn.kind === 'text' ? `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place">` : `<span class="tnu" style="max-width:none">${esc(fileOf(tn.value) || 'image')}</span>`}</div></div>`; const col = tnColor(tn); const hex = col && /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888'; return `<div class="tnf${tn.value !== tn.from || tn.token ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${col ? '' : 'grip'}" title="${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.why || '')}${col ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${esc(tn.label)}</label>${col ? `<input class="tsw" type="color" value="${hex}" title="${esc(tn.why || tn.label)}: pick a colour">` : `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || tn.label)}">`}<div class="tnc"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu">${esc(tn.unit || '')}</span><button class="etok${tn.token ? ' on' : ''}" title="${tn.token ? `Bound to ${esc(tn.token)} · a token of the site` : 'A token of the site'}">◇</button></div></div>`; }).join('')}<div class="tnd">${esc(lines.length ? `Tuned by you: ${lines.join(', ')}` : '')}</div>${e.tunote ? `<div class="tnd note">${esc(e.tunote)}</div>` : ''}</div>`; }
   // the tuners of a card wired: label drags scrub (⇧ ×10), typing and ↑ ↓ set, ◇ binds a token; a tuner without a value yet (an older save) is filled from the page
-  function tnWire(c, t) { for (const box of c.querySelectorAll('.tnr')) { const eid = box.dataset.tne; const E = () => t.entries.find((x) => x.id === eid); let filled = false; for (const tn of E()?.tuners || []) if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
+  function tnWire(c, t) { if (NEXT && c.classList.contains('nx-card')) return nxTunersWire(c, t); for (const box of c.querySelectorAll('.tnr')) { const eid = box.dataset.tne; const E = () => t.entries.find((x) => x.id === eid); let filled = false; for (const tn of E()?.tuners || []) if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
       box.querySelectorAll('.tnf.words').forEach((row) => { const i = +row.dataset.i; const TNi = () => E()?.tuners?.[i]; const input = row.querySelector('input.ein'); const rich = () => /<[a-z]/i.test(String(TNi()?.value ?? '')); row._refresh = () => { const tn = TNi(); if (tn && input && root.activeElement !== input) input.value = tnPlainText(tn.value); if (input) { input.readOnly = rich(); input.title = rich() ? 'These words have formatting (a link, emphasis, a line break): double-click them on the page to edit' : 'the words, in place'; } row.classList.toggle('tuned', !!tn && tn.value !== tn.from); }; row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid); row.onmouseleave = () => tnhHot(row.dataset.tk, false); row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid)); row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
         if (input) { input.oninput = () => { const tn = TNi(); if (!tn || rich()) return; tnScrubOn(t, 'type'); tnSet(t, E(), tn, esc(input.value)); }; input.onblur = () => tnScrubOff(t); input.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === 'Escape') input.blur(); }; } });
       box.querySelectorAll('.tnf:not(.words)').forEach((row) => { const i = +row.dataset.i; const TNi = () => E()?.tuners?.[i]; const input = row.querySelector('input.ein'); const unit = row.querySelector('.tnu'); const slider = row.querySelector('input.tns');
@@ -4349,24 +4354,24 @@
         row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid); row.onmouseleave = () => tnhHot(row.dataset.tk, false); row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid)); row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
         row.querySelector('.etok').onclick = (e) => { const tn = TNi(); if (!tn) return; edPop(e.currentTarget, tnColor(tn) ? 'color' : 'length', (name) => { const tok = edTokens().find((x) => x.name === name); const n = parseFloat(tok?.computed); const x = TNi(); if (x) { tnScrubOn(t, 'token'); tnSet(t, E(), x, tnColor(x) ? edShort(tok?.computed || x.value) : Number.isFinite(n) ? tnRound(n, x.step) : x.value, name); tnScrubOff(t); } }, tnRel(tn)); }; });
       if (filled) tnSched(t, E()); box.querySelectorAll('.tnf').forEach((row) => row._refresh?.()); } }
-  function tnRefresh(t) { const c = cardNodes.get(t.id)?.el; if (!c) return; for (const box of c.querySelectorAll('.tnr')) { const e = t.entries.find((x) => x.id === box.dataset.tne); box.querySelectorAll('.tnf').forEach((row) => row._refresh?.()); const d = box.querySelector('.tnd'); if (d && e) { const lines = tnLines(e); d.textContent = lines.length ? `Tuned by you: ${lines.join(', ')}` : ''; } } }
+  function tnRefresh(t) { if (NEXT && nxTunersRefresh(t)) return; const c = cardNodes.get(t.id)?.el; if (!c) return; for (const box of c.querySelectorAll('.tnr')) { const e = t.entries.find((x) => x.id === box.dataset.tne); box.querySelectorAll('.tnf').forEach((row) => row._refresh?.()); const d = box.querySelector('.tnd'); if (d && e) { const lines = tnLines(e); d.textContent = lines.length ? `Tuned by you: ${lines.join(', ')}` : ''; } } }
   // handles on the thread's part while its latest tuner set is open: a drag adds the matching tuner to that set, at the
   // selection's selector, and applies it as a tuner drag would
   const TN_LABEL = { width: 'Width', height: 'Height', 'padding-top': 'Padding top', 'padding-right': 'Padding right', 'padding-bottom': 'Padding bottom', 'padding-left': 'Padding left' };
-  function tnHandle(t, prop, value) { const e = tnEntry(t); if (!e) return; const sel = t.selector; const el = tnEl(sel); let tn = e.tuners.find((x) => x.property === prop && (x.selector === sel || (el && tnEl(x.selector) === el))); // the set's own tuner for this part and property, in whatever selector form
+  function tnHandle(t, prop, value) { const e = NEXT ? nxTunerSetFor(t, prop) : tnEntry(t); if (!e) return; const sel = t.selector; const el = tnEl(sel); let tn = e.tuners.find((x) => x.property === prop && (x.selector === sel || (el && tnEl(x.selector) === el))); // the set's own tuner for this part and property, in whatever selector form
     if (!tn) { tn = { label: TN_LABEL[prop] || prop, selector: sel, property: prop, unit: 'px', min: /padding/.test(prop) ? 0 : 1, max: /padding/.test(prop) ? 400 : 4000, step: 1, why: 'from the handle on the page', value: null, from: null }; if (!tnFill(tn, tnProposal(t, e)?.ops)) return; e.tuners.push(tn); render(); }
     tnSet(t, e, tn, parseFloat(value)); }
-  function tnBox() { const t = S.threads.find((x) => x.id === S.open); const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? tnEntry(t) : null; if (!e) { if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return; } if (S.tnBox?.tid === t.id) return; if (S.tnBox) S.tnBox.on = false;
+  function tnBox() { const t = S.threads.find((x) => x.id === S.open); const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? (NEXT ? nxTunerSet(t) : tnEntry(t)) : null; if (!e) { if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return; } if (S.tnBox?.tid === t.id) return; if (S.tnBox) S.tnBox.on = false;
     const ctl = { tid: t.id, on: true, alive: () => ctl.on, el: () => { const el = targetOf(t); return el && !ours(el) && el.isConnected ? el : null; }, zones: () => { const el = targetOf(t); return (tnEntry(t)?.tuners || []).filter((x) => /^padding-/.test(x.property) && tnEl(x.selector) === el).map((x) => x.property.split('-')[1]); }, // the sides whose padding has a handle of its own: the generic zone yields there
       squares: () => (tnEntry(t)?.tuners || []).some((x) => /^(min-|max-)?(width|height)$/.test(x.property)), begin: () => tnScrubOn(t, 'handle'), set: (prop, v) => tnHandle(t, prop, v), end: () => tnScrubOff(t) }; S.tnBox = ctl; edBoxLoop(ctl); }
   /* ---------- words and images on the page: double-click a text to change its words in place, drop an image file on a
      picture to replace it. Both become tuners of the open comment's latest set ("Words", "Image": a content op, attr ops), applied live, one
      undo step, kept with the set; with no comment open, a comment is made on the part first. */
   // the open comment takes the edit when the part is inside its part; else the edit is a new selection, a new comment
-  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.' }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
+  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
   // the set that takes a words or image tuner: the latest set of the thread, or the thread's last Stardust entry made into one
   function tnSetFor(t) { let e = tnEntry(t); if (!e) { e = [...t.entries].reverse().find((x) => x.author === 'stardust'); if (!e) return null; e.tuners = []; } return e; }
-  async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = tnSetFor(t); if (!e) return toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
+  async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t); if (forwardedOut) return; if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
     if (!tn) { tn = { label, selector: sel, property: kind === 'text' ? 'words' : 'image', kind, unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: from, from }; e.tuners.push(tn); }
     tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
   const tnLeafOk = (el) => !!el && el.nodeType === 1 && !ours(el) && [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()) && !el.querySelector('img, picture, video, svg, canvas, iframe, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, section, article, figure');
@@ -4376,14 +4381,14 @@
   function tnBackTo(el) { const w = S.wasOpen; const cur = S.threads.find((x) => x.id === S.open); const prev = w && Date.now() - w.at < 700 ? S.threads.find((x) => x.id === w.id && !x.draft) : null; if (!prev || !cur?.draft || cur.entries.length || cur === prev) return; const tgt = targetOf(prev); if (!tgt || !(tgt === el || tgt.contains(el))) return; S.threads = S.threads.filter((x) => x !== cur); S.exp.delete(cur.id); S.round.delete(cur.id); S.round.add(prev.id); S.exp.add(prev.id); S.open = prev.id; render(); }
   // (bare: the element had no class attribute when the edit began, so none is left on it when the edit's own class goes)
   let TNW = null; // the text being edited in place: { el, before, bare }
-  function tnTextStart(el) { if (TNW || !tnLeafOk(el)) return; const before = el.innerHTML; TNW = { el, before, bare: !el.hasAttribute('class') }; el.setAttribute('contenteditable', 'plaintext-only'); if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); el.classList.add('sl-words'); el.focus(); try { const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } catch {}
+  function tnTextStart(el) { if (TNW || !tnLeafOk(el)) return; if (NEXT && nxHandOff(true)) return; const before = el.innerHTML; TNW = { el, before, bare: !el.hasAttribute('class') }; el.setAttribute('contenteditable', 'plaintext-only'); if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); el.classList.add('sl-words'); el.focus(); try { const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } catch {}
     const onKey = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); tnTextCommit(true); } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tnTextCommit(); } }; const t0 = Date.now(); const onBlur = () => { setTimeout(() => { if (TNW?.el !== el) return; if (Date.now() - t0 < 1000 && document.activeElement && ours(document.activeElement)) { el.focus(); return; } if (document.activeElement !== el) tnTextCommit(); }, 0); }; /* a card redrawn as the edit starts takes the focus for a moment: the edit keeps it */ const onPaste = (e) => { e.preventDefault(); const tx = e.clipboardData?.getData('text/plain') || ''; if (tx) document.execCommand('insertText', false, tx.replace(/\s*\n\s*/g, ' ')); }; el.addEventListener('keydown', onKey); el.addEventListener('blur', onBlur); el.addEventListener('paste', onPaste); TNW.off = () => { el.removeEventListener('keydown', onKey); el.removeEventListener('blur', onBlur); el.removeEventListener('paste', onPaste); }; }
   function tnTextCommit(cancel) { const w = TNW; if (!w) return; TNW = null; w.off(); const { el, before } = w; el.removeAttribute('contenteditable'); el.removeAttribute('spellcheck'); el.classList.remove('sl-words'); if (w.bare && !el.getAttribute('class')) el.removeAttribute('class'); const after = el.innerHTML; el.innerHTML = before; if (cancel || after === before) return;
     // the words the page had before any edit of this set are the start value: a patch's content op is already on the element when it shows
     const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
-  async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (!/^image\//.test(file.type)) return toast('Only an image can be dropped on the page.', 3000); if (!img) return toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return toast('That image is over 15 MB: use a smaller one.', 4000);
-    toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return toast(up.error || 'The image did not upload.', 4000);
-    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (!forwardedOut) toast('The image is on the page.', 2500); }
+  async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (NEXT && nxHandOff(true)) return; if (!/^image\//.test(file.type)) return NEXT ? nxHandSay('drop', target, 'Only an image can be dropped on the page.') : toast('Only an image can be dropped on the page.', 3000); if (!img) return NEXT ? nxHandSay('drop', target, 'Drop the image on a picture.') : toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return NEXT ? nxHandSay('drop', img, 'Use a PNG, JPEG, GIF or WebP image.') : toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return NEXT ? nxHandSay('drop', img, 'That image is over 15 MB: use a smaller one.') : toast('That image is over 15 MB: use a smaller one.', 4000);
+    if (NEXT) nxHandSay('placing', img, 'Placing the picture…'); else toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return NEXT ? nxHandSay('failed', img, up.error || 'The picture did not upload.') : toast(up.error || 'The image did not upload.', 4000);
+    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (NEXT) nxHandSay('placed', img, ''); else if (!forwardedOut) toast('The image is on the page.', 2500); }
   document.addEventListener('dblclick', (e) => { clearTimeout(S.clickT); if (!S.visible || S.edit || TNW || e.composedPath().some(ours) || !(S.select || S.comments)) return; const el = tnTextLeaf(e.target); if (!el) return; e.preventDefault(); e.stopPropagation(); tnBackTo(el); tnTextStart(el); }, true);
   // the drop target: while an image file is dragged over the page every picture in view shows it can take it, and the one under
   // the pointer says so ("Drop to replace “alt”"); cleared on drop or when the drag leaves the window
@@ -4411,7 +4416,7 @@
   const TNH = { layer: null, key: '', items: [], raf: 0, show: false, hov: '', foc: '', eid: '', last: '' };
   // the set the handles are for: the one last pointed at in the card (a row hovered, a value focused), else the latest; it stays when the
   // pointer goes back to the page, so its handles can be taken; a new set takes over when it arrives
-  const tnhEntry = (t) => (TNH.eid && t.entries.find((x) => x.id === TNH.eid && x.tuners?.length)) || tnEntry(t);
+  const tnhEntry = (t) => (NEXT ? nxTunerSet(t) : (TNH.eid && t.entries.find((x) => x.id === TNH.eid && x.tuners?.length)) || tnEntry(t));
   const tnhCur = (t, e) => t.entries.find((x) => x.id === e.id) || e; // the layer's set, fresh
   const tnEls = (sel) => { try { return [...document.querySelectorAll(tnPlain(sel))].filter((x) => !ours(x) && x.getClientRects().length).slice(0, 12); } catch { return []; } };
   const tnhVis = (el) => { const r = el.getBoundingClientRect(); return r.bottom > -40 && r.top < innerHeight + 40 && (r.width || r.height); };
@@ -4419,7 +4424,7 @@
   function tnhKind(tn, el) { const p = tn.property; if (tnColor(tn)) return 'swatch'; if (p === 'opacity') return 'opacity'; if (p === 'scale') return 'ring'; if (TN_PAIR[p]) return TN_PAIR[p][1] === 0 ? 'frame' : null; if (tnTime(tn)) return 'time'; if (tn.kind === 'text' || tn.kind === 'image') return null;
     if (/^margin-(top|bottom)$/.test(p)) { const sib = p === 'margin-top' ? el.previousElementSibling : el.nextElementSibling; return sib && !ours(sib) && sib.getClientRects().length ? 'gap' : 'margin'; } if (/^margin-(left|right)$/.test(p)) return 'margin';
     if (/^padding-/.test(p)) return 'pad'; if (p === 'gap' || p === 'column-gap' || p === 'row-gap') return /grid|flex/.test(getComputedStyle(el).display) ? 'gutters' : null;
-    if (p === 'font-size') return 'size'; if (p === 'letter-spacing') return 'track'; if (p === 'line-height') return 'lead'; if (/^(min-|max-)?width$/.test(p)) return 'sqW'; if (/^(min-|max-)?height$/.test(p)) return 'sqH'; if (/radius$/.test(p)) return 'dots'; if (/^(left|top)$/.test(p)) return 'move'; return null; }
+    if (p === 'font-weight') return NEXT ? 'weight' : null; if (p === 'font-size') return 'size'; if (p === 'letter-spacing') return 'track'; if (p === 'line-height') return 'lead'; if (/^(min-|max-)?width$/.test(p)) return 'sqW'; if (/^(min-|max-)?height$/.test(p)) return 'sqH'; if (/radius$/.test(p)) return 'dots'; if (/^(left|top)$/.test(p)) return 'move'; return null; }
   // the lines of an element's own words (the boxes of its text nodes, joined per line): where a type chip sits, not the block's edge
   const tnhLines = (el) => { const out = []; const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let tx, n = 0; while ((tx = tw.nextNode()) && n < 40) { if (!tx.nodeValue.trim()) continue; n += 1; rg.selectNodeContents(tx); for (const c of rg.getClientRects()) { if (c.width < 1 || c.height < 1) continue; const k = out.find((o) => Math.abs(o.top - c.top) < c.height * 0.5); if (k) { k.left = Math.min(k.left, c.left); k.right = Math.max(k.right, c.right); k.bottom = Math.max(k.bottom, c.bottom); } else out.push({ left: c.left, right: c.right, top: c.top, bottom: c.bottom }); } } return out.sort((a, b) => a.top - b.top); };
   const tnhEl = (cls, tk, title) => { const n = edH('div', { class: `th ${cls}`, 'data-tk': tk, title }); n.appendChild(edH('span', { class: 'pill' })); return n; };
@@ -4434,7 +4439,7 @@
   const tnhIsHot = (tk) => !!tk && (tk === TNH.hov || tk === TNH.foc);
   function tnhLit() { const L = TNH.layer; if (!L) return; L.classList.toggle('lit', !!(TNH.hov || TNH.foc)); L.querySelectorAll('.th').forEach((n) => n.classList.toggle('hot', tnhIsHot(n.dataset.tk))); }
   function tnhHot(tk, on, src = 'hov', eid = '') { if (on) TNH[src] = tk; else if (TNH[src] === tk) TNH[src] = ''; if (on && eid) TNH.eid = eid; tnhSync(); tnhLit(); }
-  const tnhRowHot = (tk, on) => { const eid = TNH.key.split('|')[1] || ''; for (const c of cardsL.querySelectorAll(`.tnf[data-tk="${CSS.escape(tk)}"]`)) c.classList.toggle('hot', on && c.closest('.tnr')?.dataset.tne === eid); };
+  const tnhRowHot = (tk, on) => { if (NEXT) return nxTunerHot(tk, on); const eid = TNH.key.split('|')[1] || ''; for (const c of cardsL.querySelectorAll(`.tnf[data-tk="${CSS.escape(tk)}"]`)) c.classList.toggle('hot', on && c.closest('.tnr')?.dataset.tne === eid); };
   // one handle item: its node(s) and a layout function that keeps it where the property lives
   const tnhSlot = (e, tn, el) => e.tuners.filter((x) => x !== tn && e.tuners.indexOf(x) < e.tuners.indexOf(tn) && (tnColor(x) || x.property === 'opacity' || tnTime(x)) && tnIs(el, x.selector)).length; // the corner chips of one element stack
   function tnhMake(t, e, tn, el, kind) { const L = TNH.layer; const tk = tnKey(tn); const add = (cls, title) => { const n = tnhEl(cls, tk, title || tn.label); if (tnhIsHot(tk)) n.classList.add('hot'); n.onmouseenter = () => tnhRowHot(tk, true); n.onmouseleave = () => tnhRowHot(tk, false); L.appendChild(n); return n; }; const set = (v) => tnSet(t, tnhCur(t, e), tn, v); const R = () => el.getBoundingClientRect();
@@ -4446,10 +4451,11 @@
       return { n: null, lay: () => { const ks = kids(); const bx = ks.map((x) => x.getBoundingClientRect()); let i = 0; const B = R(); if (cols) for (let a = 0; a < bx.length - 1; a += 1) { const L2 = bx[a], Rr = bx[a + 1]; if (Math.abs(L2.top - Rr.top) > 2 || Rr.left < L2.right) continue; const w = Math.max(Rr.left - L2.right, 12); const n = take(i++, 'gx'); tnhPlace(n, L2.right + (Rr.left - L2.right) / 2 - w / 2, Math.min(L2.top, Rr.top), w, Math.max(L2.height, Rr.height)); tnhPill(n, tnhVal(tn)); }
         if (rows) { const tops = [...new Set(bx.map((b) => Math.round(b.top)))].sort((a, b) => a - b); for (let r = 0; r < tops.length - 1; r += 1) { const above = bx.filter((b) => Math.round(b.top) === tops[r]), below = bx.filter((b) => Math.round(b.top) === tops[r + 1]); const ab = Math.max(...above.map((b) => b.bottom)), bt = Math.min(...below.map((b) => b.top)); if (bt < ab) continue; const hh = Math.max(bt - ab, 12); const n = take(i++, 'gy'); tnhPlace(n, B.left, ab + (bt - ab) / 2 - hh / 2, B.width, hh); tnhPill(n, tnhVal(tn)); } }
         for (let j = i; j < pool.length; j += 1) pool[j].style.display = 'none'; for (let j = 0; j < i; j += 1) pool[j].style.display = ''; }, nodes: pool }; }
+    if (NEXT && kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);
     if (kind === 'size' || kind === 'track' || kind === 'lead') { const n = add(`chip${kind === 'lead' ? ' ns' : ''}`, `${tn.label} · drag`); n.insertAdjacentText('afterbegin', kind === 'size' ? 'Aa' : kind === 'track' ? 'A↔A' : '↕'); const per = kind === 'lead' ? 0.005 : kind === 'track' ? 0.1 : 1; tnhGrab(n, t, tn, (dx, dy, k, s) => set(s + (kind === 'lead' ? dy : dx) * per * k));
       if (kind === 'track') n.classList.add('wide'); const withSize = () => kind === 'track' && tnhCur(t, e).tuners.some((x) => x.property === 'font-size' && !x.off && tnIs(el, x.selector)); const put = (x, y) => Object.assign(n.style, { left: `${x}px`, top: `${y}px`, height: '24px', width: kind === 'track' ? '' : '24px' });
       return { n, lay: () => { const ls = tnhLines(el); const B = R(); const F = ls[0] || B, last = ls[ls.length - 1] || B; if (kind === 'lead') { put(Math.max(2, F.left - 32), F.top + (F.bottom - F.top) / 2 - 12); tnhPill(n, tnhVal(tn)); return; }
-        const W = document.documentElement.clientWidth, need = 8 + 24 + 6 + 40; let row = F; if (F.right + need > W - 4) row = last; let x = row.right + 8, y = row.top + (row.bottom - row.top) / 2 - 12; if (x + need - 8 > W - 4) { x = Math.max(4, W - need - 4); y = last.bottom + 6; } put(x + (withSize() ? 30 : 0), y); tnhPill(n, tnhVal(tn)); } }; }
+        const W = document.documentElement.clientWidth, need = 8 + 24 + 6 + 40; let row = F; if (F.right + need > W - 4) row = last; let x = row.right + 8, y = row.top + (row.bottom - row.top) / 2 - 12; if (x + need - 8 > W - 4) { x = Math.max(4, W - need - 4); y = last.bottom + 6; } put(x + (withSize() ? 30 : 0) + (NEXT && kind === 'track' ? nxWeightShift(t, e, el) : 0), y); tnhPill(n, tnhVal(tn)); } }; }
     if (kind === 'sqW' || kind === 'sqH') { const n = add(`sq ${kind === 'sqW' ? 'e' : 's'}`, `${tn.label} · drag`); tnhGrab(n, t, tn, (dx, dy, k, s) => set(s + (kind === 'sqW' ? dx : dy) * k)); return { n, lay: () => { const B = R(); if (kind === 'sqW') tnhPlace(n, B.right - 5, B.top + B.height / 2 - 5, 9, 9); else tnhPlace(n, B.left + B.width / 2 - 5, B.bottom - 5, 9, 9); tnhPill(n, tnhVal(tn)); } }; }
     if (kind === 'dots') { const ks = /^border-(top|bottom)-(left|right)-radius$/.exec(tn.property); const corners = ks ? [`${ks[1][0]}${ks[2][0]}`] : ['tl', 'tr', 'br', 'bl']; const ns = corners.map((c) => { const n = add('dot', `${tn.label} · drag toward the centre to round more`); tnhGrab(n, t, tn, (dx, dy, k, s) => set(s - ((c[1] === 'l' ? -dx : dx) + (c[0] === 't' ? -dy : dy)) / 2 * k)); n.dataset.c = c; return n; });
       return { n: null, nodes: ns, lay: () => { const B = R(); const r = Math.max(tn.value || 0, 6); for (const n of ns) { const c = n.dataset.c; tnhPlace(n, (c[1] === 'l' ? B.left + r : B.right - r) - 5, (c[0] === 't' ? B.top + r : B.bottom - r) - 5, 10, 10); tnhPill(n, tnhVal(tn)); } } }; }
@@ -4470,7 +4476,7 @@
   function tnhSync() { const t = S.threads.find((x) => x.id === S.open); const last = t ? tnEntry(t)?.id || '' : ''; if (last !== TNH.last) { TNH.last = last; TNH.eid = ''; } const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? tnhEntry(t) : null; const key = e ? `${t.id}|${e.id}|${e.tuners.map((x) => `${tnKey(x)}:${x.off ? 'o' : ''}`).join()}` : '';
     if (key === TNH.key) return; TNH.key = key; TNH.layer?.remove(); TNH.layer = null; TNH.items = []; if (!e) return;
     const L = edH('div', { class: 'tnh' }); $('.pins').appendChild(L); TNH.layer = L; L.classList.toggle('show', TNH.show); L.classList.toggle('lit', !!(TNH.hov || TNH.foc));
-    for (const tn of e.tuners) { if (tn.off) continue; for (const el of tnEls(tn.selector)) { const kind = tnhKind(tn, el); if (!kind) continue; const it = tnhMake(t, e, tn, el, kind); if (it) { it.el = el; TNH.items.push(it); } } }
+    for (const tn of e.tuners) { if (tn.off || (NEXT && nxTunerShadowed(t, e, tn))) continue; for (const el of tnEls(tn.selector)) { const kind = tnhKind(tn, el); if (!kind) continue; const it = tnhMake(t, e, tn, el, kind); if (it) { it.el = el; TNH.items.push(it); } } }
     if (!TNH.raf) { const tick = () => { TNH.raf = 0; if (!TNH.layer) return; if (TNH.foc && root.activeElement?.closest?.('.tnf')?.dataset.tk !== TNH.foc) tnhHot(TNH.foc, false, 'foc'); for (const it of TNH.items) { const on = it.el.isConnected && tnhVis(it.el); for (const n of [it.n, ...(it.nodes || [])]) if (n) n.style.visibility = on ? '' : 'hidden'; if (on) it.lay(); } TNH.raf = requestAnimationFrame(tick); }; TNH.raf = requestAnimationFrame(tick); } }
   // the handles show while the pointer is over the page (not over our cards and bars), and while one is being dragged
   document.addEventListener('pointermove', (e) => { const over = !e.composedPath().some(ours) || (TNH.layer && e.composedPath().includes(TNH.layer)); if (over !== TNH.show) { TNH.show = over; TNH.layer?.classList.toggle('show', over); } }, true);
@@ -4550,7 +4556,7 @@
   for (const type of ['keypress', 'keyup']) window.addEventListener(type, (e) => { if (!slKeyTook || e.code !== slKeyTook) return; if (type === 'keyup') slKeyTook = ''; e.preventDefault(); e.stopImmediatePropagation(); }, true);
   // Esc closes Stardust when nothing else took it (a card, a menu, the Ask bar, a comparison, a dialog close first, each in its own handler);
   // on a board with a node selected it lets go of the node first
-  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.__slTook || e.defaultPrevented || !slKeyFree(e)) return; if (CV.on && BD.sel) { e.preventDefault(); bdSelect(null); return; } e.preventDefault(); track('key', { key: 'esc' }); toggle(); });
+  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.__slTook || e.defaultPrevented || !slKeyFree(e)) return; if (CV.on && BD.sel) { e.preventDefault(); bdSelect(null); return; } e.preventDefault(); if (NEXT && nxEsc()) return; track('key', { key: 'esc' }); toggle(); });
   window.__slKeys = Object.keys(slKeys); // for tests
   function toggle() { S.visible = !S.visible; if (S.visible && forwardedOut) showBar(); track(S.visible ? 'open' : 'close'); host.style.display = S.visible ? '' : 'none'; hl.style.display = 'none'; if (!S.visible) closeMenu(); render(); if (BR) window.postMessage({ __sl: 'shown', on: S.visible }, '*'); }
 
@@ -5466,7 +5472,7 @@
 .sl-fd .none{color:var(--fd-mut)}
 .sl-fd h5,.sl-fd p,.sl-fd li,.sl-fd b,.sl-fd em,.sl-fd u,.sl-fd span,.sl-fd button,.sl-fd label{font-family:inherit;letter-spacing:normal;text-transform:none;text-align:left}.sl-fd h5{line-height:1.3}
 .sl-fd p,.sl-fd li{font-size:12px;line-height:1.4;margin:0}.sl-fd .last p{margin:0 0 4px}.sl-fd p.css{font-size:10px;margin:4px 0 0}`;
-  const CV_PAGE_CSS = `html:not(.sl-nx-pg) body.sl-cv > main > :not(.sl-cv-stage),html:not(.sl-nx-pg) body.sl-cv > header,html:not(.sl-nx-pg) body.sl-cv > footer{display:none!important}
+  const CV_PAGE_CSS = `:where(html:not(.sl-nx-pg)) body.sl-cv > main > :not(.sl-cv-stage),:where(html:not(.sl-nx-pg)) body.sl-cv > header,:where(html:not(.sl-nx-pg)) body.sl-cv > footer{display:none!important}
 html.sl-cv,body.sl-cv{overflow:hidden!important;overscroll-behavior:none!important}
 body.sl-cv > main{display:block!important;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;min-height:0!important;background:none!important;transform:none!important}
 body.sl-cv > main > .sl-cv-stage{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
@@ -6659,7 +6665,7 @@ ${FD_CSS}
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
-    const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : 'Open in a tab'),
+    const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : NEXT && CV.page ? 'Open at full size' : 'Open in a tab'),
       review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
@@ -7117,7 +7123,7 @@ ${FD_CSS}
   const CMP_SEL = ['#onetrust-consent-sdk', '#onetrust-banner-sdk', '#onetrust-pc-sdk', '.onetrust-pc-dark-filter', '#CybotCookiebotDialog', '#CybotCookiebotDialogBodyUnderlay', '#didomi-host', '#truste-consent-track', '#truste-consent-content', '.truste_overlay', '.truste_box_overlay', '#usercentrics-root', '#usercentrics-cmp-ui', '#qc-cmp2-container', '.osano-cm-window', '.osano-cm-dialog', '.cky-consent-container', '.cky-overlay', '#iubenda-cs-banner', '[id^="sp_message_container"]', '#lanyard_root', '#termly-code-snippet-support', '.axeptio_overlay', '#axeptio_overlay', '#cookiescript_injected', '#cookiescript_injected_wrapper', '#cmpwrapper', '#cmpbox', '#cmpbox2', '#ketch-consent-banner', '#ketch-preferences', '.cc-window', '#cookie-law-info-bar', '#BorlabsCookieBox'].join(',');
   const CMP_LOCK = ['ot-overflow-hidden', 'didomi-popup-open', 'cky-modal-open', 'qc-cmp-ui-showing', 'sp-message-open', 'iubenda-cs-visible', 'osano-cm-dialog--open', 'axeptio-noscroll', 'termly-styles-no-scroll'];
   function cvNoConsent() { if (document.getElementById('sl-cv-nocmp')) return; const st = document.createElement('style'); st.id = 'sl-cv-nocmp'; st.textContent = `${CMP_SEL}{display:none!important}`; document.head.append(st);
-    const sweep = () => { if (!NEXT) document.querySelectorAll(CMP_SEL).forEach((n) => n.remove()); for (const n of [document.documentElement, document.body]) { const cs = CMP_LOCK.filter((c) => n.classList.contains(c)); const ov = n.style.overflow === 'hidden' && !WALL.el; if (NEXT && (cs.length || ov)) (cvNoConsent.locks ||= []).push([n, cs, ov]); if (cs.length) n.classList.remove(...CMP_LOCK); if (ov) n.style.overflow = ''; } };
+    const sweep = () => { if (NEXT) return; document.querySelectorAll(CMP_SEL).forEach((n) => n.remove()); for (const n of [document.documentElement, document.body]) { if (CMP_LOCK.some((c) => n.classList.contains(c))) n.classList.remove(...CMP_LOCK); if (n.style.overflow === 'hidden' && !WALL.el) n.style.overflow = ''; } };
     sweep(); const mo = new MutationObserver(sweep); cvNoConsent.mo = mo; mo.observe(document.body, { childList: true }); for (const n of [document.documentElement, document.body]) mo.observe(n, { attributes: true, attributeFilter: ['class', 'style'] }); }
   // New blocks (GENERATION.md use cases 2 and 3). A new block's canvas (?sl-new-block) starts empty, with the request: what the block is for.
   // Stardust makes it whole (make_block: its CSS, its module, its contract, its sample content) as a change at the block's reach, carrying its
@@ -7875,6 +7881,79 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-entry img{display:block;max-width:100%;margin-top:6px;border-radius:6px}
 
     /* next: the toolbar */
+    /* ---- step 3: the toolbar (the section "next: the toolbar") ---- */
+    /* today's toolbar stays in the tree (its buttons are wired at the top level; a phone draws with it) and is not drawn */
+    :host([data-ui="next"]) .bar{display:none}
+    /* the pill (DESIGN.md, The Toolbar Pill): solid navy, 16 px rounded, 6 px padding, 40 px places with 19 px icons and 10 px
+       corners, centred 14 px above the bottom edge, in the room the open panel leaves (--nx-room, set by nxBarSync). It keeps its
+       navy in the navy theme and is white, see-through over a blur, in the light one */
+    :host([data-ui="next"]) .nx-bar{position:fixed;left:calc(50% - var(--nx-room,0px) / 2);bottom:14px;transform:translateX(-50%);box-sizing:border-box;display:flex;align-items:center;gap:2px;height:54px;padding:6px;border-radius:16px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:var(--nx-shadow);backdrop-filter:blur(24px);color:var(--nx-ink-2);font:400 12px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;pointer-events:auto;user-select:none;-webkit-user-select:none;zoom:var(--uz,1)}
+    :host([data-ui="next"].t-light) .nx-bar{background:rgba(255,255,255,.8);border-color:rgba(20,26,51,.12)}
+    :host([data-ui="next"]) .nx-bar.hidden{display:none}
+    :host([data-ui="next"]) .nx-bar.drag{box-shadow:var(--nx-shadow),0 12px 32px rgba(0,0,0,.3)}
+    /* a place: muted at rest, the hover ground under the pointer; lit, a square in the fill pair (white with a navy icon; inverted
+       in the light theme); drawn off at 38% where it cannot work, with the reason in its tooltip */
+    :host([data-ui="next"]) .nx-bar button[data-n]{all:unset;box-sizing:border-box;position:relative;flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;cursor:pointer;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-bar button[data-n][hidden]{display:none}
+    :host([data-ui="next"]) .nx-bar button[data-n] svg{display:block;width:19px;height:19px}
+    :host([data-ui="next"]) .nx-bar button[data-n="close"] svg{width:16px;height:16px}
+    :host([data-ui="next"]) .nx-bar button[data-n]:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-bar button[data-n]:is(.on,.open){background:var(--nx-fill);color:var(--nx-fill-ink)}
+    :host([data-ui="next"]) .nx-bar button[data-n][aria-disabled="true"],:host([data-ui="next"]) .nx-bar button[data-n][aria-disabled="true"]:hover{background:none;color:var(--nx-ink-2);opacity:.38;cursor:default}
+    :host([data-ui="next"]) .nx-bar button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    /* the mark: white on its deep tile in both themes; it is the handle the toolbar is dragged by. Its menu open: a ring in the
+       fill colour; while Stardust works: a softer ring, and the mark breathes */
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"],:host([data-ui="next"]) .nx-bar button[data-n="mark"]:is(:hover,.open,.on){background:#0d1330;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);cursor:grab;touch-action:none}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"] svg{width:24px;height:24px}
+    :host([data-ui="next"]) .nx-bar.drag button[data-n="mark"]{cursor:grabbing}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+    :host([data-ui="next"].t-light) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px rgba(20,26,51,.25)}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].open{box-shadow:0 0 0 2px var(--nx-fill)}
+    @keyframes nx-bar-busy{0%,100%{opacity:1}50%{opacity:.45}}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy svg{animation:nx-bar-busy 1.4s ease-in-out infinite}
+    /* Point and Use: one switch of two, on one ground */
+    :host([data-ui="next"]) .nx-bar-two{flex:none;display:flex;border-radius:10px;background:rgba(255,255,255,.07)}
+    :host([data-ui="next"].t-light) .nx-bar-two{background:#f3f4f8}
+    /* Versions: a dot when the page was edited since the version it came from */
+    :host([data-ui="next"]) .nx-bar button[data-n="versions"].dirty::after{content:"";position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px #151e42}
+    :host([data-ui="next"].t-light) .nx-bar button[data-n="versions"].dirty::after{box-shadow:0 0 0 2px #fff}
+    :host([data-ui="next"]) .nx-bar button[data-n="versions"].dirty.open::after{background:var(--nx-fill-ink);box-shadow:0 0 0 2px var(--nx-fill)}
+    /* the thin rules between the groups */
+    :host([data-ui="next"]) .nx-bar-rule{flex:none;width:1px;height:20px;margin:0 4px;background:var(--nx-line)}
+    /* the line of words: a slot of fixed width, so the toolbar never changes width when the words do; what does not fit is cut
+       (and stands whole in the tooltip); its bold words in the ink, a figure or a key in a small box; at most one small filled
+       button, inside the slot */
+    :host([data-ui="next"]) .nx-say{flex:none;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:268px;padding:0 4px}
+    :host([data-ui="next"]) .nx-say-w{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-say-w b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-say-w :is(.nx-fig,kbd){display:inline-block;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:12px;font-weight:600;line-height:18px;text-align:center;vertical-align:top}
+    :host([data-ui="next"]) .nx-say-w .nx-fig{margin-right:3px}
+    :host([data-ui="next"]) .nx-say-w kbd{margin:0 2px}
+    @keyframes nx-say-in{from{opacity:0}to{opacity:1}}
+    :host([data-ui="next"]) .nx-say-w.nx-say-new{animation:nx-say-in .12s ease-out both}
+    :host([data-ui="next"]) .nx-say-b{all:unset;box-sizing:border-box;flex:none;height:28px;padding:0 10px;border-radius:8px;background:var(--nx-fill);color:var(--nx-fill-ink);font-size:12px;font-weight:600;line-height:28px;cursor:pointer}
+    :host([data-ui="next"]) .nx-say-b[hidden]{display:none}
+    :host([data-ui="next"]) .nx-say-b:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    /* a narrow window, or little room beside the panel: the line folds away so the places still fit */
+    :host([data-ui="next"]) .nx-bar.nx-tight :is(.nx-say,.nx-bar-rule-say){display:none}
+    /* tucked to its mark (a wall's tile: a dot in the corner, as today) */
+    :host([data-ui="next"]) .nx-bar.mini > :not([data-n="mark"]){display:none}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini{left:12px;bottom:12px;transform:none;width:14px;height:14px;padding:0;border-radius:50%}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini button[data-n="mark"]{width:14px;height:14px;border-radius:50%;background:none;box-shadow:none;cursor:pointer}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini button[data-n="mark"] svg{display:none}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-say-w.nx-say-new,:host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy svg{animation:none}}
+    /* what is docked sits over the ask and is as wide as it: no notch points down at a place (the place that opened it is lit) */
+    :host([data-ui="next"]) :is(.menu,.gal,.start,.card.docked).notched::after{display:none}
+    /* the key to the toolbar, drawn as a menu: five questions, each with the places that answer it */
+    :host([data-ui="next"]) .menu:has(.nx-key){padding:4px 16px 14px}
+    :host([data-ui="next"]) .nx-key{font-size:13px;line-height:19px;color:var(--nx-ink-2);white-space:normal;outline:none}
+    :host([data-ui="next"]) .nx-key-q{margin:12px 0 5px;font-size:12px;line-height:16px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-key ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+    :host([data-ui="next"]) .nx-key li{display:grid;grid-template-columns:16px 1fr;column-gap:10px}
+    :host([data-ui="next"]) .nx-key li b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-key-ic{display:grid;place-items:center;width:16px;height:19px;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-key-ic svg{width:15px;height:15px}
+    :host([data-ui="next"]) .nx-key kbd{padding:2px 5px;margin-left:2px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:11px;font-weight:600}
 
     /* next: width */
     /* the page at another width: a dim ground over the page, the frame in the middle of the room the panel leaves (--nx-room, the toolbar's), its name above it as a frame's is on a board. The ground, the name and the frame's edge are the board's: they do not change with the theme */
@@ -7936,6 +8015,61 @@ ${FD_CSS}
     @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-line-pulse{animation:none}}
 
     /* next: by hand */
+    /* the sliders in the card, under a hairline below the answer. A row: the label (82 px; it scrubs when dragged), a 2 px track with
+       a 12 px knob, the value in bold with its start value in grey before it once moved. The value is a field: it reads as words
+       until the pointer is on it or the cursor in it. ◇ (a token of the site) shows with the pointer on the row, and while one is tied */
+    :host([data-ui="next"]) .nx-tn{margin:10px 4px 0 0;padding-top:7px;border-top:1px solid var(--nx-line)}
+    :host([data-ui="next"]) :is(.nx-card-head,.nx-live-row)+.nx-tn{margin-top:6px}
+    :host([data-ui="next"]) .nx-tnf{display:grid;grid-template-columns:82px minmax(40px,1fr) auto;align-items:center;column-gap:10px;min-height:28px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-tnf.words{grid-template-columns:82px minmax(0,1fr)}
+    :host([data-ui="next"]) .nx-tnf>label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:none}
+    :host([data-ui="next"]) .nx-tnf>label.grip{cursor:ew-resize}
+    :host([data-ui="next"]) .nx-tnf:is(.hot,:hover,:focus-within)>label{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-tnf .tns{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:none;cursor:pointer;--p:0%}
+    :host([data-ui="next"]) .nx-tnf .tns::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:linear-gradient(to right,var(--nx-ink-2) var(--p),var(--nx-line-2) var(--p))}
+    :host([data-ui="next"]) .nx-tnf .tns::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px var(--nx-ground)}
+    :host([data-ui="next"]) .nx-tnf .tns::-moz-range-track{height:2px;border-radius:1px;background:var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-tnf .tns::-moz-range-progress{height:2px;border-radius:1px;background:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-tnf .tns::-moz-range-thumb{width:12px;height:12px;border:none;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px var(--nx-ground)}
+    :host([data-ui="next"]) .nx-tnv{display:inline-flex;align-items:center;justify-content:flex-end;min-width:92px;color:var(--nx-ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+    :host([data-ui="next"]) .nx-tn-from{margin-right:2px;color:var(--nx-ink-3);font-weight:400}
+    :host([data-ui="next"]) .nx-tn-from:empty{display:none}
+    :host([data-ui="next"]) .nx-tnf .ein{all:unset;box-sizing:border-box;min-width:14px;height:22px;padding:0 4px;color:var(--nx-ink);font:inherit;font-variant-numeric:tabular-nums;text-align:right;cursor:text}
+    :host([data-ui="next"]) .nx-tnf .ein:hover{box-shadow:inset 0 0 0 1px var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-tnf .ein:focus{background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-focus)}
+    :host([data-ui="next"]) .nx-tnf .ein:focus-visible{outline:none}
+    :host([data-ui="next"]) .nx-tnf .ein[readonly]{cursor:default}
+    :host([data-ui="next"]) .nx-tnf .tnu{margin-left:-2px;padding-right:4px}
+    :host([data-ui="next"]) .nx-tnf .tnu:empty{display:none}
+    :host([data-ui="next"]) .nx-tnf .etok{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:3px;max-width:104px;height:22px;margin-right:2px;padding:0 4px;border-radius:5px;color:var(--nx-ink-3);font-weight:400;cursor:pointer;visibility:hidden}
+    :host([data-ui="next"]) .nx-tnf:is(:hover,:focus-within) .etok,:host([data-ui="next"]) .nx-tnf .etok.on{visibility:visible}
+    :host([data-ui="next"]) .nx-tnf .etok:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-tnf .etok.on{color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-tn-tok{overflow:hidden;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-tn-tok:empty{display:none}
+    :host([data-ui="next"]) .nx-tnf.off :is(.tns,.ein,.tnu){opacity:.45}
+    /* a colour: a 12 px disc and its value, the start value at the end */
+    :host([data-ui="next"]) .nx-tnk{display:flex;align-items:center;gap:6px;min-width:0;color:var(--nx-ink);font-weight:600}
+    :host([data-ui="next"]) .nx-tnf .tsw{all:unset;box-sizing:border-box;flex:none;width:12px;height:12px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px var(--nx-line-2);cursor:pointer}
+    :host([data-ui="next"]) .nx-tnf .tsw::-webkit-color-swatch-wrapper{padding:0}
+    :host([data-ui="next"]) .nx-tnf .tsw::-webkit-color-swatch{border:none}
+    :host([data-ui="next"]) .nx-tnf .tsw::-moz-color-swatch{border:none}
+    :host([data-ui="next"]) .nx-tnk .ein{text-align:left}
+    :host([data-ui="next"]) .nx-tnf.color .nx-tnv{min-width:0}
+    /* words: the words themselves, in the row's width */
+    :host([data-ui="next"]) .nx-tnw{display:flex;min-width:0;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-tnw .ein{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
+    /* a picture's line in the answer: the one it was and the one it is, 84 by 52, square as the site's own things are */
+    :host([data-ui="next"]) .nx-pics{display:flex;align-items:center;gap:8px;margin:6px 0 5px}
+    :host([data-ui="next"]) .nx-pics img{flex:none;width:84px;height:52px;object-fit:cover;background:var(--nx-box);box-shadow:0 0 0 1px var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-pics-to{display:inline-grid;color:var(--nx-ink-3)}
+    :host([data-ui="next"]) .nx-pics-to svg{width:12px;height:12px}
+    :host([data-ui="next"]) .nx-answer.off .nx-pics{opacity:.55}
+    /* the card's twin with words after the part's name ("words changed"): the words give way before the name does */
+    :host([data-ui="next"]) .nx-twin>.nx-tag-w{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-twin:has(>.nx-tag-w)>b{flex:none}
+    /* the weight's handle on the part: "B" as bold as what it sets */
+    :host([data-ui="next"]) .tnh .chip.nx-w{font-weight:800}
 
     /* next: the quick edit */
 
@@ -8279,8 +8413,11 @@ ${FD_CSS}
   // the comment whose card is open in the column (cards are drawn only while Select or Comments is on; a docked card keeps its own composer)
   const nxAskOpen = () => { if (!NX.panel?.open || !S.open || !S.exp.has(S.open)) return null; const t = S.threads.find((x) => x.id === S.open); const c = t && !isDock(t) ? cardNodes.get(t.id)?.el : null; return c && c.isConnected && c.classList.contains('nx-card') && c.classList.contains('open') ? t : null; };
   // where the ask is: nowhere when Stardust is hidden, its toolbar is off or the window is a wall's tile; at the part when a part is
-  // chosen; in the open card; nowhere while a menu, the references or a start card is docked on the toolbar; else above the toolbar
-  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if ($('.startwrap > *')) return null; if (NX.panel?.open) return 'bar'; if (S.menu || S.gal) return null; return 'bar'; }
+  // chosen; in the open card; nowhere under a start card while the panel is open and no card is (the card's rule), under the
+  // sign-in gate's card, or under the older redesign's docked card (it has its own field); else above the toolbar, or in the
+  // panel's foot (a menu, the references or a start card is docked over the ask above the toolbar: nxDockBox, the section "next:
+  // the toolbar")
+  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if ($('.startwrap > *') && (NX.panel?.open || gated || $('.startwrap > .card.docked'))) return null; return 'bar'; }
   // what is attached to a holder (a comment, XC, XB): files and references, in the order they were attached
   const nxAskHolder = (at, t) => (at === 'part' ? XC : at === 'panel' ? t : XB);
   const nxAskRefs = (h) => (S.attach[h?.id] || []).map((id) => S.board.find((r) => r.id === id) || S.incoming[id] || S.files?.[id]).filter(Boolean);
@@ -8487,6 +8624,7 @@ ${FD_CSS}
     if (at === 'panel' && CV.on && S.working[x.t.id] && BD.asked.has(x.t.id)) { bdStop(x.t.id); return; }
     if (at === 'bar') { const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; } }
     if (A.busy) return;
+    { const r = nxSeam('askSend', at, x); if (r !== undefined) return r; }
     if (at === 'part') return nxAskGo();
     if (at === 'panel') { const t = x.t; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; } const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
       const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (v && nxAskQ(at, t) && askTyped(v)) { empty(); x.draw(); return; }
@@ -8597,6 +8735,8 @@ ${FD_CSS}
   // sent from a part: the part becomes a comment and the words its first request. It waits while a file is still being read. A
   // comment that could not be saved keeps the words: nxAskBack
   async function nxAskGo() { const v = XR.card?._nx?.ta.value.trim(); const refs = [...(S.attach[XC.id] || [])]; if ((!v && !refs.length) || !XR.level?.el) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
+    /* (next-02b-card: the part's card works: the request waits, as one typed in the panel does) */
+    if (NX.ask.has && S.working[NX.ask.has.id] && S.threads.includes(NX.ask.has)) return nxAskWaits(v, refs);
     const t = NX.ask.has ? nxAskHas(true) : await nxAskThread(); if (!t) return; nxPanelOpen('sent'); track('nx-ask', { at: 'part', sent: true, files: refs.length, form: null }); try { await reply(t, v, refs); } finally { nxAskBack(t, v, refs); } }
   // A comment that could not be saved keeps the words (the toast says why). Sent from a part or in a card they leave the ask at once;
   // when the comment is still a draft with no request of the person's once reply is back, they are in the ask of its card again, with
@@ -8694,6 +8834,8 @@ ${FD_CSS}
     NX.more = null;
     NX.confirm = null;
     Q.menu = false;
+    /* (the list by day is left: opened again, the panel shows its cards) */
+    Q.day = false;
     dropDrafts();
     render();
     nxPanelFit();
@@ -8773,23 +8915,51 @@ ${FD_CSS}
     const more = o !== null && typeof o === 'object' ? { text: o.text, refs: o.refs, again: o.again } : {};
     return nxTell(t, { failed: o?.failed ?? o, ...more }, 6000);
   }
-  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup (its tags taken out,
-  // and what the markup had to escape read back as written: the toast escapes its own words)
+  // next-03a-toolbar: the toolbar's passing line: what just happened, as markup (who writes it escapes its own words), for ms
+  // (4 s when none is given), then the line below it comes back. Where the line cannot be read (Stardust's toolbar switched off
+  // or tucked to its mark, its line folded away in a narrow window, the switch off) the words are today's toast. The section
+  // "next: the toolbar"
   function nxBarSay(html, ms) {
-    const words = String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-    if (words) toast(words, ms);
+    const B = NX.bar;
+    const words = String(html ?? '').trim();
+    if (!words) return;
+    /* (where the line cannot be read, and while a state stands on it: the words are not lost) */
+    if (!nxBarReads() || B.stand.size) {
+      toast(nxBarText(words), ms);
+      return;
+    }
+    const stay = ms > 0 ? ms : 4000;
+    clearTimeout(B.sayT);
+    B.said = { html: words, until: Date.now() + stay };
+    B.sayT = setTimeout(() => {
+      B.said = null;
+      nxWords();
+    }, stay);
+    track('says', { text: nxBarText(words).slice(0, 300), kind: 'passing' });
+    nxWords();
   }
-  // owner: next-03a-toolbar (a standing state on the toolbar's line: o is { html, button }; next-11a-saving gives it the real states).
-  // Meanwhile: a toast, once for each key; its button is not drawn
+  // next-03a-toolbar: a set-up state stands on the toolbar's line until it is put right: o is { html, button, run, tip } (button:
+  // the label of the one small button, run what it does; or button: { label, run }; tip: the tooltip's words). Set again under the
+  // same key, it is drawn again. With several keys the first set shows (next-11a-saving gives the real states and their order).
+  // Where the line cannot be read it is said once, as a toast
   function nxBarStand(key, o) {
-    const stood = NX.stood || (NX.stood = new Set());
-    if (stood.has(key)) return;
-    stood.add(key);
-    nxBarSay(o?.html, 6000);
+    const B = NX.bar;
+    if (!key) return;
+    const b = o?.button;
+    const st = { html: String(o?.html ?? '').trim(), button: typeof b === 'string' ? b : b?.label || '', run: o?.run || b?.run || null, tip: o?.tip || '' };
+    if (!st.html) {
+      nxBarStandOff(key);
+      return;
+    }
+    const was = B.stand.get(key);
+    B.stand.set(key, st);
+    if (!was || was.html !== st.html) track('says', { text: nxBarText(st.html).slice(0, 300), kind: 'standing', key: String(key) });
+    if (!was && !nxBarReads()) toast(nxBarText(st.html), 6000, st.button && st.run ? { label: st.button, run: st.run } : null);
+    nxWords();
   }
-  // owner: next-03a-toolbar. Meanwhile: the key is forgotten, so its state is said again the next time it stands
+  // next-03a-toolbar: the state under that key no longer stands
   function nxBarStandOff(key) {
-    NX.stood?.delete(key);
+    if (NX.bar.stand.delete(key)) nxWords();
   }
   // next-06b-board-cards: the note beside a control: a refusal said where it was met, in words, never a toast (the section
   // "next: the boards' conversation"). el: the control that was pressed (in the page or in Stardust; none: over the toolbar).
@@ -8848,7 +9018,7 @@ ${FD_CSS}
   // it shows again. It moves neither the address nor the scroll (nxStepIn does). True when a board was taken down; on a block's
   // or the design system's board: today's link back, a load
   function nxBoardLeave() {
-    return nxLeave();
+    return nxBoardDown();
   }
   // next-06b-board-cards: what is not saved yet on the open page, with no call: its changes that are on and in no saved
   // version, each { id, threadId, kind: 'change', on (the page's node), page, title, part, at, thread } (a new page's thread is
@@ -9007,6 +9177,8 @@ ${FD_CSS}
   }
   // an own card closed by its cross: what it held goes with it
   function nxOwnDrop(t) {
+    /* (a question that waits in it: the words of its request go back to the ask with no card) */
+    nxQuestionBack(t.id);
     if (NX.q[t.id]) xrQuestionClose();
     for (const m of [NX.q, NX.held, NX.said, NX.told, NX.fail, NX.live]) delete m[t.id];
     t.entries = [];
@@ -9025,7 +9197,7 @@ ${FD_CSS}
   // The number: the card's place among the page's own request cards, oldest first. A card has it from its first request; a card of
   // usage data alone has none. It is worked out, never stored: deleting a card renumbers the later ones, as today's pins do
   function nxNumber(t) {
-    const counts = (x) => !x.draft && !isDock(x) && x.kind !== 'issue' && !x.resolved && nxAsked(x);
+    const counts = (x) => !x.draft && !isDock(x) && x.kind !== 'issue' && !x.resolved && (nxAsked(x) || nxHandCard(x));
     /* (the seam 'number': a piece whose cards are numbered among the parts' answers for the whole sequence) */
     const seq = nxSeam('number', t, counts);
     if (seq !== undefined) return seq;
@@ -9117,6 +9289,7 @@ ${FD_CSS}
     if (k === 'question') return 'waiting for you';
     if (k === 'failure') return 'did not go';
     if (k === 'finding') return '1 found';
+    if (nxHandWord(t)) return nxHandWord(t);
     return '';
   }
   // The tag: the number in a disc, the part's icon (a spinner while its card works), its name, then a word for its state. One
@@ -9187,9 +9360,7 @@ ${FD_CSS}
         out.push(line);
       }
     }
-    for (const x of t.entries) {
-      if (x.tuners?.length && tnProposal(t, x) === e.proposal) out.push(...(x.tuned?.length ? x.tuned : tnLines(x)));
-    }
+    nxCardValues(t, e, out);
     return out;
   }
   // Stardust's plain words: an answer with no change, that is not a line of the check, of the work or of what was assumed
@@ -9235,6 +9406,7 @@ ${FD_CSS}
     const lines = e ? nxLines(t, e) : [];
     const A = { e, off: !!e && !on, did: e?.did ? String(e.did) : '', lines: lines.slice(0, 4), more: Math.max(0, lines.length - 4), note: e ? String(e.text || '') : '', plain, grey: '' };
     A.grey = nxGrey(t, A);
+    nxHandAnswer(t, A);
     return A;
   }
   function nxAnswer(t, A = nxAnswerOf(t)) {
@@ -9244,14 +9416,13 @@ ${FD_CSS}
     if (A.more) rows.push(`<p class="nx-val nx-more">and ${A.more} more</p>`);
     if (A.note) rows.push(`<p class="${A.did || A.lines.length ? 'nx-note' : 'nx-plain'}">${esc(A.note)}</p>`);
     if (A.plain) rows.push(`<p class="nx-plain">${esc(A.plain)}</p>`);
+    if (A.pics) rows.push(A.pics);
     if (A.grey) rows.push(`<p class="nx-grey">${esc(A.grey)}</p>`);
     return rows.length ? `<div class="nx-answer${A.off ? ' off' : ''}">${rows.join('')}</div>` : '';
   }
-  // the sliders of the answer's change, as today's (tnHtml); step 4 rebuilds them
-  function nxSliders(t, A) {
-    /* (none while the card shows its part as it was: a slider moved then would change a page that says "as it was") */
-    if (!A.e || A.off || NX.cmp === t.id) return '';
-    return t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === A.e.proposal).map((x) => tnHtml(t, x)).join('');
+  // the sliders of the card: its rows (the section "next: by hand"), which also says when a card has none
+  function nxSliders(t) {
+    return nxTunersHtml(t);
   }
   // a result a card was told (nxTell: an add-on's, a tool's): what was done, its lines, a sentence. Kept in the overlay only
   function nxTold(t) {
@@ -9328,7 +9499,7 @@ ${FD_CSS}
   // The work of a card's latest answer: how long it took (from the request's time to the answer's), and its steps: the ones seen in
   // this tab, the earlier changes of the card, what the check tied to tokens, a look at the result, the lines of earlier checks, why
   function nxWorkOf(t) {
-    const told = (e) => e.author === 'stardust' && (!!e.proposal || nxPlain(e));
+    const told = (e) => e.author === 'stardust' && !nxHandHolder(e) && (!!e.proposal || nxPlain(e));
     const ans = [...t.entries].reverse().find(told);
     if (!ans) return null;
     const at = t.entries.indexOf(ans);
@@ -9425,7 +9596,7 @@ ${FD_CSS}
     const tog = t.own ? '' : t.entries.map((e) => (e.proposal ? '' : hookHtml('toggle', t, e))).join('');
     const mark = n ? `<i class="nx-n quiet">${n}</i>` : `<span class="nx-tag-ic">${nxPart(t).icon}</span>`;
     const waits = (NX.wait[t.id] || []).length;
-    const counts = [reqs ? `${reqs} request${reqs === 1 ? '' : 's'}` : '', waits ? `${waits} waiting` : ''].filter(Boolean).join(' · ');
+    const counts = [nxHandCount(t, reqs), waits ? `${waits} waiting` : ''].filter(Boolean).join(' · ');
     const count = counts ? `<span class="nx-fold-count">${esc(counts)}</span>` : '';
     const word = nxWord(t);
     const state = word ? `<span class="nx-fold-word"> · ${esc(word)}</span>` : '';
@@ -9449,7 +9620,7 @@ ${FD_CSS}
     const undoB = undo ? `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || nxRedoable(t) ? 'Redo' : 'Undo'}</button>` : '';
     // the last piece of the head: a comment's card has the small "more" (Done with this, Delete); a card of the overlay's own has a cross
     const opened = NX.more === t.id;
-    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
+    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft || nxDoneOff(t) ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
     const more = t.own
       ? `<button type="button" class="nx-ic nx-card-x" data-nx="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>`
       : `<button type="button" class="nx-ic nx-more${opened ? ' on' : ''}" data-nx="more" aria-label="More" aria-haspopup="menu" aria-expanded="${opened}">${bdSvg('more')}</button>${menu}`;
@@ -9470,6 +9641,8 @@ ${FD_CSS}
     if (!t || isDock(t)) return false;
     NX.more = null;
     NX.confirm = null;
+    /* (the list by day gives way to the card that opens) */
+    NX.panel.day = false;
     if (t.own) {
       /* (a card of the overlay's own: no comment is open then, and no part is selected) */
       S.exp.clear();
@@ -9534,6 +9707,20 @@ ${FD_CSS}
     ckHide();
     reply(t, `Fix what the check found: ${f}`);
   }
+  // the cursor put on a button of a card, after a press that took the pressed button away (it would fall to the page)
+  function nxCursor(t, what) {
+    const b = cardNodes.get(t.id)?.el.querySelector(`[data-nx="${what}"]`);
+    if (b) b.focus({ preventScroll: true });
+    return !!b;
+  }
+  // the cursor put on an open card itself (after a row of the list by day opened it): Tab goes on to its buttons
+  function nxCursorCard(t) {
+    const c = cardNodes.get(t.id)?.el;
+    if (!c?.classList.contains('open')) return false;
+    c.tabIndex = -1;
+    c.focus({ preventScroll: true });
+    return true;
+  }
   // a button of a card, or of the report at a part
   function nxCardAct(t, what, b = null) {
     if (what !== 'more' && NX.more) NX.more = null;
@@ -9559,12 +9746,18 @@ ${FD_CSS}
     else if (what === 'delete') {
       NX.confirm = t.id;
       render();
+      /* (the pressed button went with the menu: the cursor is on Cancel) */
+      nxCursor(t, 'cancel');
     } else if (what === 'cancel') {
       NX.confirm = null;
       render();
+      /* (and back on "more", where Delete was reached from) */
+      nxCursor(t, 'more');
     } else if (what === 'yes') {
       NX.confirm = null;
       if (NX.cmp === t.id) nxCompareEnd();
+      /* (a question that waits in the card goes with it: the person said Delete) */
+      if (NX.q[t.id]) xrQuestionClose();
       track('card', { deleted: true });
       deleteThread(t);
     } else if (what === 'drop') nxOwnDrop(t);
@@ -9715,6 +9908,8 @@ ${FD_CSS}
       if (t.resolved) return;
       Q.day = false;
       nxOpen(t);
+      /* (the row is gone: the cursor is on the card it opened) */
+      nxCursorCard(t);
     };
     Q.days.onclick = dayRow;
     Q.days.onkeydown = (e) => {
@@ -9930,9 +10125,15 @@ ${FD_CSS}
     const taste = !real && !from && !anchor;
     if (taste && !NX.panel.open) {
       NX.taste = { q, pick };
+      /* (not seen yet: the mark memAsk set for this tab is taken off, so that the question comes again when the page is loaded
+         again before the panel was opened; nxTasteAsk sets it once the question is shown) */
+      nxTasteMark(q, false);
       return;
     }
     nxAskAsked(anchor);
+    /* (a question that waits in another card gives way to this one: the words of its request go back to the ask of its card) */
+    const gave = Object.keys(NX.q).filter((k) => k !== (real ? real.id : taste ? 'taste' : 'page'));
+    gave.forEach((k) => nxQuestionBack(k));
     xrQuestionClose();
     const t = real || nxOwn(taste ? 'taste' : 'page');
     const key = t.id;
@@ -9943,6 +10144,7 @@ ${FD_CSS}
     NX.q[key] = mine;
     delete NX.fail[key];
     XR.q = {
+      key,
       remove: () => {
         if (NX.q[key] === mine) delete NX.q[key];
         nxOwnTidy();
@@ -9985,7 +10187,63 @@ ${FD_CSS}
     track('ask', { skipped: Q.q.key });
     xrQuestionClose();
     if (!t.own && Q.refs.length && !(S.attach[t.id] || []).length) S.attach[t.id] = [...Q.refs];
+    /* (an ask that already holds other words keeps them: the request's words go after them, nxWordsKeep) */
+    nxWordsKeep(t, Q.words);
     nxAskPut(t, Q.words);
+  }
+  // A comment's first request is the one a question is asked for, so the comment is still a draft with nothing in it while its
+  // question waits: it is kept all the same (dropDrafts' seam), with the question and the request's words in its card, whatever
+  // folds the card, closes the panel or chooses another part; and while the answer just given is on its way (NX.held)
+  function nxDraftKept(t) {
+    return !!NX.q[t.id] || !!NX.held[t.id];
+  }
+  // The words of a request that was not sent on are kept where the person can send them again: in the ask of its card (the card's
+  // own field), or in the ask with no card when the card is gone or is the overlay's own; after what is typed there already, on
+  // a line of their own. Its files go back with them
+  function nxWordsKeep(t, words, refs = []) {
+    const A = NX.ask;
+    const text = String(words || '').trim();
+    const mine = !!t && !t.own && S.threads.includes(t);
+    const box = mine ? cardNodes.get(t.id)?.el.querySelector('.reply textarea') : null;
+    const to = box ? t.id : XB.id;
+    if (refs.length && !(S.attach[to] || []).length) S.attach[to] = [...refs];
+    if (!text) return;
+    const had = (box ? box.value : A.typed.bar).trim();
+    if (had.includes(text)) return;
+    const all = had ? `${had}\n${text}` : text;
+    if (box) {
+      box.value = all;
+      return;
+    }
+    A.typed.bar = all;
+    const x = A.el?._nx;
+    if (A.at !== 'bar' || !x || x.ta.readOnly || x.ta.value === all) return;
+    x.ta.value = all;
+    x.grow();
+    x.draw();
+  }
+  // a question closed with no answer and no Skip (another question took its place, its card was closed, its comment is gone): the
+  // words of its request are kept (nxWordsKeep). True when there was one
+  function nxQuestionBack(key) {
+    const Q = NX.q[key];
+    if (!Q) return false;
+    nxWordsKeep(S.threads.find((t) => t.id === key) || null, Q.words, Q.refs);
+    return true;
+  }
+  // at every draw: a question whose comment is gone from under it (deleted from elsewhere, the page's comments read again) is
+  // closed, so that nothing waits unseen and holds the taste question and the first-time card back; its words are in the ask with
+  // no card. (Not through xrQuestionClose: its remove() draws, and this runs inside a draw)
+  function nxQuestionGone() {
+    for (const key of Object.keys(NX.q)) {
+      if (key === 'page' || key === 'taste' || S.threads.some((t) => t.id === key)) continue;
+      nxQuestionBack(key);
+      delete NX.q[key];
+      delete NX.held[key];
+      if (XR.q?.key !== key) continue;
+      XR.q = null;
+      XR.qPick = null;
+      nxAskTick();
+    }
   }
   // words put in the ask of a card (its own field, which the panel's foot reads), or in the ask with no card, when it is empty;
   // the cursor goes there
@@ -10055,8 +10313,14 @@ ${FD_CSS}
   }
   // Done with this: the card leaves the list (thread/resolve, after what is live in another tool is kept, as today's Resolve); its
   // changes stay on the page and its part wears no number. The list by day keeps it, with "Bring back"
+  // "Done with this" is off while the card works or has requests waiting: what is on its way would land on a card nobody sees
+  function nxDoneOff(t) {
+    return !!S.working[t.id] || !!(NX.wait[t.id] || []).length;
+  }
   async function nxDone(t, on = true) {
     if (!t || t.own || t.draft) return false;
+    /* (nor in the moment between a waiting request taken off the list and its work begun: NX.drain) */
+    if (on && (nxDoneOff(t) || NX.drain.has(t.id))) return false;
     if (NX.cmp === t.id) nxCompareEnd();
     await keepLive(t.id);
     if (forwardedOut) return false;
@@ -10084,6 +10348,17 @@ ${FD_CSS}
     render();
     return true;
   }
+  // A request sent from the ask at a part whose card works (the panel closed meanwhile, the part chosen again) waits as well: the
+  // card takes it (nxAskHas), the panel opens since a request was sent, and the card is the open one, with the request over the ask
+  function nxAskWaits(text, refs = []) {
+    const t = nxAskHas(true);
+    if (!t) return false;
+    delete S.attach[t.id];
+    delete S.strip[t.id];
+    nxPanelOpen('sent');
+    nxOpen(t);
+    return nxWaitAdd(t, text, refs);
+  }
   // The first request that waits for a card is sent, once nothing is at work on the card; the next when that one ends. They stay
   // waiting while the card holds a failure or a question: the person settles that first
   function nxDrain(t) {
@@ -10094,6 +10369,8 @@ ${FD_CSS}
       return false;
     }
     if (S.working[t.id] || NX.drain.has(t.id) || nxBusy(t) || NX.q[t.id] || nxFailOf(t)) return false;
+    /* (a card that is done with, from elsewhere: its requests stay waiting until it is brought back) */
+    if (t.resolved) return false;
     const w = list.shift();
     if (!list.length) delete NX.wait[t.id];
     NX.drain.add(t.id);
@@ -10567,7 +10844,17 @@ ${FD_CSS}
   // render's part: today's column is emptied, the list, the panel and the marks are drawn, then what render does after its cards
   // (the handles, the reach's outline, the add-ons' marks), and last what the other pieces add to every draw (the seam "drawn")
   // the taste question joins the list (from the draw: the state only, the draw in hand shows it)
+  // the mark that says a taste question was asked in this tab (memAsk's own, sl:tq:<key>): off while the question is kept unseen
+  function nxTasteMark(q, on) {
+    try {
+      if (on) sessionStorage.setItem(`sl:tq:${q.key}`, '1');
+      else sessionStorage.removeItem(`sl:tq:${q.key}`);
+    } catch {
+      /* (no storage: the question is asked once for each page view, as today) */
+    }
+  }
   function nxTasteAsk({ q, pick }) {
+    nxTasteMark(q, true);
     const t = nxOwn('taste');
     const mine = { q, at: Date.now(), words: '', refs: [] };
     NX.q.taste = mine;
@@ -10604,6 +10891,8 @@ ${FD_CSS}
     if (NX.ownOpen && (!NX.own[NX.ownOpen] || (S.open && S.exp.has(S.open)))) NX.ownOpen = null;
     if (NX.more && !nxIsOpen(S.threads.find((t) => t.id === NX.more))) NX.more = null;
     if (NX.confirm && !nxIsOpen(S.threads.find((t) => t.id === NX.confirm))) NX.confirm = null;
+    // a question whose comment is gone is closed, its words in the ask with no card
+    nxQuestionGone();
     // the taste question, kept until the panel is open and no other question waits
     if (NX.taste && NX.panel.open && !XR.q) {
       const held = NX.taste;
@@ -10658,6 +10947,8 @@ ${FD_CSS}
       delete NX.fail[t.id];
       delete NX.held[t.id];
       delete NX.told[t.id];
+      /* (a question that still waits in the card: another request was sent in its place, as words typed that answer nothing) */
+      if (NX.q[t.id]) xrQuestionClose();
       clearTimeout(NX.live[t.id]?.timer);
       delete NX.live[t.id];
       NX.more = null;
@@ -10665,6 +10956,8 @@ ${FD_CSS}
       NX.work[t.id] = { steps: [], t0: Date.now() };
       /* (the docked conversation is never in the panel: its request does not open it; nor does a request that waited, sent now
          by itself: the person sent it earlier, and may have closed the panel since) */
+      /* (the list by day gives way to the card that works; not for a request that waited, sent by itself) */
+      if (!opts?.review && !opts?.waited && !isDock(t)) NX.panel.day = false;
       if (!opts?.review && !opts?.waited && !isDock(t)) nxPanelOpen('sent');
     });
     // reply, a question about to be asked for a comment's first request: the question is drawn in that comment's card, with the
@@ -10725,11 +11018,14 @@ ${FD_CSS}
         /* (a list of the ask closed by this same key, by the listener before this one: nothing more closes) */
         if (e.defaultPrevented) return;
         if (NX.panel.menu || NX.more || NX.confirm) {
+          const asked = NX.confirm ? S.threads.find((t) => t.id === NX.confirm) : null;
           NX.panel.menu = false;
           NX.more = null;
           NX.confirm = null;
           took();
           render();
+          /* (Delete's question closed under the cursor: the cursor is back on "more") */
+          if (asked && !root.activeElement) nxCursor(asked, 'more');
         } else if (NX.ownOpen && NX.panel.open && !XR.card) {
           took();
           nxFold(NX.own[NX.ownOpen]);
@@ -10778,6 +11074,666 @@ ${FD_CSS}
   }
 
   /* ---------- next: the toolbar ---------- */
+  // Step 3 (docs/NEXT.md, "the toolbar"). The toolbar says where one is, what a click does and how the page is shown. It holds no
+  // input, never acts on a thing and keeps its width. It is a second element, .nx-bar, beside today's toolbar (which stays in the
+  // tree, not drawn: its buttons are wired at the top level, and a phone draws with it); `bar` names it while the switch is on, so
+  // what measures or marks the toolbar follows. Its places, in order: the mark (its menu: what is left of today's menu, and the key
+  // to the toolbar), the board (B) | Point and Use, one switch of two (V) | As it is used (D), Width | Changes (C), Versions | the
+  // line of words, with at most one small button | Close (Esc). A place that cannot work here is drawn off and says why in its
+  // tooltip. The line says one thing at a time, the first that holds: a set-up state that stands (nxBarStand), what just happened
+  // (nxBarSay, 4 s), a way of clicking or showing that is on, what is changed. A menu, the references or a start card is docked
+  // over the ask when the ask stands above the toolbar (nxDockBox), 460 px wide as the ask is.
+  // The state: el the toolbar, items its places by name, words and btn the line's two pieces, stand the standing states by key (the
+  // first set shows), said the passing line and sayT its clock, line what is drawn (so that only a change draws), room the width
+  // the open panel takes, drag the mark's press while it is held, dragged when a drag ended (its click opens no menu), askSeen
+  // and askRO the ask above the toolbar and the observer of its size, dockSig the box things are docked on
+  NX.bar = { el: null, items: {}, words: null, btn: null, stand: new Map(), said: null, sayT: 0, line: null, room: -1, drag: null, dragged: 0, askSeen: null, askRO: null, dockSig: '' };
+  // the places' icons: today's where they exist (the arrow, the bars, the layers, the cross, the mark), drawn here for the board,
+  // the hand, the two screens and the list (1.6 px strokes on a 24 px grid, rounded ends)
+  const nxBarSvg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NX_BAR_I = {
+    board: nxBarSvg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'),
+    use: nxBarSvg('<path d="M8.2 12.6V5.4a1.5 1.5 0 0 1 3 0v5.2"/><path d="M11.2 10.2V3.9a1.5 1.5 0 0 1 3 0v6.3"/><path d="M14.2 10.4V5.2a1.5 1.5 0 0 1 3 0v6.2"/><path d="M17.2 11.4V8.2a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1.3a6 6 0 0 1-4.5-2l-3.6-4.1a1.55 1.55 0 0 1 2.3-2.1l2.1 2.1"/>'),
+    width: nxBarSvg('<path d="M15 9V6.6A1.6 1.6 0 0 0 13.4 5H4.1a1.6 1.6 0 0 0-1.6 1.6v6.8A1.6 1.6 0 0 0 4.1 15h7.4"/><path d="M5.5 19h6M8.5 15v4"/><rect x="14.5" y="9.5" width="7" height="11.5" rx="1.6"/>'),
+    changes: nxBarSvg('<path d="M9 7h11M9 12h11M9 17h11"/><path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="2.2"/>'),
+    ask: nxBarSvg('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>'),
+  };
+  // the Stardust mark in the colour of its place (white on the toolbar's tile, the ink in a card)
+  function nxMarkSvg(size) {
+    return MARK(size).replaceAll('#e8b95e', 'currentColor').replaceAll('#ffd98a', 'currentColor');
+  }
+  const nxBarBars = () => BARS.replace('fill="#ffd98a"', 'fill="currentColor"');
+  // the words of markup, as a toast or a tooltip writes them (tags out; what the markup had to escape read back as written)
+  function nxBarText(html) {
+    return String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  }
+  // The toolbar is filled, once (the element is in the markup from the start, empty: `bar` names it). Each place is a button with
+  // its name (data-n), its tooltip (data-tip, data-key: today's one white label, barTipOn) and its act; the line's slot has a
+  // fixed width, so the toolbar never changes width when the words do
+  function nxBarMount() {
+    const B = NX.bar;
+    const el = bar;
+    const place = (n, tip, key, label, icon, more = '') => `<button type="button" data-n="${n}" data-tip="${tip}"${key ? ` data-key="${key}"` : ''} aria-label="${label}"${more}>${icon}</button>`;
+    const rule = '<i class="nx-bar-rule" aria-hidden="true"></i>';
+    el.innerHTML = [
+      place('mark', 'Stardust', '', 'Stardust: dark mode, what it remembers, reset, close', nxMarkSvg(22), ' aria-expanded="false"'),
+      place('board', 'The board', 'B', 'The board: step out, the page with what was made from it', NX_BAR_I.board, ' aria-pressed="false"'),
+      rule,
+      '<span class="nx-bar-two" role="group" aria-label="What a click does">',
+      place('point', 'Point', 'V', 'Point: a click chooses a part of the page', I.cursor, ' aria-pressed="false"'),
+      place('use', 'Use', 'V', 'Use: a click does what it does for a visitor', NX_BAR_I.use, ' aria-pressed="false"'),
+      '</span>',
+      rule,
+      place('used', 'As it is used', 'D', 'As it is used: the page with what its visitors do', nxBarBars(), ' aria-pressed="false"'),
+      place('width', 'Width', '', 'Width: the page on a phone or a tablet', NX_BAR_I.width, ' aria-expanded="false"'),
+      rule,
+      place('changes', 'Changes', 'C', 'Changes: part by part', NX_BAR_I.changes, ' aria-pressed="false"'),
+      place('versions', 'Versions', '', 'Versions: points to go back to', I.layers, ' aria-expanded="false"'),
+      '<i class="nx-bar-rule nx-bar-rule-say" aria-hidden="true"></i>',
+      '<span class="nx-say"><span class="nx-say-w" role="status" aria-live="polite"></span><button type="button" class="nx-say-b" hidden></button></span>',
+      rule,
+      place('close', 'Close Stardust', 'Esc', 'Close Stardust', I.x),
+    ].join('');
+    B.el = el;
+    B.words = el.querySelector('.nx-say-w');
+    B.btn = el.querySelector('.nx-say-b');
+    for (const b of el.querySelectorAll('button[data-n]')) {
+      B.items[b.dataset.n] = b;
+      b.addEventListener('click', (e) => {
+        nxBarPress(b, e.detail === 0);
+        /* (pressed with the pointer, a place does not keep the focus: its ring would show at the next key, on a place the
+           person is no longer at. Pressed from the keyboard it keeps it) */
+        if (e.detail > 0) b.blur();
+      });
+      b.addEventListener('pointerenter', () => barTipOn(b, 350));
+      b.addEventListener('pointerleave', barTipOff);
+      b.addEventListener('pointerdown', barTipOff);
+      b.addEventListener('focus', () => {
+        if (b.matches(':focus-visible')) barTipOn(b, 0);
+      });
+      b.addEventListener('blur', barTipOff);
+    }
+    // words that are cut stand whole in the tooltip
+    B.words.addEventListener('pointerenter', () => {
+      const cut = B.words.scrollWidth > B.words.clientWidth + 1;
+      if (cut) B.words.dataset.tip = nxBarText(B.words.innerHTML);
+      else delete B.words.dataset.tip;
+      if (cut) barTipOn(B.words, 350);
+    });
+    B.words.addEventListener('pointerleave', barTipOff);
+    nxBarDrag(B.items.mark);
+    B.askRO = new ResizeObserver(() => nxDockTick());
+    nxBarSync();
+  }
+  // The mark is pressed (its menu), or dragged: a press that moves more than 4 px moves the toolbar, which stays where it was left
+  // (placeBar, sl:barpos, as today); a double press puts it back. In a wall's tile a press tucks the toolbar away, as today
+  function nxBarDrag(mark) {
+    const B = NX.bar;
+    mark.addEventListener('pointerdown', (e) => {
+      if (e.button || TILE) return;
+      const r = bar.getBoundingClientRect();
+      B.drag = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, on: false };
+      try {
+        mark.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+    mark.addEventListener('pointermove', (e) => {
+      const d = B.drag;
+      if (!d) return;
+      if (!d.on) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) return;
+        d.on = true;
+        closeMenu();
+        barTipOff();
+        bar.classList.add('drag');
+      }
+      const o = vp();
+      S.barPos = { fx: (e.clientX - o.x - d.dx + d.w / 2) / o.w, fy: (e.clientY - o.y - d.dy + d.h / 2) / o.h };
+      placeBar();
+    });
+    const end = () => {
+      const d = B.drag;
+      B.drag = null;
+      if (!d?.on) return;
+      bar.classList.remove('drag');
+      B.dragged = Date.now();
+      try {
+        if (S.barPos) localStorage.setItem('sl:barpos', JSON.stringify(S.barPos));
+      } catch {}
+      track('bar', { place: 'mark', moved: true });
+    };
+    mark.addEventListener('pointerup', end);
+    mark.addEventListener('pointercancel', end);
+    mark.addEventListener('dblclick', () => {
+      if (TILE) return;
+      closeMenu();
+      S.barPos = null;
+      try {
+        localStorage.removeItem('sl:barpos');
+      } catch {}
+      placeBar();
+    });
+  }
+  // a place by its name (the versions menu opens from it; a note stands beside it)
+  function nxBarItem(name) {
+    return NX.bar.items[name] || null;
+  }
+  // which place a start card points at: the read's card at "as it is used", the older redesign's at the mark
+  function nxBarFrom(card) {
+    const k = card?.querySelector('[data-kind]')?.dataset.kind;
+    if (k === 'optel') return nxBarItem('used');
+    if (k === 'stardust') return nxBarItem('mark');
+    return null;
+  }
+  // a place is pressed. One that is drawn off says why on the line (its tooltip says it too)
+  function nxBarPress(b, byKey) {
+    const B = NX.bar;
+    const n = b.dataset.n;
+    barTipOff();
+    if (n === 'mark' && Date.now() - B.dragged < 400) return;
+    if (b.getAttribute('aria-disabled') === 'true') {
+      if (b.dataset.why) nxBarSay(esc(b.dataset.why), 4000);
+      return;
+    }
+    track('bar', { place: n });
+    nxBarAct(n);
+    nxBarSync();
+    if (byKey) nxMenuFocus();
+  }
+  // The keyboard and the menus. The menu stands before the toolbar in the tree, so Tab from a place would never reach it: a menu
+  // opened from the keyboard takes the focus on its first row (the key card, which has no row, on itself). When it closes by
+  // Escape, or by a row pressed from the keyboard, the focus goes back to the place that opened it. Opened and closed with the
+  // pointer, the focus is left alone
+  function nxMenuFocus() {
+    const m = S.menu ? $('.menu') : null;
+    if (!m) return;
+    const first = m.querySelector('button:not([disabled]), input, [tabindex="-1"]');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function nxMenuBack(place) {
+    if (S.menu) {
+      nxMenuFocus();
+      return;
+    }
+    if (!place || !place.isConnected || !S.visible || root.activeElement) return;
+    place.focus({ preventScroll: true });
+  }
+  // What each place does. Point and Use set, they do not switch. A menu's place closes its own menu when it is open
+  function nxBarAct(name) {
+    const b = nxBarItem(name);
+    const mine = !!S.menu && !!b?.classList.contains('open');
+    if (name === 'mark') {
+      if (TILE) nxBarTuck();
+      else if (mine) closeMenu();
+      else nxMarkMenu();
+    } else if (name === 'board') nxBarBoard();
+    else if (name === 'point') setCm('select', true);
+    else if (name === 'use') setCm('select', false);
+    else if (name === 'used') nxBarUsed('toolbar');
+    else if (name === 'width') {
+      if (mine) closeMenu();
+      else nxBarWidth(b);
+    } else if (name === 'changes') nxPanelToggle();
+    else if (name === 'versions') {
+      if (mine) closeMenu();
+      else versionsMenu();
+    } else if (name === 'close') toggle();
+  }
+  // in a wall's tile: the toolbar tucked to its mark, and back (today's rule for the mark there)
+  function nxBarTuck() {
+    closeMenu();
+    const m = bar.classList.toggle('mini');
+    ui.classList.toggle('mini', m);
+  }
+  // The board. Out and in are next-05b-out-and-in's (nxB, when it is there); until then, and on a block's or the design system's
+  // board, today's ways: the link back from a board, the page's board from a page (the stub nxStepOut)
+  function nxBarBoard() {
+    if (typeof nxB === 'function' && !(CV.on && !CV.page)) {
+      nxB();
+      return;
+    }
+    if (CV.on) {
+      document.querySelector('.sl-cv-back')?.click();
+      return;
+    }
+    nxStepOut();
+  }
+  // "As it is used": what today's Usage data tool does, until the signals take it (next-07b-signals replaces this body)
+  function nxBarUsed(from) {
+    if (CV.on && !CV.page) return;
+    usageBtn(from);
+  }
+  // Width: next-03b-width's menu. (That menu, asked for while any menu is open, closes it and stops there: another place's menu
+  // is closed first, so that one press on Width opens Width's)
+  function nxBarWidth(b) {
+    if (typeof nxWidthMenu !== 'function') {
+      nxWidth(390);
+      return;
+    }
+    if (S.menu) closeMenu();
+    nxWidthMenu(b);
+  }
+  // The single keys (F22), as a part of the key handler's one seam. This part takes no key. While the switch is on today's table
+  // does what the places do: V is setCm('select', …) (the handler of today's Select), C is nxPanelToggle (the card's seam in
+  // today's Comments handler), B the way back from a board or the page's board, D the Usage data tool (nothing on a block's
+  // board). So each key is passed on: to the pieces that take one (out and in for B, the signals for D), else to the table. All
+  // this part does is bring the toolbar up to date once the key has been acted on
+  function nxKey(k) {
+    setTimeout(nxBarSync, 0);
+    return undefined;
+  }
+  if (NEXT) nxOn('slKeys', (k) => nxKey(k));
+  // why "as it is used" cannot work here ('' when it can): a block's or the design system's board has no view of it yet; the
+  // page collects no usage data, or that is still being looked for (what today's tool says of itself)
+  function nxBarUsedWhy() {
+    if (CV.page) return '';
+    if (CV.on) return 'This board has no view of its use yet';
+    const op = $('.op');
+    if (op.classList.contains('wait')) {
+      const said = (op.title || '').replace(/^Real Usage Data:\s*/, '');
+      return said ? said[0].toUpperCase() + said.slice(1) : 'This page collects no usage data';
+    }
+    if (op.classList.contains('hidden')) return 'This page has no usage data';
+    return '';
+  }
+  // why the board cannot be opened from here ('' when it can): the page's board is switched off on this server (today's menu
+  // leaves its row out there). On a board the place is the way back, whatever is switched off
+  function nxBarBoardWhy() {
+    if (CV.on) return '';
+    return S.off?.has('variants') ? 'The page\'s board is switched off here' : '';
+  }
+  function nxBarWidthWhy() {
+    if (typeof nxWidthWhyNot === 'function') return nxWidthWhyNot();
+    return CV.on ? 'On a board, a frame\'s own tool shows it on a phone' : '';
+  }
+  // whether the page was edited since the version it came from. The toolbar is brought up to date between draws too (a card
+  // coming to the toolbar, a menu closing), when the page's state may be half set: that must never stop it
+  function nxBarEdited() {
+    try {
+      return !!S.page && edited();
+    } catch {
+      return false;
+    }
+  }
+  // the version that shows, for the tooltip of Versions
+  function nxBarVersion() {
+    const v = curView();
+    const base = v?.kind === 'unsaved' ? S.views.find((x) => x.id === v.base && x.kind !== 'unsaved') : v;
+    const name = base ? base.name : 'Original';
+    return nxBarEdited() ? `${name}, edited` : name;
+  }
+  // After every draw (and after a press): what is lit, what is off, the room the open panel takes, then the line
+  function nxBarSync() {
+    const B = NX.bar;
+    if (!B.el) return;
+    const lit = (n, on) => {
+      const b = B.items[n];
+      if (b.classList.contains('on') !== !!on) b.classList.toggle('on', !!on);
+      const v = on ? 'true' : 'false';
+      if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v);
+    };
+    const off = (n, why) => {
+      const b = B.items[n];
+      const name = b.dataset.name || (b.dataset.name = b.dataset.tip);
+      const tip = why ? `${name} · ${why[0].toLowerCase()}${why.slice(1)}` : name;
+      if (b.dataset.tip !== tip) b.dataset.tip = tip;
+      if ((b.dataset.why || '') !== why) b.dataset.why = why;
+      const v = why ? 'true' : 'false';
+      if ((b.getAttribute('aria-disabled') || 'false') !== v) b.setAttribute('aria-disabled', v);
+    };
+    off('board', nxBarBoardWhy());
+    lit('board', CV.on);
+    lit('point', S.select);
+    lit('use', !S.select);
+    off('used', nxBarUsedWhy());
+    lit('used', (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')) || !!$('.startwrap [data-kind="optel"]'));
+    off('width', nxBarWidthWhy());
+    lit('width', !!NX.width?.w);
+    lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
+    const vs = B.items.versions;
+    const none = !!S.off?.has('versions');
+    if (vs.hidden !== none) vs.hidden = none;
+    const dirty = nxBarEdited();
+    if (vs.classList.contains('dirty') !== dirty) vs.classList.toggle('dirty', dirty);
+    const vt = `Versions · ${nxBarVersion()}`;
+    if (vs.dataset.tip !== vt) vs.dataset.tip = vt;
+    for (const n of ['mark', 'width', 'versions']) {
+      const b = B.items[n];
+      const v = S.menu && b.classList.contains('open') ? 'true' : 'false';
+      if (b.getAttribute('aria-expanded') !== v) b.setAttribute('aria-expanded', v);
+    }
+    const busy = Object.keys(S.working).length > 0;
+    if (B.items.mark.classList.contains('nx-busy') !== busy) B.items.mark.classList.toggle('nx-busy', busy);
+    // the room the open panel takes: the toolbar centres in what is left, and folds its line away where the places would not fit
+    // (read from the panel's own rules, not from its box: it slides in, and its box is on the way for a moment)
+    const ps = NX.panel?.open && S.visible && NX.panel.el?.isConnected ? getComputedStyle(NX.panel.el) : null;
+    const room = ps && ps.display !== 'none' ? Math.max(0, Math.round((parseFloat(ps.right) || 0) + (parseFloat(ps.width) || 0))) : 0;
+    const tight = ui.getBoundingClientRect().width / UZ - room < 740;
+    if (B.el.classList.contains('nx-tight') !== tight) B.el.classList.toggle('nx-tight', tight);
+    if (room !== B.room) {
+      B.room = room;
+      host.style.setProperty('--nx-room', `${room}px`);
+      requestAnimationFrame(() => {
+        if (S.barPos) placeBar();
+        redock();
+        nxAskPlace();
+      });
+    }
+    if (!S.visible && NX.width?.w) nxWidth(null);
+    nxWords();
+    requestAnimationFrame(nxDockTick);
+  }
+  if (NEXT) nxOn('drawn', () => {
+    nxBarSync();
+  });
+  // The parts that are changed: the cards the panel numbers (next-02b-card) that have a change on the page, and when the newest
+  // of those changes was made
+  function nxChanged() {
+    let n = 0;
+    let last = 0;
+    for (const t of S.threads) {
+      if (!nxNumber(t)) continue;
+      const on = t.entries.filter((e) => nxLit(e.proposal));
+      if (!on.length) continue;
+      n += 1;
+      for (const e of on) last = Math.max(last, Date.parse(e.at) || 0);
+    }
+    return { n, last };
+  }
+  // the day a change was made, as the line says it: nothing for today, "yesterday", a weekday within the week, else the date
+  function nxBarDay(at) {
+    if (!at) return '';
+    const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((day(new Date()) - day(new Date(at))) / 864e5);
+    if (days <= 0) return '';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return `on ${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })}`;
+    return `on ${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+  }
+  // a way of clicking or showing that is on, in words ('' when none: pointing at the page as wide as the window)
+  function nxBarMode() {
+    if (forwardedOut) return '';
+    if (S.save) return 'Keeping references · click a part · <kbd>Esc</kbd> ends';
+    const w = typeof nxWidthSays === 'function' ? nxWidthSays() : '';
+    if (w) return esc(w);
+    if (!S.select && !CV.on && !TILE) return 'Using the page · <kbd>V</kbd> to point at parts again';
+    return '';
+  }
+  // The line, one at a time, the first that holds: a standing state with its one button; what just happened; a way of clicking or
+  // showing that is on; what is changed; else nothing. Drawn only when it differs from what is there
+  function nxWords() {
+    const B = NX.bar;
+    if (!B.el) return;
+    let html = '';
+    let button = '';
+    let run = null;
+    let tip = '';
+    const st = B.stand.size ? B.stand.values().next().value : null;
+    if (st) {
+      html = st.html;
+      button = st.button;
+      run = st.run;
+      tip = st.tip;
+    } else if (B.said && Date.now() < B.said.until) html = B.said.html;
+    else html = nxBarMode();
+    if (!html) {
+      const c = nxChanged();
+      const day = nxBarDay(c.last);
+      if (c.n) html = `<b class="nx-fig">${c.n}</b> ${c.n === 1 ? 'part' : 'parts'} changed${day ? `, the last ${day}` : ''}`;
+    }
+    /* (behind the sign-in gate the toolbar cannot be used: it says nothing) */
+    if (forwardedOut) {
+      html = '';
+      button = '';
+      run = null;
+    }
+    const sig = `${html}\n${button}`;
+    B.btn.onclick = run ? () => {
+      track('bar', { place: 'line' });
+      run();
+    } : null;
+    if (sig === B.line) return;
+    const first = B.line === null;
+    B.line = sig;
+    B.words.innerHTML = html;
+    if (tip) B.words.title = tip;
+    else B.words.removeAttribute('title');
+    B.btn.textContent = button;
+    B.btn.hidden = !button;
+    if (first || nxCalm()) return;
+    B.words.classList.remove('nx-say-new');
+    void B.words.offsetWidth;
+    B.words.classList.add('nx-say-new');
+  }
+  // whether the line can be read now: Stardust shown, its toolbar drawn whole (not switched off, not tucked to its mark, its
+  // line not folded away), not behind the sign-in gate
+  function nxBarReads() {
+    const B = NX.bar;
+    return NEXT && !!B.el && S.visible && !forwardedOut && !S.barOff && !B.el.classList.contains('mini') && !B.el.classList.contains('nx-tight');
+  }
+  // who is signed in, for the menu's first row: signed (with the name and the address), out, checking and unknown (where the
+  // host carries the sign-in), none (no sign-in here: no row). The same state today's person button is written from
+  function nxPerson() {
+    if (!imsOn || (FORWARDED && forwardedPersonMissing && !imsSigned)) return { state: 'none', name: '', email: '' };
+    if (FORWARDED && forwardedOut) return { state: 'out', name: '', email: '' };
+    if (imsSigned) {
+      const name = imsProfile?.displayName || imsProfile?.email || 'you';
+      const email = imsProfile?.email || '';
+      return { state: 'signed', name, email: email !== name ? email : '' };
+    }
+    if (FORWARDED) return { state: forwardedProblemText ? 'unknown' : 'checking', name: '', email: '' };
+    return { state: 'out', name: '', email: '' };
+  }
+  // Behind the mark: what is left of today's menu, each row calling what today's row calls, with today's conditions and today's
+  // names (data-a). The person stands first; "What the toolbar says" stands where "Take the tour" stood. Not here any more: the
+  // older redesign's row, "New page" (the ask takes it), "The page's board" (the toolbar's second place), the tour
+  function nxMarkMenu() {
+    const dark = host.className !== 't-light';
+    const who = nxPerson();
+    const row = (a, name, sub, more = '') => `<button type="button" data-a="${a}">${name}${sub ? `<span class="sub">${sub}</span>` : ''}${more}</button>`;
+    const rows = [];
+    if (who.state === 'signed') {
+      rows.push(`<div class="vh"><span>Signed in as ${esc(who.name)}</span></div>`);
+      if (who.email) rows.push(`<div class="vh"><span class="sub">${esc(who.email)}</span></div>`);
+      if (!FORWARDED) rows.push(row('out', 'Sign out', ''));
+    } else if (who.state === 'out') rows.push(row('signin', esc(AUTH.label), ''));
+    else if (who.state === 'checking') rows.push('<div class="vh"><span>Checking who is signed in</span></div>');
+    else if (who.state === 'unknown') rows.push('<div class="vh"><span>Who is signed in could not be checked</span><button type="button" data-a="who">Try again</button></div>');
+    if (who.state !== 'none') rows.push('<hr>');
+    rows.push(row('theme', 'Dark mode', '', `<span class="tgl${dark ? ' on' : ''}"><i></i></span>`));
+    rows.push('<hr>');
+    rows.push(row('memory', 'What Stardust remembers', 'agreed for this site, and yours'));
+    rows.push(row('design', 'Design system', 'what Stardust follows on this site; add one'));
+    if (!((CV.on && !CV.page) || S.off?.has('variants'))) rows.push(row('improve', 'Improve this page', 'what could be better, from what its visitors do; or say what you want'));
+    if (!CV.on && sysProject()) rows.push(row('migrate', 'Migrate this page', 'to the redesign open: a draft, the site untouched'));
+    if (PV.explain) rows.push(row('why', 'Why this variant', 'its intent and the data behind it'));
+    if (BR && !S.off?.has('split')) {
+      rows.push('<hr>');
+      if (WF) rows.push(row('wall', 'Exit wall', 'back to this page alone'));
+      else {
+        rows.push(row('split', S.split ? 'Exit split view' : 'Split view', 'a page beside this one'));
+        rows.push(row('wall', 'Wall', 'this page among four more'));
+      }
+    }
+    rows.push('<hr>');
+    rows.push(row('key', 'What the toolbar says', 'its places, and the question each answers'));
+    rows.push(row('reset', 'Reset this page', 'my threads and views'));
+    rows.push('<hr>');
+    rows.push(row('close', 'Close', ''));
+    const act = {
+      out: () => imsSignOut(),
+      signin: () => imsSignIn(),
+      who: () => imsUi(),
+      theme: () => setTheme(dark ? 'light' : 'dark'),
+      memory: () => memOpen(),
+      design: () => dsOpen(),
+      improve: () => improveOpen('menu'),
+      migrate: () => migHere(),
+      why: () => pvWhy(PV.explain),
+      split: () => $('.spl').onclick(),
+      wall: () => (WF ? parent.postMessage({ __sl: 'wall-exit' }, '*') : wallOpen()),
+      key: () => nxKeyCard(),
+      reset: () => resetPage(),
+      close: () => toggle(),
+    };
+    const wire = (m) => {
+      for (const b of m.querySelectorAll('[data-a]')) {
+        b.onclick = (e) => {
+          const byKey = e.detail === 0;
+          closeMenu();
+          track('bar', { place: 'mark', row: b.dataset.a });
+          act[b.dataset.a]?.();
+          nxBarSync();
+          if (byKey) nxMenuBack(nxBarItem('mark'));
+        };
+      }
+    };
+    openMenu(rows.join(''), wire, nxBarItem('mark'));
+    nxBarSync();
+  }
+  // The key to the toolbar (state 53): five questions, each with the places that answer it, drawn as a menu over the toolbar
+  function nxKeyCard() {
+    const row = (icon, name, words, key) => `<li><span class="nx-key-ic" aria-hidden="true">${icon}</span><span><b>${name}</b> ${words}${key ? `\u00a0<kbd>${key}</kbd>` : ''}</span></li>`;
+    const group = (q, rows) => `<p class="nx-key-q">${q}</p><ul>${rows.join('')}</ul>`;
+    const html = [
+      '<div class="nx-key" role="group" aria-label="What the toolbar says" tabindex="-1">',
+      group('What do I want?', [row(NX_BAR_I.ask, 'Ask', 'anything, in your own words. One line: above the toolbar, or at the part, or in the panel', '⌘K')]),
+      group('Where am I?', [
+        row(nxMarkSvg(16), 'Stardust', 'dark mode, what it remembers, reset, close', ''),
+        row(NX_BAR_I.board, 'The board', 'step out: the page with what was made from it', 'B'),
+      ]),
+      group('What does a click do?', [
+        row(I.cursor, 'Point', 'it chooses a part of the page', 'V'),
+        row(NX_BAR_I.use, 'Use', 'it does what it does for a visitor: links, menus, the carousel', 'V'),
+      ]),
+      group('How is the page shown?', [
+        row(nxBarBars(), 'As it is used', 'with what visitors do drawn on it', 'D'),
+        row(NX_BAR_I.width, 'Width', 'on a phone or a tablet', ''),
+      ]),
+      group('What have I done, and kept?', [
+        row(NX_BAR_I.changes, 'Changes', 'part by part; ask here too', 'C'),
+        row(I.layers, 'Versions', 'points to go back to; save to the site', ''),
+      ]),
+      '</div>',
+    ].join('');
+    openMenu(html, () => {}, nxBarItem('mark'));
+    nxBarSync();
+  }
+  // Pointing is on when Stardust opens at full size: at the first open in a tab (across a reload the tab keeps the choice: resume).
+  // Not in Save mode, on a touch screen, in a wall's tile, with the toolbar switched off, or on a board
+  function nxPointAtStart() {
+    if (S.save || TOUCH() || TILE || S.barOff || onCanvas()) return;
+    setCm('select', true);
+  }
+  // Escape, when nothing nearer took it and before Stardust closes: the first-time card, else the width view (each has a listener
+  // of its own that comes first while it shows; this holds when one did not). True when one closed
+  function nxEsc() {
+    if (nxFirstAway(true, 'esc')) return true;
+    if (NX.width?.w) {
+      nxWidth(null);
+      return true;
+    }
+    return false;
+  }
+  // the sign-in gate: the first-time card and the width view are taken away, the panel closes (by its own function: “Changes”
+  // is not left lit on a toolbar that cannot be used), and what the line was saying ends
+  function nxShut() {
+    const B = NX.bar;
+    nxFirstAway(false, 'gate');
+    if (NX.width?.w) nxWidth(null);
+    nxPanelClose('gate');
+    clearTimeout(B.sayT);
+    B.said = null;
+    B.stand.clear();
+    nxWords();
+  }
+  // The box a menu, the references or a start card is docked on (dock's seam). It holds the ask when the ask stands above the
+  // toolbar, so they sit over the ask and the ask stays in sight; a menu and a card are as wide as the ask (460 px, more when
+  // they ask for more), the references as wide as the toolbar
+  function nxDockBox(el) {
+    const b = bar.getBoundingClientRect();
+    if (!b.width) return b;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected && A.el.parentNode === xl ? A.el.getBoundingClientRect() : null;
+    const over = a && a.width ? a : b;
+    const wide = !!el?.classList.contains('gal');
+    const w = wide ? b.width : Math.min(b.width, 460 * UZ);
+    return { left: b.left + (b.width - w) / 2, width: w, top: Math.min(over.top, b.top), bottom: Math.max(over.bottom, b.bottom) };
+  }
+  // what is docked follows the ask as it grows, comes and goes (the toolbar's own moves are redock's already)
+  function nxDockTick() {
+    const B = NX.bar;
+    if (!B.el) return;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected && A.el.parentNode === xl ? A.el : null;
+    if (a !== B.askSeen) {
+      B.askRO.disconnect();
+      if (a) B.askRO.observe(a);
+      B.askSeen = a;
+    }
+    if (!$('.menu') && !$('.galwrap > .gal') && !$('.startwrap > *')) {
+      B.dockSig = '';
+      return;
+    }
+    const b = nxDockBox(null);
+    const sig = [b.left, b.top, b.width, b.bottom].map((v) => Math.round(v)).join(',');
+    if (sig === B.dockSig) return;
+    B.dockSig = sig;
+    redock();
+  }
+  if (NEXT) {
+    nxBarMount();
+    // Escape closes a menu or the key card before anything else: before a part is let go and before Save mode ends (today's
+    // handler closes those first). A field of the menu keeps its own Escape (a version's name being typed); a list of the ask
+    // took the key before this
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !S.menu || !S.visible || forwardedOut || typing(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const from = bar.querySelector('button.open');
+      const had = root.activeElement;
+      const held = !!had && ($('.menuwrap').contains(had) || bar.contains(had));
+      closeMenu();
+      nxBarSync();
+      if (held) nxMenuBack(from);
+      track('key', { key: 'esc' });
+    }, true);
+    // a press on Stardust outside a menu and outside the toolbar closes the menu (a press on the page does already): the ask
+    // stays in sight under a menu now, and a press in it must not leave the menu over it
+    window.addEventListener('pointerdown', (e) => {
+      if (!S.menu) return;
+      const path = e.composedPath();
+      if (!path.includes(root) || path.includes($('.menuwrap')) || path.includes(bar)) return;
+      closeMenu();
+      nxBarSync();
+    }, true);
+    // a card coming to the toolbar or leaving it (the read's card lights "as it is used"), and a menu closing by itself
+    new MutationObserver(() => nxBarSync()).observe($('.startwrap'), { childList: true });
+    new MutationObserver(() => nxBarSync()).observe($('.menuwrap'), { childList: true });
+    // for tests: the places in order, the ones lit, the ones drawn off, the line's words and its button's label, the toolbar's
+    // own width, who is signed in. say, stand and standOff are the line's three functions; item(name) is a place's box
+    window.__slNext.bar = () => {
+      const B = NX.bar;
+      const all = [...B.el.querySelectorAll('button[data-n]')].filter((b) => !b.hidden);
+      const who = nxPerson();
+      return {
+        items: all.map((b) => b.dataset.n),
+        lit: all.filter((b) => b.classList.contains('on') || b.classList.contains('open')).map((b) => b.dataset.n),
+        off: all.filter((b) => b.getAttribute('aria-disabled') === 'true').map((b) => b.dataset.n),
+        words: nxBarText(B.words.innerHTML),
+        button: B.btn.hidden ? null : B.btn.textContent,
+        width: B.el.offsetWidth,
+        person: { state: who.state, name: who.name },
+        tips: Object.fromEntries(all.map((b) => [b.dataset.n, b.dataset.key ? `${b.dataset.tip} ${b.dataset.key}` : b.dataset.tip])),
+        busy: B.items.mark.classList.contains('nx-busy'),
+        folded: B.el.classList.contains('nx-tight'),
+        room: B.room,
+      };
+    };
+    window.__slNext.bar.say = (html, ms) => nxBarSay(html, ms);
+    window.__slNext.bar.stand = (key, o) => nxBarStand(key, o);
+    window.__slNext.bar.standOff = (key) => nxBarStandOff(key);
+  }
 
   /* ---------- next: width ---------- */
   // Step 3 (docs/NEXT.md, "The pieces": width). The page at a phone's or a tablet's width, at full size: a still of the page as it
@@ -11234,7 +12190,7 @@ ${FD_CSS}
       '<b class="nx-first-t" id="sl-nx-first-t">Stardust is on this page</b>',
       '<p id="sl-nx-first-p">It changes the page as you ask and keeps every change as a draft until you save it.</p>',
       '<ul>',
-      row(bdSvg('mark'), 'Say what you want', 'in your own words, above the toolbar'),
+      row(nxMarkSvg(16), 'Say what you want', 'in your own words, above the toolbar'),
       row(I.cursor, 'Or point at a part', 'and say it there, or move it by hand'),
       row(BARS.replace('fill="#ffd98a"', 'fill="currentColor"'), 'Or look first', 'at how the page is used'),
       '</ul>',
@@ -11525,7 +12481,7 @@ ${FD_CSS}
       const by = /^(handle|words$|drop$)/.test(String(sc.src || '')) ? 'page' : 'card';
       const pids = [];
       for (const it of sc.items) {
-        const e = tnOwner(t, it.key);
+        const e = tnOwner(t, it.key, it.eid);
         const tn = e?.tuners.find((x) => tnKey(x) === it.key);
         if (tn) tn.by = by;
         const pr = e ? tnProposal(t, e) : null;
@@ -11940,6 +12896,637 @@ ${FD_CSS}
   if (NEXT) window.__slNext.undoCard = (tid) => nxUndoCard(nxLineThread(tid) || false);
 
   /* ---------- next: by hand ---------- */
+  // Step 4 (docs/NEXT.md, "by hand"). What is faster done than said is in the same card as what was asked. The sliders of a part are
+  // rows in its card, under a hairline below the answer (nxTunersHtml, nxTunersWire, nxTunersRefresh): a label that scrubs when
+  // dragged, a thin track with its knob, the value, which is a field when clicked, with its start value in grey before it once moved.
+  // They do what today's rows do, through the same functions (tnSet, tnScrubOn, tnScrubOff, edDrag, edPop), and carry today's class
+  // names for what is read by name (.tnf, .tns, .tnc, .ein, .etok: Command-Z in a slider's field, the handles' lit row, the tests). A change
+  // by hand is a line of the card like any other: one value line for each property, from its first value to its last (nxCardValues),
+  // one grey sentence that says what was by hand (nxByHand), a picture's line with its two small pictures, the count of the folded
+  // card, the tag's words. The set the card shows is the set the handles on the part move (nxTunerSet). The state: placing, a dropped
+  // pictures on their way, by picture ({ tid, node, timer }: tid while its card says so, node while a tag on the picture does);
+  // said, the small line a card was told about a picture that did not arrive, by card
+  NX.hand = { placing: new Map(), said: new Map() };
+  // The entry that holds a set made by hand: Stardust's, of kind hand (tnThreadFor gives it the kind); one made before this piece
+  // is told by its words and by its change, made with no base (kind tuned). Its words are never drawn
+  function nxHandHolder(e) {
+    if (!e || e.author !== 'stardust') return false;
+    if (e.kind === 'hand') return true;
+    return e.text === 'Edited on the page.' && (!e.proposal || e.proposal.kind === 'tuned');
+  }
+  // a card made by hand has its number from its first gesture (the gesture makes its change), as a card has it from its first request
+  function nxHandCard(t) {
+    return !!t && (t.entries || []).some((e) => nxHandHolder(e) && !!e.proposal);
+  }
+  // the card's change as its answer reads it (nxAnswerOf): its latest change that is on the page, else its latest change, said off
+  function nxHandChange(t) {
+    const changes = t.entries.filter((e) => e.proposal);
+    const on = [...changes].reverse().find((e) => nxLit(e.proposal)) || null;
+    return { e: on || changes[changes.length - 1] || null, off: !on && changes.length > 0 };
+  }
+  // The sets of sliders of a card that are live, oldest first: every set but one whose change is off the page (a set with no
+  // change yet is live: its first gesture makes its change). A card may hold several: a set made by hand and a request's, two
+  // requests'
+  function nxTunerLive(t) {
+    if (!t) return [];
+    const on = (x) => {
+      const pr = tnProposal(t, x);
+      return !pr || nxLit(pr);
+    };
+    return (t.entries || []).filter((x) => x.tuners?.length && on(x));
+  }
+  // Where two live sets hold a slider on one property of one part, the later set's is the one the page follows: the earlier one is
+  // shadowed. It has no row and no handle, and what the hand moved is read from the later one
+  function nxTunerShadowed(t, e, tn) {
+    const live = nxTunerLive(t);
+    const i = live.indexOf(e);
+    if (i < 0) return false;
+    const key = tnKey(tn);
+    return live.slice(i + 1).some((x) => x.tuners.some((y) => tnKey(y) === key));
+  }
+  // A draft shown at full size is changed by asking (the piece "a draft at full size": its nxDraftOn, read only where that piece is
+  // in the file): no sliders, no handles, no words typed in place, no picture dropped. `say`: a person tried by hand, and the
+  // toolbar's line says why nothing happened
+  function nxHandOff(say) {
+    if (typeof nxDraftOn !== 'function' || !nxDraftOn()) return false;
+    if (say) nxBarSay('A draft is changed by asking.');
+    return true;
+  }
+  // The sets of sliders a card shows: its live ones. None while the card shows its part as it was, and none on a draft shown at
+  // full size. A card is the twin of its part, so what has no row has no handle either
+  function nxTunerSets(t) {
+    if (!t || NX.cmp === t.id || nxHandOff(false)) return [];
+    return nxTunerLive(t);
+  }
+  // the one set the handles on the page are for: the set of the row last pointed at in the card, else the last of the card's sets
+  function nxTunerSet(t) {
+    const sets = nxTunerSets(t);
+    return sets.find((x) => x.id === TNH.eid) || sets[sets.length - 1] || null;
+  }
+  // the set a drag on the selection's box moves (a side, a padding): the last of the card's sets that holds that property of the
+  // card's part, else the handles' set, which gains the slider
+  function nxTunerSetFor(t, prop) {
+    const el = tnEl(t.selector);
+    const mine = (x) => x.property === prop && (x.selector === t.selector || (!!el && tnEl(x.selector) === el));
+    return [...nxTunerSets(t)].reverse().find((e) => e.tuners.some(mine)) || nxTunerSet(t);
+  }
+  // The set that owns a slider (today's tnOwner hands over here, and answers as today when this finds none): the set the gesture was
+  // made on (a gesture's items keep its entry) while it still holds the slider, else the last live set that does. Today's answer
+  // is the first set that holds the key, whichever the hand moved: with two sets on one property the gesture was kept on the wrong
+  // one, undone on the wrong one, and lost
+  function nxTunerOwner(t, key, eid) {
+    const holds = (e) => !!e?.tuners?.some((x) => tnKey(x) === key);
+    const made = eid ? t.entries.find((e) => e.id === eid) : null;
+    if (holds(made)) return made;
+    return [...nxTunerLive(t)].reverse().find(holds) || null;
+  }
+  // The set that takes words typed in place or a dropped picture (today's tnSetFor, for the new interface): the live set that
+  // already holds that part's words or picture (typed twice, they are one slider, from the page's own words); else the last live
+  // set; else Stardust's last entry whose change is on the page, made into a set; else a holder entry of its own, added to the
+  // comment. Never a set whose change is off the page: the hand would switch that change on again
+  async function nxHandSetFor(t, el, kind) {
+    const sel = selectorFor(el);
+    const live = [...nxTunerLive(t)].reverse();
+    const has = live.find((e) => e.tuners.some((x) => x.kind === kind && x.selector === sel));
+    if (has) return has;
+    if (live.length) return live[0];
+    const free = [...t.entries].reverse().find((x) => x.author === 'stardust' && !x.tuners?.length && !x.tunes && (nxHandHolder(x) ? !x.proposal || nxLit(x.proposal) : nxLit(x.proposal)));
+    if (free) {
+      free.tuners = [];
+      return free;
+    }
+    const r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] }).catch(() => null);
+    if (forwardedOut || !r?.thread) return null;
+    tnAdopt(t, r.thread);
+    const e = [...t.entries].reverse().find((x) => nxHandHolder(x) && !x.proposal && !x.tuners?.length) || null;
+    if (e) e.tuners = [];
+    return e;
+  }
+  // a slider that left its start value (or is tied to a token): what the hand moved
+  const nxTunerMoved = (tn) => tn.value != null && (tn.value !== tn.from || !!tn.token);
+  // a slider's name in its part's card: its label, without the part's name where the label starts with it ("Heading size" in the
+  // heading's card is "Size": the card is the part's)
+  function nxTunerLabel(tn, t) {
+    if (tn.kind === 'image') return 'Picture';
+    const l = String(tn.label || tn.property).trim();
+    const tag = t ? String(nxName(t)).split(' · ').pop().toLowerCase() : '';
+    if (!tag || !l.toLowerCase().startsWith(`${tag} `) || l.length < tag.length + 2) return l;
+    const rest = l.slice(tag.length + 1);
+    return `${rest[0].toUpperCase()}${rest.slice(1)}`;
+  }
+  const nxTokenName = (tn) => (tn.token ? String(tn.token).replace(/^--/, '') : '');
+  // what stands in grey before a row's value: its start value once it moved; that the page does not take it
+  function nxTunerFrom(tn) {
+    if (tn.off) return 'not taking';
+    if (!nxTunerMoved(tn) || tn.from == null) return '';
+    return `${tnFmt(tn.from)} →`;
+  }
+
+  /* ---- the sliders in the card ---- */
+  // one row: words (a field with the words), a colour (a disc and its value), or a number (the track and the value). The start
+  // value and the token's name are written by the row's refresh. A dropped picture has no row: there is nothing to move in one, and
+  // the card's answer shows the two pictures
+  function nxTunerRow(t, tn, i) {
+    const tk = esc(tnKey(tn));
+    const label = nxTunerLabel(tn, t);
+    const moved = nxTunerMoved(tn);
+    if (tn.kind === 'image') return '';
+    if (tn.kind === 'text') {
+      const field = `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place" aria-label="${esc(label)}">`;
+      return `<div class="tnf nx-tnf words${moved ? ' tuned' : ''}" data-i="${i}" data-tk="${tk}"><label title="${esc(tn.selector)}">${esc(label)}</label><span class="nx-tnw">${field}</span></div>`;
+    }
+    const col = tnColor(tn);
+    const off = tn.off ? 'Not taking on this page: something else sets it · ' : '';
+    const why = esc(tn.why || '');
+    const tip = col ? `${off}${why}` : `${off}${why}${tn.why ? ' · ' : ''}drag to change, ⇧ faster`;
+    const cls = `tnf nx-tnf${moved ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}`;
+    const full = label === String(tn.label || '') ? '' : `${esc(tn.label)} · `;
+    const name = `<label class="${col ? '' : 'grip'}" title="${full}${tip}">${esc(label)}</label>`;
+    const value = `<input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}" aria-label="${esc(label)}${tn.unit ? `, in ${esc(tn.unit)}` : ''}">`;
+    const token = '<button type="button" class="etok" aria-label="A token of the site" title="A token of the site"><span aria-hidden="true">◇</span><span class="nx-tn-tok"></span></button>';
+    const from = '<span class="nx-tn-from"></span>';
+    if (col) {
+      const hex = /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888';
+      const disc = `<input class="tsw" type="color" value="${esc(hex)}" title="${esc(tn.why || label)}: pick a colour" aria-label="${esc(label)}: pick a colour">`;
+      return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}<span class="tnc nx-tnk">${disc}${value}</span><span class="nx-tnv">${token}${from}</span></div>`;
+    }
+    const track = `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || label)}" aria-label="${esc(label)}">`;
+    return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}${track}<span class="tnc nx-tnv">${token}${from}${value}<span class="tnu">${esc(tn.unit || '')}</span></span></div>`;
+  }
+  // the card's sliders: a row for each slider of each of its sets (nxTunerSets), in one block
+  function nxTunersHtml(t) {
+    const sets = nxTunerSets(t);
+    if (!sets.length) return '';
+    const box = (e) => {
+      const rows = e.tuners.map((tn, i) => (nxTunerShadowed(t, e, tn) ? '' : nxTunerRow(t, tn, i))).join('');
+      return rows ? `<div class="nx-tnr" data-tne="${esc(e.id)}">${rows}</div>` : '';
+    };
+    const boxes = sets.map(box).join('');
+    return boxes ? `<div class="nx-tn">${boxes}</div>` : '';
+  }
+  // a row lit from its handle on the page, and its handles lit from the row
+  function nxTunerRowHot(row, eid) {
+    row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid);
+    row.onmouseleave = () => tnhHot(row.dataset.tk, false);
+    row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid));
+    row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
+  }
+  // a words row: the words typed in the card are the same gesture as words typed in place (words with formatting are read only here)
+  function nxTunerWordsWire(row, t, E) {
+    const i = +row.dataset.i;
+    const eid = row.closest('.nx-tnr').dataset.tne;
+    const TNi = () => E()?.tuners?.[i];
+    const input = row.querySelector('input.ein');
+    const rich = () => /<[a-z]/i.test(String(TNi()?.value ?? ''));
+    row._refresh = () => {
+      const tn = TNi();
+      row.classList.toggle('tuned', !!tn && nxTunerMoved(tn));
+      if (!input) return;
+      if (tn && root.activeElement !== input) input.value = tnPlainText(tn.value);
+      input.readOnly = rich();
+      input.title = rich() ? 'These words have formatting (a link, emphasis, a line break): double-click them on the page to edit' : 'the words, in place';
+    };
+    nxTunerRowHot(row, eid);
+    if (!input) return;
+    input.oninput = () => {
+      const tn = TNi();
+      if (!tn || rich()) return;
+      tnScrubOn(t, 'type');
+      tnSet(t, E(), tn, esc(input.value));
+    };
+    input.onblur = () => tnScrubOff(t);
+    input.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' || ev.key === 'Escape') input.blur();
+    };
+  }
+  // a number's or a colour's row: the label drags (⇧ ten times faster), the track is one gesture from pointer down to up, the value is
+  // typed (↑ ↓ step it, ⇧ by ten), ◇ ties it to a token of the site
+  function nxTunerRowWire(row, t, E) {
+    const i = +row.dataset.i;
+    const eid = row.closest('.nx-tnr').dataset.tne;
+    const TNi = () => E()?.tuners?.[i];
+    const input = row.querySelector('input.ein');
+    const unit = row.querySelector('.tnu');
+    const slider = row.querySelector('input.tns');
+    const sw = row.querySelector('input.tsw');
+    const from = row.querySelector('.nx-tn-from');
+    const tok = row.querySelector('.etok');
+    row._refresh = () => {
+      const tn = TNi();
+      if (!tn) return;
+      if (root.activeElement !== input) input.value = tnFmt(tn.value);
+      input.style.width = `calc(${Math.max(1, input.value.length)}ch + 8px)`;
+      if (slider) {
+        if (root.activeElement !== slider) {
+          slider.min = tn.min;
+          slider.max = tn.max;
+          slider.step = tn.step;
+          slider.value = tn.value ?? tn.min;
+        }
+        const span = tn.max - tn.min;
+        const at = span > 0 ? (((tn.value ?? tn.min) - tn.min) / span) * 100 : 0;
+        slider.style.setProperty('--p', `${Math.max(0, Math.min(100, at))}%`);
+      }
+      if (sw) {
+        const v = edShort(edEval(tn.property, tnVal(tn)) || '');
+        if (/^#[0-9a-f]{6}$/i.test(v || '')) sw.value = v;
+      }
+      if (unit) unit.textContent = tn.unit || '';
+      from.textContent = nxTunerFrom(tn);
+      tok.classList.toggle('on', !!tn.token);
+      tok.title = tn.token ? `Bound to ${tn.token} · a token of the site` : 'A token of the site';
+      tok.querySelector('.nx-tn-tok').textContent = nxTokenName(tn);
+      row.classList.toggle('tuned', nxTunerMoved(tn));
+      row.classList.toggle('off', !!tn.off);
+    };
+    if (slider) {
+      slider.onpointerdown = () => tnScrubOn(t, 'slider');
+      slider.oninput = () => {
+        const tn = TNi();
+        if (!tn) return;
+        tnScrubOn(t, 'slider');
+        tnSet(t, E(), tn, parseFloat(slider.value));
+      };
+      slider.onpointerup = () => tnScrubOff(t);
+      slider.onpointercancel = () => tnScrubOff(t);
+      slider.onkeyup = () => tnScrubOff(t);
+      slider.onblur = () => tnScrubOff(t);
+      slider.onkeydown = (e) => e.stopPropagation();
+    }
+    if (sw) {
+      sw.oninput = () => {
+        const tn = TNi();
+        if (!tn) return;
+        tnScrubOn(t, 'swatch');
+        tnSet(t, E(), tn, sw.value);
+      };
+      sw.onchange = () => tnScrubOff(t);
+    }
+    const live = (src) => {
+      const tn = TNi();
+      if (!tn) return;
+      if (tnColor(tn)) {
+        const v = input.value.trim();
+        if (!v || !(/^var\(/.test(v) || edEval(tn.property, v))) return;
+        tnScrubOn(t, src);
+        tnSet(t, E(), tn, v);
+        return;
+      }
+      const n = parseFloat(input.value);
+      if (!Number.isFinite(n)) return;
+      tnScrubOn(t, src);
+      tnSet(t, E(), tn, n);
+    };
+    input.oninput = () => {
+      input.style.width = `calc(${Math.max(1, input.value.length)}ch + 8px)`;
+      live('type');
+    };
+    input.onfocus = () => input.select();
+    input.onblur = () => {
+      tnScrubOff(t);
+      row._refresh();
+    };
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        live('type');
+        input.blur();
+        return;
+      }
+      if (e.key === 'Escape') {
+        input.blur();
+        return;
+      }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const tn = TNi();
+      if (!tn || tnColor(tn)) return;
+      const n = (parseFloat(input.value) || 0) + (e.shiftKey ? 10 : 1) * tn.step * (e.key === 'ArrowUp' ? 1 : -1);
+      input.value = tnFmt(tnRound(n, tn.step));
+      live('key');
+    };
+    row.querySelector('label').onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      const tn = TNi();
+      if (!tn || tnColor(tn)) return;
+      const start = tn.value ?? 0;
+      tnScrubOn(t, 'drag');
+      edDrag(e, (dx, _dy, ev) => {
+        const x = TNi();
+        if (x) tnSet(t, E(), x, start + dx * x.step * (ev.shiftKey ? 10 : 1));
+      }, () => tnScrubOff(t));
+    };
+    nxTunerRowHot(row, eid);
+    tok.onclick = (e) => {
+      const tn = TNi();
+      if (!tn) return;
+      edPop(e.currentTarget, tnColor(tn) ? 'color' : 'length', (name) => {
+        const found = edTokens().find((x) => x.name === name);
+        const n = parseFloat(found?.computed);
+        const x = TNi();
+        if (!x) return;
+        tnScrubOn(t, 'token');
+        tnSet(t, E(), x, tnColor(x) ? edShort(found?.computed || x.value) : Number.isFinite(n) ? tnRound(n, x.step) : x.value, name);
+        tnScrubOff(t);
+      }, tnRel(tn));
+    };
+  }
+  // The rows of a card wired. A slider with no value yet (an older save) is filled from the page. The control that had the cursor in
+  // the card this one takes the place of has it again (a card is built again when its key changes: a kept tuning, a new line)
+  function nxTunersWire(c, t) {
+    const at = root.activeElement;
+    const old = at?.closest?.('.nx-tnf');
+    const was = cardNodes.get(t.id)?.el;
+    const keep = old && was?.contains(old) ? { tk: old.dataset.tk, cls: at.classList[0] || '' } : null;
+    for (const box of c.querySelectorAll('.nx-tnr')) {
+      const eid = box.dataset.tne;
+      const E = () => t.entries.find((x) => x.id === eid);
+      let filled = false;
+      for (const tn of E()?.tuners || []) {
+        if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
+      }
+      box.querySelectorAll('.nx-tnf.words').forEach((row) => nxTunerWordsWire(row, t, E));
+      box.querySelectorAll('.nx-tnf:not(.words)').forEach((row) => nxTunerRowWire(row, t, E));
+      if (filled) tnSched(t, E());
+      box.querySelectorAll('.nx-tnf').forEach((row) => row._refresh?.());
+    }
+    if (!keep?.cls) return;
+    queueMicrotask(() => {
+      if (!c.isConnected) return;
+      const row = [...c.querySelectorAll('.nx-tnf')].find((r) => r.dataset.tk === keep.tk);
+      row?.querySelector(`.${keep.cls}`)?.focus({ preventScroll: true });
+    });
+  }
+  // the card's answer follows the hand while a gesture runs (the card itself is not built again during one)
+  function nxHandAnswerSync(c, t) {
+    const html = nxAnswer(t);
+    if (c._nxAnswer === html) return;
+    c._nxAnswer = html;
+    const was = c.querySelector(':scope > .nx-answer');
+    if (was && html) was.outerHTML = html;
+    else if (was) was.remove();
+    else if (html) (c.querySelector(':scope > .nx-live-row') || c.querySelector(':scope > .nx-card-head'))?.insertAdjacentHTML('afterend', html);
+  }
+  // Today's tnRefresh hands over here: the rows show their sliders' values, and the card's value lines and its grey line follow. A
+  // folded card is built again at once (its line and its count). False for a card that is today's (the docked one): its rows are
+  // today's, and today's code refreshes them
+  function nxTunersRefresh(t) {
+    const cur = cardNodes.get(t.id);
+    const c = cur?.el || null;
+    if (c && !c.classList.contains('nx-card')) return false;
+    if (!c) return true;
+    if (!c.classList.contains('open')) {
+      if (TN[t.id]?.scrub || !c.isConnected) return true;
+      cur.key = '';
+      nxCard(t);
+      return true;
+    }
+    c.querySelectorAll('.nx-tnf').forEach((row) => row._refresh?.());
+    nxHandAnswerSync(c, t);
+    return true;
+  }
+  // a handle under the pointer lights its row in the card (the rows of the set the handles are for)
+  function nxTunerHot(tk, on) {
+    const eid = TNH.key.split('|')[1] || '';
+    for (const row of NX.panel.list?.querySelectorAll('.nx-tnf') || []) {
+      if (row.dataset.tk !== tk) continue;
+      row.classList.toggle('hot', on && row.closest('.nx-tnr')?.dataset.tne === eid);
+    }
+  }
+
+  /* ---- by hand: the card's lines ---- */
+  // What the hand moved on a card: the sliders of its live sets (every change of the card that is on the page: one made by hand
+  // stays in the card when a request follows it) that left their start value and that the page takes; where the card's change is
+  // off the page, that change's sets too (off says so). A shadowed slider is left out: one line for each property. nums the numbers
+  // and colours, words the words typed, pics the pictures dropped; n how many (the count of the folded card); onPage when the
+  // hand was on the page for each (a handle, words in place, a drop)
+  function nxByHand(t) {
+    const C = nxHandChange(t);
+    const live = nxTunerLive(t);
+    const gone = C.off && C.e ? t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === C.e.proposal && !live.includes(x)) : [];
+    const seen = new Set();
+    const kept = new Set();
+    for (const e of [...gone, ...live].reverse()) {
+      for (const tn of e.tuners) {
+        if (seen.has(tnKey(tn))) continue;
+        seen.add(tnKey(tn));
+        kept.add(tn);
+      }
+    }
+    const all = [...gone, ...live].flatMap((e) => e.tuners.filter((tn) => kept.has(tn)));
+    const moved = all.filter((tn) => nxTunerMoved(tn) && !tn.off);
+    const nums = moved.filter((tn) => !tnWords(tn));
+    const words = moved.filter((tn) => tn.kind === 'text');
+    const pics = moved.filter((tn) => tn.kind === 'image');
+    return { e: C.e, off: C.off, moved, nums, words, pics, n: moved.length, onPage: moved.length > 0 && moved.every((tn) => tn.by === 'page') };
+  }
+  // a property as the card's lines name it ("Size", "Weight"); the slider's own label where two sliders of the card are on one
+  // property (two parts), and for the framing of a photo, which is no property of its own
+  function nxHandName(tn, among) {
+    const twice = among.filter((x) => x.property === tn.property).length > 1;
+    if (twice || tnFraming(tn)) return String(tn.label || tn.property);
+    return nxPropName(tn.property);
+  }
+  const nxHandCut = (s) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+  // The card's value lines with the hand's joined in: one line for each property, from its first value to its last. A slider that
+  // moved a property a change's own line names keeps that line's first value and gives its own as the last ("Size 52px → 59px"
+  // after a request and a nudge); else it adds its line, from its start value. Words: “…” → “…”. A picture has no line here: the
+  // card shows the two pictures. `out` is the change's measured lines (nxLines), changed in place
+  function nxCardValues(t, e, out) {
+    const H = nxByHand(t);
+    if (!H.e || H.e !== e) return out;
+    const joined = new Set();
+    const put = (name, from, to) => {
+      const i = out.findIndex((l, k) => !joined.has(k) && nxLineParts(l).label === name);
+      if (i < 0) {
+        joined.add(out.length);
+        out.push(`${name}\u00a0${from} → ${to}`);
+        return;
+      }
+      joined.add(i);
+      out[i] = `${name}\u00a0${nxLineParts(out[i]).from} → ${to}`;
+    };
+    for (const tn of H.nums) put(nxHandName(tn, H.nums), `${tnFmt(tn.from)}${tn.unit || ''}`, tn.token ? nxTokenName(tn) : `${tnFmt(tn.value)}${tn.unit || ''}`);
+    for (const tn of H.words) put('Words', `“${nxHandCut(tnPlainText(tn.from))}”`, `“${nxHandCut(tnPlainText(tn.value))}”`);
+    // (a dropped picture is said in bold where the card has nothing else to say first: nxHandAnswer; under a request's own words it
+    // is a line)
+    if (H.pics.length && e.did && !out.includes('Picture replaced')) out.push('Picture replaced');
+    return out;
+  }
+  // "Size", "Size and weight", "Size, weight and colour"
+  function nxHandNames(H) {
+    const names = [...new Set(H.nums.map((tn) => nxHandName(tn, H.nums)))];
+    if (H.words.length) names.push('words');
+    if (H.pics.length) names.push('picture');
+    const low = names.map((n, i) => (i ? nxLineLow(n) : n));
+    if (low.length < 3) return low.join(' and ');
+    return `${low.slice(0, -1).join(', ')} and ${low[low.length - 1]}`;
+  }
+  // The sentence that says what was by hand, for the card's one grey line. A picture alone, and words: their own sentences. A card
+  // with no request: "By hand, on the page." when every gesture was on the page, else "By hand.". A card with requests: after what
+  // the grey line already says (lead), "Size and weight: by hand."; alone, "Size: moved by hand, on the page" (or "…by hand" from
+  // the card)
+  function nxHandSays(t, H, lead) {
+    if (!H.n) return '';
+    if (H.pics.length && !H.nums.length && !H.words.length) return 'Dropped on the page, by hand. Its size and its words are as they were.';
+    if (H.words.length && !H.pics.length) return H.words.every((tn) => tn.by !== 'card') ? 'The words: typed on the page, by hand.' : 'The words: typed by hand.';
+    if (!nxAsked(t)) return H.onPage ? 'By hand, on the page.' : 'By hand.';
+    if (lead) return `${nxHandNames(H)}: by hand.`;
+    return `${nxHandNames(H)}: moved by hand${H.onPage ? ', on the page' : ''}`;
+  }
+  // a picture's line: the one it was and the one it is, small, side by side
+  function nxHandPics(pics) {
+    const one = (tn) => `<div class="nx-pics"><img src="${esc(tn.from)}" alt="The picture as it was"><span class="nx-pics-to" aria-hidden="true">${bdSvg('chev')}</span><img src="${esc(tn.value)}" alt="The picture now"></div>`;
+    return pics.map(one).join('');
+  }
+  // The card's answer (nxAnswerOf) with the hand in it: a holder entry's own words are not drawn; a dropped picture is said in bold
+  // with its two pictures; the grey line gains the by-hand sentence after what it says (not while the grey line is what the card
+  // was told, nor while the card shows its part as it was or says its change is off). A card made by hand whose every value is
+  // back says so
+  function nxHandAnswer(t, A) {
+    if (A.e && nxHandHolder(A.e)) A.note = '';
+    if (A.plain && t.entries.some((e) => nxHandHolder(e) && String(e.text || '') === A.plain)) A.plain = '';
+    const H = nxByHand(t);
+    if (H.pics.length) {
+      if (!A.did) A.did = 'Picture replaced';
+      A.pics = nxHandPics(H.pics);
+    }
+    if (NX.cmp === t.id || A.off || nxSaidAt(t, !!nxSliders(t)) === 'answer') return A;
+    if (H.n) A.grey = A.grey ? `${A.grey} ${nxHandSays(t, H, true)}` : nxHandSays(t, H, false);
+    else if (A.e && nxHandHolder(A.e) && !A.lines.length && !A.plain) A.plain = 'Nothing is changed here now.';
+    return A;
+  }
+  // the folded card's count names the hand: "2 requests, 1 change by hand"
+  function nxHandCount(t, reqs) {
+    const n = nxByHand(t).n;
+    const asked = reqs ? `${reqs} request${reqs === 1 ? '' : 's'}` : '';
+    const hand = n ? `${n} change${n === 1 ? '' : 's'} by hand` : '';
+    return [asked, hand].filter(Boolean).join(', ');
+  }
+  // the tag's words while the part's words are not the page's own
+  function nxHandWord(t) {
+    const H = nxByHand(t);
+    return H.words.length && !H.off ? 'words changed' : '';
+  }
+
+  /* ---- the weight's handle ---- */
+  // "B", after "Aa" on the first line of the part's words: a drag sideways steps the weight by 100 for every 14 px, the value in its
+  // pill. Only the new interface has it (tnhKind). Placed as the size's chip is (tnhMake), one chip further when the size has one
+  function nxWeightHandle(t, e, tn, el, add, set) {
+    const n = add('chip nx-w', `${tn.label} · drag`);
+    n.insertAdjacentText('afterbegin', 'B');
+    tnhGrab(n, t, tn, (dx, _dy, _k, s) => set(s + Math.round(dx / 14) * 100));
+    const sized = () => tnhCur(t, e).tuners.some((x) => x.property === 'font-size' && !x.off && tnIs(el, x.selector));
+    const lay = () => {
+      const lines = tnhLines(el);
+      const B = el.getBoundingClientRect();
+      const first = lines[0] || B;
+      const last = lines[lines.length - 1] || B;
+      const W = document.documentElement.clientWidth;
+      const need = 8 + 24 + 6 + 40;
+      const row = first.right + need > W - 4 ? last : first;
+      let x = row.right + 8;
+      let y = row.top + (row.bottom - row.top) / 2 - 12;
+      if (x + need - 8 > W - 4) {
+        x = Math.max(4, W - need - 4);
+        y = last.bottom + 6;
+      }
+      Object.assign(n.style, { left: `${x + (sized() ? 30 : 0)}px`, top: `${y}px`, width: '24px', height: '24px' });
+      tnhPill(n, tnFmt(tn.value));
+    };
+    return { n, lay };
+  }
+  // how far the tracking's chip steps aside for the weight's (it already steps aside for the size's)
+  function nxWeightShift(t, e, el) {
+    return tnhCur(t, e).tuners.some((x) => x.property === 'font-weight' && !x.off && tnIs(el, x.selector)) ? 30 : 0;
+  }
+
+  /* ---- what the toasts of words and pictures become ---- */
+  // the card that takes a change made on this element: the open comment when the element is inside its part (as tnThreadFor chooses)
+  function nxHandCardOf(el) {
+    const t = S.threads.find((x) => x.id === S.open);
+    const tgt = t && !t.draft ? targetOf(t) : null;
+    return tgt && el && (tgt === el || tgt.contains(el)) ? t : null;
+  }
+  // a dropped picture is no longer on its way: the tag on it goes, and its card's work line ends unless another picture of that
+  // card is still on its way. Each upload has its own state, by its picture
+  function nxHandPlaced(el) {
+    const M = NX.hand.placing;
+    const p = M.get(el) || null;
+    if (!p) return null;
+    M.delete(el);
+    clearTimeout(p.timer);
+    p.node?.remove();
+    const t = p.tid ? S.threads.find((x) => x.id === p.tid) : null;
+    const more = [...M.values()].some((x) => x.tid === p.tid);
+    if (t && !more) nxTell(t, { work: '' });
+    return p;
+  }
+  // the small line a card was told about a picture that did not arrive goes at the next try on that card
+  function nxHandForget(tid) {
+    const said = NX.hand.said;
+    const text = said.get(tid);
+    said.delete(tid);
+    if (!text || NX.said[tid]?.text !== text) return;
+    delete NX.said[tid];
+    render();
+  }
+  // A dropped picture on its way. Its card says so in its work line while it has one (nxTell's line of work: "Placing the
+  // picture…"); a picture with no card yet wears a working tag itself. It ends when the picture is placed or was not taken, and by
+  // itself after 25 s
+  function nxHandPlacing(el, words) {
+    nxHandPlaced(el);
+    const t = nxHandCardOf(el);
+    const p = { tid: t ? t.id : '', node: null, timer: 0 };
+    if (t) {
+      nxHandForget(t.id);
+      nxTell(t, { work: words });
+    } else if (el && !ours(el)) {
+      const node = edH('div', { class: 'nx-marks nx-hand-at' });
+      const mark = edH('div', { class: 'nx-mark dashed', html: `<span class="nx-tag"><i class="nx-spin" role="img" aria-label="Working"></i><b>${esc(words)}</b></span>` });
+      node.appendChild(mark);
+      const r = el.getBoundingClientRect();
+      Object.assign(mark.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.width + 6}px`, height: `${r.height + 6}px` });
+      mark.classList.toggle('in', r.top < 30);
+      pinsL.appendChild(node);
+      p.node = node;
+    }
+    p.timer = setTimeout(() => nxHandPlaced(el), 25000);
+    NX.hand.placing.set(el, p);
+  }
+  // Where the words of a change by hand go in place of today's toast. part: words or a picture that no comment could take, a note at
+  // the part. drop: a file that cannot be dropped there, a note at the place of the drop. placing: the picture is on its way
+  // (nxHandPlacing). failed: it did not arrive: one small line in its card ("Not placed: …", until the next try), or a note on the
+  // picture when it has no card. placed: nothing is said, the card's "Picture replaced" says it. nxTell is the card's own call;
+  // nxNote the pieces' shared one (a toast until its piece lands)
+  function nxHandSay(kind, el, words) {
+    if (forwardedOut) {
+      for (const k of [...NX.hand.placing.keys()]) nxHandPlaced(k);
+      return undefined;
+    }
+    const at = el && !ours(el) ? el : null;
+    if (kind === 'placing') return nxHandPlacing(el, words);
+    const was = nxHandPlaced(el);
+    if (kind === 'placed') return undefined;
+    if (kind === 'failed') {
+      const t = was ? S.threads.find((x) => x.id === was.tid) || null : nxHandCardOf(at);
+      if (!t) return nxNote(at, words);
+      nxTell(t, { note: words, lead: 'Not placed' });
+      NX.hand.said.set(t.id, NX.said[t.id]?.text || '');
+      return undefined;
+    }
+    return nxNote(at, words);
+  }
+  // for tests: the rows as the card draws them
+  if (NEXT) window.__slNext.tuners = (tid) => {
+    const t = S.threads.find((x) => x.id === tid) || S.threads.find((x) => x.id === S.open) || null;
+    if (!t) return [];
+    const c = cardNodes.get(t.id)?.el || null;
+    const drawn = c ? [...c.querySelectorAll('.nx-tnf')].map((r) => r.dataset.tk) : [];
+    const rows = nxTunerSets(t).flatMap((e) => e.tuners.filter((tn) => !nxTunerShadowed(t, e, tn)));
+    return rows.map((tn) => ({ key: tnKey(tn), label: nxTunerLabel(tn, t), kind: tn.kind || 'number', value: tn.value, from: tn.from, by: tn.by || null, off: !!tn.off, token: tn.token || null, drawn: drawn.includes(tnKey(tn)) }));
+  };
 
   /* ---------- next: the quick edit ---------- */
 
@@ -12254,7 +13841,7 @@ ${FD_CSS}
       const c = el.getBoundingClientRect();
       return r.width > 0 && r.left < c.right + 12 && r.right > c.left - 12 && r.top < c.bottom && r.bottom > c.top;
     };
-    el.classList.remove('nx-lead');
+    el.classList.remove('nx-lead', 'nx-above');
     el.style.maxWidth = '';
     // (the room beside the toolbar: where there is about 220 px of it, the stops are cut to it, with "…", and nothing folds)
     const room = r.left - 26;
@@ -12264,7 +13851,28 @@ ${FD_CSS}
       el.classList.add('nx-tight');
     }
     if (under() && W.m?.lead) el.classList.add('nx-lead');
-    if (under()) el.hidden = true;
+    if (!under()) return;
+    // No room beside the toolbar (the toolbar with its line of words is wide: under about 1,000 px it leaves none): the chip
+    // stands above the toolbar's line, at the left, with the state alone; its first words alone where it would run under
+    // the ask or what is docked above the toolbar; where even that does not fit, or the toolbar was dragged, it gives way
+    const docked = () => {
+      const c = el.getBoundingClientRect();
+      return [...root.querySelectorAll('.nx-ask[data-at="bar"], .menu, .startwrap > *, .runwrap > *')].some((x) => {
+        const b = x.getBoundingClientRect();
+        return b.width > 0 && b.left < c.right + 12 && b.right > c.left - 12 && b.top < c.bottom && b.bottom > c.top;
+      });
+    };
+    if (S.barPos || !Number.isFinite(bottom) || !cs) {
+      el.hidden = true;
+      return;
+    }
+    el.classList.remove('nx-lead');
+    el.classList.add('nx-tight', 'nx-above');
+    el.style.height = '36px';
+    el.style.borderRadius = '11px';
+    el.style.bottom = `${bottom + tb.offsetHeight + 8}px`;
+    if ((under() || docked()) && W.m?.lead) el.classList.add('nx-lead');
+    if (under() || docked()) el.hidden = true;
   }
   // what a tab opened by its address shows in place of the live page, said by the chip's address and state (today: a toast):
   // 'draft' ({ variant, set, slug }), 'newpage' ({ thread, path, title, written }), 'migrated' ({ path, name, approved })
@@ -12362,7 +13970,11 @@ ${FD_CSS}
   // the chip follows the toolbar while it is dragged (a drag draws nothing by itself): placed in the frame after the toolbar's
   // own handler has moved it
   if (NEXT) {
-    for (const k of ['pointermove', 'pointerup', 'dblclick']) $('.bar .lg').addEventListener(k, () => requestAnimationFrame(nxChipPlace));
+    // (the toolbar is dragged by its mark: the new toolbar's, where it is there; today's)
+    for (const el of [$('.nx-bar'), $('.bar .lg')]) {
+      if (!el) continue;
+      for (const k of ['pointermove', 'pointerup', 'dblclick']) el.addEventListener(k, () => requestAnimationFrame(nxChipPlace));
+    }
   }
   // the page's own name, read before anything is drawn over the document (this runs before the start does)
   if (NEXT) nxPageName();
@@ -12370,14 +13982,16 @@ ${FD_CSS}
   /* ---------- next: out and in ---------- */
   // A page's board entered and left in place (step 5, the second piece). Stepping out mounts the board in the same document, as
   // B always did (pvMount, not changed), with the address gaining the board's word as a history entry; stepping in takes the
-  // board down again (nxLeave: everything canvasMount and pvStart added, row by row) and goes back over that entry. No document
+  // board down again (nxBoardDown: everything canvasMount and pvStart added, row by row) and goes back over that entry. No document
   // is loaded either way. What the spike of this step found decides the rest (docs/NEXT.md, "Step 5's spike"):
   //   the page under a page's board stays in the document and drawn, only not seen (the class sl-nx-pg on <html>: opacity and
   //     visibility, never display none), so what the site runs on it keeps running; with its parts still having their boxes,
   //     what Stardust ties to a part is not drawn there (nxPartsOff; the attribute data-nx-pg on the host hides the pins' layer)
   //     and the ask at a part goes home, its part and words kept, and comes back to the part after stepping in
   //   a frame still loading gives its turn back (pvTurn keeps each turn's end on its frame)
-  //   the consent manager is hidden by a style, and its scroll lock is put back (cvNoConsent keeps its observer and the locks)
+  //   the consent manager is hidden by a style and nothing is taken off the page for it: its nodes stay, and so do the
+  //     page's scroll locks (cvNoConsent keeps its observer, so that leaving can stop it)
+  //   the page's parts under the board are inert, so nothing of them takes the cursor or is read while they are not seen
   //   the board's two style sheets leave the head, so nothing of the board is left in the document
   //   stepping in waits for the mount to end (nxMounted), whoever started it
   //   the motion is the board's own view (nxZoom): the page's frame at its real size at the window's corner equals the page
@@ -12392,7 +14006,7 @@ ${FD_CSS}
   // the board's history entry, moving a move is under way, wait its promise, left what the board had when it was taken down
   const nxO = () => {
     const W = nxW();
-    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null });
+    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null, hold: null, inert: null, had: null, restoration: null, outQ: null });
     return W;
   };
   // the page's parts are in the document and not seen (a page's board is up): nothing tied to a part is drawn
@@ -12474,6 +14088,40 @@ ${FD_CSS}
     document.documentElement.classList.add('sl-nx-pg');
     host.setAttribute('data-nx-pg', '');
     if (!W.moving || !W.back) W.back = { x: scrollX, y: scrollY, sel: nxPartKeep() };
+    // what of the page had the cursor, and how the site has the browser restore its scroll: both are put back on leaving
+    const had = document.activeElement;
+    W.had = had && had !== document.body && had !== document.documentElement && had !== host ? had : null;
+    try {
+      W.restoration = history.scrollRestoration;
+    } catch {}
+    // (a part the site itself keeps visible would stay in the Tab order and in the readers' tree under the board: the
+    // page's parts take no cursor and are not read while they are not seen)
+    for (const el of W.inert || []) el.inert = false;
+    W.inert = [];
+    for (const el of [...(document.querySelector('main')?.children || []), ...document.querySelectorAll('body > header, body > footer')]) {
+      if (el.inert || el.classList.contains('sl-cv-stage')) continue;
+      el.inert = true;
+      W.inert.push(el);
+    }
+    // a request the address or the page before hands to this board starts a moment after the mount (pvStart's two timers):
+    // stepping in waits for it, so that it never starts on a page
+    let handed = false;
+    try {
+      handed = !!(new URLSearchParams(location.search).get('sl-ask') || '').trim() || !!sessionStorage.getItem('sl:np-pending');
+    } catch {}
+    if (handed) nxHold(nxWhenMounted().then(() => new Promise((ok) => {
+      setTimeout(ok, 1600);
+    })));
+  }
+  // something is about to start on this board (a request handed to it, one asked with "Step out and make it"): until p ends
+  // a step in waits (nxIn, nxPop), so the request is never dropped and never starts on a page
+  function nxHold(p) {
+    const W = nxO();
+    const mine = Promise.resolve(p).catch(() => {}).then(() => {
+      if (W.hold === mine) W.hold = null;
+    });
+    W.hold = mine;
+    return mine;
   }
   if (NEXT) nxOn('pvPanels', () => {
     nxComing();
@@ -12555,8 +14203,15 @@ ${FD_CSS}
   // the stub's body (nxStepIn)
   function nxIn(id, o) {
     if (!NEXT || !CV.on) return false;
-    if (!CV.page) return nxLeave();
+    if (!CV.page) return nxBoardDown();
     const W = nxO();
+    // (a request about to start on this board: the step is taken up again once it has started, and then says why not)
+    if (W.hold) {
+      W.hold.then(() => {
+        if (CV.on && CV.page && !nxO().moving) nxIn(id, o);
+      });
+      return true;
+    }
     const n = id ? bdNode(id) : null;
     if (n && n.kind !== 'page') {
       const taken = nxSeam('stepIn', n, o);
@@ -12584,12 +14239,16 @@ ${FD_CSS}
       // (the frame is the page now, pixel for pixel but for what the page fixes to the window: the board goes from under it
       // and the page is put where it was, in this same turn, so nothing is drawn in between)
       const b = W.back;
-      nxLeave();
+      nxBoardDown();
       W.back = null;
       scrollTo(b?.x || 0, b?.y || 0);
       await nxAddressIn(o);
       if (b && (scrollX !== b.x || scrollY !== b.y)) scrollTo(b.x, b.y);
       if (b?.sel) nxPartBack(b.sel);
+      // (what of the page had the cursor before the board has it again, unless the ask at a part took it)
+      const had = W.had;
+      W.had = null;
+      if (had?.isConnected && !root.activeElement && (document.activeElement === document.body || !document.activeElement)) had.focus({ preventScroll: true });
       track('nx-where', { in: true, calm, by: o.history === false ? 'history' : 'move' });
       return true;
     } catch (e) {
@@ -12640,7 +14299,7 @@ ${FD_CSS}
   // bars and every tool the board put in the body go, the board's model is emptied, the classes and attributes, the consent
   // manager's style, observer and locks, the board's two sheets, the resize listener, the board's and the page board's state;
   // then one draw, which brings the chip back. The address and the scroll are nxInRun's
-  function nxLeave() {
+  function nxBoardDown() {
     if (!NEXT || !CV.on) return false;
     if (!CV.page) {
       const back = document.querySelector('.sl-cv-back');
@@ -12648,8 +14307,11 @@ ${FD_CSS}
       back.click();
       return true;
     }
+    // (a board still mounting is not left: the rest of its mount would put a stage on the page)
+    if (!nxMounted()) return false;
     const W = nxO();
     W.zoom = null;
+    W.hold = null;
     W.left = { sel: BD.sel, root: BD.rootPage || null };
     CV.gen += 1;
     bdCompareClose();
@@ -12672,18 +14334,18 @@ ${FD_CSS}
     BD.rootCls = null;
     document.documentElement.classList.remove('sl-cv', 'sl-nx-pg', 'sl-nx-zoom', 'sl-nx-zoom-in');
     document.body.classList.remove('sl-cv');
+    // (a body that had no class is left with none, not with an empty one)
+    if (document.body.getAttribute('class') === '') document.body.removeAttribute('class');
+    for (const el of W.inert || []) el.inert = false;
+    W.inert = null;
     host.removeAttribute('data-cv');
     host.removeAttribute('data-props');
     host.removeAttribute('data-nx-pg');
-    // the consent manager: its style and observer go, and what was taken off the page to unlock its scroll is put back
+    // the consent manager: its style and observer go. Nothing was taken off the page for it (with the switch on the sweep
+    // leaves the page's scroll locks alone: one put back here could be one the page has since taken off itself)
     document.getElementById('sl-cv-nocmp')?.remove();
     cvNoConsent.mo?.disconnect();
     cvNoConsent.mo = null;
-    for (const [n, cs, ov] of cvNoConsent.locks || []) {
-      if (cs.length) n.classList.add(...cs);
-      if (ov) n.style.overflow = 'hidden';
-    }
-    cvNoConsent.locks = null;
     // (canvasMount puts both sheets back when they are missing; left in the head, the second one's properties would be read
     // as the page's own)
     document.getElementById('sl-nx-css')?.remove();
@@ -12709,8 +14371,9 @@ ${FD_CSS}
     PV.shownRun = null;
     PV.say = null;
     try {
-      history.scrollRestoration = 'auto';
+      history.scrollRestoration = W.restoration || 'auto';
     } catch {}
+    W.restoration = null;
     render();
     return true;
   }
@@ -12750,8 +14413,16 @@ ${FD_CSS}
         nxNote(nxInEl(), 'A draft is being made. Stop it, or wait.');
         return true;
       }
-      nxWhenMounted().then((ok) => {
-        if (ok && !nxO().moving && !new URLSearchParams(location.search).has('sl-variants')) nxInRun({ history: false, calm: true });
+      nxWhenMounted().then(async (ok) => {
+        // (a request about to start on this board starts first; the step back is then undone, as while a draft is made)
+        if (nxO().hold) await nxO().hold;
+        if (!ok || nxO().moving || !nxMounted() || new URLSearchParams(location.search).has('sl-variants')) return;
+        if (PV.running || PV.checking) {
+          history.forward();
+          nxNote(nxInEl(), 'A draft is being made. Stop it, or wait.');
+          return;
+        }
+        nxInRun({ history: false, calm: true });
       });
       return true;
     }
@@ -13032,20 +14703,56 @@ ${FD_CSS}
   // ---- a request made at full size that is made on the board asks first ----
   // The question, in the shape of act or ask's (xrQuestion draws it where a question is drawn: over the ask today, in a card
   // once the card's piece is in). It is made here, not sent to the server and not remembered
-  function nxOutAsk(says, go, stay) {
-    const q = { key: 'step-out', says, options: [{ id: 'go', title: 'Step out and make it', likely: true }, { id: 'stay', title: 'Not now' }] };
-    xrQuestion(q, (o) => {
-      if (o?.id === 'go') go();
+  // (o.words, o.refs: the request, which the question's card shows above it and Skip puts back in the ask; o.yes: the
+  // first answer's words). One at a time: a request sent while one waits is not asked, its words go back where they were
+  // typed, and the ask says to answer first, so neither request's words are lost
+  function nxOutAsk(says, go, stay, o = {}) {
+    const W = nxO();
+    if (W.outQ && XR.q === W.outQ) {
+      setTimeout(() => {
+        stay();
+        nxAskNote('Answer the question first.');
+      }, 0);
+      return;
+    }
+    const q = { key: 'step-out', says, options: [{ id: 'go', title: o.yes || 'Step out and make it', likely: true }, { id: 'stay', title: 'Not now' }] };
+    NX.asking = { tid: '', text: String(o.words || ''), refs: [...(o.refs || [])] };
+    xrQuestion(q, (x) => {
+      if (x?.id === 'go') go();
       else stay();
     }, NX.ask.at === 'bar' ? NX.ask.el : null);
+    W.outQ = XR.q;
   }
+  // the question waits for its answer
+  const nxOutWaits = () => {
+    const W = nxO();
+    return !!W.outQ && XR.q === W.outQ;
+  };
+  // Sent while the question waits (the seam of the ask's send). Words that answer it (an option's number or first words,
+  // typed where the question was asked) go on to today's code, which takes them as the answer. Any other words would close
+  // the question and be a new request, and the words of the request that waits would be gone: they are not sent, they stay
+  // where they were typed, and the ask says to answer first ("Not now" and Skip are the ways out)
+  if (NEXT) nxOn('askSend', (at, x) => {
+    if (!nxOutWaits()) return undefined;
+    const v = x.ta.value.trim().toLowerCase();
+    const n = Number.parseInt(v, 10);
+    const opts = XR.qOpts || [];
+    const answers = !!v && at !== 'part' && nxAskQ(at, x.t) && ((n >= 1 && n <= opts.length && String(n) === v) || opts.some((o) => o.title.toLowerCase().startsWith(v) || v.startsWith(o.title.toLowerCase())));
+    if (answers) return undefined;
+    nxAskNote('Answer the question first.');
+    return null;
+  });
   // on yes: the board, in place, then what was asked for, once the page's frame holds its page (what is made is made from it)
-  async function nxOutThen(fn) {
+  // (a step in asked for meanwhile waits until it has started: nxHold)
+  function nxOutThen(fn) {
     if (!CV.on && !nxO().moving) nxOut({});
-    await nxMoved();
-    if (!nxMounted()) return;
-    await nxFrameHeld(bdEl(pvRootId()), 4000);
-    if (nxMounted() && !PV.running) fn();
+    return nxHold((async () => {
+      await nxMoved();
+      if (!nxMounted()) return;
+      await nxFrameHeld(bdEl(pvRootId()), 4000);
+      if (nxO().moving) await nxMoved();
+      if (nxMounted() && !PV.running) fn();
+    })());
   }
   // "Not now": the words are in the ask again (and what was attached), unless the ask holds newer ones
   function nxOutWords(words, refs) {
@@ -13068,20 +14775,26 @@ ${FD_CSS}
   // when it took the request; from another board: false, today's way (a load)
   function nxHandTo(text, { n = null, output = null } = {}) {
     if (forwardedOut || S.off?.has('variants') || (CV.on && !CV.page)) return false;
-    if (output === 'define') {
-      if (!CV.on) nxBarSay('Usage data is shown on the board.', 4000);
-      nxOutThen(() => usageOpen('handed'));
-      return true;
-    }
     // (what was attached above the toolbar goes with the request: a load could not carry it)
     const refs = [...(S.attach[XB.id] || [])];
+    if (output === 'define') {
+      // (the press: D, the usage tool. Words typed that act or ask reads as "what to improve" are no press: they ask first)
+      if (CV.on || text === IMPROVE) {
+        if (!CV.on) nxBarSay('Usage data is shown on the board.', 4000);
+        nxOutThen(() => usageOpen('handed'));
+        return true;
+      }
+      track('nx-where', { asks: 'define' });
+      nxOutAsk('What to improve is read from the usage data, which is shown on the board.', () => nxOutThen(() => usageOpen('handed')), () => nxOutWords(text, refs), { yes: 'Step out and show it', words: text, refs });
+      return true;
+    }
     const make = () => pvRun({ text, ...(n ? { n } : {}), ...(output ? { output } : {}), ...(refs.length ? { refs } : {}) });
     if (CV.on) {
       make();
       return true;
     }
     track('nx-where', { asks: output || 'variants' });
-    nxOutAsk('This makes a draft of the whole page. Drafts live on the board, beside the page.', () => nxOutThen(make), () => nxOutWords(text, refs));
+    nxOutAsk('This makes a draft of the whole page. Drafts live on the board, beside the page.', () => nxOutThen(make), () => nxOutWords(text, refs), { words: text, refs });
     return true;
   }
   // npStart's seam: a new page asked for. On a page's board it is made at once, as today; at full size it asks first, then
@@ -13097,16 +14810,679 @@ ${FD_CSS}
     nxOutAsk('A new page is made on the board, beside this page.', () => nxOutThen(() => npRun(req)), () => {
       if ((req.refs || []).length && !(S.attach[XB.id] || []).length) S.attach[XB.id] = [...req.refs];
       nxAskFocus({ newPage: { path: req.path || '', intent: req.intent } });
-    });
+    }, { words: req.intent || '', refs: req.refs || [] });
     return true;
   }
   // for tests: what a move holds
-  if (NEXT) window.__slNext.move = () => {
+  if (NEXT) window.__slNext.step = () => {
     const W = nxO();
     return { moving: !!W.moving, pushed: !!W.pushed, back: W.back ? { x: W.back.x, y: W.back.y, part: !!W.back.sel } : null, mounted: nxMounted(), partsOff: nxPartsOff() };
   };
 
   /* ---------- next: a draft at full size ---------- */
+  // A draft opened at full size and left again, in place (step 5, the third piece). From its frame on a page's board ("Open at
+  // full size": the Open tool, a press on the frame that wears the selection, Enter) the frame grows to the window and the draft
+  // is the page; stepping out (B, the page's name in the chip, Back) comes back to the board with the draft's frame selected. No
+  // document is loaded and no tab is opened. The way is the one the spike of this step chose (docs/NEXT.md, "Step 5's spike"):
+  //   the draft is drawn in a main of its own, put before the page's main, by the function that draws a draft today (pvDrawDoc
+  //     takes the document's first main); the page's main stays in the document, drawn and not seen (data-sl-nx-kept), so what
+  //     the site runs on it keeps running; stepping out removes the draft's main and the page is as it was
+  //   the page's changes that are on are taken off while the draft is drawn and put back after (they are the page's: their
+  //     selectors would match the draft's parts); one that arrives meanwhile is kept for the page (the seams in applyPatch
+  //     and removePatch)
+  //   the page's comments are set aside for the time (S.threads), so no pin, card or number of the page is drawn on the draft
+  //     and a press on a part of the draft never opens a comment of the page
+  //   nothing asked at a draft becomes a comment of the page: a request sent there (at a part, or above the toolbar) makes a
+  //     draft from this one, on the board, after the question that every request made on the board asks ("Step out and make
+  //     it"); changes by hand are off, and the ask says so in one line (nxDraftOn() is for the pieces that draw them)
+  //   the address names the draft (sl-draft=<set>:<slug>, sl-np=<thread>) as a history entry of its own, so a reload stays and
+  //     Back and Forward move between the page, its board and the draft; a draft opened by its address is drawn the same way
+  //     (the seams at the start), so stepping out from it needs no load either
+  //   a draft that is written has an address of its own: the frame grows, then the tab goes there (a load, in the same tab)
+  // NX.where gains: draft what is kept while a draft is drawn ({ d, page, main, off, threads, back, … }; shown once it is the view)
+  const NX_DRAFT_CSS = 'html.sl-nx main[data-sl-nx-kept]{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important}';
+  const NX_DRAFT_SAYS = 'A draft is changed by asking.';
+  const NX_DRAFT_ASKS = 'This makes a draft from this one. Drafts live on the board, beside the page.';
+  const NX_DRAFT_PH = 'Ask for a change to the draft…';
+  const NX_DRAFT_VERSIONS = 'Versions are the page\'s. Step out of the draft to open or save one.';
+  const nxDr = () => {
+    const W = nxO();
+    if (!('draft' in W)) W.draft = null;
+    return W;
+  };
+  // a draft is the view (for the pieces that draw sliders, handles or words typed in place: they are off on a draft)
+  const nxDraftOn = () => NEXT && !!nxDr().draft?.shown;
+  // what a frame of a page's board steps into: a draft of the page (a variant, a changed page) or a new page's draft, each
+  // drawn in place; one that is written goes to its own address (url). Null for anything else on the board
+  function nxDraftOf(n) {
+    if (n?.kind === 'variant' && n.set?.id && n.v?.slug) {
+      const drawn = !n.v.url || n.set.output === 'changed-page';
+      return { kind: 'draft', node: n.id, set: n.set.id, slug: n.v.slug, url: drawn ? '' : n.v.url, name: n.name || n.v.title || n.v.slug, variant: n.v };
+    }
+    if (n?.kind === 'newpage' && n.np?.threadId) {
+      return { kind: 'newpage', node: n.id, thread: n.np.threadId, url: n.np.written?.url || '', name: n.name || n.np.title || n.np.path, np: n.np };
+    }
+    return null;
+  }
+  // the draft an address names (the words the start reads), or null
+  function nxDraftNamed(q) {
+    const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(q.get('sl-draft') || '');
+    if (dr) return { kind: 'draft', node: null, set: dr[1], slug: dr[2], url: '', name: dr[2] };
+    const nt = /^[A-Za-z0-9_]{3,60}$/.exec(q.get('sl-np') || '')?.[0];
+    if (nt) return { kind: 'newpage', node: `newpage:${nt}`, thread: nt, url: '', name: 'A new page' };
+    return null;
+  }
+  const nxDraftSame = (a, b) => !!a && !!b && a.kind === b.kind && (a.kind === 'draft' ? a.set === b.set && a.slug === b.slug : a.thread === b.thread);
+  // the page's address with the draft's word (none: the page's own), without the board's
+  function nxDraftAddress(d) {
+    const u = new URL(location.href);
+    for (const key of ['sl-variants', 'sl-root', 'sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(key);
+    if (d?.kind === 'draft') u.searchParams.set('sl-draft', `${d.set}:${d.slug}`);
+    if (d?.kind === 'newpage') u.searchParams.set('sl-np', d.thread);
+    return `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`;
+  }
+  // the draft's document, as the server keeps it (x: what the start already read): its markup with its attached pictures
+  // in, the looks and blocks made for it, its title when it is a new page's; and what the address and the state say of it
+  async function nxDraftDoc(d, x = null) {
+    if (d.kind === 'draft') {
+      const r = x || await pvDraftDoc(d.set, d.slug);
+      if (!r?.html) return null;
+      const v = r.variant || d.variant || { slug: d.slug };
+      if (!d.node && v.path) d.node = `variant:${v.path}`;
+      return { html: r.html, made: { looks: r.made?.looks || [], blocks: r.made?.blocks || [] }, title: '', at: { variant: v, set: d.set, slug: d.slug } };
+    }
+    const r = x || await npDraftOf(d.thread);
+    if (!r?.html) return null;
+    let html = r.html;
+    for (const im of r.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url));
+    return { html, made: { looks: [], blocks: r.blocks || [] }, title: r.title || '', at: { thread: d.thread, path: r.path || d.np?.path || '', title: r.title || d.np?.title || '', written: r.written || null } };
+  }
+  // the first words of a document's content, as it is drawn (a frame holds the draft once it says the same as the window did)
+  function nxDraftSig(doc) {
+    return String(doc?.querySelector('main')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  }
+  // The draft put into the document: the page's changes off (kept, in the order they were applied; one still waiting for its
+  // part too), a main of its own before the page's, the draft drawn in it by the site's own code. Under a board nothing of
+  // this is seen. It answers what is kept (NX.where.draft from here on), or null where the document has no main
+  async function nxDraftDraw(d, doc) {
+    const W = nxDr();
+    const page = document.querySelector('main');
+    if (!page || W.draft) return null;
+    // (in the order they came on (n, the order the page's changes are taken off and put back by): they go back on in it,
+    // so each record is true again; what a change that had lost its part was marked with is kept beside it)
+    const off = [];
+    for (const rec of Object.values(P).sort((a, b) => (a.n || 0) - (b.n || 0))) off.push({ patch: rec.patch, force: true, lost: !!rec.lost });
+    for (const id of Object.keys(waiting)) {
+      if (P[id]) continue;
+      const pr = proposals().find((x) => x.id === id);
+      const c = pr ? null : (S.site || []).find((x) => x.proposalId === id);
+      if (pr?.ops) off.push({ patch: { id, ops: pr.ops }, force: false });
+      else if (c?.ops) off.push({ patch: { id, ops: c.ops }, force: false });
+    }
+    // (last first: none comes off and on again for another's sake)
+    for (const x of [...off].reverse()) removePatch(x.patch.id, true);
+    const main = document.createElement('main');
+    for (const a of page.attributes) main.setAttribute(a.name, a.value);
+    // (an id stays the only one of its name: the draft's main wears it while it stands for the page's)
+    const id = page.getAttribute('id');
+    if (id != null) page.removeAttribute('id');
+    page.before(main);
+    const k = { d, doc, page, main, id, title: document.title, off, heads: new Set(document.head.children), scripts: [], looks: new Set(document.__slLooks || []), threads: null, open: null, back: null, pushed: false, boardPushed: false, shown: false, drawn: false };
+    W.draft = k;
+    // (the one undo line reads what is on the page at every draw: while a draft stands it reads nothing, so the page's
+    // steps are neither dropped nor taken for switched off)
+    NX.lineBusy += 1;
+    try {
+      k.drawn = !!(await pvDrawDoc(document, doc.html));
+    } catch (e) {
+      console.warn('[stardust live] a draft at full size', e);
+    }
+    return W.draft === k ? k : null;
+  }
+  // the looks and blocks made in the draft's run, drawn on it as its frame draws them (a look's script the page is given for
+  // it is kept, to be taken out again)
+  function nxDraftDress(k) {
+    if (nxDr().draft !== k || !k.shown) return;
+    if (!k.doc.made.looks.length && !k.doc.made.blocks.length) return;
+    const had = new Set(document.body.children);
+    pvDressDoc(document, k.doc.made);
+    for (const el of document.body.children) {
+      if (el.localName === 'script' && !had.has(el)) k.scripts.push(el);
+    }
+  }
+  // The draft becomes the view, in one turn: the page's comments set aside, the board (if one is up) taken down, the page's
+  // main marked as kept, the window at the draft's top, the address and the state saying the draft
+  function nxDraftShow(k) {
+    const W = nxDr();
+    k.threads = S.threads;
+    S.threads = [];
+    k.had = W.had;
+    k.open = S.open;
+    S.open = null;
+    xrQuestionClose();
+    if (XR.card) xrDismiss();
+    if (CV.on) nxBoardDown();
+    if (!document.getElementById('sl-nx-kept')) {
+      const st = document.createElement('style');
+      st.id = 'sl-nx-kept';
+      st.textContent = NX_DRAFT_CSS;
+      document.head.append(st);
+    }
+    k.page.setAttribute('data-sl-nx-kept', '');
+    // (as under a board: what the site keeps visible in it takes no cursor and is not read)
+    k.inert = !k.page.inert;
+    if (k.inert) k.page.inert = true;
+    k.shown = true;
+    W.back = null;
+    scrollTo(0, 0);
+    if (k.doc.title) document.title = k.doc.title;
+    // (the grey words above the toolbar are the board's for a draft that is selected)
+    if (k.d.kind === 'draft') NX.ask.ph = NX_DRAFT_PH;
+    for (const ms of [0, 1500, 4000]) setTimeout(() => nxDraftDress(k), ms);
+    nxAt(k.d.kind, k.doc.at);
+    if (nxW().at?.node && !k.d.node) k.d.node = nxW().at.node;
+    if (nxW().at?.name) k.d.name = nxW().at.name;
+    render();
+    remeasure();
+  }
+  // The draft taken out of the document and the page put back as it was: the draft's main, its style, what its looks and the
+  // site's code were given to run it, the page's id and title, the page's comments, then the page's changes on again, in the
+  // order they were applied. True when there was a draft. What is drawn after it is the caller's (the board, or the page)
+  function nxDraftAway() {
+    const W = nxDr();
+    const k = W.draft;
+    if (!k) return false;
+    W.draft = null;
+    xrQuestionClose();
+    // (the ask at a part of the draft: its part leaves the document, its words go to the ask above the toolbar)
+    if (XR.card?._nx) nxAskGone();
+    else if (XR.card) xrDismiss();
+    document.getElementById('sl-pv-made')?.remove();
+    for (const sc of k.scripts) sc.remove();
+    for (const sc of [...document.head.querySelectorAll('script[type="module"]')]) {
+      if (!k.heads.has(sc) && /__slImport/.test(sc.textContent || '')) sc.remove();
+    }
+    if (document.__slLooks) document.__slLooks = k.looks;
+    k.main.remove();
+    if (k.id != null) k.page.setAttribute('id', k.id);
+    k.page.removeAttribute('data-sl-nx-kept');
+    if (k.inert) k.page.inert = false;
+    document.getElementById('sl-nx-kept')?.remove();
+    if (document.title !== k.title) document.title = k.title;
+    if (NX.ask.ph === NX_DRAFT_PH) NX.ask.ph = '';
+    if (k.threads) {
+      // (joined by id: a comment read again meanwhile is the newer one, and there is never two of one id)
+      const now = new Map(S.threads.map((t) => [t.id, t]));
+      const kept = new Set(k.threads.map((t) => t.id));
+      S.threads = [...k.threads.map((t) => now.get(t.id) || t), ...S.threads.filter((t) => !kept.has(t.id))];
+      if (!S.open && k.open && S.threads.some((t) => t.id === k.open)) S.open = k.open;
+    }
+    for (const x of k.off) {
+      applyPatch(x.patch, x.force);
+      if (x.lost && P[x.patch.id]?.missed) P[x.patch.id].lost = true;
+    }
+    NX.lineBusy = Math.max(0, NX.lineBusy - 1);
+    nxW().at = null;
+    remeasure();
+    return true;
+  }
+  // applyPatch's seam: while a draft stands in the document a change of the page is not drawn (its selector would find the
+  // draft's parts): it is kept, and put on the page when the page comes back. True when it was kept
+  function nxDraftHolds(patch, force) {
+    const k = NX.where?.draft;
+    if (!k || !patch?.id) return false;
+    k.off = k.off.filter((x) => x.patch.id !== patch.id);
+    // (it goes back as it came: forced or not)
+    k.off.push({ patch, force: !!force });
+    return true;
+  }
+  // removePatch's seam: a change of the page switched off while a draft stands is not put back on the page after
+  function nxDraftLets(id) {
+    const k = NX.where?.draft;
+    if (!k || !k.off.length) return;
+    k.off = k.off.filter((x) => x.patch.id !== id);
+  }
+  // newThread's seam: at a draft no comment of the page is made (a press with Comments on, a change by hand); the ask says why
+  function nxDraftNoComment() {
+    if (!nxDraftOn()) return false;
+    nxAskNote(NX_DRAFT_SAYS);
+    return true;
+  }
+  // the start's seams (?sl-draft, ?sl-np): the draft the address names, drawn as stepping in draws it, once the start has
+  // drawn the page's own comments and changes. x: what the start read of it
+  async function nxDraftStart(named, x) {
+    const d = { node: named.kind === 'newpage' ? `newpage:${named.thread}` : null, url: '', name: '', ...named };
+    for (let i = 0; i < 160 && !mounted?.ready; i += 1) await pause(50);
+    if (forwardedOut || CV.on || nxDr().draft) return;
+    await pvReady(document);
+    if (CV.on || nxDr().draft) return;
+    const doc = await nxDraftDoc(d, x);
+    if (!doc) {
+      nxGone(d.kind);
+      return;
+    }
+    const k = await nxDraftDraw(d, doc);
+    if (!k) return;
+    if (CV.on) {
+      nxDraftAway();
+      return;
+    }
+    nxDraftShow(k);
+  }
+  // the frame of the draft grows to the window: the board's view moved to the frame at its real size, its corner at the
+  // window's, in 430 ms. No motion where the frame does not hold its page yet
+  async function nxDraftZoomIn(id) {
+    const el = bdEl(id);
+    if (!el || !CV.stage || !(await nxFrameHeld(el, 0))) return;
+    const to = nxViewAt(id, 0);
+    if (!to) return;
+    const from = { ...BD.view, top: nxStageTop() };
+    document.documentElement.classList.add('sl-nx-zoom');
+    await nxZoom(from, to, NX_IN.ms, NX_IN.ease);
+  }
+  // the stub's body for a frame that is a draft's (the seam 'stepIn'): the guards of stepping in, then the move
+  function nxDraftIn(n, o) {
+    const W = nxDr();
+    const d = nxDraftOf(n);
+    if (!d) return undefined;
+    if (W.moving || W.draft || !nxMounted()) return false;
+    if (PV.running || PV.checking) {
+      nxNote(o.el || bdEl(n.id) || nxInEl(), 'A draft is being made. Stop it, or wait.');
+      return false;
+    }
+    nxDraftInRun(d, o);
+    return true;
+  }
+  async function nxDraftInRun(d, o) {
+    const W = nxDr();
+    let done = null;
+    W.moving = true;
+    W.wait = new Promise((ok) => {
+      done = ok;
+    });
+    const calm = !!o.calm || nxCalm();
+    try {
+      // (written: it has its own address. The frame grows, then the tab goes there; Back returns to the board)
+      if (d.url) {
+        const was = { ...BD.view };
+        if (!calm) await nxDraftZoomIn(d.node);
+        track('nx-where', { in: true, draft: d.kind, written: true });
+        nxDraftGo(d.url);
+        // (the grown frame stands until the document goes. A load that never comes, and a document the browser brings back
+        // from its own cache on Back, have the board as it was before the frame grew: at once when the document is shown
+        // again, else after 4 s)
+        await Promise.race([pause(4000), new Promise((ok) => {
+          addEventListener('pageshow', ok, { once: true });
+        })]);
+        if (nxMounted()) {
+          BD.view = was;
+          bdApply();
+        }
+        return true;
+      }
+      const doc = await nxDraftDoc(d);
+      if (!doc) {
+        nxNote(o.el || bdEl(d.node) || nxInEl(), d.kind === 'newpage' ? 'This new page is not there any more.' : 'This draft is not there any more.');
+        return false;
+      }
+      if (!nxMounted()) return false;
+      // (the draft is drawn under the board while its frame grows: when the board goes from under the frame the draft is there)
+      const drawing = nxDraftDraw(d, doc);
+      if (!calm) await nxDraftZoomIn(d.node);
+      const k = await drawing;
+      if (!k) return false;
+      if (!nxMounted()) {
+        nxDraftAway();
+        return false;
+      }
+      k.back = W.back || { x: 0, y: 0, sel: null };
+      k.boardPushed = !!W.pushed;
+      nxDraftShow(k);
+      // (Forward brought the address already: the entry in hand is the draft's, over the board's, as when it was pushed)
+      if (o.history === false) k.pushed = history.state?.slNx === 'draft';
+      else {
+        try {
+          history.pushState({ slNx: 'draft' }, '', nxDraftAddress(d));
+          k.pushed = true;
+        } catch {}
+      }
+      track('nx-where', { in: true, draft: d.kind, calm, by: o.history === false ? 'history' : 'move' });
+      return true;
+    } catch (e) {
+      console.warn('[stardust live] stepping in to a draft', e);
+      return false;
+    } finally {
+      nxZoomEnd();
+      W.moving = false;
+      W.wait = null;
+      done();
+      nxWhereDraw();
+    }
+  }
+  // a written draft's own address, in this tab (with the extension the overlay comes back on the tab by itself; without it
+  // the address names this server, as a tab opened from the board does)
+  function nxDraftGo(href) {
+    const u = new URL(href, location.href);
+    u.searchParams.delete('r');
+    if (!BR && u.origin === location.origin) u.searchParams.set('sl', API);
+    location.href = u.href;
+  }
+  // The address when the draft is left by a move. Where this document pushed the draft's entry over the board's and that
+  // entry is the one in hand, it goes back over it and waits for the step to arrive; else (a draft opened by its address,
+  // or after a reload: nothing to go back over) the entry in hand loses the draft's word, and the board's mount adds its own
+  function nxDraftAddressOut(k, o) {
+    const W = nxDr();
+    if (o.history === false) {
+      W.pushed = k.boardPushed && history.state?.slNx === 'board';
+      return Promise.resolve();
+    }
+    if (k.pushed && history.state?.slNx === 'draft') {
+      return new Promise((ok) => {
+        const end = () => {
+          clearTimeout(t);
+          W.popped = null;
+          W.pushed = k.boardPushed && history.state?.slNx === 'board';
+          ok();
+        };
+        const t = setTimeout(end, 600);
+        W.popped = end;
+        history.back();
+      });
+    }
+    W.pushed = false;
+    try {
+      history.replaceState(null, '', nxDraftAddress(null));
+    } catch {}
+    return Promise.resolve();
+  }
+  // the draft's frame holds the draft as the window showed it (the first words of its content), or ms went by
+  function nxDraftFrameIs(el, sig, ms) {
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const look = () => {
+        if (!el?.isConnected || !sig || nxDraftSig(pvDoc(el)) === sig || Date.now() - t0 >= ms) {
+          ok();
+          return;
+        }
+        setTimeout(look, 30);
+      };
+      look();
+    });
+  }
+  // the draft shrinks into its frame: once the frame holds the draft (it is drawn there a moment after the frame's page has
+  // loaded; or 0.9 s went by) the view is the frame as the draft
+  // at the window, the layer fades, and the view moves to the board as it opens, in 480 ms; the bars come in as for the page
+  async function nxDraftZoomOut(id, y, tall, sig) {
+    const W = nxDr();
+    const el = bdEl(id);
+    if (!el || !CV.stage || BD.rootPage) return;
+    await Promise.all([nxFrameHeld(el, 700, Math.min(y + innerHeight, tall)), nxDraftFrameIs(el, sig, 900)]);
+    if (!nxMounted() || !bdEl(id)) return;
+    const top = nxStageTop();
+    const from = nxViewAt(id, y);
+    if (!from) return;
+    const fit = () => {
+      bdFitTo();
+      return { ...BD.view, top };
+    };
+    nxCoverOff(120);
+    W.fade = setTimeout(() => {
+      document.documentElement.classList.replace('sl-nx-zoom', 'sl-nx-zoom-in');
+    }, 200);
+    const whole = await nxZoom(from, fit, NX_OUT.ms, NX_OUT.ease);
+    if (!whole || !nxMounted()) return;
+    CV.stage.style.top = '';
+    if (BD.fit || !BD.touched) {
+      bdFitTo();
+      BD.fit = true;
+      bdApply();
+    }
+    bdSettled();
+    await new Promise((ok) => {
+      setTimeout(ok, 40);
+    });
+  }
+  // Out of a draft, to the page's board with the draft's frame selected (o.select: another frame): the address first, then
+  // in one turn the page put back and the board mounted over it (the page is at no moment shown), then the motion. What
+  // stepping out from the page remembered (its scroll, the part the ask was at) is the board's again: stepping in to the
+  // page from there finds it
+  async function nxDraftOutRun(o) {
+    const W = nxDr();
+    const k = W.draft;
+    let done = null;
+    W.moving = true;
+    W.wait = new Promise((ok) => {
+      done = ok;
+    });
+    const calm = !!o.calm || nxCalm();
+    const y = scrollY;
+    const tall = document.documentElement.scrollHeight;
+    const sig = nxDraftSig(document);
+    try {
+      if (!calm) {
+        nxCoverOn();
+        const name = W.cover?.querySelector('span');
+        if (name) name.textContent = k.d.name;
+        document.documentElement.classList.add('sl-nx-zoom');
+      }
+      await nxDraftAddressOut(k, o);
+      W.back = k.back || { x: 0, y: 0, sel: null };
+      document.documentElement.classList.add('sl-nx-pg');
+      nxDraftAway();
+      await pvMount();
+      // (what of the page had the cursor before its board is still what stepping in to the page gives it back to)
+      W.had = k.had || null;
+      if (!nxMounted()) {
+        nxOutFailed();
+        return false;
+      }
+      const sel = o.select && bdNode(o.select) ? o.select : bdNode(k.d.node) ? k.d.node : null;
+      if (sel) bdSelect(sel);
+      track('nx-where', { out: true, draft: k.d.kind, calm, by: o.history === false ? 'history' : 'move' });
+      if (!calm && sel && sel === k.d.node) await nxDraftZoomOut(sel, y, tall, sig);
+      return true;
+    } catch (e) {
+      console.warn('[stardust live] stepping out of a draft', e);
+      return false;
+    } finally {
+      nxZoomEnd();
+      W.moving = false;
+      W.wait = null;
+      done();
+    }
+  }
+  // the draft left for the page at full size (a step of the browser's to the page's own address): the page as it was
+  // before the board, its scroll and the part the ask was at
+  function nxDraftToPage() {
+    const W = nxDr();
+    const b = W.draft?.back;
+    if (!nxDraftAway()) return;
+    W.back = null;
+    W.pushed = false;
+    render();
+    scrollTo(b?.x || 0, b?.y || 0);
+    if (b?.sel) nxPartBack(b.sel);
+    nxWhereDraw();
+  }
+  // stepping out (the seam of nxStepOut): from a draft, its own way out
+  if (NEXT) nxOn('stepOut', (o) => {
+    const W = nxDr();
+    if (!W.draft) return undefined;
+    if (W.moving || !W.draft.shown || S.off?.has('variants')) return false;
+    nxDraftOutRun(o || {});
+    return true;
+  });
+  // stepping in (the seam of nxStepIn): a frame that is a draft's
+  if (NEXT) nxOn('stepIn', (n, o) => nxDraftIn(n, o || {}));
+  // the Open tool of a frame on a page's board steps in (bdAct's seam): the page's frame to the page, a draft's to the draft.
+  // Anything else on the board (a block asked for, a made block) keeps today's Open
+  if (NEXT) nxOn('bdAct', (k, b, n) => {
+    if (k !== 'open' || !CV.page) return undefined;
+    if (n.kind !== 'page' && !nxDraftOf(n)) return undefined;
+    nxStepIn(n.id, { el: b || bdEl(n.id) });
+    return null;
+  });
+  // a page's board mounted by another way while a draft is the view (the menu's row): the page is put back first, in the
+  // same turn, and the address loses the draft's word
+  if (NEXT) nxOn('pvPanels', () => {
+    const W = nxDr();
+    const k = W.draft;
+    if (!k || W.moving) return undefined;
+    nxDraftAway();
+    // (what a board that comes does to the page was done to the draft a moment ago: done again, to the page)
+    nxComing();
+    W.back = k.back || { x: 0, y: 0, sel: null };
+    W.had = k.had || null;
+    try {
+      const u = new URL(location.href);
+      for (const key of ['sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(key);
+      history.replaceState(null, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`);
+    } catch {}
+    return undefined;
+  });
+  // Back and Forward (the seam of nxPop, before it reads the address). The address names a draft: from the board its frame is
+  // stepped into, with no motion and no new entry. It names none and a draft is the view: out, to the board when the address
+  // has its word, else to the page. Anything else is the piece's before this one
+  if (NEXT) nxOn('pop', (q) => {
+    const W = nxDr();
+    const want = nxDraftNamed(q);
+    const k = W.draft;
+    if (!want && !k) return undefined;
+    if (forwardedOut) return undefined;
+    if (W.moving) {
+      nxMoved().then(() => nxPop());
+      return true;
+    }
+    if (k && nxDraftSame(want, k.d)) return true;
+    if (k) {
+      if (!want && q.has('sl-variants') && !S.off?.has('variants')) nxDraftOutRun({ history: false, calm: true });
+      else nxDraftToPage();
+      if (!want) return true;
+    }
+    if (CV.on && !CV.page) return undefined;
+    if (!CV.on) {
+      nxDraftStart(want, null);
+      return true;
+    }
+    nxWhenMounted().then(async (ok) => {
+      if (nxDr().hold) await nxDr().hold;
+      const now = nxDraftNamed(new URLSearchParams(location.search));
+      if (!ok || nxDr().moving || nxDr().draft || !nxDraftSame(now, want)) return;
+      const n = BD.model.find((x) => nxDraftSame(nxDraftOf(x), want));
+      const d = n ? nxDraftOf(n) : null;
+      if (d && !d.url && !PV.running && !PV.checking) {
+        nxDraftInRun(d, { history: false, calm: true });
+        return;
+      }
+      // (its frame is not on the board any more, or a draft is being made: the board stays, and so does its address)
+      history.back();
+    });
+    return true;
+  });
+  // Sent at a draft (the seam of the ask's send): nothing asked there becomes a comment of the page. The request is a change
+  // asked of the draft: it makes a draft from this one, on the board, so it asks first, as every request made on the board
+  // does; on yes the board is entered in place with the draft's frame selected and the run starts from it, with the part
+  // the ask was at named in the words. A new page's draft has nothing made from it yet: the ask says so and keeps the words
+  if (NEXT) nxOn('askSend', (at, x) => {
+    const W = nxDr();
+    const k = W.draft;
+    if (!k?.shown) return undefined;
+    const A = NX.ask;
+    if (at === 'bar' && A.form) return undefined;
+    const v = x.ta.value.trim();
+    const holder = at === 'part' ? XC : at === 'panel' ? x.t : XB;
+    const refs = [...(S.attach[holder?.id] || [])];
+    if (!v && !refs.length) return null;
+    // (an answer typed to a question that waits: today's code takes it)
+    if (at !== 'part' && v && nxAskQ(at, x.t)) return undefined;
+    if (nxAskReading(refs)) {
+      nxAskNote('The files are still being read.', { wait: true });
+      return null;
+    }
+    if (W.moving) return null;
+    if (k.d.kind !== 'draft' || !k.d.node) {
+      nxAskNote('A new page\'s draft cannot be changed by asking yet.');
+      return null;
+    }
+    const parts = at === 'part' && XR.level?.el ? [XR.level.el, ...A.parts.map((p) => p.el).filter((el) => el.isConnected && el !== XR.level.el)] : [];
+    const about = parts.map((el) => `${partName(el).text} (${selectorFor(el)})`).join('; ');
+    const text = [v || 'Make a variant of this draft', about ? `About ${parts.length > 1 ? 'these parts' : 'this part'} of the draft: ${about}.` : ''].filter(Boolean).join('\n\n');
+    const node = k.d.node;
+    track('nx-where', { asks: 'draft', at });
+    // (while the question waits the words are kept: above the toolbar the ask is empty, as for every question; the ask at a
+    // part goes home with its part and its words, and "Not now" brings it back to the part)
+    const keep = at === 'part' ? nxPartKeep() : null;
+    if (at === 'bar') nxAskDone(v, refs);
+    nxOutAsk(NX_DRAFT_ASKS, () => {
+      nxOutThen(() => pvRun({ text, from: node, refs }));
+    }, () => {
+      // (back where they were typed; where the part cannot take them again, above the toolbar)
+      if (keep && nxDr().draft === k && nxPartBack({ ...keep, cursor: true })) return;
+      nxOutWords(v, refs);
+    }, { words: v, refs });
+    return null;
+  });
+  // Changes by hand are off on a draft (words typed in place, a picture dropped on the page: each would make a comment of
+  // the page): the press is taken before today's listeners see it, and the ask says the one line
+  if (NEXT) window.addEventListener('dblclick', (e) => {
+    if (!nxDraftOn() || !S.visible || S.edit || e.composedPath().some(ours) || !(S.select || S.comments)) return;
+    if (!tnTextLeaf(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    nxAskNote(NX_DRAFT_SAYS);
+  }, true);
+  if (NEXT) window.addEventListener('drop', (e) => {
+    if (!nxDraftOn() || !S.visible || S.edit || forwardedOut) return;
+    if (!dzOver(e) || !e.dataTransfer?.files?.[0]) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    dzHide();
+    nxAskNote(NX_DRAFT_SAYS);
+  }, true);
+  // the ask that comes to a part of a draft carries the line from the start (after the press that brought it). An add-on's
+  // tool in the ask at a part would make the part a comment of the page at once, and take the ask down with its words: its
+  // press is taken, and the ask says the line
+  if (NEXT) window.addEventListener('click', (e) => {
+    if (!nxDraftOn()) return;
+    if (e.composedPath().some((x) => x?.matches?.('.nx-ask-tools [data-tool]'))) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      nxAskNote(NX_DRAFT_SAYS);
+      return;
+    }
+    setTimeout(() => {
+      if (nxDraftOn() && XR.card?._nx && NX.ask.at === 'part' && !NX.ask.note) nxAskNote(NX_DRAFT_SAYS);
+    }, 0);
+  }, true);
+  // Versions are the page's. While a draft stands the page's changes are off the page, and a save reads what is on: a
+  // version saved there would be saved empty, and one opened there would keep an empty "Unsaved". So the menu does not
+  // open, nothing is saved and no version is opened (the three seams), each saying why; the button wears no dot
+  function nxDraftNoVersions() {
+    if (!nxDr().draft) return undefined;
+    nxBarSay(esc(NX_DRAFT_VERSIONS), 5000);
+    return null;
+  }
+  if (NEXT) nxOn('versionsMenu', () => nxDraftNoVersions());
+  if (NEXT) nxOn('saveVersion', () => nxDraftNoVersions());
+  if (NEXT) nxOn('applyView', () => nxDraftNoVersions());
+  if (NEXT) nxOn('drawn', () => {
+    if (!nxDr().draft?.shown) return;
+    for (const b of [$('.nx-bar [data-n="versions"]'), $('.views')]) b?.classList.remove('dirty');
+  });
+  // Command-Z is the page's line of undo: at a draft it takes nothing back (a field with words keeps its own)
+  if (NEXT) window.addEventListener('keydown', (e) => {
+    if (!nxDr().draft || !(e.metaKey || e.ctrlKey) || e.altKey || String(e.key).toLowerCase() !== 'z') return;
+    if (typing(e) && e.composedPath()[0]?.value) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    nxBarSay(esc('Undo is the page\'s. Step out of the draft first.'), 4000);
+  }, true);
+  // for tests: the draft at full size, as it stands in the document
+  if (NEXT) window.__slNext.draft = () => {
+    const k = nxDr().draft;
+    if (!k) return null;
+    return { kind: k.d.kind, node: k.d.node || null, shown: !!k.shown, drawn: !!k.drawn, pushed: !!k.pushed, off: k.off.map((x) => x.patch.id), forced: k.off.filter((x) => x.force).map((x) => x.patch.id), kept: (k.threads || []).length };
+  };
 
   /* ---------- next: the boards' conversation ---------- */
   // Step 6 (docs/NEXT.md, "The boards' conversation"). On a board a frame is told by its name, its card and its state; a run is
@@ -13133,7 +15509,7 @@ ${FD_CSS}
   const NX_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const NX_COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   // the words of a line of markup, as a person reads them
-  const nxWords = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const nxMarkupWords = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const nxPath = (p) => (String(p || '').replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/').toLowerCase();
   // "today", else the day and the month
   function nxAge(iso) {
@@ -13409,7 +15785,7 @@ ${FD_CSS}
     const cited = (v.cites || []).map((id) => byId.get(id)?.says).filter(Boolean);
     const rests = cited.length ? cited : String(v.signals || '').split(/\n+/).map((x) => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
     const changes = (v.changes || []).map((ch) => ({ kind: NX_KIND[ch.kind] || ch.kind, what: String(ch.what || ''), choice: !!ch.choice }));
-    const measured = pvProbes(set, v).map((p) => `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}: ${p.now == null ? 'no number yet' : `${pctOf1(p.now)} today`}${p.outcome?.after != null ? `; ${nxWords(pvOutcomeWords(p.outcome))}` : ''}`);
+    const measured = pvProbes(set, v).map((p) => `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}: ${p.now == null ? 'no number yet' : `${pctOf1(p.now)} today`}${p.outcome?.after != null ? `; ${nxMarkupWords(pvOutcomeWords(p.outcome))}` : ''}`);
     return { name: v.name || v.title || v.slug, answers: String(v.answers || ''), intent: String(v.intent || ''), for: String(v.audience || ''), rests, changes, measured, bends: String(v.bends || ''), looks: [...new Set((v.looks || []).map((x) => `${x.class} (${x.block})`))], blocks: [...(v.blocks || [])] };
   }
   // the variant a card says the grounds of: the frame it speaks for; with several frames and none selected, none
@@ -13592,7 +15968,7 @@ ${FD_CSS}
     const count = M.live ? '' : M.kind === 'newpage' ? T.word : M.kind === 'changed' && k === 1 ? (M.frames[0].saved ? 'a version' : 'a draft') : k ? `${k} made` : '';
     let line = esc(nxRunBold(M));
     if (M.frames.length === 1 && M.frames[0].what) line = esc(topLine(M.frames[0].what));
-    if (!k && !M.live) line = esc(nxWords(nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1)?.html || ''));
+    if (!k && !M.live) line = esc(nxMarkupWords(nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1)?.html || ''));
     if (M.live) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxRunLive(M).now)}</span>`;
     const mark = M.n ? `<i class="nx-n quiet">${M.n}</i>` : `<span class="nx-tag-ic">${T.icon}</span>`;
     return `<div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(T.name)}</span>${count ? `<span class="nx-fold-count">${esc(count)}</span>` : ''}</div><p class="nx-fold-line">${line}</p>`;
@@ -13703,7 +16079,7 @@ ${FD_CSS}
       if (NX.bd.open === 'run:live') NX.bd.open = `run:${rec.tid}`;
     }
     rec.lines.push({ html: String(h ?? ''), cls: cls || '' });
-    if (cls !== 'np-lists') rec.now = nxWords(h);
+    if (cls !== 'np-lists') rec.now = nxMarkupWords(h);
     nxRunTick();
   }
   // A run starts (the seam in pvRunPanel): its telling is a record, not a log. It sets PV.say and PV.card as the run panel did,
@@ -13750,10 +16126,10 @@ ${FD_CSS}
   // own; all of them join the run's sentences. With no card to take them: a toast, as today
   function nxSayTo(threadId) {
     const c = nxRunCardOf(threadId);
-    if (!c) return (h) => toast(nxWords(h), 6000);
+    if (!c) return (h) => toast(nxMarkupWords(h), 6000);
     const rec = NX.run[threadId] || (NX.run[threadId] = { lines: [], after: [], live: false, t0: 0, t1: 0, tid: threadId, text: '', group: null, np: false, now: '', told: null });
     return (h, cls = '') => {
-      const words = nxWords(h);
+      const words = nxMarkupWords(h);
       const kind = /…$/.test(words) ? 'work' : /^(Not saved|Not written|Their documents could not|Its document could not|These variants have no)/.test(words) ? 'failed' : 'done';
       rec.after.push({ html: String(h ?? ''), cls: cls || '' });
       rec.told = { html: String(h ?? ''), kind };
@@ -14682,14 +17058,14 @@ ${FD_CSS}
       const L = M.live ? nxRunLive(M) : null;
       const el = cardNodes.get(c.id)?.el || null;
       const said = nxRunSaid(c);
-      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, open: nxRunIsOpen(c), tag: nxWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxWords(l.html)), lists: nxRunLists(c), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
+      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, open: nxRunIsOpen(c), tag: nxMarkupWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxMarkupWords(l.html)), lists: nxRunLists(c), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxMarkupWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
     };
     window.__slNext.waiting = () => NX.bd.wait.map((w) => ({ kind: w.kind, text: w.text }));
     window.__slNext.progress = (on) => {
       if (on === true || on === false) nxProgSet(on);
       const N = nxProgress();
       const R = nxProgRows();
-      const row = (x) => ({ name: x.name, count: x.count, line: nxWords(x.line), n: x.n, go: x.go });
+      const row = (x) => ({ name: x.name, count: x.count, line: nxMarkupWords(x.line), n: x.n, go: x.go });
       return { on: NX.prog.on, unsaved: N.unsaved.map((r) => ({ kind: r.kind, on: nxProgNode(r), title: r.title, id: r.id || null, thread: r.thread || null })), saved: N.saved.map((r) => ({ kind: r.kind, on: nxProgNode(r), title: r.title, at: r.at, where: r.where, version: r.version || null })), partial: N.partial, asked: NX.prog.asked, rows: { unsaved: R.unsaved.map(row), saved: R.saved.map(row) } };
     };
     {
@@ -16094,7 +18470,7 @@ ${FD_CSS}
           return { id: c.id, n: c.n, last: c.last, num: nxNumber(c), tag: M.name, on: M.on, kind: c.live ? 'live' : M.asked?.failed ? 'failed' : M.asked ? 'asked' : M.unread ? 'unread' : M.hand ? 'hand' : M.old ? 'old' : 'request', values: M.lines.map(nxSysLineText), reach: M.R ? { types: M.R.types || [], blocks: M.R.blocks || [], notDrawn: M.R.notDrawn || 0, pages: M.R.pages || 0, whole: M.R.whole === true } : null, line: nxSysReachLine(M), look: K ? { n: K.list.length, waiting: K.waiting, left: K.left, list: K.list.map((f) => `${nxSysPlace(f)}: ${f.text}`) } : null, held: M.held, live: M.L?.now || '', open: nxSysIsOpen(c), requests: M.reqs.length, text: el ? nxText(el) : '' };
         }),
         picked: Y.pick && XR.card === Y.pick.el ? Y.pick.on : null,
-        mark: Y.mark ? nxWords(Y.mark.html) : '',
+        mark: Y.mark ? String(Y.mark.html).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '',
         coverage: here ? nxCovLines(RP.coverage) : null,
         steps: NX.line.filter((s) => s.sys).length,
         designs: null,
@@ -16225,12 +18601,12 @@ ${FD_CSS}
     { const mg = /^(ds_[a-z0-9]{6,40}):(\/[a-z0-9/-]{0,200})$/.exec(new URL(location.href).searchParams.get('sl-mig') || ''); if (mg) migShow(mg[1], mg[2]); }
     // a draft opened in a tab of its own (?sl-draft=<set>:<slug>): this page drawn as the draft, its looks and blocks too, and why it is there
     { const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(new URL(location.href).searchParams.get('sl-draft') || '');
-      if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return NEXT ? nxGone('draft') : toast('That draft is not there any more.', 4000); PV.explain = x.variant; await pvReady(document); await pvDrawDoc(document, x.html);
+      if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return NEXT ? nxGone('draft') : toast('That draft is not there any more.', 4000); PV.explain = x.variant; if (NEXT) return nxDraftStart({ kind: 'draft', set: dr[1], slug: dr[2] }, x); await pvReady(document); await pvDrawDoc(document, x.html);
         if (x.made?.looks?.length || x.made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, x.made), ms); NEXT ? nxAt('draft', { variant: x.variant, set: dr[1], slug: dr[2] }) : toast(`Draft “${x.variant.title || x.variant.slug}”: drawn by Stardust, not written to DA yet.`, 5000); }).catch(() => {}); }
     // a new page's draft opened in a tab of its own (?sl-np=<thread>): the page it was started from drawn as the new page, its attached
     // images and its new blocks too (until it is written, nothing of it is on the site)
     { const nt = /^[A-Za-z0-9_]{3,60}$/.exec(new URL(location.href).searchParams.get('sl-np') || '')?.[0];
-      if (nt) api('page/draft', { threadId: nt }).then(async (x) => { if (!x?.html) return NEXT ? nxGone('newpage') : toast('That new page is not there any more.', 4000); await pvReady(document);
+      if (nt) api('page/draft', { threadId: nt }).then(async (x) => { if (!x?.html) return NEXT ? nxGone('newpage') : toast('That new page is not there any more.', 4000); if (NEXT) return nxDraftStart({ kind: 'newpage', thread: nt }, x); await pvReady(document);
         let html = x.html; for (const im of x.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(document, html);
         if (x.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, { looks: [], blocks: x.blocks }), ms); if (x.title) document.title = x.title;
         NEXT ? nxAt('newpage', { thread: nt, path: x.path, title: x.title, written: x.written }) : toast(x.written ? `The new page ${x.path} is written: ${x.written.url}` : `Draft of the new page ${x.path}: drawn by Stardust, not written to DA yet. Save it from its node on the board of the page it was started from, or from its thread.`, 6000); }).catch(() => {}); }
@@ -16283,7 +18659,7 @@ ${FD_CSS}
   // a first visit (nothing kept for this browser, no comment yet): Select is on, the tools are named, one line says what to do; gone at the first pick
   // the first-use line is about editing the page: never on a canvas (the variants', a block's), where it would point at nothing
   const onCanvas = () => PV.on || CV.on || /[?&]sl-(variants|component|new-block)\b/.test(location.search);
-  function firstUse() { if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); if (NEXT) return; bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
+  function firstUse() { if (NEXT) return nxPointAtStart(); if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
     // gone at the first real action: a pick (newThread), any press on the overlay (a tool, a card, a panel, a reply), or a thread you already wrote in
     // (one loaded after this ran); put away, not gone, while a panel or menu sits above the bar where the line would cover it
     root.addEventListener('pointerdown', firstDone, { capture: true, once: true });
@@ -16305,7 +18681,7 @@ ${FD_CSS}
       for (const e of t.entries) if (!had.has(e.id)) { fresh(e.id); if (e.proposal?.ops && shownOf(e.proposal)) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); } }
     render(); if (!forwardedOut && Object.values(S.working).some((w) => w.resumed)) resume.t = setTimeout(landed, 2500); }
   function openLinkedVersion() { const m = location.hash.match(/[#&]sl-version=([a-z0-9_]{3,60})/i); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
-    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => toast(`Showing “${v.name}”.`, 3000)); }
+    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => (NEXT ? nxBarSay(`Showing “${esc(v.name)}”`, 4000) : toast(`Showing “${v.name}”.`, 3000))); }
   // OpTel collects on this page: EDS's sampleRUM, the RUM script (rum.hlx.page, rum.aem.page, ot.aem.live, the helix-rum packages), or its beacons already sent
   const RUM = /rum\.hlx\.page|rum\.aem\.page|ot\.aem\.live|helix-rum-(js|enhancer)|\/\.rum\//;
   const optelPresent = () => !!(window.hlx?.rum || typeof window.sampleRUM === 'function' || [...document.scripts].some((x) => RUM.test(x.src || '') || (!x.src && RUM.test((x.textContent || '').slice(0, 4000)))) || performance.getEntriesByType('resource').some((e) => RUM.test(e.name)));

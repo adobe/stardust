@@ -96,6 +96,8 @@ Ask bar, or a comment's first request), and is read by the server before anythin
   a new block opens a new block's board with the request. In the new interface nothing moves the view without the creator's own move. A
   request made at full size that is made on the board (a changed page, variants, a new page) asks first, in the conversation:
   “Step out and make it”. On yes the board is entered in place and the run starts there; the request does not travel in the address.
+  Words that ask what to improve ask first too (“Step out and show it”: the usage data is shown on the board); only the press on
+  the usage data's own tool, or its key, steps out with no question, since the press is the move.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
   words in the ask answers too, in the place the question was asked (above the toolbar, or in the card it sits over; never at a
   part); in today's interface, in the Ask bar. Never about the reach: options lead to different outputs or intents, never the same thing wider.
@@ -194,7 +196,9 @@ Shortcuts, never gates: the ask, wherever it is, can lead to every output (in to
 
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
-  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
+  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own. With the new interface the
+  page’s board is a place on the toolbar (B), a new page is asked for in the ask, and “Improve this page” stays behind the Stardust
+  mark until the signals take it.
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
   chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page
