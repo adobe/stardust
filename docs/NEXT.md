@@ -810,6 +810,10 @@ Seams of the new interface's own, added to the panel's section as lines of their
 | `list` | `nxList` | an event (`nxEach`) | `list` | adds its own cards to the list (each `{ id, createdAt, … }`) and sorts it by time |
 | `card` | `nxCard` | a call | `t` | draws a card of its own kind and answers its node, registered in `cardNodes` under the card's `id`, with the class `nx-card` |
 
+For the boards that come later (the site, the design system's), four seams of this section, each a call asked first:
+`frame:card` (n) answers the card of a frame, or `null`; `frame:act` (n) its one action; `frame:what` (n) its grey word;
+`progress:here` (r) whether a row of `site/progress` is about the view one stands in.
+
 A run's card is open by `NX.bd.open`, never by `S.open`: `dropDrafts` clears an open id that is no comment's, and nothing that reads
 the open comment (the ask, the handles, the marks on the parts) may take a run for one. One card is open at most: a run's card
 folds when a comment's opens and when the panel closes.

@@ -12316,8 +12316,12 @@ ${FD_CSS}
   // thread, the run under way for a frame being made. On a block's board the comment that holds the change that made the look,
   // the direction or the block (a short card from the site's list when that comment lives on another page). The root has none
   function nxFrameCard(id) {
-    const n = id && CV.on && !CV.system ? bdNode(id) : null;
+    const n = id && CV.on ? bdNode(id) : null;
     if (!n) return null;
+    /* (the seam 'frame:card': a piece that gives the frames of another board their cards answers the card, or null) */
+    const own = nxSeam('frame:card', n);
+    if (own !== undefined) return own;
+    if (CV.system) return null;
     if (CV.page) {
       if (n.kind === 'variant') return nxRunCardOf(n.set?.threadId);
       if (n.kind === 'newpage') return nxRunCardOf(n.np?.threadId);
@@ -12377,7 +12381,11 @@ ${FD_CSS}
   // (k: 'full' steps into the frame); its quiet partners. A button whose tool cannot work is not drawn (the toolbar keeps the
   // tool, with its reason). Null: the frame has no action in words. The words of saving are today's until step 11
   function nxActOf(n) {
-    if (!n || !CV.on || CV.system || n.state === 'making') return null;
+    if (!n || !CV.on) return null;
+    /* (the seam 'frame:act': the one action of a frame of another board, or null) */
+    const own = nxSeam('frame:act', n);
+    if (own !== undefined) return own;
+    if (CV.system || n.state === 'making') return null;
     const tools = BD_TOOLS[bdKind(n)] || BD_TOOLS.block;
     const can = (k) => tools.includes(k) && !bdWhyNot(k, n);
     let fill = null;
@@ -12472,7 +12480,7 @@ ${FD_CSS}
     const B = NX.bd;
     const was = B.sel;
     B.sel = id || null;
-    if (!CV.on || CV.system) return;
+    if (!CV.on) return;
     if (NX.panel.open && was !== B.sel) {
       const c = id ? nxFrameCard(id) : null;
       if (c?.run) {
@@ -12503,6 +12511,10 @@ ${FD_CSS}
   }
   // the grey word after a frame's name: what the frame is
   function nxWhat(n) {
+    /* (the seam 'frame:what': the grey word of a frame of another board) */
+    const own = nxSeam('frame:what', n);
+    if (own !== undefined) return String(own || '');
+    if (CV.system) return '';
     if (n.state === 'making') return 'being made';
     if (CV.page) {
       if (n.kind === 'page') {
@@ -12531,10 +12543,10 @@ ${FD_CSS}
     if (!n || !lbl) return;
     const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
     const making = n.state === 'making' ? `${n.planning ? 'Planning' : 'Making'}${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words;
-    const c = CV.system ? null : nxFrameCard(n.id);
+    const c = nxFrameCard(n.id);
     const num = c && !c.site ? nxNumber(c) : 0;
     const sel = BD.sel === n.id;
-    const what = CV.system ? '' : nxWhat(n);
+    const what = nxWhat(n);
     const mark = CV.system ? null : nxProgMark(n.id);
     const short = n.kind === 'newpage' && n.name === n.np?.path;
     const name = short ? String(n.name).split('/').filter(Boolean).pop() || n.name : n.name;
@@ -12688,6 +12700,9 @@ ${FD_CSS}
   const nxProgNode = (r) => (r.kind === 'page' && r.thread ? `newpage:${r.thread}` : r.on);
   // whether a row of the site's answer is about where the person stands: this page, or on a block's board this block and its looks
   function nxProgHere(r) {
+    /* (the seam 'progress:here': a view that stands for more than a page or a block says which rows are its own) */
+    const own = nxSeam('progress:here', r);
+    if (own !== undefined) return !!own;
     if (CV.on && !CV.page) return r.on === `block:${CV.id}` || String(r.on || '').startsWith(`look:${CV.id}:`);
     return nxPath(r.page?.path) === nxPath(location.pathname);
   }
@@ -13075,7 +13090,7 @@ ${FD_CSS}
       const B = NX.bd;
       B.cards = null;
       nxSetsNeed();
-      const sel = CV.on && !CV.system && BD.sel ? BD.sel : null;
+      const sel = CV.on && BD.sel ? BD.sel : null;
       const np = S.open ? S.threads.find((t) => t.id === S.open && t.newPage) : null;
       if (np) {
         S.exp.delete(np.id);
@@ -13095,7 +13110,8 @@ ${FD_CSS}
       }
       B.wasOpen = NX.panel.open;
       const cards = nxRunCards();
-      if (B.open && !cards.some((c) => c.id === B.open)) B.open = null;
+      /* (an id that is not a run's is another piece's card: left to that piece) */
+      if (B.open && B.open.startsWith('run:') && !cards.some((c) => c.id === B.open)) B.open = null;
       const far = sel && NX.panel.open ? nxFrameCard(sel) : null;
       const more = far?.site ? [...cards, far] : cards;
       if (!more.length) return;
@@ -13191,7 +13207,7 @@ ${FD_CSS}
     window.__slNext.board = () => ({
       sel: CV.on ? BD.sel : null,
       frames: !CV.on ? [] : BD.model.map((n) => {
-        const c = CV.system ? null : nxFrameCard(n.id);
+        const c = nxFrameCard(n.id);
         const lbl = bdEl(n.id)?.querySelector('.sl-bd-lbl');
         const act = nxFrameAct(n);
         return { id: n.id, name: nxText(lbl?.querySelector('.name')), what: nxText(lbl?.querySelector('.sl-nx-what')), state: n.state, n: c && !c.site ? nxNumber(c) : 0, card: c?.id || null, tag: nxText(lbl?.querySelector('.sl-nx-tag')), mark: nxProgMark(n.id)?.kind || null, age: nxText(lbl?.querySelector('.sl-nx-age')), action: act ? { words: act.words, quiet: act.quiet.map((q) => q.words) } : null };
