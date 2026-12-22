@@ -217,7 +217,8 @@ What a person tends to want, learned from what they do: private to them, on ever
 
 - **Signals**, the strongest only, each a trait (removes borders, rounder corners, bolder or larger type, more space, uppercase, and their
   opposites) in a context (the block, the page, the site):
-  - **their own edits** (`edit/keep`): each property's before and after, in the edited part's block; an edit undone takes its signal back;
+  - **their own edits** (`edit/keep`, and `proposal/tune` when it is sent with `learn`: a tuner, a handle, by hand): each property's before
+    and after, in the edited part's block; an edit undone takes its signal back;
   - **a choice between variants**: one saved out of several (`variants/written`), the looks it uses (their CSS);
   - **a discard they say is not their taste**: the one optional tap after a draft leaves the board ("Not my taste", `variants/why`), a
     counterexample of its looks. A discard alone says nothing; "not now" and "broken" are said in its record, not learned from.
