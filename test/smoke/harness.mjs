@@ -54,7 +54,8 @@ export function stepper({ page, problems, steps, out }) { let n = 0;
     finally { await page.screenshot({ path: path.join(out, `${String(++n).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`) }).catch(() => {}); } };
 }
 
-// The steps each piece of the new interface brings: the files of a folder named NN-<piece>.mjs, in name order, each exporting one
+// The steps each piece of the new interface brings: the files of a folder named NN-<piece>.mjs (or NNx-<piece>.mjs, the letter of the
+// piece's pull request: 04c-undo-line.mjs), in name order, each exporting one
 // function (its default) that is given what a step needs. `only` (NEXT_ONLY) keeps the files whose name holds one of its words, comma
 // separated. A file is loaded when its turn comes, so one that does not load fails as its own step and the others still run
 export async function pieces(dir, only = '') {
