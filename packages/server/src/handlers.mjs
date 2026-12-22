@@ -30,7 +30,7 @@ import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold, asRecord } from './records.mjs';
-import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
+import { traitsOfLines, traitsOfChange, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { prefScope } from './prefs.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
@@ -1163,7 +1163,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // `base`), the tuner set keeps its values, the entry its "tuned" lines; never a new entry. A tuners-only answer gets its proposal here, with the
   // overlay's id (pt…), the first time a tuner moves. A block or site reach updates the site's list as the reply did.
   if (route === 'proposal/tune') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
-    const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const tuners = tunerList(body.tuners, 12, [], cleanHtml); // a Stardust entry may take a set made on the page (words, an image)
+    const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const tuners = tunerList(body.tuners, 24, [], cleanHtml); // a Stardust entry may take a set made on the page (words, an image)
     if (!tuners.length) { delete e.tuners; delete e.tuned; e.updatedAt = now(); await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); } // a set retired (its change was replaced)
     e.tuners = tuners; e.tuned = (Array.isArray(body.tuned) ? body.tuned : []).map((l) => clip(l, 120)).slice(0, 12); e.updatedAt = now();
     if (Array.isArray(body.ops)) { let pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null; let fresh = false; const cl = keptOps(ctx, req, body.ops, [...(pr?.base || []), ...(pr?.ops || [])], !!(pr?.reach || reachOf(body.reach))); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, pr?.reach || reachOf(body.reach));
@@ -1171,7 +1171,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       else { if (!pr.base) pr.base = pr.ops; pr.ops = ops; } // Stardust's ops are the server's own: the first tuning keeps them as the base
       pr.tuned = e.tuned.length > 0; if (pr.tuned && !/ · tuned$/.test(pr.note || '')) pr.note = `${pr.note || 'Change'} · tuned`; else if (!pr.tuned) pr.note = String(pr.note || '').replace(/ · tuned$/, '');
       if (pr.reach) await siteEdit(ctx, body.url, (l) => (fresh || !l.some((c) => c.proposalId === pr.id) ? [...l.filter((c) => c.proposalId !== pr.id), { proposalId: pr.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(pr.reach), ops, note: pr.note, shown: pr.shown !== false, at: now() }] : l.map((c) => (c.proposalId === pr.id ? { ...c, ops, note: pr.note } : c)))); }
-    await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); }
+    await saveThreads(ctx, pid, threads);
+    // asked for by the new interface (learn: true): a tuning by hand says something of the person's taste, as an edit on the page does
+    // (taste.mjs). Each tuner that left its start value gives its property's before and after, in the part's block; the signals are this
+    // entry's and are replaced at every keep, so a value put back takes its signal back. A set that moved here from an earlier answer
+    // (tunes) brought its values with it: what that answer had kept goes. Without learn nothing of this runs.
+    if (body.learn === true) { const pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null;
+      const traits = tuners.filter((x) => !x.off && x.kind !== 'text' && x.kind !== 'image' && x.value != null && x.from != null && x.value !== x.from).flatMap((x) => traitsOfChange(x.property, x.from, x.value));
+      if (e.tunes) for (const x of t.entries) if (x !== e && !x.tuners && (x.proposal?.id === e.tunes || x.tunes === e.tunes)) await keepSignals(ctx, `edit:${x.id}:`, []);
+      await keepSignals(ctx, `edit:${e.id}:`, signalsOf({ traits, source: 'edit', ref: e.id, block: t.block || pr?.reach?.block || null, site: siteOf(url, ctx.profiles), page: pid })); }
+    return ok({ thread: t, entry: e }); }
   // the reply in parts: the values a change set, as the page measured them before and after it was applied ("Weight 300 → 700"), kept on the
   // answer's entry so that a reload shows the same lines. Never a new entry, no model call, nothing else of the entry touched. Only an answer
   // of Stardust's takes them, and only for the change they were measured on (a repair gives the entry another change: lines that come late
@@ -2204,7 +2213,7 @@ async function tunerStep(ctx, pid, t, threads, e, { text, target, reach }) { if 
   // an empty or short set is said in the entry (tunote), never left as the answer's promise alone
   if (got.tunote) fe.tunote = got.tunote; else delete fe.tunote; if (!got.tuners.length) { await saveThreads(ctx, pid, list); return { type: 'tuners', entry: fe, thread: ft }; } const key = (x) => `${x.selector}|${x.property}`;
   const prev = only ? [...ft.entries].reverse().find((x) => x !== fe && x.tuners?.length) : null;
-  if (prev) { fe.tuners = [...prev.tuners, ...got.tuners.filter((x) => !prev.tuners.some((p) => key(p) === key(x)))].slice(0, 12); fe.tunes = prev.tunes || prev.proposal?.id || null; if (prev.tuned?.length) fe.tuned = prev.tuned; delete prev.tuners; delete prev.tuned; }
+  if (prev) { fe.tuners = [...prev.tuners, ...got.tuners.filter((x) => !prev.tuners.some((p) => key(p) === key(x)))].slice(0, 24); fe.tunes = prev.tunes || prev.proposal?.id || null; if (prev.tuned?.length) fe.tuned = prev.tuned; delete prev.tuners; delete prev.tuned; }
   else fe.tuners = got.tuners;
   await saveThreads(ctx, pid, list); return { type: 'tuners', entry: fe, thread: ft }; }
 
