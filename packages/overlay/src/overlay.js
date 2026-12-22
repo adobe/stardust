@@ -8242,7 +8242,7 @@ ${FD_CSS}
   // Stardust opens for a person: once for the browser with the extension (its flag firstSeen, by the bridge's message first), once
   // for the site without it (localStorage sl:first). It comes by itself, 1.4 s after the start as the tour did, and it is the only
   // thing that does: never in an automated browser, on a phone, on a board, in a wall's tile, in Save mode, behind the sign-in
-  // gate, while a menu, the references or a card is docked on the toolbar, or once the person is already at work (a part chosen,
+  // gate, while a menu, the references, a card, a question or a run's card is up, or once the person is already at work (a part chosen,
   // the cursor in a field of Stardust's). It stands above the ask when the ask is above the toolbar, else above the toolbar, and
   // takes nothing from the page: the page under it can be used. It goes at the first thing the person does (Start, Escape, a press
   // outside it, a single key of Stardust's, a key in the ask) and is marked seen then. Taken away by what is not the person's doing
@@ -8276,6 +8276,7 @@ ${FD_CSS}
     if (gated || forwardedOut) return false;
     if (onCanvas()) return false;
     if (S.menu || S.gal || $('.startwrap > *')) return false;
+    if (XR.q || $('.runwrap > *')) return false;
     if (XR.card || root.activeElement) return false;
     return true;
   }
@@ -8327,12 +8328,19 @@ ${FD_CSS}
     nxFirstPlace();
     const follow = () => {
       if (!F.on) return;
+      if (XR.q || $('.runwrap > *')) {
+        nxFirstAway(false, 'card');
+        return;
+      }
       nxFirstPlace();
       F.raf = requestAnimationFrame(follow);
     };
     F.raf = requestAnimationFrame(follow);
     const field = el.querySelector('input');
-    if (field) setTimeout(() => field.focus({ preventScroll: true }), 50);
+    if (field) setTimeout(() => {
+      const has = document.activeElement;
+      if (!has || has === document.body) field.focus({ preventScroll: true });
+    }, 50);
     track('first', { step: 'shown' });
   }
   // above the ask when the ask stands above the toolbar, else above the toolbar: centred on it, 12 px above it; under them only
@@ -8397,8 +8405,9 @@ ${FD_CSS}
   }
   // The keys while it is shown, before anything else of the page hears them (the window, capturing). Escape closes the card and
   // nothing else, unless something nearer took the key first (a list of the ask). A key in the card is the card's: Enter in the
-  // name's field is Start, and the page hears none of what is typed there. A key in a field of Stardust's (the ask) is the first
-  // thing the person does: the card goes and the key does what it does
+  // name's field is Start, and the page hears none of what is typed there. A key in a field of Stardust's (the ask), and Enter or
+  // Space on a button of Stardust's, is the first thing the person does: the card goes and the key does what it does, so a menu
+  // never opens under the card. Tab is not such a key: it is how Start is reached from the keyboard
   function nxFirstKey(e) {
     const F = NX.first;
     if (!F.on || !F.el) return;
@@ -8417,8 +8426,10 @@ ${FD_CSS}
       nxFirstAway(true, 'start');
       return;
     }
-    if (['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return;
-    if (path.includes(root) && typing(e)) nxFirstAway(true, 'key');
+    if (['Shift', 'Meta', 'Control', 'Alt', 'Tab'].includes(e.key)) return;
+    if (!path.includes(root)) return;
+    const pressed = (e.key === 'Enter' || e.key === ' ') && path[0]?.localName === 'button';
+    if (typing(e) || pressed) nxFirstAway(true, 'key');
   }
   // a press anywhere but on the card, on the page or on Stardust: the card goes and the press does what it does
   function nxFirstPress(e) {
@@ -8427,22 +8438,26 @@ ${FD_CSS}
     if (e.composedPath().includes(F.el)) return;
     nxFirstAway(true, 'press');
   }
-  // a single key of Stardust's (V, C, B, D) is the person's doing too: the card goes and the key is passed on. A piece whose part
-  // takes these keys before this one is reached calls nxFirstAway(true, 'key') itself
-  if (NEXT) nxOn('slKeys', () => {
+  // A single key of Stardust's (V, C, B, D) is the person's doing too: the card goes and the key is passed on. The key cannot be
+  // heard by a listener (today's stops the event at once), only here. This one part stands FIRST in the list, on purpose and
+  // against "parts run in file order" (docs/NEXT.md): it always passes the call on, so it changes nothing for the others, and no
+  // piece whose part takes these keys has to remember the card
+  function nxFirstKeys() {
     nxFirstAway(true, 'key');
-    return undefined;
-  });
+  }
+  if (NEXT) (NXS.slKeys || (NXS.slKeys = [])).unshift(nxFirstKeys);
   // a card coming to the toolbar (the sign-in gate's among them) takes its place: the card goes, not marked
   if (NEXT) nxOn('startCard', (html) => {
     if (html) nxFirstAway(false, 'card');
     return undefined;
   });
-  // after every draw: it never stays over what it must not stand on (the gate; Stardust hidden, its toolbar off, Save mode, a board)
+  // after every draw: it never stays over what it must not stand on. Not marked: the gate, the toolbar switched off (a redesign
+  // run's split). Marked, the person's doing: Stardust hidden, Save mode, a board
   if (NEXT) nxOn('drawn', () => {
     if (!NX.first.on) return;
     if (gated || forwardedOut) nxFirstAway(false, 'gate');
-    else if (!S.visible || S.barOff || S.save || onCanvas()) nxFirstAway(true, 'left');
+    else if (S.barOff) nxFirstAway(false, 'left');
+    else if (!S.visible || S.save || onCanvas()) nxFirstAway(true, 'left');
   });
   // for tests: on, show() (what a start does once its wait is over, without the check for an automated browser: a promise of
   // whether the card came), away() (taken away, not marked)
@@ -8451,6 +8466,9 @@ ${FD_CSS}
       return NX.first.on;
     },
     show: () => nxFirstCome(true),
+    get keysFirst() {
+      return NXS.slKeys?.[0] === nxFirstKeys;
+    },
     away: () => nxFirstAway(false, 'test'),
   };
 

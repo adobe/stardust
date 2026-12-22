@@ -196,6 +196,88 @@ export default async function firstTime({ browser, step, problems, before, watch
       if (await mark(p)) throw new Error('first.away() marked the card seen');
     });
 
+    await step('the keyboard: Tab reaches Start; Enter on a button of Stardust takes the card away before its menu opens', async () => {
+      const p = await context();
+      const $ = $in(p);
+      const focus = () => p.evaluate(() => { const a = document.getElementById('stardust-host').shadowRoot.activeElement; return a ? `${a.localName}.${a.className}` : ''; });
+      // from the ask, Tab goes on through Stardust's controls to Start, and the card stays all the way
+      await again(p);
+      await came(p, 'before Tab');
+      await p.keyboard.press('ControlOrMeta+k');
+      await p.waitForFunction(() => !!document.getElementById('stardust-host').shadowRoot.activeElement?.closest('.nx-ask'), null, { timeout: T(5) }).catch(() => { throw new Error('the cursor did not go to the ask'); });
+      const stops = [];
+      for (let i = 0; i < 40 && !/nx-first-go/.test(stops.at(-1) || ''); i += 1) {
+        await p.keyboard.press('Tab');
+        stops.push(await focus());
+        if (!(await on(p))) throw new Error(`Tab took the card away at stop ${i + 1}: ${JSON.stringify(stops)}`);
+      }
+      if (!/nx-first-go/.test(stops.at(-1) || '')) throw new Error(`Tab did not reach Start: ${JSON.stringify(stops)}`);
+      await p.keyboard.press('Enter');
+      await gone(p, 'Enter on Start');
+      if ((await mark(p)) !== '1') throw new Error('Enter on Start: the card went and was not marked seen');
+      // Enter on a button of the toolbar: the card goes, marked, and what the button opens is not under a card
+      await again(p);
+      await came(p, 'before Enter on a button of the toolbar');
+      const nx = (await $('.nx-bar').count()) && (await $('.nx-bar').first().isVisible());
+      await $(nx ? '.nx-bar button' : '.bar .more').first().focus();
+      if (!(await on(p))) throw new Error('the focus on a button of the toolbar took the card away');
+      await p.keyboard.press('Enter');
+      await gone(p, 'Enter on a button of the toolbar');
+      if ((await mark(p)) !== '1') throw new Error('Enter on a button of the toolbar: the card went and was not marked seen');
+      if (!nx) await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) }).catch(() => { throw new Error("Enter on the menu's button did not open the menu"); });
+      // one Escape then closes that menu, and Stardust stays
+      if (await $('.menu').count()) {
+        await p.keyboard.press('Escape');
+        await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
+        if (!(await p.evaluate(() => window.__stardustLive.state.visible))) throw new Error('the Escape that closed the menu closed Stardust');
+      }
+    });
+
+    await step('a single key takes the card away whatever part takes the key: its part stands first', async () => {
+      const p = await context();
+      await again(p);
+      if (!(await p.evaluate(() => window.__slNext.first.keysFirst))) throw new Error("the card's part is not the first of the parts on the single keys");
+      // another piece's part that takes V (added from the page, as nxOn adds one): pointing stays as it was, and the card still goes
+      await p.evaluate(() => { window.__slNext.seam('slKeys', (k) => (window.__firstTakes && k === 'v' ? null : undefined)); window.__firstTakes = true; });
+      const pointing = () => p.evaluate(() => window.__stardustLive.state.select);
+      const was = await pointing();
+      await came(p, 'before V with a part that takes it');
+      await p.mouse.move(720, 40);
+      await p.keyboard.press('v');
+      await gone(p, 'V taken by another part');
+      if ((await mark(p)) !== '1' || (await pointing()) !== was) throw new Error(`V taken by another part: marked ${await mark(p)}, pointing ${await pointing()} (it was ${was})`);
+      await p.evaluate(() => { window.__firstTakes = false; });
+    });
+
+    await step('a question of Stardust takes the card away, not marked, and the card does not come over one', async () => {
+      const p = await context();
+      const $ = $in(p);
+      // (the server's question about taste, answered here: asked 2.5 s after it is called for, as after a start)
+      await p.route(`${API}/api/memory/taste`, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ questions: [{ key: 'smoke-first', says: 'Which of these is more yours?', options: [{ id: 'calm', title: 'Calm' }, { id: 'neither', title: 'Neither' }] }] }) }));
+      await p.route(`${API}/api/memory/taste/answer`, (r) => r.fulfill({ contentType: 'application/json', body: '{}' }));
+      await again(p);
+      // (a question the start itself asked is answered first: this step asks its own)
+      await p.waitForTimeout(2800);
+      if (await $('.xq').count()) await $('.xq .opt').last().click();
+      await p.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:tq:')) sessionStorage.removeItem(k); });
+      await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
+      await came(p, 'before a question');
+      await p.evaluate(() => { window.__slMemory.ask(); });
+      await $('.xq').waitFor({ timeout: T(10) }).catch(() => { throw new Error('the question did not come'); });
+      await gone(p, 'a question coming');
+      if (await mark(p)) throw new Error('a question coming marked the first-time card seen');
+      // (asked for with the cursor nowhere in Stardust, so that the question alone is what keeps it away)
+      await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
+      if (await show(p)) throw new Error('the card came while a question was shown');
+      // answered: the card can come again
+      await $('.xq .opt').last().click();
+      await $('.xq').waitFor({ state: 'detached', timeout: T(5) });
+      await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
+      await came(p, 'once the question is answered');
+      await p.evaluate(() => window.__slNext.first.away());
+      await gone(p, 'first.away()');
+    });
+
     await step('with a card open it stands above the toolbar, and Escape closes it alone', async () => {
       const p = await context();
       const $ = $in(p);
@@ -240,6 +322,12 @@ export default async function firstTime({ browser, step, problems, before, watch
       if ((await mark(p)) !== '1') throw new Error('Stardust hidden by the person: the card was not marked seen');
       await p.evaluate(() => window.__stardustLive.toggle());
       if (await $('.nx-first').count()) throw new Error('the card came back when Stardust was shown again');
+      // the toolbar switched off while it shows (a redesign run's split, not the person's doing): gone, not marked
+      await again(p);
+      await came(p, 'before the toolbar is switched off');
+      await p.evaluate(() => { const L = window.__stardustLive; L.state.barOff = true; L.toggle(); L.toggle(); });
+      await gone(p, 'the toolbar switched off');
+      if (await mark(p)) throw new Error('the toolbar switched off marked the card seen');
       // a block's board: never
       await again(p, `${API}/blocks?sl-component=teaser`);
       await p.locator('.sl-cv-nav').waitFor({ timeout: T(15) });
@@ -285,9 +373,14 @@ export default async function firstTime({ browser, step, problems, before, watch
       await p.keyboard.press('Escape');
       await gone(p, 'Escape in the field');
       if ((await name()) || (await mark(p)) !== '1') throw new Error(`Escape in the field: ${JSON.stringify({ name: await name(), mark: await mark(p) })}`);
-      // Start with the field left empty: gone, marked, no name, no greeting
+      // Start with the field left empty: gone, marked, no name, no greeting. (Before it: the cursor is in a field of the page's
+      // own when the card comes, and stays there)
       await again(p);
+      await p.evaluate(() => { const i = document.createElement('input'); i.id = 'first-own'; document.body.prepend(i); i.focus(); });
       await came(p, 'a third start with no name');
+      await p.waitForTimeout(300);
+      const cursor = await p.evaluate(() => document.activeElement?.id || document.activeElement?.localName);
+      if (cursor !== 'first-own') throw new Error(`the card took the cursor from a field of the page: it is in ${cursor}`);
       await $('.nx-first-go').click();
       await gone(p, 'Start with no name');
       if ((await name()) || (await mark(p)) !== '1' || /^Hi /.test(await toast())) throw new Error(`Start with no name: ${JSON.stringify({ name: await name(), mark: await mark(p), toast: await toast() })}`);
