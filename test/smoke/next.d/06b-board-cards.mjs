@@ -326,6 +326,35 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       clean(problems, 'problems');
     });
 
+    await step('a save that is not confirmed, or fails, ends in the card: no spinner is left, and the card says which', async () => {
+      const { p, problems } = await tab({ space: PAGES });
+      await board(p, '/blocks?sl-variants', 5);
+      let answer = { error: 'not confirmed', code: 'not_confirmed' };
+      await p.route('**/api/pages/write', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) }));
+      await panelOn(p);
+      await select(p, bold);
+      const told = () => host(p)('.nx-card.nx-run.open .nx-run-told').evaluateAll((els) => els.map((el) => ({ cls: el.className.replace('nx-run-told', '').trim(), spin: !!el.querySelector('.nx-spin'), text: el.textContent.replace(/\s+/g, ' ').trim() })));
+      // the save card answered no (or was closed): the write is not confirmed and the save says no more
+      await host(p)('.nx-card.nx-run.open .nx-btn.fill').click();
+      await until(p, () => !!window.__slNext.run('t_b').told, null, 'the save did not start');
+      await p.waitForFunction(() => { const x = window.__slNext.run('t_b').told; return !!x && x.kind !== 'work'; }, null, { timeout: T(8) }).catch(async () => {
+        throw new Error(`a save that was not confirmed left its card working: ${j(await told())}`);
+      });
+      let r = await nx(p, 'run', 't_b');
+      let drawn = await told();
+      if (r.told.kind !== 'declined' || r.told.words !== 'The save was not confirmed: nothing was written.' || drawn.length !== 1 || drawn[0].spin || drawn[0].text !== r.told.words || r.action.words !== 'Save to DA' || await host(p)('.toast').count()) throw new Error(`after a save that was not confirmed: ${j({ told: r.told, drawn, action: r.action })}`);
+      // the write fails: the card says so, with the alert icon
+      answer = { error: 'the site said no' };
+      await host(p)('.nx-card.nx-run.open .nx-btn.fill').click();
+      await p.waitForFunction(() => window.__slNext.run('t_b').told?.kind === 'failed', null, { timeout: T(8) }).catch(async () => {
+        throw new Error(`a save that failed: ${j(await told())}`);
+      });
+      r = await nx(p, 'run', 't_b');
+      drawn = await told();
+      if (r.told.words !== 'Not saved: the site said no' || drawn.some((x) => x.spin) || !drawn.some((x) => x.cls === 'failed' && x.text === 'Not saved: the site said no') || await host(p)('.toast').count()) throw new Error(`after a save that failed: ${j({ told: r.told, drawn })}`);
+      clean(problems, 'problems');
+    });
+
     await step('requests wait for the run under way; Stop is on the ask and its answer is the last line of the run', async () => {
       const { p, problems } = await tab({ space: PAGES });
       await board(p, '/blocks?sl-variants', 5);

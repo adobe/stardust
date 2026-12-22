@@ -13109,7 +13109,7 @@ ${FD_CSS}
   // wait for the run under way, bd.group what "Do these" started, bd.note one line a card was told (a frame not deleted, not
   // duplicated), bd.sets the page's sets at full size, bd.orphan a run that ended with no thread; prog the switch and its lists
   NX.run = { live: null };
-  NX.bd = { open: null, cards: null, sets: null, setsAsked: false, wait: [], waitEl: null, group: null, note: {}, orphan: null, rests: new Set(), raf: 0, sel: null, wasOpen: false, byFrame: null, menu: false };
+  NX.bd = { open: null, cards: null, sets: null, setsAsked: false, wait: [], waitEl: null, group: null, note: {}, orphan: null, rests: new Set(), raf: 0, sel: null, wasOpen: false, byFrame: null, menu: false, saving: false };
   NX.prog = { on: false, now: null, got: null, asking: false, asked: 0, el: null, layer: null, items: [], raf: 0, queued: false };
   const NX_KIND = { content: 'Content', structure: 'Structure', design: 'Design', behaviour: 'Behaviour', block: 'A new block' };
   const NX_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -13814,6 +13814,37 @@ ${FD_CSS}
       if (kind === 'done') nxProgAfterSave();
       nxRunTick();
     };
+  }
+  // A save from a frame (the parts on the saves' seams): its lines go to the card of the frame saved, and the save itself is
+  // run from here, once (the call made from here passes on to today's function), so that its end is known. A save that ends
+  // without another word (the write was not confirmed: the save's card answered no, or was closed) or that throws leaves no
+  // spinner on the card: the card says which. Undefined: the call made from here, which today's function takes
+  function nxSaveVia(tid, again) {
+    const B = NX.bd;
+    if (B.saving) return undefined;
+    if (!PV.running) PV.say = nxSayFor(tid);
+    const end = (thrown) => {
+      const rec = tid ? NX.run[tid] : null;
+      if (rec?.told?.kind !== 'work') return;
+      const html = thrown ? `Not saved: ${esc(String(thrown?.message || thrown).slice(0, 200))}` : 'The save was not confirmed: nothing was written.';
+      rec.after.push({ html, cls: '' });
+      rec.told = { html, kind: thrown ? 'failed' : 'declined' };
+      nxRunTick();
+    };
+    let p = null;
+    B.saving = true;
+    try {
+      p = again();
+    } finally {
+      B.saving = false;
+    }
+    return Promise.resolve(p).then((r) => {
+      end(null);
+      return r;
+    }, (e) => {
+      end(e);
+      throw e;
+    });
   }
 
   /* ---- a frame: its card, its one action, its row ---- */
@@ -14651,27 +14682,18 @@ ${FD_CSS}
       return undefined;
     });
     // a save from a frame: its lines go to the card of the frame saved (while a run goes they join the run's, as they joined
-    // the run panel's log)
-    const sayTo = (tid) => {
-      if (!PV.running) PV.say = nxSayFor(tid);
-    };
-    nxOn('pvSave', (st) => {
-      sayTo(st?.threadId);
-    });
-    nxOn('pvSaveVersion', (st) => {
-      sayTo(st?.threadId);
-    });
+    // the run panel's log), and its end is known (nxSaveVia): each part runs the save itself, once, and answers its promise
+    nxOn('pvSave', (st, vs) => nxSaveVia(st?.threadId, () => pvSave(st, vs)));
+    nxOn('pvSaveVersion', (st, v, name) => nxSaveVia(st?.threadId, () => pvSaveVersion(st, v, name)));
     nxOn('pvSaveCode', (st) => {
+      if (NX.bd.saving) return undefined;
       if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) {
         nxSayFor(st?.threadId)('These variants have no new looks or blocks to save.');
         return null;
       }
-      sayTo(st.threadId);
-      return undefined;
+      return nxSaveVia(st.threadId, () => pvSaveCode(st));
     });
-    nxOn('npSaveNode', (n) => {
-      sayTo(n?.np?.threadId);
-    });
+    nxOn('npSaveNode', (n) => nxSaveVia(n?.np?.threadId, () => npSaveNode(n)));
     // a frame's More menu: "Why this variant" is not a row (the card says it); "Set these variants aside" is off while a run
     // goes, with the reason as its tooltip. The menu is opened again with the markup changed, once
     nxOn('bdMenu', (from, html, wire) => {
