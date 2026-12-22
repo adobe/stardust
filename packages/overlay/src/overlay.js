@@ -8736,9 +8736,7 @@ ${FD_CSS}
     /* the selected suggested action's place on its frame: a dashed amber outline, no fill (the ground's rule 3 gave today's
        ring its amber; this takes its place). The same in both themes: it sits on the site's page */
     html.sl-nx .sl-pg-at{box-shadow:none;background:none;border:calc(2px * var(--bdi,1)) dashed #f2a93b}
-    /* a page's board has no Usage data panel: the top bar's button for it is not drawn (the button stays in the markup: the
-       bar's own wiring reads it). "As it is used" on the toolbar, and D, are the one way in */
-    html.sl-nx.sl-nx-pg .sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg){display:none}
+    /* (a page's board has no Usage data panel: the top bar's left button is the navigator's there, as on every board) */
 
     /* next: just ask */
 
@@ -8836,8 +8834,6 @@ ${FD_CSS}
     html.sl-nx .nx-nav .nx-nav-btn:hover{background:var(--nx-hover)}
     /* keyboard focus on the navigator's own controls (each unsets everything, so the ring is said again after them) */
     html.sl-nx .nx-nav .nx-nav-site:focus-visible,html.sl-nx .nx-nav .nx-nav-ib:focus-visible,html.sl-nx .nx-nav .nx-nav-it:focus-visible,html.sl-nx .nx-nav .nx-nav-btn:focus-visible{outline:2px solid var(--nx-focus);outline-offset:-2px}
-    /* on a page's board today's Usage data panel is still the board's left panel: it stands beside the navigator while both are open */
-    html.sl-nx body:has(> .nx-nav:not(.shut)) > .sl-cv-nav.sl-pg-panel{left:314px}
     /* while the page shrinks into its frame or the frame grows to the window, it is not drawn, as the board's other bars */
     html.sl-nx.sl-nx-zoom .nx-nav{opacity:0!important;transition:opacity .12s linear!important}
     html.sl-nx.sl-nx-zoom-in .nx-nav{transition:opacity .3s linear!important}
@@ -11887,6 +11883,9 @@ ${FD_CSS}
     lit('used', !!NX.sig?.on || (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')));
     off('width', nxBarWidthWhy());
     lit('width', !!NX.width?.w);
+    /* (next-07c-signals-boards: on a page's board the left panel is the navigator, not today's Usage data panel: the place
+       is lit by the signals alone there) */
+    if (CV.page) lit('used', !!NX.sig?.on);
     lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
     const vs = B.items.versions;
     const none = !!S.off?.has('versions');
@@ -20712,7 +20711,8 @@ ${FD_CSS}
       G.sources = [];
       G.work = '';
     }
-    if (CV.page && AC.sel) {
+    /* (G.at: where the signals were on. The view may have changed by now: a block entered in place from the page's board) */
+    if (G.at === 'board' && AC.sel) {
       G.selWas = AC.sel;
       AC.sel = null;
     }
@@ -21072,7 +21072,8 @@ ${FD_CSS}
   // pvPanels's part: with the switch on a page's board has neither of today's two panels (the run is told in its card: the
   // boards' conversation; the usage data is the signals'). It takes the call, so a part added to 'pvPanels' after this section
   // is not reached on a page's board: a piece that puts something beside a page's board as it is mounted adds its part to
-  // 'board:panels', an event called here
+  // 'board:panels', an event called here. The navigator is made before pvPanels is called (nxNav, in canvasMount) and is
+  // the board's left panel (CV.nav): nothing here touches it
   function nxPgPanels() {
     PV.dataEl = null;
     PV.knowEl = null;
@@ -21099,7 +21100,7 @@ ${FD_CSS}
       if (!CV.on) return { ...s, board: null };
       const one = (q) => (G.on && G.main ? nxText(G.main.querySelector(q)) : '');
       const ats = [...document.querySelectorAll('.sl-pg-at')];
-      return { ...s, marks: { ...s.marks, place: ats.length }, board: { reach: nxSgbReach(), folds: { ...(G.folds || {}) }, lines: G.on && G.main ? [...G.main.querySelectorAll('.nx-sgb-fold')].map(nxText) : [], on: one('.nx-sgb-on'), says: one('.nx-sgb-says'), nav: !!CV.nav, run: !!CV.props } };
+      return { ...s, marks: { ...s.marks, place: ats.length }, board: { reach: nxSgbReach(), folds: { ...(G.folds || {}) }, lines: G.on && G.main ? [...G.main.querySelectorAll('.nx-sgb-fold')].map(nxText) : [], on: one('.nx-sgb-on'), says: one('.nx-sgb-says'), nav: !!document.querySelector('.sl-pg-panel.sl-cv-nav'), run: !!document.querySelector('.sl-pg-panel.sl-cv-props') } };
     };
   }
 
@@ -24363,7 +24364,8 @@ ${FD_CSS}
     document.body.append(el);
     N.el = el;
     /* (shared code draws and reads the list again through these: a block switched in place, the site's map arriving, the
-       design system changed. On a page's board CV.nav is still today's Usage data panel, set after this by pvPanels) */
+       design system changed. On a page's board too: pvPanels builds no Usage data panel since the signals on boards, so
+       CV.nav stays the navigator there and Fit leaves it its room) */
     CV.nav = el;
     CV.navDraw = nxNavDraw;
     CV.navReload = nxNavReload;
