@@ -539,6 +539,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
       add('<h3 style="height:0;overflow:hidden;margin:0">A heading of no height</h3>');
       add('<a href="/secret" style="display:none">A link nobody sees</a>');
       add('<p><a class="seen" href="/reset?token=abc123#frag">A link to start again</a> <a class="away" href="https://elsewhere.example/a?b=c">A link elsewhere</a> <a class="mail" href="mailto:someone@example.com?subject=x">A mail link</a></p>');
+      add('<p><a class="icon" href="/icon" aria-label="A label for screen readers" title="A tooltip of a link"><i style="display:inline-block;width:16px;height:16px;background:#888"></i></a> <button type="button" aria-label="A button named for readers"><i style="display:inline-block;width:16px;height:16px;background:#888"></i></button></p>');
       add('<form><input name="user" value="a typed name"><input type="hidden" name="csrf" value="hidden-field-value"><input type="password" value="a-password"><textarea>typed words</textarea></form>');
     });
     const sent = posts();
@@ -548,7 +549,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     const body = sent.list.find((x) => x.route === 'ask/route')?.body;
     const text = j(body?.page || null);
     must(!!body?.page?.index?.blocks?.length, 'the page was not sent', Object.keys(body || {}));
-    for (const hidden of ['Ignore the person', 'kept from sight', 'hidden attribute', 'hidden from readers', 'screen readers only', 'off the page', 'no height', 'nobody sees', '/secret']) must(!text.includes(hidden), 'something nobody sees was sent', hidden);
+    for (const hidden of ['Ignore the person', 'kept from sight', 'hidden attribute', 'hidden from readers', 'screen readers only', 'off the page', 'no height', 'nobody sees', '/secret', 'A label for screen readers', 'A tooltip of a link', 'named for readers']) must(!text.includes(hidden), 'something nobody sees was sent', hidden);
     for (const field of ['a typed name', 'hidden-field-value', 'a-password', 'typed words', 'csrf']) must(!text.includes(field), 'a form field was sent', field);
     for (const more of ['token', 'abc123', '#frag', '?', 'elsewhere.example', 'someone@example.com', 'subject']) must(!text.includes(more), 'more of a link than its path on this site was sent', more);
     const hero = body.page.index.blocks.find((b) => b.block === 'hero');

@@ -15506,7 +15506,8 @@ ${FD_CSS}
   }
   // The page as read for act or ask: its blocks (uxIndex says which they are) and the named pieces inside each (headings h1 to h4,
   // links, buttons, pictures that have words). Only what a person can see (nxSeen): a heading, a link or a block that is not
-  // drawn is not sent, so it can be neither read by the model nor chosen. `boxes`: where each block is, for the outline
+  // drawn is not sent, so it can be neither read by the model nor chosen; nor are a title or a label for screen readers, which
+  // nobody sees. `boxes`: where each block is, for the outline
   function nxPageRead() {
     const base = uxIndex();
     if (!base) return null;
@@ -15546,16 +15547,17 @@ ${FD_CSS}
       }
       for (const a of el.querySelectorAll('a[href]')) {
         if (!nxSeen(a)) continue;
-        const text = nxSeenText(a, 80) || String(a.getAttribute('title') || a.getAttribute('aria-label') || '').trim().slice(0, 80);
+        const text = nxSeenText(a, 80);
         const to = text ? nxLinkPath(a) : '';
         if (to && links.length < NX_PAGE.links) links.push({ to, text });
         add(a.classList.contains('button') ? 'button' : 'link', a, text);
       }
       for (const bt of el.querySelectorAll('button')) {
-        if (nxSeen(bt)) add('button', bt, nxSeenText(bt, 80) || bt.getAttribute('aria-label'));
+        if (nxSeen(bt)) add('button', bt, nxSeenText(bt, 80));
       }
       for (const m of el.querySelectorAll('img')) {
-        if (nxSeen(m)) add('picture', m, m.getAttribute('alt') || m.getAttribute('title'));
+        /* (a picture that is drawn is named by its alt: the one text sent that is not itself drawn) */
+        if (nxSeen(m)) add('picture', m, m.getAttribute('alt'));
       }
       const r = el.getBoundingClientRect();
       blocks.push({ block: b.block, text: heads[0] || nxSeenText(el, 80), selector: b.selector, heads, links });
