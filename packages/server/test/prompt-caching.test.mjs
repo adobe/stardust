@@ -17,7 +17,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCtx, post, stored, quiet, THREADS_KEY, wordsOf } from './helpers.mjs';
 import { MARK, MARKS, stable, stableEnd, stableSystem, stableTail, marks, systemText } from '../src/cache.mjs';
-import { system, userMessage, tunersFor, suggestFor, matchCandidate } from '../src/llm.mjs';
+import { system, userMessage, tunersFor, quickTuners, QUICK_SYSTEM, suggestFor, matchCandidate } from '../src/llm.mjs';
 import { optelAgent, route } from '../src/agents.mjs';
 import { issuesRun } from '../src/issues.mjs';
 import { migrateBrief, migrateContent } from '../src/migrate.mjs';
@@ -122,6 +122,9 @@ describe('the tuners after an answer', () => {
   test('the instructions are one marked block, the same for every request', async () => { const llm = stub('{"tuners":[]}'); const ctx = makeCtx({ llm });
     for (const text of ['Make the title bigger', 'More room']) await tunersFor(ctx, { text, note: 'Done.', ops: [], target: { selector: 'h1', html: '<h1>x</h1>' } });
     const [a, b] = llm.requests; assert.equal(marks(a), 1); assert.deepEqual(a.system[0].cache_control, MARK); assert.match(a.system[0].text, /^You pick the hand controls \(tuners\)/); assert.deepEqual(kept(a), kept(b)); assert.notEqual(a.messages[0].content, b.messages[0].content); });
+  test('the quick edit: its own instructions, one marked block, the same for every part', async () => { const llm = stub('{"tuners":[]}'); const ctx = makeCtx({ llm });
+    for (const part of ['Hero · heading', 'Cards']) await quickTuners(ctx, { part, page: 'Attend', target: { selector: 'h1', html: '<h1>x</h1>' } });
+    const [a, b] = llm.requests; assert.equal(marks(a), 1); assert.deepEqual(a.system[0].cache_control, MARK); assert.equal(a.system[0].text, QUICK_SYSTEM); assert.deepEqual(kept(a), kept(b)); assert.notEqual(a.messages[0].content, b.messages[0].content); });
 });
 
 describe('a question to the usage data (a tool loop)', () => {

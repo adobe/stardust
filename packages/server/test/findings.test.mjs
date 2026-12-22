@@ -133,3 +133,10 @@ describe('findings in the memory\'s store, read by a run', () => {
     const none = await run(makeCtx({ seed: { [`${THREADS_KEY}:sp_one`]: [] } })); assert.deepEqual(none.call.doc.findings, []); assert.match(none.call.input, /The findings it rests on: none \(there is no usage data or evidence for this page\)/); assert.deepEqual(none.set.findings, []);
   });
 });
+
+// what a reading suggests to do about a finding (a file read at the site's reach may give it: define.mjs siteActionsOf)
+test('a finding may say what to do about it (fix), 200 characters; one without is exactly what it was', () => {
+  const base = { id: 'f_fix00001', source: { kind: 'audit', id: 'audit.pdf', at: '2026-12-22' }, kind: 'accessibility', says: 'Links read at 3.2:1 on the background', where: { site: 'example/demo', part: 'link colour' }, strength: 'reported' };
+  assert.equal(findingOf({ ...base, fix: `Make the link colour readable ${'x'.repeat(300)}` }).fix.length, 200); assert.equal(findingOf({ ...base, fix: 'Make the link colour readable' }).fix, 'Make the link colour readable');
+  assert.equal('fix' in findingOf(base), false); assert.equal('fix' in findingOf({ ...base, fix: '   ' }), false); assert.deepEqual(findingOf(base).where, { site: 'example/demo', part: 'link colour' }, 'a site with no page is a place'); });
+

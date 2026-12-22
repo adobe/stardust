@@ -1,5 +1,10 @@
 # Edit on the page
 
+> Retired on 2026-12-22. No button opens the Edit tool: the card's tools no longer make one. In the new interface (behind the switch,
+> `NEXT.md`) words and pictures are changed on the page and a part's tuners live in its card, and its undo is the page's one line of
+> undo (all in `TUNERS.md`). The code described here still runs behind today's interface and leaves with it. The route `edit/keep`
+> stays as a way to keep a change from the page. This document is kept as history until then.
+
 The comment card's **Edit** tool (the sliders icon) opens a panel under the card, in the same column: the card stays at the top, the
 panel takes the rest of the column's height. The same implementation runs in the extension and on a page that embeds the overlay
 (`packages/overlay/src/overlay.js`, the `edit on the page` section).

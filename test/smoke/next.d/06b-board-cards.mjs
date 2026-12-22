@@ -626,7 +626,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       if (marks.length !== 1 || !/^unsaved/.test(marks[0].cls) || marks[0].chip !== 'Page · not saved yet' || marks[0].border !== '0px' || marks[0].outline !== 'none') throw new Error(`the part's band: ${j(marks)}`);
       await shot(p, 'in-progress-at-full-size');
       // a version saved: the change's row leaves "Not saved yet"; the version is the first of "Recent"
-      await host(p)('.bar .views').click();
+      await host(p)('.nx-bar [data-n="versions"]').click();
       await host(p)('.menu [data-vs="new"]').click();
       await until(p, () => { const x = window.__slNext.progress(); return x.unsaved.length === 4 && x.saved.length === 3; }, null, 'saving a version did not move the row');
       await p.keyboard.press('Escape');
