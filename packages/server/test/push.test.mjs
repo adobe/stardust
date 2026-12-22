@@ -84,6 +84,8 @@ describe('the prompt for the whole site (decision 18)', () => {
       /each with the page that stands for it: Home: \/, Product page: \/p\/x\./, /1\. Clone the repository at sl-design-warmer/, /example\/demo-redesign/, /Preview only: never publish/]) assert.match(p, want);
     assert.match(designPrompt({ siteUrl: 'u', org: 'o', site: 's', branch: 'b', setup: 'Setup: ours.' }), /\n\nSetup: ours\.\n\n/); assert.ok(DEFAULT_SETUP.includes('stardust@adobe-skills'));
     assert.match(designBody({ draft: DRAFT, examples: [{ type: 'Home', path: '/' }], site }), /"Warmer" \(version 4\)[\s\S]*Home \(\/\)/);
+    // (its last sentence names no window or menu: where the prompt is holds in both interfaces)
+    assert.match(designBody({ draft: DRAFT, examples: [], site }), /migrated with the stardust skills: the prompt for that is in Stardust Live, with this design\.$/); assert.doesNotMatch(designBody({ draft: DRAFT, examples: [], site }), /menu/);
   });
 });
 
