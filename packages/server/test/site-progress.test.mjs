@@ -27,6 +27,7 @@ const signedIn = createHandler({ auth: { config: { required: true, signIn: null 
 const pageUrl = (p) => `https://${SITE}${p}`; const pidOf = (p) => `u_main_demo_example_aem_page_${p.replace(/\//g, '')}`;
 const as = (ctx, who, route, body = {}) => signedIn({ method: 'POST', route, body: { url: URL_ATTEND, who, space: `sp_${who}1`, ...body }, query: {} }, ctx);
 const withDb = () => ({ ...makeCtx({}), db: nodeDb(':memory:') });
+const NOW = () => new Date().toISOString(); const AGO = (min) => new Date(Date.now() - min * 60e3).toISOString();
 const day = (d, h = 10) => `2026-11-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00.000Z`;
 
 // a comment's thread with Stardust's answers, each a change: [id, more of the proposal, more of the entry]
@@ -50,9 +51,9 @@ async function seed(ctx) {
     thread('t_board', 'Cards', 'A warm look', [['p_look', { reach: { level: 'variant', block: 'cards', classes: ['warm'], look: { class: 'warm' } } }, { node: 'look:cards:warm' }], ['p_block', { block: { name: 'quote-wall', title: 'Quote wall' } }, { node: 'block:quote-wall' }], ['p_rev', { reach: { level: 'block', block: 'hero' } }]]),
     // at a wider reach from a comment: every page's shared styles (a change, as any)
     thread('t_style', 'Page', 'Warmer page', [['p_style', { reach: { level: 'style', block: null } }]]),
-    run('t_run', 'vs_1'), run('t_going', 'vs_2', { engine: { conv: 4, sub: 2, at: day(5) } }), run('t_changed', 'vs_3', { label: 'A changed page', variants: { setId: 'vs_3', output: 'changed-page' } }),
+    run('t_run', 'vs_1'), run('t_going', 'vs_2', { engine: { conv: 4, sub: 2, at: NOW() } }), run('t_changed', 'vs_3', { label: 'A changed page', variants: { setId: 'vs_3', output: 'changed-page' } }),
     newPage('t_np', '/pharma', 'A page for pharma shippers'), newPage('t_npw', '/cold-chain', 'Cold chain', {}, { url: pageUrl('/cold-chain'), site: REPO, via: 'browser', at: day(12) }),
-    newPage('t_npb', '/branch-page', 'On a branch', {}, { url: 'https://sl-x--demo--example.aem.page/branch-page', branch: 'sl-x', site: REPO, via: 'browser', at: day(6) }), newPage('t_npgoing', '/later', 'Later', { busy: { at: day(5), agent: 'stardust' } })]);
+    newPage('t_npb', '/branch-page', 'On a branch', {}, { url: 'https://sl-x--demo--example.aem.page/branch-page', branch: 'sl-x', site: REPO, via: 'browser', at: day(6) }), newPage('t_npgoing', '/later', 'Later', { busy: { at: AGO(9), agent: 'stardust' } })]);
   await ctx.store.put(`views:${PID}:sp_ana1`, [{ id: 'v_un', kind: 'unsaved', name: 'Unsaved', at: day(8), patches: [{ id: 'p_on', ops: [] }] }, { id: 'v_1', kind: 'version', name: 'Calmer cards', at: day(7), patches: [{ id: 'p_kept', ops: [] }, { id: 'p_gone', ops: [] }], runId: null },
     { id: 'v_ch', kind: 'changed', setId: 'vs_3', name: 'A changed page', patches: [], at: day(11) }, { id: 'v_old', name: 'View 1', at: day(1), patches: [{ id: 'p_on', ops: [] }] }]);
   await ctx.store.put(`variants:${PID}:sp_ana1`, [
@@ -65,7 +66,6 @@ async function seed(ctx) {
     item('p_dropped', { level: 'variant', block: 'cards', look: { class: 'loud' }, node: 'look:cards:loud' }, day(5)), item('p_style', { level: 'style', block: null }, day(2))]);
   for (const r of [record([{ on: 'look:cards:warm', what: 'the warm look of cards', status: 'made' }, { on: 'block:quote-wall', what: 'the new block quote-wall', status: 'made' }, { on: 'look:cards:loud', what: 'the loud look of cards', status: 'made' }, { on: 'look:cards:cool', what: 'the cool look of cards', status: 'made' }], day(5)),
     record([{ on: 'block:quote-wall', what: 'the new block quote-wall', status: 'saved', why: 'its code on sl-quote-wall' }], day(13), { step: 'save', ref: { branch: 'sl-quote-wall' } }),
-    record([{ on: 'block:hero', what: 'the hero block, revised', status: 'saved', why: 'kept in the version "Calmer cards"' }], day(7), { step: 'save' }),
     // (saved before it was made again: the look as it is now is not saved)
     record([{ on: 'look:cards:cool', what: 'the cool look of cards', status: 'saved', why: 'its code on sl-cards' }], day(4), { step: 'save' }),
     record([{ on: 'look:cards:loud', what: 'the loud look of cards', status: 'discarded' }], day(6), { step: 'discard' })]) { assert.ok(!r.error, r.error); await memA.saveRecord(PID, r); }
@@ -82,12 +82,13 @@ describe('site/progress', () => {
     const ctx = withDb(); await seed(ctx); const r = await as(ctx, 'ana', 'site/progress'); assert.equal(r.status, 200); assert.ok(!('partial' in r.body));
     assert.deepEqual(brief(r.body.unsaved), [
       'change | page:/attend | Hero heading weight', // p_tuned, kept again on the 9th
-      'look | look:cards:warm | warm', 'look | look:cards:cool | cool', // on the 5th
+      'look | look:cards:warm | warm', 'block | block:hero | hero', 'look | look:cards:cool | cool', // on the 5th (the hero's revision, asked in a comment: in no version yet)
       'page | page:/pharma | A page for pharma shippers', // the 4th
       'variant | variant:/attend/variants/set-1/bolder | Bolder for regulars', // its set, the 3rd
       'change | page:/attend | Hero heading weight', 'change | page:/attend | Warmer page', 'change | page:/sponsors | Bigger logos']); // the 2nd, in the order read
     const ids = r.body.unsaved.filter((x) => x.kind === 'change').map((x) => x.id); assert.deepEqual(ids, ['p_tuned', 'p_on', 'p_style', 'p_far']);
     for (const gone of ['p_kept', 'p_off', 'p_old', 'p_look', 'p_block', 'p_rev', 'p_ben', 'p_not_noted']) assert.ok(!ids.includes(gone), gone);
+    assert.deepEqual(r.body.unsaved.filter((x) => x.kind === 'look' || x.kind === 'block').map((x) => x.id), ['p_look', 'p_rev', 'p_cool'], 'a look\'s and a block\'s row name their change too');
     assert.ok(!JSON.stringify(r.body).includes('louder'), 'a run still going (its engine not done)'); assert.ok(!JSON.stringify(r.body).includes('/later'), 'a new page still being made (busy)');
     assert.ok(!JSON.stringify(r.body).includes('loud"'), 'a look discarded'); assert.ok(!JSON.stringify(r.body).includes('Ben'), 'another person\'s page is not read'); });
   test('a row, whole: a change, a draft variant, a new page, a look; a page made in her other browser says so', async () => {
@@ -96,13 +97,14 @@ describe('site/progress', () => {
     assert.equal(of((x) => x.id === 'p_tuned').at, day(9), 'a change kept again says when');
     assert.deepEqual(of((x) => x.kind === 'variant'), { kind: 'variant', on: 'variant:/attend/variants/set-1/bolder', page: ATTEND, title: 'Bolder for regulars', thread: 't_run', at: day(3, 12) });
     assert.deepEqual(of((x) => x.kind === 'page'), { kind: 'page', on: 'page:/pharma', page: ATTEND, title: 'A page for pharma shippers', thread: 't_np', at: day(4, 11) });
-    assert.deepEqual(of((x) => x.on === 'look:cards:warm'), { kind: 'look', on: 'look:cards:warm', page: ATTEND, title: 'warm', thread: 't_board', at: day(5) });
+    assert.deepEqual(of((x) => x.on === 'look:cards:warm'), { kind: 'look', on: 'look:cards:warm', page: ATTEND, title: 'warm', thread: 't_board', id: 'p_look', at: day(5) });
+    assert.deepEqual(of((x) => x.on === 'block:hero'), { kind: 'block', on: 'block:hero', page: ATTEND, title: 'hero', thread: 't_board', id: 'p_rev', at: day(5) });
     assert.deepEqual(of((x) => x.id === 'p_far'), { kind: 'change', on: 'page:/sponsors', page: { path: '/sponsors', name: 'Sponsors' }, title: 'Bigger logos', part: 'Logos', at: day(2, 10), thread: 't_far', id: 'p_far', elsewhere: true }); });
   test('what was saved lately, newest first, each with where', async () => {
     const ctx = withDb(); await seed(ctx); const { saved } = (await as(ctx, 'ana', 'site/progress')).body;
     assert.deepEqual(brief(saved), ['block | block:quote-wall | Quote wall | a branch', 'page | page:/cold-chain | Cold chain | the site', 'variant | variant:/attend/variants/set-1/quick-links-first | Quick-links-first | a version',
-      'variant | variant:/attend/variants/set-1/calmer | Calmer | the site', 'change | page:/attend | Calmer cards | a version', 'block | block:hero | hero | a version', 'page | page:/branch-page | On a branch | a branch']);
-    assert.deepEqual(saved.map((x) => x.at), [day(13), day(12), day(11), day(10), day(7), day(7), day(6)]);
+      'variant | variant:/attend/variants/set-1/calmer | Calmer | the site', 'change | page:/attend | Calmer cards | a version', 'page | page:/branch-page | On a branch | a branch']);
+    assert.deepEqual(saved.map((x) => x.at), [day(13), day(12), day(11), day(10), day(7), day(6)]);
     assert.deepEqual(saved.find((x) => x.kind === 'change'), { kind: 'change', on: 'page:/attend', page: ATTEND, title: 'Calmer cards', at: day(7), where: 'a version', version: 'v_1', ids: ['p_kept', 'p_gone'] });
     assert.equal(saved.find((x) => x.on.endsWith('quick-links-first')).changed, true); assert.ok(!saved.some((x) => x.title === 'View 1' || x.title === 'Unsaved' || x.version === 'v_ch'), 'only versions; a changed page is its variant\'s row'); });
   test('saving takes a thing from unsaved to the top of saved: a version, a variant written, a block\'s code', async () => {
@@ -113,6 +115,22 @@ describe('site/progress', () => {
     p = (await as(ctx, 'ana', 'site/progress')).body; assert.ok(!p.unsaved.some((x) => x.kind === 'variant')); assert.deepEqual([p.saved[0].kind, p.saved[0].on, p.saved[0].where], ['variant', 'variant:/attend/variants/set-1/bolder', 'the site']);
     const b = await as(ctx, 'ana', 'block/written', { block: 'cards', branch: 'sl-cards', looks: ['warm'] }); assert.equal(b.status, 200, JSON.stringify(b.body));
     p = (await as(ctx, 'ana', 'site/progress')).body; assert.ok(!p.unsaved.some((x) => x.on === 'look:cards:warm')); assert.deepEqual([p.saved[0].kind, p.saved[0].on, p.saved[0].where], ['look', 'look:cards:warm', 'a branch']); assert.ok(p.unsaved.some((x) => x.on === 'look:cards:cool'), 'the other look is as it was'); });
+  test('a block\'s revision asked in a comment on a page is saved once a version holds it; a look made on a board too', async () => {
+    const ctx = withDb(); await seed(ctx); let p = (await as(ctx, 'ana', 'site/progress')).body; assert.ok(p.unsaved.some((x) => x.on === 'block:hero' && x.id === 'p_rev')); assert.ok(!p.saved.some((x) => x.on === 'block:hero'));
+    const v = await as(ctx, 'ana', 'views/save', { name: 'Hero revised', patches: [{ id: 'p_rev', ops: [] }] }); assert.equal(v.status, 200); const at = v.body.view.at;
+    p = (await as(ctx, 'ana', 'site/progress')).body; assert.ok(!p.unsaved.some((x) => x.on === 'block:hero' || x.id === 'p_rev'), 'no longer in unsaved');
+    assert.deepEqual(p.saved.slice(0, 2), [{ kind: 'change', on: 'page:/attend', page: ATTEND, title: 'Hero revised', at, where: 'a version', version: v.body.view.id, ids: ['p_rev'] }, { kind: 'block', on: 'block:hero', page: ATTEND, title: 'hero', thread: 't_board', id: 'p_rev', at, where: 'a version' }]);
+    // (a look made on a board: views/save writes its record, "kept in the version …")
+    const l = await as(ctx, 'ana', 'views/save', { name: 'Warm cards', patches: [{ id: 'p_rev', ops: [] }, { id: 'p_look', ops: [] }] }); assert.equal(l.status, 200);
+    p = (await as(ctx, 'ana', 'site/progress')).body; assert.ok(!p.unsaved.some((x) => x.on === 'look:cards:warm' || x.on === 'block:hero')); const look = p.saved.find((x) => x.on === 'look:cards:warm'); assert.deepEqual([look.kind, look.id, look.where], ['look', 'p_look', 'a version']);
+    assert.equal(p.saved.find((x) => x.on === 'block:hero').at, l.body.view.at, 'the newest version that holds it'); assert.ok(p.unsaved.some((x) => x.on === 'look:cards:cool'), 'the other look is as it was'); });
+  test('a mark left by a run that died hides nothing after ten minutes: its drafts and its new page are listed', async () => {
+    const ctx = withDb(); await seed(ctx); const key = `threads:${PID}:sp_ana1`; const list = await ctx.store.get(key);
+    list.find((t) => t.id === 't_going').engine.at = AGO(11); list.find((t) => t.id === 't_npgoing').busy.at = AGO(11); await ctx.store.put(key, list);
+    const { unsaved } = (await as(ctx, 'ana', 'site/progress')).body; assert.ok(unsaved.some((x) => x.kind === 'variant' && x.on.endsWith('/louder'))); assert.ok(unsaved.some((x) => x.kind === 'page' && x.on === 'page:/later'));
+    // (a run that ended is listed whenever it ended; a mark with no time is no run going)
+    list.find((t) => t.id === 't_going').engine = { conv: 4, sub: 2 }; delete list.find((t) => t.id === 't_npgoing').busy; await ctx.store.put(key, list);
+    assert.ok((await as(ctx, 'ana', 'site/progress')).body.unsaved.some((x) => x.on.endsWith('/louder'))); });
   test('saved holds 12 at most, the newest', async () => {
     const ctx = withDb(); await seed(ctx); await ctx.store.put(`views:${PID}:sp_ana1`, Array.from({ length: 20 }, (_, i) => ({ id: `v_${i}`, kind: 'version', name: `Version ${i + 1}`, at: day(1 + i), patches: [] })));
     const { saved } = (await as(ctx, 'ana', 'site/progress')).body; assert.equal(saved.length, 12); assert.equal(saved[0].title, 'Version 20'); assert.ok(saved.every((x, i) => i === 0 || String(saved[i - 1].at) >= String(x.at))); });
@@ -129,11 +147,17 @@ describe('site/progress', () => {
       const drafts = draftStore({ db: ctx.db, store: ctx.store }); await drafts.savePush(REPO, d.id, { at: day(20), by: 'Ana', branch: 'sl-design-warmer', pr: null, version: d.version, via: 'browser', examples: [] });
       p = (await as(ctx, 'ana', 'site/progress')).body; assert.deepEqual(p.unsaved, []); assert.deepEqual(p.saved, [{ kind: 'system', on, title: 'Warmer', at: day(20), where: 'a branch' }]);
       const c = await as(ctx, 'ana', 'design/draft/change', { id: d.id, changes: [{ rule: 'No sticky bars on phones' }], note: 'a rule' }); assert.equal(c.status, 200, JSON.stringify(c.body));
-      await drafts.savePage(REPO, d.id, { path: '/About', version: 2, status: 'draft', at: day(21), by: 'Ana' }); await drafts.savePage(REPO, d.id, { path: '/contact', version: 2, status: 'approved', approvedBy: 'Ana', at: day(22), by: 'Ana' });
-      p = (await as(ctx, 'ana', 'site/progress')).body; assert.deepEqual(p.unsaved.map((x) => [x.kind, x.on]), [['system', on], ['migrated', 'mpage:/about']]);
+      await drafts.savePage(REPO, d.id, { path: '/About', version: 2, status: 'draft', at: day(21), by: 'Ana', html: '<main>about</main>'.repeat(2000) }); await drafts.savePage(REPO, d.id, { path: '/contact', version: 2, status: 'approved', approvedBy: 'Ana', at: day(22), by: 'Ana', html: '<main>contact</main>' }); await drafts.savePage(REPO, d.id, { path: '/bens', version: 2, status: 'draft', at: day(23), by: 'Ben', html: '<main>his</main>' });
+      // (a migrated page is read for its path, status, time and who: never whole, with its HTML)
+      const db = ctx.db; const sqls = []; ctx.db = { ...db, prepare: (sql) => { sqls.push(sql); return db.prepare(sql); } };
+      p = (await as(ctx, 'ana', 'site/progress')).body; ctx.db = db; assert.ok(sqls.some((x) => /FROM draft_pages/.test(x))); assert.ok(!sqls.some((x) => /SELECT data FROM draft_pages/.test(x)), 'the pages are not read whole'); assert.ok(!JSON.stringify(p).includes('/bens'), 'another person\'s migrated page');
+      assert.deepEqual(await drafts.pagesMeta(REPO, d.id), [{ path: '/About', status: 'draft', at: day(21), by: 'Ana' }, { path: '/contact', status: 'approved', at: day(22), by: 'Ana' }, { path: '/bens', status: 'draft', at: day(23), by: 'Ben' }]); assert.deepEqual(p.unsaved.map((x) => [x.kind, x.on]), [['system', on], ['migrated', 'mpage:/about']]);
       assert.deepEqual(p.unsaved[1], { kind: 'migrated', on: 'mpage:/about', page: { path: '/About', name: '' }, title: '/About', draft: d.id, at: day(21) });
       assert.deepEqual(p.saved.map((x) => [x.kind, x.on, x.where]), [['migrated', 'mpage:/contact', 'the draft'], ['system', on, 'a branch']]);
       assert.ok(!JSON.stringify(p).includes('colder')); assert.deepEqual((await as(ctx, 'ben', 'site/progress')).body.unsaved.map((x) => x.title), ['Ben\'s colder']); });
+    test('without a database the store gives the same four fields', async () => {
+      const drafts = draftStore({ store: makeCtx({}).store }); await drafts.savePage(REPO, 'd_1', { path: '/about', version: 1, status: 'draft', at: day(21), by: 'Ana', html: '<main></main>', notes: ['x'] });
+      assert.deepEqual(await drafts.pagesMeta(REPO, 'd_1'), [{ path: '/about', status: 'draft', at: day(21), by: 'Ana' }]); assert.deepEqual(await drafts.pagesMeta(REPO, 'd_none'), []); });
     test('a page that is not on an Edge Delivery site has no design system to list, and still answers', async () => {
       const ctx = withDb(); const r = await as(ctx, 'ana', 'site/progress', { url: 'https://www.example.org/about' }); assert.equal(r.status, 200); assert.deepEqual(r.body, { unsaved: [], saved: [] }); });
   });
