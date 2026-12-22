@@ -330,6 +330,13 @@ export default async function directions({ browser, step, before, watch, up, API
       await view(light.p, n, A);
       await light.p.locator('.sl-bd-node[data-node="asis:site"] > .box').click();
       await ask(light.p, ASKS);
+      // (the picture once the panel has come in and the card that asks is in sight)
+      await openCard(light.p);
+      await light.p.waitForFunction(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const b = r.querySelector('.nx-card.nx-dir.open [data-nx-dir="go"]')?.getBoundingClientRect();
+        return !r.querySelector('.nx-panel').classList.contains('nx-in') && !!b && b.bottom <= innerHeight && b.top >= 0;
+      }, null, { timeout: T(10) });
       await shot(light.p, '6-offer-light');
       await light.p.locator('.sl-bd-tools button[data-t="ask:menu"]').click();
       const rows = await light.p.evaluate(() => [...document.querySelectorAll('.sl-bd-menu button')].map((b) => b.textContent));
