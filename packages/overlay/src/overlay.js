@@ -21025,8 +21025,22 @@ ${FD_CSS}
       U.shown = key;
       U.said = said;
       if (s) nxBarStand(key, { html: s.html, button: s.button, run: s.run, tip: s.tip });
+      if (s && key !== 'usage') nxSetupFirst(key);
     }
     nxSetupReach();
+  }
+  // The order on the line among the pieces (the toolbar shows the first state set, and leaves the order to this piece): a set-up
+  // state that blocks (the server, the sign-in, the site's access, the GitHub token) stands before another piece's state (the
+  // site as found has two, about the view it shows). It answers what the person just did or cannot do, with the button that puts
+  // it right; the other piece's state is kept and shows again when this one ends. 'usage' blocks nothing and waits its turn
+  function nxSetupFirst(key) {
+    const held = NX.bar?.stand;
+    if (!(held instanceof Map) || !held.has(key) || held.keys().next().value === key) return;
+    const all = [...held];
+    held.clear();
+    for (const [k, v] of all.filter(([k]) => k === key)) held.set(k, v);
+    for (const [k, v] of all.filter(([k]) => k !== key)) held.set(k, v);
+    nxWords();
   }
   // Where the toolbar's line cannot be read (folded away in a narrow window, the toolbar tucked to its mark) the state that
   // stands is still within reach: a note at the mark with the same words and the same button, there until the state ends or

@@ -48,7 +48,7 @@ const HANDED = ["toast(String(words || 'To save, sign in again.')"];
 // the block's board, by hand), of what the plan leaves as it is (the older redesign runs, today's tools the new interface does
 // not show), and the fall-backs inside the new interface's own functions. Each piece that lands lowers it and writes the new count here; the step
 // fails on any other number, more or fewer
-const REST = 89;
+const REST = 82;
 
 export default async function saving({ browser, step, problems, before, watch, open, sweep, API, API_OFF, OUT, T, NAVY, WHITE, PAGES_SPACE }) {
   const made = [];
@@ -192,6 +192,11 @@ export default async function saving({ browser, step, problems, before, watch, o
       const ring = await drawn(page, '.menu .vr.nx-on', ['boxShadow']);
       if (!/rgb\(242, 169, 59\).*1\.5px inset/.test(ring.boxShadow)) throw new Error(`the open row's outline: ${j(ring)}`);
       if (!(await page.evaluate(() => window.__s11.card && window.__s11.menus === 1))) throw new Error(`the add-ons' hook versionsMenu was not given the card: ${j(await page.evaluate(() => window.__s11))}`);
+      await shut(page);
+      // just ask's move "versions" opens Versions through versionsMenu(): it opens this card, and answers as it did
+      const moved = await page.evaluate(() => Promise.resolve(window.__slNext.move({ move: 'versions' })));
+      const byMove = await nx(page, 'versions');
+      if (moved !== true || !byMove.open || byMove.rows.length !== 1) throw new Error(`the move "versions": ${j(moved)} ${j(byMove)}`);
       await shut(page);
     });
 
@@ -460,6 +465,22 @@ export default async function saving({ browser, step, problems, before, watch, o
       await set('setupOff', 'github');
       if (a.words !== '⚠ GitHub no longer accepts the token' || b.words !== 'Right-click the Stardust icon, Options, then GitHub' || b.button !== null) throw new Error(`the token's states: ${j([a, b])}`);
       if (c.words !== '⚠ Not following this site’s design system' || c.tip !== 'The design folder could not be read: 404.' || d.words !== c.words || d.tip !== 'The design folder could not be read: 403.') throw new Error(`the server's note as the tooltip: ${j([c, d])}`);
+      // another piece's state on the line (the site as found has two): a set-up state that blocks stands before it, said again
+      // too; the other's is kept and shows when this one ends; one that blocks nothing (usage) waits behind it
+      await page.evaluate(() => window.__slNext.bar.stand('site', { html: 'The site as the browser reads it', tip: 'Not on Edge Delivery.' }));
+      const order2 = [(await line()).words];
+      await page.evaluate(() => window.__slNext.saving.setup('signin', { html: '⚠ To save, sign in again', button: 'Sign in', run: () => {} }));
+      order2.push((await line()).words);
+      await page.evaluate(() => window.__slNext.saving.setup('signin', { html: '⚠ To save, sign in again', button: 'Sign in', run: () => {} }));
+      order2.push((await line()).words);
+      await set('setupOff', 'signin');
+      order2.push((await line()).words);
+      await page.evaluate(() => window.__slNext.saving.setup('usage', { html: 'This page collects no usage data' }));
+      order2.push((await line()).words);
+      await page.evaluate(() => window.__slNext.bar.standOff('site'));
+      order2.push((await line()).words);
+      await set('setupOff', 'usage');
+      if (j(order2) !== j(['The site as the browser reads it', '⚠ To save, sign in again', '⚠ To save, sign in again', 'The site as the browser reads it', 'The site as the browser reads it', 'This page collects no usage data'])) throw new Error(`with another piece's state on the line: ${j(order2)}`);
       const said = await nx(page, 'toasts');
       if (said.some((t) => /sign in again|not given this site|GitHub|usage data/.test(t))) throw new Error(`a state was a toast where the line can be read: ${j(said)}`);
     });

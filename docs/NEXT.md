@@ -1795,7 +1795,11 @@ phone, every menu, word and toast is today's.
   of happened again: the toolbar draws it again where its line can be read and says it again in a toast with its button where it
   cannot (`o.again: false` for a caller that sets its state at every draw). Where the line cannot be read (folded away under
   740 px, the toolbar tucked to its mark) the state is also a note at the mark with the same words and the same button
-  (`nxSetupReach`, the place `bar:setup`), until the state ends or the line can be read again. Each state's maker:
+  (`nxSetupReach`, the place `bar:setup`), until the state ends or the line can be read again. Among the pieces: the toolbar
+  shows the first state set, and the site as found sets two of its own (`site`, `site-cannot`) straight through `nxBarStand`. A
+  set-up state that blocks (`server`, `signin`, `who`, `access`, `github`) is put before them (`nxSetupFirst`): it answers what
+  the person just did or cannot do, with the button that puts it right; the site's state is kept and shows again when it ends.
+  `usage` blocks nothing and waits behind them. Each state's maker:
   `nxSetupServer` (“Try again” starts again), `nxSetupSignin(words, why)`, `nxSetupWho` (“Try again” checks again),
   `nxSetupAccess(text)` (no button), `nxSetupGithub(why, note)` (`no-source`, `token`, `repo`, `note`, `options`).
 
