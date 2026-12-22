@@ -93,6 +93,12 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
     return { words: b.words, button: b.button, tip: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar .nx-say-w').title };
   });
   const lineButton = (p) => inHost(p, '.nx-bar .nx-say-b');
+  // the site's menu is behind the navigator's head (next-09c-navigator-block): the navigator is opened by its button where it is
+  // shut, then its head is the menu's button
+  const menuButton = async (p) => {
+    if (await p.locator('.nx-nav.shut').count()) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+    return p.locator('.nx-nav .nx-site-pick');
+  };
   // a press that says what could not be pressed (a step's line is the error's first line)
   const press = (loc, what) => loc.click({ timeout: T(8) }).catch((e) => {
     throw new Error(`${what} could not be pressed: ${String(e.message).split('\n').slice(0, 12).join(' / ').slice(0, 700)}`);
@@ -242,7 +248,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
     });
 
     await step('the site’s menu: As found takes the draft out of every frame and the draft stays listed; an alternative; Remove asks twice', async () => {
-      await A.p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(A.p)).click();
       await until(A.p, () => (window.__slNext.site().menu || []).length === 2, null, 'the menu does not list As found and the draft');
       must((await said(A.p)).menu.map((m) => `${m.name}${m.on ? '*' : ''}`).join('|') === 'As found|make the brand red deeper for*', `the menu: ${JSON.stringify((await said(A.p)).menu)}`);
       await shot(A.p, 'menu');
@@ -254,12 +260,12 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(await A.p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sl:project:')).length) === 0, 'As found did not forget the draft that was open');
       must(await A.p.evaluate(() => window.__mark0 === undefined && performance.getEntriesByType('navigation').length === 1), 'the page was loaded again');
       // the draft again
-      await A.p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(A.p)).click();
       await A.p.locator('.nx-site-menu [data-m="draft"]').click();
       await until(A.p, (id) => window.__slNext.site().draft === id && window.__slSystem.state.version === 1, first, 'the draft did not come back');
       must(await A.p.evaluate(() => location.search) === `?sl-system=${first}`, 'the address does not name the draft again');
       // an alternative, then Remove: one press asks, the second removes
-      await A.p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(A.p)).click();
       await A.p.locator('.nx-site-menu [data-m="more"]').click();
       await A.p.locator('.nx-site-menu [data-m="alt"]').click();
       await until(A.p, () => window.__slNext.site().drafts.length === 2 && (window.__slNext.site().menu || []).length === 3, null, 'no alternative was made');
@@ -276,7 +282,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
     });
 
     await step('the root’s card in the panel: what Stardust follows; a design folder added, the standing line leaves; removed, it is back', async () => {
-      await A.p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(A.p)).click();
       await A.p.locator('.nx-site-menu [data-m="found"]').click();
       await until(A.p, () => window.__slNext.site().state === 'found' && window.__slNext.site().groups.length > 0, null, 'As found did not come');
       must((await A.p.evaluate(() => window.__slNext.panel().open)) === false, 'the panel opened by itself');
@@ -354,7 +360,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       const tools = () => A.p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => b.dataset.t).join());
       must(/^ask(,ask:menu)?,push,prompt$/.test(await tools()), `the root's tools with a draft: ${await tools()}`);
       await shot(A.p, 'card-draft');
-      await press(A.p.locator('.sl-cv-bar .nx-site-pick'), 'the site’s menu');
+      await press(await menuButton(A.p), 'the site’s menu');
       await press(A.p.locator('.nx-site-menu [data-m="found"]'), 'As found');
       await until(A.p, () => window.__slNext.site().state === 'found', null, 'As found did not come');
       await A.p.evaluate(() => window.__slBoard.select('system:site'));
@@ -537,7 +543,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(vals.some((v) => v === 'link:#9aa0b8:link') && vals.some((v) => v === 'brand-red:#e1163c:accent'), `the colours read: ${vals.join(' ')}`);
       must(s.drawn === 0 && !(await B.p.locator('.nx-fd button[data-fd]').count()), 'an item can be chosen where nothing can be changed');
       must((await where(B.p)).state === 'As found · read from this page', `the state: ${(await where(B.p)).state}`);
-      must(!(await B.p.locator('.sl-cv-bar .nx-site-pick').count()), 'the drafts’ menu is offered where no draft can be');
+      must(!(await B.p.locator('.nx-site-pick').count()), 'the drafts’ menu is offered where no draft can be');
       must(!B.asked.some((r) => r.startsWith('design/')), `asked of a host no design route reads: ${B.asked.filter((r) => r.startsWith('design/')).join(', ')}`);
       await shot(B.p, 'not-edge-delivery');
       clean(B.problems, 'not Edge Delivery');
@@ -674,7 +680,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       const L = await line(B.p);
       must((await where(B.p)).state === 'As found · the site could not be read', `the state: ${(await where(B.p)).state}`);
       must(s.standing.words === 'The site could not be read: the store is down' && L.words === 'The site could not be read' && L.button === 'Try again', `the toolbar's line: ${JSON.stringify(L)}`);
-      must(!s.areas.some((a) => /Reading/.test(a)) && !(await B.p.locator('.sl-cv-bar .nx-site-pick').count()), `it still reads, or offers the drafts: ${JSON.stringify(s.areas)}`);
+      must(!s.areas.some((a) => /Reading/.test(a)) && !(await B.p.locator('.nx-site-pick').count()), `it still reads, or offers the drafts: ${JSON.stringify(s.areas)}`);
       down = false;
       await press(lineButton(B.p), 'Try again');
       await drawn(B.p);

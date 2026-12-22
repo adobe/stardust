@@ -250,10 +250,12 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await p.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(15) });
       await until(p, () => window.__slNext?.where?.().crumbs.at(-1)?.name === 'Teaser', null, 'the block\'s board');
       let w = await said(p);
-      if (w.view !== 'board' || !same(names(w), ['Blocks', 'Teaser']) || ways(w).join() !== 'way,here' || w.on !== 'block:teaser') throw new Error(`where() on a block's board: ${JSON.stringify(w)}`);
+      // (next-09c-navigator-block: on a block's board the address is the site's name, the way out to the site, then Blocks, then
+      // the block; today's way back is no stop of it any more)
+      if (w.view !== 'board' || !same(names(w).slice(1), ['Blocks', 'Teaser']) || ways(w).join() !== 'way,plain,here' || w.on !== 'block:teaser') throw new Error(`where() on a block's board: ${JSON.stringify(w)}`);
       let b = await bar(p);
-      // (the first stop keeps today's way back: the link, by its class; a board that holds nothing yet has no state to say)
-      if (!same(b.stops, names(w)) || b.tags.join() !== 'a.back,b' || b.hrefs[0] !== '/blocks' || b.state !== w.state || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}, where() ${JSON.stringify(w)}`);
+      // (the first stop is a link to the site; a board that holds nothing yet has no state to say)
+      if (!same(b.stops, names(w)) || b.tags.join() !== 'a,span,b' || !/^\/blocks\?sl-system$/.test(b.hrefs[0]) || b.state !== w.state || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}, where() ${JSON.stringify(w)}`);
       // a look asked for: the state says it is being made, then what the board holds, by its name
       await p.locator('#stardust-host .nx-ask textarea').fill('A new variant of Teaser: calmer');
       await p.locator('#stardust-host .nx-ask textarea').press('Enter');
