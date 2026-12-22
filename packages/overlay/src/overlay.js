@@ -7948,8 +7948,10 @@ ${FD_CSS}
     html.sl-nx .sl-bd-node.sl-nx-review{--nx-band:#fcebd2;--nx-band-ink:#8f4300}
     html.sl-nx .sl-bd-node.sl-nx-saved{--nx-band:#e4e9ff;--nx-band-ink:#2b45c6}
     html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved) .sl-bd-lbl{background:var(--nx-band);color:var(--nx-band-ink);box-shadow:0 0 0 3px var(--nx-band)}
-    html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved):not(.sel) :is(.sl-cv-box,.sl-bd-card,.sl-bd-asm),html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved):not(.sel).sl-pv-frame .box{box-shadow:0 0 0 calc(6px * var(--bdi,1)) var(--nx-band)}
-    html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved).sel :is(.sl-cv-box,.sl-bd-card,.sl-bd-asm),html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved).sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 0 0 calc(8px * var(--bdi,1)) var(--nx-band)}
+    /* (around the frame the ground is a shade deeper, the pair's own ink mixed in: the Draft and Saved grounds are within a breath of the board's) */
+    html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved){--nx-band-2:color-mix(in srgb,var(--nx-band-ink) 16%,var(--nx-band))}
+    html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved):not(.sel) :is(.sl-cv-box,.sl-bd-card,.sl-bd-asm),html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved):not(.sel).sl-pv-frame .box{box-shadow:0 0 0 calc(6px * var(--bdi,1)) var(--nx-band-2)}
+    html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved).sel :is(.sl-cv-box,.sl-bd-card,.sl-bd-asm),html.sl-nx .sl-bd-node:is(.sl-nx-unsaved,.sl-nx-review,.sl-nx-saved).sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 0 0 calc(8px * var(--bdi,1)) var(--nx-band-2)}
     /* the switch Everything | In progress, in the top bar's slot: a segmented control as Fit and 100% are */
     html.sl-nx .sl-cv-bar .nx-seg{display:inline-flex;align-items:center;gap:2px;height:32px;box-sizing:border-box;padding:3px;border-radius:9px;background:var(--nx-bar-hover);box-shadow:inset 0 0 0 1px var(--nx-bar-line)}
     html.sl-nx .sl-cv-bar .nx-seg button{all:unset;box-sizing:border-box;height:26px;padding:0 10px;border-radius:7px;color:var(--nx-bar-ink-2);font:600 12px/26px var(--bd-font);white-space:nowrap;cursor:pointer}
@@ -11747,6 +11749,11 @@ ${FD_CSS}
       }
       const loose = nxRunLoose();
       if (loose) card(loose.group ? `g:${loose.group.id}` : 'live', new Date(loose.t0).toISOString(), loose.group);
+      /* (a written variant on its own page: its run lives with the page it was made from, so what it rests on has a card
+         of its own here, where the menu's "Why this variant" was) */
+      const v = !CV.on ? PV.explain : null;
+      const told = v?.path && [...by.values()].some((c) => c.threads.some((t) => (t.entries || []).some((e) => e.variant?.path === v.path)));
+      if (v && !told) card('why', v.savedAt || new Date(0).toISOString(), null).explain = v;
     }
     B.cards = [...by.values()].sort(nxByTime);
     queueMicrotask(() => {
@@ -11760,6 +11767,10 @@ ${FD_CSS}
   function nxRunFrames(c) {
     const out = [];
     const names = (CV.on && BD.store?.names) || {};
+    if (c.explain) {
+      const v = c.explain;
+      out.push({ id: `variant:${v.path || v.slug || ''}`, t: null, set: null, v, kind: 'variant', name: v.name || v.title || v.slug || 'This variant', what: String(v.intent || ''), saved: !!v.url, draft: !v.url, audience: v.audience || '' });
+    }
     for (const t of c.threads) {
       if (t.newPage) {
         const e = [...(t.entries || [])].reverse().find((x) => x.newPage && !x.newPage.replacedBy);
@@ -11888,7 +11899,8 @@ ${FD_CSS}
     const frames = nxRunFrames(c);
     const recs = nxRunRecs(c);
     const live = recs.find((r) => r.live) || null;
-    const on = CV.on && CV.page ? frames.find((f) => f.id === BD.sel) || null : null;
+    const at = CV.on ? (CV.page ? BD.sel : null) : nxW().at?.node || null;
+    const on = at ? frames.find((f) => f.id === at) || null : null;
     const one = on || (frames.length === 1 ? frames[0] : null);
     const newpage = c.threads.some((t) => t.newPage) || !!live?.np;
     const kind = c.group ? 'group' : newpage ? 'newpage' : frames.some((f) => f.kind === 'changed') || c.threads.some((t) => t.variants?.output === 'changed-page') ? 'changed' : 'variants';
@@ -11901,6 +11913,7 @@ ${FD_CSS}
     if (M.kind === 'group') return `${NX_COUNT[k] || k} thing${k === 1 ? '' : 's'} made from what you ticked`;
     if (M.kind === 'newpage') return M.frames[0].title;
     if (M.kind === 'changed') return M.frames[0].saved ? 'A changed page, saved as a version' : 'A draft beside the page';
+    if (M.c.explain) return M.frames[0].name;
     return `${k} variant${k === 1 ? '' : 's'} beside the page`;
   }
   // what each variant is measured by, with its number today (the run panel's card said the same: pvMeasuresHtml)
@@ -11976,7 +11989,7 @@ ${FD_CSS}
       const act = n ? nxFrameAct(n) : null;
       return { word, fill: act?.words ? { words: act.words, k: act.k, node: n.id } : null, quiet: (act?.quiet || []).map((q) => ({ ...q, node: n.id })) };
     }
-    if (CV.on) return { word, fill: null, quiet: [] };
+    if (CV.on || M.c.explain) return { word: M.c.explain ? '' : word, fill: null, quiet: [] };
     const drafts = M.frames.filter((f) => f.draft);
     const quiet = M.one?.draft ? [{ words: 'Discard', k: 'discard', node: M.one.id }] : [];
     const first = (M.one || drafts[0] || M.frames[0]).id;
@@ -12826,6 +12839,8 @@ ${FD_CSS}
         out.count = saved ? '' : String(r.path || '').split('/').filter(Boolean).pop() || '';
         out.line = saved ? `${esc(r.title)}, on ${r.where === 'a branch' ? 'a branch' : 'the site'}` : esc(r.title);
       } else {
+        const t = r.thread ? S.threads.find((x) => x.id === r.thread) : null;
+        out.n = t ? nxNumber(t) : 0;
         out.icon = bdSvg(r.kind === 'look' ? 'look' : 'block');
         out.name = r.kind === 'look' ? cvWords(out.name) : out.name;
         out.count = saved ? '' : r.kind === 'look' ? 'a look' : 'a block';
@@ -13061,6 +13076,12 @@ ${FD_CSS}
       B.cards = null;
       nxSetsNeed();
       const sel = CV.on && !CV.system && BD.sel ? BD.sel : null;
+      const np = S.open ? S.threads.find((t) => t.id === S.open && t.newPage) : null;
+      if (np) {
+        S.exp.delete(np.id);
+        S.open = null;
+        B.open = nxRunCardOf(np.id)?.id || null;
+      }
       if (!NX.panel.open) B.open = null;
       else if (S.open && S.exp.has(S.open)) B.open = null;
       else if (!B.wasOpen && sel && !B.open) {

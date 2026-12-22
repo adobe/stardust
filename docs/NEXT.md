@@ -229,17 +229,17 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxFail(t, o)` | the card and the panel | a toast, through `nxTell` |
 | `nxBarSay(html, ms)` | the toolbar | a toast with the markup's words |
 | `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | a toast once for each key; off forgets the key |
-| `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
+| `nxNote(el, text, o)` | the boards' conversation (built there, for saving too) | built: a note beside the control that was pressed, in the page or in Stardust, for five seconds (`o.ms`) or until the next press; with no control in sight, over the toolbar; `true` when shown |
 | `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when it was handled (Edit's own stack answers `true` with nothing to take back) |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
 | `nxWidth(w)` | width | says that the page at another width is not here yet; `false` |
 | `nxWhere()` | where you are | built: the address and the state as the screen says them (under “where you are”) |
 | `nxStepOut(o)` | out and in | built: from a page to its board, in place (under “out and in”) |
 | `nxStepIn(id, o)`, `nxBoardLeave()` | out and in | built: from a page's board into the page, in place; on a block's and the design system's board still today's link back, a load |
-| `nxUnsaved()` | the boards' conversation | the open page's changes that are on and in no saved version, each `{ id, threadId }`; nothing for the site |
-| `nxSayFor(threadId)` | the boards' conversation | returns the run panel's line, else a toast |
-| `nxFrameAct(n)` | the boards' conversation | `null`: the frame keeps its own tools |
-| `nxLabel(n)` | the boards' conversation | today's label, drawn again |
+| `nxUnsaved()` | the boards' conversation | built: the open page's changes that are on and in no saved version, with no call, each `{ id, threadId, kind: 'change', on, page, title, part, at, thread }` (a new page's thread is not a part); what a board adds and what was saved lately: `nxProgress()` (under “the boards' conversation”) |
+| `nxSayFor(threadId)` | the boards' conversation | built: returns the function that says a line (markup) in the card of the run whose thread this is: a line that ends with “…” is its live line, a result or a failure a line of its own, and all join the run's sentences; with no such card, today's toast |
+| `nxFrameAct(n)` | the boards' conversation | built: `{ words, k, quiet: [{ words, k }] }` for a node of the board (`k`: the tool of the frame's own toolbar the button presses; `'full'`: it steps into the frame), or `null` when the frame has no action in words |
+| `nxLabel(n, el)` | the boards' conversation | built: the row above a frame, drawn (the seam in `bdLabel`); `el` is the frame's node, its own when left out |
 | `nxGoPage(path)` | the first of just ask and the site as found | on a board the page's frame is selected; at full size the page is loaded |
 | `nxMove(m)` | just ask | refuses in words; `false` |
 | `nxSysSave(id)` | roll-out and save | today's push |
@@ -702,7 +702,139 @@ Not built yet.
 
 ### the boards' conversation (`next-06b-board-cards`)
 
-Not built yet.
+On a board a frame is told by its name, its card and its state. A run is told once, in its card. One switch shows what is not
+saved yet.
+
+**The panel on a board** is the panel of the page: the same cards, the same ask, the same place (58 px under the top bar, left of
+Properties while Properties is open; Fit keeps the frames clear of it, never under 18%). Its list takes in, by time, the cards of
+what was made from the page: one card for each run of variants, of a changed page and of a new page. The threads “Do these”
+started together carry one group (`variants/make` takes `group`) and are one card. The numbers run in one sequence over the parts'
+cards and the runs' cards. The same list shows at full size: a run's card is in the page's conversation, and nothing of a run is
+switched or drawn on the page (no number on a part, no outline, no Undo, no Compare, no Show). On a block's board the runs of the
+page are not listed: they are the page's.
+
+**A run's card.** While the run goes: a spinner in its tag, one line of where it stands (“Making the drafts: 1 of 3…”, “Making the
+page: 4 of 6…”, else the latest sentence said), then its plan, one line a step (a kind, then what): a tick when made, a filled dot
+on what is being made, a ring on what is to come; the last line is the check on a desktop and a phone. The ask shows Stop. When
+it is over: bold first words chosen by the overlay from what was made (“A draft beside the page”, “3 variants beside the page”, a
+new page's title, “Three things made from what you ticked”); the plain lines (a draft's intent; one line a frame when it made
+several, the selected frame's line lit); one grey line, the first that exists (what was assumed, what it is measured by, what
+the split was, what a new page's checks left out); what the selected draft rests on under an open line (“Rests on 3 findings”:
+who it is for, each finding with its number bold, its changes by kind, its own measure); the way forward; then, under a hairline,
+the request in its box and the work folded to one line (“Worked for 38s · 9 steps”). Opened, the work lists the run's sentences,
+each ticked, and the lists of what a new page's checks left out, whole.
+
+**The sentences are today's, word for word.** While a run goes every line said through `PV.say` is kept as said (`nxRunSay`, in
+place of the run panel's log; `NX.run`, by the thread's id). A run that is over, or was made before a reload, is told from its
+thread by `nxRunLines`, which writes what `pvRunOf` and `npRunOf` write. A save's lines (`nxSayFor`) join them. A run that ended
+with no thread (it stopped before the server named one) keeps its card until the next run starts.
+
+**A frame's card** is the card of the request that made it (`nxFrameCard`): on a page's board a draft's run (its set's thread), a
+new page's thread, the run under way for a frame being made; on a block's board the comment that holds the change that made the
+look, the direction or the block, and a short card from the site's list when that comment lives on another page (“Open where it
+was made”). The page and the block as it is have none: the list shows with nothing open. Selecting a frame opens its card when
+the panel is open (`nxFrameSel`) and never opens the panel; opening the panel with a frame selected opens that frame's card.
+
+**The row above a frame** stays as built (`DESIGN.md`) and gains, after the name, one grey word for what the frame is (“Live page ·
+2 changes”, “for everyone”, “variant”, “new page”, “a look”, “a direction”, “a new block”, “as it is · on 7 pages”, “being made”),
+which gives way first when the row is narrow. A frame that has a card wears the card's number, quiet; selected, its name is the
+tag (the number in a navy disc, the icon, the name, on amber), the twin of the tag at the head of its card.
+
+**The one action in words** (`nxFrameAct`), on the card of the selected frame (of the only frame, when the card made one). The
+button presses the frame's own tool, so the two cannot differ; a button whose tool cannot work is not drawn. The words of saving
+are today's until step 11.
+
+| Frame, state | The filled button | Its tool | Quiet |
+|---|---|---|---|
+| a changed page, a draft | “Save as a version of the page” | `da` | “Discard” |
+| a variant, a draft | “Save to DA” | `da` | “Discard” |
+| a new page, a draft | “Open at full size” | `nxStepIn(id, { el })`; where that answers false (a draft at full size is the next piece's, by the seam `stepIn`), the frame's Open, a tab | “Discard” |
+| a look, a direction, a block spun off, not known to be saved | “Save code” | `code` | “Discard” where Delete allows it |
+| a block fix waiting on a page's board | “Open its board” | `open` | “Discard” |
+| anything saved, the page, the block as it is | none | | “Open” where the toolbar has it |
+| anything being made | none | | Stop, on the ask |
+
+At full size a run's card says “Open the draft” (“Open the drafts”): `nxStepOut({ select })`, the board in place with the draft
+selected; and “Discard” for one draft. At the left of the way forward, in grey: “To review”, “n to review”, or the review's state.
+
+**Requests wait.** A request sent while something is being made on the board joins `NX.bd.wait` and is listed over the ask
+(“Waiting: 1”, the request in its box, a cross to drop it). It starts when the run ends.
+
+**Everything | In progress** (`nxProgSet`; kept for the tab). The switch stands after the state: in a board's top bar (5a's slot)
+and in the chip at full size. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
+ground around it (Draft; Needs review when its review says so), and what was saved lately the Saved pair with its age (“saved
+today”, “saved 12 Dec”); at full size a part wears the same band and a chip. A status stays a filled form: never an outline, and
+the amber ring stays the selection's alone. Nothing is hidden and nothing is faded; Fit frames what is highlighted. The panel's
+subtitle reads “In progress” and its list is two groups of rows, “Not saved yet” and “Recent” (the last ten); a press on a row
+selects its thing. `nxProgress()` works out both lists. For a page (at full size and on its board) from what the overlay holds:
+its changes that are on and in no version (`nxUnsaved()`), the drafts of its sets, its new pages not written; its versions, its
+written variants and new pages. What it cannot know (whether a look's or a block's code is saved; on a block's board, everything)
+comes from the route `site/progress`, asked when the switch is turned on and a moment after a save, never on a timer. One thing is
+one row. A run still going is in neither list. Where the server has no memory database the list says “This page and this board
+only”.
+
+**The note beside a control** (`nxNote(el, text, o)`): a refusal said where it was met, never a toast.
+
+Lines added to old functions (none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `pvPanels`, before the run panel is made | `if (NEXT) return;` |
+| `pvRunPanel`, first statement | `if (NEXT) return nxRunSay(text);` |
+| `pvRun`, `npRun`, `pvDoThese`, where a second request is turned away | `if (PV.running) { if (NEXT) return nxWaitAdd('variants', arguments[0]); toast(…); return; }` (`'newpage'`; `'these'` with no argument) |
+| `pvRun`, `npRun`, `pvDoThese`, where the run panel was opened | `if (NEXT) nxPanelOpen('sent'); else cvPropsSet(true);` |
+| `pvRun`, the body sent to `variants/make` | `...(NEXT ? nxRunBody() : {})` (the group) |
+| `pvRun`, `npRun`, the end of their `finally` | `if (NEXT) nxRunEnded();` |
+| `bdSelect`, last statement | `if (NEXT) nxFrameSel(BD.sel);` |
+| `bdLabel`, first statement | `if (NEXT) return nxLabel(n, el);` |
+| `npSaveNode`, the toast beside its line | `if (!NEXT) toast(…);` |
+| `pgAct`, its `say` | `const say = NEXT ? nxSayFor(st?.threadId) : (h) => toast(…);` |
+| `pgAct` (a draft not deleted; a run not shared), `bdAct` (a new page not deleted), `pvDuplicate`, `bdDuplicate` | `NEXT ? nxFrameNote(n, …) : toast(…)` |
+| `bdStop`, its two toasts | `if (NEXT) nxStopSaid(tid, …, failed); else toast(…);` |
+| the key L's listener, first statement | `if (NEXT) return;` |
+
+Parts added with `nxOn`: `drawn` (the waiting requests, the way forward on a comment's card of a block's board, the frames' rows,
+“In progress”); `pvPanels` (the sets are the board's own again); `pvDoThese` (the group; it passes the call on); `pvSave`,
+`pvSaveVersion`, `pvSaveCode`, `npSaveNode` (the save's lines go to the frame's card: `PV.say` is set to `nxSayFor(thread)` unless
+a run is going; they pass the call on, except `pvSaveCode` with nothing to save, which says so in the card); `bdMenu` (the row “Why
+this variant” is taken out of a More menu and “Set these variants aside” is off while a run goes: the menu is opened again, once,
+with the markup changed); `keydown` (Escape folds an open run's card, after everything today's handler closes first);
+`saveVersion:saved`; `where:switch` and `where:wire` (the switch).
+
+Seams of the new interface's own, added to the panel's section as lines of their own (no line of that section is changed):
+
+| Name | Where | Kind | Given | What a part does |
+|---|---|---|---|---|
+| `threads` | `nxThreads` | a call (`nxSeam`), asked for each comment | `t` | answers `false` to take a comment out of the parts' cards (it is another piece's kind of card) |
+| `number` | `nxNumber` | a call | `t, counts` | answers the number, for a piece whose cards are numbered among the parts' |
+| `list` | `nxList` | an event (`nxEach`) | `list` | adds its own cards to the list (each `{ id, createdAt, … }`) and sorts it by time |
+| `card` | `nxCard` | a call | `t` | draws a card of its own kind and answers its node, registered in `cardNodes` under the card's `id`, with the class `nx-card` |
+
+A run's card is open by `NX.bd.open`, never by `S.open`: `dropDrafts` clears an open id that is no comment's, and nothing that reads
+the open comment (the ask, the handles, the marks on the parts) may take a run for one. One card is open at most: a run's card
+folds when a comment's opens and when the panel closes.
+
+Not drawn with the switch on, by a rule and not by a change of its markup: the menu's row “Why this variant” (`NX_CSS`), the top
+bar's button for the run panel on a page's board (`NX_PAGE_CSS`; the bar's own wiring still finds the button). `pvRunOf` and
+`npRunOf` have no seam: with no run panel they return at their own first test.
+
+The section is “next: the boards' conversation”; its rules stand under the comment of the same name in `NX_CSS` and in
+`NX_PAGE_CSS`. Stubs replaced in place: `nxUnsaved`, `nxSayFor`, `nxFrameAct`, `nxLabel`, `nxNote`.
+
+For tests, `window.__slNext` gains: `board()` (`{ sel, frames: [{ id, name, what, state, n, card, tag, mark, age, action }] }`),
+`run(threadId)` (`{ id, n, kind, live, open, tag, first, lines, lists, from: 'told' | 'thread', grey, now, plan, of, frames,
+threads, action: { words, quiet, review }, why, told, drawn }`; with no id: the open run's card), `waiting()`, `progress(on)`
+(`{ on, unsaved, saved, partial, asked, rows }`; given `true` or `false` it sets the switch first), and `runTry(step, …)`, which
+stands a run in on a page's board without the model, through the same functions a run's stream calls (`start`, `thread`, `plan`,
+`say`, `check`, `end`). `panel()` lists the runs' cards among the others, each of kind `run`, and says the subtitle (`sub`).
+
+`test/smoke/next.d/06b-board-cards.mjs` holds nine steps, on a server of its own with the smoke's seeded pages: Fit beside the
+conversation, with both panels, never under 18%, and no run panel; a seeded draft selected shows its run in its card, in the
+sentences today's run panel says with the switch off, with its one action in words; a run under way (the panel slides in, the
+card live with its plan, the frames at once, then told once); requests that wait, and Stop; one run in one place at full size;
+a new page with its lists whole; a block's board (the look's frame has the request's card, no marks on a node, Fit clear of
+Properties and the conversation); “In progress” (the list is what is not saved, the marked frames are the list, saving moves a
+row to the top of “Recent”, nothing is faded); and with the switch off, and on a phone, today's boards.
 
 ### the signals (`next-07b-signals`)
 
