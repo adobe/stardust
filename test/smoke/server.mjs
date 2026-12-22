@@ -145,6 +145,8 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     if (refuse.crowd && /\/blocks\/cards\//.test(url.pathname) && asked.filter((t) => Date.now() - t < 300).length > refuse.crowd) { refuse.refused += 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; }
     if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
+  // /more, /more-b … /more-z: the page of more to tune (next.d/04f-more-to-tune.mjs)
+  if (/^\/more(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(MORE_PAGE); return true; }
   // /quick, /quick-b … /quick-z: the quick edit's page (next.d/04e-quick-edit.mjs)
   if (/^\/quick(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(QUICK_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
@@ -181,7 +183,41 @@ const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const REAL_QUICK = typeof llm.quickTuners === 'function';
 const quickOffer = async (req) => { const b = req.body || {}; const text = `The part (${String(b.selector || '')}):\n\`\`\`html\n${String(b.html || '').slice(0, 8000)}\n\`\`\``; if (text.includes('A slow one')) await sleep(QUICK_SLOW);
   const j = JSON.parse(quickTo(text)); const tuners = llm.tunerList(j.tuners, 6); return { status: 200, body: { tuners, tunote: tuners.length ? '' : j.none || 'Nothing here can be tuned by hand: ask for a change in words.', from: 'model' } }; };
-const wrap = (h) => async (req, ctx) => { if (req.route === 'tune/offer' && req.method === 'POST' && !REAL_QUICK) return quickOffer(req); return h(req, ctx); };
+// ---- more to tune (next.d/04f-more-to-tune.mjs): a keyword as a tuner (kind choice), kept by proposal/tune ----
+// /more: a heading the fake's change and slider are about, a row of three that is a flex row with the same padding on its four sides,
+// and a title whose quick edit comes late (so that a step can stop it and have a card with no sliders)
+export const MORE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>More</title><style>body{margin:0;font:16px system-ui}main>section{padding:24px 40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.row{display:flex;gap:12px;padding:8px;width:420px}.row span{padding:4px 8px;background:#eef}.slow h3{margin:0;font-size:22px}</style></head><body><header></header><main>
+<section class="hero"><h1>A heading</h1><p>Its words.</p></section>
+<section class="band"><div class="row"><span>One</span><span>Two</span><span>Three</span></div></section>
+<section class="slow"><h3>A slow one</h3></section>
+</main><footer></footer></body></html>`;
+// Where the server's tunerList does not read a choice yet, the smoke's server keeps one as the server will: a choice whose property
+// and value are on the server's closed lists (copied here) is stored, any other is dropped. It is stored in the place of a tuner the
+// server does keep (the property `order`, the choice written into its selector), and read back as the choice in every answer that
+// holds a thread. It steps aside by itself once tunerList reads choices
+const REAL_CHOICE = llm.tunerList([{ kind: 'choice', selector: 'a', property: 'display', value: 'none' }], 1, [], null, { choices: true }).length === 1;
+const CH_SHADOWS = ['none', 'rgba(0, 0, 0, 0.08) 0px 1px 2px 0px', 'rgba(0, 0, 0, 0.12) 0px 8px 24px 0px', 'rgba(0, 0, 0, 0.18) 0px 24px 64px 0px'];
+const CH = { display: ['block', 'flex', 'grid', 'inline-flex', 'inline-block', 'inline', 'none'], 'flex-direction': ['row', 'column', 'row-reverse', 'column-reverse'], 'flex-wrap': ['nowrap', 'wrap'],
+  'align-items': ['flex-start', 'center', 'flex-end', 'stretch', 'start', 'end', 'normal'], 'justify-content': ['flex-start', 'center', 'flex-end', 'space-between', 'start', 'end', 'normal'],
+  'text-align': ['left', 'center', 'right', 'justify', 'start', 'end'], 'text-transform': ['none', 'uppercase', 'lowercase', 'capitalize'], 'text-decoration-line': ['none', 'underline', 'line-through'],
+  'border-style': ['none', 'solid', 'dashed', 'dotted', 'double'], 'box-shadow': CH_SHADOWS, 'font-family': null };
+const chFamilies = (v) => typeof v === 'string' && v.length <= 200 && v.split(',').every((f) => /^\s*("[\w .-]{1,60}"|'[\w .-]{1,60}'|[A-Za-z][\w -]{0,60})\s*$/.test(f));
+const chOk = (p, v) => (p === 'font-family' ? chFamilies(v) : typeof v === 'string' && CH[p].includes(v));
+const chFrom = (p, v) => (typeof v !== 'string' ? null : chOk(p, v) ? v : p === 'box-shadow' ? (v.length <= 200 && /^[\w(),.%\s/-]+$/.test(v) ? v : null) : /^[a-z][a-z-]{0,30}$/.test(v) ? v : null);
+const CH_MARK = ':not(#smoke-choice-';
+const chIn = (x) => { const p = String(x.property || '').trim().toLowerCase(); const sel = String(x.selector || '').trim(); if (!Object.hasOwn(CH, p) || !sel || sel.length > 300 || /[{};]/.test(sel) || (x.value != null && !chOk(p, x.value))) return null;
+  const held = Buffer.from(JSON.stringify({ p, v: x.value == null ? null : x.value, f: chFrom(p, x.from) })).toString('base64url');
+  return { label: String(x.label || p).slice(0, 40), selector: `${sel}${CH_MARK}${held})`, property: 'order', why: String(x.why || '').slice(0, 160), value: null, from: null, ...(x.off ? { off: true } : {}), ...(x.by ? { by: x.by } : {}) }; };
+const chOut = (x) => { const i = typeof x?.selector === 'string' && x.property === 'order' ? x.selector.lastIndexOf(CH_MARK) : -1; if (i < 0) return x; let j = null; try { j = JSON.parse(Buffer.from(x.selector.slice(i + CH_MARK.length, -1), 'base64url').toString()); } catch { return x; }
+  return { label: x.label, selector: x.selector.slice(0, i), property: j.p, kind: 'choice', unit: '', min: 0, max: 0, step: 0, why: x.why || '', value: j.v, from: j.f, ...(x.off ? { off: true } : {}), ...(x.by ? { by: x.by } : {}) }; };
+const chAll = (o, depth = 0) => { if (!o || typeof o !== 'object' || depth > 8) return o; if (Array.isArray(o)) { o.forEach((x) => chAll(x, depth + 1)); return o; }
+  for (const k of Object.keys(o)) { if (k === 'tuners' && Array.isArray(o[k])) o[k] = o[k].map(chOut); else chAll(o[k], depth + 1); } return o; };
+const choices = (h) => async (req, ctx) => { if (REAL_CHOICE) return h(req, ctx); let rq = req;
+  if (req.route === 'proposal/tune' && Array.isArray(req.body?.tuners)) rq = { ...req, body: { ...req.body, tuners: req.body.tuners.map((x) => (x?.kind === 'choice' ? chIn(x) : x)).filter(Boolean) } };
+  const r = await h(rq, ctx); if (r?.body) r.body = chAll(JSON.parse(JSON.stringify(r.body)));
+  if (r?.stream) { const st = r.stream; r.stream = (async function* each() { for await (const ev of st) yield chAll(JSON.parse(JSON.stringify(ev))); }()); }
+  return r; };
+const wrap = (h) => { const inner = choices(h); return async (req, ctx) => { if (req.route === 'tune/offer' && req.method === 'POST' && !REAL_QUICK) return quickOffer(req); return inner(req, ctx); }; };
 
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
 const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};
