@@ -5292,7 +5292,7 @@
 .sl-fd .none{color:var(--fd-mut)}
 .sl-fd h5,.sl-fd p,.sl-fd li,.sl-fd b,.sl-fd em,.sl-fd u,.sl-fd span,.sl-fd button,.sl-fd label{font-family:inherit;letter-spacing:normal;text-transform:none;text-align:left}.sl-fd h5{line-height:1.3}
 .sl-fd p,.sl-fd li{font-size:12px;line-height:1.4;margin:0}.sl-fd .last p{margin:0 0 4px}.sl-fd p.css{font-size:10px;margin:4px 0 0}`;
-  const CV_PAGE_CSS = `html:not(.sl-nx-pg) body.sl-cv > main > :not(.sl-cv-stage),html:not(.sl-nx-pg) body.sl-cv > header,html:not(.sl-nx-pg) body.sl-cv > footer{display:none!important}
+  const CV_PAGE_CSS = `:where(html:not(.sl-nx-pg)) body.sl-cv > main > :not(.sl-cv-stage),:where(html:not(.sl-nx-pg)) body.sl-cv > header,:where(html:not(.sl-nx-pg)) body.sl-cv > footer{display:none!important}
 html.sl-cv,body.sl-cv{overflow:hidden!important;overscroll-behavior:none!important}
 body.sl-cv > main{display:block!important;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;min-height:0!important;background:none!important;transform:none!important}
 body.sl-cv > main > .sl-cv-stage{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
@@ -6941,7 +6941,7 @@ ${FD_CSS}
   const CMP_SEL = ['#onetrust-consent-sdk', '#onetrust-banner-sdk', '#onetrust-pc-sdk', '.onetrust-pc-dark-filter', '#CybotCookiebotDialog', '#CybotCookiebotDialogBodyUnderlay', '#didomi-host', '#truste-consent-track', '#truste-consent-content', '.truste_overlay', '.truste_box_overlay', '#usercentrics-root', '#usercentrics-cmp-ui', '#qc-cmp2-container', '.osano-cm-window', '.osano-cm-dialog', '.cky-consent-container', '.cky-overlay', '#iubenda-cs-banner', '[id^="sp_message_container"]', '#lanyard_root', '#termly-code-snippet-support', '.axeptio_overlay', '#axeptio_overlay', '#cookiescript_injected', '#cookiescript_injected_wrapper', '#cmpwrapper', '#cmpbox', '#cmpbox2', '#ketch-consent-banner', '#ketch-preferences', '.cc-window', '#cookie-law-info-bar', '#BorlabsCookieBox'].join(',');
   const CMP_LOCK = ['ot-overflow-hidden', 'didomi-popup-open', 'cky-modal-open', 'qc-cmp-ui-showing', 'sp-message-open', 'iubenda-cs-visible', 'osano-cm-dialog--open', 'axeptio-noscroll', 'termly-styles-no-scroll'];
   function cvNoConsent() { if (document.getElementById('sl-cv-nocmp')) return; const st = document.createElement('style'); st.id = 'sl-cv-nocmp'; st.textContent = `${CMP_SEL}{display:none!important}`; document.head.append(st);
-    const sweep = () => { if (!NEXT) document.querySelectorAll(CMP_SEL).forEach((n) => n.remove()); for (const n of [document.documentElement, document.body]) { const cs = CMP_LOCK.filter((c) => n.classList.contains(c)); const ov = n.style.overflow === 'hidden' && !WALL.el; if (NEXT && (cs.length || ov)) (cvNoConsent.locks ||= []).push([n, cs, ov]); if (cs.length) n.classList.remove(...CMP_LOCK); if (ov) n.style.overflow = ''; } };
+    const sweep = () => { if (NEXT) return; document.querySelectorAll(CMP_SEL).forEach((n) => n.remove()); for (const n of [document.documentElement, document.body]) { if (CMP_LOCK.some((c) => n.classList.contains(c))) n.classList.remove(...CMP_LOCK); if (n.style.overflow === 'hidden' && !WALL.el) n.style.overflow = ''; } };
     sweep(); const mo = new MutationObserver(sweep); cvNoConsent.mo = mo; mo.observe(document.body, { childList: true }); for (const n of [document.documentElement, document.body]) mo.observe(n, { attributes: true, attributeFilter: ['class', 'style'] }); }
   // New blocks (GENERATION.md use cases 2 and 3). A new block's canvas (?sl-new-block) starts empty, with the request: what the block is for.
   // Stardust makes it whole (make_block: its CSS, its module, its contract, its sample content) as a change at the block's reach, carrying its
@@ -8702,7 +8702,9 @@ ${FD_CSS}
   //     what Stardust ties to a part is not drawn there (nxPartsOff; the attribute data-nx-pg on the host hides the pins' layer)
   //     and the ask at a part goes home, its part and words kept, and comes back to the part after stepping in
   //   a frame still loading gives its turn back (pvTurn keeps each turn's end on its frame)
-  //   the consent manager is hidden by a style, and its scroll lock is put back (cvNoConsent keeps its observer and the locks)
+  //   the consent manager is hidden by a style and nothing is taken off the page for it: its nodes stay, and so do the
+  //     page's scroll locks (cvNoConsent keeps its observer, so that leaving can stop it)
+  //   the page's parts under the board are inert, so nothing of them takes the cursor or is read while they are not seen
   //   the board's two style sheets leave the head, so nothing of the board is left in the document
   //   stepping in waits for the mount to end (nxMounted), whoever started it
   //   the motion is the board's own view (nxZoom): the page's frame at its real size at the window's corner equals the page
@@ -8717,7 +8719,7 @@ ${FD_CSS}
   // the board's history entry, moving a move is under way, wait its promise, left what the board had when it was taken down
   const nxO = () => {
     const W = nxW();
-    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null });
+    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null, hold: null, inert: null, had: null, restoration: null });
     return W;
   };
   // the page's parts are in the document and not seen (a page's board is up): nothing tied to a part is drawn
@@ -8799,6 +8801,40 @@ ${FD_CSS}
     document.documentElement.classList.add('sl-nx-pg');
     host.setAttribute('data-nx-pg', '');
     if (!W.moving || !W.back) W.back = { x: scrollX, y: scrollY, sel: nxPartKeep() };
+    // what of the page had the cursor, and how the site has the browser restore its scroll: both are put back on leaving
+    const had = document.activeElement;
+    W.had = had && had !== document.body && had !== document.documentElement && had !== host ? had : null;
+    try {
+      W.restoration = history.scrollRestoration;
+    } catch {}
+    // (a part the site itself keeps visible would stay in the Tab order and in the readers' tree under the board: the
+    // page's parts take no cursor and are not read while they are not seen)
+    for (const el of W.inert || []) el.inert = false;
+    W.inert = [];
+    for (const el of [...(document.querySelector('main')?.children || []), ...document.querySelectorAll('body > header, body > footer')]) {
+      if (el.inert || el.classList.contains('sl-cv-stage')) continue;
+      el.inert = true;
+      W.inert.push(el);
+    }
+    // a request the address or the page before hands to this board starts a moment after the mount (pvStart's two timers):
+    // stepping in waits for it, so that it never starts on a page
+    let handed = false;
+    try {
+      handed = !!(new URLSearchParams(location.search).get('sl-ask') || '').trim() || !!sessionStorage.getItem('sl:np-pending');
+    } catch {}
+    if (handed) nxHold(nxWhenMounted().then(() => new Promise((ok) => {
+      setTimeout(ok, 1600);
+    })));
+  }
+  // something is about to start on this board (a request handed to it, one asked with "Step out and make it"): until p ends
+  // a step in waits (nxIn, nxPop), so the request is never dropped and never starts on a page
+  function nxHold(p) {
+    const W = nxO();
+    const mine = Promise.resolve(p).catch(() => {}).then(() => {
+      if (W.hold === mine) W.hold = null;
+    });
+    W.hold = mine;
+    return mine;
   }
   if (NEXT) nxOn('pvPanels', () => {
     nxComing();
@@ -8882,6 +8918,13 @@ ${FD_CSS}
     if (!NEXT || !CV.on) return false;
     if (!CV.page) return nxLeave();
     const W = nxO();
+    // (a request about to start on this board: the step is taken up again once it has started, and then says why not)
+    if (W.hold) {
+      W.hold.then(() => {
+        if (CV.on && CV.page && !nxO().moving) nxIn(id, o);
+      });
+      return true;
+    }
     const n = id ? bdNode(id) : null;
     if (n && n.kind !== 'page') {
       const taken = nxSeam('stepIn', n, o);
@@ -8915,6 +8958,10 @@ ${FD_CSS}
       await nxAddressIn(o);
       if (b && (scrollX !== b.x || scrollY !== b.y)) scrollTo(b.x, b.y);
       if (b?.sel) nxPartBack(b.sel);
+      // (what of the page had the cursor before the board has it again, unless the ask at a part took it)
+      const had = W.had;
+      W.had = null;
+      if (had?.isConnected && !root.activeElement && (document.activeElement === document.body || !document.activeElement)) had.focus({ preventScroll: true });
       track('nx-where', { in: true, calm, by: o.history === false ? 'history' : 'move' });
       return true;
     } catch (e) {
@@ -8973,8 +9020,11 @@ ${FD_CSS}
       back.click();
       return true;
     }
+    // (a board still mounting is not left: the rest of its mount would put a stage on the page)
+    if (!nxMounted()) return false;
     const W = nxO();
     W.zoom = null;
+    W.hold = null;
     W.left = { sel: BD.sel, root: BD.rootPage || null };
     CV.gen += 1;
     bdCompareClose();
@@ -8997,18 +9047,18 @@ ${FD_CSS}
     BD.rootCls = null;
     document.documentElement.classList.remove('sl-cv', 'sl-nx-pg', 'sl-nx-zoom', 'sl-nx-zoom-in');
     document.body.classList.remove('sl-cv');
+    // (a body that had no class is left with none, not with an empty one)
+    if (document.body.getAttribute('class') === '') document.body.removeAttribute('class');
+    for (const el of W.inert || []) el.inert = false;
+    W.inert = null;
     host.removeAttribute('data-cv');
     host.removeAttribute('data-props');
     host.removeAttribute('data-nx-pg');
-    // the consent manager: its style and observer go, and what was taken off the page to unlock its scroll is put back
+    // the consent manager: its style and observer go. Nothing was taken off the page for it (with the switch on the sweep
+    // leaves the page's scroll locks alone: one put back here could be one the page has since taken off itself)
     document.getElementById('sl-cv-nocmp')?.remove();
     cvNoConsent.mo?.disconnect();
     cvNoConsent.mo = null;
-    for (const [n, cs, ov] of cvNoConsent.locks || []) {
-      if (cs.length) n.classList.add(...cs);
-      if (ov) n.style.overflow = 'hidden';
-    }
-    cvNoConsent.locks = null;
     // (canvasMount puts both sheets back when they are missing; left in the head, the second one's properties would be read
     // as the page's own)
     document.getElementById('sl-nx-css')?.remove();
@@ -9034,8 +9084,9 @@ ${FD_CSS}
     PV.shownRun = null;
     PV.say = null;
     try {
-      history.scrollRestoration = 'auto';
+      history.scrollRestoration = W.restoration || 'auto';
     } catch {}
+    W.restoration = null;
     render();
     return true;
   }
@@ -9075,8 +9126,16 @@ ${FD_CSS}
         nxNote(nxInEl(), 'A draft is being made. Stop it, or wait.');
         return true;
       }
-      nxWhenMounted().then((ok) => {
-        if (ok && !nxO().moving && !new URLSearchParams(location.search).has('sl-variants')) nxInRun({ history: false, calm: true });
+      nxWhenMounted().then(async (ok) => {
+        // (a request about to start on this board starts first; the step back is then undone, as while a draft is made)
+        if (nxO().hold) await nxO().hold;
+        if (!ok || nxO().moving || !nxMounted() || new URLSearchParams(location.search).has('sl-variants')) return;
+        if (PV.running || PV.checking) {
+          history.forward();
+          nxNote(nxInEl(), 'A draft is being made. Stop it, or wait.');
+          return;
+        }
+        nxInRun({ history: false, calm: true });
       });
       return true;
     }
@@ -9357,20 +9416,24 @@ ${FD_CSS}
   // ---- a request made at full size that is made on the board asks first ----
   // The question, in the shape of act or ask's (xrQuestion draws it where a question is drawn: over the ask today, in a card
   // once the card's piece is in). It is made here, not sent to the server and not remembered
-  function nxOutAsk(says, go, stay) {
-    const q = { key: 'step-out', says, options: [{ id: 'go', title: 'Step out and make it', likely: true }, { id: 'stay', title: 'Not now' }] };
+  function nxOutAsk(says, go, stay, yes = 'Step out and make it') {
+    const q = { key: 'step-out', says, options: [{ id: 'go', title: yes, likely: true }, { id: 'stay', title: 'Not now' }] };
     xrQuestion(q, (o) => {
       if (o?.id === 'go') go();
       else stay();
     }, NX.ask.at === 'bar' ? NX.ask.el : null);
   }
   // on yes: the board, in place, then what was asked for, once the page's frame holds its page (what is made is made from it)
-  async function nxOutThen(fn) {
+  // (a step in asked for meanwhile waits until it has started: nxHold)
+  function nxOutThen(fn) {
     if (!CV.on && !nxO().moving) nxOut({});
-    await nxMoved();
-    if (!nxMounted()) return;
-    await nxFrameHeld(bdEl(pvRootId()), 4000);
-    if (nxMounted() && !PV.running) fn();
+    return nxHold((async () => {
+      await nxMoved();
+      if (!nxMounted()) return;
+      await nxFrameHeld(bdEl(pvRootId()), 4000);
+      if (nxO().moving) await nxMoved();
+      if (nxMounted() && !PV.running) fn();
+    })());
   }
   // "Not now": the words are in the ask again (and what was attached), unless the ask holds newer ones
   function nxOutWords(words, refs) {
@@ -9393,13 +9456,19 @@ ${FD_CSS}
   // when it took the request; from another board: false, today's way (a load)
   function nxHandTo(text, { n = null, output = null } = {}) {
     if (forwardedOut || S.off?.has('variants') || (CV.on && !CV.page)) return false;
-    if (output === 'define') {
-      if (!CV.on) nxBarSay('Usage data is shown on the board.', 4000);
-      nxOutThen(() => usageOpen('handed'));
-      return true;
-    }
     // (what was attached above the toolbar goes with the request: a load could not carry it)
     const refs = [...(S.attach[XB.id] || [])];
+    if (output === 'define') {
+      // (the press: D, the usage tool. Words typed that act or ask reads as "what to improve" are no press: they ask first)
+      if (CV.on || text === IMPROVE) {
+        if (!CV.on) nxBarSay('Usage data is shown on the board.', 4000);
+        nxOutThen(() => usageOpen('handed'));
+        return true;
+      }
+      track('nx-where', { asks: 'define' });
+      nxOutAsk('What to improve is read from the usage data, which is shown on the board.', () => nxOutThen(() => usageOpen('handed')), () => nxOutWords(text, refs), 'Step out and show it');
+      return true;
+    }
     const make = () => pvRun({ text, ...(n ? { n } : {}), ...(output ? { output } : {}), ...(refs.length ? { refs } : {}) });
     if (CV.on) {
       make();
@@ -9561,6 +9630,7 @@ ${FD_CSS}
     const W = nxDr();
     k.threads = S.threads;
     S.threads = [];
+    k.had = W.had;
     k.open = S.open;
     S.open = null;
     xrQuestionClose();
@@ -9573,6 +9643,9 @@ ${FD_CSS}
       document.head.append(st);
     }
     k.page.setAttribute('data-sl-nx-kept', '');
+    // (as under a board: what the site keeps visible in it takes no cursor and is not read)
+    k.inert = !k.page.inert;
+    if (k.inert) k.page.inert = true;
     k.shown = true;
     W.back = null;
     scrollTo(0, 0);
@@ -9607,6 +9680,7 @@ ${FD_CSS}
     k.main.remove();
     if (k.id != null) k.page.setAttribute('id', k.id);
     k.page.removeAttribute('data-sl-nx-kept');
+    if (k.inert) k.page.inert = false;
     document.getElementById('sl-nx-kept')?.remove();
     if (document.title !== k.title) document.title = k.title;
     if (NX.ask.ph === NX_DRAFT_PH) NX.ask.ph = '';
@@ -9714,7 +9788,7 @@ ${FD_CSS}
       if (!calm) await nxDraftZoomIn(d.node);
       const k = await drawing;
       if (!k) return false;
-      if (!CV.on || !CV.page) {
+      if (!nxMounted()) {
         nxDraftAway();
         return false;
       }
@@ -9853,6 +9927,8 @@ ${FD_CSS}
       document.documentElement.classList.add('sl-nx-pg');
       nxDraftAway();
       await pvMount();
+      // (what of the page had the cursor before its board is still what stepping in to the page gives it back to)
+      W.had = k.had || null;
       if (!nxMounted()) {
         nxOutFailed();
         return false;
@@ -9909,8 +9985,11 @@ ${FD_CSS}
     const W = nxDr();
     const k = W.draft;
     if (!k || W.moving) return undefined;
-    W.back = k.back || { x: 0, y: 0, sel: null };
     nxDraftAway();
+    // (what a board that comes does to the page was done to the draft a moment ago: done again, to the page)
+    nxComing();
+    W.back = k.back || { x: 0, y: 0, sel: null };
+    W.had = k.had || null;
     try {
       const u = new URL(location.href);
       for (const key of ['sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(key);
@@ -9942,7 +10021,8 @@ ${FD_CSS}
       nxDraftStart(want, null);
       return true;
     }
-    nxWhenMounted().then((ok) => {
+    nxWhenMounted().then(async (ok) => {
+      if (nxDr().hold) await nxDr().hold;
       const now = nxDraftNamed(new URLSearchParams(location.search));
       if (!ok || nxDr().moving || nxDr().draft || !nxDraftSame(now, want)) return;
       const n = BD.model.find((x) => nxDraftSame(nxDraftOf(x), want));
