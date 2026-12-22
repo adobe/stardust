@@ -1719,8 +1719,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     // many pages, their views together, how much was read, or why nothing was). define/do keeps the ticked ones as chosen intents of
     // the block and answers one run: one request on the block's board.
     if (body.block != null) {
-      const block = String(body.block);
-      if (!site || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
+      // (a name as a string, as long as a block's name can be: an array or true is no name)
+      const block = typeof body.block === 'string' ? body.block : '';
+      if (!site || block.length > 61 || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
       const at = blockAt(site, block);
       const [findings, intents, read] = await Promise.all([mem.findings(at.pid).catch(() => []), mem.intents(at.pid).catch(() => []), ctx.store.get(at.pages).catch(() => null)]);
       const actions = blockActionsOf(findings, { bid: at.pid, block, intents });
@@ -1730,7 +1731,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         const views = pages.reduce((n, p) => n + (Number.isFinite(read?.views?.[p]) ? read.views[p] : 0), 0);
         const hours = read?.at && Number.isInteger(read.window?.hours) ? read.window.hours : null;
         // (days: how much was read, as the read's own sentence counts it: whole days from two days up)
-        const evidence = { pages: read?.at ? pages.length : 0, views: read?.at ? views : 0, hours, days: hours != null && hours >= 48 ? Math.round(hours / 24) : null, at: read?.at || null, says: clip(blockReadNote(read), 300) };
+        // (with no read kept, the pages and the views are not known: null, never a zero)
+        const evidence = { pages: read?.at ? pages.length : null, views: read?.at ? views : null, hours, days: hours != null && hours >= 48 ? Math.round(hours / 24) : null, at: read?.at || null, says: clip(blockReadNote(read), 300) };
         return ok({ block, actions, traffic: '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(own), evidence });
       }
       const byId = new Map(actions.map((a) => [a.id, a]));
