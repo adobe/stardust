@@ -1666,9 +1666,8 @@ the card that was open, or closes if the signals had opened it. On a board: the 
   return untint(document);`). One more condition in `takeBg` and in `captureScreen`: `NEXT && NX.sig?.on` takes no picture.
 - Added with `nxOn`: `slKeys` (D at full size), `usageOpen`, `pvActs`, `pvActsDraw`, `pvDoThese`, `xrAct` (the output `define`
   opens the signals where one stands), `move:view` (just ask's move, for `used`), `reply:sent`, `drawn`.
-- The toolbar's three stand-ins replaced in place: `nxBarUsed` (the signals, where one stands), `nxBarUsedWhy` (only the design
-  system's board and the list of blocks have no view of their use), the line `lit('used', …)` (lit while the signals show). The
-  mark's menu has no “Improve this page”.
+- The toolbar's three stand-ins replaced in place: `nxBarUsed` (the signals at full size, today's tool on a page's board),
+  `nxBarUsedWhy` (at full size it always can), the line `lit('used', …)`. The mark's menu has no “Improve this page”.
 - `window.__slActs` keeps its name and its shape; at full size `mark()` answers for the place on the page.
 - Tracked, with today's names: `usage` (`open`, `from`, `flow`, `source`, `looked`), `define` (`open`, `tick`, `moved`,
   `reworded`, `chosen`).
@@ -1773,8 +1772,12 @@ frame at rest. The suggested action selected in the panel marks its place on its
   to answer nothing or to turn off: a view that changes is), `nxSigRead` (its first part alone, for a board's opening),
   `nxSgActs` (the block; an answer that comes after the view changed is not taken), `nxSgPart` (no part on a board), `nxSgPage`
   (the lines), `nxSigDraw` (a block's body; the place), `nxSgClick`, `nxSgChange` and `nxSgDoThese` (the boards' presses), the
-  parts on `slKeys`, `usageOpen`, `pvActs`, `pvActsDraw`, `xrAct`, `move:view`, and `reach` in the hook. In the toolbar's
-  section: `nxBarUsed`, `nxBarUsedWhy`, the line `lit('used', …)`.
+  parts on `slKeys`, `usageOpen`, `pvActs`, `pvActsDraw`, `xrAct`, `move:view`, and `reach` in the hook.
+- In the toolbar's section, two lines of this piece's own, so that another piece can add its own to the same functions:
+  one in `nxBarAct` before the line of `used` (on a page's board and on a block's the place turns the signals on and off:
+  `nxSigToggle('toolbar')`), one in `nxBarUsedWhy` (a block's board has its signals). `nxBarUsed` and the line
+  `lit('used', …)` are as they were: on a page's board `nxBarUsed`'s branch for today's tool is no longer reached from the
+  toolbar, and the second half of the line that lights the place is never true there (no Usage data panel is built).
 - `window.__slNext.signals()` on a board: `reach` is `'board'` or `'block'`; `marks.place` counts the marks on frames; `board`
   holds `reach`, `folds`, `lines` (the lines' words), `on` and `says` (a block's two lines), `nav` and `run` (whether today's two
   panels exist). `board` is `null` at full size.
