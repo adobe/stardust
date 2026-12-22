@@ -333,4 +333,21 @@ describe('act or ask: what is asked is read outside the quoted words, for the ne
     const now = await acts({ outsideQuotes: true }); assert.equal(now[0].output, 'changed-page'); assert.deepEqual([was[0].side, now[0].side], ['variant', 'page'], 'the side follows the output');
     assert.deepEqual(now.map((a) => ({ ...a, output: '', side: '' })), was.map((a) => ({ ...a, output: '', side: '' })), 'nothing else of the action differs');
     for (const no of ['true', 1, {}, null, false]) assert.deepEqual(await acts({ outsideQuotes: no }), was, JSON.stringify(no)); });
+  // a request with the mark and for a block (the signals on a block's board: { block }), or for the site ({ site: true }): answered for
+  // the block, or the site, as without the mark. Their actions are not routed through act or ask (each fixes the block, or goes where
+  // its finding is about), so there the mark has no words to read: it is taken, never refused, and changes nothing
+  test('define/actions, define/split and define/do with outsideQuotes: true and a block: the block\'s own answer; and the page\'s when there is no block', async () => {
+    const { blockFriction } = await import('../src/block-evidence.mjs'); const NOW_AT = new Date().toISOString(); const DOMAIN = 'www.example.com';
+    const view = (path, clicks) => ({ id: Math.random().toString(36).slice(2), url: `https://${DOMAIN}${path}`, time: NOW_AT, timeSlot: NOW_AT, userAgent: 'mobile:ios', weight: 100, events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target]) => ({ checkpoint: 'click', source, ...(target ? { target } : {}) }))] });
+    const ev = blockFriction(['/a', '/b', '/c'].flatMap((p, k) => Array.from({ length: 4 + k * 2 }, () => view(p, [['.cards .cards-card-image img'], ['.cards .cards-card-body a', `https://${DOMAIN}/x`]]))), { block: 'cards', domain: DOMAIN, paths: ['/a', '/b', '/c'], days: 30 });
+    const issue = { id: 't_1', sourceId: 'issue:t_1', kind: 'issue', device: 'desktop', status: 'red', selector: 'main > div:nth-child(1)', fix: true, title: 'The heading is cut', fixText: "Change the heading 'Our options' to one line", createdAt: '2026-12-01T10:00:00.000Z', resolved: false, entries: [{ id: 'e_1', author: 'optel', text: 'It wraps on phones.', at: '2026-12-01T10:00:00.000Z' }] };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [issue] } }); assert.equal((await post(ctx, 'block/evidence/keep', { block: 'cards', findings: ev.findings, nearby: ev.nearby, pages: ['/a', '/b', '/c'], views: { '/a': 10, '/b': 20, '/c': 30 }, window: { hours: 720, of: 720, failed: 0, ended: 'all', ms: 900 } })).status, 200);
+    const both = (await post(ctx, 'define/actions', { block: 'cards', outsideQuotes: true })).body; const block = (await post(ctx, 'define/actions', { block: 'cards' })).body;
+    assert.equal(both.block, 'cards'); assert.ok(both.actions.length >= 1 && both.actions.every((a) => a.output === 'block' && a.where.block === 'cards')); assert.equal(both.evidence.pages, 3); assert.deepEqual(both, block, 'for the block, as without the mark');
+    // (the page's own list, with the same mark: the issue's words routed outside their quotes; the block's request never reads the page's)
+    const page = (await post(ctx, 'define/actions', { outsideQuotes: true })).body; assert.equal(page.block, undefined); assert.deepEqual(page.actions.map((a) => [a.issue, a.output]), [[true, 'changed-page']]);
+    const ticked = [{ id: both.actions[0].id }]; for (const r of ['define/split', 'define/do']) { const x = await post(ctx, r, { block: 'cards', outsideQuotes: true, ticked }); assert.equal(x.status, 200, r); }
+    assert.deepEqual((await post(ctx, 'define/split', { block: 'cards', outsideQuotes: true, ticked })).body, (await post(ctx, 'define/split', { block: 'cards', ticked })).body);
+    // the site's: the same
+    assert.deepEqual((await post(ctx, 'define/actions', { site: true, outsideQuotes: true })).body, (await post(ctx, 'define/actions', { site: true })).body); });
 });
