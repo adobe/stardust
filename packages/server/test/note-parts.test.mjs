@@ -23,7 +23,16 @@ const one = (n) => `${Array.from({ length: n }, (_, i) => `w${i + 1}`).join(' ')
 const count = (t) => t.trim().split(/\s+/).length;
 const said = (...lengths) => lengths.map((n, i) => `${Array.from({ length: n }, (_, j) => `s${i + 1}w${j + 1}`).join(' ')}.`).join(' ');
 
+describe('didOf: plain words only', () => {
+  test('markup gives none; control and direction characters become a space; a cut falls between two words', () => {
+    assert.equal(didOf('<img src=x onerror=alert(1)>'), ''); assert.equal(didOf('<b>Made</b> it bolder'), '');
+    assert.equal(didOf('Made\u0000 the\u202e heading bolder.'), 'Made the heading bolder');
+    const long = didOf('Made the heading bolder and the paragraph under it a little smaller than before'); assert.ok(long.length <= 60); assert.match(long, /^Made the heading bolder and the paragraph under it a little$/); });
+});
 describe('noteOf: the note of a page\'s change', () => {
+  test('whole sentences that say too little give way to 20 words', () => {
+    const r = noteOf(`Done. ${one(20)}`); assert.equal(count(r.text), 20); assert.match(r.text, /^Done\. w1 .*…$/); assert.equal(r.over, 21);
+    const a = noteOf('Raised the size by approx. 12 px and the weight to 600 so that the heading stands over the paragraph under it and the button beside it reads second'); assert.equal(count(a.text), 20); assert.match(a.text, /^Raised the size by approx\. 12 px/); });
   test('12 words and 20 words are kept as they are, with no count', () => {
     for (const n of [12, 20]) { const r = noteOf(one(n)); assert.equal(r.text, one(n)); assert.equal(count(r.text), n); assert.ok(!('over' in r), `${n} words: no count`); } });
   test('21 words and 40 words in one sentence are cut at 20 words, and the count is what the model wrote', () => {
@@ -45,9 +54,9 @@ describe('did: what was done, in a few words', () => {
   test('it is read from its tag; none written is null', () => {
     assert.equal(parseParts('<title>Hero heading weight</title>\n<did>Made the heading bolder</did>\n<note>Semibold now.</note>').did, 'Made the heading bolder');
     assert.equal(parseParts('<title>Hero heading weight</title><note>Semibold now.</note>').did, null); });
-  test('the closing full stop goes, it is one line, and it is cut at 60 characters', () => {
+  test('the closing full stop goes, it is one line, and it is cut at 60 characters at most, between two words', () => {
     assert.equal(didOf('Made the heading bolder.'), 'Made the heading bolder'); assert.equal(didOf(' Made the\n heading   bolder… '), 'Made the heading bolder');
-    const long = didOf(`Made ${'the heading much bolder and '.repeat(6)}larger.`); assert.equal(long.length, 60); assert.match(long, /^Made the heading much bolder and the heading much bolder and/);
+    const long = didOf(`Made ${'the heading much bolder and '.repeat(6)}larger.`); assert.ok(long.length <= 60 && long.length > 50, 'cut at 60 characters at most, between two words'); assert.match(long, /^Made the heading much bolder and the heading much bolder and$/);
     for (const none of [undefined, null, '', '  ', '.', 7, {}, ['Made it']]) assert.equal(didOf(none), ''); });
 });
 

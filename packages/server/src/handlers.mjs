@@ -2034,10 +2034,15 @@ const sentences = (t, n) => { const parts = String(t).trim().split(/(?<=[.!?])\s
 // block, a block placed on the page), 30 for the one call's other notes (kind 'answer': words with no change, a look, a prepared answer).
 export const noteOf = (note, { refs = 0, kind = 'page' } = {}) => { const t = String(note ?? '').trim().split(/\s+/).join(' ');
   if (refs || kind !== 'page') return { text: words(t, refs || kind === 'made' ? 45 : 30) };
-  const n = t ? t.split(' ').length : 0; return n > 20 ? { text: sentences(t, 20), over: n } : { text: t }; };
+  const n = t ? t.split(' ').length : 0; if (n <= 20) return { text: t };
+  // (whole sentences that hold fewer than 6 words say too little: an opening "Done." or an abbreviation's full stop; then 20 words, cut)
+  const whole = sentences(t, 20); return { text: whole.split(' ').length < 6 ? words(t, 20) : whole, over: n }; };
 // what was done, in a few words (the model's `did`, the card's bold first words): one line, its closing full stop gone, 60 characters at most;
 // '' when the model wrote none
-export const didOf = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().replace(/[.…]+$/, '').trim().slice(0, 60).trim() : '');
+// (plain words only: with markup in it there is none; control and direction characters become a space; a cut falls between two words)
+export const didOf = (s) => { if (typeof s !== 'string' || /<[a-z!/?]/i.test(s)) return '';
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.…]+$/, '').trim();
+  const c = [...t]; if (c.length <= 60) return t; const cut = c.slice(0, 60).join(''); if (c[60] === ' ') return cut.trim(); const at = cut.lastIndexOf(' '); return (at > 20 ? cut.slice(0, at) : cut).trim(); };
 // the values a change set, as the page measured them ("Weight\u00a0300 → 700"): plain text, 12 lines of 120 characters; a line with markup in
 // it refuses them all (the card shows these lines)
 export const valueLines = (raw) => { if (!Array.isArray(raw)) return { error: 'the lines of the change are missing' };
