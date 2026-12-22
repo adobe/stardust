@@ -12,7 +12,7 @@
 // How a site writes its blocks (usage.mjs): read from its pages, given to the agent, and checked when a page or variant is written.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocksIn, usageOf, offPattern, examplesText, readUsage } from '../src/usage.mjs';
+import { blocksIn, usageOf, offPattern, examplesText, readUsage, usageRecordCheck, splitIndex, sitePages, findPages, indexRows, MAX_INDEX } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 
 const card = (look) => `<div class="cards${look ? ` ${look}` : ''}"><div><div><picture><img src="./media_1.jpg"></picture></div><div><p><strong>Title</strong></p></div></div></div>`;
@@ -32,3 +32,52 @@ test('the pages: the index, else following the links from the page, its navigati
   const site = { '/index.plain.html': `<div><a href="/a">a</a><a href="/doc.pdf">pdf</a></div>${PAGES[0]}`, '/nav.plain.html': '<div><a href="/b">b</a></div>', '/a.plain.html': PAGES[1], '/b.plain.html': PAGES[1] };
   const fetch = async (u) => { const p = new URL(u).pathname; return site[p] ? { ok: true, text: async () => site[p] } : { ok: false, status: 404 }; };
   const r = await readUsage({ origin: 'https://x.example', path: '/', fetch }); assert.equal(r.pages, 4); assert.equal(r.usage.cards.total, 6); });
+
+// The site's index kept beside its map (the new interface's "All pages"): a made-up site whose query index names more pages than are read
+const ORIGIN = 'https://main--shop--acme.aem.page'; const SHOP = `${ORIGIN}/`;
+const PAGE = (n) => `<div><h1>Page ${n}</h1><div class="hero"><div><div>x</div></div></div></div>`;
+// a site with a query index of `n` rows (its rows past `gone` answer 404 as a page), served 500 rows at a time
+const indexed = (n, { gone = Infinity, title = (i) => `Product ${i}` } = {}) => { const rows = Array.from({ length: n }, (_, i) => ({ path: i ? `/products/p${i}` : '/', title: i ? title(i) : 'Home' })); const asked = [];
+  const fetch = async (u) => { const x = new URL(u); asked.push(x.pathname + x.search);
+    if (x.pathname === '/query-index.json') { const off = Number(x.searchParams.get('offset')) || 0; return new Response(JSON.stringify({ total: n, offset: off, limit: 500, data: rows.slice(off, off + 500) })); }
+    const m = /^\/(?:products\/p(\d+)|index)\.plain\.html$/.exec(x.pathname); return m && (Number(m[1]) || 0) < gone ? new Response(PAGE(m[1] || 0)) : new Response('', { status: 404 }); };
+  return { fetch, asked, rows }; };
+test('the map keeps the index\'s paths: an index of 150 rows keeps 150 paths and reads 100; the index is beside the map, never in it', async () => {
+  const site = indexed(150); const said = []; const r = await readUsage({ origin: ORIGIN, fetch: site.fetch, progress: (x) => said.push(x) });
+  assert.equal(r.pages, 100); assert.equal(r.content.length, 100); assert.equal(r.index.length, 150); assert.equal(r.indexFrom, 'index'); assert.equal(r.indexCut, undefined);
+  assert.deepEqual(r.index[0], { path: '/', title: 'Home' }); assert.deepEqual(r.index[149], { path: '/products/p149', title: 'Product 149' });
+  assert.deepEqual(site.asked.filter((a) => a.startsWith('/query-index')), ['/query-index.json?limit=500'], 'under 500 rows: the index is asked for once, as before');
+  assert.deepEqual([said.length, said[0], said.at(-1)], [25, { read: 4, of: 100 }, { read: 100, of: 100 }], 'told after every four pages, with how many it will read');
+  const { map, index } = splitIndex(r); assert.equal('index' in map || 'indexFrom' in map, false); assert.deepEqual(Object.keys(map).sort(), ['at', 'content', 'pages', 'usage', 'where']);
+  assert.deepEqual([index.rows.length, index.from, index.cut], [150, 'index', false]);
+  const p = sitePages(map, index); assert.deepEqual([p.read, p.known, p.from, p.whole, p.cut], [100, 150, 'index', false, false]); assert.deepEqual(p.rows[100], { path: '/products/p100', title: 'Product 100', read: false }); assert.equal(p.rows[99].read, true); });
+test('a longer index is read on while a full 500 come back, 5,000 rows at most; an index that answers the same rows again is not read for ever', async () => {
+  const site = indexed(1200); const r = await readUsage({ origin: ORIGIN, fetch: site.fetch }); assert.equal(r.index.length, 1200); assert.equal(r.pages, 100);
+  assert.deepEqual(site.asked.filter((a) => a.startsWith('/query-index')), ['/query-index.json?limit=500', '/query-index.json?limit=500&offset=500', '/query-index.json?limit=500&offset=1000']);
+  const big = indexed(6000); const b = await readUsage({ origin: ORIGIN, fetch: big.fetch }); assert.deepEqual([b.index.length, b.indexCut], [MAX_INDEX, true]); assert.equal(big.asked.filter((a) => a.startsWith('/query-index')).length, 10);
+  assert.equal(sitePages(splitIndex(b).map, splitIndex(b).index).whole, false, 'an index that was cut is never whole');
+  const same = { asked: 0, fetch: async (u) => { const x = new URL(u); if (x.pathname !== '/query-index.json') return new Response(PAGE(1)); same.asked += 1; return new Response(JSON.stringify({ data: Array.from({ length: 500 }, (_, i) => ({ path: `/p${i}` })) })); } };
+  const s = await readUsage({ origin: ORIGIN, fetch: same.fetch }); assert.deepEqual([s.index.length, same.asked], [500, 2]); });
+test('whole: only when an index or a sitemap named every page and each was read; a sitemap\'s paths; links followed keep no index', async () => {
+  const small = indexed(12); const r = splitIndex(await readUsage({ origin: ORIGIN, fetch: small.fetch })); assert.deepEqual([sitePages(r.map, r.index).whole, sitePages(r.map, r.index).known], [true, 12]);
+  const holes = indexed(12, { gone: 10 }); const h = splitIndex(await readUsage({ origin: ORIGIN, fetch: holes.fetch })); const hp = sitePages(h.map, h.index); assert.deepEqual([hp.read, hp.known, hp.whole], [10, 12, false], 'a row that could not be read is known and not read');
+  const sm = async (u) => { const x = new URL(u); if (x.pathname === '/sitemap.xml') return new Response(`<urlset><url><loc>${ORIGIN}/</loc></url><url><loc>${ORIGIN}/about</loc></url><url><loc>https://elsewhere.example/x</loc></url><url><loc>${ORIGIN}/nav</loc></url></urlset>`); return /plain\.html$/.test(x.pathname) ? new Response(PAGE(1)) : new Response('', { status: 404 }); };
+  const s = await readUsage({ origin: ORIGIN, fetch: sm }); assert.deepEqual([s.indexFrom, s.index], ['sitemap', [{ path: '/', title: '' }, { path: '/about', title: '' }]]);
+  const sp = sitePages(splitIndex(s).map, splitIndex(s).index); assert.deepEqual([sp.whole, sp.rows[1]], [true, { path: '/about', title: 'Page 1', read: true }], 'a sitemap gives no title: the page\'s own, where it was read');
+  const links = async (u) => { const p = new URL(u).pathname; return p === '/index.plain.html' ? new Response(`<div><a href="/a">a</a></div>${PAGE(0)}`) : p === '/a.plain.html' ? new Response(PAGE(1)) : new Response('', { status: 404 }); };
+  const said = []; const l = await readUsage({ origin: ORIGIN, fetch: links, progress: (x) => said.push(x) }); assert.deepEqual([l.index, l.indexFrom, l.pages], [[], 'links', 2]); assert.equal(said.every((x) => x.of === null), true, 'no total when links are followed');
+  const lp = sitePages(splitIndex(l).map, splitIndex(l).index); assert.deepEqual([lp.from, lp.known, lp.read, lp.whole], ['map', 2, 2, false], 'all pages falls back to the map\'s own paths, and is not called whole');
+  assert.deepEqual(sitePages(null, null), { rows: [], read: 0, known: 0, from: null, cut: false, whole: false }); });
+test('the index as a browser sends it is checked: paths by the map\'s own pattern, titles plain and cut at 200, never the navigation', () => {
+  const rec = usageRecordCheck({ pages: 2, usage: {}, content: [{ path: '/', title: 'Home' }], index: [{ path: '/', title: 'Home' }, { path: '/a', title: `<b>Bold</b>\u202e ${'x'.repeat(300)}` }, { path: 'no-slash', title: 'x' }, { path: '/a b', title: 'x' }, { path: '/nav', title: 'Nav' }, { path: '/a', title: 'again' }, 7, null], indexFrom: 'index', indexCut: true });
+  assert.deepEqual(rec.index.map((r) => r.path), ['/', '/a']); assert.equal(rec.index[1].title.length, 200); assert.equal(/[<>\u202e]/.test(rec.index[1].title), false); assert.deepEqual([rec.indexFrom, rec.indexCut], ['index', true]);
+  assert.equal('index' in usageRecordCheck({ pages: 1, usage: {} }), false, 'a record from an extension made before this has none');
+  assert.equal('index' in usageRecordCheck({ pages: 1, usage: {}, index: [{ path: '/' }], indexFrom: 'elsewhere' }), false, 'an index that does not say where it came from is not taken as one');
+  assert.equal(indexRows(Array.from({ length: 6000 }, (_, i) => `/p${i}`)).length, MAX_INDEX); });
+test('a search of pages: every word typed, in the title, the path or a read page\'s headings; best first, a page read before one that is not', async () => {
+  const site = indexed(150, { title: (i) => (i === 140 ? 'Winter Boots' : i === 7 ? 'Boots for rain' : `Product ${i}`) }); const { map, index } = splitIndex(await readUsage({ origin: ORIGIN, fetch: site.fetch }));
+  const f = findPages(map, index, 'boots'); assert.deepEqual(f.pages.map((p) => [p.path, p.read]), [['/products/p7', true], ['/products/p140', false]], 'a page past the first 100 is found, marked as not read; a page read comes first'); assert.equal(f.total, 2);
+  assert.deepEqual(findPages(map, index, 'Winter boot').pages.map((p) => p.path), ['/products/p140'], 'every word typed must be there, in any form'); assert.equal(findPages(map, index, 'boots summer').total, 0);
+  assert.equal(findPages(map, index, 'p14').total, 11, 'by a part of the path, as it is typed'); assert.deepEqual([findPages(map, index, 'product').pages.length, findPages(map, index, 'product').total], [30, 149]);
+  assert.deepEqual([findPages(map, index, 'page').total, findPages(map, index, 'page').pages.every((p) => p.read)], [100, true], 'a page read is found by its own headings too: the 100 read have one, the index does not');
+  assert.deepEqual(findPages(map, index, 'nothing-like-it'), { pages: [], total: 0 }); assert.deepEqual(findPages(null, null, 'boots'), { pages: [], total: 0 }); });
