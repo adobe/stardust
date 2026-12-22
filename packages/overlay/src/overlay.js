@@ -3678,7 +3678,7 @@
     if (e.data.close) { if ($('.startwrap .slcf')) startCard(''); return; } if (!CONFIRM_SRC.test(e.data.src || '')) return;
     // nothing of ours may lie over the frame (Chrome then counts it as covered): the first-use coach goes, a save being a real action
     firstDone(); const theme = /t-(light|cream)/.test(host.className) ? 'light' : 'dark';
-    startCard(`<iframe class="slcf" title="Confirm the save" src="${esc(e.data.src)}&theme=${theme}"></iframe>`); });
+    startCard(`<iframe class="slcf" title="Confirm the save" src="${esc(e.data.src)}&theme=${theme}${NEXT ? '&ui=next' : ''}"></iframe>`); });
   window.addEventListener('message', (e) => { const f = $('.startwrap .slcf'); if (!f || e.source !== f.contentWindow || typeof e.data?.__slConfirmH !== 'number') return;
     f.style.height = `${Math.round(Math.min(Math.max(e.data.__slConfirmH, 80), innerHeight * 0.72))}px`; });
 
@@ -7155,6 +7155,7 @@ ${FD_CSS}
     CV.ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || null;
     document.documentElement.classList.add('sl-cv'); document.body.classList.add('sl-cv'); host.setAttribute('data-cv', ''); cvNoConsent();
     if (!document.getElementById('sl-cv-css')) { const st = document.createElement('style'); st.id = 'sl-cv-css'; st.textContent = CV_PAGE_CSS; document.head.append(st); }
+    if (NEXT && !document.getElementById('sl-nx-css')) { const st = document.createElement('style'); st.id = 'sl-nx-css'; st.textContent = NX_PAGE_CSS; document.getElementById('sl-cv-css').after(st); }
     CV.bar = document.createElement('div'); CV.bar.className = 'sl-cv-bar'; CV.bar.setAttribute('role', 'banner'); CV.bar.dataset.slChrome = '';
     document.body.append(CV.bar); if (CV.system) { /* (the project's board: no panels yet) */ } else if (CV.page) pvPanels(); else { cvNav(); cvProps(); } cvBar();
     const [r] = await Promise.all([page.virtual || CV.page ? null : api('components', {}, 'GET').catch(() => null), cvPageReady(), BD.storeP]);
@@ -7224,6 +7225,144 @@ ${FD_CSS}
   function nxRefuse() { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) location.reload(); return kept; }
   const NX = {};
   if (NEXT) window.__slNext = { on: true };
+  // The ground (step 0). NX_CSS is the shadow root's third sheet while NEXT is on: adopted last, so at equal weight it wins over CSS_TEXT,
+  // XR_CSS and every style element. It holds the colours as custom properties (--nx-…, navy first, then light), today's --sl-… properties
+  // set again to them (so the pieces that are kept stand on the same ground; the light values follow by themselves), and a rule for each
+  // place where today's accent meant "selected" or where a rule writes a colour of its own. Every rule starts :host([data-ui="next"]),
+  // so it outweighs the rule it answers. The one colour rule: amber (--nx-signal) is what is selected and nothing else, white (--nx-fill)
+  // is the one filled control and Stardust, blue (--nx-focus) is keyboard focus and nothing else. Not set again: --sl-bar and its three,
+  // --sl-deep, --sl-tip and its two (the toolbar's navy, the mark's tile, the tooltips). Not answered, on purpose: Edit's rules, the
+  // tour's ring, the run cards and the older redesign runs, the handles' orange zones and coral dot
+  const NX_CSS = `
+    :host([data-ui="next"]){--nx-ground:#1d2a63;--nx-box:#293778;--nx-line:rgba(255,255,255,.12);--nx-line-2:rgba(255,255,255,.24);--nx-ink:#ffffff;--nx-ink-2:#a9b3e0;--nx-ink-3:#7c89c2;--nx-fill:#ffffff;--nx-fill-ink:#1d2a63;
+      --nx-signal:#f2a93b;--nx-signal-ink:#1d2a63;--nx-signal-edge:#f2a93b;--nx-signal-soft:rgba(242,169,59,.18);--nx-hover:rgba(255,255,255,.08);--nx-shadow:0 12px 36px rgba(8,12,40,.45),0 0 0 1px rgba(255,255,255,.06);--nx-focus:#6b8cff;
+      --nx-d1:#00a888;--nx-d1-soft:rgba(0,168,136,.40);--nx-d2:#9887ef;--nx-d3:#e24d8b;
+      --sl-chrome:var(--nx-ground);--sl-bg:var(--nx-ground);--sl-fg:var(--nx-ink);--sl-muted:var(--nx-ink-2);--sl-faint:var(--nx-ink-3);--sl-line:var(--nx-line);--sl-edge:var(--nx-line-2);--sl-hover:var(--nx-hover);--sl-field:var(--nx-box);
+      --sl-accent:var(--nx-fill);--sl-accent-fg:var(--nx-fill-ink);--sl-bar-on:var(--nx-fill);--sl-bar-on-fg:var(--nx-fill-ink);--sl-gold:var(--nx-ink);--sl-gold-edge:var(--nx-line-2);--sl-link:var(--nx-ink);--sl-tint:var(--nx-hover);--sl-shadow:var(--nx-shadow);--sl-blue:var(--nx-focus)}
+    :host([data-ui="next"].t-light){--nx-ground:#ffffff;--nx-box:#f3f4f8;--nx-line:rgba(20,26,51,.10);--nx-line-2:rgba(20,26,51,.20);--nx-ink:#1d1d1f;--nx-ink-2:#63636b;--nx-ink-3:#8e8e96;--nx-fill:#1d1d1f;--nx-fill-ink:#ffffff;
+      --nx-signal-edge:#a66d00;--nx-signal-soft:rgba(166,109,0,.12);--nx-hover:#eef0f5;--nx-shadow:0 10px 28px rgba(20,26,51,.12),0 0 0 1px rgba(20,26,51,.06);--nx-focus:#4f69f2}
+    /* the ground of menus, the gallery, start cards and dialogs: they draw on --sl-bar, which stays the toolbar's navy */
+    :host([data-ui="next"]) :is(.menu,.gal,.start,.npdlg){background:var(--nx-ground)}
+    :host([data-ui="next"]) :is(.menu,.gal,.start,.card.docked).notched::after{background:var(--nx-ground)}
+    /* 1, 9: the part under the pointer; a part being saved as a reference, and a found reference's ring, are selections too */
+    :host([data-ui="next"]) .hl{border-color:var(--nx-signal);background:var(--nx-signal-soft)}
+    :host([data-ui="next"]) .mark{border-color:var(--nx-signal);box-shadow:0 0 0 4px color-mix(in srgb,var(--nx-signal) 25%,transparent)}
+    /* 2: the name tag of a part, and what it holds */
+    :host([data-ui="next"]) .hl .tag,:host([data-ui="next"]) .xselchip{background:var(--nx-signal);color:var(--nx-signal-ink)}
+    :host([data-ui="next"]) :is(.hl .tag,.xselchip) :is(.ic,.walk,.walk b){color:var(--nx-signal-ink)}
+    :host([data-ui="next"]) :is(.hl .tag,.xselchip) .w{color:var(--nx-signal-ink);opacity:.75}
+    :host([data-ui="next"]) .xselchip .walk:hover{background:color-mix(in srgb,var(--nx-signal-ink) 16%,transparent);color:var(--nx-signal-ink)}
+    :host([data-ui="next"]) .hl.tap .tag button[data-k=go]{background:var(--nx-signal-ink);color:#fff}
+    /* the path under the pointer: the part in the ink, the levels above it in the second ink (lavender, pale blue, grey and peach today,
+       one for each kind of level); and the link to a block's canvas in a card (periwinkle written out today, not readable on white) */
+    :host([data-ui="next"]) .xchip.ghost .xseg:is(.k-site,.k-block,.k-section,.k-element){color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .xchip.ghost .xseg:is(.k-site,.k-block,.k-section,.k-element):last-of-type{color:var(--nx-ink)}
+    :host([data-ui="next"]) .xchip .xopen{color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .card .cmpl{border-color:var(--nx-line-2);background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .card .cmpl svg{stroke:var(--nx-ink-2)}
+    :host([data-ui="next"]) .card .cmpl:hover{border-color:var(--nx-ink-2);background:var(--nx-line);color:var(--nx-ink)}
+    /* 3: the selected part's outline */
+    :host([data-ui="next"]) .xsel{border-color:var(--nx-signal)}
+    /* 4: the levels while a part is chosen (dashes stay) */
+    :host([data-ui="next"]) .xbox{border-color:var(--nx-signal)}
+    :host([data-ui="next"]) .xbox.soft{border-color:color-mix(in srgb,var(--nx-signal) 67%,transparent);background:color-mix(in srgb,var(--nx-signal) 7%,transparent)}
+    :host([data-ui="next"]) .xbox>.xtag{background:var(--nx-signal);color:var(--nx-signal-ink)}
+    /* 5: a numbered pin (a resolved one stays grey) */
+    :host([data-ui="next"]) .cpn .cp:not(.off){background:var(--nx-signal);color:var(--nx-signal-ink)}
+    /* 6: the lit card's edge */
+    :host([data-ui="next"]) .card.lit,:host([data-ui="next"]) .card.min:hover{border-color:var(--nx-signal-edge)}
+    /* 7: the corners of extra selected parts; the picked reference */
+    :host([data-ui="next"]) .selbox{--g:linear-gradient(var(--nx-signal) 0 0);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--nx-signal) 45%,transparent)}
+    :host([data-ui="next"]) .strip button.on{box-shadow:0 0 0 2px var(--nx-signal)}
+    /* 8: the handles of the selected part (the padding zones stay orange, the corner dot coral) */
+    :host([data-ui="next"]) .tnh .th:not(.zone):not(.dot) .pill,:host([data-ui="next"]) .tnh .zone.margin .pill{background:var(--nx-signal);color:var(--nx-signal-ink)}
+    :host([data-ui="next"]) .tnh .gap{background:rgba(242,169,59,0)}
+    :host([data-ui="next"]) .tnh .gap::before{background:var(--nx-signal)}
+    :host([data-ui="next"]) .tnh .gap:hover,:host([data-ui="next"]) .tnh .gap.on{background:rgba(242,169,59,.10)}
+    :host([data-ui="next"]) .tnh .gap.hot{background:rgba(242,169,59,.22)}
+    :host([data-ui="next"]) .tnh .chip{color:var(--nx-signal-ink);border-color:var(--nx-signal)}
+    :host([data-ui="next"]) .tnh .chip.on,:host([data-ui="next"]) .tnh .chip:hover,:host([data-ui="next"]) .tnh .chip.hot{background:var(--nx-signal);color:var(--nx-signal-ink)}
+    :host([data-ui="next"]) .tnh .zone.margin{outline-color:rgba(242,169,59,.6)}
+    :host([data-ui="next"]) .tnh .zone.margin:hover,:host([data-ui="next"]) .tnh .zone.margin.on,:host([data-ui="next"]) .tnh .zone.margin.hot{background:rgba(242,169,59,.14)}
+    :host([data-ui="next"]) .tnh .sq{border-color:var(--nx-signal)}
+    :host([data-ui="next"]) .tnh .move{outline-color:rgba(242,169,59,.8)}
+    :host([data-ui="next"]) .tnh .swatch{box-shadow:0 0 0 1.5px var(--nx-signal),0 1px 3px rgba(0,0,0,.3)}
+    /* the box around the part of an open card that has sliders: Edit's selection box, drawn by the tuners too (tnBox) */
+    :host([data-ui="next"]) .edsel{outline-color:var(--nx-signal)}
+    :host([data-ui="next"]) .edsel .ehd{border-color:var(--nx-signal)}
+    :host([data-ui="next"]) .edsel .lbl{background:var(--nx-signal);color:var(--nx-signal-ink)}
+    /* 10: what a check found, marked on the page: the Needs review pair (a thing to look at, never a selection) */
+    :host([data-ui="next"]) .ckm i{outline-color:#8f4300;background:repeating-linear-gradient(135deg,rgba(143,67,0,.14) 0 8px,transparent 8px 16px)}
+    :host([data-ui="next"]) .ckm i::after{color:#8f4300;background:#fcebd2}
+    /* 11: send and a window's main button: the fill pair, hover at 90% (a greyed send stays as it is) */
+    :host([data-ui="next"]) :is(.xaskbar,.card,.xchip) .send:not(:disabled),:host([data-ui="next"]) .xdef .ft .go{background:var(--nx-fill);border-color:var(--nx-fill);color:var(--nx-fill-ink)}
+    :host([data-ui="next"]) :is(.xaskbar,.card,.xchip) .send:not(:disabled):hover,:host([data-ui="next"]) .xdef .ft .go:not(:disabled):hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    /* 12: words written in white on the accent, which is now white */
+    :host([data-ui="next"]) .npdlg button.go,:host([data-ui="next"]) .tour .next,:host([data-ui="next"]) .first .coach{color:var(--nx-fill-ink)}
+    /* 13: "Fix it" after a check */
+    :host([data-ui="next"]) .cka button:not(.cko){background:var(--nx-fill);color:var(--nx-fill-ink)}
+    /* 14: the knob of a switch that is on */
+    :host([data-ui="next"]) .tgl.on i{background:var(--nx-fill-ink)}
+    /* 15, 16: Stardust's mark and the usage data's face, white on their deep tiles in both themes (the drawings keep their gold: the
+       waiting veil of the older runs lies on the site's page, and the usage tool's icon is made from BARS by its exact text) */
+    :host([data-ui="next"]) :is(.bar .mk,.av.sd) svg g[fill="#e8b95e"],:host([data-ui="next"]) :is(.bar .mk,.av.sd) svg rect.core{fill:#fff}
+    :host([data-ui="next"]) :is(.bar .mk,.av.sd) svg rect[stroke="#ffd98a"]{stroke:#fff}
+    :host([data-ui="next"]) .av.mem svg{fill:#fff}
+    /* 17: the Comments tool's count */
+    :host([data-ui="next"]) .bar .cmt[data-c]:not([data-c=""])::after{background:var(--nx-box);color:var(--nx-ink)}
+    /* 18: a step being worked on */
+    :host([data-ui="next"]) .optel-read li.now::before{background:var(--nx-ink)}
+    :host([data-ui="next"]) .optel-read .fx.writing .ps::before{border-color:var(--nx-ink);border-top-color:transparent}
+    /* 19, 20: keyboard focus where it was drawn with the accent, and where none was drawn (the toolbar's buttons, the menu's rows) */
+    :host([data-ui="next"]) .xchip button.xseg:focus-visible{outline-color:var(--nx-focus)}
+    :host([data-ui="next"]) .gal .gt:focus-visible img,:host([data-ui="next"]) .gal .gt:focus-visible .gi{box-shadow:0 0 0 2px var(--nx-focus)}
+    :host([data-ui="next"]) .bar button:focus-visible,:host([data-ui="next"]) .menu button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    :host([data-ui="next"]) .bar .x:focus-visible{outline-offset:-3px}
+  `;
+  if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
+  // A board's own bars are drawn in the page's document, where the shadow root's properties do not reach: NX_PAGE_CSS goes into the page's
+  // head as #sl-nx-css, after #sl-cv-css (canvasMount), every rule under html.sl-nx. It declares the same --nx-… set there (the light
+  // values on html.sl-nx.sl-nx-light, the class setTheme mirrors), for the board's pieces of later steps. Today's board keeps its navy
+  // bars in both themes, so the rules that answer it write their colours out: amber for the selected frame's ring, its line and the place
+  // of a selected suggested action; lines at rest grey; the main buttons white with navy; counts and marks in the label's grey; white for
+  // ticks, the compare divider, Stardust's mark, Ask, the carets. Focus, the status chips, ports, the row above a frame stay as they are
+  const NX_PAGE_CSS = `
+    html.sl-nx{--nx-ground:#1d2a63;--nx-box:#293778;--nx-line:rgba(255,255,255,.12);--nx-line-2:rgba(255,255,255,.24);--nx-ink:#ffffff;--nx-ink-2:#a9b3e0;--nx-ink-3:#7c89c2;--nx-fill:#ffffff;--nx-fill-ink:#1d2a63;
+      --nx-signal:#f2a93b;--nx-signal-ink:#1d2a63;--nx-signal-edge:#f2a93b;--nx-signal-soft:rgba(242,169,59,.18);--nx-hover:rgba(255,255,255,.08);--nx-shadow:0 12px 36px rgba(8,12,40,.45),0 0 0 1px rgba(255,255,255,.06);--nx-focus:#6b8cff;
+      --nx-d1:#00a888;--nx-d1-soft:rgba(0,168,136,.40);--nx-d2:#9887ef;--nx-d3:#e24d8b}
+    html.sl-nx.sl-nx-light{--nx-ground:#ffffff;--nx-box:#f3f4f8;--nx-line:rgba(20,26,51,.10);--nx-line-2:rgba(20,26,51,.20);--nx-ink:#1d1d1f;--nx-ink-2:#63636b;--nx-ink-3:#8e8e96;--nx-fill:#1d1d1f;--nx-fill-ink:#ffffff;
+      --nx-signal-edge:#a66d00;--nx-signal-soft:rgba(166,109,0,.12);--nx-hover:#eef0f5;--nx-shadow:0 10px 28px rgba(20,26,51,.12),0 0 0 1px rgba(20,26,51,.06);--nx-focus:#4f69f2}
+    /* 1: the selected and the dragged frame's ring (width, lift and place as they are) */
+    html.sl-nx .sl-bd-node.sel .sl-cv-box,html.sl-nx .sl-bd-node.sel .sl-bd-card{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
+    html.sl-nx .sl-bd-node.dragging .sl-cv-box,html.sl-nx .sl-bd-node.dragging .sl-bd-card{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
+    html.sl-nx .sl-bd-node.sel .sl-bd-asm{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b}
+    html.sl-nx .sl-bd-node.sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
+    html.sl-nx .sl-bd-node.dragging.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
+    /* 2: the lines: grey at rest and paler than the selected one (1.59 to 1 on the board's ground, the amber 1.72), amber from the selected frame, pale to a frame being made (as today) */
+    html.sl-nx .sl-bd-wires path{stroke:#b9bfce}
+    html.sl-nx .sl-bd-wires path.sel{stroke:#f2a93b}
+    html.sl-nx .sl-bd-wires path.pending{stroke:#ccd2e8}
+    /* 3: where a selected suggested action applies */
+    html.sl-nx .sl-pg-at{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 0 0 calc(5px * var(--bdi,1)) rgba(242,169,59,.28);background:rgba(242,169,59,.10)}
+    /* 4: "Do these" and a panel's main button: white with navy, hover at 90%, disabled at 45% */
+    html.sl-nx .sl-pg-acts .go,html.sl-nx .sl-pg-panel button.pri{background:#fff;color:#1d2a63}
+    html.sl-nx .sl-pg-acts .go:hover,html.sl-nx .sl-pg-panel button.pri:hover{background:rgba(255,255,255,.9)}
+    html.sl-nx .sl-pg-acts .go[aria-disabled=true],html.sl-nx .sl-pg-acts .go[aria-disabled=true]:hover,html.sl-nx .sl-pg-panel button.pri:disabled{background:#fff;color:#1d2a63;opacity:.45}
+    /* 5: the button on a white frame: the fill pair on a light surface */
+    html.sl-nx .sl-bd-node button.sl-bd-go{background:#141a33;color:#fff}
+    html.sl-nx .sl-bd-node button.sl-bd-go:hover{background:rgba(20,26,51,.9)}
+    /* 6: the count on a port, a change mark: the label's colours */
+    html.sl-nx .sl-bd-port .badge{background:#353c5c;color:#fff}
+    html.sl-nx .sl-pg-marks .mark-ch{background:#5d6584}
+    /* 7: ticks */
+    html.sl-nx .sl-cv-bar .tog input,html.sl-nx .sl-pg-acts .act input{accent-color:#fff}
+    /* 8: the compare divider and its handle (a hairline each side, so the white divider is seen on a white page) */
+    html.sl-nx .sl-bd-cmp .div{background:#fff;box-shadow:0 0 0 1px rgba(20,26,51,.28)}
+    html.sl-nx .sl-bd-cmp .div .h{background:#1d2a63;color:#fff}
+    /* 9: Stardust on a board: the top bar's mark, Ask in the selection's toolbar, the carets of the board's fields */
+    html.sl-nx .sl-cv-bar .mark,html.sl-nx .sl-bd-tools button.ask svg{color:#fff}
+    html.sl-nx .sl-pg-panel textarea,html.sl-nx .sl-pg-panel label.sk-f input,html.sl-nx .sl-bd-menu input,html.sl-nx .sl-cv-nav input{caret-color:#fff}
+  `;
 
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and

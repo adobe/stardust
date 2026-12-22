@@ -47,11 +47,27 @@ moment, during boot or after it: the overlay ends at its gate for good, and from
    Under the switch today's `--sl-…` properties are set again to them, so the pieces that are kept stand on the same ground.
 7. Add-ons keep their hooks, called by the new pieces at the same moments.
 
+## The colours
+
+`--nx-ground`, `--nx-box`, `--nx-line`, `--nx-line-2`: surfaces and lines. `--nx-ink`, `--nx-ink-2`, `--nx-ink-3`: text; the third for
+grey words in an empty field only. `--nx-fill`, `--nx-fill-ink`: the one filled control. `--nx-signal`, `--nx-signal-ink`,
+`--nx-signal-edge`, `--nx-signal-soft`: what is selected, and nothing else. `--nx-focus`: keyboard focus, and nothing else.
+`--nx-hover`, `--nx-shadow`. `--nx-d1`, `--nx-d1-soft`, `--nx-d2`, `--nx-d3`: data in charts.
+
+`NX_CSS` holds them, then today's properties set again, then one rule for each place where today's accent meant “selected” or where a
+rule writes a colour of its own. Each of those rules is today's selector after `:host([data-ui="next"])`, so it outweighs the rule it
+answers. Not set again: `--sl-bar` and its three, `--sl-deep`, `--sl-tip` and its two (the toolbar's navy, the mark's tile, the
+tooltips). Menus, the gallery, start cards and dialogs draw on `--sl-bar` today, so one rule puts them on `--nx-ground`.
+
+On a board the same set is declared on `html.sl-nx`, with the light values on `html.sl-nx.sl-nx-light` (`setTheme` mirrors the theme
+there). Today's board keeps its navy bars in both themes, so the rules of `NX_PAGE_CSS` that answer it write their colours out. The
+board's pieces of later steps draw with the properties.
+
 ## The sections
 
 | Section | Holds | Since |
 |---|---|---|
-| next: the ground | `NX`, `window.__slNext` | step 0 |
+| next: the ground | `nxRefuse`, `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
 
 ## The seams
 
@@ -60,12 +76,15 @@ moment, during boot or after it: the overlay ends at its gate for good, and from
 | `start(O)`, beside `MODE` | `let nxRefused`, `const NEXT = …` | step 0 |
 | the `start` event | `ui: NEXT ? 'next' : 'now'` | step 0 |
 | where the host is made, and `setTheme` | `data-ui`, the class `sl-nx`, the theme's class | step 0 |
+| where the save card is framed | `&ui=next` | step 0 |
+| `canvasMount` | `#sl-nx-css`, right after `#sl-cv-css` | step 0 |
 | `addonKit` | `next: NEXT` | step 0 |
 | `boot`, at `identify`'s refusal of someone signed out and after `off` is read | start again when the server says no (`nxRefuse`, in the section); forget a refusal the server took back | step 0 |
 | `window.__stardustLive` | `ui` | step 0 |
 
 ## The tests
 
-`npm run smoke:next` in `test/smoke` runs the overlay with the switch on, on a server of its own with `SL_ON=next`.
+`npm run smoke:next` in `test/smoke` runs the overlay with the switch on, on a server of its own with `SL_ON=next`. It reads the colours
+as they are drawn, in both themes and on a board, and sweeps every piece it opens for words in the colour of their own ground.
 `packages/extension/test/ui.test.mjs` holds the build's and the options page's part. `packages/server/test/seams.test.mjs` holds the
 not-ready list.
