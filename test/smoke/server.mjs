@@ -12,7 +12,8 @@
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
 // billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
 // with a note that runs long: REPLY_LONG); the short calls around it
-// (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question) get answers of the right shape. /demo?direct is the demo page as a page whose
+// (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question, a request on the design
+// system) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
@@ -55,7 +56,17 @@ export const ASK_NOWHERE = 'not on this page';
 const located = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   const hero = /^(\d+)\. block hero:/m.exec(t); const said = (/^The request: (.*)$/m.exec(t) || [])[1] || '';
   return hero && !said.toLowerCase().includes(ASK_NOWHERE) ? `{"index": ${hero[1]}, "others": [], "page": false, "why": "the hero is the part named"}` : '{"index": null, "others": [], "page": false, "why": "no part fits"}'; };
+// A request on the design system (draft.mjs SYSTEM_ASK: the draft in, its changes out as JSON): the draft's first colour token gets a new
+// value, SYSTEM_VALUE; a draft with no colour token, or a request that holds the words ASK_WHICH ("which red do you mean?", say), gets a
+// question and no change. Asked only by design/draft/ask, which no step of today's interface reaches with the fake.
+export const SYSTEM_VALUE = '#c8102e'; export const ASK_WHICH = 'which red';
+const systemAsk = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const token = /^([A-Za-z0-9_.-]+) \(color, [^)]*\): /m.exec(t); const said = (/The designer asks:\n([\s\S]*)$/.exec(t) || [])[1] || '';
+  // (asked again after the pages were drawn, for what is still needed: nothing is)
+  if (t.includes('Answer what is still needed')) return JSON.stringify({ say: 'What is left is right.', changes: [] });
+  return token && !said.toLowerCase().includes(ASK_WHICH) ? JSON.stringify({ say: 'A deeper red.', changes: [{ token: token[1], value: SYSTEM_VALUE }] }) : JSON.stringify({ say: 'Which colour should change?', changes: [] }); };
 const short = (system, req) => { const s = JSON.stringify(system || '');
+  if (s.includes("working on a redesign of a website's design system")) return systemAsk(req);
   if (s.includes('typed a request about one part of a web page')) return located(req);
   if (s.includes('answering a question from the person using it')) return ANSWER;
   if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';

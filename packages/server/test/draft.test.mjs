@@ -15,8 +15,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
-import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY } from '../src/draft.mjs';
-import { makeCtx } from './helpers.mjs';
+import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS } from '../src/draft.mjs';
+import { inventoryOf } from '../src/design-inventory.mjs';
+import { sayOn, sayText } from '../src/handlers.mjs';
+import { makeCtx, post, quiet } from './helpers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { FILE_MAX } from '../src/draft.mjs';
 
@@ -103,3 +105,78 @@ describe('the drafts, through the API: shared by everyone signed in on the site'
     assert.equal((await as(ctx, 'ana', 'design/drafts', { url: 'https://www.example.com/' })).status, 400);
   });
 });
+
+// What a design-system request did, kept with its version (the new interface's card of a change to the design system: NEXT.md, step 10)
+describe('a token\'s value before', () => {
+  test('changeDraft answers each token set, with the value it had and the one it has; null before for a new token; said word for word as before', async () => {
+    const d = await newDraft({ site: 'acme/web', name: 'Warmer', files: FILES, by: 'Ana' });
+    const r = await changeDraft(d, [{ token: 'color.brand', value: '#a30000' }, { rule: 'Cards are flat' }, { token: 'color.deep', value: '#700000', type: 'color' }], { by: 'Ben' });
+    assert.deepEqual(r.values, [{ token: 'color.brand', name: 'brand', from: '#c00000', to: '#a30000' }, { token: 'color.deep', name: 'deep', from: null, to: '#700000' }]);
+    assert.deepEqual(r.said, ['the token color.brand is #a30000', 'a rule: Cards are flat', 'the token color.deep is #700000']);
+    assert.deepEqual(applyChange({ ...FILES }, {}, { token: 'color.brand', value: '#a30000' }), { said: 'the token color.brand is #a30000', value: { token: 'color.brand', name: 'brand', from: '#c00000', to: '#a30000' } });
+    assert.equal('value' in applyChange({ ...FILES }, {}, { rule: 'Cards are flat' }), false, 'only a token has a value before and after');
+    const twice = await changeDraft(d, [{ token: 'radius.card', value: '8px' }, { token: 'radius.card', value: '12px' }]); assert.deepEqual(twice.values, [{ token: 'radius.card', name: 'card', from: '4px', to: '12px' }], 'a token set twice in one request: once, from where it started to where it ended');
+    const odd = { ...FILES, 'tokens/tokens.json': JSON.stringify({ color: { brand: { $value: '<b>red</b>\u202e' }, pair: { $value: { a: 1 } } } }) };
+    assert.deepEqual(applyChange(odd, {}, { token: 'color.brand', value: '#a30000' }).value.from, 'b red /b', 'what a card draws is one plain line'); assert.equal(applyChange(odd, {}, { token: 'color.pair', value: '1' }).value.from, '{"a":1}');
+    const many = await changeDraft(d, Array.from({ length: 14 }, (_, i) => ({ token: `scale.s${i}`, value: `${i}px`, type: 'dimension' }))); assert.equal(many.values.length, 12, '12 at most'); assert.equal(many.said.length, 14); });
+});
+
+describe('the answer kept with its version (design/draft/says)', () => {
+  const STYLES = ':root { --shadow-card: 0 2px 4px #0003; }\nbody { color: #111; }'; const CARDS = '.cards .card { box-shadow: 0 2px 4px #0003; border-radius: 4px; }\n.cards .card.lift { box-shadow: 0 4px 8px #0004; }\n.cards .title { font-weight: 700; }';
+  const DS = { 'DESIGN.md': '# Flat\n\n## Colors\n\nInk.\n', 'tokens/tokens.json': JSON.stringify({ shadow: { card: { $type: 'shadow', $value: '0 2px 4px #0003' } }, color: { $type: 'color', brand: { $value: '#e1163c' } } }) };
+  const url = 'https://main--says--acme.aem.page/'; const files = { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': STYLES, '/blocks/cards/cards.css': CARDS };
+  const serve = async (u) => { const x = new URL(String(u)); return x.hostname === 'main--says--acme.aem.page' && x.pathname in files ? new Response(files[x.pathname]) : new Response('', { status: 404 }); };
+  const inv = inventoryOf([{ path: 'styles/styles.css', css: STYLES }, { path: 'blocks/cards/cards.css', css: CARDS }]); const card = inv.find((e) => e.selector === '.cards .card' && e.prop === 'box-shadow').at; const lift = inv.find((e) => e.selector === '.cards .card.lift').at;
+  const MAP = { at: new Date().toISOString(), usage: { cards: { total: 2 } }, where: { cards: ['/', '/a'] }, content: [{ path: '/', title: 'Home' }, { path: '/a', title: 'A' }, { path: '/b', title: 'B' }], pages: 3 };
+  // the same flow with the store's keys and with the memory database
+  const flow = async (ctx) => { const real = globalThis.fetch; globalThis.fetch = serve;
+    try { await quiet(async () => { await post(ctx, 'design/upload', { url, files: DS }); const id = (await post(ctx, 'design/draft/new', { url, name: 'Flat' })).body.draft.id; const says = async () => (await post(ctx, 'design/draft/says', { url, id })).body.says;
+      assert.deepEqual(await says(), [], 'a draft as started has none: version 1 gives no card');
+      // a request, asked at a colour: one say for the version it made
+      const a = (await post(ctx, 'design/draft/ask', { url, id, text: '  a deeper\nred, and flat cards ', on: { group: 'colours', name: 'Red <b>', path: 'color.brand', css: '--color-brand', more: 'x' } })).body;
+      assert.deepEqual([a.changed, a.n, a.draft.version], [true, 2, 2]); assert.deepEqual(a.values, [{ token: 'color.brand', name: 'brand', from: '#e1163c', to: '#c8102e' }]);
+      let all = await says(); assert.equal(all.length, 1); const s = all[0];
+      assert.deepEqual([s.n, s.by, s.text, s.on, s.values, s.hand, s.after], [2, 'someone', 'a deeper red, and flat cards', { group: 'colours', name: 'Red', path: 'color.brand', css: '--color-brand' }, a.values, undefined, undefined]);
+      assert.equal(s.say, a.say); assert.equal(s.say, "A deeper red. Of the 2 declarations of the site's CSS it touches: 1 rule overridden in 1 stylesheet, 1 left as written."); assert.deepEqual(s.said, a.said); assert.deepEqual(s.counts, a.counts); assert.equal(typeof s.at, 'string');
+      assert.equal('drawn' in s || 'reach' in s, false, 'nothing is measured yet');
+      // the measure comes back: a rule drew no change, so round 1 changes the draft again: a say of its own, after the request's
+      const m1 = { frames: 3, changed: 4, targets: [{ at: card, matched: 2, changed: 0 }], elsewhere: { n: 4, by: [] }, reach: { types: ['Home'], pages: 1, whole: true, blocks: ['cards'], notDrawn: 0 } };
+      const f = (await post(ctx, 'design/draft/ask', { url, id, text: 'a deeper red, and flat cards', checked: m1, round: 1, n: 2 })).body; assert.deepEqual([f.changed, f.n, f.draft.version], [true, 3, 3]);
+      all = await says(); assert.deepEqual(all.map((x) => [x.n, x.after]), [[2, undefined], [3, 2]]); assert.deepEqual([all[1].say, all[1].text, all[1].said.length], ['The lifted cards too.', 'a deeper red, and flat cards', 1]); assert.equal('drawn' in all[0], false, 'the numbers wait for the last answer');
+      // the last answer: the numbers, their sentence and the reach join the request's say (not the round's)
+      const m2 = { frames: 3, changed: 6, targets: [{ at: card, matched: 2, changed: 2 }, { at: lift, matched: 2, changed: 2 }], elsewhere: { n: 2, by: [] },
+        reach: { types: ['Home', 'A', '<i>Other</i>', 7], pages: 999, whole: true, blocks: ['cards', 'Not A Block', 'cards'], notDrawn: '2', extra: 'x' } };
+      const last = (await post(ctx, 'design/draft/ask', { url, id, text: 'a deeper red, and flat cards', checked: m2, round: 2, n: 2 })).body; assert.deepEqual([last.final, last.changed, last.draft.version], [true, false, 3]);
+      all = await says(); assert.equal(all.length, 2); assert.deepEqual(all[0].drawn, { frames: 3, changed: 6, rules: 2, missed: 0, left: 0, elsewhere: 2 }); assert.equal(all[0].drawnSays, last.say); assert.equal('drawn' in all[1], false);
+      assert.deepEqual(all[0].reach, { types: ['Home', 'A', 'Other', '7'], blocks: ['cards'], notDrawn: 2, pages: 2, whole: false }, 'the names clipped; the pages counted here from the page types reached; whole is the server\'s word, never the board\'s');
+      assert.deepEqual([all[0].text, all[0].values, all[0].say], [s.text, s.values, s.say], 'merged into it: what the answer kept stays');
+      // sent with the round's own version, or with none: the request's say all the same
+      await post(ctx, 'design/draft/ask', { url, id, text: 'a deeper red, and flat cards', checked: { ...m2, changed: 7 }, round: 2, n: 3 }); assert.equal((await says())[0].drawn.changed, 7);
+      await post(ctx, 'design/draft/ask', { url, id, text: 'a deeper red, and flat cards', checked: { ...m2, changed: 8 }, round: 2 }); all = await says(); assert.deepEqual([all[0].drawn.changed, all.length, 'drawn' in all[1]], [8, 2, false]);
+      // a value set by hand: hand, no words of Stardust's
+      const h = (await post(ctx, 'design/draft/change', { url, id, changes: [{ token: 'color.brand', value: '#b00020' }], note: '#b00020', on: { group: 'colours', name: 'Red' } })).body; assert.deepEqual([h.n, h.values], [4, [{ token: 'color.brand', name: 'brand', from: '#c8102e', to: '#b00020' }]]);
+      all = await says(); assert.deepEqual(all.map((x) => x.n), [2, 3, 4]); assert.deepEqual([all[2].hand, all[2].say, all[2].text, all[2].on, all[2].values], [true, '', '#b00020', { group: 'colours', name: 'Red' }, h.values]);
+      // a question changes nothing and keeps nothing; a version brought back has no say
+      const q = (await post(ctx, 'design/draft/ask', { url, id, text: 'which red?' })).body; assert.deepEqual([q.changed, 'n' in q], [false, false]); await post(ctx, 'design/draft/restore', { url, id, version: 1 }); assert.deepEqual((await says()).map((x) => x.n), [2, 3, 4]);
+      // refusals, as the other draft routes; no file of the draft is read for it
+      assert.equal((await post(ctx, 'design/draft/says', { url, id: 'ds_nosuchdraft' })).status, 404); assert.equal((await post(ctx, 'design/draft/says', { url, id: 'site' })).status, 404); assert.equal((await post(ctx, 'design/draft/says', { url: 'https://www.example.com/', id })).status, 400);
+      // removed: no say is left
+      await post(ctx, 'design/draft/remove', { url, id }); assert.equal((await post(ctx, 'design/draft/says', { url, id })).status, 404); assert.deepEqual(await draftStore(ctx).says('acme/says', id), []); });
+    } finally { globalThis.fetch = real; } };
+  const model = () => { const answers = [{ needs: [{ property: 'shadow', where: 'cards' }] }, { say: 'A deeper red.', changes: [{ token: 'color.brand', value: '#c8102e' }], overrides: [{ at: card, set: { 'box-shadow': 'none' } }] }, { say: 'The lifted cards too.', overrides: [{ at: lift, set: { 'box-shadow': 'none' } }] }, { say: 'The buttons\' red, or the links\'?', changes: [] }];
+    return { messages: { async create() { return { content: [{ type: 'text', text: JSON.stringify(answers.shift()) }] }; } } }; };
+  test('with the store\'s keys: the request, what it was asked at, the answer, the values, the counts; then the measure, its sentence and the reach merged in; a round after drawing; by hand; removed', async () => {
+    const ctx = makeCtx({ llm: model(), seed: { 'blockusage2:acme/says': MAP } }); await flow(ctx); });
+  test('in the memory database: the same, one row a version; a draft swept, or a person\'s drafts dropped, leaves no say', async () => {
+    const ctx = { ...makeCtx({ llm: model(), seed: { 'blockusage2:acme/says': MAP } }), db: nodeDb(':memory:') }; await flow(ctx); const count = async () => (await ctx.db.prepare('SELECT COUNT(*) AS n FROM draft_says').first()).n; assert.equal(await count(), 0, 'removed with its draft');
+    const real = globalThis.fetch; globalThis.fetch = serve; try { await quiet(async () => { const mk = async (name) => { const id = (await post(ctx, 'design/draft/new', { url, name })).body.draft.id; await post(ctx, 'design/draft/change', { url, id, changes: [{ token: 'color.brand', value: '#000000' }] }); return id; };
+      await mk('One'); assert.equal(await count(), 1); assert.ok(await sweepDrafts(ctx.db, 'acme/says', new Date(Date.now() + 60e3).toISOString()) > 0); assert.equal(await count(), 0, 'swept with its draft');
+      await mk('Two'); assert.equal(await count(), 1); await dropDraftsLike(ctx.db, 'acme/%'); assert.equal(await count(), 0, 'dropped with its draft'); }); } finally { globalThis.fetch = real; } });
+  test('the last 30 are kept, as versions are; a later call for the same version merges; what the ask was at is four clipped strings, a design, or nothing', async () => {
+    for (const ctx of [makeCtx({}), { ...makeCtx({}), db: nodeDb(':memory:') }]) { const st = draftStore(ctx); for (let n = 2; n <= 40; n += 1) await st.saveSay('acme/web', 'ds_abcdef12', n, { at: '2026-12-22T10:00:00.000Z', text: `request ${n}` });
+      const all = await st.says('acme/web', 'ds_abcdef12'); assert.deepEqual([all.length, all[0].n, all.at(-1).n], [SAYS, 11, 40]); await st.saveSay('acme/web', 'ds_abcdef12', 40, { drawn: { frames: 2 } });
+      assert.deepEqual((await st.says('acme/web', 'ds_abcdef12')).at(-1), { at: '2026-12-22T10:00:00.000Z', text: 'request 40', drawn: { frames: 2 }, n: 40 }); assert.deepEqual(await st.says('acme/web', 'ds_other000'), []); }
+    assert.deepEqual(sayOn({ group: 'colours', name: 'Red', path: 'color.brand', css: '--color-brand', html: '<p>' }), { group: 'colours', name: 'Red', path: 'color.brand', css: '--color-brand' }); assert.deepEqual(sayOn({ design: true, name: 'x' }), { design: true });
+    assert.deepEqual([sayOn(null), sayOn('Red'), sayOn({}), sayOn({ path: 'color.brand' })], [null, null, null, null]); assert.deepEqual(sayOn({ name: `<script>x</script>${'n'.repeat(200)}` }).name.length, 80); assert.equal(sayText(`a\n\u202eb ${'x'.repeat(400)}`).length, 300); });
+});
+

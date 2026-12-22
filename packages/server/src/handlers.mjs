@@ -367,6 +367,25 @@ const locks = new Map();
 const locked = (key, fn) => { const run = (locks.get(key) || Promise.resolve()).then(fn, fn); locks.set(key, run.catch(() => {})); return run; };
 // runs: where the list of open runs is kept (default the store; a Worker's Durable Object passes its own storage, strongly consistent, since
 // a stale read of KV right after a restart could drop runs from the list and leave them unsettled)
+// The parts of a say (what a design-system request did, kept with its version: draft.mjs), each clipped and, where a card draws it, plain.
+// text: the request as typed (300 characters, one line: the person's own words, not cleaned of markup); on: what the ask was at, an item of
+// the foundations ({ group, name, path?, css? }), a design ({ design: true }) or nothing; said: what was written, in applyChange's words
+export const sayText = (t) => clip(String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(), 300);
+export function sayOn(raw) { if (!raw || typeof raw !== 'object') return null; if (raw.design === true) return { design: true };
+  const group = plainWords(String(raw.group ?? ''), 40); const name = plainWords(String(raw.name ?? ''), 80); if (!group && !name) return null;
+  const path = plainWords(String(raw.path ?? ''), 120); const css = plainWords(String(raw.css ?? ''), 80); return { group, name, ...(path ? { path } : {}), ...(css ? { css } : {}) }; }
+const saidLines = (said) => (Array.isArray(said) ? said : []).slice(0, 20).map((w) => plainWords(String(w ?? ''), 200)).filter(Boolean);
+const sayOf = (n, d) => (Number.isInteger(n) && n > 0 ? n : d);
+const countsOf = (c) => (c && typeof c === 'object' ? Object.fromEntries(['shown', 'cut', 'overridden', 'byToken', 'left', 'files'].filter((k) => Number.isFinite(Number(c[k]))).map((k) => [k, Number(c[k])])) : {});
+// How far a change reached, as the board counted it on its frames (the overlay's: { types: [page types' names], blocks: [names],
+// notDrawn, pages }), checked here: the names clipped, and two things said by the server. pages: the pages of the page types reached,
+// each once, as the server's own page types have them (the board's own count only when none of the names is a page type here). whole:
+// whether the site's map holds every page of the site (usage.mjs sitePages): only then may a card say pages, never the board's word.
+async function sayReach(ctx, e, d, raw) { if (!raw || typeof raw !== 'object') return null; const names = (xs, n, len) => [...new Set((Array.isArray(xs) ? xs : []).map((x) => plainWords(String(x ?? ''), len)).filter(Boolean))].slice(0, n);
+  const types = names(raw.types, 12, 60); const blocks = names(raw.blocks, 40, 60).filter((b) => /^[a-z0-9-]{1,60}$/.test(b)); const int = (v) => (Number.isInteger(Number(v)) && Number(v) >= 0 ? Math.min(Number(v), 100000) : 0);
+  const site = `${e.org}/${e.site}`; const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]);
+  let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const known = pageTypesOf({ context, site: rec }).types.filter((t) => types.includes(plainWords(t.name, 60)));
+  return { types, blocks, notDrawn: int(raw.notDrawn), pages: known.length ? new Set(known.flatMap((t) => t.pages)).size : int(raw.pages), whole: sitePages(rec, idx).whole }; }
 // how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
 async function siteRecord(store, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
   return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get }).catch(() => null)) || null; }
@@ -1421,6 +1440,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // { id, name }; design/draft/remove { id }
   if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
     const site = ctx.siteKey(`${e.org}/${e.site}`); const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx); // (the site's drafts, or the person's own of it: ctx.reach)
+    // What a request or a hand did, kept with the version it made (draft.mjs draft_says; the new interface's card of a change to the
+    // design system is rebuilt from it: NEXT.md, step 10). A failure to keep it never fails the change: it is logged.
+    const keepSay = async (n, data) => { try { return await drafts.saveSay(site, id0(), n, data); } catch (er) { console.error('[say]', er?.message || er); return null; } };
+    const id0 = () => String(body.id || '');
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
     const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
     try {
@@ -1435,6 +1458,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         await drafts.create(d); return ok({ ...shown(d), drafts: await drafts.list(site) }); }
       const id = String(body.id || ''); if (!DRAFT_ID.test(id)) return err('No such draft.', 404);
       if (route === 'design/draft') { const d = await drafts.get(site, id); return d ? ok(shown(d)) : err('No such draft.', 404); }
+      // the says of a draft, oldest first: what each request (and each value set by hand) did, as kept with its version. No model call,
+      // nothing written; no file of the draft is read
+      if (route === 'design/draft/says') { if (!(await drafts.has(site, id))) return err('No such draft.', 404); return ok({ says: await drafts.says(site, id) }); }
       // what the project's board draws besides the system: the site's page types (decision 17: the draft's context.json, else the pages'
       // template, else the site's map grouped by blocks) and every block of the site (its map's, and the draft's contracts), with their pages
       if (route === 'design/draft/board') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404); let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {}
@@ -1505,14 +1531,28 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         if (body.checked && typeof body.checked === 'object') { const dr = drawnRead(body.checked); const numbers = { frames: dr.frames, changed: dr.changed, rules: dr.seen.length, missed: dr.missed.length, left: dr.left.length, elsewhere: dr.elsewhere.n };
           if (Number(body.round) === 1 && (dr.missed.length || dr.left.length) && inv.length) { let fx; try { fx = await fixDraft({ llm, d: d0, text, inv, dr, did: dr.targets.map((x) => x.at) }); } catch (er) { fx = { error: String(er?.message || er) }; }
             if (fx && !fx.error && fx.changes.length) { const r = await drafts.commit(site, id, (d) => changeDraft(d, fx.changes, { by, note: clip(`${text} (after drawing)`, 200) }));
-              if (!r.error) return ok({ say: fx.say, changed: true, said: r.said, check: fx.check, drawn: numbers, ...shown(r.draft) }); } }
-          return ok({ say: drawnSays(dr, { inv }), changed: false, final: true, drawn: numbers, ...shown(d0) }); }
+              // (the round after drawing is a version of its own: its say names the request's first version, so a card folds it into that request)
+              if (!r.error) { await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(text), on: sayOn(body.on), say: plainWords(fx.say, 1200), said: saidLines(r.said), values: r.values, after: sayOf(body.n, d0.version) });
+                return ok({ say: fx.say, changed: true, said: r.said, check: fx.check, drawn: numbers, values: r.values, n: r.draft.version, ...shown(r.draft) }); } } }
+          // the last answer: the numbers measured, their sentence and how far the change reached on the board's frames join the request's say
+          // (n: the request's first version, as its first answer gave it; without it, the newest say of these same words; a round's own
+          // version is read as its request's)
+          const says = drawnSays(dr, { inv }); const kept = await Promise.resolve(drafts.says(site, id)).catch(() => []); const named = kept.find((x) => x.n === sayOf(body.n, null));
+          const of = named ? named.after || named.n : kept.filter((x) => !x.after && !x.hand && x.text === sayText(text)).at(-1)?.n;
+          if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: says, ...(reach ? { reach } : {}) }); }
+          return ok({ say: says, changed: false, final: true, drawn: numbers, ...shown(d0) }); }
         let answer; try { answer = await askDraft({ llm, d: d0, text, inv }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
         if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
         const r = await drafts.commit(site, id, (d) => changeDraft(d, answer.changes, { by, note: clip(text, 200) })); if (r.error) return ok({ say: `${answer.say} (It could not be written: ${r.error})`, changed: false, ...shown(d0) });
         if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: r.said.slice(0, 12).map((w) => ({ what: `${d0.name}: ${w}`, kind: 'design', status: 'made' })) });
-        return ok({ say: [answer.say, reachSays(answer.counts), inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."].filter(Boolean).join(' '), changed: true, said: r.said, check: answer.check, counts: answer.counts, calls: answer.calls, ...shown(r.draft) }); }
-      if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said }); }
+        const say = [answer.say, reachSays(answer.counts), inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."].filter(Boolean).join(' ');
+        // (kept with the version it made: the request, what it was asked at, the answer, each token's value before and after, the counts)
+        await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(text), on: sayOn(body.on), say: plainWords(say, 1200), said: saidLines(r.said), values: r.values, counts: countsOf(answer.counts) });
+        return ok({ say, changed: true, said: r.said, check: answer.check, counts: answer.counts, calls: answer.calls, values: r.values, n: r.draft.version, ...shown(r.draft) }); }
+      // (a value set by hand: its say is marked so, and has no words of Stardust's)
+      if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); if (r.error) return done(r);
+        await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(body.note), on: sayOn(body.on), say: '', said: saidLines(r.said), values: r.values, hand: true });
+        return ok({ ...shown(r.draft), said: r.said, values: r.values, n: r.draft.version }); }
       if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
       if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
       if (route === 'design/draft/remove') { if (!(await drafts.get(site, id))) return err('No such draft.', 404); await drafts.remove(site, id); return ok({ removed: id, drafts: await drafts.list(site) }); }
