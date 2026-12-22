@@ -9253,7 +9253,7 @@ ${FD_CSS}
     const undoB = undo ? `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || nxRedoable(t) ? 'Redo' : 'Undo'}</button>` : '';
     // the last piece of the head: a comment's card has the small "more" (Done with this, Delete); a card of the overlay's own has a cross
     const opened = NX.more === t.id;
-    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
+    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft || nxDoneOff(t) ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
     const more = t.own
       ? `<button type="button" class="nx-ic nx-card-x" data-nx="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>`
       : `<button type="button" class="nx-ic nx-more${opened ? ' on' : ''}" data-nx="more" aria-label="More" aria-haspopup="menu" aria-expanded="${opened}">${bdSvg('more')}</button>${menu}`;
@@ -9919,8 +9919,14 @@ ${FD_CSS}
   }
   // Done with this: the card leaves the list (thread/resolve, after what is live in another tool is kept, as today's Resolve); its
   // changes stay on the page and its part wears no number. The list by day keeps it, with "Bring back"
+  // "Done with this" is off while the card works or has requests waiting: what is on its way would land on a card nobody sees
+  function nxDoneOff(t) {
+    return !!S.working[t.id] || !!(NX.wait[t.id] || []).length;
+  }
   async function nxDone(t, on = true) {
     if (!t || t.own || t.draft) return false;
+    /* (nor in the moment between a waiting request taken off the list and its work begun: NX.drain) */
+    if (on && (nxDoneOff(t) || NX.drain.has(t.id))) return false;
     if (NX.cmp === t.id) nxCompareEnd();
     await keepLive(t.id);
     if (forwardedOut) return false;
@@ -9969,6 +9975,8 @@ ${FD_CSS}
       return false;
     }
     if (S.working[t.id] || NX.drain.has(t.id) || nxBusy(t) || NX.q[t.id] || nxFailOf(t)) return false;
+    /* (a card that is done with, from elsewhere: its requests stay waiting until it is brought back) */
+    if (t.resolved) return false;
     const w = list.shift();
     if (!list.length) delete NX.wait[t.id];
     NX.drain.add(t.id);

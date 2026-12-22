@@ -959,4 +959,47 @@ export default async function card({ page, browser, problems, before, watch, $, 
     }
     await shut();
   });
+  // "Done with this" would send what waits to a card nobody sees: it is off until the card has nothing on its way
+  await step('"Done with this" is off while the card works or a request waits', async () => {
+    await line('/line-v');
+    await choose(page.locator('.hero h1'));
+    await send('One');
+    await idle('the first request');
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(15) });
+    const tid = await openId();
+    const posts = [];
+    const seen = (rq) => { if (rq.method() === 'POST' && /^\/api\/(reply|thread\/resolve)$/.test(new URL(rq.url()).pathname)) posts.push(new URL(rq.url()).pathname.slice(5)); };
+    page.on('request', seen);
+    const done = () => $('.nx-card.open .nx-menu [data-nx="done"]');
+    const more = async () => { if (!(await done().count())) await $('.nx-card.open .nx-more').click(); await done().waitFor({ timeout: T(5) }); };
+    const state = () => page.evaluate((id) => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === id); return { resolved: !!t.resolved, working: !!s.working[id], waiting: window.__slNext.panel().waiting, mine: t.entries.filter((e) => e.author === 'designer').map((e) => e.text) }; }, tid);
+    await page.route(`${API}/api/reply`, async (r) => { await new Promise((ok) => { setTimeout(ok, 2000); }); await r.continue().catch(() => {}); });
+    try {
+      await send('Two, slow');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'working'), null, { timeout: T(10) });
+      await send('Three, waiting');
+      // while it works and a request waits: off, and a press does nothing
+      await more();
+      if (!(await done().isDisabled())) throw new Error(`"Done with this" is on while the card works and a request waits: ${JSON.stringify(await state())}`);
+      await done().click({ force: true });
+      await page.waitForTimeout(300);
+      let s = await state();
+      if (s.resolved || posts.includes('thread/resolve') || s.waiting.join('|') !== 'Three, waiting') throw new Error(`pressed while off: ${JSON.stringify({ ...s, posts })}`);
+      // still off while the request that waited is at work; on once nothing is on its way
+      await page.waitForFunction((id) => { const st = window.__stardustLive.state; const t = st.threads.find((x) => x.id === id); return !!st.working[id] && t.entries.filter((e) => e.author === 'designer').at(-1).text === 'Three, waiting'; }, tid, { timeout: T(30) });
+      await more();
+      if (!(await done().isDisabled())) throw new Error(`"Done with this" is on while the request that waited is at work: ${JSON.stringify(await state())}`);
+      await page.waitForFunction((id) => { const st = window.__stardustLive.state; const t = st.threads.find((x) => x.id === id); return !st.working[id] && t.entries.at(-1).author === 'stardust'; }, tid, { timeout: T(60) });
+      await more();
+      if (await done().isDisabled()) throw new Error(`"Done with this" is off with nothing on its way: ${JSON.stringify(await state())}`);
+      await done().click();
+      await page.waitForFunction((id) => !!window.__stardustLive.state.threads.find((x) => x.id === id).resolved && !window.__slNext.panel().cards.length, tid, { timeout: T(10) }).catch(() => { throw new Error('"Done with this" did not take the card off the list'); });
+      s = await state();
+      if (s.mine.join('|') !== 'One|Two, slow|Three, waiting' || posts.join('|') !== 'reply|reply|thread/resolve') throw new Error(`in the end: ${JSON.stringify({ ...s, posts })}`);
+    } finally {
+      page.off('request', seen);
+      await page.unroute(`${API}/api/reply`);
+    }
+    await shut();
+  });
 }
