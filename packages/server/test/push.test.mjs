@@ -26,6 +26,18 @@ const DRAFT = { name: 'Warmer', version: 4, files: { 'DESIGN.md': '# Warm\n', 't
 const PAGE = '<body><header></header><main><div><h1>Hello</h1></div></main><footer></footer></body>';
 
 describe('what the design branch holds', () => {
+  test('a design\'s name never becomes CSS in what a push writes: a name stored dirty is cleaned where it is written, and the tokens are found whatever it is', () => {
+    const styles = (name) => designFiles({ draft: { ...DRAFT, name } }).filter((x) => x.append).map((x) => x.content);
+    const HIDE = 'x */ body{display:none} /*';
+    // the same bytes as with the harmless name that is left of it; nothing of it outside the one comment
+    assert.deepEqual(styles(HIDE), styles('x bodydisplay:none'));
+    for (const n of [HIDE, '*/@import url(//127.0.0.1:7541/x);/*', '*/*{background:url(//localhost:7541/p)}/*', ':root { x', '<style>', 'a\\b']) {
+      for (const c of styles(n)) { const [head, ...rest] = c.split('\n'); assert.match(head, /^\/\* Stardust Live: the design system "[^*/{}@;<>\\]*", version 4 \*\/$/, n); assert.equal(rest.join('\n'), styles('Warmer')[styles(n).indexOf(c)].split('\n').slice(1).join('\n'), n); }
+    }
+    // (a name that began the tokens' own rule took the place of the tokens: ":root { x" was pushed, the tokens were not)
+    assert.match(styles(':root { x')[0], /^\/\* [^\n]*\*\/\n:root \{\n {2}--brand-red: #c00000;\n\}\n\nbody/);
+    assert.equal(designFiles({ draft: { ...DRAFT, name: '*/' } }).find((x) => x.path === 'styles/styles.css').content.split('\n')[0], '/* Stardust Live: the design system "A new direction", version 4 */');
+  });
   test('the draft\'s design/ (text only), its CSS added to the site\'s stylesheets with its tokens, the approved examples', () => {
     const f = designFiles({ draft: DRAFT, examples: [{ type: 'Home', path: '/', html: PAGE }, { type: 'Product page', path: '/p/x', html: PAGE }, { type: 'Home', path: '/again', html: PAGE }] });
     assert.deepEqual(f.map((x) => [x.path, x.append]), [['design/DESIGN.md', false], ['design/tokens/tokens.json', false], ['design/components/cards.json', false], ['styles/styles.css', true], ['blocks/cards/cards.css', true],
