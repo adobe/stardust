@@ -4307,7 +4307,7 @@
   function tnKeep(t, eid, leaving) { const T = tnOf(t); const run = async () => { if (leaving ? t.draft : !(await saveDraft(t))) return; if (forwardedOut) return; const e = t.entries.find((x) => x.id === eid); if (!e?.tuners?.length) return; const pr = tnProposal(t, e); const lines = tnLines(e); e.tuned = lines; const rev = T.dirty.get(eid);
     const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr?.id, ops: pr?.ops, tuners: e.tuners, tuned: lines, reach: pr?.reach || null, ...(NEXT ? { learn: true } : {}) }, 'POST', {}, leaving ? { keepalive: true } : {}); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not kept', under: 'sliders' }, 4000); if (T.dirty.get(eid) === rev) T.dirty.delete(eid);
     if (r.entry) { e.updatedAt = r.entry.updatedAt; if (pr && r.entry.proposal?.id === pr.id) pr.note = r.entry.proposal.note; } };
-    if (leaving) return run(); T.chain = T.chain.then(run, run).catch(() => {}); return T.chain; } /* one save at a time per thread, in the order the gestures ended */
+    if (leaving) return run(); if (NEXT) return nxHandTurn(run); /* (NEXT: one at a time for the whole page) */ T.chain = T.chain.then(run, run).catch(() => {}); return T.chain; } /* one save at a time per thread, in the order the gestures ended */
   // tuners arrived with an answer (or a later request for more): their values filled from the page (a tuner whose selector matches nothing is dropped),
   // the start values kept with them
   function tnOffered(t, ev) { tnAdopt(t, ev.thread); const e = t.entries.find((x) => x.id === ev.entry.id); if (!e) return; if (!e.tuners?.length) { render(); return; }
@@ -4373,7 +4373,7 @@
      picture to replace it. Both become tuners of the open comment's latest set ("Words", "Image": a content op, attr ops), applied live, one
      undo step, kept with the set; with no comment open, a comment is made on the part first. */
   // the open comment takes the edit when the part is inside its part; else the edit is a new selection, a new comment
-  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
+  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); const make = async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; }; return NEXT ? nxHandTurn(make) : make(); }
   // the set that takes a words or image tuner: the latest set of the thread, or the thread's last Stardust entry made into one
   function tnSetFor(t) { let e = tnEntry(t); if (!e) { e = [...t.entries].reverse().find((x) => x.author === 'stardust'); if (!e) return null; e.tuners = []; } return e; }
   async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t); if (forwardedOut) return; if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
@@ -13386,7 +13386,7 @@ ${FD_CSS}
       free.tuners = [];
       return free;
     }
-    const r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] }).catch(() => null);
+    const r = await nxHandTurn(() => api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] }));
     if (forwardedOut || !r?.thread) return null;
     tnAdopt(t, r.thread);
     const e = [...t.entries].reverse().find((x) => nxHandHolder(x) && !x.proposal && !x.tuners?.length) || null;
@@ -14822,6 +14822,28 @@ ${FD_CSS}
       });
       return { open: NX.tune.open.has(t), drawn: !!cardNodes.get(t.id)?.el.querySelector('.nx-mt'), groups: nxMoreGroups(t).map((g) => ({ name: g.name, open: g.open, rows: rows(g) })) };
     };
+  }
+
+  /* ---------- next: by hand, one at a time ---------- */
+  // The server keeps a page's comments as one record: a request reads it, changes its comment and writes all of it back. Two of the
+  // overlay's own requests under way at once, and the one that writes last takes the other's work away: words typed in place on a
+  // part while a slider's keep on another part was on its way were lost (their comment went with the keep's write), and a keep was
+  // lost to a comment being made. With the switch on what the hand writes takes turns, for the whole page: a slider's keep
+  // (tnKeep's seam), the comment that words typed in place or a dropped picture make (tnThreadFor's seam), and an entry by hand
+  // added to a comment (nxHandSetFor). A turn waits for the one before it to be answered, 8 seconds at the most (a request that
+  // never answers must not hold the hand for good). The promise is of what fn gives, or of null where fn fails
+  NX.handTurn = Promise.resolve();
+  function nxHandTurn(fn) {
+    const before = NX.handTurn;
+    const mine = (async () => {
+      await Promise.race([before, pause(8000)]);
+      return fn();
+    })().catch((e) => {
+      console.warn('[stardust live] by hand, a turn failed', e?.message || e);
+      return null;
+    });
+    NX.handTurn = mine;
+    return mine;
   }
 
   /* ---------- next: a save's plan ---------- */
