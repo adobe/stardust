@@ -21172,7 +21172,10 @@ ${FD_CSS}
   // the card's grey line for a part Stardust chose from words (nxGrey draws it; the draw makes its last words a link: nxChosenLink)
   function nxChosenLine(t) {
     const words = nxPlainOf(t.chosen?.words, 120);
-    return `Chosen from your words${words ? `, “${words}”` : ''}. Not this part?`;
+    /* (words that carry their own quotes, as the person quoted a heading, are not quoted again) */
+    const quoted = /^["“«].*["”»]$/.test(words);
+    const said = quoted ? words : `“${words}”`;
+    return `Chosen from your words${words ? `, ${said}` : ''}. Not this part?`;
   }
   function nxChosenLink() {
     const t = nxOpenT();

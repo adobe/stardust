@@ -700,6 +700,22 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await away();
   });
 
+  await step('a part found from quoted words: the card\'s grey line quotes them once', async () => {
+    await open(page, `${API}/ask-q`);
+    await send('make “An opening” stand out');
+    const s = await done('the request on the part found from quoted words');
+    must(s.part === 'h1:An opening' && s.open?.chosen?.by === 'words', 'the part was not found from the quoted words', { part: s.part, chosen: s.open?.chosen });
+    // (the server gives the words as the person quoted them, with their quotes: the line adds none)
+    must(s.open.chosen.words === '“An opening”', 'the words kept are not the quoted words, with their quotes', s.open.chosen.words);
+    must(s.card.grey === 'Chosen from your words, “An opening”. Not this part?', 'the grey line does not quote the words once', s.card.grey);
+    // words that carry no quotes are quoted, as before
+    await open(page, `${API}/ask-r`);
+    await send('make the hero heading stand out');
+    const plain = await done('the request on the part found from plain words');
+    must(plain.card.grey === 'Chosen from your words, “the hero heading”. Not this part?', 'plain words are not quoted once', plain.card.grey);
+    await away();
+  });
+
   await step('with the switch off: no page is sent to act or ask, no move is offered, a question is a comment as today', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
