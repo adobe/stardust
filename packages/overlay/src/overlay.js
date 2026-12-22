@@ -2527,7 +2527,7 @@
     if (w?.error) { say(`Not written: ${esc(w.error)}`); if (!NEXT) toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
     say(`<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
   // the run panel for a new page's node: what was asked, what was done, what was left out, where it stands
-  function npRunOf(n) { const run = CV.props; if (!CV.page || !run || PV.running || PV.checking || PV.shownRun === n.id) return; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = n.id; PV.card = null;
+  function npRunOf(n) { if (NEXT) return; const run = CV.props; if (!CV.page || !run || PV.running || PV.checking || PV.shownRun === n.id) return; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = n.id; PV.card = null;
     const say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; PV.say = say; log.innerHTML = '';
     const t = S.threads.find((x) => x.id === n.np.threadId); const asked = String(t?.entries.find((e) => e.author === 'designer')?.text || '').split('\n')[0]; card.hidden = false; card.innerHTML = `<b>A new page</b><span>${esc(n.np.path)}</span>${asked ? `<span>${esc(asked)}</span>` : ''}`;
     for (const e of t?.entries || []) { if (e.author !== 'stardust') continue; if (e.newPage) { if (!e.newPage.replacedBy) say(`<b>${esc(e.newPage.title || n.np.path)}</b>: ${esc(e.text)}`); } else if (e.proposal?.block) say(`New block <b>${esc(e.proposal.block.name)}</b>${e.proposal.block.note ? `: ${esc(e.proposal.block.note)}` : ''}`); else say(esc(e.text)); }
@@ -6862,7 +6862,7 @@ ${FD_CSS}
   // person's words, what was planned and what Stardust said as it made it, from the draft's set and its thread. So a draft selected after
   // the page was loaded again, or a draft of an earlier run, has its run there (it stayed empty: FEEDBACK.md F28). A run that starts takes
   // the panel back (pvRunPanel)
-  function pvRunOf(n) { if (n?.kind === 'newpage') return npRunOf(n); const run = CV.props; const set = n?.kind === 'variant' ? n.set : null; if (!CV.page || !run || !set?.id || PV.running || PV.checking || PV.shownRun === set.id) return;
+  function pvRunOf(n) { if (NEXT) return; if (n?.kind === 'newpage') return npRunOf(n); const run = CV.props; const set = n?.kind === 'variant' ? n.set : null; if (!CV.page || !run || !set?.id || PV.running || PV.checking || PV.shownRun === set.id) return;
     const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = set.id; PV.card = null; PV.say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; /* (what is said of it from here on, a save, joins its log) */
     const changed = set.output === 'changed-page'; const k = set.variants?.length || 0; const asked = String(set.intent?.says || set.followUp || '').split('\n')[0]; const from = set.from && bdNode(set.from)?.name;
     card.hidden = false; card.innerHTML = `<b>${changed ? 'A changed page' : `${k} variant${k === 1 ? '' : 's'}`}${from ? ` of ${esc(from)}` : ''}</b><span>${esc(asked)}</span>${pvMeasuresHtml(set)}`;
@@ -8037,6 +8037,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-bd-wait{display:flex;flex-direction:column;gap:4px;padding:8px 8px 4px 15px;border-bottom:1px solid var(--nx-line)}
     :host([data-ui="next"]) .nx-bd-wait-h{color:var(--nx-ink-2);font-size:12px;line-height:18px}
     :host([data-ui="next"]) .nx-bd-wait-row{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+    :host([data-ui="next"]) .nx-bd-wait-why{margin:-2px 30px 2px 0;text-align:right;color:var(--nx-ink-3);font-size:12px;line-height:18px}
     /* "In progress" in the panel: the cards give way to two groups of rows, each row as a folded card reads */
     :host([data-ui="next"]) .nx-panel.nx-prog-on :is(.nx-panel-list,.nx-panel-none){display:none}
     :host([data-ui="next"]) .nx-prog-list{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:10px 15px 12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--nx-line-2) transparent}
@@ -13110,9 +13111,10 @@ ${FD_CSS}
   // duplicated), bd.sets the page's sets at full size, bd.orphans the runs that ended with no thread; prog the switch and its lists
   NX.run = { live: null };
   NX.bd = { open: null, cards: null, sets: null, setsAsked: false, wait: [], waitEl: null, group: null, note: {}, orphans: [], seq: 0, rests: new Set(), raf: 0, sel: null, wasOpen: false, byFrame: null, menu: false, saving: false };
-  NX.prog = { on: false, now: null, got: null, asking: false, asked: 0, el: null, layer: null, items: [], raf: 0, queued: false };
+  NX.prog = { on: false, now: null, got: null, asking: false, asked: 0, stale: false, changed: 0, el: null, layer: null, items: [], raf: 0, queued: false };
   const NX_KIND = { content: 'Content', structure: 'Structure', design: 'Design', behaviour: 'Behaviour', block: 'A new block' };
   const NX_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const NX_GOING = 'Still being made. It was started before this page was loaded: load the page again to see what it made.';
   const NX_COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   // the words of a line of markup, as a person reads them
   const nxWords = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -13181,7 +13183,7 @@ ${FD_CSS}
         const g = t.variants?.group?.id ? t.variants.group : null;
         const rec = NX.run[t.id];
         const set = nxSetOf(t);
-        const gone = !t.newPage && known && !(set?.variants || []).some(pvShown) && !rec;
+        const gone = !t.newPage && known && !(set?.variants || []).some(pvShown) && !rec && !nxGoing(t);
         if (gone) continue;
         card(g ? `g:${g.id}` : t.id, t.createdAt, g).threads.push(t);
       }
@@ -13197,6 +13199,11 @@ ${FD_CSS}
       B.cards = null;
     });
     return B.cards;
+  }
+  // a run still going on the server: its mark is younger than ten minutes (as site/progress reads it)
+  function nxGoing(t) {
+    const fresh = (at) => Date.now() - Date.parse(at) < 10 * 60e3;
+    return !!t && ((!!t.busy && fresh(t.busy.at)) || (!!t.engine && !t.engine.done && fresh(t.engine.at)));
   }
   const nxRunCardOf = (tid) => (tid ? nxRunCards().find((c) => c.threads.some((t) => t.id === tid)) || null : null);
   const nxRunIsOpen = (c) => !!c && NX.bd.open === c.id;
@@ -13333,7 +13340,7 @@ ${FD_CSS}
       seen.add(words);
       out.push({ html, words });
     };
-    const short = M.live ? null : nxRunShort(M.c);
+    const short = M.live || M.going ? null : nxRunShort(M.c);
     if (short && short[0] > 0) add(`Made ${short[0]} of the ${short[1]} planned.`);
     const said = nxRunSaid(M.c, true).filter((l) => l.cls !== 'np-lists' && (l.cls === 'stopped' || NX_FAULT.test(nxWords(l.html))));
     const stop = (l) => l.cls === 'stopped' || /^(It stopped|Stopped:)/.test(nxWords(l.html));
@@ -13384,7 +13391,9 @@ ${FD_CSS}
     const one = on || (frames.length === 1 ? frames[0] : null);
     const newpage = c.threads.some((t) => t.newPage) || !!live?.np;
     const kind = c.group ? 'group' : newpage ? 'newpage' : frames.some((f) => f.kind === 'changed') || c.threads.some((t) => t.variants?.output === 'changed-page') ? 'changed' : 'variants';
-    return { c, frames, recs, live, on, one, kind, n: nxNumber(c) };
+    /* (a run this tab did not tell and that still goes where the engine runs: the page was loaded while it went) */
+    const going = !live && c.threads.some((t) => nxGoing(t) && !NX.run[t.id]);
+    return { c, frames, recs, live, going, on, one, kind, n: nxNumber(c) };
   }
   // the bold first words: chosen from what was made, never written by the model
   function nxRunBold(M) {
@@ -13462,7 +13471,7 @@ ${FD_CSS}
   // The way forward of a run's card: on a page's board the frame's own action (nxFrameAct), at full size the way to the board
   // ("Open the draft": a step out, in place, with the draft selected) and Discard for one draft
   function nxRunWay(M) {
-    if (M.live || !M.frames.length) return null;
+    if (M.live || M.going || !M.frames.length) return null;
     const word = nxReviewWord(M.frames, M.one);
     if (CV.on && CV.page) {
       const n = M.one ? bdNode(M.one.id) : null;
@@ -13548,7 +13557,7 @@ ${FD_CSS}
   }
   // the work folded to one line ("Worked for 38s · 9 steps"); opened, the run's sentences, each ticked, and the lists whole
   function nxRunWork(M) {
-    if (M.live) return '';
+    if (M.live || M.going) return '';
     const said = nxRunSaid(M.c);
     if (!said.length) return '';
     const secs = nxRunSecs(M.c);
@@ -13584,6 +13593,10 @@ ${FD_CSS}
       const sofar = nxFaultsHtml(nxRunFaults(M));
       if (sofar) rows.push(`<div class="nx-answer">${sofar}</div>`);
       if (L.steps.length) rows.push(`<ul class="nx-plan">${L.steps.map((s) => `<li class="${s.state}"><i aria-hidden="true">${s.state === 'done' ? bdSvg('check') : ''}</i><span><b>${esc(s.kind)}</b> · ${esc(s.what)}</span></li>`).join('')}</ul>`);
+    } else if (M.going) {
+      rows.push(`<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(NX_GOING)}</span></div>`);
+      const sofar = nxFaultsHtml(nxRunFaults(M));
+      if (sofar) rows.push(`<div class="nx-answer">${sofar}</div>`);
     } else {
       const bold = nxRunBold(M);
       const ans = [];
@@ -13624,9 +13637,9 @@ ${FD_CSS}
     const M = nxRunModel(c);
     const T = nxRunTag(M);
     const k = M.frames.length;
-    const short = M.live ? null : nxRunShort(c);
-    const faults = M.live ? [] : nxRunFaults(M);
-    const count = M.live ? '' : short && short[0] > 0 ? `${short[0]} of ${short[1]} made` : M.kind === 'newpage' ? T.word : M.kind === 'changed' && k === 1 ? (M.frames[0].saved ? 'a version' : 'a draft') : k ? `${k} made` : '';
+    const short = M.live || M.going ? null : nxRunShort(c);
+    const faults = M.live || M.going ? [] : nxRunFaults(M);
+    const count = M.live || M.going ? '' : short && short[0] > 0 ? `${short[0]} of ${short[1]} made` : M.kind === 'newpage' ? T.word : M.kind === 'changed' && k === 1 ? (M.frames[0].saved ? 'a version' : 'a draft') : k ? `${k} made` : '';
     let line = esc(nxRunBold(M));
     if (M.frames.length === 1 && M.frames[0].what) line = esc(topLine(M.frames[0].what));
     if (!k && !M.live) line = esc(nxWords(nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1)?.html || ''));
@@ -13634,6 +13647,7 @@ ${FD_CSS}
     const fault = faults.find((x) => !/^Made \d+ of the \d+ planned\.$/.test(x.words)) || faults[0];
     if (fault) line = `${bdSvg('alert')}<span>${esc(fault.words)}</span>`;
     if (M.live) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxRunLive(M).now)}</span>`;
+    else if (M.going) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(NX_GOING)}</span>`;
     const mark = M.n ? `<i class="nx-n quiet">${M.n}</i>` : `<span class="nx-tag-ic">${T.icon}</span>`;
     return `<div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(T.name)}</span>${count ? `<span class="nx-fold-count">${esc(count)}</span>` : ''}</div><p class="nx-fold-line">${line}</p>`;
   }
@@ -13911,7 +13925,8 @@ ${FD_CSS}
   // whether a look's or a block's code is saved, as far as this tab knows (what site/progress last answered): null when not known
   function nxSavedKnown(id) {
     const got = NX.prog.got;
-    if (!got) return null;
+    /* (a request that ended since the site answered can have changed the look's code: not known any more) */
+    if (!got || NX.prog.stale) return null;
     if ((got.unsaved || []).some((r) => r.on === id)) return false;
     return (got.saved || []).some((r) => r.on === id) ? true : null;
   }
@@ -14138,12 +14153,22 @@ ${FD_CSS}
     for (const old of L.querySelectorAll('.nx-card:not(.nx-run) > .nx-way-box')) {
       if (old.parentNode !== el || old._html !== html) old.remove();
     }
-    /* (the tag at the head of the card is the twin of the selected frame's: its name and its icon, the number as it is) */
-    const twin = el?.querySelector('.nx-card-head .nx-twin b');
+    /* (the tag at the head of the card is the twin of the selected frame's: its name and its icon, the number as it is; when
+       the frame is no longer the selected one, or the card another's, the tag is the part's own again) */
+    const twin = el?.querySelector('.nx-card-head .nx-twin b') || null;
+    for (const b of L.querySelectorAll('.nx-card-head .nx-twin b')) {
+      if (b === twin || !b._nxWas) continue;
+      const ic = b.parentNode.querySelector('.nx-tag-ic');
+      b.textContent = b._nxWas.name;
+      b.parentNode.title = b._nxWas.title;
+      if (ic) ic.innerHTML = b._nxWas.icon;
+      b._nxWas = null;
+    }
     if (twin && twin.textContent !== n.name) {
+      const ic = twin.parentNode.querySelector('.nx-tag-ic');
+      if (!twin._nxWas) twin._nxWas = { name: twin.textContent, title: twin.parentNode.title, icon: ic ? ic.innerHTML : '' };
       twin.textContent = n.name;
       twin.parentNode.title = n.name;
-      const ic = twin.parentNode.querySelector('.nx-tag-ic');
       if (ic) ic.innerHTML = bdSvg(bdIcon(n));
     }
     if (!el || !html || el.querySelector(':scope > .nx-way-box')) return;
@@ -14166,31 +14191,80 @@ ${FD_CSS}
   // a request sent while something is being made on the board waits (the seams in pvRun, npRun and pvDoThese); it starts when
   // the run ends; a cross drops it. The panel opens, as for any request sent
   function nxRunWait(kind, args) {
-    const text = kind === 'these' ? 'What you ticked' : String(args?.text || args?.intent || '').split('\n')[0];
-    NX.bd.wait.push({ kind, args: args || null, text });
+    const ids = kind === 'these' ? AC.list.filter((a) => a.tick).map((a) => a.id) : null;
+    const text = kind === 'these' ? `What you ticked (${ids.length})` : String(args?.text || args?.intent || '').split('\n')[0];
+    NX.bd.wait.push({ kind, args: args || null, text, ids, held: '', send: false });
     track('nx-run', { wait: kind });
     nxPanelOpen('sent');
+    nxRunWaitKeep();
     nxRunWaitDraw();
   }
+  // why a request that waited cannot start as it was asked: what it was about is gone. It then stays in the list, held,
+  // with the reason, and only its cross: it is never changed into another request, and never dropped without a word
+  function nxRunWaitWhyNot(w) {
+    if (w.kind === 'variants' && w.args?.from && !bdNode(w.args.from)) return 'What it was about is not on the board any more.';
+    if (w.kind === 'these' && !AC.list.some((a) => (w.ids || []).includes(a.id))) return 'What was ticked is not suggested any more.';
+    return '';
+  }
+  // the first request that waits starts, when nothing is being made on the page's board. It goes on waiting while "Do
+  // these" still has runs to start and while files are being read; off the page's board nothing starts
   function nxRunWaitNext() {
     const B = NX.bd;
-    if (!B.wait.length || forwardedOut) return;
-    if (PV.running) return;
-    if (AC.busy || !CV.on || !CV.page) {
-      if (CV.on && CV.page) setTimeout(nxRunWaitNext, 400);
-      else {
-        B.wait = [];
-        nxRunWaitDraw();
-      }
+    if (!B.wait.length || forwardedOut || PV.running || !CV.on || !CV.page) return;
+    if (AC.busy || PV.know?.()?.pending) {
+      setTimeout(nxRunWaitNext, 500);
       return;
     }
-    const w = B.wait.shift();
+    const i = B.wait.findIndex((w) => !w.held);
+    if (i < 0) return;
+    const w = B.wait[i];
+    const why = nxRunWaitWhyNot(w);
+    if (why) {
+      w.held = why;
+      w.send = false;
+      nxRunWaitKeep();
+      nxRunWaitDraw();
+      setTimeout(nxRunWaitNext, 0);
+      return;
+    }
+    B.wait.splice(i, 1);
+    nxRunWaitKeep();
     nxRunWaitDraw();
     if (w.kind === 'variants') pvRun(w.args);
     else if (w.kind === 'newpage') npRun(w.args);
-    else pvDoThese();
+    else {
+      for (const a of AC.list) a.tick = (w.ids || []).includes(a.id);
+      pvActsDraw();
+      pvDoThese();
+    }
   }
-  // "Waiting: n" over the ask, each request in its box with a cross
+  // The requests that wait are kept for the tab, by page (what was attached is not: a file is read in the tab's memory). After
+  // a reload they are in the list again, held: the run they waited for is gone with the page, and nothing starts by itself;
+  // each has Send and its cross
+  const nxRunWaitKey = () => `sl:nx-wait:${pvRootId()}`;
+  function nxRunWaitKeep() {
+    const slim = (w) => {
+      const { refs, parts, ...rest } = w.args || {};
+      return { kind: w.kind, text: w.text, ids: w.ids || null, args: w.args ? rest : null };
+    };
+    try {
+      if (NX.bd.wait.length) sessionStorage.setItem(nxRunWaitKey(), JSON.stringify(NX.bd.wait.map(slim)));
+      else sessionStorage.removeItem(nxRunWaitKey());
+    } catch {}
+  }
+  function nxRunWaitBack() {
+    const B = NX.bd;
+    if (B.wait.length || PV.running) return;
+    let kept = [];
+    try {
+      kept = JSON.parse(sessionStorage.getItem(nxRunWaitKey()) || '[]');
+    } catch {}
+    if (!Array.isArray(kept) || !kept.length) return;
+    B.wait = kept.filter((w) => w && ['variants', 'newpage', 'these'].includes(w.kind)).slice(0, 12).map((w) => ({ kind: w.kind, args: w.args || null, text: String(w.text || ''), ids: Array.isArray(w.ids) ? w.ids : null, held: 'Asked before the page was loaded again.', send: true }));
+    nxRunWaitDraw();
+  }
+  // "Waiting: n" over the ask, each request in its box with a cross; a held one says why under its box, and has Send where
+  // it can still be sent
   function nxRunWaitDraw() {
     const B = NX.bd;
     const foot = NX.panel.foot;
@@ -14204,15 +14278,25 @@ ${FD_CSS}
       B.waitEl = document.createElement('div');
       B.waitEl.className = 'nx-bd-wait';
       B.waitEl.addEventListener('click', (e) => {
-        const x = e.target.closest('[data-drop]');
+        const x = e.target.closest('[data-drop], [data-send]');
         if (!x) return;
         e.stopPropagation();
-        B.wait.splice(Number(x.dataset.drop), 1);
+        if (x.dataset.drop != null) B.wait.splice(Number(x.dataset.drop), 1);
+        else {
+          const w = B.wait[Number(x.dataset.send)];
+          if (w) {
+            w.held = '';
+            w.send = false;
+          }
+        }
+        nxRunWaitKeep();
         nxRunWaitDraw();
+        nxRunWaitNext();
       });
     }
     if (B.waitEl.parentNode !== foot) foot.prepend(B.waitEl);
-    B.waitEl.innerHTML = `<p class="nx-bd-wait-h">Waiting: ${B.wait.length}</p>${B.wait.map((w, i) => `<div class="nx-bd-wait-row"><span class="nx-req">${esc(w.text)}</span><button type="button" class="nx-ic" data-drop="${i}" aria-label="Drop this request" data-tip="Drop it">${bdSvg('close')}</button></div>`).join('')}`;
+    const row = (w, i) => `<div class="nx-bd-wait-row"><span class="nx-req">${esc(w.text)}</span>${w.send ? `<button type="button" class="nx-btn sm" data-send="${i}">Send</button>` : ''}<button type="button" class="nx-ic" data-drop="${i}" aria-label="Drop this request" data-tip="Drop it">${bdSvg('close')}</button></div>${w.held ? `<p class="nx-bd-wait-why">${esc(w.held)}</p>` : ''}`;
+    B.waitEl.innerHTML = `<p class="nx-bd-wait-h">Waiting: ${B.wait.length}</p>${B.wait.map(row).join('')}`;
   }
 
   /* ---- what is not saved yet: the switch Everything | In progress ---- */
@@ -14289,7 +14373,8 @@ ${FD_CSS}
     const seen = new Set(sv.map((r) => `${r.kind}|${r.on}|${r.version || ''}`));
     for (const r0 of G.got?.saved || []) {
       if (!nxProgHere(r0)) continue;
-      const r = r0.kind === 'page' && r0.thread ? { ...r0, on: `newpage:${r0.thread}` } : r0;
+      const own = (String(r0.page?.path || '').replace(/\.html$/, '') || '/').toLowerCase();
+      const r = r0.kind === 'page' && r0.thread ? { ...r0, on: `newpage:${r0.thread}` } : r0.kind === 'change' ? { ...r0, on: `page:${own}` } : r0;
       const k = `${r.kind}|${r.on}|${r.version || ''}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -14316,8 +14401,11 @@ ${FD_CSS}
     if (G.asking || forwardedOut || !S.page) return;
     G.asking = true;
     G.asked += 1;
+    const at = G.changed;
     api('site/progress', {}).then((r) => {
-      if (r && !r.error && Array.isArray(r.unsaved)) G.got = r;
+      if (!r || r.error || !Array.isArray(r.unsaved)) return;
+      G.got = r;
+      if (G.changed === at) G.stale = false;
     }).catch(() => {}).finally(() => {
       G.asking = false;
       G.now = null;
@@ -14594,7 +14682,7 @@ ${FD_CSS}
     N.el = null;
   }
   function nxNoteShow(el, text, o = {}) {
-    const N = NX.noteAt || (NX.noteAt = { el: null, t: 0 });
+    const N = NX.noteAt || (NX.noteAt = { el: null, t: 0, born: 0 });
     nxNoteOff();
     if (!text || forwardedOut) return false;
     const n = document.createElement('div');
@@ -14604,7 +14692,9 @@ ${FD_CSS}
     ui.append(n);
     N.el = n;
     let r = el?.isConnected ? el.getBoundingClientRect() : null;
-    if (!r || (!r.width && !r.height)) r = bar.getBoundingClientRect();
+    const seen = !!r && (r.width > 0 || r.height > 0) && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+    if (!seen) r = bar.getBoundingClientRect();
+    N.born = performance.now();
     const w = n.offsetWidth * UZ;
     const h = n.offsetHeight * UZ;
     const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8));
@@ -14683,6 +14773,7 @@ ${FD_CSS}
     nxOn('pvPanels', () => {
       NX.bd.sets = null;
       NX.bd.setsAsked = false;
+      nxRunWaitBack();
     });
     // "Do these" pressed: what it starts is one group, sent with each run (nxRunBody)
     nxOn('pvDoThese', () => {
@@ -14729,6 +14820,16 @@ ${FD_CSS}
     nxOn('saveVersion:saved', () => {
       nxProgAfterSave();
     });
+    // a request ended: it can have made or changed a look or a block, which only the site says saved or not. What it last
+    // answered is stale; with "In progress" on it is asked again (an event, never a timer)
+    nxOn('reply:end', () => {
+      const G = NX.prog;
+      G.changed += 1;
+      G.stale = true;
+      if (!G.on) return;
+      clearTimeout(G.later);
+      G.later = setTimeout(nxProgAsk, 1500);
+    });
     // the switch, after the state: in a board's top bar and in the chip at full size (not on the design system's board, nor
     // on a board with no block)
     nxOn('where:switch', (m, at) => {
@@ -14744,8 +14845,12 @@ ${FD_CSS}
         };
       }
     });
-    // a note leaves at the next press
-    window.addEventListener('pointerdown', () => nxNoteOff(), true);
+    // a note leaves at the next press and at the next key (not at the key or the press that raised it)
+    for (const ty of ['pointerdown', 'keydown']) {
+      window.addEventListener(ty, () => {
+        if (NX.noteAt?.el && performance.now() - NX.noteAt.born > 80) nxNoteOff();
+      }, true);
+    }
     // for tests: the board's frames as their rows say them; a run as its card tells it; the requests that wait; what is not
     // saved; the panel's cards with the runs' among them; and a run stood in for, without the model (runTry)
     window.__slNext.board = () => ({
@@ -14766,7 +14871,7 @@ ${FD_CSS}
       const L = M.live ? nxRunLive(M) : null;
       const el = cardNodes.get(c.id)?.el || null;
       const said = nxRunSaid(c);
-      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, open: nxRunIsOpen(c), tag: nxWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxWords(l.html)), lists: nxRunLists(c), faults: nxRunFaults(M).map((x) => x.words), requests: nxRunAsked(M).map(nxWords), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
+      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, going: !!M.going, open: nxRunIsOpen(c), tag: nxWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxWords(l.html)), lists: nxRunLists(c), faults: nxRunFaults(M).map((x) => x.words), requests: nxRunAsked(M).map(nxWords), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
     };
     window.__slNext.waiting = () => NX.bd.wait.map((w) => ({ kind: w.kind, text: w.text }));
     window.__slNext.progress = (on) => {

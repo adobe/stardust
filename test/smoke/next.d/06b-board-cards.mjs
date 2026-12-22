@@ -39,7 +39,9 @@ export default async function boardCards({ browser, step: step0, before, watch, 
     const file = (kind, space) => path.join(state, `${kind}_u_127_0_0_1_${port}_blocks_${space}.json`);
     const threads = JSON.parse(await readFile(file('threads', PROG), 'utf8'));
     const np = JSON.parse(await readFile(file('threads', NEWPAGE), 'utf8'));
-    await writeFile(file('threads', PROG), JSON.stringify([...threads, ...np]));
+    // (and a run that still goes where the engine runs, started before the page is loaded: its mark is fresh, it has no set yet)
+    const going = { id: 't_going', kind: 'designer', selector: 'main', label: 'Variants of this page', title: 'Variants of this page', createdAt: new Date().toISOString(), variants: { setId: 'vs_going' }, engine: { conv: 1, sub: 1, done: false, at: new Date().toISOString() }, entries: [{ id: 'e_going0', author: 'designer', text: 'Two calmer ones', at: new Date().toISOString() }] };
+    await writeFile(file('threads', PROG), JSON.stringify([...threads, ...np, going]));
     const sets = JSON.parse(await readFile(file('variants', PROG), 'utf8'));
     for (const v of sets[0].variants) {
       if (v.slug !== 'short') continue;
@@ -420,6 +422,19 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       for (const words of ['And two bolder ones', 'And a calmer one']) {
         if (!/^It stopped: /.test(of(words)[0].last)) throw new Error(`the card of "${words}" does not say how it ended: ${j(of(words)[0])}`);
       }
+      // a request that waits when the page is loaded again is not lost and does not start by itself: it is in the list, held,
+      // with Send and its cross
+      await nx(p, 'runTry', 'start', 'A stand-in');
+      await p.evaluate(() => window.__slActOrAsk.act({ output: 'variants', text: 'Later, please' }));
+      await board(p, '/blocks?sl-variants', 5);
+      await panelOn(p);
+      const kept = await host(p)('.nx-bd-wait').evaluate((el) => ({ head: el.querySelector('.nx-bd-wait-h').textContent, rows: [...el.querySelectorAll('.nx-req')].map((x) => x.textContent), why: [...el.querySelectorAll('.nx-bd-wait-why')].map((x) => x.textContent), send: el.querySelectorAll('[data-send]').length })).catch(() => null);
+      if (j(kept) !== j({ head: 'Waiting: 1', rows: ['Later, please'], why: ['Asked before the page was loaded again.'], send: 1 }) || made.includes('Later, please')) throw new Error(`a waiting request after a reload: ${j({ kept, made })}`);
+      await host(p)('.nx-bd-wait [data-send="0"]').click();
+      await p.waitForFunction(() => !window.__slNext.waiting().length && !window.__slBoard.pages.state.running && window.__slNext.panel().cards.some((c) => c.kind === 'run' && window.__slNext.run(c.id).requests.includes('Later, please') && !window.__slNext.run(c.id).live), null, { timeout: T(30) }).catch(async () => {
+        throw new Error(`Send did not start the request that waited: ${j({ waiting: await nx(p, 'waiting'), made })}`);
+      });
+      if (made.filter((x) => x === 'Later, please').length !== 1 || await p.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith('sl:nx-wait:')))) throw new Error(`after Send: ${j(made)}`);
       const real = problems.filter((x) => !/Page variants need|no usage data key/.test(x));
       problems.length = 0;
       if (real.length) throw new Error(`problems: ${real.join('; ')}`);
@@ -650,6 +665,23 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       pn = await nx(p, 'panel');
       const bands = await p.evaluate(() => document.querySelectorAll('.sl-bd-node.sl-nx-unsaved, .sl-bd-node.sl-nx-saved, .sl-bd-node.sl-nx-review').length);
       if (off.frames.some((x) => x.mark) || bands || pn.sub !== 'Changes' || await host(p)('.nx-prog-list').count()) throw new Error(`the switch off: ${j({ marks: off.frames.map((x) => x.mark), bands, sub: pn.sub })}`);
+      // a run that still goes where the engine runs, started before this page was loaded: its card says so, and offers nothing
+      const far = await nx(p, 'run', 't_going');
+      await host(p)('.nx-card.nx-run').last().click();
+      await p.waitForTimeout(300);
+      const farText = await host(p)('.nx-card.nx-run.open').innerText();
+      if (!far?.going || far.live || far.action.words || !/^.*Still being made\. It was started before this page was loaded/s.test(farText) || /Worked/.test(farText) || await host(p)('.nx-card.nx-run.open .nx-btn').count()) throw new Error(`a run still going on the server: ${j({ far, farText })}`);
+      // a button of a frame's card pressed: Discard takes the draft off the board, as the frame's Delete does
+      const wide = 'variant:/blocks/variants/set-aaaaa1/wide-only';
+      await select(p, wide);
+      const before = await nx(p, 'run', 't_a');
+      if (!before.open || j(before.action.quiet) !== j(['Discard'])) throw new Error(`the draft's card before Discard: ${j(before.action)}`);
+      await host(p)('.nx-card.nx-run.open [data-nx-act="del"]').click();
+      await until(p, (id) => !window.__slBoard.nodes().some((n) => n.id === id), wide, 'Discard did not take the draft off the board');
+      await p.waitForTimeout(300);
+      const gone = await nx(p, 'run', 't_a');
+      const said = await host(p)('.toast').first().textContent().catch(() => '');
+      if (gone.frames.some((x) => x.id === wide) || gone.frames.length !== 2 || !/^Wide only is off the board\./.test(said)) throw new Error(`after Discard: ${j({ frames: gone.frames, said })}`);
       clean(problems, 'problems');
     });
 
@@ -670,6 +702,14 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await p.keyboard.press('l');
       await p.waitForTimeout(200);
       if ((await shut()) === was) throw new Error('the key L did not open or close the run panel');
+      // a second request while something is made is turned away in a toast, as today
+      await p.evaluate(async () => {
+        window.__slNpTry('start');
+        await window.__slActOrAsk.act({ output: 'variants', text: 'One more' });
+      });
+      const toast = await p.locator('#stardust-host .toast').first().textContent({ timeout: T(3) }).catch(() => '');
+      await p.evaluate(() => window.__slNpTry('end'));
+      if (toast !== 'Variants are being made: wait for them, or stop them.') throw new Error(`today's toast for a second request: ${j(toast)}`);
       clean(problems, 'problems with the switch off');
       // a phone, with the switch asked for: today's interface, today's board
       const ph = await tab({ space: PAGES, width: 480, height: 900 });
