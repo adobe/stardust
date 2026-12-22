@@ -167,6 +167,9 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       clean(off.problems, 'problems with the switch off');
       const { p, problems } = await tab({ space: PAGES });
       await board(p, '/blocks?sl-variants', 5);
+      // (what the step 5 file waits for as "the run started": a run told in this tab. Not true here, where none was started)
+      const told0 = await p.evaluate(() => ({ told: window.__slNext.run()?.from === 'told', lines: window.__slNext.run()?.lines.length || 0 }));
+      if (told0.told || !told0.lines) throw new Error(`on a board where no run was started, "a run told in this tab" reads ${j(told0)}`);
       // with the panel closed a frame selected opens nothing: its ring, its tag, its toolbar; the ask is about it
       await select(p, qf);
       let b = await nx(p, 'board');

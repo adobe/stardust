@@ -450,8 +450,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await q.locator('.opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
       // (the smoke's fake model makes no page variants: the run is asked of the server from the board, and ends in words there)
-      // (the run is told in its card since the boards' conversation; before it, in the run panel's log)
-      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0 || (window.__slNext.run?.()?.lines.length || 0) > 0, null, { timeout: T(15) }).catch(() => {
+      // (the run is told in its card since the boards' conversation: a run told in this tab, which only a run started here is.
+      // The board's seeded runs are told from their threads. Before that piece: a line in the run panel's log)
+      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0 || window.__slNext.run?.()?.from === 'told', null, { timeout: T(15) }).catch(() => {
         throw new Error('the run did not start on the board');
       });
       const run = sent.find((x) => x.body.includes('Two variants of this page for people in a hurry'));
