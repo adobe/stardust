@@ -46,30 +46,46 @@ const PATHS = /(?:^|[\s(])(\/[a-z0-9][a-z0-9/_-]*)/gi;
 const LINKS = /\bhttps?:\/\/[^\s<>"')]+/gi;
 // asking what to improve, rather than for a change (the define stage)
 const DEFINE = /\bwhat (?:should|could|can|would) (?:i|we|you) (?:improve|change|fix|do better|work on)\b|\bwhat to improve\b|\bwhat (?:could|can|should) be (?:better|improved)\b|\b(?:suggest|propose) (?:some |any )?(?:improvements?|changes|ideas)\b|\bwhere (?:are|do) (?:we|visitors|people) (?:lose|losing|drop|struggle)\b|\bopportunit(?:y|ies)\b|\bhow (?:can|could) (?:i|we) improve (?:this|the) page\b|\bwhat(?:'s| is) (?:not )?working\b|\bimprove (?:this|the) page\b(?!.*\b(?:by|with|so)\b)/i;
+// Words inside quotes (straight or curly, double or single, guillemets) are what the person points at: a heading's own words, a label,
+// content for the page. They are never what is asked: that is read from the words outside them. outside(t): the text with the words
+// inside each pair of quotes taken out and the pair left where it stood, so that no two words that were apart come together. An
+// apostrophe opens nothing (the block's, visitors', don't, '90s): a single quote opens where no letter stands before it and closes
+// where none follows; a quote that is not closed takes nothing out. A text that is nothing but quoted words is read whole: there is
+// nothing outside to read. (The quoted words stay in the request's text and its parts: they go on as content, as before.)
+// Read so only for a request that says it is to be (readInput's outsideQuotes: the new interface's requests, as the route tells them,
+// handlers.mjs ask/route). Any other request is read whole, quoted words and all, as it always was: its answer is the one of before.
+const SPANS = /["“][^"”]*["”]|«[^«»]*»|‹[^‹›]*›|‘[^‘’]*(?:’(?=[\p{L}\p{N}])[^‘’]*)*’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'(?=\S)[^'\n]*(?:'(?=[\p{L}\p{N}])[^'\n]*)*(?<=\S)'(?![\p{L}\p{N}])/gu;
+const whole = (t) => t;
+export const outside = (t) => { const s = String(t ?? ''); const o = s.replace(SPANS, (m) => `${m[0]}${m.at(-1)}`); return /[\p{L}\p{N}]/u.test(o) ? o : s; };
 const sentencesOf = (t) => String(t || '').replace(/\r/g, '').split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
 // a pasted table: three lines or more cut the same way (tabs, pipes, or commas)
 const tableOf = (t) => { const ls = String(t || '').split('\n').filter((l) => l.trim()); for (const sep of ['\t', '|', ',']) { const rows = ls.filter((l) => l.split(sep).length >= 3); if (rows.length >= 3) return rows.join('\n'); } return ''; };
 // two intents joined by "or" in one request ("calmer or more playful"), not a count ("one or two") nor a choice of words to keep
-const competingOf = (s) => { const m = /^(?:please\s+)?(?:make|let|give|go|have)\b(.*?)\b(\w[\w\s-]{1,40}?)\s+or\s+(?:a\s+|an\s+)?((?:more\s+|less\s+)?\w[\w\s-]{1,40}?)[.!?]?$/i.exec(s.trim());
-  if (!m || /\b(one|two|three|\d)\s+or\b/i.test(s) || VARIANTS.test(s)) return null; return [`${m[1]} ${m[2]}`.trim(), m[3].trim()].map((x) => x.replace(/^(it|the page|this)\s+/i, '').trim()); };
+const competingOf = (s, out = whole) => { const m = /^(?:please\s+)?(?:make|let|give|go|have)\b(.*?)\b(\w[\w\s-]{1,40}?)\s+or\s+(?:a\s+|an\s+)?((?:more\s+|less\s+)?\w[\w\s-]{1,40}?)[.!?]?$/i.exec(s.trim());
+  const w = out(s); if (!m || /\b(one|two|three|\d)\s+or\b/i.test(w) || VARIANTS.test(w)) return null; return [`${m[1]} ${m[2]}`.trim(), m[3].trim()].map((x) => x.replace(/^(it|the page|this)\s+/i, '').trim()); };
 
 // What the creator gave, read: { text, parts: { intent, findings: [], content, constraints }, signals: { n, variants, explore, newPage, path,
 // newBlock, system, question, competing, links, paths, table, files } }. refs: the files given, each { id, as: 'content' | 'evidence' }.
-export function readInput({ text = '', refs = [] } = {}) {
+// outsideQuotes: true reads what is asked outside the quoted words (above), and the input says so (outsideQuotes: true) for the rules
+// that read its words themselves; without it the input is the one of before, with no such field.
+export function readInput({ text = '', refs = [], outsideQuotes = false } = {}) {
   const t = clip(text, 4000).trim(); const table = tableOf(t); const body = table ? t.replace(table, ' ').trim() : t;
-  const parts = { intent: [], findings: [], content: [], constraints: [] };
-  for (const s of sentencesOf(body)) { if (CONSTRAINT.test(s) && !/^(make|change|add)\b/i.test(s)) parts.constraints.push(s); else if (FINDING.test(s) && !DOING.test(s)) parts.findings.push(s); else parts.intent.push(s); }
+  // (o: the request outside its quoted words, which every signal of what is asked reads; a sentence is a constraint or a finding by
+  // its words outside the quotes too. Paths, links, the table and the content are read from the whole. Without outsideQuotes, o is
+  // the request itself and every line below reads what it read before)
+  const out = outsideQuotes === true ? outside : whole; const o = out(t); const parts = { intent: [], findings: [], content: [], constraints: [] };
+  for (const s of sentencesOf(body)) { const w = out(s); if (CONSTRAINT.test(w) && !/^(make|change|add)\b/i.test(s)) parts.constraints.push(s); else if (FINDING.test(w) && !DOING.test(w)) parts.findings.push(s); else parts.intent.push(s); }
   const quoted = [...t.matchAll(QUOTED)].map((m) => m[1]); if (quoted.length) parts.content.push(...quoted.map((q) => `"${q}"`)); if (table) parts.content.push(table);
-  const first = sentencesOf(t)[0] || ''; const c = COUNT.exec(t); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
-  const pathFor = NEW_PAGE.test(t) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
-  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(t), explore: EXPLORE.test(t) && !c,
-    newPage: NEW_PAGE.test(t) && !/\bvariants? of (?:this|the) page\b/i.test(t), path: pathFor, newBlock: NEW_BLOCK.test(t), system: SYSTEM.test(t),
+  const first = out(sentencesOf(t)[0] || ''); const c = COUNT.exec(o); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
+  const pathFor = NEW_PAGE.test(o) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
+  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(o), explore: EXPLORE.test(o) && !c,
+    newPage: NEW_PAGE.test(o) && !/\bvariants? of (?:this|the) page\b/i.test(o), path: pathFor, newBlock: NEW_BLOCK.test(o), system: SYSTEM.test(o),
     question: (t.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
-    competing: sentencesOf(body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
-    define: DEFINE.test(t), dataOnly: !parts.intent.length && (parts.findings.length > 0 || !!table || files.filter((r) => r?.as !== 'content').length > 0),
+    competing: sentencesOf(body).map((s) => competingOf(s, out)).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
+    define: DEFINE.test(o), dataOnly: !parts.intent.length && (parts.findings.length > 0 || !!table || files.filter((r) => r?.as !== 'content').length > 0),
     paths: [...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, '')).filter((p) => p && p !== pathFor).slice(0, 6), table: !!table,
     files: { content: files.filter((r) => r?.as === 'content').length, evidence: files.filter((r) => r?.as !== 'content').length } };
-  return { text: t, parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals };
+  return { text: t, parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals, ...(out === outside ? { outsideQuotes: true } : {}) };
 }
 
 // ---------- a request for one of Stardust's own tools ----------
@@ -133,7 +149,7 @@ export const RULES = [
   { id: 'new-block', says: 'A new block asked for: made on its board.',
     when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true }) },
   { id: 'named-block', says: 'One of the site\'s blocks named, with words for every page that uses it: a change of that block, on its board.',
-    when: (i, s, c) => !!namedBlock(i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.text, c.blocks), named: true }) },
+    when: (i, s, c) => !!namedBlock(i.text, c.blocks, i.outsideQuotes), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.text, c.blocks, i.outsideQuotes), named: true }) },
   { id: 'board-block', says: 'On a block\'s board, a request is about that block (its looks, its directions).',
     when: (i, s) => s.where === 'board-block', then: (i, s) => act('block', i, s, { block: s.selected?.name || null }) },
   { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',
@@ -178,7 +194,8 @@ export function whichPart(part) { const list = [...part.many, ...(part.all ? [pa
 // an existing block of the site named ("the cards block", "the discover more block") with words for its every use ("everywhere", "on every
 // page", "wherever it is used", "all of them"): that block. ctx.blocks: the site's block names (its map). A new block is the rule above's
 const BLOCK_REACH = /\beverywhere\b|\b(?:on|across|in) (?:every|each|all(?: the)?) pages?\b|\ball (?:the )?pages\b|\bwherever (?:it(?:'s| is)|they(?:'re| are)) used\b|\b(?:every|each|all(?: the)?) (?:instances?|ones?|of them)\b|\bsite-?wide\b/i;
-export function namedBlock(text, blocks = []) { const t = String(text || ''); if (!BLOCK_REACH.test(t) || NEW_BLOCK.test(t)) return null;
+// (outsideQuotes: read outside the quoted words, where "everywhere" in a heading's own words is no reach; without it, the whole)
+export function namedBlock(text, blocks = [], outsideQuotes = false) { const t = outsideQuotes === true ? outside(text) : String(text || ''); if (!BLOCK_REACH.test(t) || NEW_BLOCK.test(t)) return null;
   for (const b of [...(blocks || [])].sort((x, y) => y.length - x.length)) { const words = b.replace(/-/g, '[ -]'); if (new RegExp(`\\b${words}\\s+blocks?\\b`, 'i').test(t)) return b; } return null; }
 
 // The decision for one input: the first rule that applies. answers: the creator's earlier answers by question key (memory), given as
@@ -198,7 +215,7 @@ export function decide(input, scope = {}, ctx = {}) {
 export const REMEMBERED = new Set(['explore']);
 function fromOption(o, input, scope, ctx, { rule, key, remembered, question }) {
   // (a page that could not be read: the one meant put in its place, or none; then the rules again)
-  if (o.again) { const text = o.fix ? input.text.split(o.fix.path).join(o.fix.to) : input.text; const again = decide(o.fix ? readInput({ text }) : input, scope, { ...ctx, unread: [], answer: null });
+  if (o.again) { const text = o.fix ? input.text.split(o.fix.path).join(o.fix.to) : input.text; const again = decide(o.fix ? readInput({ text, outsideQuotes: input.outsideQuotes }) : input, scope, { ...ctx, unread: [], answer: null });
     return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
   const a = o.act || { output: 'changed-page' }; const said = remembered ? `as you chose before ("${o.title}")` : '';
   const ins = a.intent ? { ...input, text: `${input.text} (The creator chose: ${a.intent}.)`, parts: { ...input.parts, intent: a.intent } } : input;

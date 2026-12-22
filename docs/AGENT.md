@@ -197,10 +197,11 @@ it too ("What could be better"). When nothing stands out in the page's findings 
 "What would you like better on this page?" (in today's interface the Ask bar opens with them); the board's usage data is waited for
 first, a while.
 
-With the new interface, at full size, the same rule opens the signals where the creator stands: the marks on the page and the signals
-in the panel. Nothing is loaded and the view does not move. “As it is used” on the toolbar (D) opens the same. When nothing stands
-out in the page's findings, the panel says so and the ask is ready for what the creator wants better. On the page's board the
-Usage data panel still answers, until the signals reach the boards.
+With the new interface the same rule opens the signals where the creator stands: at full size the marks on the page and the signals
+in the panel, on the page's board the panel only. Nothing is loaded and the view does not move. “As it is used” on the toolbar (D)
+opens the same, and on a block's board the block's signals. When nothing stands out in the page's findings, the panel says so and
+the ask is ready for what the creator wants better. Never in front of a clear request; not in a comment or on a block's board.
+With the new interface a page's board builds no Usage data panel.
 
 ## The entry points
 

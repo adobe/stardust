@@ -23,6 +23,15 @@ In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and 
   return the value from before a write for up to a minute, and two changes at once can lose one.
   Anyone signed in may change a draft; pushing it to the site's repository needs GitHub access (`MEMORY.md`, "The site's memory").
 - **Alternatives** are sibling drafts: a copy of one (`from` it), changed on its own.
+- **Designs** (the new interface): designs are drafts with a name, side by side: a copy of one (`from` it), changed on its own.
+  They stand on the site's Redesign view (the site's address with `sl-root=redesign`), each drawn on the home page with its own
+  CSS beside the page as found; a press on one chooses it, and the chosen design is the one a request about the design system
+  goes to from a page (the browser's “project open”, kept in this browser alone: nothing on the server says it). A design is
+  renamed on its card (`design/draft/rename`; a name is plain words, 40 characters, with no `* / { } @ ; < > \`: the server
+  cleans it where it is taken, writes no name into a draft's CSS, and cleans the stored name again where a push writes it
+  into a comment of the site's stylesheets), copied by “Make another from this” (`design/draft/new { from }`,
+  named “name 2”) and removed by Delete, asked twice (`design/draft/remove`). Each of these reads `design/drafts` first and
+  stops when the design is no longer what the screen shows. A design is made one at a time.
 - **Versions**: every change is a version (who, when, what it changed); all are kept in the database (the list shows the last 30), and any of
   those can be brought back (as a new version). Without a database, the last 30.
 - **Decisions become the system**: what is agreed is written into the draft itself, never into a list of preferences. One change, or several
@@ -41,7 +50,10 @@ In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and 
   `:root`, then the stylesheets it adds. A page or block drawn with the draft gets that CSS after its own.
 
 Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, versions), `design/draft/new { name, from?, empty? }`,
-`design/draft/change`, `design/draft/restore { id, version }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
+`design/draft/change`, `design/draft/restore { id, version, base? }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
+`base` is the draft's version as the caller saw it. When it is given and the draft is at another version, nothing is written and the
+answer is 409 with `{ error, version }`, the draft's version, for the caller to read the draft and ask again. Without it the route is
+as it was.
 
 ## The board
 
@@ -234,7 +246,10 @@ any draft; the site's documents are never written.
 
 When the draft is right, someone with GitHub access to the site pushes it (`packages/server/src/push.mjs`, `site-write.mjs` `writeDesign`,
 the routes `design/draft/push/plan`, `design/draft/pushed` and `design/draft/prompt`): from the Design system dialog ("Push to a design
-branch") or the project's board (the system node's tool).
+branch") or the project's board (the system node's tool). The plan takes an optional `base`, the draft's version as the caller saw it
+(`design/draft/push/plan { id, base? }`): when the draft is at another version nothing is planned, so nothing is written, and the
+answer is 409 with `{ error, version }`. Without it the plan is of the draft as it is. `design/draft/pushed`, the record of a push
+already written, takes none.
 
 With the new interface the act is named for what it does, "Save for the developers", on the design's card and on the system's selection
 toolbar. What is written, where and how do not change: it is the same plan, the same save card, the same write and the same record. The

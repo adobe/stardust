@@ -15,7 +15,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
-import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS } from '../src/draft.mjs';
+import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS, designName } from '../src/draft.mjs';
 import { inventoryOf } from '../src/design-inventory.mjs';
 import { sayOn, sayText } from '../src/handlers.mjs';
 import { makeCtx, post, quiet } from './helpers.mjs';
@@ -117,8 +117,29 @@ describe('a token\'s value before', () => {
     assert.equal('value' in applyChange({ ...FILES }, {}, { rule: 'Cards are flat' }), false, 'only a token has a value before and after');
     const twice = await changeDraft(d, [{ token: 'radius.card', value: '8px' }, { token: 'radius.card', value: '12px' }]); assert.deepEqual(twice.values, [{ token: 'radius.card', name: 'card', from: '4px', to: '12px' }], 'a token set twice in one request: once, from where it started to where it ended');
     const odd = { ...FILES, 'tokens/tokens.json': JSON.stringify({ color: { brand: { $value: '<b>red</b>\u202e' }, pair: { $value: { a: 1 } } } }) };
-    assert.deepEqual(applyChange(odd, {}, { token: 'color.brand', value: '#a30000' }).value.from, 'b red /b', 'what a card draws is one plain line'); assert.equal(applyChange(odd, {}, { token: 'color.pair', value: '1' }).value.from, '{"a":1}');
+    assert.deepEqual(applyChange(odd, {}, { token: 'color.brand', value: '#a30000' }).value.from, 'b red /b', 'what a card draws is one plain line'); assert.equal(applyChange(odd, {}, { token: 'color.pair', value: '1' }).value.from, '1', 'an object is said by its parts, never as JSON (the test below)');
     const many = await changeDraft(d, Array.from({ length: 14 }, (_, i) => ({ token: `scale.s${i}`, value: `${i}px`, type: 'dimension' }))); assert.equal(many.values.length, 12, '12 at most'); assert.equal(many.said.length, 14); });
+  // a token whose value is an object (the newer form of design tokens: a colour with its colour space and its hex, a size with its
+  // unit, a shadow or a type style in parts) is said as a value a person reads, the way the tokens' reader gives it: never its record
+  test('a token whose value is an object: its hex, its number and unit, its parts in a row; never JSON', async () => {
+    const tokens = { color: { $type: 'color', plum: { $value: { colorSpace: 'srgb', components: [0.38, 0.07, 0.42], alpha: 1, hex: '#61126b' } }, bare: { $value: { colorSpace: 'srgb', components: [0.38, 0.07, 0.42] } }, ink: { $value: '{color.plum}' } },
+      space: { gap: { $type: 'dimension', $value: { value: 1.5, unit: 'rem' } } }, font: { body: { $type: 'fontFamily', $value: ['Source Sans', 'sans-serif'] } },
+      shadow: { card: { $type: 'shadow', $value: { color: { colorSpace: 'srgb', hex: '#00000033' }, offsetX: { value: 0, unit: 'px' }, offsetY: { value: 4, unit: 'px' }, blur: '12px', spread: null } } },
+      type: { title: { $type: 'typography', $value: { fontFamily: ['Source Serif', 'serif'], fontSize: '32px', fontWeight: 700, lineHeight: 1.2 } } },
+      odd: { hex: { $value: { hex: { a: 1 } } }, deep: { $value: { a: { b: { c: { d: { e: { f: 1 } } } } } } }, none: { $value: {} }, mark: { $value: { note: '<b>x</b>\u202e', list: [{ k: 'v' }] } } } };
+    const files = () => ({ ...FILES, 'tokens/tokens.json': JSON.stringify(tokens) }); const from = (token) => applyChange(files(), {}, { token, value: '#0a7d5a' }).value.from;
+    assert.equal(from('color.plum'), '#61126b'); assert.equal(from('space.gap'), '1.5rem'); assert.equal(from('font.body'), 'Source Sans, sans-serif');
+    assert.equal(from('shadow.card'), '#00000033 0px 4px 12px'); assert.equal(from('type.title'), 'Source Serif, serif 32px 700 1.2'); assert.equal(from('color.bare'), 'srgb 0.38, 0.07, 0.42');
+    // (a value that is plain already is said as it was: a reference stays the reference written)
+    assert.equal(from('color.ink'), '{color.plum}');
+    for (const t of ['color.plum', 'color.bare', 'space.gap', 'font.body', 'shadow.card', 'type.title', 'odd.hex', 'odd.deep', 'odd.none', 'odd.mark']) { const v = from(t); assert.equal(typeof v, 'string', t); assert.doesNotMatch(v, /[{}"<>\u202e]|\[object/, `${t}: ${v}`); assert.ok(v.length <= 120, t); }
+    assert.deepEqual(['odd.hex', 'odd.deep', 'odd.none', 'odd.mark'].map(from), ['1', '…', '', 'b x /b v'], 'a value no form fits is still one plain line, cut where it nests too deep');
+    // the card's line, whole: what the change says and what the request's say keeps
+    const d = await newDraft({ site: 'acme/web', name: 'Greener', files: files(), by: 'Ana' }); const r = await changeDraft(d, [{ token: 'color.plum', value: '#0a7d5a' }], { by: 'Ana' });
+    assert.deepEqual(r.values, [{ token: 'color.plum', name: 'plum', from: '#61126b', to: '#0a7d5a' }]);
+    // what the CSS is given of such a value is what it was (the reader's own answer, which the line now shares)
+    const { cssValueOf, tokensOf } = await import('../src/design-pack.mjs'); assert.equal(cssValueOf({ a: 1 }), '{"a":1}'); assert.equal(cssValueOf([{ a: 1 }, '2px', ['x', { b: 2 }]]), '{"a":1}, 2px, x, {"b":2}');
+    assert.equal(tokensOf(tokens).find((t) => t.path === 'shadow.card').value, JSON.stringify(tokens.shadow.card.$value)); assert.equal(tokensOf(tokens).find((t) => t.path === 'color.plum').value, '#61126b'); });
 });
 
 describe('the answer kept with its version (design/draft/says)', () => {
@@ -220,3 +241,69 @@ describe('the answer kept with its version (design/draft/says)', () => {
     assert.deepEqual([sayOn(null), sayOn('Red'), sayOn({}), sayOn({ path: 'color.brand' })], [null, null, null, null]); assert.deepEqual(sayOn({ name: `<script>x</script>${'n'.repeat(200)}` }).name.length, 80); assert.equal(sayText(`a\n\u202eb ${'x'.repeat(400)}`).length, 300); });
 });
 
+// design/draft/restore takes the version the caller saw (base, optional): a change made by someone else between the caller's read of
+// the draft and its restore is not undone unseen. Given and not the draft's version: 409 with the draft's version, nothing written.
+// Not given (the overlays of before, and today's interface): the route as it was.
+describe('a version brought back on the draft the caller saw (design/draft/restore with base)', () => {
+  const URL = 'https://main--web--acme.aem.page/about'; const call = (ctx, route, body = {}) => post(ctx, route, { url: URL, ...body });
+  // (two drafts made the same way differ by their ids and their times only)
+  const less = (b) => JSON.stringify(b).replace(/"(id|at)":"[^"]*"/g, '"$1":""');
+  // a draft at version 2, as a tab shows it
+  const start = async (db) => { const ctx = db ? { ...makeCtx({}), db: nodeDb(':memory:') } : makeCtx({}); await call(ctx, 'design/upload', { files: FILES }); const id = (await call(ctx, 'design/draft/new', { name: 'Warmer' })).body.draft.id;
+    await call(ctx, 'design/draft/change', { id, changes: [{ token: 'color.brand', value: '#a30000' }] }); return { ctx, id }; };
+  const SAID = (n) => ({ error: `The draft has changed since you saw it: it is at version ${n}.`, version: n });
+  for (const db of [false, true]) test(`${db ? 'in the memory database' : 'in the store'}: a base that is not the draft's version is refused with the draft's version, and nothing is written`, async () => {
+    const { ctx, id } = await start(db);
+    // someone else changes the draft after this tab read it at version 2
+    await call(ctx, 'design/draft/change', { id, changes: [{ token: 'color.ink', value: '#222222' }] }); const before = (await call(ctx, 'design/draft', { id })).body; const says = (await call(ctx, 'design/draft/says', { id })).body.says.length;
+    const no = await call(ctx, 'design/draft/restore', { id, version: 1, base: 2 }); assert.equal(no.status, 409); assert.deepEqual(no.body, SAID(3));
+    const after = (await call(ctx, 'design/draft', { id })).body; assert.deepEqual(after, before, 'the draft is as it was: the other person\'s change stands'); assert.equal(JSON.parse(after.files['tokens/tokens.json']).color.ink.$value, '#222222');
+    assert.deepEqual(after.versions.map((v) => v.n), [3, 2, 1]); assert.equal((await call(ctx, 'design/draft/says', { id })).body.says.length, says);
+    // the caller reads the draft, sees version 3, and presses again: made
+    const yes = await call(ctx, 'design/draft/restore', { id, version: 1, base: 3 }); assert.equal(yes.status, 200); assert.deepEqual([yes.body.draft.version, yes.body.versions[0].note], [4, 'version 1 brought back']);
+    // what is given and is no version of the draft is not its version either: refused the same way (digits are read as their number)
+    for (const base of ['abc', '', 0, -1, 3, 4.5, [4], true, {}, '4.0', ' 4', '0x4']) { const r = await call(ctx, 'design/draft/restore', { id, version: 1, base }); assert.equal(r.status, 409, JSON.stringify(base)); assert.deepEqual(r.body, SAID(4), JSON.stringify(base)); }
+    assert.equal((await call(ctx, 'design/draft', { id })).body.draft.version, 4); assert.equal((await call(ctx, 'design/draft/restore', { id, version: 2, base: '4' })).body.draft.version, 5);
+    // the refusals of before keep their place and their words: the base is asked only of a draft there is, and before the version
+    assert.deepEqual([(await call(ctx, 'design/draft/restore', { id: 'ds_nosuchdraft', version: 1, base: 1 })).status, (await call(ctx, 'design/draft/restore', { id: 'ds_nosuchdraft', version: 1, base: 1 })).body], [404, { error: 'No such draft.' }]);
+    assert.deepEqual((await call(ctx, 'design/draft/restore', { id, version: 99, base: 5 })).body, { error: 'No such version.' }); assert.deepEqual((await call(ctx, 'design/draft/restore', { id, version: 99, base: 2 })).body, SAID(5));
+    // two presses on the same version seen: one is made, the other is told
+    const both = await Promise.all([call(ctx, 'design/draft/restore', { id, version: 1, base: 5 }), call(ctx, 'design/draft/restore', { id, version: 2, base: 5 })]);
+    if (db) { assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]); assert.deepEqual(both.find((r) => r.status === 409).body, SAID(6)); assert.equal((await call(ctx, 'design/draft', { id })).body.draft.version, 6); } });
+  for (const db of [false, true]) test(`${db ? 'in the memory database' : 'in the store'}: with no base the route is the one of before, and the right base answers the same`, async () => {
+    const a = await start(db); const b = await start(db); const c = await start(db);
+    const none = await call(a.ctx, 'design/draft/restore', { id: a.id, version: 1 }); const right = await call(b.ctx, 'design/draft/restore', { id: b.id, version: 1, base: 2 }); const nul = await call(c.ctx, 'design/draft/restore', { id: c.id, version: 1, base: null });
+    assert.deepEqual([none.status, right.status, nul.status], [200, 200, 200]); assert.deepEqual(Object.keys(none.body), ['draft', 'files', 'css', 'cssText', 'versions'], 'the answer\'s fields are the ones of before, no other');
+    assert.equal(less(right.body), less(none.body)); assert.equal(less(nul.body), less(none.body)); assert.doesNotMatch(JSON.stringify(none.body), /"base":\d|"version":3,"error"|changed since/);
+    // with no base a restore is made on a draft that moved on, as before (nothing is refused that was not)
+    await call(a.ctx, 'design/draft/change', { id: a.id, changes: [{ token: 'color.ink', value: '#222222' }] }); const moved = await call(a.ctx, 'design/draft/restore', { id: a.id, version: 2 }); assert.deepEqual([moved.status, moved.body.draft.version], [200, 5]); });
+});
+
+// A design's name is a person's or a model's words. It was written into the CSS every frame and page is given, in a comment: a name
+// with "*/" ended the comment and what followed was CSS (it hid a page, loaded a sheet from another host round cleanCss, and went to the
+// site's stylesheet with a push). Now a name is plain words where it is taken, and the draft's CSS names no design at all
+describe('a design\'s name never becomes CSS', () => {
+  const HIDE = 'x */ body{display:none} /*'; const IMPORT = '*/@import url(//127.0.0.1:7541/x);/*'; const URL_ = '*/*{background:url(//localhost:7541/p)}/*'; const ROOT = ':root { x';
+  const NAMES = [HIDE, IMPORT, URL_, ROOT, 'style comments like /* this */', 'a\u202eb\u0007c', '<img src=x onerror=alert(1)>', 'back\\slash'];
+  test('the cleaner: plain words, 40 characters, nothing that ends a comment, starts a rule or a tag, or loads', () => {
+    for (const n of NAMES) { const c = designName(n); assert.doesNotMatch(c, /[*/{}@;<>\\\u0000-\u001f\u007f-\u009f\u202a-\u202e]/, `${n} → ${c}`); assert.ok(c.length <= 40); }
+    assert.equal(designName(HIDE), 'x bodydisplay:none'); assert.equal(designName('  Warmer\n and calmer '), 'Warmer and calmer'); assert.equal(designName('*/{};@'), '');
+    assert.equal(designName('Calm & blue, 2nd (the "quiet" one)'), 'Calm & blue, 2nd (the "quiet" one)'); assert.equal(designName('a'.repeat(60)).length, 40);
+  });
+  test('a new draft and a rename keep the clean name; a name with nothing left gets today\'s default, or is refused', async () => {
+    assert.equal((await newDraft({ site: 's', name: HIDE, files: null, base: { from: 'empty' } })).name, 'x bodydisplay:none');
+    assert.equal((await newDraft({ site: 's', name: '*/{}', files: null, base: { from: 'empty' } })).name, 'A new direction');
+    const ctx = makeCtx(); const handler = createHandler(); const url = 'https://main--web--acme.aem.page/';
+    const call = (route, body) => handler({ method: 'POST', route, query: {}, body: { url, ...body } }, ctx);
+    const a = await call('design/draft/new', { name: IMPORT, empty: true }); assert.equal(a.status, 200); assert.equal(a.body.draft.name, 'import url(127.0.0.1:7541x)');
+    const r = await call('design/draft/rename', { id: a.body.draft.id, name: HIDE }); assert.equal(r.body.draft.name, 'x bodydisplay:none');
+    assert.equal((await call('design/draft/rename', { id: a.body.draft.id, name: '*/ @;' })).status, 400);
+    assert.doesNotMatch((await call('design/draft', { id: a.body.draft.id })).body.cssText, /bodydisplay|import/);
+  });
+  test('the CSS a frame is given is the same bytes whatever the name, also for a name stored dirty before this', async () => {
+    const clean = await newDraft({ site: 'acme/web', name: 'A harmless name of the same len', files: null, base: { from: 'empty' } });
+    const made = (await changeDraft(clean, [{ token: 'color.brand', value: '#c00000', type: 'color' }, { css: 'styles/styles.css', text: 'h1 { color: var(--color-brand); }' }], { by: 'Ana', note: 'x' })).draft;
+    const want = draftCss(made); assert.match(want, /^\/\* version 2 \(Stardust Live, a draft design system\) \*\/\n\n:root \{/);
+    for (const n of NAMES) { const css = draftCss({ ...made, name: n }); assert.equal(css, want, n); assert.equal(css.split('*/').length, want.split('*/').length); }
+  });
+});

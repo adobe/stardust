@@ -320,7 +320,8 @@ export default async function patchChecks({ page, browser, $, step, tags, open, 
     const part = '.features article:nth-of-type(3) h2';
     await snap('s0');
     await page.evaluate((q) => window.__slTextEdit(document.querySelector(q), 'Yours, to take anywhere'), part);
-    await page.waitForFunction((q) => document.querySelector(q).innerHTML === 'Yours, to take anywhere', part, { timeout: T(15) }).catch(() => { throw new Error('the words typed in place did not come on the page'); });
+    // (with the switch on the typed words stay in sight while their comment is made: the change is on a moment after them)
+    await page.waitForFunction((q) => document.querySelector(q).innerHTML === 'Yours, to take anywhere' && !!window.__slTuners().proposalId, part, { timeout: T(15) }).catch(() => { throw new Error('the words typed in place did not come on the page with their change'); });
     const t = await tuned();
     if (!t.proposalId || !/^pt/.test(t.proposalId) || t.open !== t.threadId) throw new Error(`the words' comment and change: ${JSON.stringify(t).slice(0, 300)}`);
     await stored(t.proposalId, 'the words typed in place');
@@ -399,7 +400,7 @@ export default async function patchChecks({ page, browser, $, step, tags, open, 
     await snap('s0');
     const part = '.features article:nth-of-type(2) h2';
     await page.evaluate((q) => window.__slTextEdit(document.querySelector(q), 'Quiet, always'), part);
-    await page.waitForFunction((q) => document.querySelector(q).innerHTML === 'Quiet, always', part, { timeout: T(15) }).catch(() => { throw new Error('the words typed in place did not come on the page'); });
+    await page.waitForFunction((q) => document.querySelector(q).innerHTML === 'Quiet, always' && !!window.__slTuners().proposalId, part, { timeout: T(15) }).catch(() => { throw new Error('the words typed in place did not come on the page with their change'); });
     const t = await tuned();
     await stored(t.proposalId, 'the change of the version');
     await snap('s1');

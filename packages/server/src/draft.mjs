@@ -17,7 +17,7 @@
 //   draft   { id, site, name, from, base: { sha, from }, files: { 'DESIGN.md', 'tokens/tokens.json', 'components/<block>.json', … }, css: { path:
 //           text }, version, at, by, versions: [{ n, at, by, note, files, css }] }; kept in the memory database, else the store (draftStore below)
 // Plain JavaScript: kept by the server (handlers.mjs design/draft*), drawn by the overlay with draftCss.
-import { uploadOf, parsePack } from './design-pack.mjs';
+import { uploadOf, parsePack, cssValueOf } from './design-pack.mjs';
 import { rulesMd, rulesOf } from './site-write.mjs';
 import { cleanCss } from './change-checks.mjs';
 import { pageTypesForContext } from './pagetypes.mjs';
@@ -27,21 +27,30 @@ import { groupOf, mergeOverrides } from './design-inventory.mjs';
 export const draftsKey = (site) => `designdrafts:${site}`;
 export const draftKey = (site, id) => `designdraft:${site}:${id}`;
 export const DRAFT_ID = /^ds_[a-z0-9]{6,40}$/;
-const VERSIONS = 30; const NAME = 80;
+const VERSIONS = 30; const NAME = 40;
+// A design's name is plain words: what could end a comment, start a rule or a tag, or load something is left out (* / { } @ ; < > \),
+// with control and direction characters, and it is cut at 40. Used where a name is taken (a new draft, a rename, a model's direction) and
+// again wherever a name is written into CSS: a name stored before this is not trusted. '' when nothing is left
+export const designName = (s, n = NAME) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/[*/{}@;<>\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 const line = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 export const draftId = () => `ds_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 // the stylesheets a draft may add: the site's own (styles/), a block's (blocks/<name>/<name>.css), nothing that runs
 const CSS_PATH = /^(styles\/[a-z0-9-]{1,40}\.css|blocks\/([a-z0-9-]{1,60})\/\2\.css)$/;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // a token's value as one plain line (what a card draws): no control or direction character, no angle bracket, 120 characters
-const valueLine = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+// (a value that is an object, the newer form of design tokens, is said as the tokens' reader gives it: a colour's hex, a size's number
+// and unit, a list's items. One of no form the reader knows (a shadow, a type style, a colour with no hex) is said by its parts in
+// their order, each read the same way: never its record as JSON, which no person reads)
+const partsLine = (v, deep) => (deep > 3 ? '…' : Object.values(v).map((x) => readable(x, deep + 1)).filter(Boolean).join(' '));
+const readable = (v, deep = 0) => { const r = v && typeof v === 'object' ? cssValueOf(v, (y) => partsLine(y, deep)) : v; return r && typeof r === 'object' ? partsLine(r, deep) : String(r ?? ''); };
+const valueLine = (v) => (v && typeof v === 'object' ? readable(v) : String(v ?? '')).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 // an empty system to start from when the site has none yet
 export const EMPTY = Object.freeze({ 'DESIGN.md': '---\nname: A new direction\n---\n\n# Design System\n\n## Overview\n\n## Colors\n\n## Typography\n\n## Do\'s and Don\'ts\n', 'tokens/tokens.json': '{}\n' });
 
 // a new draft from a design/ folder's files (the site's, as Stardust reads it; another draft's, for an alternative; or the empty one)
 export async function newDraft({ site, name, files, from = null, base = null, by = '', at = new Date().toISOString() }) {
   const got = await uploadOf(files && Object.keys(files).length ? files : EMPTY); if (got.error) return got;
-  const d = { id: draftId(), site, name: line(name, NAME) || 'A new direction', ...(from ? { from } : {}), base: base || { sha: got.sha.slice(0, 12), from: 'files' }, files: got.files, css: {}, version: 1, at, by: line(by, 80) };
+  const d = { id: draftId(), site, name: designName(name) || 'A new direction', ...(from ? { from } : {}), base: base || { sha: got.sha.slice(0, 12), from: 'files' }, files: got.files, css: {}, version: 1, at, by: line(by, 80) };
   d.versions = [{ n: 1, at, by: d.by, note: from ? 'an alternative, copied' : `started from ${base?.from === 'site' ? 'the site\'s design system' : base?.from === 'empty' ? 'nothing' : 'its files'}`, files: clone(d.files), css: {} }];
   return d;
 }
@@ -121,7 +130,8 @@ export function restoreDraft(d, n, { by = '', at = new Date().toISOString() } = 
 // its tokens as the custom properties the site's CSS reads (their own names, from the pack), on :root; then the stylesheets it adds
 export function draftCss(d) {
   const pack = parsePack(new Map(Object.entries(d.files || {})), ''); const vars = pack.tokens.filter((t) => t.css && t.value !== '' && !/[;{}<>]/.test(t.value)).map((t) => `  ${t.css}: ${t.value};`);
-  return [`/* ${d.name}, version ${d.version} (Stardust Live, a draft design system) */`, vars.length ? `:root {\n${vars.join('\n')}\n}` : '',
+  // (the head names no design: a name is a person's or a model's words, and has no place in CSS that every frame and page is given)
+  return [`/* version ${Number(d.version) || 1} (Stardust Live, a draft design system) */`, vars.length ? `:root {\n${vars.join('\n')}\n}` : '',
     ...Object.entries(d.css || {}).sort(([a], [b]) => a.localeCompare(b)).map(([p, t]) => `/* ${p} */\n${t.trim()}`)].filter(Boolean).join('\n\n');
 }
 // what a draft holds, in numbers (the list, the node's label)
