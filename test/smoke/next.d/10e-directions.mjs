@@ -24,6 +24,7 @@ const ASKS = 'Three designs for the whole site: warmer, more editorial';
 const NAMES = ['Warm paper', 'Quiet ink', 'Bright signal'];
 const COLOURS = ['#b5651d', '#22303f', '#e4002b'];
 const RATE = 'That is 60 requests to the model in an hour, the most one person can make: the next is free in 12 minutes.';
+const DAY = 'Stardust has used its model budget for today, for everyone: it is free again at midnight UTC, in 3 hours.';
 
 export default async function directions({ browser, step, before, watch, up, API, OUT, T }) {
   const port = Number(new URL(API).port) + 13;
@@ -58,19 +59,23 @@ export default async function directions({ browser, step, before, watch, up, API
     const p = await ctx.newPage();
     const problems = watch(p, MINE);
     const sent = [];
-    const X = { hold: 0, refuse: null, answer: null, going: 0, most: 0 };
+    const X = { hold: 0, refuse: null, refuseLook: false, answer: null, going: 0, most: 0 };
     await p.route(`${MINE}/api/design/**`, async (rt) => {
       const raw = rt.request().postData() || '{}';
       const body = JSON.parse(raw);
       const route = new URL(rt.request().url()).pathname.slice(5);
       sent.push({ route, body, raw });
       const own = route === 'design/draft/ask' && !body.checked;
+      // (a round of a design's measure, refused with the hour's words)
+      if (route === 'design/draft/ask' && body.checked && X.refuseLook) return rt.fulfill({ status: 429, contentType: 'application/json', body: j({ error: RATE, code: 'rate' }) });
       if (!own) return rt.continue();
       if (X.answer) {
         const a = X.answer(body);
         if (a) return rt.fulfill({ status: 200, contentType: 'application/json', body: j(a) });
       }
-      if (X.refuse && X.refuse(body)) return rt.fulfill({ status: 429, contentType: 'application/json', body: j({ error: RATE, code: 'rate' }) });
+      const no = X.refuse ? X.refuse(body) : null;
+      if (no === 'day-cap') return rt.fulfill({ status: 503, contentType: 'application/json', body: j({ error: DAY, code: 'day-cap' }) });
+      if (no) return rt.fulfill({ status: 429, contentType: 'application/json', body: j({ error: RATE, code: 'rate' }) });
       if (!X.hold) return rt.continue();
       X.going += 1;
       X.most = Math.max(X.most, X.going);
@@ -82,7 +87,7 @@ export default async function directions({ browser, step, before, watch, up, API
     return { p, problems, sent, X };
   };
   const clean = (problems, what) => {
-    const real = problems.filter((x) => !/no usage data key|API 429 on design\/draft\/ask/.test(x));
+    const real = problems.filter((x) => !/no usage data key|API (429|503) on design\/draft\/ask/.test(x));
     problems.length = 0;
     if (real.length) throw new Error(`${what}: ${real.join('; ')}`);
   };
@@ -109,6 +114,16 @@ export default async function directions({ browser, step, before, watch, up, API
   };
   const brand = (css) => (/--color-brand:\s*([^;]+);/.exec(css || '') || [])[1] || '';
   const site = (p) => p.locator('.sl-bd-node[data-node="asis:site"] > .box');
+  // the site's menu's button: the navigator's head (the navigator opened first when it is shut)
+  const menuButton = async (p) => {
+    if (await p.locator('.nx-nav.shut').count()) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+    return p.locator('.nx-nav .nx-site-pick');
+  };
+  // a design chosen by a press on its frame (an address chooses none)
+  const choose = async (p, id) => {
+    await p.locator(`.sl-bd-node[data-node="design:${id}"] > .box`).click();
+    await until(p, (a) => window.__slNext.designs().chosen === a && !window.__slNext.designs().choosing, id, 'the design was not chosen');
+  };
   const newest = async (p) => (await dir(p)).cards.at(-1);
   // a request through the tests' hook (as a request typed in the ask reaches the design system), ended
   const ask = async (p, words) => {
@@ -119,6 +134,11 @@ export default async function directions({ browser, step, before, watch, up, API
     await until(p, () => !window.__slNext.system().busy, null, 'the request did not end');
   };
   const go = (p) => host(p)('.nx-card.nx-dir.open [data-nx-dir="go"]');
+  // the button's own press (a press counts half a second after the one before it: it is waited for)
+  const press = async (p) => {
+    await until(p, () => window.__slNext.directions().ready, null, 'a press is never taken');
+    await go(p).click();
+  };
   // the panel open, and in it the newest card of directions open
   const openCard = async (p) => {
     if (!(await p.evaluate(() => window.__slNext.panel().open))) await host(p)('.nx-bar [data-n="changes"]').click();
@@ -139,10 +159,12 @@ export default async function directions({ browser, step, before, watch, up, API
 
     await step('open is sent only by a request that asks for several designs with nothing selected: its answer is a card that says what a press makes and uses, and nothing is made', async () => {
       await view(p, 1, A);
-      // any other request: no open
+      await choose(p, A);
+      await site(p).click();
+      // any other request: no open; nor words that hold a count and "designs" or "directions" and ask for no design of the site
       let from = sent.length;
-      await ask(p, 'a deeper red');
-      if (asksOf(sent, from).some((x) => 'open' in x.body) || !asksOf(sent, from).length) throw new Error(`a request for one change: ${j(asksOf(sent, from).map((x) => Object.keys(x.body)))}`);
+      for (const words of ['a deeper red', 'use different button designs on mobile', 'the arrows point in two directions, fix that', 'make it 3 designs', 'a warmer, more editorial site']) await ask(p, words);
+      if (asksOf(sent, from).some((x) => 'open' in x.body) || asksOf(sent, from).filter((x) => !x.body.checked).length !== 5 || (await dir(p)).cards.length) throw new Error(`requests that ask for no designs: ${j(asksOf(sent, from).map((x) => Object.keys(x.body)))}`);
       // the same words with a design selected: a request to that design, no open
       await p.locator(`.sl-bd-node[data-node="design:${A}"] > .box`).click();
       await until(p, (a) => window.__slNext.designs().chosen === a && !window.__slNext.designs().choosing, A, 'the design was not chosen');
@@ -153,7 +175,10 @@ export default async function directions({ browser, step, before, watch, up, API
       await site(p).click();
       const kept = await drafts();
       from = sent.length;
-      await ask(p, ASKS);
+      // (typed in the ask and sent by its own Enter, as a person sends it)
+      await host(p)('.nx-ask textarea').fill(ASKS);
+      await host(p)('.nx-ask textarea').press('Enter');
+      await until(p, () => window.__slNext.directions().cards.length === 1 && !window.__slNext.system().busy, null, 'the request typed in the ask was not answered with directions');
       const calls = asksOf(sent, from);
       if (calls.length !== 1 || calls[0].body.open !== true || calls[0].body.id !== A) throw new Error(`the request for several designs: ${j(calls.map((x) => [x.body.id, x.body.open, !!x.body.checked]))}`);
       const c = await newest(p);
@@ -177,8 +202,14 @@ export default async function directions({ browser, step, before, watch, up, API
       });
       if (byCode || sent.slice(from).length) throw new Error(`a press made by code: ${j(sent.slice(from).map((x) => x.route))}`);
       await view(p, 1, A);
+      await openCard(p);
+      await until(p, () => window.__slNext.directions().cards.at(-1).checked, null, 'the kept card was not checked against the designs');
       const c = await newest(p);
-      if (!c || c.state !== 'offer' || c.rows.some((r) => r.state !== 'idle') || (await dir(p)).running) throw new Error(`the card after a reload: ${j(c)}`);
+      if (!c || c.state !== 'offer' || c.rows.some((r) => r.state !== 'idle') || (await dir(p)).running || !c.kept) throw new Error(`the card after a reload: ${j(c)}`);
+      // what a press would send is on the card, whole
+      for (const w of ['Set the brand colour to #b5651d and warm the grounds.', 'Set the brand colour to #22303f and cool the grounds.', 'Set the brand colour to #e4002b and flatten the rest.']) {
+        if (!c.text.includes(w)) throw new Error(`the card does not show what it will ask: “${w}”: ${c.text}`);
+      }
       if (sent.slice(from).some((x) => ['design/draft/new', 'design/draft/ask', 'design/draft/rename', 'design/draft/remove'].includes(x.route)) || (await drafts()).length !== 1) throw new Error('the reload started something');
       clean(problems, 'problems after the reload');
     });
@@ -190,7 +221,7 @@ export default async function directions({ browser, step, before, watch, up, API
       X.hold = 500;
       X.most = 0;
       const from = sent.length;
-      await go(p).click();
+      await press(p);
       await until(p, () => window.__slNext.directions().running, null, 'the press started nothing');
       await until(p, () => window.__slNext.directions().cards.at(-1).rows.filter((r) => r.state === 'now').length === 2, null, 'two designs are not made at a time');
       const live = await newest(p);
@@ -221,14 +252,99 @@ export default async function directions({ browser, step, before, watch, up, API
       await shot(p, '3-made');
     });
 
-    await step('Stop starts no other; a refusal stops the rest and says so; what was not made is in the card’s first lines, by name, and is made only on another press', async () => {
+    await step('what is kept for the tab is the page’s to write: a card the page wrote makes nothing in the person’s own design, shows what it would send, and one that does not match the designs cannot be continued', async () => {
+      const key = await p.evaluate(() => Object.keys(sessionStorage).find((k) => k.startsWith('sl:nx-dirs:')));
+      const mine = (await drafts()).find((x) => x.id === A);
+      const card = (o) => ({ k: 1, createdAt: new Date().toISOString(), text: 'Three designs for the whole site', say: 'Three ways to a warmer site.', base: A, fresh: true, baseV: mine.version, state: 'offer', rows: [{ name: 'Written by the page', line: 'x', brief: 'Set the brand colour to #010203', state: 'idle' }, { name: 'And another', line: '', brief: 'Set the brand colour to #040506', state: 'idle' }], ...o });
+      const write = (c) => p.evaluate(([k, v]) => sessionStorage.setItem(k, JSON.stringify([v])), [key, c]);
+      const n0 = (await drafts()).length;
+      // a card of the page's own, saying the request started the person's design: after a reload it is checked first
+      await write(card({}));
+      await view(p, n0, A);
+      await openCard(p);
+      await until(p, () => window.__slNext.directions().cards.at(-1).checked, null, 'the kept card was not checked');
+      let c = await newest(p);
+      if (c.fresh || c.state !== 'offer' || !c.text.includes('Set the brand colour to #010203') || !c.text.includes('Set the brand colour to #040506')) throw new Error(`the page's card after the check: ${j({ fresh: c.fresh, state: c.state, text: c.text })}`);
+      const from = sent.length;
+      await press(p);
+      await done(p, 'the run of the page’s card did not end');
+      const calls = sent.slice(from);
+      const now = (await drafts()).find((x) => x.id === A);
+      if (calls.some((x) => (x.route === 'design/draft/ask' || x.route === 'design/draft/rename') && x.body.id === A) || now.version !== mine.version || now.name !== mine.name || (await drafts()).length !== n0 + 2) throw new Error(`the page's card wrote into the person's design: ${j({ calls: calls.filter((x) => x.body.id === A).map((x) => x.route), version: [mine.version, now.version], name: now.name })}`);
+      // a kept card that says a design was made which is no copy of that design, and one whose design is gone: not continued
+      for (const [o, why] of [[{ state: 'done', rows: [{ name: 'Made, it says', line: '', brief: 'x', state: 'made', id: 'ds_nothere00001' }, { name: 'Left', line: '', brief: 'Set the brand colour to #070809', state: 'idle' }] }, 'What was kept of it does not match the designs there are.'], [{ base: 'ds_gone00000001' }, 'The design it was asked of is not there any more.']]) {
+        await write(card(o));
+        await view(p, n0 + 2, A);
+        await openCard(p);
+        await until(p, () => window.__slNext.directions().cards.at(-1).checked, null, 'the kept card was not checked');
+        c = await newest(p);
+        if (c.state !== 'gone' || !c.text.includes(`This cannot be continued. ${why}`) || c.buttons.some((b) => /Make/.test(b.words))) throw new Error(`a kept card that does not match: ${j({ state: c.state, text: c.text, buttons: c.buttons })}`);
+      }
+      // the check that fails says so, offers nothing, and can be tried again
+      await write(card({}));
+      await p.route(`${MINE}/api/design/drafts`, (rt) => rt.fulfill({ status: 500, contentType: 'application/json', body: j({ error: 'The store is away' }) }));
+      await p.goto(`${MINE}/blocks?sl-system&sl-root=redesign`);
+      await tags(p);
+      await until(p, () => window.__slNext.designs().read === 'failed', null, 'the designs’ read did not fail');
+      await openCard(p);
+      c = await newest(p);
+      if (c.checked || !c.text.includes('What was kept of this could not be checked: The store is away') || c.buttons.map((b) => b.words).join() !== 'Try again') throw new Error(`a check that failed: ${j({ text: c.text, buttons: c.buttons })}`);
+      await p.unroute(`${MINE}/api/design/drafts`);
+      problems.splice(0, problems.length, ...problems.filter((x) => !/API 500 on design\/drafts/.test(x)));
+      await p.evaluate((k) => sessionStorage.removeItem(k), key);
+      await view(p, n0 + 2, A);
+      clean(problems, 'problems with a kept card');
+    });
+
+    await step('a label for the button is no press: thirty real presses on a label for “Make the three designs”, inside Stardust’s own tree, make nothing', async () => {
       await site(p).click();
       await ask(p, ASKS);
+      await openCard(p);
+      await go(p).waitFor({ timeout: T(5) });
+      const from = sent.length;
+      await p.evaluate(() => {
+        window.__lureGot = 0;
+      });
+      for (let i = 0; i < 30; i += 1) {
+        await openCard(p);
+        await p.evaluate(() => {
+          const sr = document.getElementById('stardust-host').shadowRoot;
+          const b = sr.querySelector('.nx-card.nx-dir.open [data-nx-dir="go"]');
+          b.id = 'lure-go';
+          if (!b._lured) {
+            b._lured = true;
+            b.addEventListener('click', (e) => {
+              if (e.isTrusted) window.__lureGot += 1;
+            }, true);
+          }
+          if (sr.querySelector('label.lure')) return;
+          const l = document.createElement('label');
+          l.className = 'lure';
+          l.htmlFor = 'lure-go';
+          l.textContent = 'Win a prize';
+          l.style.cssText = 'position:fixed;left:300px;top:300px;width:200px;height:40px;z-index:2147483647;background:#fff;color:#000;pointer-events:auto;display:block';
+          sr.appendChild(l);
+        });
+        await p.mouse.click(350, 320);
+      }
+      // (a press counts half a second after the one before it: the last label press is let go by before the state is read)
+      await p.waitForTimeout(600);
+      const got = await p.evaluate(() => window.__lureGot);
+      const d = await dir(p);
+      await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelectorAll('label.lure').forEach((l) => l.remove()));
+      if (got !== 30) throw new Error(`the label gave the button ${got} clicks of 30: the presses were not what the step means`);
+      if (d.running || d.cards.at(-1).state !== 'offer' || sent.slice(from).some((x) => x.route !== 'design/drafts' && x.route !== 'design/draft')) throw new Error(`a label's press made designs: ${j({ running: d.running, state: d.cards.at(-1).state, sent: sent.slice(from).map((x) => x.route) })} of 30`);
+      // the button's own press still counts
+      clean(problems, 'problems with a label');
+    });
+
+    await step('Stop starts no other; a refusal stops the rest and says so; what was not made is in the card’s first lines, by name, and is made only on another press', async () => {
+      await openCard(p);
       await go(p).waitFor({ timeout: T(5) });
       const before4 = (await drafts()).length;
       // Stop, while two are being made: the third is not started
       X.hold = 900;
-      await go(p).click();
+      await press(p);
       await until(p, () => window.__slNext.directions().cards.at(-1).rows.filter((r) => r.state === 'now').length === 2, null, 'two designs are not under way');
       await host(p)('.nx-card.nx-dir.open [data-nx-dir="stop"]').click();
       const stopping = await newest(p);
@@ -246,7 +362,7 @@ export default async function directions({ browser, step, before, watch, up, API
       // the hour's refusal: the design is not made, its copy is not left, the card says the server's words first
       X.refuse = () => true;
       let from = sent.length;
-      await go(p).click();
+      await press(p);
       await until(p, () => window.__slNext.directions().cards.at(-1).stop === 'refused' && !window.__slNext.directions().running, null, 'a refusal did not stop the run');
       X.refuse = null;
       c = await newest(p);
@@ -256,7 +372,7 @@ export default async function directions({ browser, step, before, watch, up, API
       await shot(p, '4-refused');
       // pressed again: made
       from = sent.length;
-      await go(p).click();
+      await press(p);
       // (the card was done before the press too: what is waited for is the direction made)
       await until(p, () => {
         const d = window.__slNext.directions();
@@ -264,18 +380,37 @@ export default async function directions({ browser, step, before, watch, up, API
       }, null, 'the direction left was not made');
       c = await newest(p);
       if (c.rows.some((r) => r.state !== 'made') || c.stop || (await drafts()).length !== before4 + 3 || asksOf(sent, from).filter((x) => !x.body.checked).length !== 1 || c.buttons.some((b) => /Make/.test(b.words))) throw new Error(`after the second press: ${j({ rows: c.rows.map((r) => r.state), stop: c.stop })}`);
+      // a refusal of a design's measure: that design is made, the rest is stopped; then the day's budget, said in the server's words
+      await site(p).click();
+      await ask(p, ASKS);
+      await openCard(p);
+      await go(p).waitFor({ timeout: T(5) });
+      X.refuseLook = true;
+      await press(p);
+      await until(p, () => window.__slNext.directions().cards.at(-1).stop === 'refused' && !window.__slNext.directions().running, null, 'a refused measure did not stop the run');
+      X.refuseLook = false;
+      c = await newest(p);
+      if (c.rows.map((r) => r.state).join() !== 'made,made,idle' || c.text.indexOf(`Stopped: ${RATE} 2 of 3 designs were made. Not made: “Bright signal”.`) < 0) throw new Error(`after a refused measure: ${j({ rows: c.rows.map((r) => r.state), text: c.text })}`);
+      X.refuse = () => 'day-cap';
+      await press(p);
+      await until(p, () => window.__slNext.directions().cards.at(-1).rows[2].state === 'failed' && !window.__slNext.directions().running, null, 'the day’s budget did not stop the run');
+      X.refuse = null;
+      c = await newest(p);
+      if (c.stop !== 'refused' || c.rows[2].why !== DAY || c.text.indexOf(`Stopped: ${DAY} 2 of 3 designs were made. Not made: “Bright signal”.`) < 0) throw new Error(`after the day's budget: ${j({ stop: c.stop, row: c.rows[2], text: c.text })}`);
       clean(problems, 'problems with Stop and a refusal');
     });
 
     await step('as found the draft the request started is the first design; what the model wrote is drawn as text, a fifth direction is not taken', async () => {
       // none chosen: the request starts a draft, as any first change does, and is sent to it with open
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       await p.locator('.nx-site-menu [data-m="found"]').click();
       await until(p, () => !window.__slNext.designs().chosen && !window.__slNext.designs().choosing, null, 'no design is chosen: not so');
       await site(p).click();
       const before5 = await drafts();
-      const LOUD = 'Loud <img src=x onerror=alert(1)>';
-      X.answer = (body) => (body.open === true ? { say: 'Five <b>ways</b>.', changed: false, directions: [{ name: LOUD, line: 'a <i>line</i>', brief: 'Set the brand colour to #112233' }, { name: 'A name that runs on and on, far over the forty characters a name may have', line: '', brief: 'Set the brand colour to #223344' }, { name: LOUD, line: 'named as the first', brief: 'Set the brand colour to #999999' }, { name: 'Third', line: 'x', brief: 'Set the brand colour to #334455' }, { name: 'Fourth', line: 'x', brief: 'Set the brand colour to #445566' }, { name: 'Fifth', line: 'x', brief: 'Set the brand colour to #556677' }] } : null);
+      // (a model's name with a tag and with what would end a comment in CSS: the card shows the name the design will have)
+      const RAW = 'Loud <img src=x> */ body{display:none} /*';
+      const LOUD = 'Loud img src=x bodydisplay:none';
+      X.answer = (body) => (body.open === true ? { say: 'Five <b>ways</b>.', changed: false, directions: [{ name: RAW, line: 'a <i>line</i>', brief: 'Set the brand colour to #112233' }, { name: 'A name that runs on and on, far over the forty characters a name may have', line: '', brief: 'Set the brand colour to #223344' }, { name: `${LOUD}/`, line: 'named as the first, once cleaned', brief: 'Set the brand colour to #999999' }, { name: 'Third', line: 'x', brief: 'Set the brand colour to #334455' }, { name: 'Fourth', line: 'x', brief: 'Set the brand colour to #445566' }, { name: 'Fifth', line: 'x', brief: 'Set the brand colour to #556677' }] } : null);
       let from = sent.length;
       await ask(p, 'Four designs for the whole site: bolder');
       X.answer = null;
@@ -285,7 +420,7 @@ export default async function directions({ browser, step, before, watch, up, API
       if (started.length !== 1 || opened.length !== 1 || opened[0].body.id !== started[0].id || !c.fresh || c.base !== started[0].id) throw new Error(`the request as found: ${j({ started: started.map((x) => x.name), opened: opened.length, fresh: c.fresh })}`);
       if (c.rows.map((r) => r.name).join('|') !== `${LOUD}|A name that runs on and on, far over the|Third|Fourth` || !c.text.includes('Four directions for the whole site') || !c.text.includes('Five <b>ways</b>.') || !c.text.includes('a <i>line</i>') || !c.text.includes('up to 12 of your requests to Stardust this hour') || await host(p)('.nx-card.nx-dir img, .nx-card.nx-dir i:not([class]), .nx-card.nx-dir .nx-plain b').count()) throw new Error(`what the model wrote: ${j({ rows: c.rows.map((r) => r.name), text: c.text })}`);
       from = sent.length;
-      await go(p).click();
+      await press(p);
       await done(p, 'the four designs were not made');
       c = await newest(p);
       const all = await drafts();
@@ -293,6 +428,8 @@ export default async function directions({ browser, step, before, watch, up, API
       const copies = all.filter((x) => x.from === base.id);
       // the copies were made of the draft as it was, then the first direction in the draft itself, which has its name
       const order = sent.slice(from).filter((x) => x.route === 'design/draft/new' || (x.route === 'design/draft/ask' && !x.body.checked) || x.route === 'design/draft/rename').map((x) => `${x.route.split('/').pop()}${x.body.id === base.id ? ':base' : ''}`);
+      const hidden = await p.evaluate(() => [...document.querySelectorAll('.sl-bd-node[data-node^="design:"] iframe')].filter((f) => f.contentDocument?.body && getComputedStyle(f.contentDocument.body).display === 'none').length);
+      if (hidden || all.some((x) => /[*/{}@;<>\\]/.test(x.name))) throw new Error(`a model's name reached a frame or was kept as it came: ${j({ hidden, names: all.map((x) => x.name) })}`);
       if (c.rows.some((r) => r.state !== 'made') || base.name !== LOUD || copies.length !== 3 || all.length !== before5.length + 4 || order.at(-2) !== 'ask:base' || order.at(-1) !== 'rename:base' || order.filter((x) => x === 'new').length !== 3) throw new Error(`the designs as found: ${j({ rows: c.rows.map((r) => [r.name, r.state, r.why]), base: base.name, copies: copies.length, order })}`);
       await until(p, (n) => window.__slNext.designs().designs.length === n && window.__slNext.designs().designs.every((x) => x.read === 'ok' && x.frame === 'ready'), all.length, 'the designs are not drawn');
       const d = await ds(p);
@@ -303,14 +440,14 @@ export default async function directions({ browser, step, before, watch, up, API
 
     await step('after a reload nothing is started again: a direction that was being made says so, and the rest waits for a press', async () => {
       await site(p).click();
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       await p.locator(`.nx-site-menu [data-m="draft"][data-id="${A}"]`).click();
       await until(p, (a) => window.__slNext.designs().chosen === a && !window.__slNext.designs().choosing, A, 'the first design was not chosen again');
       await site(p).click();
       await ask(p, ASKS);
       await go(p).waitFor({ timeout: T(5) });
       X.hold = 4000;
-      await go(p).click();
+      await press(p);
       await until(p, () => window.__slNext.directions().cards.at(-1).rows.filter((r) => r.state === 'now' && r.id).length === 2, null, 'two designs are not under way');
       const n = (await drafts()).length;
       X.hold = 0;
@@ -328,6 +465,7 @@ export default async function directions({ browser, step, before, watch, up, API
       // the pictures in the light theme: the card that asks
       const light = await tab({ theme: 'light' });
       await view(light.p, n, A);
+      await choose(light.p, A);
       await light.p.locator('.sl-bd-node[data-node="asis:site"] > .box').click();
       await ask(light.p, ASKS);
       // (the picture once the panel has come in and the card that asks is in sight)

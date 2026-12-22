@@ -156,6 +156,15 @@ export const LINE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 <section class="hero"><h1>A heading</h1><p>Its words.</p><img src="/line.gif" alt="A picture"></section>
 <section class="second"><h2>A second heading</h2><p>More words.</p></section>
 </main><footer></footer></body></html>`;
+// /used, /used-b … /used-z: a page for the signals (next.d/07b-signals.mjs), the same at each address: four blocks as Edge Delivery
+// serves them once decorated (an opening with two links and a picture, three cards with a link each, a quote, questions), tall enough
+// to scroll, so that what a made-up data view says of each block can be marked on it
+export const USED_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Used</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px 80px}.hero{padding:40px 0}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.hero a{display:inline-block;margin-right:24px;padding:10px 18px;background:#dde}.hero img{display:block;margin-top:24px;width:240px;height:120px;background:#ccd}.cards ul{display:flex;gap:24px;margin:0;padding:0;list-style:none}.cards li{flex:1;padding:60px 24px;background:#eef}.quote{padding:120px 0;font-style:italic}.faq{padding:160px 0}</style></head><body><header></header><main>
+<div class="section"><div class="hero-wrapper"><div class="hero block" data-block-name="hero" data-block-status="loaded"><h1>A place to start</h1><p>Its words.</p><p><a href="/apply">Apply now</a><a href="/learn">Learn more</a></p><img src="/line.gif" alt="A picture"></div></div></div>
+<div class="section"><div class="cards-wrapper"><div class="cards block" data-block-name="cards" data-block-status="loaded"><h2>Three ways</h2><ul><li><a href="/one">One</a></li><li><a href="/two">Two</a></li><li><a href="/three">Three</a></li></ul></div></div></div>
+<div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
+<div class="section"><div class="faq-wrapper"><div class="faq block" data-block-name="faq" data-block-status="loaded"><h2>Questions</h2><p>Answers.</p></div></div></div>
+</main><footer></footer></body></html>`;
 // /acme/…: a made-up Edge Delivery site of four pages, for the site as found (next.d/09b-site.mjs). A page opened here with
 // window.__SL_PAGE_URL set to its address on ACME_SITE is, for the server, a page of the site acme/shop. Each page is served as the site
 // serves it once decorated and, at <path>.plain.html, as authored (so the site's map can be read); one stylesheet with custom
@@ -221,6 +230,7 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   if (/^\/more(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(MORE_PAGE); return true; }
   // /quick, /quick-b … /quick-z: the quick edit's page (next.d/04e-quick-edit.mjs)
   if (/^\/quick(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(QUICK_PAGE); return true; }
+  if (/^\/used(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(USED_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // what the server itself asks of the made-up site (its index, its pages as authored, its stylesheets): answered by this server. The

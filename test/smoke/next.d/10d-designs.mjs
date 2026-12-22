@@ -13,8 +13,8 @@
 // found and one frame for each design. The steps need drafts whose CSS can be told apart in a frame, so this file brings a
 // server of its own, on the twelfth port after next.mjs's. Two designs are made through the server's own routes: the first
 // started from nothing and given one colour (color.brand, white), a rule that draws with it and two page types whose
-// examples are the smoke's own pages; the second a copy of it with another value, and a name that holds markup (a name is
-// drawn as text). The design routes are for an Edge Delivery site: the page is served here and says its address is one's
+// examples are the smoke's own pages; the second a copy of it with another value. A name is plain words where it is taken
+// and is drawn as text: a step of its own holds both, with a name as an older server kept it. The design routes are for an Edge Delivery site: the page is served here and says its address is one's
 // (window.__SL_PAGE_URL, as the site's steps do). No page type lists "/", so the view draws the first type's example.
 import path from 'node:path';
 import { startApi } from '../harness.mjs';
@@ -93,6 +93,11 @@ export default async function designs({ browser, step, before, watch, up, API, O
     await tags(p);
     await ready(p, k);
   };
+  // the site's menu's button: the navigator's head (the navigator opened first when it is shut)
+  const menuButton = async (p) => {
+    if (await p.locator('.nx-nav.shut').count()) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+    return p.locator('.nx-nav .nx-site-pick');
+  };
   const node = (p, id) => p.locator(`.sl-bd-node[data-node="design:${id}"] > .box`);
   const tool = (p, k) => p.locator(`.sl-bd-tools button[data-t="${k}"]`);
   const brand = (css) => (/--color-brand:\s*([^;]+);/.exec(css || '') || [])[1] || '';
@@ -112,7 +117,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
   };
 
   try {
-    const NAME_B = 'Cool <i>blue</i> & calm';
+    const NAME_B = 'Cool & calm';
     const A = await first('Warm paper');
     const B = await copy(NAME_B, A, '#0a84ff');
     const t = await tab();
@@ -173,7 +178,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       const after = await ds(p);
       if (after.sel !== `design:${A}` || after.chosen !== B || after.choosing) throw new Error(`a selection made by code chose: ${j({ sel: after.sel, chosen: after.chosen })}`);
       // the site's menu is the same list: As found, the designs with one tick, the way back to the site
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       const menu = await p.evaluate(() => [...document.querySelectorAll('.nx-site-menu [data-m="found"], .nx-site-menu [data-m="draft"], .nx-site-menu [data-m="redesign"]')].map((b) => `${b.querySelector('b').textContent}${b.getAttribute('aria-checked') === 'true' ? '*' : ''}`));
       if (menu.join('|') !== `As found|${NAME_B}*|Warm paper|Back to the site` || await p.locator('.nx-site-menu i:not([class])').count()) throw new Error(`the site's menu: ${j(menu)}`);
       // "As found" there: no design is chosen
@@ -184,17 +189,42 @@ export default async function designs({ browser, step, before, watch, up, API, O
       clean(problems, 'problems while choosing');
     });
 
+    await step('an address never chooses a design: the view opens on what this browser chose, whatever draft the address names', async () => {
+      const x = await tab();
+      // cold, with a design named in the address: none is chosen, none is remembered, the address names none, its board is not read
+      await x.p.goto(`${MINE}/blocks?sl-system=${B}&sl-root=redesign`);
+      await tags(x.p);
+      await ready(x.p, 2);
+      const stored = () => x.p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sl:project:')).map((k) => localStorage.getItem(k)).join());
+      let d = await ds(x.p);
+      let u = new URL(x.p.url());
+      if (d.chosen || d.state !== '2 designs · none chosen' || (await stored()) || u.searchParams.get('sl-system') || u.searchParams.get('sl-root') !== 'redesign' || x.sent.some((s) => s.route === 'design/draft/board')) throw new Error(`an address chose: ${j({ chosen: d.chosen, state: d.state, stored: await stored(), url: x.p.url() })}`);
+      // chosen by a press; then an address that names none, and one that names another: the chosen one stays, and is what the address says
+      await x.p.locator(`.sl-bd-node[data-node="design:${B}"] > .box`).click();
+      await chosen(x.p, B);
+      for (const named of ['', `=${A}`]) {
+        await x.p.goto(`${MINE}/blocks?sl-system${named}&sl-root=redesign`);
+        await tags(x.p);
+        await ready(x.p, 2);
+        d = await ds(x.p);
+        u = new URL(x.p.url());
+        if (d.chosen !== B || d.state !== '2 designs · 1 chosen' || (await stored()) !== B || u.searchParams.get('sl-system') !== B) throw new Error(`the address “sl-system${named}” with a design chosen: ${j({ chosen: d.chosen, state: d.state, stored: await stored(), url: x.p.url() })}`);
+      }
+      noWrite(x.sent, 0, 'an address wrote');
+      clean(x.problems, 'problems opening the view by its address');
+    });
+
     await step('a design’s card: its name is changed there and drawn as text; “Make another from this” is named “name 2”, and two quick presses make one', async () => {
       await openPanel(p);
       await node(p, B).click();
       await chosen(p, B);
       await until(p, (b) => window.__slNext.designs().cards.find((c) => c.design === b)?.open, B, 'the card of the selected design did not open');
       const c0 = await card(p, B);
-      if (!/^Cool <i>blue<\/i> & calm/.test(c0.text) || !/Chosen\. A request about the design system goes to this design/.test(c0.text) || !/Made from “Warm paper”\. Version 2/.test(c0.text) || !/no page of the site is changed/.test(c0.text) || c0.buttons.map((b) => `${b.words}${b.filled ? '*' : ''}`).join('|') !== 'Rename|Make another from this|See it on the page types*') throw new Error(`the card: ${j(c0)}`);
+      if (!/^Cool & calm/.test(c0.text) || !/Chosen\. A request about the design system goes to this design/.test(c0.text) || !/Made from “Warm paper”\. Version 2/.test(c0.text) || !/no page of the site is changed/.test(c0.text) || c0.buttons.map((b) => `${b.words}${b.filled ? '*' : ''}`).join('|') !== 'Rename|Make another from this|See it on the page types*') throw new Error(`the card: ${j(c0)}`);
       if (await host(p)('.nx-card.nx-rd i:not([class])').count() || await host(p)('.nx-sitecard:visible').count()) throw new Error('a name drew markup in its card, or the site’s own card is drawn on the view');
       await shot(p, '3-card');
       // the name
-      const NAME = 'Calm <b>blue</b>';
+      const NAME = 'Calm blue';
       await host(p)('.nx-card.nx-rd.open [data-nx-rd="rename"]').click();
       // (a name is 40 characters: a longer one is cut where it is written)
       const LONG = `${NAME} and a name that runs far over the forty characters a name has`;
@@ -231,7 +261,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       if (all.length !== 3 || news.length !== 1 || nu.name !== `${NAME} 2` || nu.from !== B || news[0].body.from !== B) throw new Error(`“Make another from this”: ${j({ names: all.map((x) => x.name), calls: news.length, from: nu?.from })}`);
       const d = await ds(p);
       if (d.state !== '3 designs · 1 chosen' || d.chosen !== B || brand(of(d, nu.id).css) !== '#0a84ff' || d.site.badge !== '3 designs') throw new Error(`the new design on the view: ${j({ state: d.state, chosen: d.chosen, css: brand(of(d, nu.id).css), badge: d.site.badge })}`);
-      if (!/“Calm <b>blue<\/b> 2” is made from it/.test((await card(p, B)).text)) throw new Error(`the card does not say what was made: ${(await card(p, B)).text}`);
+      if (!/“Calm blue 2” is made from it/.test((await card(p, B)).text)) throw new Error(`the card does not say what was made: ${(await card(p, B)).text}`);
       // and once more: the next number that no design has
       await host(p)('.nx-card.nx-rd.open [data-nx-rd="another"]').click();
       await until(p, () => window.__slNext.designs().designs.length === 4 && !window.__slNext.designs().busy, null, 'no second copy');
@@ -242,7 +272,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
     });
 
     await step('a design that moved on is not written over: a rename and Delete stop and say so; a read that fails says it failed; Delete asks twice, and not on a double press', async () => {
-      const NAME = 'Calm <b>blue</b>';
+      const NAME = 'Calm blue';
       // someone else changes the design
       await post('design/draft/change', { id: B, note: 'someone else', changes: [{ token: 'color.brand', value: '#123456' }] });
       await host(p)('.nx-card.nx-rd.open [data-nx-rd="rename"]').click();
@@ -281,7 +311,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await p.mouse.dblclick(r.x + r.width / 2, r.y + r.height / 2);
       await until(p, (x) => window.__slNext.designs().sure?.id === x, last, 'Delete did not ask');
       const note = await host(p)('.nx-note-at').textContent();
-      if (!/Press Delete again to remove “Calm <b>blue<\/b> 3” for everyone, with its versions\./.test(note) || (await drafts()).length !== 4 || (await ds(p)).busy) throw new Error(`a double press on Delete: ${j({ note, drafts: (await drafts()).length })}`);
+      if (!/Press Delete again to remove “Calm blue 3” for everyone, with its versions\./.test(note) || (await drafts()).length !== 4 || (await ds(p)).busy) throw new Error(`a double press on Delete: ${j({ note, drafts: (await drafts()).length })}`);
       // another frame selected: what was asked once is asked again
       await p.locator('.sl-bd-node[data-node="asis:site"] > .box').click();
       if ((await ds(p)).sure) throw new Error('Delete stays asked after another frame is selected');
@@ -305,6 +335,163 @@ export default async function designs({ browser, step, before, watch, up, API, O
       const d = await ds(p);
       if ((await drafts()).some((x) => x.id === last) || d.state !== '3 designs · none chosen' || d.sel || await p.locator(`.sl-bd-node[data-node="design:${last}"]`).count()) throw new Error(`after Delete: ${j({ state: d.state, sel: d.sel })}`);
       clean(problems, 'problems while a design moved on');
+    });
+
+    await step('a name never becomes CSS: what a name cannot hold is left out as it is typed and the field shows the name kept; a name and a head as an older server kept them are drawn as text and given to no frame', async () => {
+      const HIDE = 'x */ body{display:none} /*';
+      const asked = [];
+      p.on('request', (r) => {
+        if (/127\.0\.0\.1:5279|localhost:5279/.test(r.url())) asked.push(r.url());
+      });
+      const body = (id) => p.evaluate((x) => [...document.querySelectorAll(`.sl-bd-node[data-node="design:${x}"] iframe`)].map((f) => (f.contentDocument?.body ? getComputedStyle(f.contentDocument.body).display : '')).join(), id);
+      // typed in Rename
+      await node(p, B).click();
+      await chosen(p, B);
+      await openPanel(p);
+      await host(p)('.nx-card.nx-rd.open [data-nx-rd="rename"]').click();
+      await host(p)('.nx-card.nx-rd.open .nx-rd-in').fill('');
+      await p.keyboard.type(HIDE);
+      const typed = await host(p)('.nx-card.nx-rd.open .nx-rd-in').inputValue();
+      const told = (await card(p, B)).text;
+      if (/[*/{}@;<>\\]/.test(typed) || typed.replace(/\s+/g, ' ').trim() !== 'x bodydisplay:none' || !told.includes('A name is plain words: * / { } @ ; < > \\ are left out.') || !told.includes('The name is the design’s, for everyone on the site.')) throw new Error(`the field while a name is typed: ${j({ typed, told })}`);
+      await p.keyboard.press('Enter');
+      await until(p, (b) => window.__slNext.designs().designs.find((x) => x.id === b)?.name === 'x bodydisplay:none' && !window.__slNext.designs().busy && !window.__slNext.designs().edit, B, 'the name was not kept as the field showed it');
+      if ((await drafts()).find((x) => x.id === B).name !== 'x bodydisplay:none') throw new Error('the server kept another name than the field showed');
+      // a design as an older server kept it: a name with what a name cannot hold, and that name in the first line of its CSS
+      const DIRTY = { [B]: HIDE, [A]: '*/@import url(//127.0.0.1:5279/x);/*<img src=x onerror=alert(1)>' };
+      const older = async (rt) => {
+        const res = await rt.fetch();
+        const got = await res.json();
+        const dirty = (d) => (d && DIRTY[d.id] ? { ...d, name: DIRTY[d.id] } : d);
+        if (Array.isArray(got.drafts)) got.drafts = got.drafts.map(dirty);
+        if (got.draft && DIRTY[got.draft.id]) {
+          got.draft = dirty(got.draft);
+          if (typeof got.cssText === 'string') got.cssText = got.cssText.replace(/^\/\*.*\n?/, `/* ${DIRTY[got.draft.id]}, version ${got.draft.version} (Stardust Live, a draft design system) */\n`);
+        }
+        return rt.fulfill({ response: res, json: got });
+      };
+      for (const r of ['design/drafts', 'design/draft', 'design/draft/board']) await p.route(`${MINE}/api/${r}`, older);
+      await view(p, 3, B);
+      const d = await ds(p);
+      const heads = d.designs.map((x) => (x.css || '').split('\n')[0]);
+      if ((await body(B)).includes('none') || (await body(A)).includes('none') || heads.some((h) => /display:none|@import|\*\//.test(h)) || d.designs.some((x) => /display:none|@import/.test(x.css || '')) || asked.length) throw new Error(`a name as an older server kept it reached a frame: ${j({ b: await body(B), a: await body(A), heads, asked })}`);
+      // drawn as text: the frame's row, the card, the site's menu
+      await node(p, A).click();
+      await chosen(p, A);
+      await openPanel(p);
+      await (await menuButton(p)).click();
+      const drawn = await p.evaluate(([a, b]) => ({ a: document.querySelector(`.sl-bd-node[data-node="design:${a}"] .sl-bd-lbl .name`).textContent, b: document.querySelector(`.sl-bd-node[data-node="design:${b}"] .sl-bd-lbl .name`).textContent, made: document.querySelectorAll('.sl-bd-lbl img, .nx-site-menu img').length + document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card img').length, menu: document.querySelector('.nx-site-menu').textContent }), [A, B]);
+      await p.keyboard.press('Escape');
+      if (drawn.b !== HIDE || !drawn.a.startsWith('*/@import url(//127.0.0.1:5279/x);/*<im') || drawn.made || !drawn.menu.includes(HIDE)) throw new Error(`a name as an older server kept it, drawn: ${j(drawn)}`);
+      // a copy of it gets a name of plain words
+      const had = (await drafts()).map((x) => x.id);
+      await host(p)('.nx-card.nx-rd.open [data-nx-rd="another"]').click();
+      await until(p, () => window.__slNext.designs().designs.length === 4 && !window.__slNext.designs().busy, null, 'no copy was made of a design with such a name');
+      const nu = (await drafts()).find((x) => !had.includes(x.id));
+      if (!nu || nu.from !== A || /[*/{}@;<>\\]/.test(nu.name) || !/^import url\(127/.test(nu.name)) throw new Error(`the copy's name: ${j(nu?.name)}`);
+      for (const r of ['design/drafts', 'design/draft', 'design/draft/board']) await p.unroute(`${MINE}/api/${r}`);
+      await post('design/draft/remove', { id: nu.id });
+      await post('design/draft/rename', { id: B, name: 'Mine now' });
+      await view(p, 3, A);
+      if (asked.length) throw new Error(`another host was asked: ${j(asked)}`);
+      clean(problems, 'problems with a name');
+    });
+
+    await step('a label for a control is no press: thirty real presses on labels the page adds for Delete, Save, Open, “Make another from this” and the name’s Save do nothing', async () => {
+      // the page gives the control an id and adds a label for it (in the page's tree for a frame's tools, inside Stardust's
+      // own tree for a card's buttons): a person's press on the label gives the control a click of the browser's own
+      const arm = (sel, own) => p.evaluate(([s, sh]) => {
+        const at = sh ? document.getElementById('stardust-host').shadowRoot : document;
+        const b = at.querySelector(s);
+        if (!b) return false;
+        b.id = b.id || `lure-${Math.random().toString(36).slice(2)}`;
+        if (!b._lured) {
+          b._lured = true;
+          b.addEventListener('click', (e) => {
+            if (e.isTrusted) window.__lureGot = (window.__lureGot || 0) + 1;
+          }, true);
+        }
+        let l = at.querySelector('label.lure');
+        if (!l) {
+          l = document.createElement('label');
+          l.className = 'lure';
+          l.textContent = 'x';
+          l.style.cssText = 'position:fixed;left:6px;top:60px;width:30px;height:30px;z-index:2147483647;background:#0c6;pointer-events:auto;display:block';
+          (sh ? at : document.body).appendChild(l);
+        }
+        l.htmlFor = b.id;
+        return true;
+      }, [sel, own]);
+      const unarm = () => p.evaluate(() => {
+        for (const at of [document, document.getElementById('stardust-host').shadowRoot]) at.querySelectorAll('label.lure').forEach((l) => l.remove());
+      });
+      const plans = [];
+      await p.route(`${MINE}/api/design/draft/push/plan`, (rt) => {
+        plans.push(1);
+        return rt.fulfill({ status: 403, contentType: 'application/json', body: j({ error: 'Saving needs GitHub access to this site.' }) });
+      });
+      await p.evaluate(() => {
+        window.__lureGot = 0;
+      });
+      const from = sent.length;
+      const before4 = (await drafts()).map((x) => `${x.id}:${x.name}:${x.version}`).join();
+      await node(p, B).click();
+      await chosen(p, B);
+      await openPanel(p);
+      await until(p, (b) => window.__slNext.designs().cards.find((c) => c.design === b)?.open, B, 'the card did not open');
+      // (a card's button: its card open, as a press elsewhere may have folded it)
+      const opened = async () => {
+        if ((await card(p, B)).open) return;
+        await node(p, B).click();
+        await until(p, (b) => window.__slNext.designs().cards.find((c) => c.design === b)?.open, B, 'the card did not open');
+      };
+      const press = async (sel, own, gap = 0) => {
+        for (let i = 0; i < 6; i += 1) {
+          if (own) await opened();
+          if (!(await arm(sel, own))) throw new Error(`no control ${sel}`);
+          await p.mouse.click(21, 75);
+          if (gap) await p.waitForTimeout(gap);
+        }
+        await unarm();
+      };
+      // (Delete's second press counts half a second after the first: these presses are further apart than that)
+      await press('.sl-bd-tools button[data-t="del"]', false, 600);
+      await press('.sl-bd-tools button[data-t="push"]', false);
+      await press('.sl-bd-tools button[data-t="open"]', false);
+      await press('.nx-card.nx-rd.open [data-nx-rd="another"]', true);
+      await opened();
+      await host(p)('.nx-card.nx-rd.open [data-nx-rd="rename"]').click();
+      await host(p)('.nx-card.nx-rd.open .nx-rd-in').fill('Taken by a label');
+      await press('.nx-card.nx-rd.open [data-nx-rd="name"]', true);
+      await opened();
+      await host(p)('.nx-card.nx-rd.open [data-nx-rd="cancel"]').click();
+      await p.unroute(`${MINE}/api/design/draft/push/plan`);
+      const got = await p.evaluate(() => window.__lureGot);
+      const d = await ds(p);
+      const after = (await drafts()).map((x) => `${x.id}:${x.name}:${x.version}`).join();
+      const wrote = sent.slice(from).filter((x) => WRITES.includes(x.route));
+      if (got !== 30) throw new Error(`the labels gave the controls ${got} clicks of 30: the presses were not what the step means`);
+      if (wrote.length || plans.length || after !== before4 || !d.on || d.sure || d.busy || d.chosen !== B) throw new Error(`a label's press was taken: ${j({ wrote: wrote.map((x) => x.route), plans: plans.length, on: d.on, sure: d.sure, chosen: d.chosen })} of 30`);
+      // a label cannot stand for a frame (a frame is no control a label names): six presses choose nothing
+      await p.evaluate((a) => {
+        const el = document.querySelector(`.sl-bd-node[data-node="design:${a}"]`);
+        el.id = 'lure-frame';
+        const l = document.createElement('label');
+        l.className = 'lure';
+        l.htmlFor = 'lure-frame';
+        l.style.cssText = 'position:fixed;left:6px;top:60px;width:30px;height:30px;z-index:2147483647;background:#0c6';
+        document.body.appendChild(l);
+      }, A);
+      for (let i = 0; i < 6; i += 1) await p.mouse.click(21, 75);
+      await unarm();
+      if ((await ds(p)).chosen !== B || (await ds(p)).choosing) throw new Error('a label for a frame chose its design');
+      // and the controls still take the person's own press: the name's Save
+      await opened();
+      await host(p)('.nx-card.nx-rd.open [data-nx-rd="rename"]').click();
+      await host(p)('.nx-card.nx-rd.open .nx-rd-in').fill('Mine again');
+      await host(p)('.nx-card.nx-rd.open [data-nx-rd="name"]').click();
+      await until(p, (b) => window.__slNext.designs().designs.find((x) => x.id === b)?.name === 'Mine again' && !window.__slNext.designs().busy, B, 'a real press on the name’s Save did not rename');
+      clean(problems, 'problems with labels');
     });
 
     await step('Open is the design’s own board, in place; the site’s menu, B, the address’s first stop, Back and Forward move between the two; no page is loaded', async () => {
@@ -332,7 +519,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await tool(p, 'prompt').click();
       await until(p, (a) => !window.__slNext.designs().on && window.__slNext.site()?.draft === a && !!window.__slNext.site().card?.folds.find((f) => f.key === 'dev')?.open && window.__slNext.panel().open, A, 'the prompt did not open on the design’s own board');
       // back on the view, then Open
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       await p.locator('.nx-site-menu [data-m="redesign"]').click();
       await ready(p, 3);
       await node(p, A).click();
@@ -348,7 +535,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       }, null, 'the page types are not drawn with the design');
       if (await p.locator('.sl-bd-node[data-node^="design:"], .sl-bd-node[data-node="asis:site"]').count()) throw new Error('a frame of the Redesign view is left on the site’s board');
       // the site's menu has the way to the view, with the count
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       const row = await p.locator('.nx-site-menu [data-m="redesign"]').textContent();
       if (!/^Redesign3 designs, side by side on the home page$/.test(row.trim())) throw new Error(`the menu's row to the view: "${row}"`);
       await p.locator('.nx-site-menu [data-m="redesign"]').click();
@@ -422,7 +609,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
         const siteTools = await p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => b.dataset.t).join());
         if (await p.locator('.sl-bd-menu').count() || siteTools !== 'ask,ask:menu,open') throw new Error(`the site as it is: its tools ${siteTools}, a list ${await p.locator('.sl-bd-menu').count()}`);
         // no word of it in the view, the panel or the site's menu
-        await p.locator('.sl-cv-bar .nx-site-pick').click();
+        await (await menuButton(p)).click();
         const words = await p.evaluate(() => `${document.querySelector('.nx-site-menu')?.textContent || ''} ${document.querySelector('.sl-cv-bar')?.textContent || ''} ${document.getElementById('stardust-host').shadowRoot.querySelector('.nx-panel')?.textContent || ''} ${[...document.querySelectorAll('.sl-bd-tools [data-tip]')].map((b) => b.dataset.tip).join(' ')}`);
         await p.keyboard.press('Escape');
         if (/several|directions|\b(two|three|four|\d) designs from\b|variants/i.test(words)) throw new Error(`something offers several designs: ${words.slice(0, 400)}`);
@@ -446,7 +633,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await light.p.locator('#stardust-host .nx-bar [data-n="changes"]').click();
       await until(light.p, (a) => window.__slNext.designs().cards.find((c) => c.design === a)?.open, A, 'the card did not open in the light theme');
       await shot(light.p, '7-chosen-light');
-      await light.p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(light.p)).click();
       await shot(light.p, '7-menu-light');
       clean(light.problems, 'problems in the light theme');
       clean(problems, 'problems');
@@ -467,6 +654,10 @@ export default async function designs({ browser, step, before, watch, up, API, O
       }, null, { timeout: T(20) }).catch(() => {});
       const st = await off.p.evaluate(() => ({ next: !!window.__slNext, nx: document.getElementById('stardust-host').shadowRoot.querySelectorAll('[class*="nx-"]').length + document.querySelectorAll('[class*="nx-"]').length, kinds: window.__slSystem.state.nodes.map((n) => `${n.kind}${n.sibling ? '-sibling' : ''}`).join(','), root: window.__slSystem.state.nodes[0].name, bar: document.querySelector('.sl-cv-bar')?.textContent || '', css: [...document.querySelectorAll('.sl-bd-node[data-node^="ptype:"] iframe')].map((f) => (/--color-brand:\s*([^;]+);/.exec(f.contentDocument?.getElementById('sl-draft-css')?.textContent || '') || [])[1] || '') }));
       if (st.next || st.nx || !/^system,ptype,ptype(,sblock)*,system-sibling,system-sibling$/.test(st.kinds) || st.root !== 'Warm paper' || !/Redesign/.test(st.bar) || !/version 3 · 2 page types/.test(st.bar) || st.css.some((v) => v !== '#c8102e')) throw new Error(`today's board at the view's address: ${j(st)}`);
+      // every frame's CSS is the server's, letter for letter, with today's one replacement
+      const served = (await post('design/draft', { id: A })).cssText.replace(/(^|\n):root \{/g, '$1html:root {');
+      const given = await off.p.evaluate(() => [...document.querySelectorAll('.sl-bd-node[data-node^="ptype:"] iframe')].map((f) => f.contentDocument?.getElementById('sl-draft-css')?.textContent));
+      if (!given.length || given.some((c) => c !== served) || !/^\/\* version \d+ \(Stardust Live, a draft design system\) \*\/\n/.test(served)) throw new Error(`a frame's CSS with the switch off is not the server's: ${j({ served: served.slice(0, 90), given: given.map((c) => (c || '').slice(0, 90)) })}`);
       // its tools and their words are today's
       await off.p.locator('.sl-bd-node[data-node^="ptype:"] > .box').first().click();
       const tips = await off.p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => `${b.dataset.t}:${b.dataset.tip}`).join('|'));

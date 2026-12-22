@@ -27,7 +27,9 @@ In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and 
   They stand on the site's Redesign view (the site's address with `sl-root=redesign`), each drawn on the home page with its own
   CSS beside the page as found; a press on one chooses it, and the chosen design is the one a request about the design system
   goes to from a page (the browser's “project open”, kept in this browser alone: nothing on the server says it). A design is
-  renamed on its card (`design/draft/rename`, 40 characters), copied by “Make another from this” (`design/draft/new { from }`,
+  renamed on its card (`design/draft/rename`; a name is plain words, 40 characters, with no `* / { } @ ; < > \`: the server
+  cleans it where it is taken, writes no name into a draft's CSS, and cleans the stored name again where a push writes it
+  into a comment of the site's stylesheets), copied by “Make another from this” (`design/draft/new { from }`,
   named “name 2”) and removed by Delete, asked twice (`design/draft/remove`). Each of these reads `design/drafts` first and
   stops when the design is no longer what the screen shows. A design is made one at a time, or several from one request:
   a request for several designs made with nothing selected is sent with `open: true`, and may be answered with two to four

@@ -16,7 +16,7 @@ import { test, describe } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
-import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS, SYSTEM_ASK, ASK_DIRECTIONS, directionsOf, askContent } from '../src/draft.mjs';
+import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS, SYSTEM_ASK, ASK_DIRECTIONS, directionsOf, askContent, designName } from '../src/draft.mjs';
 import { inventoryOf } from '../src/design-inventory.mjs';
 import { sayOn, sayText } from '../src/handlers.mjs';
 import { makeCtx, post, quiet } from './helpers.mjs';
@@ -269,5 +269,38 @@ describe('directions', () => {
     assert.deepEqual([long.length, long[0].name.length, long[0].line.length, long[0].brief.length, /[<>\u202e]/.test(JSON.stringify(long)), long[1].line], [2, 40, 80, 600, false, '']);
     assert.equal(directionsOf(Array.from({ length: 6 }, (_, i) => ({ name: `D${i}`, brief: 'x' }))).length, 4); assert.deepEqual(directionsOf([DIRS[0]]), [], 'one direction is no choice');
     assert.deepEqual(directionsOf([DIRS[0], { ...DIRS[1], name: 'the tailfin cut' }]), [], 'the same name twice is one'); assert.deepEqual(directionsOf([DIRS[0], { name: 'No brief' }, 'x', null, { brief: 'no name' }]), []); assert.deepEqual([directionsOf(null), directionsOf('x'), directionsOf({})], [[], [], []]); });
+  test('a model\'s name is a design\'s name: plain words, with nothing that could be CSS; what is left of two names decides whether they are one', () => {
+    const d = directionsOf([{ name: 'x */ body{display:none} /*', brief: 'a' }, { name: '*/@import url(//127.0.0.1:7541/x);/*', brief: 'b' }, { name: '*/ {} @;', brief: 'nothing is left of its name' }, { name: 'Loud <img src=x onerror=alert(1)>', brief: 'c' }]);
+    assert.deepEqual(d.map((x) => x.name), ['x bodydisplay:none', 'import url(127.0.0.1:7541x)', 'Loud']); assert.equal(/[*/{}@;<>\\]/.test(d.map((x) => x.name).join('')), false);
+    assert.deepEqual(directionsOf([{ name: 'Warm/', brief: 'a' }, { name: 'Warm', brief: 'b' }]), [], 'two names that are one once cleaned'); });
 });
 
+
+// A design's name is a person's or a model's words. It was written into the CSS every frame and page is given, in a comment: a name
+// with "*/" ended the comment and what followed was CSS (it hid a page, loaded a sheet from another host round cleanCss, and went to the
+// site's stylesheet with a push). Now a name is plain words where it is taken, and the draft's CSS names no design at all
+describe('a design\'s name never becomes CSS', () => {
+  const HIDE = 'x */ body{display:none} /*'; const IMPORT = '*/@import url(//127.0.0.1:7541/x);/*'; const URL_ = '*/*{background:url(//localhost:7541/p)}/*'; const ROOT = ':root { x';
+  const NAMES = [HIDE, IMPORT, URL_, ROOT, 'style comments like /* this */', 'a\u202eb\u0007c', '<img src=x onerror=alert(1)>', 'back\\slash'];
+  test('the cleaner: plain words, 40 characters, nothing that ends a comment, starts a rule or a tag, or loads', () => {
+    for (const n of NAMES) { const c = designName(n); assert.doesNotMatch(c, /[*/{}@;<>\\\u0000-\u001f\u007f-\u009f\u202a-\u202e]/, `${n} → ${c}`); assert.ok(c.length <= 40); }
+    assert.equal(designName(HIDE), 'x bodydisplay:none'); assert.equal(designName('  Warmer\n and calmer '), 'Warmer and calmer'); assert.equal(designName('*/{};@'), '');
+    assert.equal(designName('Calm & blue, 2nd (the "quiet" one)'), 'Calm & blue, 2nd (the "quiet" one)'); assert.equal(designName('a'.repeat(60)).length, 40);
+  });
+  test('a new draft and a rename keep the clean name; a name with nothing left gets today\'s default, or is refused', async () => {
+    assert.equal((await newDraft({ site: 's', name: HIDE, files: null, base: { from: 'empty' } })).name, 'x bodydisplay:none');
+    assert.equal((await newDraft({ site: 's', name: '*/{}', files: null, base: { from: 'empty' } })).name, 'A new direction');
+    const ctx = makeCtx(); const handler = createHandler(); const url = 'https://main--web--acme.aem.page/';
+    const call = (route, body) => handler({ method: 'POST', route, query: {}, body: { url, ...body } }, ctx);
+    const a = await call('design/draft/new', { name: IMPORT, empty: true }); assert.equal(a.status, 200); assert.equal(a.body.draft.name, 'import url(127.0.0.1:7541x)');
+    const r = await call('design/draft/rename', { id: a.body.draft.id, name: HIDE }); assert.equal(r.body.draft.name, 'x bodydisplay:none');
+    assert.equal((await call('design/draft/rename', { id: a.body.draft.id, name: '*/ @;' })).status, 400);
+    assert.doesNotMatch((await call('design/draft', { id: a.body.draft.id })).body.cssText, /bodydisplay|import/);
+  });
+  test('the CSS a frame is given is the same bytes whatever the name, also for a name stored dirty before this', async () => {
+    const clean = await newDraft({ site: 'acme/web', name: 'A harmless name of the same len', files: null, base: { from: 'empty' } });
+    const made = (await changeDraft(clean, [{ token: 'color.brand', value: '#c00000', type: 'color' }, { css: 'styles/styles.css', text: 'h1 { color: var(--color-brand); }' }], { by: 'Ana', note: 'x' })).draft;
+    const want = draftCss(made); assert.match(want, /^\/\* version 2 \(Stardust Live, a draft design system\) \*\/\n\n:root \{/);
+    for (const n of NAMES) { const css = draftCss({ ...made, name: n }); assert.equal(css, want, n); assert.equal(css.split('*/').length, want.split('*/').length); }
+  });
+});

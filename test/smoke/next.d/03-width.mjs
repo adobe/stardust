@@ -31,15 +31,21 @@ export default async function width({ page, $, step, open, ask, focused, threads
     const fr = el ? el.querySelector('.nx-width-box iframe:not(.nx-next)') : null;
     let d = null;
     try { d = fr ? fr.contentDocument : null; } catch { d = null; }
-    // (parsed: the still's own document is there with its parts; drawn: its pictures have come too)
-    const parsed = !!d && d.URL === 'about:srcdoc' && !!d.body && d.body.children.length > 0;
+    const hook = window.__slNext.width();
+    // (parsed: the still's own document is there, whole, and the view has brought its frame up to it; drawn: its pictures have
+    // come too. Whole: the parser has ended, which is what the view itself waits for before it measures (nxWidthSettle). On a
+    // busy machine the parser gives way in the middle of a document, and a body read there has its first parts and not yet
+    // the ones after them: a read of .pricing taken in that moment found nothing. Brought up: the hook's height, which is 0
+    // from the moment a width comes until the view has measured its first still)
+    const whole = !!d && d.URL === 'about:srcdoc' && d.readyState !== 'loading' && !!d.body && d.body.children.length > 0;
+    const parsed = whole && hook.h > 0;
     const drawn = parsed && d.readyState === 'complete';
     const cs = (q, k) => { const x = parsed ? d.querySelector(q) : null; return x ? d.defaultView.getComputedStyle(x)[k] : null; };
     const film = parsed ? d.querySelector('video') : null;
     const box = fr ? fr.getBoundingClientRect() : null;
     const name = el ? el.querySelector('.nx-width-name') : null;
     return {
-      hook: window.__slNext.width(),
+      hook,
       layer: !!el,
       parsed,
       drawn,

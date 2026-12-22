@@ -816,7 +816,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       clean(calm.problems, 'reduced motion');
     });
 
-    await step('after its review: a request handed to a board starts before a step in is taken; a typed "what to improve" asks first and the press does not; a request that waits on the question is not dropped by B', async () => {
+    await step('after its review: a request handed to a board starts before a step in is taken; a typed "what to improve" and the press show the signals where one stands, with no question; a request that waits on the question is not dropped by B', async () => {
       // a board opened with a request in its address, and B pressed as soon as it is mounted: the request starts on the board
       const { p, problems, loads } = await tab();
       const sent = [];
@@ -844,7 +844,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await p.keyboard.press('b');
       await settled(p, 'full', 'in again');
       clean(problems, 'a handed request', /Page variants need/);
-      // "what to improve", typed: a question first; "Not now" keeps the words; the press (D) steps out with no question
+      // "what to improve", typed, and the press (D): the signals, in place
       const d = await tab();
       await open(d.p, '/blocks');
       await d.p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
@@ -854,41 +854,37 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       });
       const ta = d.p.locator('#stardust-host .nx-ask[data-at="bar"] textarea');
       const q = d.p.locator('#stardust-host .nx-q');
+      // (from the signals' piece on, "what to improve" is shown where one stands: the signals open at full size, in the panel,
+      // with no question and no step out. Before it this step read a question first, then a step out to the board's usage data)
+      const used = () => d.p.evaluate(() => {
+        const s = window.__slNext.signals();
+        const m = window.__slNext.step();
+        return { on: s.on, face: s.face, view: window.__slNext.where().view, moving: m.moving, mounted: m.mounted, search: location.search };
+      });
       await ta.fill('Where are we losing visitors?');
       await ta.press('Enter');
-      await q.waitFor({ timeout: T(10) });
-      const asked = await d.p.evaluate(() => {
-        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-q');
-        return { says: c.querySelector('.nx-q-says').textContent, options: [...c.querySelectorAll('.nx-q-opt b')].map((o) => o.textContent).join('|'), view: window.__slNext.where().view };
+      await d.p.waitForFunction(() => window.__slNext.signals().on && window.__slNext.signals().face === 'signals', null, { timeout: T(10) }).catch(() => {
+        throw new Error('a typed "what to improve" did not open the signals');
       });
-      if (asked.says !== 'What to improve is read from the usage data, which is shown on the board.' || asked.options !== 'Step out and show it|Not now' || asked.view !== 'full') throw new Error(`the question for a typed "what to improve": ${JSON.stringify(asked)}`);
       await d.p.waitForTimeout(600);
-      if ((await where(d.p)).view !== 'full') throw new Error('a typed "what to improve" moved the view before the answer');
-      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
-      await d.p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="bar"] textarea')?.value === 'Where are we losing visitors?', null, { timeout: T(5) }).catch(() => {
-        throw new Error('Not now did not keep the words');
-      });
-      await ta.press('Enter');
-      await q.waitFor({ timeout: T(10) });
-      await q.locator('.nx-q-opt', { hasText: 'Step out and show it' }).click();
-      await settled(d.p, 'board', 'Step out and show it did not enter the board');
-      await d.p.waitForFunction(() => !document.querySelector('.sl-cv-nav')?.classList.contains('shut'), null, { timeout: T(10) }).catch(() => {
-        throw new Error('the usage data was not opened on the board');
-      });
-      await blur(d.p);
-      await d.p.keyboard.press('b');
-      await settled(d.p, 'full', 'in, after the usage data');
+      let u = await used();
+      if (u.view !== 'full' || u.moving || u.mounted || /sl-variants/.test(u.search) || await q.count()) throw new Error(`a typed "what to improve" moved the view or asked a question: ${JSON.stringify(u)}`);
       await d.p.unroute(`${MINE}/api/ask/route`);
+      // the press (D): off, and on again, in place, with no question
       await blur(d.p);
       await d.p.keyboard.press('d');
-      await settled(d.p, 'board', 'the key D did not step out');
-      if (await q.count()) throw new Error('the press (D) asked a question');
-      await d.p.waitForFunction(() => !document.querySelector('.sl-cv-nav')?.classList.contains('shut'), null, { timeout: T(10) }).catch(() => {
-        throw new Error('the key D did not open the usage data on the board');
+      await d.p.waitForFunction(() => !window.__slNext.signals().on, null, { timeout: T(5) }).catch(() => {
+        throw new Error('the key D did not turn the signals off');
       });
-      await blur(d.p);
-      await d.p.keyboard.press('b');
-      await settled(d.p, 'full', 'in, after D');
+      await d.p.keyboard.press('d');
+      await d.p.waitForFunction(() => window.__slNext.signals().on, null, { timeout: T(5) }).catch(() => {
+        throw new Error('the key D did not turn the signals on');
+      });
+      await d.p.waitForTimeout(400);
+      u = await used();
+      if (u.view !== 'full' || u.moving || u.mounted || /sl-variants/.test(u.search) || await q.count()) throw new Error(`the press (D) moved the view or asked a question: ${JSON.stringify(u)}`);
+      await d.p.keyboard.press('d');
+      await d.p.waitForFunction(() => !window.__slNext.signals().on, null, { timeout: T(5) });
       d.problems.length = 0;
       // a request that waits for the page's frame after "Step out and make it" is not dropped by a B pressed meanwhile
       const r = await tab();
