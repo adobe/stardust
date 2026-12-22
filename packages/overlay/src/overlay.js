@@ -7777,12 +7777,21 @@ ${FD_CSS}
     if (say && !ta.readOnly && !ta.disabled) { ta.value = say; ta.dispatchEvent(new Event('input')); }
     if (ta.disabled) return; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {} }
   // The ask at a part, kept 10 px under it with its left edge on the part's, inside the window and clear of the toolbar. With parts
-  // added it is under the lowest of them, so that it never lies over a part of the request
-  function nxAskUnder(r) { const el = XR.card; if (!el?._nx || !el.isConnected) return; const w = el.offsetWidth * UZ, h = el.offsetHeight * UZ; const B = bar.getBoundingClientRect();
+  // added it is under the lowest of them, so that it never lies over a part of the request. A part that left the page is let go
+  // (nxAskGone); one that is only not drawn (no size) leaves the ask where it was: it is never placed from an empty rectangle
+  function nxAskUnder(r) { const el = XR.card; if (!el?._nx || !el.isConnected) return; if (!NX.ask.it?.node?.isConnected) return nxAskGone(); if (!r.width && !r.height) return;
+    const w = el.offsetWidth * UZ, h = el.offsetHeight * UZ; const B = bar.getBoundingClientRect();
     let under = r.bottom; for (const p of NX.ask.parts) { const q = p.el.getBoundingClientRect(); if (q.width || q.height) under = Math.max(under, q.bottom); }
     const l = Math.max(8, Math.min(r.left, innerWidth - w - 8)); let tp = Math.max(8, Math.min(under + 10, innerHeight - h - 8));
     if (B.width && l < B.right + 8 && l + w > B.left - 8 && tp < B.bottom + 8 && tp + h > B.top - 8) tp = B.top - h - 8 >= 8 ? B.top - h - 8 : Math.min(B.bottom + 8, innerHeight - h - 8);
     const L = `${l / UZ}px`, T = `${tp / UZ}px`; if (el.style.left !== L) el.style.left = L; if (el.style.top !== T) el.style.top = T; }
+  // The part left the page (the site drew its section again, a carousel moved on): it is let go, and the ask comes back above the
+  // toolbar with the words typed at the part (after the words it held there, if any) and what was attached; the cursor too, when
+  // the ask at the part had it
+  function nxAskGone() { const A = NX.ask; const el = XR.card; if (!el?._nx) return; const v = el._nx.ta.value; const had = !!root.activeElement && el.contains(root.activeElement); const refs = S.attach[XC.id] || [];
+    if (v.trim()) A.typed.bar = [A.typed.bar, v].filter((x) => x.trim()).join('\n'); if (refs.length && !(S.attach[XB.id] || []).length) S.attach[XB.id] = [...refs];
+    xrDismiss(); nxAskSync(); const x = A.el?._nx; if (A.at === 'bar' && x && x.ta.value !== A.typed.bar && !x.ta.readOnly) { x.ta.value = A.typed.bar; x.grow(); x.draw(); }
+    if (had && A.at === 'bar' && x) { x.ta.focus({ preventScroll: true }); try { x.ta.setSelectionRange(x.ta.value.length, x.ta.value.length); } catch {} } }
   // A click on a part. A part that is the one part of a comment not resolved: that comment's card opens, and the ask is in it (no second
   // comment on the same part). Else what xrPin does for the selection (the levels, the click's place, the block dashed), the ask built
   // for the part and held in XR.card, kept under the part by an item of the loop that follows elements, the deepest level set

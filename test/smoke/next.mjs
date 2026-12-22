@@ -406,6 +406,19 @@ async function demo(browser, { off, out }) {
           if (now.open !== made.open || !now.empty || now.n !== made.n || !(await focused())) throw new Error(`${nth} on the part of the open, empty comment: ${JSON.stringify({ ...now, was: made.open, cursor: await focused() })}`); }
         await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); });
 
+      // The part leaves the page while the ask is at it (a site draws a section again): the part is let go, and the ask is above the
+      // toolbar again with the words typed at the part, and the cursor. A part that is only hidden keeps the ask where it was
+      await step('the part removed from the page: the ask comes back above the toolbar with its words', async () => {
+        await page.mouse.move(720, 40); await settled('bar', 'at rest'); const part = page.locator('.features article:nth-of-type(3) h2'); await choose(part, 'a part chosen'); await $('.nx-ask textarea').fill('Words typed at the part');
+        const b0 = await box('.nx-ask'); await part.evaluate((el) => { el.style.display = 'none'; }); await page.waitForTimeout(300); await settled('part', 'the part hidden'); const b1 = await box('.nx-ask');
+        if (!near(b0.x, b1.x) || !near(b0.y, b1.y)) throw new Error(`with its part hidden the ask went from ${JSON.stringify(b0)} to ${JSON.stringify(b1)}`); await part.evaluate((el) => { el.style.display = ''; }); await page.waitForTimeout(100);
+        await part.evaluate((el) => { window.__nxGone = { el, parent: el.parentNode, next: el.nextSibling }; el.remove(); });
+        // (its place is read once it has come in: 240 ms)
+        try { const a = await settled('bar', 'the part removed from the page'); await page.waitForTimeout(400); const b = await box('.nx-ask'), t = await box('.bar'); const left = await $('.xsel').count();
+          if (a.text !== 'Words typed at the part' || !(await focused()) || left || !near(b.x + b.w / 2, t.x + t.w / 2) || !near(t.y - b.b, 12)) throw new Error(`the part removed: ${JSON.stringify({ text: a.text, cursor: await focused(), outlines: left, ask: b, toolbar: t })}`); }
+        finally { await page.evaluate(() => { const g = window.__nxGone; g.parent.insertBefore(g.el, g.next); }); }
+        await $('.nx-ask textarea').fill(''); await page.keyboard.press('Escape'); await settled('bar', 'at rest again'); });
+
       // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
       // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent
       // from it is a new request on that frame, never one more request on the comment whose card was open
