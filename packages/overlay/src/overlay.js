@@ -11786,12 +11786,13 @@ ${FD_CSS}
   // rows in its card, under a hairline below the answer (nxTunersHtml, nxTunersWire, nxTunersRefresh): a label that scrubs when
   // dragged, a thin track with its knob, the value, which is a field when clicked, with its start value in grey before it once moved.
   // They do what today's rows do, through the same functions (tnSet, tnScrubOn, tnScrubOff, edDrag, edPop), and carry today's class
-  // names for what is read by name (.tnf, .tns, .ein, .etok: Command-Z in a slider's field, the handles' lit row, the tests). A change
+  // names for what is read by name (.tnf, .tns, .tnc, .ein, .etok: Command-Z in a slider's field, the handles' lit row, the tests). A change
   // by hand is a line of the card like any other: one value line for each property, from its first value to its last (nxCardValues),
   // one grey sentence that says what was by hand (nxByHand), a picture's line with its two small pictures, the count of the folded
   // card, the tag's words. The set the card shows is the set the handles on the part move (nxTunerSet). The state: placing, a dropped
-  // picture on its way ({ tid } while its card says so, { el, node } while a tag on the picture does)
-  NX.hand = { placing: null, timer: 0 };
+  // picture on its way ({ tid } while its card says so, { el, node } while a tag on the picture does); said, the small line a card
+  // was told about a picture that did not arrive ({ tid, text })
+  NX.hand = { placing: null, timer: 0, said: null };
   // The entry that holds a set made by hand: Stardust's, of kind hand (tnThreadFor gives it the kind); one made before this piece
   // is told by its words and by its change, made with no base (kind tuned). Its words are never drawn
   function nxHandHolder(e) {
@@ -11873,10 +11874,10 @@ ${FD_CSS}
     if (col) {
       const hex = /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888';
       const disc = `<input class="tsw" type="color" value="${esc(hex)}" title="${esc(tn.why || label)}: pick a colour" aria-label="${esc(label)}: pick a colour">`;
-      return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}<span class="nx-tnk">${disc}${value}</span><span class="nx-tnv">${token}${from}</span></div>`;
+      return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}<span class="tnc nx-tnk">${disc}${value}</span><span class="nx-tnv">${token}${from}</span></div>`;
     }
     const track = `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || label)}" aria-label="${esc(label)}">`;
-    return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}${track}<span class="nx-tnv">${token}${from}${value}<span class="tnu">${esc(tn.unit || '')}</span></span></div>`;
+    return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}${track}<span class="tnc nx-tnv">${token}${from}${value}<span class="tnu">${esc(tn.unit || '')}</span></span></div>`;
   }
   // the card's sliders: a row for each slider of each of its sets (nxTunerSets), in one block
   function nxTunersHtml(t) {
@@ -12191,8 +12192,9 @@ ${FD_CSS}
     return pics.map(one).join('');
   }
   // The card's answer (nxAnswerOf) with the hand in it: a holder entry's own words are not drawn; a dropped picture is said in bold
-  // with its two pictures; the grey line gains the by-hand sentence after what it says (not while the card was told something,
-  // shows its part as it was or says its change is off). A card made by hand whose every value is back says so
+  // with its two pictures; the grey line gains the by-hand sentence after what it says (not while the grey line is what the card
+  // was told, nor while the card shows its part as it was or says its change is off). A card made by hand whose every value is
+  // back says so
   function nxHandAnswer(t, A) {
     if (A.e && nxHandHolder(A.e)) A.note = '';
     if (A.plain && t.entries.some((e) => nxHandHolder(e) && String(e.text || '') === A.plain)) A.plain = '';
@@ -12201,7 +12203,7 @@ ${FD_CSS}
       if (!A.did) A.did = 'Picture replaced';
       A.pics = nxHandPics(H.pics);
     }
-    if (NX.said[t.id] || NX.cmp === t.id || A.off) return A;
+    if (NX.cmp === t.id || A.off || nxSaidAt(t, !!nxSliders(t)) === 'answer') return A;
     if (H.n) A.grey = A.grey ? `${A.grey} ${nxHandSays(t, H, true)}` : nxHandSays(t, H, false);
     else if (A.e && nxHandHolder(A.e) && !A.lines.length && !A.plain) A.plain = 'Nothing is changed here now.';
     return A;
@@ -12258,7 +12260,7 @@ ${FD_CSS}
     const tgt = t && !t.draft ? targetOf(t) : null;
     return tgt && el && (tgt === el || tgt.contains(el)) ? t : null;
   }
-  // the dropped picture is no longer on its way: its card stops saying so, the tag on the picture goes
+  // the dropped picture is no longer on its way: its card's work line ends, the tag on the picture goes
   function nxHandPlaced() {
     const H = NX.hand;
     const p = H.placing;
@@ -12266,24 +12268,31 @@ ${FD_CSS}
     H.placing = null;
     if (!p) return null;
     p.node?.remove();
-    if (p.tid && S.working[p.tid]?.hand) {
-      delete S.working[p.tid];
-      render();
-    }
+    const t = p.tid ? S.threads.find((x) => x.id === p.tid) : null;
+    if (t) nxTell(t, { work: '' });
     return p;
   }
-  // A dropped picture on its way. Its card says so in its work line while it has one (the card works: its tag turns, its line says
-  // "Placing the picture…"); a picture with no card yet wears a working tag itself. It ends when the picture is placed or was not
-  // taken, and by itself after 25 s
+  // the small line a card was told about a picture that did not arrive goes at the next try
+  function nxHandForget() {
+    const H = NX.hand;
+    const was = H.said;
+    H.said = null;
+    if (!was || NX.said[was.tid]?.text !== was.text) return;
+    delete NX.said[was.tid];
+    render();
+  }
+  // A dropped picture on its way. Its card says so in its work line while it has one (nxTell's line of work: "Placing the
+  // picture…"); a picture with no card yet wears a working tag itself. It ends when the picture is placed or was not taken, and by
+  // itself after 25 s
   function nxHandPlacing(el, words) {
     nxHandPlaced();
+    nxHandForget();
     const H = NX.hand;
     const t = nxHandCardOf(el);
-    if (t && !S.working[t.id]) {
-      S.working[t.id] = { thinking: words, agent: 'stardust', hand: true };
+    if (t) {
+      nxTell(t, { work: words });
       H.placing = { tid: t.id };
-      render();
-    } else if (!t && el && !ours(el)) {
+    } else if (el && !ours(el)) {
       const node = edH('div', { class: 'nx-marks nx-hand-at' });
       const mark = edH('div', { class: 'nx-mark dashed', html: `<span class="nx-tag"><i class="nx-spin" role="img" aria-label="Working"></i><b>${esc(words)}</b></span>` });
       node.appendChild(mark);
@@ -12297,8 +12306,9 @@ ${FD_CSS}
   }
   // Where the words of a change by hand go in place of today's toast. part: words or a picture that no comment could take, a note at
   // the part. drop: a file that cannot be dropped there, a note at the place of the drop. placing: the picture is on its way
-  // (nxHandPlacing). failed: it did not arrive: the card's failure, or a note on the picture when it has no card. placed: nothing
-  // is said, the card's "Picture replaced" says it. nxNote and nxFail are the pieces' shared calls (a toast until their pieces land)
+  // (nxHandPlacing). failed: it did not arrive: one small line in its card ("Not placed: …", until the next try), or a note on the
+  // picture when it has no card. placed: nothing is said, the card's "Picture replaced" says it. nxTell is the card's own call;
+  // nxNote the pieces' shared one (a toast until its piece lands)
   function nxHandSay(kind, el, words) {
     if (forwardedOut) {
       nxHandPlaced();
@@ -12310,8 +12320,10 @@ ${FD_CSS}
     if (kind === 'placed') return undefined;
     if (kind === 'failed') {
       const t = (was?.tid && S.threads.find((x) => x.id === was.tid)) || nxHandCardOf(was?.el || at);
-      if (t) return nxFail(t, words);
-      return nxNote(was?.el || at, words);
+      if (!t) return nxNote(was?.el || at, words);
+      nxTell(t, { note: words, lead: 'Not placed' });
+      NX.hand.said = { tid: t.id, text: NX.said[t.id]?.text || '' };
+      return undefined;
     }
     return nxNote(at, words);
   }

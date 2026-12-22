@@ -698,7 +698,7 @@ handle on the part, words typed in place and a dropped picture are each a line o
   ten times faster; the part's name is left out of it), a thin track with its knob, the value (a field when clicked; ↑ ↓ step it)
   with its start value in grey before it once moved, and ◇ for a token of the site. A colour is a disc and its value; words are a
   field; a dropped picture has no row. The rows carry today's class names where something reads them by name (`.tnf`, `.tns`,
-  `.ein`, `.etok`): ⌘Z in a slider's field (`inTuner`), the handles' lit row, the tests. A card that is built again gives the
+  `.tnc`, `.ein`, `.etok`): ⌘Z in a slider's field (`inTuner`), the handles' lit row, the tests. A card that is built again gives the
   cursor back to the control that had it.
 - Which sliders a card shows, and the hand moves: `nxTunerSets(t)` (its latest set while that set has no change yet, else every set
   that edits the change the card's answer is about; none while the card shows its part as it was or says its change is off) and
@@ -711,8 +711,9 @@ handle on the part, words typed in place and a dropped picture are each a line o
 - The weight's handle: `nxWeightHandle` ("B" after "Aa"; a drag sideways steps the weight by 100 for every 14 px) and
   `nxWeightShift` (the tracking's chip steps aside for it).
 - What the toasts of words and pictures become: `nxHandSay(kind, el, words)`. `part` and `drop` are notes (`nxNote`); `placing` is
-  the card's work line while the picture's part has a card, else a working tag on the picture; `failed` is the card's failure
-  (`nxFail`), else a note on the picture; `placed` says nothing.
+  the card's work line while the picture's part has a card (`nxTell`'s line of work), else a working tag on the picture; `failed`
+  is one small line of the card ("Not placed: …", through `nxTell`, until the next try), else a note on the picture; `placed`
+  says nothing.
 - `window.__slNext.tuners(tid)`: the rows as the card draws them, `[{ key, label, kind, value, from, by, off, token, drawn }]`.
 
 **Lines added to old functions** (each behind `NEXT`, none in a marked part):
@@ -736,7 +737,7 @@ handle on the part, words typed in place and a dropped picture are each a line o
 **Stored and sent:** a tuner's `by`; an entry's `kind: 'hand'` (through `thread/add`, which keeps it); `learn: true` in
 `proposal/tune`. Nothing else. Rules under `/* next: by hand */` in `NX_CSS`; none in `NX_PAGE_CSS`.
 
-**Tests:** `test/smoke/next.d/04d-by-hand.mjs`, five steps on pages of their own (`/line-q` to `/line-u`; the fake gives a second
+**Tests:** `test/smoke/next.d/04d-by-hand.mjs`, five steps on pages of their own (`/line-v` to `/line-z`; the fake gives a second
 slider, the weight, for a request that names it): the rows (a label dragged, a value typed, one line for each property, ⌘Z in the
 field, no rows and no handles while Compare is lit, `learn` and `by` as posted); the handles with "B" (its place, its drag, the
 row it lights, the sentence, the folded count); words typed in place (a card with its number, the line, the sentence, the tag,

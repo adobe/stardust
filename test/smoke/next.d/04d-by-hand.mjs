@@ -13,7 +13,7 @@
 // place and a dropped picture are each a line of that card, one line for each property from its first value to its last, with one
 // grey sentence that says what was by hand; the weight has a handle of its own ("B"); a tuning is kept with `learn`. Read through
 // window.__slNext.panel(), .tuners(), .marks() and .line(), on the page itself (computed styles, words, a picture's address) and in
-// what is posted. Each step has a page of its own (/line-q … /line-u: server.mjs), so none starts on another's comments. The last
+// what is posted. Each step has a page of its own (/line-v … /line-z: server.mjs), so none starts on another's comments. The last
 // step is today's interface, in a context of its own: today's rows, no handle for the weight, a tuning kept without `learn`.
 export default async function byHand({ browser, page, $, step, open, tags, before, watch, problems, API, T }) {
   const inHost = (p) => (s) => p.locator(`#stardust-host ${s}`);
@@ -121,7 +121,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   const row = (prop, p = page) => inHost(p)(`.nx-card.open .nx-tnf[data-tk$="|${prop}"]`);
 
   await step('the sliders in the card: a label dragged, a value typed, one line for each property, Command-Z in the field', async () => {
-    await fresh(`${API}/line-q`);
+    await fresh(`${API}/line-v`);
     const kept = tunes();
     try {
       const tid = await request('.hero h1', 'Make it bolder, and its weight too', 2);
@@ -193,7 +193,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   });
 
   await step('the handles on the part: "Aa", and "B" for the weight; each drag is one step and a line of the card', async () => {
-    await fresh(`${API}/line-r`);
+    await fresh(`${API}/line-w`);
     const tid = await request('.hero h1', 'Make it bolder, and its weight too', 2);
     await card(tid, (x) => x.open && x.values.length === 2, 'after the request');
     const size = await handle('font-size');
@@ -246,7 +246,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   });
 
   await step('words typed in place: a card by hand with its number, a Words line, the sentence, the tag\'s words; kept across a reload', async () => {
-    await fresh(`${API}/line-s`);
+    await fresh(`${API}/line-x`);
     await toasts();
     await typeInPlace('.hero p', 'Other words.');
     await shows({ words: 'Other words.' }, 'words typed in place');
@@ -267,7 +267,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
     if ((await toasted()).length) throw new Error(`toasts: ${j(await toasted())}`);
     // kept: after a reload the card says the same (the server kept the entry's kind and where the hand was)
     await page.waitForTimeout(1300);
-    await open(page, `${API}/line-s`);
+    await open(page, `${API}/line-x`);
     await $('.bar').waitFor({ timeout: T(15) });
     await page.waitForFunction((id) => window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(15) });
     c = await card(tid, (x) => x.values.length === 1, 'after a reload');
@@ -282,7 +282,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   });
 
   await step('a picture dropped: "Picture replaced" with its two pictures, said in the card and on the picture, never in a toast', async () => {
-    await fresh(`${API}/line-t`);
+    await fresh(`${API}/line-y`);
     await toasts();
     const was = (await look()).pic;
     // the upload held for a moment: with no card yet the picture itself wears a working tag
@@ -314,10 +314,10 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
       // a second picture on the same part: its card says so in its work line while it is on its way, and is not left at work
       hold = 900;
       await drop('.hero img', 'image/gif', page, 1);
-      c = await card(tid, (x) => x.kind === 'working', 'a second picture on its way');
-      if (j(c.live) !== j(['Placing the picture…']) || (await $('.nx-hand-at').count())) throw new Error(`while the second picture is on its way the card says ${j(c.live)}`);
+      c = await card(tid, (x) => x.live.length === 1, 'a second picture on its way');
+      if (j(c.live) !== j(['Placing the picture…']) || c.kind !== 'change' || (await $('.nx-hand-at').count())) throw new Error(`while the second picture is on its way the card says ${j({ live: c.live, kind: c.kind })}`);
       await at(2, 'a second picture dropped');
-      c = await card(tid, (x) => x.kind === 'change', 'the second picture placed');
+      c = await card(tid, (x) => !x.live.length, 'the second picture placed');
       const pics2 = await page.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open .nx-answer .nx-pics img')].map((im) => im.src));
       if (pics2.length !== 2 || pics2[0] !== was) throw new Error(`after a second picture the first of the two is not the page's own: ${j(pics2)}`);
       if ((await toasted()).length) throw new Error(`toasts: ${j(await toasted())}`);
@@ -325,9 +325,15 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
       fail = true;
       const kept = (await look()).pic;
       await drop('.hero img');
-      await card(tid, (x) => x.kind === 'working', 'a third picture on its way');
-      c = await card(tid, (x) => x.kind === 'change', 'the third picture did not arrive');
+      await card(tid, (x) => x.live.length === 1, 'a third picture on its way');
+      c = await card(tid, (x) => !x.live.length, 'the third picture did not arrive');
       if ((await look()).pic !== kept || (await line()).steps.length !== 2) throw new Error('a picture that did not arrive changed the page or the line');
+      // said in one small line of the card, which keeps its Compare and its Undo; the line goes at the next try
+      if (c.kind !== 'change' || c.grey !== 'Not placed: The picture did not upload.' || j(c.buttons.map((b) => b.words)) !== j(['Compare', 'Undo'])) throw new Error(`after a picture that did not arrive the card says ${j({ kind: c.kind, grey: c.grey, buttons: c.buttons })}`);
+      fail = false;
+      hold = 300;
+      await drop('.hero img', 'image/gif', page, 1);
+      c = await card(tid, (x) => !x.live.length && x.grey === 'Dropped on the page, by hand. Its size and its words are as they were.', 'the same picture dropped once more');
       // a file that is no image, on a part with no card: said once, the page untouched (a note; a toast until the note's piece lands)
       await drop('.second h2', 'text/plain');
       await page.waitForTimeout(300);
@@ -344,7 +350,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
     try {
       const p = await c.newPage();
       watch(p, API, problems);
-      await p.goto(`${API}/line-u`);
+      await p.goto(`${API}/line-z`);
       await tags(p);
       const $p = inHost(p);
       await $p('.bar').waitFor({ timeout: T(15) });
