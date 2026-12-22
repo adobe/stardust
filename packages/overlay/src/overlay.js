@@ -7594,9 +7594,11 @@ ${FD_CSS}
     const say = o.start && o.name ? { variants: `Make 3 variants of ${o.name}: `, variant: `A new variant of ${o.name}: `, direction: `A new direction for ${o.name}: `, spin: `Spin ${o.name} off into a new block called ` }[o.start] : '';
     if (say && !ta.readOnly && !ta.disabled) { ta.value = say; ta.dispatchEvent(new Event('input')); }
     if (ta.disabled) return; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {} }
-  // The ask at a part, kept 10 px under it with its left edge on the part's, inside the window and clear of the toolbar
+  // The ask at a part, kept 10 px under it with its left edge on the part's, inside the window and clear of the toolbar. With parts
+  // added it is under the lowest of them, so that it never lies over a part of the request
   function nxAskUnder(r) { const el = XR.card; if (!el?._nx || !el.isConnected) return; const w = el.offsetWidth * UZ, h = el.offsetHeight * UZ; const B = bar.getBoundingClientRect();
-    const l = Math.max(8, Math.min(r.left, innerWidth - w - 8)); let tp = Math.max(8, Math.min(r.bottom + 10, innerHeight - h - 8));
+    let under = r.bottom; for (const p of NX.ask.parts) { const q = p.el.getBoundingClientRect(); if (q.width || q.height) under = Math.max(under, q.bottom); }
+    const l = Math.max(8, Math.min(r.left, innerWidth - w - 8)); let tp = Math.max(8, Math.min(under + 10, innerHeight - h - 8));
     if (B.width && l < B.right + 8 && l + w > B.left - 8 && tp < B.bottom + 8 && tp + h > B.top - 8) tp = B.top - h - 8 >= 8 ? B.top - h - 8 : Math.min(B.bottom + 8, innerHeight - h - 8);
     const L = `${l / UZ}px`, T = `${tp / UZ}px`; if (el.style.left !== L) el.style.left = L; if (el.style.top !== T) el.style.top = T; }
   // A click on a part. A part that is the one part of a comment not resolved: that comment's card opens, and the ask is in it (no second
