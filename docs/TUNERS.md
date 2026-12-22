@@ -128,7 +128,9 @@ keyword; a shadow and a font are written and not measured. Raw values (grid colu
 they are asked in words. An entry keeps 24 tuners at most: a full set takes no more, and the card says so.
 
 The overlay offers only what the server keeps: a keyword of the list, and for a font the families the page has loaded whose names are
-written in the basic alphabet (the row says which ones it left out). A choice kept while the new interface was on is still built as a
+written in the basic alphabet (the row says which ones it left out). The value a part started from may be none of the list (a list
+item's `display`): the row offers it too, said as it is, and choosing it, or taking the choice back, takes the tuner off the set, since
+the server would not keep it; when it was the set's only tuner the set is retired and its change kept as the page then has it. A choice kept while the new interface was on is still built as a
 keyword by today's interface, which draws no row for it.
 
 ## By hand (the new interface)

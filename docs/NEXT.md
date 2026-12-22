@@ -985,6 +985,13 @@ change is off the page. A card with no sliders has the fold alone.
   else a set only the browser holds until that first gesture ends (the quick edit's way: `nxQuickKeep` saves the comment and adds
   the entry of kind `hand`). A set holds 24 sliders at most: a full one takes no more, and the card says "This card holds 24
   sliders: ask in words for more." `nxMoreTuner(t, property)` is the same for one property.
+- A choice put back to where it started, where that start value is not one the server keeps (a list item's `display`):
+  `nxChoiceBack(t, e)`, from `tnSched`'s seam (first in `nxQuickSched`). The slider leaves the set and is a row of the fold again;
+  the set's other sliders are kept as any tuning. When it was the set's only slider, a set only the browser holds goes with its
+  change, and a stored one is retired (`nxChoiceRetire`: the change's ops as they are now, kept with the choice as one that is
+  not set, then the set with nothing in it). Nothing is posted that the server refuses, and after a reload the page is as it was left.
+- A gesture of a row of the fold ends once (`nxMoreRowWire`): the draw that follows takes the row out of the page, which fires
+  its control's `blur`.
 - `nxMoreSync`, on `drawn`: the fold is put into the open card after each draw (after the sliders, or in a block of its own), and
   the card's choice rows are wired. No line of the card's own code draws it.
 - `window.__slNext.more(tid)`: `{ open, drawn, groups: [{ name, open, rows: [{ key, label, kind, value }] }] }`, or `null` where a
@@ -999,8 +1006,13 @@ change is off the page. A card with no sliders has the fold alone.
 | `tnTakes` | `if (tn.kind === 'choice') return nxChoiceTakes(tn, el);` first |
 | `tnHtml` (today's rows) | `if (tn.kind === 'choice') return '';` first in a row: a keyword has no row in today's card |
 
-These four do not test `NEXT`, on purpose: a choice kept while the switch was on must still be built as a keyword when the switch
-is off (today's `tnBuild` would measure it as a number, find that the page does not take it, and take it out of the change).
+**This is the one place where today's functions take a branch that does not name `NEXT` in its test** (each names it in a
+comment beside the branch, so a search for `NEXT` finds all four). The reason: a choice kept while the switch was on must still
+be built as a keyword when the switch is off. With `NEXT &&` there, today's code reads the keyword as 0, finds that the page does
+not take it, marks it off and takes it out of the change the next time another slider of that change moves; and its row would be
+a number's with a keyword in its field. The branches are neutral: nothing makes a choice with the switch off (the only makers are
+this section's, behind `nxMorePart`), a model's answer never carries one, and an entry stored before this piece cannot hold one.
+The review of the piece tried both forms on a copy and ruled for this one.
 
 **Lines of other sections of the new interface** that call this one: `nxTunerRow` (by hand), first:
 `if (tn.kind === 'choice') return nxChoiceRow(t, tn, i);`. A part added from the section: `nxOn('drawn', nxMoreSync)`.
@@ -1008,14 +1020,14 @@ is off (today's `tnBuild` would measure it as a number, find that the page does 
 **Stored and sent:** a tuner of kind `choice` in `proposal/tune` (`{ label, selector, property, kind: 'choice', unit: '', value,
 from, by }`). Nothing else. Rules under `/* next: more to tune */` in `NX_CSS`; none in `NX_PAGE_CSS`.
 
-**Tests:** `test/smoke/next.d/04f-more-to-tune.mjs`, four steps on a page of its own (`/more`: a heading, a flex row with the same
-padding on its four sides, a title whose quick edit comes late). The fold under the sliders, its eight groups and the rows that
+**Tests:** `test/smoke/next.d/04f-more-to-tune.mjs`, six steps on a page of its own (`/more`: a heading, a flex row with the same
+padding on its four sides, a title whose quick edit comes late, a list). The fold under the sliders, its eight groups and the rows that
 apply; Weight touched is one step and stands among the sliders; Case set to uppercase is a choice, one step, measured on the
 page, taken back and put back, kept with its kind and `learn`, there after a reload. A flex row's rows; four equal sides as one
-row and one step; hidden and back; a card with no sliders that takes its set from the fold; 24 as the most. No fold while Compare
-is lit. With the switch off: no fold, no choice made or posted; a choice already kept has no row in today's card, is built as a
-keyword and stays kept. The smoke's server keeps a choice itself, as the server will, until `tunerList` reads one (`server.mjs`:
-it steps aside by itself).
+row and one step; hidden and back; a card with no sliders that takes its set from the fold; 24 as the most. After its review: a
+track dragged and one stepped with a key, with no error on the page; a list item hidden by its only slider and shown again, by
+the list and by ⌘Z, with nothing refused and the item shown after a reload. No fold while Compare is lit. With the switch off: no fold, no choice made or posted; a choice already kept has no row in today's card, is built as a
+keyword and stays kept. The smoke's server kept a choice itself until `tunerList` read one (`server.mjs`: it steps aside now).
 
 ### where you are (`next-05a-where`)
 

@@ -196,11 +196,13 @@ const quickOffer = async (req) => { const b = req.body || {}; const text = `The 
   const j = JSON.parse(quickTo(text)); const tuners = llm.tunerList(j.tuners, 6); return { status: 200, body: { tuners, tunote: tuners.length ? '' : j.none || 'Nothing here can be tuned by hand: ask for a change in words.', from: 'model' } }; };
 // ---- more to tune (next.d/04f-more-to-tune.mjs): a keyword as a tuner (kind choice), kept by proposal/tune ----
 // /more: a heading the fake's change and slider are about, a row of three that is a flex row with the same padding on its four sides,
-// and a title whose quick edit comes late (so that a step can stop it and have a card with no sliders)
-export const MORE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>More</title><style>body{margin:0;font:16px system-ui}main>section{padding:24px 40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.row{display:flex;gap:12px;padding:8px;width:420px}.row span{padding:4px 8px;background:#eef}.slow h3{margin:0;font-size:22px}</style></head><body><header></header><main>
+// a title whose quick edit comes late (so that a step can stop it and have a card with no sliders), and a list, whose items have
+// a display the server's list of choices does not hold (list-item)
+export const MORE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>More</title><style>body{margin:0;font:16px system-ui}main>section{padding:24px 40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.row{display:flex;gap:12px;padding:8px;width:420px}.row span{padding:4px 8px;background:#eef}.slow h3{margin:0;font-size:22px}.nav ul{margin:0;padding-left:20px}</style></head><body><header></header><main>
 <section class="hero"><h1>A heading</h1><p>Its words.</p></section>
 <section class="band"><div class="row"><span>One</span><span>Two</span><span>Three</span></div></section>
 <section class="slow"><h3>A slow one</h3></section>
+<section class="nav"><ul><li class="it">One item</li><li>Another item</li></ul></section>
 </main><footer></footer></body></html>`;
 // Where the server's tunerList does not read a choice yet, the smoke's server keeps one as the server will: a choice whose property
 // and value are on the server's closed lists (copied here) is stored, any other is dropped. It is stored in the place of a tuner the

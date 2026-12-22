@@ -13702,6 +13702,7 @@ ${FD_CSS}
   // another way before any slider moved (words typed in place, a dropped picture: tnThreadFor saves the draft and adds the entry),
   // the sliders nobody moved join that entry's set, so the card keeps its rows and the part its handles
   function nxQuickSched(t, e) {
+    if (nxChoiceBack(t, e)) return true;
     if (e.quick && !e.kept) {
       nxQuickKeep(t, e);
       return true;
@@ -13893,6 +13894,65 @@ ${FD_CSS}
     if (tnState(tn.selector) || tn.property === 'box-shadow' || tn.property === 'font-family') return true;
     return tnMeasure(tn, el, () => nxChoiceRead(tn, el) === String(tn.value));
   }
+  // the start values the server keeps for a choice: its list's own, the other names CSS has for them, a family list it would keep
+  function nxChoiceKept(prop, v) {
+    if (prop === 'font-family') return nxFamiliesOk(v);
+    return (NX_CH[prop] || []).some((o) => o[0] === v || (o[2] || []).includes(v));
+  }
+  // A choice put back to where it started (in its list, by Command-Z, by the card's Undo), where that start value is not one the
+  // server keeps (a list item's display, a table cell's): the server would refuse the whole keep, and the stored change would go
+  // on saying what was taken back. So the slider leaves the set: it is a row of the fold again. The set's other sliders are kept
+  // as any tuning (false: tnSched goes on). When it was the set's only slider nothing of the set is left to keep (true: tnSched
+  // stops): a set only the browser holds goes with its change; a stored one is retired (nxChoiceRetire). Called from tnSched's
+  // seam, which every gesture's end and every undo pass
+  function nxChoiceBack(t, e) {
+    if (!e?.tuners?.length || TN[t.id]?.scrub) return false;
+    const back = e.tuners.filter((tn) => tn.kind === 'choice' && tn.value === tn.from && !nxChoiceKept(tn.property, tn.from));
+    if (!back.length) return false;
+    for (const tn of back) e.tuners.splice(e.tuners.indexOf(tn), 1);
+    track('more', { what: 'back', props: back.map((x) => x.property).join(',') });
+    if (e.tuners.length) return false;
+    if (e.quick && !e.kept) {
+      /* (its first keep is on its way: the set it moves is empty by now, and nothing of it is kept) */
+      if (e.keeping) return true;
+      if (e.proposal) removePatch(e.proposal.id);
+      delete e.proposal;
+      t.entries = t.entries.filter((x) => x !== e);
+      NX.quick.of.delete(t);
+      render();
+      return true;
+    }
+    nxChoiceRetire(t, e, back);
+    return true;
+  }
+  // A stored set whose only slider was a choice put back: the set is retired, and its change is kept as the page now has it. Two
+  // posts, after the saves that wait: the change's ops as they are now, with the choice as one that is not set (the server keeps
+  // ops only with a set); then the set with nothing in it, which takes it off the entry. The change stays, with nothing of the
+  // choice in it: for a change made by hand, an empty one, as a tuning taken back whole is
+  function nxChoiceRetire(t, e, back) {
+    const T = tnOf(t);
+    clearTimeout(T.timers[e.id]);
+    delete T.timers[e.id];
+    T.dirty.delete(e.id);
+    const pr = tnProposal(t, e);
+    const unset = back.map((tn) => ({ ...tn, value: null }));
+    delete e.tuners;
+    e.tuned = [];
+    const run = async () => {
+      if (forwardedOut || t.draft || !S.threads.includes(t)) return;
+      if (pr) {
+        const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr.id, ops: pr.ops, tuners: unset, tuned: [], reach: pr.reach || null, learn: true });
+        if (forwardedOut) return;
+        if (r.error) {
+          nxTell(t, { note: r.error, lead: 'Not kept', under: 'sliders' }, 4000);
+          return;
+        }
+      }
+      await api('proposal/tune', { threadId: t.id, entryId: e.id, tuners: [], tuned: [] });
+    };
+    T.chain = T.chain.then(run, run).catch(() => {});
+    render();
+  }
   // a choice's row among the card's sliders (4d's nxTunerRow hands over here): its name, its start value in grey once it moved, the
   // list. It carries the class of a words row, so that 4d's wiring gives it its hot state and nothing else; nxChoiceWire does the rest
   function nxChoiceRow(t, tn, i) {
@@ -14047,6 +14107,7 @@ ${FD_CSS}
     const mine = (x) => cands.some((c) => tnKey(c) === tnKey(x));
     let e = [...sets].reverse().find((x) => x.tuners.some(mine)) || nxTunerSet(t);
     if (!e) e = [...t.entries].reverse().find((x) => x.author === 'stardust' && !x.tuners?.length && !x.tunes && !!x.proposal && nxLit(x.proposal)) || null;
+    if (!e) e = nxQuickEntry(t);
     if (!e) {
       e = { id: `q${edRand()}`, author: 'stardust', kind: 'hand', quick: true, tuners: [], at: new Date().toISOString() };
       t.entries.push(e);

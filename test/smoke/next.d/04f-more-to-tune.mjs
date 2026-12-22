@@ -281,6 +281,61 @@ export default async function moreToTune({ browser, page, $, step, open, tags, b
     if (problems.length > wrong) throw new Error(`a track stepped in the fold: ${j(problems.slice(wrong))}`);
   });
 
+  await step('after its review: a part hidden by its only slider and shown again, by the list and by Command-Z, where its own display is not one the server keeps: nothing is refused, and it is shown after a reload', async () => {
+    const answers = [];
+    const onAnswer = (rs) => { if (new URL(rs.url()).pathname === '/api/proposal/tune') answers.push(rs.status()); };
+    page.on('response', onAnswer);
+    const stored = async () => { const e = (await held()).flatMap((t) => t.entries).find((x) => x.kind === 'hand') || null; return e ? { tuners: (e.tuners || []).map((x) => `${x.property}:${x.from}>${x.value}`), css: (e.proposal?.ops || []).map((o) => o.css || '').join(' ') } : null; };
+    const until = async (ok, what) => {
+      const t0 = Date.now();
+      let got = await stored();
+      while (!ok(got) && Date.now() - t0 < T(10)) {
+        await page.waitForTimeout(200);
+        got = await stored();
+      }
+      if (!ok(got)) throw new Error(`${what}: the server holds ${j(got)}`);
+      return got;
+    };
+    // a list item, on a card with no sliders (a quick edit that the server refused): hidden from the fold, and kept so
+    const hide = async (address) => {
+      await fresh(address);
+      await page.route(`${API}/api/tune/offer`, (rt) => rt.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'passcode' }) }));
+      await pick('.nav li.it', 40);
+      await $('.nx-ask .nx-quick:not([hidden])').click();
+      await card((x) => !!x.grey && !x.live.length && x.sliders === 0, 'the item\'s card');
+      await page.unroute(`${API}/api/tune/offer`);
+      if ((await css('.nav li.it', 'display')) !== 'list-item') throw new Error('the item is not a list item');
+      await openGroup('Visibility');
+      await row('shown').locator('select').selectOption('none');
+      await shows('.nav li.it', 'display', 'none', 'Hidden chosen');
+      await until((x) => !!x && x.tuners.join() === 'display:list-item>none' && /display:\s*none/.test(x.css), 'hidden, kept');
+    };
+    const shownAgain = async (address, how) => {
+      await shows('.nav li.it', 'display', 'list-item', how);
+      const c = await card((x) => x.sliders === 0, how);
+      if (c.said.some((x) => /Not kept/.test(x))) throw new Error(`${how}: the card says ${j(c.said)}`);
+      // what is kept: no slider, and a change that no longer hides the part; nothing was refused
+      await until((x) => !!x && !x.tuners.length && !/display/.test(x.css), how);
+      if (answers.some((st) => st >= 400)) throw new Error(`${how}: the server refused a keep: ${j(answers)}`);
+      await open(page, address);
+      await $('.nx-bar').waitFor({ timeout: T(15) });
+      await page.waitForFunction(() => window.__stardustLive.state.threads.length > 0, null, { timeout: T(15) });
+      await page.waitForTimeout(500);
+      if ((await css('.nav li.it', 'display')) !== 'list-item') throw new Error(`${how}: after a reload the item's display is ${await css('.nav li.it', 'display')}`);
+    };
+    try {
+      await hide(`${API}/more-e`);
+      await $('.nx-card.open .nx-tnf.choice select').selectOption('list-item');
+      await shownAgain(`${API}/more-e`, 'shown again by the list');
+      await hide(`${API}/more-f`);
+      await nowhere();
+      await page.keyboard.press('Meta+z');
+      await shownAgain(`${API}/more-f`, 'shown again by Command-Z');
+    } finally {
+      page.off('response', onAnswer);
+    }
+  });
+
   await step('no fold while the card shows its part as it was', async () => {
     await fresh(`${API}/more-c`);
     await request('.hero h1', 'Make it bolder', 1);
