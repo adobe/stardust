@@ -189,3 +189,85 @@ describe('act or ask: a tool asked for by name', () => {
       const d = run(text, scope); assert.equal(d.rule, 'tool', text); assert.deepEqual(d.act.assumed, []); assert.equal(d.act.text, text); }
   });
 });
+
+// Words inside quotes (straight or curly, single or double, guillemets) are what the person points at: a heading's own words, a label,
+// content for the page. What is asked is read from the words outside them (intake.mjs outside). Each row: a request whose quoted words
+// hold a word a rule reads, what it was answered before (was: the rule that read the quoted words), and what it is answered now.
+describe('act or ask: what is asked is read outside the quoted words', () => {
+  // [the request, act or ask, the output (or the question's key), the rule now, the rule before]
+  const NOW = [
+    // "explore" (try, ideas, what if) inside the quotes: no longer asked "variants or one change?"
+    ['Make “Explore our product range” bolder', 'act', 'changed-page', 'page', 'explore'],
+    ['Make "Explore our product range" bolder', 'act', 'changed-page', 'page', 'explore'],
+    ["Make 'Explore our product range' bolder", 'act', 'changed-page', 'page', 'explore'],
+    ['Make ‘Explore our product range’ bolder', 'act', 'changed-page', 'page', 'explore'],
+    ['Make «Explore our product range» bolder', 'act', 'changed-page', 'page', 'explore'],
+    ['Make ‹Explore our product range› bolder', 'act', 'changed-page', 'page', 'explore'],
+    // (an apostrophe inside single quotes does not end them)
+    ['Make ‘Explore our team’s ideas’ bolder', 'act', 'changed-page', 'page', 'explore'],
+    ["Make 'Try our team's ideas' bolder", 'act', 'changed-page', 'page', 'explore'],
+    // (in what must stay, too)
+    ['Keep “Explore” as it is. Make the hero calmer.', 'act', 'changed-page', 'page', 'explore'],
+    // "options", "versions" inside the quotes: no longer variants
+    ['Change the heading to “Our options”', 'act', 'changed-page', 'page', 'variants'],
+    // a count inside the quotes: no longer that many variants; a question or an exploring it hid is read again
+    ['Make “Two options for every budget” bigger', 'act', 'changed-page', 'page', 'variants'],
+    ['What is “two options” doing here?', 'act', 'answer', 'question', 'variants'],
+    ['Try “Two options” as the heading', 'ask', 'explore', 'explore', 'variants'],
+    // "a new page", "another block" inside the quotes: no longer a new page or a new block
+    ['Rename the button to “Create a new page”', 'act', 'changed-page', 'page', 'new-page'],
+    ['Change the label to “Add another block”', 'act', 'changed-page', 'page', 'new-block'],
+    // the design system's words inside the quotes: no longer a change for every page
+    ['Change the footer line to “Free delivery across the site”', 'act', 'changed-page', 'page', 'system'],
+    // "what can we improve" inside the quotes: no longer the opportunities
+    ['Change the heading to “What can we improve?”', 'act', 'changed-page', 'page', 'define'],
+    // figures or evidence words inside the quotes of a request: no longer data brought with no intent
+    ['Title it “We found 3 ways to save”', 'act', 'changed-page', 'page', 'define'],
+    // a block named with "everywhere" only inside the quotes: no longer that block on every page
+    ["Make the cards block's heading “Everywhere you go” bigger", 'act', 'changed-page', 'page', 'named-block'],
+    // quoted words had stopped a rule: it applies again
+    ['Should “Make it yours” be the title?', 'act', 'answer', 'question', 'page'],
+    ['Make “Our options” calmer or more playful', 'ask', 'competing', 'competing', 'variants'],
+    ['Create a new page titled “Variants of this page”', 'ask', 'new-page-path', 'new-page', 'variants'],
+    ['Improve the page “Shop by brand”', 'act', 'define', 'define', 'page'],
+    // evidence that quotes people, with keep, never or don't in their words: a finding again (was read as something to keep)
+    ['Visitors say "I never find the price"', 'act', 'define', 'define', 'page'],
+    ['Feedback: "we don\'t like the hero"', 'act', 'define', 'define', 'page'],
+  ];
+  for (const [text, kind, out, rule, was] of NOW) test(`"${text}" → ${kind} ${out} (the rule ${rule}; was ${was})`, () => {
+    const d = run(text); assert.equal(d.rule, rule); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out); assert.notEqual(rule, was);
+    // the words stay whole in what goes on: the quoted ones are content, as before
+    if (d.act) { assert.equal(d.act.text, text); assert.equal(d.act.n ?? null, null); } });
+  test('the request\'s parts: a sentence is a constraint or a finding by its words outside the quotes', () => {
+    const a = readInput({ text: 'Use “Never miss a flight” as the heading' }); assert.deepEqual([a.parts.intent, a.parts.constraints, a.parts.findings], ['Use “Never miss a flight” as the heading', '', []]); assert.equal(a.parts.content, '"Never miss a flight"');
+    const b = readInput({ text: 'Title it “We found 3 ways to save”. Keep the “Try it” button.' }); assert.deepEqual([b.parts.intent, b.parts.constraints, b.parts.findings, b.signals.explore, b.signals.dataOnly], ['Title it “We found 3 ways to save”.', 'Keep the “Try it” button.', [], false, false]);
+    const c = readInput({ text: 'Visitors say "I never find the price"' }); assert.deepEqual([c.parts.intent, c.parts.constraints, c.parts.findings, c.signals.dataOnly], ['', '', ['Visitors say "I never find the price"'], true]); });
+  // every request below is answered as it was
+  const SAME = [
+    // what is asked stands outside the quotes
+    ['Try “Explore our range” in bold', 'ask', 'explore', 'explore'], ['Make 3 variants of “Explore our range”', 'act', 'variants', 'variants'], ['Is “Explore” the right word?', 'act', 'answer', 'question'],
+    ['Make “Explore” calmer or more playful', 'ask', 'competing', 'competing'], ['Make the heading “Calm or playful”', 'act', 'changed-page', 'page'], ['A landing page at /spring-sale titled “Try it”', 'act', 'new-page', 'new-page'],
+    // nothing but quoted words: there is nothing outside to read, so the whole is read
+    ['“Try a bolder hero”', 'ask', 'explore', 'explore'], ['"54% of visitors leave without a click"', 'act', 'define', 'define'], ["'Make 3 variants of this page'", 'act', 'variants', 'variants'],
+    // an apostrophe opens nothing
+    ["Try the visitors' favourite as the members' area heading", 'ask', 'explore', 'explore'], ["Make the cards block's whole card clickable everywhere", 'act', 'block', 'named-block'], ["Don't change the hero, but try ideas for the footer's links", 'ask', 'explore', 'explore'],
+    ["Make it feel like the '90s, try ideas", 'ask', 'explore', 'explore'], ['What if the visitors’ page had the members’ colours', 'ask', 'explore', 'explore'],
+    // a quote that is not closed takes nothing out
+    ['Make “Explore our range bolder and try ideas', 'ask', 'explore', 'explore'], ['Make the image 5" wide and try ideas', 'ask', 'explore', 'explore'],
+  ];
+  for (const [text, kind, out, rule] of SAME) test(`as before: "${text}" → ${kind} ${out}`, () => { const d = run(text); assert.equal(d.rule, rule); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out); });
+  test('the words outside the quotes: the pair stays where it stood, so no two words that were apart come together', async () => {
+    const { outside } = await import('../src/intake.mjs');
+    assert.equal(outside('Make “Explore our range” bolder'), 'Make “” bolder'); assert.equal(outside('Make a “Summer” version, «Try it» and ‹Ideas›'), 'Make a “” version, «» and ‹›');
+    assert.equal(outside("Rename 'Try our team's ideas' to 'Options'"), "Rename '' to ''"); assert.equal(outside('Rename ‘Try our team’s ideas’ to "Options"'), 'Rename ‘’ to ""');
+    assert.equal(outside("the visitors' page, the block's title, don't"), "the visitors' page, the block's title, don't"); assert.equal(outside('“Try a bolder hero”'), '“Try a bolder hero”'); assert.equal(outside(null), '');
+    // (a count next to quoted words is not made by taking them out)
+    assert.equal(run('Make a “Summer” version of the hero').act.n ?? null, null); });
+  test('ask/route with the page: the quoted heading is the part, and nothing is asked', async () => {
+    const page = { outline: '', index: { blocks: [{ block: 'hero', text: 'A made-up shop', selector: 'main .hero', links: [], media: [], heads: ['A made-up shop'], ids: [] }, { block: 'default-content', text: 'Explore our product range', selector: 'main > div:nth-of-type(2) > .default-content-wrapper', links: [], media: [], heads: ['Explore our product range'], ids: [] }],
+      parts: [{ kind: 'heading', text: 'A made-up shop', selector: 'main .hero h1', block: 0 }, { kind: 'heading', text: 'Explore our product range', selector: 'main > div:nth-of-type(2) h2', block: 1 }] } };
+    const d = (await post(makeCtx({}), 'ask/route', { text: 'Make “Explore our product range” bolder', where: 'page', page })).body;
+    assert.equal(d.ask, undefined); assert.equal(d.rule, 'part'); assert.equal(d.act.output, 'element'); assert.equal(d.act.selector, 'main > div:nth-of-type(2) h2'); assert.equal(d.act.part.label, 'Explore our product range');
+    // with no page sent (the interface of before): one draft of the page, nothing asked
+    const old = (await post(makeCtx({}), 'ask/route', { text: 'Make “Explore our product range” bolder', where: 'page' })).body; assert.equal(old.ask, undefined); assert.deepEqual([old.rule, old.act.output], ['page', 'changed-page']); });
+});
