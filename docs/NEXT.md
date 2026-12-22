@@ -1530,18 +1530,21 @@ The section is "next: a system request is a card"; its rules stand under the com
 `NX.sys`. `nxSysSave(id)` stays the stub (the next piece's). The card is open by `NX.bd.open` (an id that starts `sys:`), so one
 card is open at most, with the comments', the overlay's own and the runs'.
 
-For tests, `window.__slNext.system()` answers `{ draft, version, state, busy, cards: [{ id, n, last, num, tag, on, kind, values,
+For tests, `window.__slNext.system()` answers `{ draft, version, state, busy, read, cards: [{ id, n, last, num, tag, on, kind, values,
 reach, line, look, held, live, open, requests, text }], picked, mark, coverage, steps, designs, roll, prompt }` (`designs`, `roll`
 and `prompt` are `null` until their pieces land); `panel()` lists the system's cards, each of kind `system`. With the switch on
 `window.__slSystem.last` reads the newest say, in the shape today's "last change" has.
 
-`test/smoke/next.d/10b-system-cards.mjs` holds six steps, on a server of its own (the tenth port after `next.mjs`'s), with a
-draft made through the routes and two page types whose examples are the smoke's own pages: a request at a colour is a card (no
+`test/smoke/next.d/10b-system-cards.mjs` holds nine steps, on a server of its own (the tenth port after `next.mjs`'s), with
+drafts made through the routes and two page types whose examples are the smoke's own pages: a request at a colour is a card (no
 toast, the ask at the item, the value before and after, how far it reaches, what it made worse, the state, `n` and `on` sent
 with every measure); after a reload the cards are there, and Command-Z and Shift-Command-Z each make a version; a value alone
-is set by hand, and the card's Undo; "Fix it" on the same card, "Leave it", a question and a failure as cards of the tab, with
-markup in the words drawn as words; another window and the light theme; and with the switch off, and on a phone, today's
-board (the field under an item, the toast, "The last change").
+is set by hand, and the card's Undo; "Fix it" on the same card, "Leave it" (which stays away after a reload), a question and a
+failure as cards of the tab, with markup in the words drawn as words; another window and the light theme; Undo and Redo on a
+draft another person changed meanwhile (nothing is brought back, the draft is drawn, what goes with a press is named before
+and after); a read of what was said that fails, then is slow; a fix that does not fix, a step that did not run said on the
+toolbar's line, a say with an odd place, "Send again" whole; and with the switch off, and on a phone, today's board (the field
+under an item, the toast, "The last change", and every measure byte for byte today's).
 
 ### roll-out and save (`next-10c-rollout-save`)
 
