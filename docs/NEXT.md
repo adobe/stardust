@@ -63,11 +63,99 @@ On a board the same set is declared on `html.sl-nx`, with the light values on `h
 there). Today's board keeps its navy bars in both themes, so the rules of `NX_PAGE_CSS` that answer it write their colours out. The
 board's pieces of later steps draw with the properties.
 
+## The one ask
+
+From step 1 there is one line to type in, and one at a time. It is one piece, `.nx-ask`, in three places:
+
+- at the part that was clicked (`at: 'part'`): 380 px wide, 10 px under the part (under the lowest one, once parts were added with
+  shift-click), its left edge on the part's. It follows the part as the page scrolls and stays inside the window, clear of the toolbar.
+  It is held in `XR.card`, where today's ask card is held, so what closes that card closes it: Escape, a press elsewhere in Stardust,
+  Select going off, a double-click on the page (a double-click in the ask is the field's: it selects a word). When the part leaves
+  the page it is let go, and the ask is above the toolbar again with the words typed at the part; a part that is only hidden leaves
+  the ask where it was;
+- in the open card of today's column (`at: 'panel'`), as the card's last child, in place of its composer. The composer stays in the card
+  and is not drawn. What is typed in the ask is written through to the composer's field and read from it, so what reads that field
+  keeps working (an empty draft is dropped only when really empty, a card that is built again keeps the words, a reload brings them back);
+- above the toolbar (`at: 'bar'`) when neither is there: 460 px wide, centred over the toolbar wherever it was dragged, 12 px above it,
+  under it when there is no room. It gives way while a menu, the references or a start card is docked on the toolbar.
+
+`nxAskWhere()` says the place. `nxAskSync()` makes the screen agree: one piece, in that place, with its grey words, labels and send. It
+never calls `render`. `nxAskTick()` queues one sync after the work in hand; `render`, `xrDismiss` and `xrAskBarScope` each ask for one,
+and so do four observers (the three wraps docked on the toolbar, a question coming or going, the toolbar moving, the window resized).
+
+Above the toolbar the piece leaves in 220 ms and comes back in 240 ms, never under reduced motion. While it fades out it is no longer
+an ask: its class is `nx-ask-gone`, it takes no key and no press. Nothing travels between the three places.
+
+What is not drawn while the switch is on: the toolbar's Ask tool, the Ask bar, the ask card at a part, the composer of a card in the
+column, the three suggested requests of an empty comment, the menu's “New page”, the first-use line.
+
+Sending. At a part: the part becomes a comment and the words its first request (`nxAskGo`); with parts added by shift-click the comment
+holds them all. In a card: a request on that comment. Above the toolbar: read by act or ask, as the Ask bar's send does (`nxAskSend`);
+a question sits over the ask. A question belongs to the place it was asked in (above the toolbar, or the card it sits over): only the
+ask there shows its grey words and reads its number or first words, typed, as the answer. The ask at a part never does, and an ask
+elsewhere sends what is typed as its own request.
+
+Words are not lost before the request is under way. Above the toolbar they stay in the ask until then, and a request that did not go
+is said under them. Sent from a part or in a card they leave the field at once; when the comment could not be saved they are back in
+the ask of its card, with the cursor, and a toast says why.
+
+A click on a part that is the one part of a comment not resolved opens that comment's card. It does not start a second comment.
+When that card is open already, the cursor goes to its ask. A comment whose card is never drawn (a finding for the other device) does
+not count.
+
+On the ask's row, from the start: attach, the tools an add-on brings for the part, the words, the reach, send.
+
+- Attach (+) opens the file chooser at once. Where the references are on (the feature `gallery`) it opens a small list: “A file”,
+  “A reference” (the references open for this ask; at a part the part is kept while one is chosen), and with the extension “Save a
+  part of this page as a reference” (Save mode). What is attached shows as a label before the words. A file still being read has a
+  small spinner, and send waits and says so. A file that cannot be taken (a kind that cannot be read, too large, an upload that
+  failed) is said in the ask and never in a toast: its label stays, struck through, with the sentence under the words, until attach is
+  used again or its × is pressed. `attachFiles` takes a fifth argument for this, `onRefuse(name, sentence)`; it is shared code, changed
+  in place, and holds no check of `NEXT`: called without it, the three toasts are today's.
+- The add-ons' tools come right after attach wherever the ask has a part: at a part the hook is `partTools(el)`, in a card
+  `partTools(el, thread)`. Each button is `button[data-tool="<id>"]`. A press at a part makes the part a comment at once, no words and
+  no model call, and opens the add-on's `handoff()` of that id on it (`xrTool`; with parts added or a reach chosen the comment holds
+  them); in a card it opens on the card's comment. Above the toolbar there is no part and no such button. The add-ons are asked for
+  their buttons when the ask comes to a part and when the part's comment gets its id, not at every draw.
+- The reach is one icon before send, at a part and in a card, only where a wider reach exists (`libHas`). One square: this page; four:
+  a wider reach is set. It opens a list headed “The change reaches”: This page; Blocks with this look, when the block has classes of
+  its own; All blocks of the name, with the pages they are on where the site's map says (30 a block at most: at that limit “30 pages
+  or more”; unknown, no number; the look has none); on the block's own board, A new look. The list never starts a read of the site:
+  the numbers come from a board's map where one is there, else from what the server keeps (`design/blocks`, asked once); a site with
+  no map shows none. The choices and their tooltips are the
+  card's switch's (`reachOf`, `reachHtml`). At a part with no comment the choice waits in `NX.ask.reach`; in a card it holds for the
+  comment and, where the comment has a change, asks for the same change at the new reach (`rescope`). A row under the pointer outlines
+  what it reaches on this page.
+- The lists are drawn inside the piece, one at a time. Escape closes a list before anything else hears the key; so does a press outside it.
+
+The new page's form. A new page asked for in words does not start at once: where act or ask answers a new page, or its question about
+the path, the ask above the toolbar becomes the form, the words and the files kept. A row above the words holds “New page” with × to
+leave the form, the path as a field (the one the words named, else under this page from the first line, which it follows until it is
+edited), and each file with its role (a click switches content and evidence; twenty files at most). A tall picture says under them that
+it is read in parts. One more Enter starts the page (`npStart`). A path that does not pass is said under the field. Escape leaves the
+form; the words and the files stay.
+
+On a board the ask above the toolbar is about the frame selected, else about the board's root: the frame's name is a label in the row
+above, with × to let it go (none for the root). A frame's Ask tool and the Ask menu's choices are about the frame, so they bring the
+ask there: a part is let go, the card that is open closes, the cursor is in the ask, and a choice's first words are written in it.
+What is sent from it is a new request on that frame. While a run goes on (`xrAskRun`) the label says what is being made, the request stays,
+read only, send is Stop (`bdStop`), and a thin line runs along the foot, still under reduced motion. Until step 6 a request on a
+block's board is a comment whose card takes the ask: there send is Stop too while that comment's run goes on. On the system's board
+an answer of “Not changed: …” keeps the words in the ask.
+
+For tests, `window.__slNext.ask()` answers `{ at, words, label, files, form, n }`: the place (`'part'`, `'panel'`, `'bar'` or `null`), the
+grey words shown, the labels in the row above, the names of what is attached, the form, and how many asks are in the shadow root (never
+more than 1). It also answers `text` (what is typed), `send` (`'off'`, `'send'` or `'stop'`), `refused` (the files that could not be
+taken), `note` (the sentence under the words), `path` (the form's), `tools` (the ids of the add-ons' buttons), `reach` (the reach that is
+set, where the icon is shown), `menu` (the list that is open: `'attach'`, `'reach'` or `null`), `fading` (a piece is fading out), and
+three counts: `ticks` (the syncs asked for: every draw asks for one), `syncs` (the ones run), `draws` (the ones that changed the screen).
+
 ## The sections
 
 | Section | Holds | Since |
 |---|---|---|
 | next: the ground | `nxRefuse`, `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
+| next: the one ask | `NX.ask`; `nxAskWhere`, `nxAskSync`, `nxAskTick`, `nxAskLeave`; `nxAskEl`, `nxAskWords`; `nxAskPlace`, `nxAskUnder`; `nxAskGone`; `nxAskSend`, `nxAskAnswer`, `nxAskHere`, `nxAskBack`, `nxAskNote`; `nxAskAsked`, `nxAskQ`; `nxAskForm`, `nxAskFormOff`; `nxAskFocus`; `nxAskAt`, `nxAskLevel`, `nxAskThread`, `nxAskGo`, `nxAskTool`; `nxAskAdd`, `nxAskDrop`, `nxAskOver`; `nxAskReachT`, `nxAskReachRows`, `nxAskCount`; `nxAskRunSays`; `nxAskKeep`; `nxPathPlace`; `window.__slNext.ask`; the observers, the two listeners that close a list and the one that keeps a double-click in the ask for its field. Its rules are in `NX_CSS`, under “step 1: the one ask” | step 1 |
 
 ## The seams
 
@@ -81,10 +169,37 @@ board's pieces of later steps draw with the properties.
 | `addonKit` | `next: NEXT` | step 0 |
 | `boot`, at `identify`'s refusal of someone signed out and after `off` is read | start again when the server says no (`nxRefuse`, in the section); forget a refusal the server took back | step 0 |
 | `window.__stardustLive` | `ui` | step 0 |
+| `xrAskBar`, first statement | `if (NEXT) return nxAskFocus(o);` (⌘K, the empty new block's board, the usage data's prompt, the menu's row, the toolbar's button) | step 1 |
+| `xrAskBarScope`, first statement | `if (NEXT) return nxAskTick();` (the runs refresh the ask where they refresh the bar) | step 1 |
+| `bdSelect` | `if (XR?.bar \|\| NEXT) xrAskBarScope();` (a board's selection: with no Ask bar the call would not be made) | step 1 |
+| `xrPin`, first statement | `if (NEXT) return nxAskAt(n, x, y);` (the click on a part) | step 1 |
+| `xrLevel`, first statement | `if (NEXT) return nxAskLevel(x);` (the outline chip's ↑ ↓) | step 1 |
+| `xrDismiss`, first statement | `if (NEXT) nxAskTick();` (the ask comes back above the toolbar when a part is let go) | step 1 |
+| `xrHover`, last statement | `if (NEXT) nxPathPlace(n); else xrAt(XR.ghost, XR.mx + 14, XR.my + 18);` (the path's place) | step 1 |
+| `onClick`, before the shift-click line | `if (NEXT && e.shiftKey && nxAskAdd(el)) { hover = null; return; }` (a second part before any comment exists) | step 1 |
+| `xrQuestion`, first statement | `if (NEXT) nxAskAsked(anchor);` (where a question was asked: over a comment's card, that card; else above the toolbar) | step 1 |
+| `askHere`, first statement | `if (NEXT) return nxAskHere(v, refs, { reach, assumed });` (a failure stays in the ask) | step 1 |
+| `fsugLoad`, first statement | `if (NEXT) return;` (no call to `suggest`) | step 1 |
+| `inTuner`, in its condition | `\|\| (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask'))` (⌘Z in an empty ask is the sliders') | step 1 |
+| `bdAct`, the Ask menu's callback, after the menu closes | `if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });` (the menu's choice is about the frame: the open card closes, and its words reach the ask above the toolbar) | step 1 |
+| `bdAct`, a line of its own before today's line for the frame's Ask tool | `if (NEXT && k === 'ask') return nxAskFocus({ start: 'ask', name: n.name });` (the frame's Ask tool is about the frame: the open card closes, and the cursor is in the ask above the toolbar) | step 1 |
+| `render`, first statement | `if (NEXT) nxAskTick();` (the ask follows every change of what is open) | step 1 |
+| the window's `pointerdown` listener that dismisses the ask card (a press elsewhere in Stardust) | `if (p.some(ours) && !(NEXT && nxAskKeep(p))) xrDismiss();` (a press in the references opened for the ask at a part does not let the part go) | step 1 |
 
 ## The tests
 
 `npm run smoke:next` in `test/smoke` runs the overlay with the switch on, on a server of its own with `SL_ON=next`. It reads the colours
-as they are drawn, in both themes and on a board, and sweeps every piece it opens for words in the colour of their own ground.
+as they are drawn, in both themes and on a board, and sweeps every piece it opens for words in the colour of their own ground. From
+step 1 it also holds the ask's rules: where it is at rest, while pointing, at a part and in a card; that there is exactly one, and none
+of today's three places to type; that a still page asks for next to no sync and draws none; that attach is first on the row and an
+add-on's tool comes right after it, at a part and in its card; that a press on it at a part makes the comment and calls the add-on's
+hand-off with no model call; that a file that cannot be read is said in the ask and raises no toast; that a question is answered
+only where it was asked; that a double-click on a typed word keeps the ask and the words; that a comment that cannot be saved keeps
+the words, sent from a part and in its card; that a click on the part of an open, empty comment keeps the comment; that the ask
+comes back above the toolbar with its words when its part leaves the page; that on a board a frame's Ask tool and the Ask menu's
+choices are about the frame, whatever card is open.
+`npm run smoke:forwarded` runs both ways (`E2E_UI=next`): its steps reach the ask, the ask at a part, the references and Edit through
+helpers that know both interfaces. `packages/figma/test/ui.test.mjs` holds the Figma button's part: the same button whatever
+`partTools` is given, and the hand-off lighting the one on the ask.
 `packages/extension/test/ui.test.mjs` holds the build's and the options page's part. `packages/server/test/seams.test.mjs` holds the
 not-ready list.

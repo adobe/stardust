@@ -20,6 +20,8 @@ an image is easier to share than a long description; the board makes it more tha
    lift*. The Save tool counts the board. On a Refero style page, a save also takes the page's DESIGN.md.
 2. **Infuse.** On the page being redesigned, select a part and open a comment. The comment card's bookmark opens the board; click a
    reference (or drag it into the field) to attach it, up to three. Type a few words ("this, but ours") or nothing, and send.
+   In the new interface (`NEXT.md`) a reference is attached at the ask like a file: attach (+), then "A reference", opens the board;
+   click a reference to attach it, up to three.
 3. **Answer.** Stardust's reply names what it took and what it kept, and the change lands in place as a proposal (Show / Hide, versions),
    like any other change.
 
@@ -111,6 +113,11 @@ up to it. A drop climbs further than a save.
 
 The comment card's field is two lines of text with its tools on a row inside it: attach (a paperclip) and the board on the left, Send on the
 right, which shows only when there is something to send.
+
+In the new interface the ask is one line with its tools on it: attach at the start (a file, a reference, save a part of this page as a
+reference), then the add-ons' tools; the reach and Send at the end. A file that cannot be taken (a kind Stardust cannot read, one that is
+too large, an upload that failed) is said in the ask: its label stays, struck through, with one sentence under the words. While a file is
+still being read, Send waits.
 
 The paperclip, a drop on the field or a paste attaches an image, a PDF or a text file (up to three per message, references included). Files
 go with the message to Stardust like board references (`board/save` with `attach`, kind `file`), but they stay off the board and aren't read

@@ -20,8 +20,9 @@ or attachments, and the repair round after the page check, still take the one-ca
   of its own, its rows authored (`sampleOf` cleans them); the overlay decorates it with the site's own code, and the save puts it in the
   document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
   which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
-- **A new page** (the menu's "New page", route `page/new`): the creator's words and files (up to 20) and the path it takes, shown and
-  editable, in the Ask bar's composer (each file content or evidence; a tall picture says it is read in parts). It is made on the page's
+- **A new page** (asked for in the ask; in today's interface also the menu's "New page"; route `page/new`): the creator's words and files
+  (up to 20) and the path it takes, shown and editable, in the new page's form of the ask (today: the Ask bar's composer; each file
+  content or evidence; a tall picture says it is read in parts). It is made on the page's
   board: a node at once, connected to the page it was started from and named by its path; the stream gives an `outline` (how many
   sections the material's headings promise, and the attached pictures) and, as `make_page` is written, `draft` events with its sections so
   far (cleaned as the document will be), which the node's frame draws with the site's own code over grey bands holding the places of

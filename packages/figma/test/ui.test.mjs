@@ -17,11 +17,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-async function figmaHooks({ touch = false, bridged = true } = {}) {
+async function figmaHooks({ touch = false, bridged = true, next = false, asked = null } = {}) {
   const src = await readFile(new URL('../addon/figma-ui.js', import.meta.url), 'utf8'); const win = { __slAddons: [] };
   const ctx = vm.createContext({ window: win, addEventListener() {}, removeEventListener() {}, location: { hostname: 'example.com' }, document: {}, performance: { getEntriesByType: () => [] }, console });
   vm.runInContext(src, ctx); const a = win.__slAddons.find((x) => x.name === 'figma'); assert.ok(a, 'the add-on registers itself');
-  return a.setup({ api: async () => ({}), apiBase: 'https://example.com', bridged, state: { threads: [] }, patches: {}, $: () => null, esc: String, touch: () => touch, load: () => Promise.resolve(), reach: null, bridge: async () => ({}) });
+  return a.setup({ api: async () => ({}), apiBase: 'https://example.com', bridged, next, state: { threads: [] }, patches: {}, $: (q) => { asked?.push(q); return null; }, esc: String, touch: () => touch, load: () => Promise.resolve(), reach: null, bridge: async () => ({}),
+    selsOf: () => [], toast: () => {} });
 }
 
 test('a part\'s card has the comment card\'s Figma button, as a tool the overlay opens on the part', async () => {
@@ -35,4 +36,15 @@ test('a part\'s card has the comment card\'s Figma button, as a tool the overlay
 test('on a touch screen without the extension, hidden in both cards', async () => {
   const h = await figmaHooks({ touch: true, bridged: false });
   assert.match(h.tools(), /class="fg hidden"/); assert.match(h.partTools(), /class="ic fg hidden"/); assert.equal(h.handoff().can(), false);
+});
+
+// The new interface (docs/NEXT.md): the one ask calls partTools with the part, and with the part's comment when it has one. The button
+// is the same in both, and the same as with no argument; the hand-off then lights the button on the ask, not the one in a card's composer
+test('given a part, and a part with its comment, partTools answers the same button; the hand-off lights the one on the ask', async () => {
+  const h = await figmaHooks(); const part = { localName: 'h1' }; const comment = { id: 't_1', selector: 'h1', entries: [] };
+  assert.equal(h.partTools(part), h.partTools()); assert.equal(h.partTools(part, comment), h.partTools()); assert.match(h.partTools(part), /class="ic fg"[^>]*data-tool="figma"/);
+  const now = []; await (await figmaHooks({ asked: now })).handoff().open(comment, { from: 'comment' }); assert.deepEqual(now, ['.card:not(.min) .reply .fg']);
+  const next = []; await (await figmaHooks({ next: true, asked: next })).handoff().open(comment, { from: 'comment' }); assert.deepEqual(next, ['.nx-ask [data-tool="figma"]']);
+  // (its rules for the button, lit and under the pointer, name the ask too)
+  const src = await readFile(new URL('../addon/figma-ui.js', import.meta.url), 'utf8'); assert.match(src, /:is\(\.reply,\.xchip,\.nx-ask\) \.fg\.on\{background/);
 });

@@ -151,7 +151,7 @@ const hostServer = http.createServer(async (req, res) => {
   }
   if (u.pathname.startsWith(`${PREFIX}/api/`) || u.pathname.startsWith('/api/')) {
     const body = await bodyOf(req); const route = u.pathname.slice(u.pathname.startsWith('/api/') ? '/api/'.length : `${PREFIX}/api/`.length);
-    state.hostReqs.push({ route, method: req.method, url: req.url, headers: { ...req.headers }, body });
+    const rec = { route, method: req.method, url: req.url, headers: { ...req.headers }, body }; state.hostReqs.push(rec); // (rec.answered: the API's answer went back)
     const headers = { ...req.headers, authorization: 'Bearer forwarded-smoke-token', host: new URL(apiBase).host };
     delete headers['x-sl-session']; delete headers['content-length'];
     if (state.identify === 'network' && route === 'identify') return res.destroy();
@@ -160,7 +160,7 @@ const hostServer = http.createServer(async (req, res) => {
       res.writeHead(answer.status, Object.fromEntries(answer.headers)); if (answer.body && answer.headers.get('content-type')?.includes('event-stream')) { res.flushHeaders(); for await (const chunk of answer.body) res.write(chunk); return res.end(); }
       return res.end(Buffer.from(await answer.arrayBuffer())); }
     catch { return res.destroy(); }
-    finally { res.off('close', abort); }
+    finally { rec.answered = true; res.off('close', abort); }
   }
   res.writeHead(404); res.end('not found');
 });
@@ -229,6 +229,16 @@ const focusFail = async (x, status = 401, failure = { body: { error: 'ended' } }
   await waitFor(x.page, () => Promise.resolve(!!request('board', before)), `board ${status}`);
   if (status === 401 && failure.body?.error !== 'passcode') await waitFor(x.page, () => gateText(x).then((t) => /Your sign-in has ended/i.test(t)), 'the forwarded gate');
 };
+// The Ask, in both interfaces. Today: ⌘K opens the Ask bar, and a click on a part opens the ask card. With E2E_UI=next (docs/NEXT.md, "The
+// one ask") there is one ask: above the toolbar when nothing is chosen, where ⌘K puts the cursor, and at the part that was clicked.
+const NEXT = process.env.E2E_UI === 'next';
+const ASK = NEXT ? '.nx-ask' : '.xaskbar'; const ASK_AT_PART = NEXT ? '.nx-ask[data-at="part"]' : '.xchip';
+const askInput = async (x) => { await x.page.keyboard.press('Meta+K'); return x.$(`${ASK} textarea`); };
+// the references: today from the toolbar's Save tool; with E2E_UI=next from the ask's attach, "A reference"
+const openReferences = async (x) => { if (NEXT) { await x.$('.nx-ask .nx-at').click(); await x.$('.nx-ask-menu [data-a="ref"]').click(); } else await x.$('.bar .sv').click(); await x.$('.galwrap .gal').waitFor(); };
+// Edit has no door of its own in either interface: this smoke's add-on puts a button in a card's composer. With E2E_UI=next the composer is
+// not drawn (the ask stands in its place), so that same button is pressed where it is, unseen. What the step checks is the gate, not the door.
+const openEdit = (x) => (NEXT ? x.$('.reply .ed').evaluate((b) => b.click()) : x.$('.reply .ed').click());
 const press = async (x, selector) => { const b = await x.$(selector).boundingBox(); if (!b) return; await x.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
 const dropImage = (x) => x.page.evaluate(() => { const img = document.querySelector('img'); const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' })); const prevented = {};
   for (const type of ['dragenter', 'dragover', 'drop']) { const e = new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt }); img.dispatchEvent(e); prevented[type] = e.defaultPrevented; }
@@ -545,7 +555,7 @@ try {
   });
 
   await step('later 503s toast each time and keep the shown person', { kind: 'tag' }, async (x) => {
-    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill(`Try ${word}`); await input.press('Enter');
+    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill(`Try ${word}`); await input.press('Enter');
       await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
       if (!(await x.$('.bar .ims.on').count())) fail(`the ${word} later 503 hid the person`); }
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('a later 503 raised the gate');
@@ -557,7 +567,7 @@ try {
 
   const replyHold = holding('reply');
   await step('a reply stream body held across the gate changes neither its thread nor the page', { kind: 'tag', bodyHold: replyHold, replyResult: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
+    await settle(x); const input = await askInput(x); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
     const before = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
     await focusFail(x); await gate(x); replyHold.release(); await turn(x);
     const after = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
@@ -566,27 +576,27 @@ try {
 
   const lateReplyHeaders = holding('reply'); const lateReplyBody = holding('reply');
   await step('a reply whose headers arrive after the gate closes its open server connection', { kind: 'tag', hold: lateReplyHeaders, bodyHold: lateReplyBody }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
+    await settle(x); const input = await askInput(x); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
     await focusFail(x); await gate(x); lateReplyHeaders.release(); await lateReplyBody.here;
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the reply connection to close after late headers', 1200); lateReplyBody.release();
   });
 
   const partialReplyBody = holding('reply');
   await step('a reply being read when the gate comes closes its open server connection', { kind: 'tag', bodyHold: partialReplyBody, bodyFirst: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
+    await settle(x); const input = await askInput(x); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
     await x.$('.card').filter({ hasText: 'first' }).waitFor({ timeout: 5000 });
     await focusFail(x); await gate(x);
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the partly read reply connection to close', 1200); partialReplyBody.release();
   });
 
   await step('the gate closes Ask, toast and tour, disables shortcuts and hides the person', { kind: 'addon' }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); await x.$('.xaskbar').waitFor({ timeout: 3000 });
+    await settle(x); await x.page.keyboard.press('Meta+K'); await x.$(ASK).waitFor({ timeout: 3000 });
     await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$('.tour').waitFor({ timeout: 3000 });
     await focusFail(x); await gate(x);
-    if (await x.$('.xaskbar, .xchip, .toastwrap .toast, .tour').filter({ visible: true }).count()) fail('an outside layer stayed visible');
+    if (await x.$(`${ASK}, ${ASK_AT_PART}, .xchip, .toastwrap .toast, .tour`).filter({ visible: true }).count()) fail('an outside layer stayed visible');
     if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person stayed visible');
     for (const key of ['Meta+K', 'Control+K']) await x.page.keyboard.press(key);
-    if (await x.$('.xaskbar').count()) fail('a shortcut opened Ask behind the gate');
+    if (await x.$(ASK).count()) fail('a shortcut opened Ask behind the gate');
     for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
     await gate(x);
   });
@@ -601,8 +611,8 @@ try {
   });
 
   await step('an open Ask card closes when the gate comes', { kind: 'tag' }, async (x) => {
-    await settle(x); if (!(await x.$('.bar .sel.on').count())) await x.$('.bar .sel').click(); await x.page.click('h1'); await x.$('.xchip').waitFor({ timeout: 3000 });
-    await focusFail(x); await gate(x); if (await x.$('.xchip').filter({ visible: true }).count()) fail('the Ask card stayed open');
+    await settle(x); if (!(await x.$('.bar .sel.on').count())) await x.$('.bar .sel').click(); await x.page.click('h1'); await x.$(ASK_AT_PART).waitFor({ timeout: 3000 });
+    await focusFail(x); await gate(x); if (await x.$(`${ASK_AT_PART}, .xchip`).filter({ visible: true }).count()) fail('the Ask card stayed open');
   });
 
   await step('file and reference drops behind the gate are not intercepted or highlighted', { kind: 'addon' }, async (x) => {
@@ -791,7 +801,7 @@ try {
 
   await step('auth me 404 keeps the person hidden after a later 503', { kind: 'tag', me: 404 }, async (x) => {
     await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible after auth/me 404');
-    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Try'); await input.press('Enter');
+    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill('Try'); await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503'); if (!/later unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
     if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the later 503 showed the person hidden by auth/me 404');
   });
@@ -822,14 +832,14 @@ try {
   });
 
   await step('a core reply stream non-passcode 401 raises the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'ended' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); const input = await askInput(x); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the refused core reply'); await gate(x);
   });
 
   await step('a passcode reply stream toasts without raising the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'passcode' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); const input = await askInput(x); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$('.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
-    state.fail.reply = undefined; const after = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const next = x.$('.xaskbar textarea'); await next.fill('Try again'); await next.press('Enter');
+    state.fail.reply = undefined; const after = state.hostReqs.length; const next = await askInput(x); await next.fill('Try again'); await next.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', after)), 'the reply after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode reply raised the gate');
   });
@@ -857,7 +867,7 @@ try {
   });
 
   await step('the gate closes the gallery and Save state', { kind: 'tag' }, async (x) => {
-    await settle(x); await x.$('.bar .sv').click(); await x.$('.galwrap .gal').waitFor(); await x.page.evaluate(() => { window.__stardustLive.state.save = true; });
+    await settle(x); await openReferences(x); await x.page.evaluate(() => { window.__stardustLive.state.save = true; });
     await focusFail(x); await gate(x); const stateAfter = await x.page.evaluate(() => ({ save: window.__stardustLive.state.save, gal: !!window.__stardustLive.state.gal }));
     if (stateAfter.save || stateAfter.gal || await x.$('.galwrap .gal').count()) fail(`gallery or Save stayed open: ${JSON.stringify(stateAfter)}`);
   });
@@ -922,7 +932,7 @@ try {
       s.threads.push(t); s.comments = true; s.open = t.id; s.exp.add(t.id); window.__forwardedKit?.applyPatch?.(proposal); window.__stardustLive.applyPatch(proposal); window.__forwardedKit?.render?.(); });
     const tuner = x.$('.tnf input.ein').first(); await tuner.waitFor(); await tuner.fill('24'); await tuner.press('Enter');
     if ((await x.page.evaluate(() => window.__slTuners('t_edit').undo)) < 1) fail('the tuner has no undo state before the gate');
-    await x.$('.reply .ed').click(); await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
+    await openEdit(x); await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
     await focusFail(x); await gate(x); const before = await x.page.evaluate(() => document.querySelector('main').outerHTML);
     for (const key of ['x', 'Enter', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp']) await x.page.keyboard.press(key);
     const after = await x.page.evaluate(() => ({ html: document.querySelector('main').outerHTML, editable: document.querySelectorAll('[contenteditable]').length, edit: !!window.__stardustLive.state.edit, undo: window.__slTuners('t_edit').undo }));
@@ -977,6 +987,8 @@ try {
   await step('after the gate every person action sends no request to any address', { kind: 'addon' }, async (x) => {
     await settle(x); await focusFail(x); await gate(x); const before = x.requests.length;
     for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .svm', '.bar .op', '.bar .opm', '.bar .rdz', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
+    // (the one ask of the new interface is not on screen behind the gate: there is nothing of it to press, and ⌘K below finds no ask)
+    if (await x.$('.nx-ask').count()) fail('the ask is on screen behind the gate');
     for (const key of ['Meta+K', 'Control+K', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp', 'ArrowDown']) await x.page.keyboard.press(key);
     await dropImage(x); await dropRef(x, 'r_aftergate1'); await x.page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); window.__stardustLive.toggle(); window.__stardustLive.toggle(); });
     await x.page.mouse.click(80, 80);
@@ -993,7 +1005,11 @@ try {
 
   const detectHold = resourceHolding('admin.hlx.page');
   await step('libDetect stops after its held configuration request when the gate comes', { kind: 'library', preview: true, admin: true, resourceHold: detectHold, libraryRows: [{ name: 'Hero', path: '/library' }] }, async (x) => {
-    await detectHold.here; await focusFail(x); await gate(x); const before = state.resources.length; detectHold.release(); await detectHold.done; await turn(x);
+    // (The start asks for the board just before libDetect asks for the configuration. That call has to be answered before the board is
+    // made to fail: caught on its way to the API it is the one refused, the gate comes from it, the focus below then asks for nothing, and
+    // the wait for a board call after it never ends. Which of the two came first was a matter of a few milliseconds.)
+    await detectHold.here; await waitFor(x.page, () => Promise.resolve(state.hostReqs.some((r) => r.route === 'board' && r.answered)), "the start's own board call");
+    await focusFail(x); await gate(x); const before = state.resources.length; detectHold.release(); await detectHold.done; await turn(x);
     if (state.resources.slice(before).some((u) => /sidekick\/library\.json/.test(u))) fail(`libDetect continued to ${state.resources.slice(before).join(', ')}`);
   });
 

@@ -214,6 +214,18 @@ async function demo(browser) {
       const panel = await page.evaluate(() => ({ card: document.querySelector('.sl-pv-card')?.textContent || '', lines: [...document.querySelectorAll('.sl-pv-log > li')].map((l) => l.textContent.trim()), lists: [...document.querySelectorAll('.sl-pv-log .np-ck')].map((d) => `${d.querySelector('.np-ck-t')?.textContent}: ${[...d.querySelectorAll('li')].map((x) => x.textContent).join('; ')}`) }));
       if (!panel.card.includes(SEEDED_NEWPAGE.path) || !panel.lines.some((l) => /^A draft: drawn on the page it was started from/.test(l)) || panel.lists[0] !== 'Not on the page: 1 part of what you gave (8 of 9 are on it): A part that was left out.' || panel.lists[1] !== '1 link you gave is not a link on the page (1 of 2 are): Our menu: /menu') throw new Error(`its run panel: ${JSON.stringify(panel)}`);
       await page.screenshot({ path: path.join(OUT, 'new-page-node.png') });
+      // a draft that comes the moment the node is made, as a run's outline does: given in the same instant, while the node's frame still
+      // holds the empty document every frame starts with (the check says so itself, so it cannot pass without meeting it), it is drawn
+      // once the frame has its page. Before, that empty document was waited on for 15 s and nothing was drawn meanwhile: the draft's own
+      // answer is not waited for here (it came only after those 15 s), the drawing is, for 8 s
+      { const met = await page.evaluate(() => { window.__slNpTry('start'); const d = [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === 'plan:newpage')?.querySelector('iframe')?.contentDocument; const empty = !!d?.documentElement && !d.querySelector('main');
+          window.__slNpTry('draw', '<div><h1>At once</h1><p>First.</p></div><div><p>Not closed yet'); return empty; });
+        if (!met) throw new Error('the draft was not given while the node\'s frame held its first, empty document: this check does not meet what it is for');
+        const drawn = () => page.evaluate(() => ({ grow: window.__slNpGrow || null, h1: [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === 'plan:newpage')?.querySelector('iframe')?.contentDocument?.querySelector('main h1')?.textContent || '' })).catch(() => null);
+        await page.waitForFunction(() => window.__slNpGrow?.sections === 1, null, { timeout: 8000 }).catch(async () => { throw new Error(`a draft that came with the node was not drawn within 8 s: ${JSON.stringify(await drawn())}`); });
+        const d = await drawn(); if (d?.h1 !== 'At once' || d.grow.bands !== 2) throw new Error(`a draft that came with the node: ${JSON.stringify(d)}`);
+        // (the node is left to settle before it is taken away: what it still draws must not be read as the next node's)
+        await page.waitForTimeout(800); await page.evaluate(() => { window.__slNpTry('end'); }); }
       // the frame a new page grows in: empty with a band for each section to come, then each closed section drawn by the site's code, a band less
       await page.evaluate(() => window.__slNpTry('start')); await page.waitForFunction(() => window.__slNpGrow?.sections === 0 && window.__slNpGrow.bands === 3, null, { timeout: 25000 });
       const growing = () => page.evaluate(() => { const d = [...document.querySelectorAll('.sl-pv-frame')].find((x) => x.dataset.key === 'plan:newpage')?.querySelector('iframe')?.contentDocument; return d ? { h1: d.querySelector('main h1')?.textContent || '', main: getComputedStyle(d.querySelector('main')).display, bands: d.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, quote: !!d.querySelector('main .quote'), script: !!d.querySelector('main script') } : null; });

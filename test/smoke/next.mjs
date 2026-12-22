@@ -52,7 +52,10 @@ async function demo(browser, { off, out }) {
   const tokens = (p, names, inPage = false) => p.evaluate(([ns, pg]) => { const at = pg ? document.body : document.getElementById('stardust-host').shadowRoot; const i = document.createElement('i'); at.appendChild(i); const out = {};
     for (const n of ns) { i.style.color = ''; i.style.color = `var(${n}, rgba(1, 2, 3, 0.5))`; out[n] = getComputedStyle(i).color; } i.remove(); return out; }, [names, inPage]);
   // what a part of the overlay is drawn with
-  const drawn = (q, props, pseudo = null) => $(q).first().evaluate((el, [ps, pse]) => { const cs = getComputedStyle(el, pse); return Object.fromEntries(ps.map((k) => [k, cs[k]])); }, [props, pseudo]);
+  // (found and read in one go, in the page: a card is another element each time it is built again, and one found a moment before it is
+  // replaced would be read detached, with no style at all)
+  const drawn = async (q, props, pseudo = null) => { await $(q).first().waitFor({ state: 'attached', timeout: T(30) });
+    return page.evaluate(([sel, ps, pse]) => { const el = document.getElementById('stardust-host').shadowRoot.querySelector(sel); if (!el) throw new Error(`nothing drawn matches ${sel}`); const cs = getComputedStyle(el, pse); return Object.fromEntries(ps.map((k) => [k, cs[k]])); }, [q, props, pseudo]); };
   // (a colour without its alpha, however the browser writes it: rgb(), rgba(), or color(srgb …) for a mix)
   const hue = (c) => { const m = /^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/.exec(c); const v = m ? m.slice(1, 4).map((x) => Math.round(parseFloat(x) * 255)) : (/^rgba?\(([^)]+)\)/.exec(c)?.[1] || '').split(',').slice(0, 3).map((x) => Math.round(parseFloat(x))); return `rgb(${v.join(', ')})`; };
   const AMBER = 'rgb(242, 169, 59)', NAVY = 'rgb(29, 42, 99)', WHITE = 'rgb(255, 255, 255)', INK = 'rgb(29, 29, 31)';
@@ -156,18 +159,19 @@ async function demo(browser, { off, out }) {
         if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) });
         { let read = 0; for (const q of ['.hl', '.xbox']) if (await $(q).first().isVisible().catch(() => false)) { read += 1; eq(`${q}, the part under the pointer`, hue((await drawn(q, ['borderTopColor'])).borderTopColor), AMBER); }
           if (!read) throw new Error('(d) the part under the pointer: no outline was there to read'); }
-        await heading.click(); await $('.xchip:not(.ghost) textarea').waitFor({ timeout: T(10) }); await $('.xsel').waitFor({ timeout: T(5) });
+        await heading.click(); await $('.nx-ask[data-at="part"] textarea').waitFor({ timeout: T(10) }); await $('.xsel').waitFor({ timeout: T(5) });
         eq("the selected heading's outline", await drawn('.xsel', ['borderTopColor', 'borderTopStyle']), { borderTopColor: AMBER, borderTopStyle: 'solid' });
         eq("the selected heading's tag", await drawn('.xselchip', ['backgroundColor', 'color']), { backgroundColor: AMBER, color: NAVY });
-        // send: greyed while the box is empty, white with navy once there are words (the ask at the part, then the open card)
-        eq('send, greyed', await drawn('.xchip:not(.ghost) .send', ['backgroundColor']), { backgroundColor: 'rgb(41, 55, 120)' });
-        await $('.xchip:not(.ghost) textarea').fill('Make this heading bolder and a little larger.'); eq('send at the part', await drawn('.xchip:not(.ghost) .send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
+        // send: greyed while the box is empty, white with navy once there are words (the ask at the part, then in the open card: from
+        // step 1 the one ask holds the line and send in both places, in place of the ask card and the card's composer)
+        eq('send, greyed', await drawn('.nx-ask[data-at="part"] .nx-send', ['backgroundColor']), { backgroundColor: 'rgb(41, 55, 120)' });
+        await $('.nx-ask[data-at="part"] textarea').fill('Make this heading bolder and a little larger.'); eq('send at the part', await drawn('.nx-ask[data-at="part"] .nx-send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
         await sweep(page, 'with the ask at the part'); await page.screenshot({ path: path.join(OUT, 'd-a-part-selected.png') }).catch(() => {});
-        await $('.xchip:not(.ghost) textarea').press('Enter');
-        await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.xchip:not(.ghost)') && !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= 2; }, null, { timeout: T(60) });
+        await $('.nx-ask[data-at="part"] textarea').press('Enter');
+        await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.nx-ask[data-at="part"]') && !r.querySelector('.card .en.work') && r.querySelectorAll('.card .entries > .en').length >= 2; }, null, { timeout: T(60) });
         eq("the open card's ground", await drawn('.card:not(.min)', ['backgroundColor']), { backgroundColor: NAVY });
-        await $('.card:not(.min) .reply textarea').fill('And a touch more space under it.'); eq('send in the open card', await drawn('.card:not(.min) .reply .send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
-        await sweep(page, 'with the card open'); await page.screenshot({ path: path.join(OUT, 'd-the-card-open.png') }).catch(() => {}); await $('.card:not(.min) .reply textarea').fill('');
+        await $('.card:not(.min) .nx-ask textarea').fill('And a touch more space under it.'); eq('send in the open card', await drawn('.card:not(.min) .nx-ask .nx-send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
+        await sweep(page, 'with the card open'); await page.screenshot({ path: path.join(OUT, 'd-the-card-open.png') }).catch(() => {}); await $('.card:not(.min) .nx-ask textarea').fill('');
         // a numbered pin: amber with a navy figure
         await page.keyboard.press('Escape'); await $('.cpn .cp').first().waitFor({ state: 'attached', timeout: T(5) }); eq('a numbered pin', await drawn('.cpn .cp', ['backgroundColor', 'color']), { backgroundColor: AMBER, color: NAVY });
         // keyboard focus: a toolbar button reached by Tab shows a blue outline, 2 px wide, 2 px away; so does a row of the menu
@@ -181,13 +185,14 @@ async function demo(browser, { off, out }) {
         await $('.menu button').first().focus(); await page.keyboard.press('Tab');
         eq('a row of the menu reached by Tab', await page.evaluate(() => { const el = document.getElementById('stardust-host').shadowRoot.activeElement; const cs = getComputedStyle(el); return { menu: !!el.closest('.menu'), color: cs.outlineColor, style: cs.outlineStyle }; }), { menu: true, color: 'rgb(107, 140, 255)', style: 'solid' });
         await sweep(page, 'with the menu open'); await page.screenshot({ path: path.join(OUT, 'd-the-menu.png') }).catch(() => {}); await page.keyboard.press('Escape');
-        // the other pieces that are kept, swept: the versions menu, the memory view, the Ask bar
+        // the other pieces that are kept, swept: the versions menu, the memory view; and the ask above the toolbar (the Ask bar until step 1)
         if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .views').click(); await $('.menu [data-v=""]').waitFor({ timeout: T(5) });
         eq("the versions menu's main button", await drawn('.menu .vh button:last-child', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY }); await sweep(page, 'with the versions menu open'); await page.keyboard.press('Escape');
         await $('.bar .more').click(); await $('.menu [data-a="memory"]').click(); await $('.xmem .sec').first().waitFor({ timeout: T(10) }); eq("the memory view's ground", await drawn('.xmem', ['backgroundColor']), { backgroundColor: NAVY });
         await sweep(page, 'with the memory view open'); await $('.xmem [data-m=close]').click();
-        await $('.bar .ask').click(); await $('.xaskbar textarea').waitFor({ timeout: T(5) }); await $('.xaskbar textarea').fill('x'); eq('send in the Ask bar', await drawn('.xaskbar .send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
-        await sweep(page, 'with the Ask bar open'); await $('.xaskbar textarea').fill(''); await page.keyboard.press('Escape');
+        await $('.nx-ask[data-at="bar"] textarea').waitFor({ timeout: T(5) }); await $('.nx-ask[data-at="bar"] textarea').fill('x'); eq('send above the toolbar', await drawn('.nx-ask[data-at="bar"] .nx-send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
+        eq("the ask's ground above the toolbar", await drawn('.nx-ask[data-at="bar"]', ['backgroundColor']), { backgroundColor: NAVY });
+        await sweep(page, 'with words in the ask above the toolbar'); await $('.nx-ask[data-at="bar"] textarea').fill(''); await page.keyboard.press('Escape');
 
         // the light theme: white surfaces, the one filled control dark with white, the selection still amber, an amber edge inside in dark amber
         await page.evaluate(() => localStorage.setItem('sl:theme', 'light')); await page.reload(); await tags(page); s = await said(page); must('d', on(s) && s.theme === 't-light' && s.light, 'the light theme', s);
@@ -195,10 +200,10 @@ async function demo(browser, { off, out }) {
           { '--nx-ground': WHITE, '--sl-chrome': WHITE, '--sl-accent': INK, '--sl-accent-fg': WHITE, '--nx-signal': AMBER, '--nx-signal-edge': 'rgb(166, 109, 0)', '--nx-focus': 'rgb(79, 105, 242)', '--sl-fg': INK });
         eq("the mark's core, light", await drawn('.bar .mk svg rect.core', ['fill']), { fill: WHITE });
         if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); const part = page.locator('.hero p').first(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click();
-        await $('.xchip:not(.ghost) textarea').waitFor({ timeout: T(10) }); await $('.xchip:not(.ghost) textarea').fill('Shorter, please.');
-        eq('send, light', await drawn('.xchip:not(.ghost) .send', ['backgroundColor', 'color']), { backgroundColor: INK, color: WHITE });
+        await $('.nx-ask[data-at="part"] textarea').waitFor({ timeout: T(10) }); await $('.nx-ask[data-at="part"] textarea').fill('Shorter, please.');
+        eq('send, light', await drawn('.nx-ask[data-at="part"] .nx-send', ['backgroundColor', 'color']), { backgroundColor: INK, color: WHITE });
         eq("the selected part's outline and tag, light", [await drawn('.xsel', ['borderTopColor']), await drawn('.xselchip', ['backgroundColor', 'color'])], [{ borderTopColor: AMBER }, { backgroundColor: AMBER, color: NAVY }]);
-        eq("the ask's ground, light", await drawn('.xchip:not(.ghost)', ['backgroundColor']), { backgroundColor: WHITE });
+        eq("the ask's ground, light", await drawn('.nx-ask[data-at="part"]', ['backgroundColor']), { backgroundColor: WHITE });
         await sweep(page, 'in the light theme, with the ask at the part'); await page.screenshot({ path: path.join(OUT, 'd-light.png') }).catch(() => {}); await page.keyboard.press('Escape');
         await $('.bar .more').click(); await $('.menu').waitFor({ timeout: T(5) }); eq("the menu's ground, light", await drawn('.menu', ['backgroundColor']), { backgroundColor: WHITE }); await sweep(page, 'in the light theme, with the menu open'); await page.keyboard.press('Escape');
 
@@ -215,6 +220,230 @@ async function demo(browser, { off, out }) {
         await sweep(page, 'on a board'); await page.screenshot({ path: path.join(OUT, 'd-a-board.png') }).catch(() => {}); }
     });
   } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
+  // (the steps of step 1 run only when the switch's own step passed)
+  if (steps.every((s) => s.ok)) {
+    // ---- step 1: the one ask (docs/NEXT.md, "The one ask") ----
+    // what the page says of the ask (window.__slNext.ask(): where it is, its grey words, how many there are), once it is in a place
+    // and no piece is still fading; where a piece is drawn; whether the cursor is in the ask; the comments the overlay holds
+    const ask = () => page.evaluate(() => window.__slNext.ask());
+    const askAt = (place) => page.waitForFunction((p) => { const a = window.__slNext.ask(); return a.at === p && !a.fading; }, place, { timeout: T(10) }).catch(() => { throw new Error(`the ask did not come ${place ? `to "${place}"` : 'off the screen'}`); });
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom }; };
+    const box = (q) => $(q).first().evaluate(rect); const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
+    const focused = () => page.evaluate(() => !!document.getElementById('stardust-host').shadowRoot.activeElement?.closest('.nx-ask'));
+    const threads = () => page.evaluate(() => window.__stardustLive.state.threads.length);
+    // never two: every change inside the overlay is watched from here on, and the most asks seen at once is kept
+    const watchAsks = () => page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; window.__nxMost = 0; const see = () => { window.__nxMost = Math.max(window.__nxMost, r.querySelectorAll('.nx-ask').length); }; see(); new MutationObserver(see).observe(r, { childList: true, subtree: true }); });
+    // one place, one ask: the ask is where it should be, it is the only one (none while a menu is docked on the toolbar), and none of
+    // today's three places to type is drawn: no Ask tool on the toolbar, no Ask bar, no ask card at a part, no composer in a card
+    const settled = async (place, what) => { await askAt(place); const s = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const seen = (el) => !!el && el.getClientRects().length > 0;
+      return { ask: window.__slNext.ask(), pieces: r.querySelectorAll('.nx-ask').length, askBar: r.querySelectorAll('.xaskbar').length, askCard: r.querySelectorAll('.xchip:not(.ghost)').length, composers: [...r.querySelectorAll('.cards > .card .reply')].filter(seen).length, askTool: seen(r.querySelector('.bar .ask')), most: window.__nxMost }; });
+      if (s.ask.at !== place || s.ask.n !== (place ? 1 : 0) || s.pieces !== s.ask.n || s.askBar || s.askCard || s.composers || s.askTool || s.most > 1) throw new Error(`${what}: ${JSON.stringify(s)}`); return s.ask; };
+    try {
+      await step('the ask above the toolbar', async () => {
+        await open(page, `${API}/demo`); await watchAsks(); if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
+        // (a card kept open across the reload closes first)
+        for (let i = 0; i < 3 && (await ask()).at !== 'bar'; i += 1) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
+        await page.mouse.move(720, 40); const a = await settled('bar', 'at rest');
+        if (a.words !== 'Ask Stardust, or point at a part' || a.send !== 'off' || a.text !== '' || a.form !== null || a.label.length || a.files.length) throw new Error(`at rest the ask says ${JSON.stringify(a)}`);
+        // 460 px wide, centred over the toolbar, 12 px above it
+        const b = await box('.nx-ask'), t = await box('.bar'); if (!near(b.w, 460) || !near(b.x + b.w / 2, t.x + t.w / 2) || !near(t.y - b.b, 12)) throw new Error(`the ask is at ${JSON.stringify(b)}, the toolbar at ${JSON.stringify(t)}`);
+        // it never takes the cursor by itself; ⌘K puts the cursor in it and opens no Ask bar; Escape takes the cursor out, the words
+        // kept, and Stardust stays open
+        if (await focused()) throw new Error('the ask above the toolbar took the cursor by itself');
+        await page.keyboard.press('Control+k'); if (!(await focused()) || (await ask()).at !== 'bar' || await $('.xaskbar').count()) throw new Error('⌘K did not put the cursor in the ask');
+        await page.keyboard.type('x'); await page.keyboard.press('Escape'); const e = await ask();
+        if (await focused() || e.at !== 'bar' || e.text !== 'x' || e.send !== 'send' || !(await page.evaluate(() => window.__stardustLive.state.visible))) throw new Error(`after Escape: ${JSON.stringify(e)}`);
+        await $('.nx-ask textarea').fill('');
+        // while the page is being used (Select off) the words say so
+        const words = (w) => page.waitForFunction((x) => window.__slNext.ask().words === x, w, { timeout: T(5) }).catch(() => { throw new Error(`the grey words did not become ${JSON.stringify(w)}`); });
+        await $('.bar .sel').click(); await words('Ask Stardust'); await $('.bar .sel').click(); await words('Ask Stardust, or point at a part'); await settled('bar', 'Select on again'); });
+
+      await step('point at a part', async () => { const heading = page.locator('.hero h1'); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) });
+        const says = await $('.xchip.ghost').innerText(); if (!/Section 1/.test(says) || !/Heading/.test(says)) throw new Error(`the path says ${JSON.stringify(says)}`);
+        // the path sits over the outline's top left, and stays there while the pointer moves inside the part
+        const h = await heading.evaluate(rect), p1 = await box('.xchip.ghost'); if (!near(p1.x, h.x, 2) || p1.b > h.y || h.y - p1.b > 6) throw new Error(`the path is at ${JSON.stringify(p1)}, the part at ${JSON.stringify(h)}`);
+        await page.mouse.move(h.x + h.w / 2 + 60, h.y + h.h / 2 + 8); await page.mouse.move(h.x + h.w / 2 + 110, h.y + h.h / 2 + 14); const p2 = await box('.xchip.ghost'); if (!near(p2.x, p1.x) || !near(p2.y, p1.y)) throw new Error(`the path follows the pointer: ${JSON.stringify(p1)} then ${JSON.stringify(p2)}`);
+        // its last step filled, ↑ ↓ after it
+        const last = await drawn('.xchip.ghost .xseg:last-of-type', ['backgroundColor', 'color']); const after = await $('.xchip.ghost .xcrumbs').evaluate((el) => getComputedStyle(el, '::after').content);
+        if (last.backgroundColor !== AMBER || last.color !== NAVY || !/↑.*↓/.test(after)) throw new Error(`the path's last step is drawn ${JSON.stringify(last)}, and after it ${after}`);
+        // pointing does not move the ask
+        const a = await settled('bar', 'pointing at a part'); if (a.words !== 'Ask Stardust, or point at a part') throw new Error(`while pointing the ask says ${JSON.stringify(a)}`); });
+
+      await step('the ask at the part', async () => { const part = page.locator('.hero p').first(); const n0 = await threads(); const posts = []; const onRq = (rq) => { if (rq.method() === 'POST') posts.push(new URL(rq.url()).pathname); }; page.on('request', onRq);
+        try { await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); const a = await settled('part', 'a click on a part');
+          if (a.words !== 'Describe a change…' || a.send !== 'off' || a.label.length || !(await $('.nx-ask .nx-send').isDisabled())) throw new Error(`at the part the ask says ${JSON.stringify(a)}`);
+          // 380 px wide, 10 px under the part, its left edge on the part's; the cursor in it
+          const p = await part.evaluate(rect), b = await box('.nx-ask'); if (!near(b.w, 380) || !near(b.x, p.x) || !near(b.y - p.b, 10)) throw new Error(`the ask is at ${JSON.stringify(b)}, the part at ${JSON.stringify(p)}`);
+          await page.waitForFunction(() => !!document.getElementById('stardust-host').shadowRoot.activeElement?.closest('.nx-ask'), null, { timeout: T(5) }).catch(() => { throw new Error('the ask at the part did not take the cursor'); });
+          // no comment exists yet, here or on the server
+          if ((await threads()) !== n0 || posts.some((u) => /\/api\/(threads|reply|thread\/)/.test(u))) throw new Error(`a comment was made before anything was sent: ${posts.join(' ')}`);
+          // Escape lets the part go: nothing is made, and the ask is above the toolbar again
+          await page.keyboard.press('Escape'); await settled('bar', 'the part let go'); if ((await threads()) !== n0) throw new Error('Escape at a part made a comment');
+          // a part that has a comment already: the click opens its card, and the ask is in it (no second comment on the same part)
+          await page.locator('.hero h1').hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await page.locator('.hero h1').click(); const c = await settled('panel', "a click on a part that has a comment");
+          if ((await threads()) !== n0 || c.words !== 'Ask for another change to Heading…') throw new Error(`a part with a comment: ${(await threads()) - n0} more comments, the ask says ${JSON.stringify(c)}`);
+          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
+
+      await step('exactly one ask', async () => { await page.mouse.move(720, 40); await settled('bar', 'at rest');
+        // at rest nothing draws: over two seconds no sync changes the screen and next to none is asked for (a sync that drew would loop)
+        { const a0 = await ask(); await page.waitForTimeout(2000); const a1 = await ask(); console.log(`  the ask at rest, over two seconds: ${a1.ticks - a0.ticks} syncs asked for, ${a1.syncs - a0.syncs} run, ${a1.draws - a0.draws} that changed the screen`);
+          if (a1.draws !== a0.draws || a1.ticks - a0.ticks > 3) throw new Error(`at rest, over two seconds: ${a1.ticks - a0.ticks} syncs asked for, ${a1.draws - a0.draws} that changed the screen`); }
+        // a part is chosen
+        const part = page.locator('.hero p').first(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); await settled('part', 'a part chosen');
+        // a request is sent (the fake answers): today's card opens, with the ask in it in place of its composer
+        await $('.nx-ask textarea').fill('Shorter, please.'); await $('.nx-ask textarea').press('Enter');
+        await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) });
+        const c = await settled('panel', 'a request sent'); if (!/^Ask for (a|another) change to Text…$/.test(c.words)) throw new Error(`in the card the ask says ${JSON.stringify(c)}`);
+        // (the card's own field, which is not drawn, is kept in step with the ask)
+        await $('.card:not(.min) .nx-ask textarea').fill('And bolder.'); const own = await $('.card:not(.min) .reply textarea').evaluate((el) => el.value); if (own !== 'And bolder.') throw new Error(`the card's own field holds ${JSON.stringify(own)}`); await $('.card:not(.min) .nx-ask textarea').fill('');
+        // the card closed: the ask comes back above the toolbar
+        await page.keyboard.press('Escape'); await settled('bar', 'the card closed');
+        // a menu opened: the ask gives way, and the menu no longer offers New page; closed: the ask is back
+        await $('.bar .more').click(); await $('.menu').waitFor({ timeout: T(5) }); await settled(null, 'a menu open'); if (await $('.menu [data-a="newpage"]').isVisible()) throw new Error('the menu still offers New page');
+        await page.keyboard.press('Escape'); await settled('bar', 'the menu closed'); });
+
+      // attach is first on the ask's row, and the tools an add-on brings for the part come right after it (FEEDBACK F57), at the part and
+      // in its card. The smoke's own add-on answers partTools with one button and has a hand-off of that id
+      await step('attach, then the add-ons\' tools (F57)', async () => {
+        await page.evaluate(() => { window.__slToolGot = []; window.__slPartTools = []; window.Stardust.use({ name: 'smoke-tool', setup: () => ({
+          partTools: (el, t) => { window.__slPartTools.push([el?.localName || null, t?.id || null]); return '<button type="button" class="ic fg" data-tool="smoketool" title="Open it in the smoke tool">T</button>'; },
+          handoff: () => ({ id: 'smoketool', name: 'Smoketool', open: (t, o) => { window.__slToolGot.push({ id: t.id, from: o?.from, entries: t.entries.length, card: !!document.querySelector('#stardust-host').shadowRoot.querySelector('.card:not(.min)') }); } }) }) }); });
+        const row = () => $('.nx-ask .nx-ask-row').evaluate((r) => [...r.querySelectorAll('button, textarea')].map((x) => (x.dataset.tool ? `tool:${x.dataset.tool}` : x.localName === 'textarea' ? 'words' : [...x.classList].find((k) => k.startsWith('nx-') && k !== 'nx-ic') || x.className)));
+        const toasts = () => $('.toastwrap .toast').count(); const pick = async (file) => { const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: T(5) }), $('.nx-ask .nx-at').click()]); await fc.setFiles(file); };
+        // above the toolbar there is no part: attach alone, then the words and send
+        await page.mouse.move(720, 40); let a = await settled('bar', 'at rest'); let r = await row(); if (a.tools.length || a.reach || r.join(' ') !== 'nx-at words nx-send') throw new Error(`above the toolbar the row is ${r.join(' | ')}: ${JSON.stringify(a.tools)}`);
+        // at a part: attach, the add-on's button right after it (asked with the part), the words, send
+        const part = page.locator('.features article p').first(); const n0 = await threads(); await part.scrollIntoViewIfNeeded(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); a = await settled('part', 'a part chosen'); r = await row();
+        if (r[0] !== 'nx-at' || r[1] !== 'tool:smoketool' || r[2] !== 'words' || r.at(-1) !== 'nx-send' || a.tools.join() !== 'smoketool') throw new Error(`at the part the row is ${r.join(' | ')}`);
+        { const asked = await page.evaluate(() => window.__slPartTools.at(-1)); if (asked[0] !== 'p' || asked[1] !== null) throw new Error(`at the part partTools was asked with ${JSON.stringify(asked)}`); }
+        // attach: with nothing else to offer (the references are not on here) the file chooser opens at once, and no list. A file that
+        // cannot be read is said in the ask: its label stays, struck through, the sentence under the words, and no toast; × takes it off
+        await pick({ name: 'brief.key', mimeType: 'application/octet-stream', buffer: Buffer.from('not a file Stardust reads') }); await page.waitForFunction(() => window.__slNext.ask().refused.length === 1, null, { timeout: T(5) }).catch(() => { throw new Error('a file that cannot be read left no label in the ask'); });
+        a = await settled('part', 'a file refused'); const struck = await $('.nx-ask .nx-ask-file.refused s').evaluate((x) => getComputedStyle(x).textDecorationLine);
+        if (a.menu || a.refused.join() !== 'brief.key' || a.files.length || a.note !== "Can't read brief.key: attach an image, a PDF or a text file." || struck !== 'line-through' || await toasts()) throw new Error(`a file that cannot be read: ${JSON.stringify({ menu: a.menu, refused: a.refused, files: a.files, note: a.note, struck, toasts: await toasts() })}`);
+        await $('.nx-ask .nx-ask-file.refused .nx-x').click(); a = await ask(); if (a.refused.length || a.note) throw new Error(`× on the refused file's label left ${JSON.stringify({ refused: a.refused, note: a.note })}`);
+        // a file it can read is attached: its label before the words, and with it alone there is something to send
+        await pick({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('A short note.') }); await page.waitForFunction(() => { const x = window.__slNext.ask(); return x.files.join() === 'notes.txt' && x.send === 'send'; }, null, { timeout: T(10) }).catch(() => { throw new Error('a text file was not attached at the part'); });
+        if (await toasts()) throw new Error('attaching a file raised a toast'); await $('.nx-ask .nx-ask-file .nx-x').click(); await page.waitForFunction(() => window.__slNext.ask().files.length === 0, null, { timeout: T(5) });
+        // the add-on's button pressed at the part: the part becomes a comment at once (no words, no model call) and the tool opens on
+        // it; its card is open, and the ask is in it, with the same button right after attach (asked with the part and its comment)
+        const posts = []; const onRq = (rq) => { if (rq.method() === 'POST') posts.push(new URL(rq.url()).pathname); }; page.on('request', onRq);
+        try { await $('.nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction(() => window.__slToolGot.length > 0, null, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called"); });
+          a = await settled('panel', "an add-on's tool pressed at a part"); r = await row(); const got = await page.evaluate(() => ({ opened: window.__slToolGot, asked: window.__slPartTools.at(-1) })); const made = (await threads()) - n0;
+          if (made !== 1 || got.opened.length !== 1 || got.opened[0].from !== 'part' || got.opened[0].entries !== 0 || !got.opened[0].card || posts.some((u) => /\/api\/reply$/.test(u))) throw new Error(`pressed at the part: ${JSON.stringify({ made, opened: got.opened, posts })}`);
+          if (r[0] !== 'nx-at' || r[1] !== 'tool:smoketool' || a.tools.join() !== 'smoketool' || got.asked[0] !== 'p' || got.asked[1] !== got.opened[0].id) throw new Error(`in the card the row is ${r.join(' | ')}, partTools asked with ${JSON.stringify(got.asked)}`);
+          // pressed in the card: the tool opens on that card's comment, and no other comment is made
+          await $('.card:not(.min) .nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction(() => window.__slToolGot.length > 1, null, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called from the card"); });
+          const again = await page.evaluate(() => window.__slToolGot[1]); if (again.id !== got.opened[0].id || again.from !== 'comment' || (await threads()) - n0 !== 1 || posts.some((u) => /\/api\/reply$/.test(u))) throw new Error(`pressed in the card: ${JSON.stringify(again)}`);
+          await settled('panel', "an add-on's tool pressed in a card"); await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
+
+      // (for the steps below: a part of the page chosen, the ask at it; a request under way answered, its card open; the requests the
+      // overlay posts, each with its words and its comment)
+      // (the pointer moves once more inside the part: where pointing at it scrolled the page, the first move is not read as pointing)
+      const click = async (part) => { await part.scrollIntoViewIfNeeded(); await part.hover(); const r = await part.boundingBox(); await page.mouse.move(r.x + r.width / 2 + 4, r.y + r.height / 2 + 2, { steps: 3 }); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); };
+      const choose = async (part, what) => { await click(part); return settled('part', what); };
+      const answered = async (what) => { await askAt('panel'); await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !Object.keys(window.__stardustLive.state.working || {}).length && !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) }).catch(() => { throw new Error(`${what}: the request was not answered`); }); return settled('panel', what); };
+      const posted = () => { const posts = []; const onRq = (rq) => { if (rq.method() !== 'POST') return; let b = null; try { b = rq.postDataJSON(); } catch {} posts.push({ route: new URL(rq.url()).pathname.replace(/^\/api\//, ''), text: b?.text || '', threadId: b?.threadId || '', answer: b?.answer || null }); }; page.on('request', onRq); return { posts, off: () => page.off('request', onRq) }; };
+
+      // A question of Stardust's belongs to the place it was asked in. Asked above the toolbar: the ask there has its grey words and
+      // takes a typed answer. A part clicked meanwhile has its own grey words, and what is typed there is that part's request; so is
+      // what is typed in its card. (act or ask's answers are stood in for: the smoke's server asks no question of its own)
+      await step('a question is answered only where it was asked', async () => {
+        const QUESTION = { ask: { key: 'explore', says: 'Variants of this page to compare, or one change to the page itself?', options: [{ id: 'o1', title: 'Three variants', sub: 'To compare them', likely: true }, { id: 'o2', title: 'Change this page', sub: 'One draft' }] } };
+        await page.route(`${API}/api/ask/route`, async (r) => { const b = r.request().postDataJSON(); if (b.where !== 'page') return r.continue(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.answer ? { act: { output: 'answer', text: b.text } } : QUESTION) }); });
+        const { posts, off } = posted(); const up = () => $('.xq').count();
+        try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await $('.nx-ask textarea').fill('Make this page better somehow'); await $('.nx-ask textarea').press('Enter'); await $('.xq').waitFor({ timeout: T(10) });
+          let a = await settled('bar', 'a question asked above the toolbar'); if (a.words !== 'Say it in your own words…' || a.text !== '') throw new Error(`with the question over it the ask says ${JSON.stringify({ words: a.words, text: a.text })}`);
+          // a part clicked while the question waits: the ask at the part says what it always says
+          a = await choose(page.locator('.features article:nth-of-type(2) p'), 'a part clicked while a question waits'); if (a.words !== 'Describe a change…' || (await up()) !== 1) throw new Error(`at a part, with a question waiting above the toolbar: ${JSON.stringify({ words: a.words, questions: await up() })}`);
+          // "1" sent there is the part's request: the question is not answered and stays
+          let from = posts.length; await $('.nx-ask textarea').fill('1'); await $('.nx-ask textarea').press('Enter'); a = await answered('"1" sent at a part while a question waits');
+          if (posts.slice(from).some((x) => x.answer) || !posts.slice(from).some((x) => x.route === 'reply' && x.text === '1') || (await up()) !== 1 || /own words/.test(a.words)) throw new Error(`"1" sent at the part: ${JSON.stringify({ posts: posts.slice(from).filter((x) => /^(ask\/route|reply)$/.test(x.route)), questions: await up(), words: a.words })}`);
+          // so is "2" in that part's card
+          from = posts.length; const card = await page.evaluate(() => window.__stardustLive.state.open); await $('.card:not(.min) .nx-ask textarea').fill('2'); await $('.card:not(.min) .nx-ask textarea').press('Enter');
+          await page.waitForFunction(() => document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.card:not(.min) .entries > .en').length >= 4, null, { timeout: T(60) }); a = await answered('"2" sent in a card while a question waits');
+          if (posts.slice(from).some((x) => x.answer) || !posts.slice(from).some((x) => x.route === 'reply' && x.text === '2' && x.threadId === card) || (await up()) !== 1) throw new Error(`"2" sent in the card: ${JSON.stringify({ posts: posts.slice(from).filter((x) => /^(ask\/route|reply)$/.test(x.route)), questions: await up() })}`);
+          // back above the toolbar, where it was asked: the grey words are the question's, and "1" answers it
+          await page.keyboard.press('Escape'); a = await settled('bar', 'the card closed'); if (a.words !== 'Say it in your own words…') throw new Error(`back above the toolbar the ask says ${JSON.stringify(a.words)}`);
+          from = posts.length; await $('.nx-ask textarea').fill('1'); await $('.nx-ask textarea').press('Enter'); await page.waitForFunction(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.xq'), null, { timeout: T(10) }).catch(() => { throw new Error('"1" typed where the question was asked did not answer it'); });
+          await answered('the question answered'); const ans = posts.slice(from).find((x) => x.route === 'ask/route'); if (ans?.answer?.key !== 'explore' || ans.answer.id !== 'o1' || ans.text !== 'Make this page better somehow') throw new Error(`the answer sent: ${JSON.stringify(ans)}`);
+          await page.keyboard.press('Escape'); a = await settled('bar', 'that card closed'); if (a.words !== 'Ask Stardust, or point at a part') throw new Error(`with no question the ask says ${JSON.stringify(a.words)}`); }
+        finally { off(); await page.unroute(`${API}/api/ask/route`); } });
+
+      // A double-click on a word typed in the ask at a part selects the word: the ask stays, with its words (today's rule lets the part
+      // go on a double-click anywhere; the page keeps it: a double-click beside the part still lets it go)
+      await step('a double-click on a typed word keeps the ask and the words', async () => {
+        await page.mouse.move(720, 40); await settled('bar', 'at rest'); await choose(page.locator('.features article:nth-of-type(3) p'), 'a part chosen');
+        const ta = $('.nx-ask[data-at="part"] textarea'); await ta.fill('hello world'); const b = await ta.boundingBox(); await page.mouse.dblclick(b.x + 14, b.y + b.height / 2); await page.waitForTimeout(300);
+        const a = await settled('part', 'a double-click on a word typed at a part'); const picked = await ta.evaluate((t) => t.value.slice(t.selectionStart, t.selectionEnd));
+        if (a.text !== 'hello world' || picked !== 'hello') throw new Error(`after the double-click the ask holds ${JSON.stringify(a.text)}, selected ${JSON.stringify(picked)}`);
+        const m = await page.locator('main').boundingBox(); await page.mouse.dblclick(m.x + m.width - 6, m.y + 6); await settled('bar', 'a double-click on the page'); });
+
+      // A comment that cannot be saved keeps the words. Sent from a part, the part becomes a comment and its card opens; the server
+      // refuses the comment (stood in for), and the words are in that card's ask again, with the cursor. Sent again there, the same.
+      // Once the server takes it, the request goes and the words leave
+      await step('a comment that cannot be saved keeps the words', async () => {
+        await page.route(`${API}/api/threads`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The comment could not be kept.' }) }));
+        const { posts, off } = posted(); const tried = () => posts.filter((x) => x.route === 'threads').length; const open = () => page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return t ? { draft: !!t.draft, entries: t.entries.length } : null; });
+        const back = async (n, what) => { await page.waitForFunction(() => { const a = window.__slNext.ask(); return a.at === 'panel' && a.text === 'Shorter, please.'; }, null, { timeout: T(30) }).catch(() => { throw new Error(`${what}: the words were lost when the comment could not be saved`); });
+          const a = await settled('panel', what); const o = await open(); if (tried() !== n || !(await focused()) || a.send !== 'send' || !o?.draft || o.entries || !(await $('.toastwrap .toast').count())) throw new Error(`${what}: ${JSON.stringify({ tried: tried(), cursor: await focused(), send: a.send, comment: o, toasts: await $('.toastwrap .toast').count() })}`); };
+        try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await choose(page.locator('.features article:nth-of-type(3) p'), 'a part chosen');
+          await $('.nx-ask textarea').fill('Shorter, please.'); await $('.nx-ask textarea').press('Enter'); await back(1, 'sent from a part');
+          await $('.card:not(.min) .nx-ask textarea').press('Enter'); await back(2, 'sent again in the card');
+          await page.unroute(`${API}/api/threads`); await $('.card:not(.min) .nx-ask textarea').press('Enter'); const a = await answered('sent once the server takes the comment'); const o = await open();
+          if (a.text !== '' || o?.draft || o?.entries < 2) throw new Error(`once the comment was saved: ${JSON.stringify({ text: a.text, comment: o })}`);
+          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); }
+        finally { off(); await page.unroute(`${API}/api/threads`).catch(() => {}); } });
+
+      // A comment that is still empty, its card open (an add-on's tool pressed at a part makes one): a click on its part puts the
+      // cursor in its ask. The comment is not dropped, and no second one is made
+      await step('a click on the part of an open, empty comment keeps the comment', async () => {
+        await page.mouse.move(720, 40); await settled('bar', 'at rest'); const part = page.locator('.features article:nth-of-type(1) p'); const n0 = await threads(); const got0 = await page.evaluate(() => window.__slToolGot.length);
+        await choose(part, 'a part chosen'); await $('.nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction((n) => window.__slToolGot.length > n, got0, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called"); });
+        await settled('panel', "an add-on's tool pressed at a part"); const st = () => page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return { open: s.open || null, empty: !!t && !t.entries.length, n: s.threads.length }; }); const made = await st();
+        if (!made.open || !made.empty || made.n - n0 !== 1) throw new Error(`the tool made ${JSON.stringify(made)}`);
+        for (const nth of ['a click', 'a second click']) { await page.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur()); await click(part); await page.waitForTimeout(300); await settled('panel', `${nth} on the part of the open, empty comment`); const now = await st();
+          if (now.open !== made.open || !now.empty || now.n !== made.n || !(await focused())) throw new Error(`${nth} on the part of the open, empty comment: ${JSON.stringify({ ...now, was: made.open, cursor: await focused() })}`); }
+        await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); });
+
+      // The part leaves the page while the ask is at it (a site draws a section again): the part is let go, and the ask is above the
+      // toolbar again with the words typed at the part, and the cursor. A part that is only hidden keeps the ask where it was
+      await step('the part removed from the page: the ask comes back above the toolbar with its words', async () => {
+        await page.mouse.move(720, 40); await settled('bar', 'at rest'); const part = page.locator('.features article:nth-of-type(3) h2'); await choose(part, 'a part chosen'); await $('.nx-ask textarea').fill('Words typed at the part');
+        const b0 = await box('.nx-ask'); await part.evaluate((el) => { el.style.display = 'none'; }); await page.waitForTimeout(300); await settled('part', 'the part hidden'); const b1 = await box('.nx-ask');
+        if (!near(b0.x, b1.x) || !near(b0.y, b1.y)) throw new Error(`with its part hidden the ask went from ${JSON.stringify(b0)} to ${JSON.stringify(b1)}`); await part.evaluate((el) => { el.style.display = ''; }); await page.waitForTimeout(100);
+        await part.evaluate((el) => { window.__nxGone = { el, parent: el.parentNode, next: el.nextSibling }; el.remove(); });
+        // (its place is read once it has come in: 240 ms)
+        try { const a = await settled('bar', 'the part removed from the page'); await page.waitForTimeout(400); const b = await box('.nx-ask'), t = await box('.bar'); const left = await $('.xsel').count();
+          if (a.text !== 'Words typed at the part' || !(await focused()) || left || !near(b.x + b.w / 2, t.x + t.w / 2) || !near(t.y - b.b, 12)) throw new Error(`the part removed: ${JSON.stringify({ text: a.text, cursor: await focused(), outlines: left, ask: b, toolbar: t })}`); }
+        finally { await page.evaluate(() => { const g = window.__nxGone; g.parent.insertBefore(g.el, g.next); }); }
+        await $('.nx-ask textarea').fill(''); await page.keyboard.press('Escape'); await settled('bar', 'at rest again'); });
+
+      // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
+      // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent
+      // from it is a new request on that frame, never one more request on the comment whose card was open
+      await step("on a board, a frame's Ask tool and the Ask menu are about the frame, whatever card is open", async () => {
+        await page.goto(`${API}/blocks?sl-component=teaser`); await tags(page); await page.locator('.sl-cv-nav').waitFor({ timeout: T(15) }); await page.evaluate(() => window.__slTour?.end()); await page.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(15) }); await watchAsks();
+        const { posts, off } = posted(); const openCard = () => page.evaluate(() => window.__stardustLive.state.open || null);
+        const sent = (from, words, cards, n0, n1) => { const mine = posts.slice(from); const reply = mine.filter((x) => x.route === 'reply');
+          if (!mine.some((x) => x.route === 'ask/route' && x.text === words) || reply.length !== 1 || reply[0].text !== words || cards.includes(reply[0].threadId) || n1 - n0 !== 1) throw new Error(`"${words}" sent from above the toolbar: ${n1 - n0} more comments, ${JSON.stringify(mine.filter((x) => /^(ask\/route|threads|reply)$/.test(x.route)))}; the cards open before: ${cards.join(', ')}`); };
+        try {
+          // a first request makes a look of the block; its card stays open
+          await settled('bar', 'the board at rest'); await $('.nx-ask textarea').fill('A new variant of Teaser: calmer'); await $('.nx-ask textarea').press('Enter'); await answered('a first request on the board');
+          await page.waitForFunction(() => window.__slBoard.nodes().some((n) => n.kind === 'look'), null, { timeout: T(30) }).catch(() => { throw new Error('the first request made no look'); });
+          const ns = await page.evaluate(() => window.__slBoard.nodes().map((n) => ({ id: n.id, kind: n.kind, name: n.name }))); const look = ns.find((n) => n.kind === 'look'); const first = await openCard(); if (!first) throw new Error('the card of the first request is not open');
+          // the look selected, its Ask tool pressed: the card closes, the ask above the toolbar is about the look and has the cursor
+          await page.evaluate((id) => window.__slBoard.select(id), look.id); await page.locator('.sl-bd-tools [data-t="ask"]').first().click(); let a = await settled('bar', "a frame's Ask tool pressed with a card open");
+          if (a.words !== 'Ask for a change to this look…' || a.label.join() !== look.name || a.text !== '' || !(await focused()) || await openCard()) throw new Error(`the look's Ask tool: ${JSON.stringify({ words: a.words, label: a.label, text: a.text, cursor: await focused(), open: await openCard() })}`);
+          // sent: a new comment on the look's frame, with the request; nothing more on the first comment
+          let from = posts.length, n0 = await threads(); await page.keyboard.type('Make it calmer still'); await page.keyboard.press('Enter'); await answered("a request sent after the frame's Ask tool"); sent(from, 'Make it calmer still', [first], n0, await threads());
+          // the block selected, the Ask menu's "A new direction": again the card closes, and its first words are in the ask above the toolbar
+          const second = await openCard(); await page.evaluate((id) => window.__slBoard.select(id), ns[0].id); await page.locator('.sl-bd-tools [data-t="ask:menu"]').first().click(); await page.locator('.sl-bd-menu [data-m="direction"]').click(); a = await settled('bar', "the Ask menu's choice with a card open");
+          if (a.text !== 'A new direction for Teaser: ' || a.label.length || !(await focused()) || await openCard()) throw new Error(`the Ask menu's "A new direction": ${JSON.stringify({ text: a.text, label: a.label, cursor: await focused(), open: await openCard() })}`);
+          from = posts.length; n0 = await threads(); await page.keyboard.type('bolder'); await page.keyboard.press('Enter'); await answered("a request sent after the Ask menu's choice"); sent(from, 'A new direction for Teaser: bolder', [first, second], n0, await threads());
+          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { off(); } });
+    } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
+  }
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });
   await ctx.close();
 }

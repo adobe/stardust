@@ -152,6 +152,7 @@ An app may also include an add-on's script itself, before or after the overlay.
 | Hook | Called | Returns |
 |---|---|---|
 | `tools(thread)` | building a comment card's tool row | HTML for the add-on's buttons |
+| `partTools(el, thread)` | building the ask's tool row for a part, when the ask comes to the part and again when the part's comment gets its id: `el` is the part, `thread` its comment when it has one (today's interface calls it with no argument, for the ask card of a part with no comment yet) | HTML for the add-on's buttons, each `button[data-tool="<id>"]`: a press opens the add-on's `handoff()` of that id on the part, which becomes a comment first |
 | `card(el, thread)` | after a card is built | (wire the buttons and the add-on's entries) |
 | `entry(thread, entry, acts)` | rendering an entry | HTML for an entry of the add-on's own (`acts`: the entry's switches), or `null` |
 | `entryKey(entry)` | deciding whether a card needs rebuilding | a short string that changes when the add-on's entry does |
