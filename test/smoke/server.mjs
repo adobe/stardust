@@ -60,10 +60,14 @@ const located = (req) => { const u = [...(req?.messages || [])].reverse().find((
 // value, SYSTEM_VALUE; a draft with no colour token, or a request that holds the words ASK_WHICH ("which red do you mean?", say), gets a
 // question and no change. Asked only by design/draft/ask, which no step of today's interface reaches with the fake.
 export const SYSTEM_VALUE = '#c8102e'; export const ASK_WHICH = 'which red';
+// A request that holds the words ASK_RIGHT ("Put right what this change made worse: …", what "Fix it" on a system's card sends) gets the
+// same token with another value, SYSTEM_RIGHT, so that what the change made worse is put right (next.d/10b-system-cards.mjs)
+export const SYSTEM_RIGHT = '#ffffff'; export const ASK_RIGHT = 'put right';
 const systemAsk = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   const token = /^([A-Za-z0-9_.-]+) \(color, [^)]*\): /m.exec(t); const said = (/The designer asks:\n([\s\S]*)$/.exec(t) || [])[1] || '';
   // (asked again after the pages were drawn, for what is still needed: nothing is)
   if (t.includes('Answer what is still needed')) return JSON.stringify({ say: 'What is left is right.', changes: [] });
+  if (token && said.toLowerCase().includes(ASK_RIGHT)) return JSON.stringify({ say: 'Put back so that it reads.', changes: [{ token: token[1], value: SYSTEM_RIGHT }] });
   return token && !said.toLowerCase().includes(ASK_WHICH) ? JSON.stringify({ say: 'A deeper red.', changes: [{ token: token[1], value: SYSTEM_VALUE }] }) : JSON.stringify({ say: 'Which colour should change?', changes: [] }); };
 const short = (system, req) => { const s = JSON.stringify(system || '');
   if (s.includes("working on a redesign of a website's design system")) return systemAsk(req);
