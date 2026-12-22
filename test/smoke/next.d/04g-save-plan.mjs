@@ -14,7 +14,8 @@
 // With the switch on changes are taken off and put back in any order, so the page a plan is read from may hold a later change. The
 // proof here: the plan's ops, run by the code a saved block runs (replaySnippet of the server's site-write.mjs) on the page as it
 // was found, give the markup the screen showed. For changes that rest on each other, in the order they came on, whatever order they
-// are handed to the plan in. No product code in this file: it drives applyPatch and removePatch on window.__stardustLive and the
+// are handed to the plan in. And the plan is read from a copy of the page that is not shown: making it changes nothing on the
+// page a person is looking at, and what it leaves out it says, change by change. No product code in this file: it drives applyPatch and removePatch on window.__stardustLive and the
 // plan's hook for tests (window.__slSitePlan, the function a save calls), and reads the markup of <main>.
 //
 // The page is /eds (server.mjs): a hero and a block of three cards, decorated in the browser by the page's own scripts. It is opened
@@ -93,10 +94,30 @@ const CASES = [
     ],
     walk: [['on', 'pg_a'], ['on', 'pg_b'], ['on', 'pg_c'], ['off', 'pg_b'], ['on', 'pg_b']],
     given: ['pg_a', 'pg_b', 'pg_c'],
-    // (the middle one put back, the third came on before it and still rests on it: the plan takes them as they rest on each other,
-    // and leaves them on in that order)
+    // (the middle one put back, the third came on before it and still rests on it: each op is written for the elements its change
+    // holds, in the order the changes came on, and that order is not touched)
     before: 'a, c, b',
-    after: 'a, b, c',
+  },
+  {
+    // (b is found through a's class and sets a title; c, later, sets the same title by place: the screen shows c's. a is then
+    // taken off and put back, so b finds nothing by its selector any more. The site must get c's title, and the page must not move)
+    name: 'a change found through a class, a later one at odds with it, then the class taken off and put back',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'attr', target: CARD2, set: { class: 'cards-card big' } }] },
+      { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .cards-card.big', set: { title: 'B' } }] },
+      { id: 'pg_c', ops: [{ op: 'attr', target: CARD2, set: { title: 'C' } }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b'], ['on', 'pg_c'], ['off', 'pg_a'], ['on', 'pg_a']],
+    given: ['pg_a', 'pg_b', 'pg_c'],
+    before: 'b, c, a',
+  },
+  {
+    name: 'a behaviour beside two attribute ops, the second found by the class the first sets',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'script', js: 'window.__pgRan = (window.__pgRan || 0) + 1;' }, { op: 'attr', target: CARD2, set: { class: 'cards-card big' } }, { op: 'attr', target: '.cards .cards-card.big', set: { 'data-y': '1' } }] },
+    ],
+    walk: [['on', 'pg_a']],
+    given: ['pg_a'],
   },
 ];
 
@@ -138,6 +159,16 @@ const TODAY = {
     same: true,
     plan: '{"code":{"cards":{"css":[],"ops":[{"op":"insert","html":"<div class=\\"note\\">A note</div>","target":":scope > div:nth-child(1) > div:nth-child(1)"},{"op":"attr","set":{"class":"note warm"},"target":":scope .note.warm"},{"op":"attr","set":{"data-z":"1"},"target":":scope .note.warm"},{"op":"content","index":0,"text":"A warm note","target":":scope .note.warm"}]}},"images":[],"left":[]}',
     back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"data-z":"1"},"target":":scope .note.warm"},{"op":"content","index":0,"text":"A warm note","target":":scope .note.warm"},{"op":"attr","set":{"class":"note warm"},"target":":scope .note.warm"},{"op":"insert","html":"<div class=\\"note\\">A note</div>","target":":scope > div:nth-child(1) > div:nth-child(1)"}]}},"images":[],"left":[]}',
+  },
+  'a change found through a class, a later one at odds with it, then the class taken off and put back': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"},{"op":"attr","set":{"title":"B"},"target":":scope .cards-card.big"},{"op":"attr","set":{"title":"C"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"title":"C"},"target":":scope .cards-card.big"},{"op":"attr","set":{"title":"B"},"target":":scope .cards-card.big"},{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+  },
+  'a behaviour beside two attribute ops, the second found by the class the first sets': {
+    same: true,
+    plan: '{"code":{"_global":{"css":[],"ops":[{"op":"script","js":"window.__pgRan = (window.__pgRan || 0) + 1;"}]},"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"},{"op":"attr","set":{"data-y":"1"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+    back: '{"code":{"_global":{"css":[],"ops":[{"op":"script","js":"window.__pgRan = (window.__pgRan || 0) + 1;"}]},"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"},{"op":"attr","set":{"data-y":"1"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
   },
 };
 
@@ -292,6 +323,7 @@ export default async function savePlan({ page, browser, step, tags, before, API,
     });
     if (got.ui !== 'next' || got.threw || !got.plan) throw new Error(`the plan was not made: ${got.threw || got.ui}`);
     if (got.ms > 2000) throw new Error(`the two plans took ${got.ms} ms`);
+    if (got.made) throw new Error(`the two plans made ${got.made} of the two changes' elements again on the page: a plan makes nothing there`);
     if (j(got.again) !== j(got.plan)) throw new Error(`made a second time the plan is another: ${j(opsOf(got.again))} left ${j(got.again.left)}, not ${j(opsOf(got.plan))} left ${j(got.plan.left)}`);
     if (got.after !== got.screen || got.stateAfter !== got.state || got.plans.length) throw new Error(`after the plan the page is ${got.after === got.screen ? 'as before it' : `not as before it (${first(got.screen, got.after)})`}: ${got.stateAfter} (before: ${got.state}); copies of the plan's own left on: ${j(got.plans)}`);
     // (two changes in a circle are made again at every change that comes on, plan or no plan: that is the pass that brings a lost
@@ -361,7 +393,7 @@ export default async function savePlan({ page, browser, step, tags, before, API,
 
   // Two blocks of one name with no class to tell them apart: the plan tells them apart by a class of its own, on the page while it
   // is made. A change that sets the class of such a block goes back on after the plan without keeping that class as the page's own
-  await run("a save's plan of a class change on one of two like blocks leaves no class of its own on the page", async () => {
+  await run("a save's plan of a class change on one of two like blocks says it leaves the block's own class out, and leaves no class of its own on the page", async () => {
     await page.goto(`${HERE}/eds`);
     // (a second block of cards, before the page's scripts decorate: asked for as markup, so that both are decorated alike)
     await page.evaluate(() => {
@@ -405,9 +437,139 @@ export default async function savePlan({ page, browser, step, tags, before, API,
     });
     const marks = (s) => (s.match(/sl-mark-[\d-]+/g) || []).join(' ');
     if (got.ui !== 'next' || got.screen === got.start) throw new Error(`the change did not come on: ${got.ui}`);
-    if (!got.plan.marks?.length || !/sl-mark/.test(j(got.plan.code))) throw new Error(`the plan did not tell the two blocks apart by a class of its own: ${j(got.plan)}`);
+    if (got.plan.marks?.length !== 1 || !/sl-mark/.test(j(got.plan.code))) throw new Error(`the plan did not tell the two blocks apart by one class of its own: ${j(got.plan)}`);
+    // (the class on the block itself is not written: the block's code cannot reach its own element. The plan says so, for that change)
+    if (got.plan.left.length !== 1 || !/block itself/.test(got.plan.left[0]) || got.plan.leftBy?.[0]?.id !== 'pg_a' || /:scope >["']/.test(j(got.plan.code))) throw new Error(`the op on the block itself: left ${j(got.plan.left)}, by ${j(got.plan.leftBy)}, the ops ${j(opsOf(got.plan))}`);
     if (got.after !== got.screen || marks(got.after)) throw new Error(`after the plan the page is ${got.after === got.screen ? 'as before it' : `not as before it (${first(got.screen, got.after)})`}; the plan's own classes on it: ${marks(got.after) || 'none'}`);
     if (got.off !== got.start || marks(got.off)) throw new Error(`the change off, the page is ${got.off === got.start ? 'as it was found' : `not as it was found (${first(got.start, got.off)})`}; the plan's own classes on it: ${marks(got.off) || 'none'}`);
+  });
+
+  // The plan is read from a copy: on the page nothing is written, added, taken away or moved while it is made, a field keeps its
+  // words and the cursor, and the changes are on as they were (the same records, so no script runs again and no element is new)
+  await run("a save's plan changes nothing on the page it is made of", async () => {
+    await fresh();
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const P = window.__slPatches;
+      const a = { id: 'pg_a', ops: [{ op: 'wrap', target: '.cards > div', html: '<div class="track"></div>' }, { op: 'attr', target: '.cards .track', set: { 'data-y': '1' } }] };
+      const b = { id: 'pg_b', ops: [{ op: 'insert', parent: '.cards .cards-card:nth-child(1) > div', html: '<input class="pg-field" type="text">' }, { op: 'script', js: 'window.__pgRuns = (window.__pgRuns || 0) + 1;' }] };
+      const c = { id: 'pg_c', ops: [{ op: 'attr', target: '.cards .track', set: { class: 'fancy track' } }, { op: 'content', target: '.cards .cards-card:nth-child(2) h3', index: 0, text: 'Two, reworded' }] };
+      L.applyPatch(a, true);
+      L.applyPatch(b, true);
+      L.applyPatch(c, true);
+      const field = document.querySelector('.pg-field');
+      field.focus();
+      field.value = 'typed by the person';
+      const recs = ['pg_a', 'pg_b', 'pg_c'].map((id) => P[id]);
+      const seen = [];
+      const mo = new MutationObserver(() => {});
+      mo.observe(document.documentElement, { attributes: true, childList: true, characterData: true, subtree: true });
+      const sheets = [...document.adoptedStyleSheets];
+      const plan = window.__slSitePlan({ patches: [a, b, c] });
+      for (const m of mo.takeRecords()) seen.push(`${m.type} on ${m.target.nodeName.toLowerCase()}${m.attributeName ? ` (${m.attributeName})` : ''}`);
+      mo.disconnect();
+      const out = { ui: L.ui, seen, ops: (plan.code?.cards?.ops || []).length, left: plan.left, runs: window.__pgRuns };
+      out.field = document.querySelector('.pg-field') === field && field.value === 'typed by the person' && document.activeElement === field;
+      out.same = ['pg_a', 'pg_b', 'pg_c'].every((id, i) => P[id] === recs[i]);
+      out.sheets = sheets.length === document.adoptedStyleSheets.length && sheets.every((sh, i) => document.adoptedStyleSheets[i] === sh);
+      for (const id of ['pg_c', 'pg_b', 'pg_a']) L.removePatch(id);
+      return out;
+    });
+    if (got.ui !== 'next' || got.ops < 5 || got.left.length) throw new Error(`the plan: ${got.ops} ops for the cards, left ${j(got.left)}`);
+    if (got.seen.length) throw new Error(`while the plan was made the page changed ${got.seen.length} times: ${j(got.seen.slice(0, 6))}`);
+    if (!got.field || !got.same || !got.sheets || got.runs !== 1) throw new Error(`after the plan: the field with its words and the cursor ${got.field ? 'as before' : 'not as before'}, the changes' records ${got.same ? 'the same' : 'made again'}, the sheets ${got.sheets ? 'the same' : 'not the same'}, the behaviour ran ${got.runs} times (1)`);
+  });
+
+  // A block placed on the page is decorated a moment later by the site's own code. A change on a part that decoration makes is
+  // planned in the block's code, the block in the document; the change stays on the screen through the plan and after it
+  await run("a save's plan with a placed block: a later change on what the block's code makes is written, and stays on the screen", async () => {
+    await fresh();
+    await page.evaluate(() => {
+      const L = window.__stardustLive;
+      window.__pgA = { id: 'pg_a', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(2) h3', set: { class: 'big' } }] };
+      window.__pgP = { id: 'pg_p', ops: [{ op: 'block', target: '.hero h1', position: 'afterend', block: 'cards', html: '<div class="cards"><div><div><h3>Placed</h3><p>Placed words.</p></div></div></div>' }] };
+      window.__pgL = { id: 'pg_l', ops: [{ op: 'attr', target: 'main > div:nth-child(2) .cards-card h3', set: { class: 'on-placed' } }] };
+      L.applyPatch(window.__pgA, true);
+      L.applyPatch(window.__pgP, true);
+    });
+    await page.waitForFunction(() => !!document.querySelector('main > div:nth-child(2) .cards-card h3'), null, { timeout: T(10) }).catch(() => { throw new Error('the placed block was not decorated by the site\'s code'); });
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const P = window.__slPatches;
+      const main = () => document.querySelector('main').outerHTML;
+      L.applyPatch(window.__pgL, true);
+      const out = { ui: L.ui, on: !!document.querySelector('main h3.on-placed'), screen: main() };
+      const plan = window.__slSitePlan({ patches: [window.__pgA, window.__pgP, window.__pgL] });
+      out.after = main() === out.screen;
+      out.lost = Object.keys(P).filter((id) => P[id].lost || P[id].missed?.length);
+      out.left = plan.left;
+      out.placed = (plan.placed || []).map((x) => `${x.block} ${x.position} section ${x.section}`);
+      out.ops = (plan.code?.cards?.ops || []).map((o) => `${o.op} ${o.target} ${Object.values(o.set || {}).join(' ')}${o.nth != null ? ` nth ${o.nth}` : ''}${o.only ? ` only ${o.only}` : ''}`);
+      return out;
+    });
+    await page.waitForTimeout(1500);
+    const later = await page.evaluate(() => ({ on: !!document.querySelector('main h3.on-placed'), lost: Object.keys(window.__slPatches).filter((id) => window.__slPatches[id].lost) }));
+    await page.evaluate(() => { for (const id of ['pg_l', 'pg_p', 'pg_a']) window.__stardustLive.removePatch(id); });
+    if (got.ui !== 'next' || !got.on) throw new Error('the change on the placed block did not come on');
+    if (got.left.length || got.placed.length !== 1 || !got.ops.some((o) => /on-placed/.test(o)) || !got.ops.some((o) => / big/.test(o))) throw new Error(`the plan: placed ${j(got.placed)}, ops ${j(got.ops)}, left ${j(got.left)}`);
+    if (!got.after || got.lost.length || !later.on || later.lost.length) throw new Error(`after the plan the page is ${got.after ? 'as before it' : 'not as before it'}, lost ${j(got.lost)}; a moment later the change is ${later.on ? 'on the screen' : 'off the screen'}, lost ${j(later.lost)}`);
+  });
+
+  // Two changes that each replace one picture: the screen shows the second one's, and so does the plan, for the picture the page had
+  await run("a save's plan of two changes that replace one picture holds the picture the screen shows", async () => {
+    await page.goto(`${HERE}/eds`);
+    await page.waitForFunction(() => document.querySelectorAll('.cards .cards-card').length === 3, null, { timeout: T(15) });
+    await page.evaluate(() => {
+      const p = document.createElement('picture');
+      p.innerHTML = '<img alt="one" src="./media_1234567890abcdef1234567890abcdef12345678.png?width=750">';
+      document.querySelector('.cards .cards-card:nth-child(1) > div').prepend(p);
+    });
+    await tags(page, API);
+    await page.waitForTimeout(300);
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const a = { id: 'pg_a', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(1) img', set: { src: '/img/aaaaaaaaaaaaaaaa.png', alt: 'the first' } }] };
+      const b = { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(1) img', set: { src: '/img/bbbbbbbbbbbbbbbb.png', alt: 'the second' } }] };
+      L.applyPatch(a, true);
+      L.applyPatch(b, true);
+      const img = document.querySelector('.cards .cards-card:nth-child(1) img');
+      const out = { ui: L.ui, screen: `${img.getAttribute('src')} ${img.alt}` };
+      const plan = window.__slSitePlan({ patches: [a, b] });
+      out.images = (plan.images || []).map((im) => `${im.url} ${im.alt} for ${im.media}`);
+      out.left = plan.left;
+      L.removePatch('pg_b');
+      L.removePatch('pg_a');
+      return out;
+    });
+    const want = ['/img/bbbbbbbbbbbbbbbb.png the second for media_1234567890abcdef1234567890abcdef12345678.png'];
+    if (got.ui !== 'next' || got.screen !== '/img/bbbbbbbbbbbbbbbb.png the second' || j(got.images) !== j(want) || got.left.length) throw new Error(`the screen shows ${got.screen}; the plan's pictures ${j(got.images)}, not ${j(want)}; left ${j(got.left)}`);
+  });
+
+  // What a plan leaves out it says, for the change it is of and the card that change is on; and where a save asks for its plan
+  // (the add-ons' kit), the toolbar's line says it too, before any card
+  await run("what a save's plan leaves out is told, change by change, and said on the toolbar's line when a save asks for the plan", async () => {
+    await fresh();
+    await page.evaluate(() => window.Stardust.use({ name: 'smoke-save-plan', setup: (kit) => { window.__pgKit = kit; return {}; } }));
+    await page.waitForFunction(() => !!window.__pgKit, null, { timeout: T(5) });
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const a = { id: 'pg_a', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(2)', set: { class: 'cards-card big' } }] };
+      // (the closing paragraph stands in no block: a change on it is the document's, and the block's code cannot hold it)
+      const b = { id: 'pg_b', ops: [{ op: 'attr', target: 'main > div:nth-child(3) p', set: { class: 'closing' } }] };
+      L.applyPatch(a, true);
+      L.applyPatch(b, true);
+      const quiet = window.__pgKit.plan({ patches: [a] });
+      const before = window.__slNext.bar().words;
+      const plan = window.__pgKit.plan({ patches: [a, b] });
+      const out = { ui: L.ui, quiet: quiet.left.length, before, left: plan.left, by: plan.leftBy || null, ops: (plan.code?.cards?.ops || []).length };
+      L.removePatch('pg_b');
+      L.removePatch('pg_a');
+      return out;
+    });
+    if (got.ui !== 'next' || got.quiet || /leave/.test(got.before)) throw new Error(`a plan that leaves nothing out: left ${got.quiet}, the toolbar's line ${j(got.before)}`);
+    if (got.left.length !== 1 || got.ops !== 1 || got.by?.length !== 1 || got.by[0].id !== 'pg_b' || got.by[0].line !== got.left[0]) throw new Error(`the plan: ${got.ops} op, left ${j(got.left)}, by ${j(got.by)}`);
+    await page.waitForFunction((line) => { const w = window.__slNext.bar().words; return /A save would leave one thing out/.test(w) && w.includes(line); }, got.left[0], { timeout: T(5) })
+      .catch(async () => { throw new Error(`the toolbar's line does not say what the save leaves out: ${j(await page.evaluate(() => window.__slNext.bar().words))}`); });
   });
 
   // ---- 3. with the switch off the plan is today's ----

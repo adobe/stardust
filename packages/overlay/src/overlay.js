@@ -153,7 +153,7 @@
         const sc = document.createElement('div'); sc.setAttribute('data-sl-patch', patch.id); sc.append(blk); const wrap = document.createElement('div'); wrap.style.display = 'contents'; wrap.append(sc);
         if (o.position === 'beforebegin') sec.before(wrap); else sec.after(wrap); rec.nodes.push(sc, wrap); placeLoad(wrap, sc, blk.classList[0]); }
       else if (o.op === 'script') { const s = document.createElement('script'); s.setAttribute('data-sl-patch', patch.id); s.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(patch.id)})`; document.body.appendChild(s); rec.nodes.push(s); }
-    } catch (e) { console.warn('[stardust live] patch op failed', o.op, e); } finally { if (NEXT && patchDid(rec) === did) (rec.missed = rec.missed || []).push(o); } }
+    } catch (e) { console.warn('[stardust live] patch op failed', o.op, e); } finally { if (NEXT) nxPlanSlice(rec); if (NEXT && patchDid(rec) === did) (rec.missed = rec.missed || []).push(o); } }
     P[patch.id] = rec; if ((patch.ops || []).some((o) => o.op !== 'script')) remeasure(); patchLost(); }
   // Changes taken off in any order, behind the switch (NEXT): the one line of undo and a card's Undo take changes back in any order. A
   // record holds what was there when its change came on, so a later change on the same elements comes off first and goes back on
@@ -3558,7 +3558,7 @@
   // rebased selector can keep the rule's own compounds, states included, under the block's or section's own class
   const suffixes = (sel) => { const out = []; let d = 0; for (let i = 0; i < sel.length; i++) { const ch = sel[i]; if (ch === '(' || ch === '[') d++; else if (ch === ')' || ch === ']') d--; else if (!d && /[\s>+~]/.test(ch) && !/[\s>+~]/.test(sel[i - 1] || '')) out.push(sel.slice(i).trim()); } return out; };
   const token = (name) => new RegExp(`\\.${name.replace(/[-]/g, '\\-')}(?![\\w-])`);
-  const edQ = (sel) => { try { return [...document.querySelectorAll(sel)].filter((e) => !ours(e)); } catch { return []; } };
+  const edQ = (sel) => { try { return [...(NEXT ? nxPlanDoc() : document).querySelectorAll(sel)].filter((e) => !ours(e)); } catch { return []; } };
   const imgRef = (v) => { const m = /\/img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp)\b/.exec(String(v || '')); return m ? { url: String(v), hash: m[1], ext: m[2] } : null; };
   // a section's own words (not those of sections nested in it): the API checks the document's sections against them before reordering
   const ownText = (sec) => { let out = ''; const w = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n && out.length < 800; n = w.nextNode()) if (n.parentElement?.closest('.section') === sec) out += ` ${n.nodeValue}`; return out.replace(/\s+/g, ' ').trim().slice(0, 600); };
@@ -3585,13 +3585,13 @@
     // no marks: the shortest path to it from the section (classes, then places)
     return one(`${sectionSel(sec)} .${name}`) || one(`${sectionSel(sec)} ${relSel(sec, [b])}`); };
   // the blocks of a name in document order (EDS, a site's own library, or the designer's elements mapped to the copy's blocks): an image's block by its place
-  const blocksNamed = (name) => [...new Set([...(document.querySelector('main') || document.body).querySelectorAll('*')].filter((e) => !ours(e)).map(blockOf).filter(Boolean))].filter((b) => blockName(b) === name);
+  const blocksNamed = (name) => [...new Set([...((NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body).querySelectorAll('*')].filter((e) => !ours(e)).map(blockOf).filter(Boolean))].filter((b) => blockName(b) === name);
   function sitePlan(v) { MARKS.on = v.runId || !document.querySelector('main .section[data-sl-n]') ? null : new Map();
     // each patch with its reach (a block or style change goes to its layer as written): the version's own, else the proposal's or the site's
     const withReach = { ...v, patches: (v.patches || []).map((x) => (x.reach ? x : ((r) => (r ? { ...x, reach: r } : x))(reachById(x.id)))) };
     // a block made in Stardust and placed by this version comes with it: its CSS (its change) and its files (newBlocks, below)
     for (const x of [...withReach.patches]) for (const o of x.ops || []) { const m = o.op === 'block' ? cvMadeOf(o.block) : null; if (m && !withReach.patches.some((y) => y.id === m.id)) withReach.patches.push({ id: m.id, ops: m.ops, reach: { level: 'block', block: o.block } }); }
-    try { const plan = planOf(withReach); const used = JSON.stringify(plan.code); const marks = [...(MARKS.on?.values() || [])].filter((mk) => new RegExp(`\\.${mk.cls}(?![\\w-])`).test(used)); if (marks.length) plan.marks = marks;
+    try { const plan = planOf(withReach); const used = JSON.stringify(plan.code); const marks = [...(MARKS.on?.values() || [])].filter((mk) => new RegExp(`\\.${mk.cls}(?![\\w-])`).test(used)); if (marks.length) plan.marks = NEXT ? marks.filter((mk, i) => marks.findIndex((y) => y.cls === mk.cls) === i) : marks;
       // the new looks the version's changes make (a block's variant of one class, made in Stardust): the save declares them with the block's code
       const looks = new Map(); for (const x of withReach.patches) { const r = x.reach; if (r?.level === 'variant' && r.look?.class && plan.code[r.block] && !looks.has(`${r.block}.${r.look.class}`)) looks.set(`${r.block}.${r.look.class}`, { block: r.block, class: r.look.class, note: r.look.note || '', from: r.look.from || [] }); }
       if (looks.size) plan.looks = [...looks.values()];
@@ -3641,11 +3641,11 @@
     // bento columns were saved as CSS only). The change is taken off, its ops go back on one at a time as each is planned, then the whole
     // change is put back; all inside one task, so nothing paints in between.
     const DOM_OP = /^(insert|move|wrap|attr|content|click)$/;
-    /* with the switch on (NEXT) the plan is read from the page as each change found it, in the order they came on (next: a save's plan) */
-    const nxp = NEXT ? nxPlanStart(v.patches || [], DOM_OP) : null;
-    try { /* NEXT: made or not, the plan leaves every change it took off back on (nxPlanEnd, below) */
+    /* with the switch on (NEXT) the plan is read from a copy of the page, as each change found it, in the order they came on (next: a save's plan) */
+    const nxp = NEXT ? nxPlanStart(v.patches || [], DOM_OP, plan) : null;
+    try { /* NEXT: made or not, the plan lets its copy of the page go (nxPlanEnd, below) */
     for (const p of (NEXT ? nxp.list : v.patches || [])) { const pReach = p.reach && /^(block|variant|style)$/.test(p.reach.level) ? p.reach : null; reach = pReach;
-      const steps = NEXT ? nxPlanTurn(nxp, p) : !!P[p.id] && (p.ops || []).some((o) => /^(move|wrap|insert)$/.test(o.op)) && (p.ops || []).filter((o) => DOM_OP.test(o.op)).length > 1; const temps = []; if (steps && !NEXT) { patchBusy = true; removePatch(p.id, true); }
+      const steps = NEXT ? false : !!P[p.id] && (p.ops || []).some((o) => /^(move|wrap|insert)$/.test(o.op)) && (p.ops || []).filter((o) => DOM_OP.test(o.op)).length > 1; const temps = []; if (steps) { patchBusy = true; removePatch(p.id, true); }
       for (const o of p.ops || []) { reach = MARKED.test(`${o.target || ''} ${o.parent || ''}`) ? null : pReach; try {
       if (o.op === 'style') { try { const sh = new CSSStyleSheet(); sh.replaceSync(o.css || ''); walk(sh.cssRules, null); keep(); } catch { plan.left.push('a style Stardust wrote: unreadable'); } continue; }
       // a behaviour goes with the block it names (the earliest in its text; the reach's block at block level), else with the page
@@ -3653,34 +3653,35 @@
         const named = blockNames().map((n) => [n, js.search(new RegExp(`\\.${n.replace(/-/g, '\\-')}(?!\\w)`))]).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1]);
         add(reach?.level === 'block' || reach?.level === 'variant' ? reach.block : named[0]?.[0] || null).ops.push({ op: 'script', js }); continue; }
       // a block placed on the page: the document gets it, in a section of its own by the section it was placed by (numbered as before the changes)
-      if (o.op === 'block') { const at = edQ(o.target)[0]; const sec = at && [...document.querySelectorAll('main .section[data-sl-n]')].find((x) => x.contains(at)); if (!sec) { plan.left.push(`the ${o.block || 'new'} block placed on the page: the section it was placed by is not one of the document's`); continue; }
+      if (o.op === 'block') { const at = edQ(o.target)[0]; const sec = at && [...(NEXT ? nxPlanDoc() : document).querySelectorAll('main .section[data-sl-n]')].find((x) => x.contains(at)); if (!sec) { plan.left.push(`the ${o.block || 'new'} block placed on the page: the section it was placed by is not one of the document's`); continue; }
         (plan.placed ||= []).push({ section: +sec.dataset.slN, position: o.position === 'beforebegin' ? 'before' : 'after', block: o.block, html: o.html }); continue; }
       if (reach?.level === 'style') { plan.left.push(`a ${o.op}: a style for every page is CSS only`); continue; }
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
-        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) continue; const pic = img.closest('picture') || img; if (pics.has(pic)) continue; pics.add(pic); const b = blockOf(pic), root = b || document.querySelector('main') || document.body;
+        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) continue; const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
           // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
           // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
           const bg = img.closest('.section-background') ? (() => { try { return new URL(was, location.href).pathname; } catch { return null; } })() : null;
           const all = [...root.querySelectorAll('picture, img')].filter((x) => (x.localName === 'picture' || !x.closest('picture')) && (b || !blockOf(x))); plan.images.push({ block: b ? blockName(b) : null, blockIndex: b ? blocksNamed(blockName(b)).indexOf(b) : 0, index: all.indexOf(pic), media, ...(bg ? { bg } : {}), alt: img.alt || '', ...ref }); continue; }
         if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) continue; }
-      const sels = [o.target, o.op === 'insert' || o.op === 'move' ? o.parent : null].filter(Boolean); let sets = sels.map(edQ); let was = null;
+      const sels = [o.target, o.op === 'insert' || o.op === 'move' ? o.parent : null].filter(Boolean); let sets = sels.map(edQ); let was = null; if (NEXT) sets = nxPlanSets(nxp, o, sets);
       // whole sections moved among main's sections: the document's sections in the new order (sections nested in them go along)
       if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; continue; }
-      if (o.op === 'attr' && !sets[0].length) { was = recorded(p.id, o); sets[0] = was.map((a) => a.el); } if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing on the page matches`); continue; }
+      if (!NEXT && o.op === 'attr' && !sets[0].length) { was = recorded(p.id, o); sets[0] = was.map((a) => a.el); } if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing on the page matches`); continue; }
       let roots = [...new Set(sets.flat().map(blockOf))];
       // a change for every block of the name: every element must be in a block of that name; the op is written against the first block and replays on each
       if (reach?.level === 'block' || reach?.level === 'variant') { if (!roots.length || roots.some((x) => !x || blockName(x) !== reach.block)) { plan.left.push(`a ${o.op} reached outside the ${reach.block} block`); continue; } const b0 = roots[0]; sets = sets.map((els) => els.filter((x) => blockOf(x) === b0)); roots = [b0]; if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing in one ${reach.block} block matches`); continue; } }
       if (roots.length !== 1 || !roots[0]) { plan.left.push(`a ${o.op} outside a block`); continue; } const b = roots[0], rel = (els) => splitSel(relSel(b, els)).map((x) => `:scope ${x}`).join(', '); /* every selector of a list starts at the block */
+      if (NEXT && sets.some((els) => els.includes(b))) { plan.left.push(`a ${o.op} on the ${blockName(b)} block itself, not on a part inside it: the block's code cannot reach it`); continue; }
       const op = { ...o }; delete op.target; delete op.parent; if (o.op === 'attr') { op.set = Object.fromEntries(Object.entries(o.set || {}).filter(([k]) => k !== 'data-slp')); if (!Object.keys(op.set).length) delete op.set; }
       if (was) { const nowv = was.map((a) => Object.fromEntries(Object.keys(a.snap).map((k) => [k, a.el.getAttribute(k)]))); was.forEach((a) => Object.entries(a.snap).forEach(([k, val]) => (val == null ? a.el.removeAttribute(k) : a.el.setAttribute(k, val)))); op.target = rel(sets[0]); was.forEach((a, i) => Object.entries(nowv[i]).forEach(([k, val]) => (val == null ? a.el.removeAttribute(k) : a.el.setAttribute(k, val)))); }
       else op.target = rel(sets[0]); if (sels[1]) op.parent = rel(sets[1]);
       // a change made on one of several blocks of the name replays on that one only: its variant classes or its mark (its place in the
       // document without marks)
       const name = blockName(b); if (b.matches(`.${name}`) && !reach) { const all = edQ(`main .${name}`); if (all.length > 1 && all.includes(b)) { const only = soleSel(b, `.${name}`) || ((mk) => mk && `.${name}.${mk}`)(markOf(b)); if (only) op.only = only; else op.nth = all.indexOf(b); } } add(name).ops.push(op);
-      } finally { if (steps && DOM_OP.test(o.op)) { const tid = `plan_${p.id}_${temps.length}`; applyPatch({ id: tid, ops: [o] }, true); temps.push(tid); } } }
-      if (steps) { for (const tid of temps.reverse()) removePatch(tid); if (NEXT) nxPlanBack(nxp); else { applyPatch({ id: p.id, ops: p.ops }, true); patchBusy = false; patchLost(); } } }
+      } finally { if (NEXT) nxPlanDid(nxp, o); if (steps && DOM_OP.test(o.op)) { const tid = `plan_${p.id}_${temps.length}`; applyPatch({ id: tid, ops: [o] }, true); temps.push(tid); } } }
+      if (steps) { for (const tid of temps.reverse()) removePatch(tid); applyPatch({ id: p.id, ops: p.ops }, true); patchBusy = false; patchLost(); } }
     } finally { if (NEXT) nxPlanEnd(nxp); }
     // on a redesign the run's units are the document's order already
     if (reorder && !v.runId) { const secs = [...document.querySelectorAll('main .section')]; if (secs.every((x) => x.hasAttribute('data-sl-n'))) plan.sections = secs.map((x) => ({ n: +x.dataset.slN, text: ownText(x) }));
@@ -14848,21 +14849,38 @@ ${FD_CSS}
 
   /* ---------- next: a save's plan ---------- */
   // A save's plan with the switch on (planOf's seams). The block's code runs a plan's ops in their order on the page as the site
-  // serves it, so each op's selector has to be read from the page as it stood when that op ran. With changes taken off and put back
-  // in any order the page on screen holds every later change: a selector read there names what a later op sets (a class), or misses
-  // what a later change moved, and the op finds nothing on the site. So, for the time of the plan and inside one task, the changes
-  // come off, last first, from the first one whose ops the plan reads by their elements, and go back on in the order they came on
-  // (n): a change of the plan op by op, each op planned on the page it finds (as planOf does today for a change that moves, wraps
-  // or inserts); any other change whole. The plan's ops are in that order too, whatever order the changes are handed over in. The
-  // rules are read first, from the page as the screen shows it (a rule holds on the finished page), in the order of their sheets.
+  // serves it, so each op has to be read from the page as it stood when that op ran. With changes taken off and put back in any
+  // order the page on screen holds every later change: an op read there names what a later op sets (a class), or misses what a
+  // later change moved, and finds nothing on the site.
+  // The plan never touches the page a person is looking at. It is read from a copy that is not shown: a clone of the document in
+  // a document of its own, where no script runs, no picture loads and nothing is drawn. In the copy the changes that are on are
+  // undone from their records, last first (as patchOff undoes them), from the first one of the plan with an op read by its
+  // element; each thing undone is kept, so that it can be done again as it was. Then the changes go back in the order they came
+  // on (n): a change of the plan op by op, each op planned on the copy as that op found it and then done again from what was
+  // kept; any other change whole. So the copy ends as the screen is, with what a script made and a placed block as they are on
+  // screen. An op's elements are the ones its record holds, never a second look by its selector: what the save writes is what
+  // the change did on screen, whatever came on, went off or was put back since. The plan's ops are in the order the changes
+  // came on, whatever order they are handed over in. The rules are read first, from the page itself (a rule holds on the
+  // finished page, and reading it changes nothing), in the order of their sheets.
+  NX.planDoc = null;
+  // the document a plan's ops are read from: the copy while there is one, else the page
+  function nxPlanDoc() {
+    return NX.planDoc || document;
+  }
+  // applyPatch's seam, after each op: how much the record holds by then (nodes, attributes, moves, content), so that what one
+  // op did can be told from what the others did
+  function nxPlanSlice(rec) {
+    rec.by = rec.by || [];
+    rec.by.push([rec.nodes.length, rec.attrs.length, (rec.moves || []).length, (rec.content || []).length]);
+  }
   // the items of a list that have a key, sorted by it among the places they hold; the others stay where they are
   function nxPlanSort(list, keyOf) {
     const keys = list.map(keyOf);
     const sorted = list.filter((x, i) => keys[i] != null).sort((a, b) => keyOf(a) - keyOf(b));
     return list.map((x, i) => (keys[i] != null ? sorted.shift() : x));
   }
-  // the plan's lists: each change's rules, and each change's other ops. Nothing comes off yet. domOp: the ops planOf replays
-  function nxPlanStart(patches, domOp) {
+  // the plan's lists: each change's rules, and each change's other ops. domOp: the ops planOf reads by their elements
+  function nxPlanStart(patches, domOp, plan) {
     const adopted = document.adoptedStyleSheets;
     const sheetAt = (p) => {
       const i = adopted.indexOf(P[p.id]?.sheets?.[0]);
@@ -14872,110 +14890,254 @@ ${FD_CSS}
     const isRule = (o) => o.op === 'style';
     const rules = patches.filter((p) => (p.ops || []).some(isRule)).map((p) => ({ ...p, ops: p.ops.filter(isRule), nxRules: true }));
     const rest = patches.map((p) => ({ ...p, ops: (p.ops || []).filter((o) => !isRule(o)) }));
-    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, off: null, all: [], cur: null, sheets: null, waited: new Set(), busy: patchBusy };
+    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [] };
     x.list = nxPlanList(x);
     return x;
   }
   // the plan's changes in the order they are planned in, one at a time as planOf asks for the next: the rules, then the others
   function* nxPlanList(x) {
-    yield* x.rules;
-    while (x.rest.length) {
-      const p = x.rest.shift();
-      if (!nxPlanWaits(x, p)) yield p;
+    for (const p of x.rules) {
+      yield p;
+      nxPlanLeft(x, p);
+    }
+    nxPlanCopy(x);
+    for (const p of x.rest) {
+      nxPlanBefore(x, p);
+      yield p;
+      nxPlanAfter(x);
+      nxPlanLeft(x, p);
     }
   }
-  // Before a change's turn the changes that came on before it go back on. A change whose ops find less then than they did when it
-  // came on rests on one that came on after it (that one was taken off and put back since, and did not take this one with it: the
-  // two hold different things): it waits for the next change of the plan that is still off, behind each such change once. Tried
-  // with its ops that are read by their elements only, under an id of the plan's own, so that no behaviour runs for the try
-  function nxPlanWaits(x, p) {
-    if (!x.off) nxPlanOff(x, p);
-    const rec = x.off.find((r) => r.id === p.id);
-    if (!rec) return false;
-    while (x.off[0] !== rec) nxPlanOn(x, x.off.shift());
-    const q = x.rest.find((y) => !x.waited.has(`${p.id} ${y.id}`) && x.off.some((r) => r.id === y.id));
-    if (!q) return false;
-    if (p.ops.some((o) => o.op === 'script' || o.op === 'block')) return false;
-    const dom = p.ops.filter((o) => x.domOp.test(o.op));
-    const missed = rec.missed || [];
-    if (dom.every((o) => missed.includes(o) || patchFinds(o))) return false;
-    const tid = `plan_${p.id}_try`;
-    applyPatch({ id: tid, ops: dom }, true);
-    const now = P[tid];
-    if (!now) return false;
-    const misses = (now.missed || []).length;
-    patchOff(now);
-    if (misses <= missed.filter((o) => x.domOp.test(o.op)).length) return false;
-    x.waited.add(`${p.id} ${q.id}`);
-    x.rest.splice(x.rest.indexOf(q) + 1, 0, p);
-    x.off.shift();
-    x.off.splice(x.off.findIndex((r) => r.id === q.id) + 1, 0, rec);
-    return true;
+  // what the plan left out since the last change, with the change it is of and its card: `leftBy`, beside `left`
+  function nxPlanLeft(x, p) {
+    const lines = x.plan.left;
+    if (lines.length === x.said) return;
+    const t = S.threads.find((y) => (y.entries || []).some((e) => e.proposal?.id === p.id)) || S.threads.find((y) => y.id === S.site.find((c) => c.proposalId === p.id)?.threadId) || null;
+    for (let i = x.said; i < lines.length; i += 1) x.by.push({ id: p.id, thread: t?.id || null, card: t?.label || '', line: lines[i] });
+    x.said = lines.length;
   }
-  // every change that is on comes off, last first, from the first one of the plan that is on and has an op read by its element
-  function nxPlanOff(x, p0) {
-    x.off = [];
+  // every node of one tree with its twin in a copy of it
+  function nxPlanPair(map, a, b) {
+    const todo = [[a, b]];
+    while (todo.length) {
+      const [m, c] = todo.pop();
+      map.set(m, c);
+      const kids = m.childNodes;
+      const twins = c.childNodes;
+      for (let i = 0; i < kids.length && i < twins.length; i += 1) todo.push([kids[i], twins[i]]);
+    }
+  }
+  // a node's twin in the copy. A node a record holds that is not on the page (what an element held before its markup was
+  // replaced) is copied when it is first asked for, with the whole of the loose piece it is in
+  function nxPlanTwin(x, node) {
+    if (!node) return null;
+    if (!x.map.has(node)) {
+      let top = node;
+      while (top.parentNode && !x.map.has(top.parentNode)) top = top.parentNode;
+      nxPlanPair(x.map, top, x.doc.importNode(top, true));
+    }
+    return x.map.get(node);
+  }
+  // The copy, made when the first change that is not rules is asked for, and only where a change of the plan that is on has an
+  // op read by its element. The overlay's own host is not in it. Every change that is on from that one is undone in it, last first
+  function nxPlanCopy(x) {
     const reads = (p) => P[p.id]?.n != null && p.ops.some((o) => x.domOp.test(o.op));
-    const first = [p0, ...x.rest].filter(reads).map((p) => P[p.id].n).sort((a, b) => a - b)[0];
+    const first = x.rest.filter(reads).map((p) => P[p.id].n).sort((a, b) => a - b)[0];
     if (first == null) return;
+    x.doc = document.implementation.createHTMLDocument('');
+    const root = x.doc.importNode(document.documentElement, true);
+    x.doc.replaceChild(root, x.doc.documentElement);
+    x.map = new Map();
+    nxPlanPair(x.map, document.documentElement, root);
+    x.map.get(host)?.remove();
+    for (const r of Object.values(P)) for (const n of r.added || []) x.made.push(nxPlanTwin(x, n));
     x.off = Object.values(P).filter((r) => r.patch && r.n >= first).sort((a, b) => a.n - b.n);
-    x.all = [...x.off];
-    x.sheets = [...document.adoptedStyleSheets];
-    patchBusy = true;
-    for (const r of [...x.off].reverse()) patchOff(r);
+    for (const r of [...x.off].reverse()) x.logs.set(r.id, nxPlanUndo(x, r));
+    NX.planDoc = x.doc;
   }
-  // a change taken off for the plan goes back on, whole, as it went (patchBack; marked lost again only if it was, or misses more
-  // than it did). A mark the plan put on a block or a section (markOf: a class, on the page while the plan is made) is lifted
-  // meanwhile: the change's record must not keep it as the page's own class
-  function nxPlanOn(x, r) {
-    const marks = [...(MARKS.on || [])];
-    for (const [el, mk] of marks) el.classList.remove(mk.cls);
-    try {
-      patchBack(r, !r.lost && r.missed ? r.missed.length : null);
-    } finally {
-      for (const [el, mk] of marks) el.classList.add(mk.cls);
+  // One change undone in the copy from its record, in patchOff's order (moves, nodes, attributes, what a script added and
+  // changed, content). Each thing undone is kept with the op it was of (-1: what a script or a click did, which no op holds),
+  // as a way to do it again
+  function nxPlanUndo(x, rec) {
+    const log = [];
+    const by = rec.by || [];
+    const opOf = (field, i) => by.findIndex((c) => c[field] > i);
+    const twin = (n) => nxPlanTwin(x, n);
+    const place = (op, node) => {
+      const parent = node.parentNode;
+      const next = node.nextSibling;
+      log.push({ op, run: () => (parent ? parent.insertBefore(node, next && next.parentNode === parent ? next : null) : node.remove()) });
+    };
+    const attr = (op, el, k) => {
+      const v = el.getAttribute(k);
+      log.push({ op, run: () => (v == null ? el.removeAttribute(k) : el.setAttribute(k, v)) });
+    };
+    const set = (el, k, v) => {
+      if (v == null) el.removeAttribute(k);
+      else el.setAttribute(k, v);
+    };
+    const moves = rec.moves || [];
+    for (let i = moves.length - 1; i >= 0; i -= 1) {
+      const el = twin(moves[i].el);
+      const parent = twin(moves[i].parent);
+      const next = twin(moves[i].next);
+      if (!el || !parent) continue;
+      place(opOf(2, i), el);
+      try {
+        parent.insertBefore(el, next && next.parentNode === parent ? next : null);
+      } catch {}
     }
-  }
-  // a change's turn in the plan (the changes before it are back on: nxPlanWaits). True when it stays off, to be replayed op by op:
-  // a change with ops read by their elements. One with a behaviour or a placed block beside them is replayed only where today's
-  // plan does (it moves, wraps or inserts, and has more than one such op): a script and a placed block are not replayed, and an op
-  // that rests on what they make would find nothing. It goes back on first and is planned on the page that holds it, as before
-  function nxPlanTurn(x, p) {
-    if (p.nxRules) return false;
-    const rec = x.off[0];
-    if (!rec || rec.id !== p.id) return false;
-    const dom = p.ops.filter((o) => x.domOp.test(o.op));
-    const builds = dom.length > 1 && dom.some((o) => /^(move|wrap|insert)$/.test(o.op));
-    const more = p.ops.some((o) => o.op === 'script' || o.op === 'block');
-    if (!dom.length || (more && !builds)) {
-      nxPlanOn(x, x.off.shift());
-      return false;
-    }
-    x.cur = x.off.shift();
-    return true;
-  }
-  // the change that was replayed op by op is planned: it goes back on, whole
-  function nxPlanBack(x) {
-    const r = x.cur;
-    x.cur = null;
-    if (r) nxPlanOn(x, r);
-  }
-  // the plan is made, or it threw: the op-by-op copies of a change the plan was at come off, what is still off goes back on in its
-  // order, the sheets take the places they had, the hold on the pass that brings a lost change back is let go, and that pass runs
-  function nxPlanEnd(x) {
-    if (!x.all.length) return;
-    try {
-      if (x.cur) {
-        const copies = Object.values(P).filter((r) => String(r.id).startsWith(`plan_${x.cur.id}_`)).sort((a, b) => b.n - a.n);
-        for (const r of copies) patchOff(r);
-        nxPlanBack(x);
+    rec.nodes.forEach((n, i) => {
+      const c = twin(n);
+      place(opOf(0, i), c);
+      c.remove();
+    });
+    for (let i = rec.attrs.length - 1; i >= 0; i -= 1) {
+      const el = twin(rec.attrs[i].el);
+      for (const [k, v] of Object.entries(rec.attrs[i].snap)) {
+        attr(opOf(1, i), el, k);
+        set(el, k, v);
       }
-      while (x.off.length) nxPlanOn(x, x.off.shift());
-      patchSheets(x.sheets, x.all);
-    } finally {
-      patchBusy = x.busy;
     }
-    patchLost();
+    for (const n of rec.added || []) {
+      const c = twin(n);
+      place(-1, c);
+      c.remove();
+    }
+    for (const m of [...(rec.mut || [])].reverse()) {
+      const el = twin(m.el);
+      if (!el?.getAttribute) continue;
+      attr(-1, el, m.name);
+      set(el, m.name, m.old);
+    }
+    const content = rec.content || [];
+    for (let i = content.length - 1; i >= 0; i -= 1) {
+      const c = content[i];
+      const op = opOf(3, i);
+      if (c.tn) {
+        const tn = twin(c.tn);
+        const words = tn.nodeValue;
+        for (const a of c.added || []) {
+          const n = twin(a);
+          place(op, n);
+          n.remove();
+        }
+        log.push({ op, run: () => { tn.nodeValue = words; } });
+        tn.nodeValue = c.text;
+        continue;
+      }
+      const el = twin(c.el);
+      const kids = [...el.childNodes];
+      log.push({ op, run: () => el.replaceChildren(...kids) });
+      if (c.kids) el.replaceChildren(...c.kids.map(twin));
+      else el.innerHTML = c.html;
+      attr(op, el, 'viewBox');
+      set(el, 'viewBox', c.viewBox);
+    }
+    return log;
+  }
+  // what was undone of a change is done again in the copy, last undone first: of one op, or (op null) all that is still undone.
+  // skip: it stays undone for good (an op the plan leaves out: the site will not have what it did, and the ops after it are
+  // read from a copy without it)
+  function nxPlanRedo(x, rec, op, skip = false) {
+    const log = x.logs.get(rec.id) || [];
+    for (let i = log.length - 1; i >= 0; i -= 1) {
+      const e = log[i];
+      if (e.done || (op !== null && e.op !== op)) continue;
+      e.done = true;
+      if (skip) continue;
+      try {
+        e.run();
+      } catch {}
+    }
+  }
+  // Before a change's turn: the changes that came on before it and are not the plan's go back whole. The change itself stays
+  // undone, to be planned op by op, where its record tells its ops apart and its ops are the ones handed to the plan; else it
+  // goes back whole and is planned on the copy that holds it
+  function nxPlanBefore(x, p) {
+    x.cur = null;
+    const at = x.off.findIndex((r) => r.id === p.id);
+    if (at < 0) return;
+    for (const r of x.off.splice(0, at)) nxPlanRedo(x, r, null);
+    const rec = x.off.shift();
+    const all = rec.patch.ops || [];
+    const ops = all.map((o, i) => i).filter((i) => all[i].op !== 'style');
+    const told = (rec.by || []).length === all.length && ops.length === p.ops.length && ops.every((i, k) => all[i].op === p.ops[k].op);
+    if (!told) {
+      nxPlanRedo(x, rec, null);
+      return;
+    }
+    x.cur = { rec, ops, k: 0, indirect: false, leftAt: x.plan.left.length, note: 0 };
+  }
+  // planOf's seam where an op's elements are found: for an op of a change planned op by op, the elements its record holds
+  // for that op (what it set an attribute on, moved or wrapped, whose words or markup it changed), as they stand in the copy
+  // now. None, where the op found nothing when it came on: the plan then leaves it out and says so. A part that a behaviour
+  // made is there at a save only if the behaviour has made it by then: the plan writes the op and says that too
+  function nxPlanSets(x, o, sets) {
+    const c = x.cur;
+    if (!c) return sets;
+    const i = c.ops[c.k];
+    const from = i ? c.rec.by[i - 1] : [0, 0, 0, 0];
+    const to = c.rec.by[i];
+    const twin = (n) => x.map.get(n) || null;
+    let els = null;
+    if (o.op === 'attr') els = c.rec.attrs.slice(from[1], to[1]).map((a) => twin(a.el));
+    else if (o.op === 'move' || o.op === 'wrap') els = (c.rec.moves || []).slice(from[2], to[2]).map((m) => twin(m.el));
+    else if (o.op === 'content') els = (c.rec.content || []).slice(from[3], to[3]).map((ct) => (ct.tn ? twin(ct.tn)?.parentNode : twin(ct.el)));
+    if (!els) return sets;
+    els = [...new Set(els)].filter((el) => !!el && x.doc.documentElement.contains(el));
+    if (els.some((el) => x.made.some((m) => !!m && m.contains(el)))) {
+      c.note += 1;
+      x.plan.left.push(`a ${o.op} on a part that a behaviour of a change makes: it is written, and it shows on the site only where that part is there when its block is drawn`);
+    }
+    return [els, ...sets.slice(1)];
+  }
+  // planOf's seam after each op: what that op did is done again in the copy, unless the plan left the op out (it said so since
+  // the op's turn began); with the change's first behaviour or click, what a script or a click did. A picture the plan holds
+  // keeps the words its change gave it
+  function nxPlanDid(x, o) {
+    const c = x.cur;
+    if (!c) return;
+    const i = c.ops[c.k];
+    const out = x.plan.left.length - c.note > c.leftAt;
+    c.k += 1;
+    c.leftAt = x.plan.left.length;
+    c.note = 0;
+    nxPlanRedo(x, c.rec, i, out);
+    if (!c.indirect && (o.op === 'script' || o.op === 'click')) {
+      c.indirect = true;
+      nxPlanRedo(x, c.rec, -1, out);
+    }
+    if (out || o.op !== 'attr') return;
+    for (const a of c.rec.attrs.slice(i ? c.rec.by[i - 1][1] : 0, c.rec.by[i][1])) {
+      const img = x.map.get(a.el);
+      const at = img?.localName === 'img' ? x.pics.get(img.closest('picture') || img) : null;
+      if (at != null && x.plan.images[at]) x.plan.images[at].alt = img.alt || '';
+    }
+  }
+  // after a change's turn: what is still undone of it is done again
+  function nxPlanAfter(x) {
+    if (x.cur) nxPlanRedo(x, x.cur.rec, null);
+    x.cur = null;
+  }
+  // planOf's seam for a picture a second change of the plan replaces: the later picture takes the earlier one's place in the
+  // plan (the picture it was, and where it stands, are the first one's: they are read from the page as found)
+  function nxPlanPic(x, pic, ref) {
+    const im = x.plan.images[x.pics.get(pic)];
+    if (im) Object.assign(im, ref);
+  }
+  // the plan is made, or it threw: the copy is let go. The page was never touched
+  function nxPlanEnd(x) {
+    NX.planDoc = null;
+    if (x.by.length) x.plan.leftBy = x.by;
+  }
+  // the kit's seam (the plan a save asks for, before its card): what the plan leaves out is said on the toolbar's line
+  function nxPlanSaid(plan) {
+    const n = (plan?.left || []).length;
+    if (!n) return plan;
+    const of = plan.leftBy?.[0]?.card ? `${plan.leftBy[0].card}: ` : '';
+    nxBarSay(`A save would leave ${n === 1 ? 'one thing' : `${n} things`} out: ${esc(of)}${esc(plan.left[0])}${n > 1 ? ', and more' : ''}.`, 8000);
+    return plan;
   }
 
   /* ---------- next: where you are ---------- */
@@ -25690,7 +25852,7 @@ ${FD_CSS}
     signIn: { isSignIn, signedOut, needed: () => needSignIn(), hint: () => signInHint(), ...(FORWARDED ? {
       onEnded: (fn) => { if (typeof fn !== 'function') return () => {}; if (forwardedOut) queueMicrotask(fn); else FORWARDED_ENDED_HANDLERS.add(fn); return () => FORWARDED_ENDED_HANDLERS.delete(fn); } } : {}) },
     versions: { current: () => curView(), edited: () => edited(), apply: (id) => applyView(id), lit, redraw, settled },
-    plan: (v) => sitePlan(v), pageMeta: () => pageMetaNow(),
+    plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v)), pageMeta: () => pageMetaNow(),
     // how far a thread's change reaches (the card's switch: { level: 'element' | 'block' | 'variant', block, classes? }), its label, and the
     // selector a change to an element is written with at a level (at block level: the kind of element at its place in the block, every instance)
     reach: { of: (t) => reachOf(t), label: (r) => reachLabel(r), sel: (el, level) => edSel(el, level === 'variant' ? 'block' : level) } }; }
