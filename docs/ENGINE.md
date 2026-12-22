@@ -19,7 +19,8 @@ or attachments, and the repair round after the page check, still take the one-ca
 - **A block added here, on a page**: `add_block` places one of the site's blocks (or one made in Stardust) by the selection, in a section
   of its own, its rows authored (`sampleOf` cleans them); the overlay decorates it with the site's own code, and the save puts it in the
   document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
-  which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
+  which sends it (in the new interface the card opens the block's board in place and the press sends the request there; a modified
+  click opens a tab: with the new interface on there too the request waits in the ask, unsent; with it off the tab sends it, as today); the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
 - **A new page** (asked for in the ask; in today's interface also the menu's "New page"; route `page/new`): the creator's words and files
   (up to 20) and the path it takes, shown and editable, in the new page's form of the ask (today: the Ask bar's composer; each file
   content or evidence; a tall picture says it is read in parts). It is made on the page's
