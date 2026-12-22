@@ -7681,7 +7681,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-say-w{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nx-ink-2)}
     :host([data-ui="next"]) .nx-say-w b{font-weight:600;color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-say-w :is(.nx-fig,kbd){display:inline-block;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:12px;font-weight:600;line-height:18px;text-align:center;vertical-align:top}
-    :host([data-ui="next"]) .nx-say-w .nx-fig{margin-right:6px}
+    :host([data-ui="next"]) .nx-say-w .nx-fig{margin-right:3px}
     :host([data-ui="next"]) .nx-say-w kbd{margin:0 2px}
     @keyframes nx-say-in{from{opacity:0}to{opacity:1}}
     :host([data-ui="next"]) .nx-say-w.nx-say-new{animation:nx-say-in .12s ease-out both}
@@ -9990,7 +9990,7 @@ ${FD_CSS}
     if (!html) {
       const c = nxChanged();
       const day = nxBarDay(c.last);
-      if (c.n) html = `<b class="nx-fig">${c.n}</b>${c.n === 1 ? 'part' : 'parts'} changed${day ? `, the last ${day}` : ''}`;
+      if (c.n) html = `<b class="nx-fig">${c.n}</b> ${c.n === 1 ? 'part' : 'parts'} changed${day ? `, the last ${day}` : ''}`;
     }
     const sig = `${html}\n${button}`;
     B.btn.onclick = run ? () => {
