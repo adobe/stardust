@@ -85,7 +85,7 @@ async function demo(browser, { off, out }) {
   const shut = async () => { if (await $('.nx-panel.open').count()) { await $('.nx-panel .nx-panel-x').click(); await $('.nx-panel.open').waitFor({ state: 'detached', timeout: T(5) }); } };
   const away = async () => { await page.keyboard.press('Escape'); await shut(); };
   const given = { browser, ctx, page, problems, $, API, API_OFF: off, API_OUT: out, OUT, T, before, watch, up, tags, open, said, on, now, must, tokens, drawn, hue, AMBER, NAVY, WHITE, INK, shut, away, PAGES_SPACE, SEEDED };
-  const sweep = async (p, where) => { const got = await p.evaluate(SWEEP); if (got.read < 3) throw new Error(`(d) the sweep read ${got.read} parts with words ${where}`); if (got.bad.length) throw new Error(`(d) words in the colour of their own ground ${where}: ${got.bad.join(' | ')}`); };
+  const sweep = async (p, where, least = 3) => { const got = await p.evaluate(SWEEP); if (got.read < least) throw new Error(`(d) the sweep read ${got.read} parts with words ${where}`); if (got.bad.length) throw new Error(`(d) words in the colour of their own ground ${where}: ${got.bad.join(' | ')}`); };
   given.sweep = sweep;
   try {
     await step('open: the switch on', async () => {
@@ -213,7 +213,8 @@ async function demo(browser, { off, out }) {
         await $('.nx-panel .nx-ask textarea').fill('x'); await sweep(page, 'with words in the ask, in the panel'); await $('.nx-panel .nx-ask textarea').fill(''); await shut();
         await $('.xr > .nx-ask[data-at="bar"] textarea').waitFor({ timeout: T(5) }); await $('.nx-ask[data-at="bar"] textarea').fill('x'); eq('send above the toolbar', await drawn('.nx-ask[data-at="bar"] .nx-send', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY });
         eq("the ask's ground above the toolbar", await drawn('.nx-ask[data-at="bar"]', ['backgroundColor']), { backgroundColor: NAVY });
-        await $('.nx-ask[data-at="bar"] textarea').fill(''); await page.keyboard.press('Escape');
+        // (the panel is closed here, so little of Stardust has words of its own on screen: this place must read one part at least)
+        await sweep(page, 'with words in the ask above the toolbar', 1); await $('.nx-ask[data-at="bar"] textarea').fill(''); await page.keyboard.press('Escape');
 
         // the light theme: white surfaces, the one filled control dark with white, the selection still amber, an amber edge inside in dark amber
         await page.evaluate(() => localStorage.setItem('sl:theme', 'light')); await page.reload(); await tags(page); s = await said(page); must('d', on(s) && s.theme === 't-light' && s.light, 'the light theme', s);
@@ -381,9 +382,14 @@ async function demo(browser, { off, out }) {
       await step('a question is answered only where it was asked', async () => {
         const QUESTION = { ask: { key: 'explore', says: 'Variants of this page to compare, or one change to the page itself?', options: [{ id: 'o1', title: 'Three variants', sub: 'To compare them', likely: true }, { id: 'o2', title: 'Change this page', sub: 'One draft' }] } };
         await page.route(`${API}/api/ask/route`, async (r) => { const b = r.request().postDataJSON(); if (b.where !== 'page') return r.continue(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.answer ? { act: { output: 'answer', text: b.text } } : QUESTION) }); });
-        const { posts, off } = posted(); const up = () => $('.xq').count();
-        try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await $('.nx-ask textarea').fill('Make this page better somehow'); await $('.nx-ask textarea').press('Enter'); await $('.xq').waitFor({ timeout: T(10) });
-          let a = await settled('bar', 'a question asked above the toolbar'); if (a.words !== 'Say it in your own words…' || a.text !== '') throw new Error(`with the question over it the ask says ${JSON.stringify({ words: a.words, text: a.text })}`);
+        // (step 2: the question is in a card: asked with no part, a card of its own tagged with the page's name, open, and the panel
+        // opens since a request was sent; the ask with no card is then the panel's foot. No question card of today's is drawn)
+        const { posts, off } = posted(); const asked = () => page.evaluate(() => window.__slNext.panel().cards.filter((c) => c.kind === 'question')); const up = async () => (await asked()).length;
+        try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await $('.nx-ask textarea').fill('Make this page better somehow'); await $('.nx-ask textarea').press('Enter');
+          await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.kind === 'question' && c.open), null, { timeout: T(10) }).catch(() => { throw new Error('the question did not come in a card'); });
+          const q0 = (await asked())[0]; const p0 = await page.evaluate(() => window.__slNext.panel());
+          if (!p0.open || q0.own !== 'page' || q0.n || !q0.tag.includes(p0.title) || !/waiting for you$/.test(q0.tag) || q0.requests.join('|') !== 'Make this page better somehow' || q0.options.length !== 2 || !q0.options[0].likely || q0.options[0].key !== '1' || q0.buttons.filter((b) => b.filled).map((b) => b.words).join('|') !== 'Go on' || (await $('.xq').count())) throw new Error(`a question with no part, in its card: ${JSON.stringify({ panel: p0.open, title: p0.title, card: q0, old: await $('.xq').count() })}`);
+          let a = await settled('panel', 'a question asked with no part'); if (a.words !== 'Say it in your own words…' || a.text !== '' || a.label.length) throw new Error(`with the question waiting the ask says ${JSON.stringify({ words: a.words, text: a.text, label: a.label })}`);
           // a part clicked while the question waits: the ask at the part says what it always says
           a = await choose(page.locator('.features article:nth-of-type(2) p'), 'a part clicked while a question waits'); if (a.words !== 'Describe a change…' || (await up()) !== 1) throw new Error(`at a part, with a question waiting above the toolbar: ${JSON.stringify({ words: a.words, questions: await up() })}`);
           // "1" sent there is the part's request: the question is not answered and stays
@@ -395,7 +401,7 @@ async function demo(browser, { off, out }) {
           if (posts.slice(from).some((x) => x.answer) || !posts.slice(from).some((x) => x.route === 'reply' && x.text === '2' && x.threadId === card) || (await up()) !== 1) throw new Error(`"2" sent in the card: ${JSON.stringify({ posts: posts.slice(from).filter((x) => /^(ask\/route|reply)$/.test(x.route)), questions: await up() })}`);
           // back above the toolbar, where it was asked: the grey words are the question's, and "1" answers it
           await away(); a = await settled('bar', 'the card closed'); if (a.words !== 'Say it in your own words…') throw new Error(`back above the toolbar the ask says ${JSON.stringify(a.words)}`);
-          from = posts.length; await $('.nx-ask textarea').fill('1'); await $('.nx-ask textarea').press('Enter'); await page.waitForFunction(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.xq'), null, { timeout: T(10) }).catch(() => { throw new Error('"1" typed where the question was asked did not answer it'); });
+          from = posts.length; await $('.nx-ask textarea').fill('1'); await $('.nx-ask textarea').press('Enter'); await page.waitForFunction(() => !window.__slNext.panel().cards.some((c) => c.kind === 'question'), null, { timeout: T(10) }).catch(() => { throw new Error('"1" typed where the question was asked did not answer it'); });
           await answered('the question answered'); const ans = posts.slice(from).find((x) => x.route === 'ask/route'); if (ans?.answer?.key !== 'explore' || ans.answer.id !== 'o1' || ans.text !== 'Make this page better somehow') throw new Error(`the answer sent: ${JSON.stringify(ans)}`);
           await away(); a = await settled('bar', 'that card closed'); if (a.words !== 'Ask Stardust, or point at a part') throw new Error(`with no question the ask says ${JSON.stringify(a.words)}`); }
         finally { off(); await page.unroute(`${API}/api/ask/route`); } });
@@ -416,10 +422,13 @@ async function demo(browser, { off, out }) {
         await page.route(`${API}/api/threads`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The comment could not be kept.' }) }));
         const { posts, off } = posted(); const tried = () => posts.filter((x) => x.route === 'threads').length; const open = () => page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return t ? { draft: !!t.draft, entries: t.entries.length } : null; });
         const back = async (n, what) => { await page.waitForFunction(() => { const a = window.__slNext.ask(); return a.at === 'panel' && a.text === 'Shorter, please.'; }, null, { timeout: T(30) }).catch(() => { throw new Error(`${what}: the words were lost when the comment could not be saved`); });
-          const a = await settled('panel', what); const o = await open(); if (tried() !== n || !(await focused()) || a.send !== 'send' || !o?.draft || o.entries || !(await $('.toastwrap .toast').count())) throw new Error(`${what}: ${JSON.stringify({ tried: tried(), cursor: await focused(), send: a.send, comment: o, toasts: await $('.toastwrap .toast').count() })}`); };
+          // (step 2: why it did not go is said in the comment's card, which stays, with "Send again"; no toast)
+          const a = await settled('panel', what); const o = await open(); const c = await page.evaluate(() => { const x = window.__slNext.panel().cards.find((k) => k.open); return x ? { kind: x.kind, tag: x.tag, need: x.need, filled: x.buttons.filter((b) => b.filled).map((b) => b.words), words: x.buttons.map((b) => b.words) } : null; });
+          const said = c?.kind === 'failure' && /did not go$/.test(c.tag) && c.need[0] === 'The request did not go.' && c.filled.join('|') === 'Send again' && c.words.includes('Change the words');
+          if (tried() !== n || !(await focused()) || a.send !== 'send' || !o?.draft || o.entries || !said || (await $('.toastwrap .toast').count())) throw new Error(`${what}: ${JSON.stringify({ tried: tried(), cursor: await focused(), send: a.send, comment: o, card: c, toasts: await $('.toastwrap .toast').count() })}`); };
         try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await choose(page.locator('.features article:nth-of-type(3) p'), 'a part chosen');
           await $('.nx-ask textarea').fill('Shorter, please.'); await $('.nx-ask textarea').press('Enter'); await back(1, 'sent from a part');
-          await $('.nx-panel .nx-ask textarea').press('Enter'); await back(2, 'sent again in the card');
+          await $('.nx-card.open [data-nx="again"]').click(); await back(2, 'sent again by the card\'s Send again');
           await page.unroute(`${API}/api/threads`); await $('.nx-panel .nx-ask textarea').press('Enter'); const a = await answered('sent once the server takes the comment'); const o = await open();
           if (a.text !== '' || o?.draft || o?.entries < 2) throw new Error(`once the comment was saved: ${JSON.stringify({ text: a.text, comment: o })}`);
           await away(); await settled('bar', 'that card closed'); }
@@ -484,6 +493,9 @@ async function demo(browser, { off, out }) {
     for (const piece of list) {
       const mine = (label, fn) => run(`${piece.name} · ${label}`, fn);
       const seen = steps.length;
+      // (each file starts with nothing kept of the files before it: what the overlay keeps for a tab across a reload, such as
+      // Stardust closed or the panel open, is forgotten, so a file's first load is a first load)
+      await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:ui:')) sessionStorage.removeItem(k); }).catch(() => {});
       try {
         await piece.run({ ...given, step: mine });
         if (steps.length === seen) steps.push({ label: `${piece.name} · it has at least one step`, ok: false, ms: 0, error: 'the file ran no step' });

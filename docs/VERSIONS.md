@@ -4,8 +4,9 @@ Versions are named snapshots of the page, like tags in Git. The designer opens o
 
 ## The model
 
-- **What the page shows is the work in progress:** the changes switched on (each change's Show switch) and, on a page with a redesign,
-  the redesign under them.
+- **What the page shows is the work in progress:** the changes switched on (each change's Show switch; in the new interface, behind
+  its switch, a change is taken off by its card's Undo and shown as it was by Compare, which stores nothing) and, on a page with a
+  redesign, the redesign under them.
 - **A version** stores which changes are on (with their edits) and the redesign, if any; a name, a date, and how many changes. Stardust
   names a new version from what its changes did ("Warmer hero, tighter tracking"); the designer can rename it (click the open version's
   name, Enter saves, Escape leaves it).

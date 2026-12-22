@@ -14,6 +14,7 @@
 import { params } from './models.mjs';
 import { stable, stableEnd, stableSystem } from './cache.mjs';
 import { MEMORY_RULES } from './memory.mjs';
+import { movesPrompt } from './moves.mjs';
 
 const PATCH_RULES = `A patch is JSON: {"ops":[...]} with these ops only:
 - {"op":"insert","parent":"<css selector>","position":"beforeend|afterbegin|beforebegin|afterend","html":"..."}
@@ -73,7 +74,7 @@ ${LOOKS_MANY}
 // page's own (its name, who it is read for, the memory's rules, the site's design system, the design it was built in), marked where it
 // ends; then what this request chose (how far it reaches, the canvas, references, files), marked too. A request on the same page reads the
 // first two from cache whatever it chose; the next one in the same thread usually all three.
-export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false }) => { const text = (t) => ({ type: 'text', text: t });
+export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false, moves = false }) => { const text = (t) => ({ type: 'text', text: t });
   const always = stable(`You are Stardust, the design agent: the hands of a senior designer, working on a page of their site (named below). The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
@@ -121,7 +122,10 @@ Suggest only when the next step is unmistakable: you described a change without 
   const chosen = [...(reach?.level === 'block' && reach.block ? [text(REACH.block(reach.block))] : reach?.level === 'variant' && reach.block ? [text(REACH.variant(reach.block, reach.classes || []))] : reach?.level === 'new' && reach.block ? [text(REACH.new(reach.block, reach.classes || [], looks))] : reach?.level === 'style' ? [text(REACH.style)] : []),
     ...(canvas && reach?.level !== 'new' ? [text(REACH.canvas(canvas, looks))] : []),
     ...(infuse ? [text(INFUSE(infuse, !!design))] : []),
-    ...(attach ? [text(ATTACH(attach))] : [])];
+    ...(attach ? [text(ATTACH(attach))] : []),
+    // the moves (moves.mjs): only for an overlay that runs them, and here, after what never changes, so that every other reply's
+    // instructions are the same bytes as before
+    ...(moves ? [text(movesPrompt(tools))] : [])];
   return [always, ...stableEnd(page), ...stableEnd(chosen)]; };
 
 // Files the designer attached to the message (the card's +): material for the request, used the way their words say.
@@ -208,8 +212,11 @@ export function parseParts(text) {
   const lk = text.match(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>/); const look = lk ? { class: lk[1].trim(), note: lk[2].trim() } : null;
   // several looks: each <look> with the <patch> right after it
   const looks = [...text.matchAll(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>\s*<patch>([\s\S]*?)(?:<\/patch>|$)/g)].map((m) => ({ class: m[1].trim(), note: m[2].trim(), patch: parseJson(m[3].trim().replace(/^```json\s*|```$/g, '')) || { error: 'patch was not valid JSON' } }));
+  // the moves it asks for (moves.mjs): each <move>…JSON…</move>, or a move's bare name; what is not JSON nor a word is left out here, and
+  // every one is checked against the list where it is written (handlers.mjs). move: the first, or null
+  const moves = [...text.matchAll(/<move>([\s\S]*?)<\/move>/g)].map((m) => { const raw = m[1].trim().replace(/^```json\s*|```$/g, '').trim(); if (/^[a-z]+$/i.test(raw)) return { move: raw }; try { const j = JSON.parse(raw); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } }).filter(Boolean).slice(0, 6);
   // (did: what was done, in a few words: the card's bold first words; null when the model wrote none)
-  return { title: g('title'), did: g('did'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks };
+  return { title: g('title'), did: g('did'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks, move: moves[0] || null, moves };
 }
 
 // JSON a model wrote slightly wrong: raw line breaks or tabs inside strings (escaped here), or stray closing brackets at its

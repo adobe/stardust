@@ -223,16 +223,15 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 
 | Stub | Owner | Meanwhile |
 |---|---|---|
-| `nxDrawnStub(dk)`, added to `render` | the card and the panel | calls `nxSeam('drawn', dk)` after the toolbar's part of each draw; the card's own draw calls it at its end, and this goes |
-| `nxPanelOpen(why)`, `nxPanelClose()`, `nxPanelToggle()` | the card and the panel | nothing; `false` |
-| `nxTell(t, o, ms)` | the card and the panel | a toast with the words of `o` (`{ work }`, `{ did, lines, note }`, `{ failed }`) |
-| `nxFail(t, o)` | the card and the panel | a toast, through `nxTell` |
+| `nxPanelOpen(why)`, `nxPanelClose(why)`, `nxPanelToggle()` | the card and the panel | landed: the panel opens and closes (“the card and the panel”, below) |
+| `nxTell(t, o, ms)` | the card and the panel | landed: said in the comment's card; a toast with the switch off or with no comment |
+| `nxFail(t, o)` | the card and the panel | landed: a failure in the comment's card, through `nxTell` |
 | `nxBarSay(html, ms)` | the toolbar | a toast with the markup's words |
 | `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | a toast once for each key; off forgets the key |
 | `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
 | `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when it was handled (Edit's own stack answers `true` with nothing to take back) |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
-| `nxWidth(w)` | width | says that the page at another width is not here yet; `false` |
+| `nxWidth(w)` | width | built: the page at a phone's or a tablet's width (“width”, under “The pieces”); `true` when it then shows as asked, `false` where it cannot |
 | `nxWhere()` | where you are | `{ view, crumbs, state }` read from today's top bar: `'board'` or `'full'`, the crumbs as drawn, no state |
 | `nxStepOut()` | out and in | today's `pvMount` |
 | `nxStepIn()`, `nxBoardLeave()` | out and in | today's link back, a load |
@@ -276,10 +275,10 @@ For tests, a part of `window.__slNext` that is not built yet is not there: a dri
 | `bdSelect` | `if (XR?.bar \|\| NEXT) xrAskBarScope();` (a board's selection: with no Ask bar the call would not be made) | step 1 |
 | `xrPin`, first statement | `if (NEXT) return nxAskAt(n, x, y);` (the click on a part) | step 1 |
 | `xrLevel`, first statement | `if (NEXT) return nxAskLevel(x);` (the outline chip's ↑ ↓) | step 1 |
-| `xrDismiss`, first statement | `if (NEXT) nxAskTick();` (the ask comes back above the toolbar when a part is let go) | step 1 |
+| `xrDismiss`, first statement | `if (NEXT) nxAskLet();` (the ask comes back above the toolbar when a part is let go; from step 2 the words typed at a part that has a card first go to that card's field) | step 1, step 2 |
 | `xrHover`, last statement | `if (NEXT) nxPathPlace(n); else xrAt(XR.ghost, XR.mx + 14, XR.my + 18);` (the path's place) | step 1 |
 | `onClick`, before the shift-click line | `if (NEXT && e.shiftKey && nxAskAdd(el)) { hover = null; return; }` (a second part before any comment exists) | step 1 |
-| `xrQuestion`, first statement | `if (NEXT) nxAskAsked(anchor);` (where a question was asked: over a comment's card, that card; else above the toolbar) | step 1 |
+| `xrQuestion`, first statement | `if (NEXT) return nxQuestion(q, pick, anchor);` (the question is drawn in a card; `nxQuestion` notes where it was asked, as step 1's `nxAskAsked` did here) | step 1, step 2 |
 | `askHere`, first statement | `if (NEXT) return nxAskHere(v, refs, { reach, assumed });` (a failure stays in the ask) | step 1 |
 | `fsugLoad`, first statement | `if (NEXT) return;` (no call to `suggest`) | step 1 |
 | `inTuner`, in its condition | `\|\| (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask'))` (⌘Z in an empty ask is the sliders') | step 1 |
@@ -319,7 +318,162 @@ is `/* ---------- next: <the heading> ---------- */`, and its rules stand under 
 
 ### the card and the panel (`next-02b-card`)
 
-Not built yet.
+A comment is a card, the twin of its part. The part wears a tag (its number, its icon, its name, then a word for its state) and the
+card's head is the same tag, drawn by the same function. The cards live in one panel on the right: newest last, the selected part's
+card open, the others folded to two lines. A part whose card is not open wears only its number. Everything a request says back is
+said inside its card: the answer in parts, a question, what a check found, a failure, the requests that wait. The panel opens when
+a request is sent, by the Comments button and by C. It closes by its cross, that button and C. Nothing else opens or closes it.
+Today's column of cards, the question card and the numbered pins are not drawn.
+
+**The parts it adds with `nxOn`**
+
+| Name | Kind | Given | The part |
+|---|---|---|---|
+| `render` | a call one part takes over | `dk` | `nxRender`: it empties today's column, draws the list, the panel, the waiting requests and the marks, then what `render` does after its cards (the handles, the reach's outline, the add-ons' marks). It ends with `nxEach('drawn', dk)`, also when Stardust is hidden |
+| `openThread` | a call one part takes over | `t` | `nxOpen(t)`: that card is the open one. The panel stays as it is |
+| `reply:sent` | an event | `t, mine, opts` | a comparison ends; a failure, a result and a small line the card was told go; the card's work starts again; the panel opens. Not for a review (`opts.review`), not for a request that waited (`opts.waited`), not for the docked conversation |
+| `reply:asked` | an event | `t, text, refs` | a question is about to be asked for a comment's first request: `nxQuestion` then draws it in that comment's card, with the request's words in their box |
+| `reply:line` | an event | `t, s, step` | a label that ends with … joins the steps of the folded work |
+| `reply:failed` | a call one part takes over | `t, ev` | `nxTell(t, { failed: ev.message }, 6000)`: the failure is in the card, and today's toast is not raised |
+| `reply:before` | an event | `t, entry` | `nxSnap`: what the page has is read before a change goes on. Also at the check's repair |
+| `reply:after` | an event | `t, entry` | `nxValues`: what the page has now; the lines are kept with the entry |
+| `reply:end` | an event | `t` | the lines posted while the request ran are posted once more; then the next request that waits for the card is sent |
+
+A part on `reply:before` or `reply:after` never throws into `reply`: whatever goes wrong while the page is read, the change still
+goes on the page.
+
+**The lines it adds to today's code**
+
+| Where | The line |
+|---|---|
+| `xrQuestion`, first statement | `if (NEXT) return nxQuestion(q, pick, anchor);` (step 1's line there called `nxAskAsked`; `nxQuestion` calls it) |
+| `xrDismiss`, first statement | `if (NEXT) nxAskLet();` (step 1's line there called `nxAskTick`; `nxAskLet` calls it, after the words typed at a part that has a card went to that card's field) |
+| `reply`, where the designer's entry is pushed | `if (NEXT) nxEach('reply:sent', t, mine, opts);` before the draw |
+| `reply`, where a question is asked for a comment's first request | `if (NEXT) nxEach('reply:asked', t, text, refs);` before `xrQuestion` |
+| `reply`, its `line` | `if (NEXT) nxEach('reply:line', t, s, step);` and the live line's selector gains `, .nx-live` (so does the step's clock) |
+| `reply`, the stream's `error` | `if (!NEXT \|\| nxSeam('reply:failed', t, ev) === undefined) toast(ev.message, 6000);` |
+| `reply`, the result, and `verify`, the repair | `if (NEXT) nxEach('reply:before', t, …);` before the changes it replaces come off, `if (NEXT) nxEach('reply:after', t, …);` right after `applyPatch` |
+| `reply`, the stream's `design` event | `dsSay(ev, t)`: the design system's line is said with the comment |
+| `reply`, its end | `if (NEXT) nxEach('reply:end', t); else if (…) toast('A thread has an answer', 2500);` |
+| `scopeMarks` | `const lit = NEXT ? [] : S.threads.filter(…)`: the tag and its outline mark the open card's part; the reach's outline and the add-ons' `marks` hook run as today |
+| `setCm` | `if (!NEXT && !S.select && !S.comments) { … }`: turning pointing off no longer closes the open card |
+| the Comments button | `$('.cmt').onclick = () => (NEXT ? nxPanelToggle() : setCm('comments', !S.comments));` (the key C calls this click) |
+| the single keys' guard, `slKeyFree` | `(NEXT \|\| !XR?.q)`: a question waits in a card and does not hold V, C, B and D |
+| `captureScreen`, `takeBg`, `bdRoom` | each list of our pieces gains `.nx-panel` (a picture names it “panel”; “a card is shown” and a board's Fit also mean `.nx-panel.open`) |
+| `tnBox`, `tnhSync` | `&& !S.cmp`: no handles while a card shows its part as it was |
+| the `pagehide` listener, `resume` | the kept state gains `nx: nxKept()` (the panel open or closed, the requests that wait) and `nxResume(u.nx)` brings it back |
+| 15 toasts (the table below) | each `toast(…)` is `nxTell(t, …)` |
+| `memAsk` | the taste answer that was not kept is said in the taste question's card: `nxTell(r?.error ? nxOwn('taste') : null, …, 3500)`; the other two answers stay toasts |
+
+**Step 1's section, changed in place.** `nxAskOpen`, `nxAskWhere` (with the panel open and no card open the ask is the panel's
+foot; a start card on the toolbar takes the ask away there too, the open card's ask stays), `nxAskAsked`, `nxAskWords` (“Ask for
+another change…”, “Type to queue the next request…” while the card works), `nxAskEl`'s `draw` (the field stays open while the
+card works; it is off only during a board's run, whose send is Stop), `nxAskSync`, `nxAskPlace`, `nxAskSend` (a request sent while
+the card works waits: `nxWaitAdd`; a question with no part is asked with its request: `NX.asking`), `nxAskAnswer`, `nxAskHere`
+(a request that did not go is a failure in its comment's card once the comment exists), `nxAskAt`, `nxAskGo`, `nxAskTool`,
+`nxAskLeave`, `window.__slNext.ask` (`at` is `'panel'` for an ask inside the panel).
+
+**The section** `next: the card and the panel` holds:
+
+- The state: `NX.panel` (`open`, `day`, `menu` and its nodes), `NX.cmp` and `NX.cmpOff` (the card being compared and the changes
+  taken off meanwhile; `S.cmp` mirrors it for the handles), `NX.q` (a question waiting, by comment, or `page`, or `taste`),
+  `NX.fail`, `NX.wait` (the requests that wait, by comment), `NX.said`, `NX.told`, `NX.live` (one small line, a result and a line
+  of work a card was told), `NX.work` and `NX.workOpen` (the latest work of a card, in this tab), `NX.vals` and `NX.snaps` (the
+  value lines measured in this tab), `NX.own` and `NX.ownOpen` (the cards kept in the overlay only), `NX.held`, `NX.asking`,
+  `NX.taste`, `NX.more`, `NX.confirm`, `NX.drain`, `NX.cardRedo`, `NX.mk` (the marks).
+- The tag: `nxName`, `nxNumber` (the card's place among the page's own request cards, oldest first; worked out, never stored),
+  `nxPart`, `nxParts`, `nxWord` (“waiting for you”, “1 found”, “as it was”, “did not go”), `nxKind`, `nxTagHtml`.
+- The marks: `nxMarks`, `nxMarksTick`, `nxEdge`. Nothing is drawn over a frame of a board, and none for a card of the overlay's own.
+- The panel: `nxPanel`, `nxList`, `nxPanelSync`, `nxPanelTitle`, `nxPanelFit`, `nxWaitSync`, `nxByDay` and `nxDayHtml` (the list
+  by day behind the clock: every card, the ones that are done with too, with “Bring back”), `nxTitleMenu` (behind the title: this
+  page, and the changes of this site that reach beyond a page, from `S.site`), `nxKept`, `nxResume`.
+- The card: `nxCard`, `nxCardKey`, `nxFoldHtml`, `nxOpenHtml`, `nxOpen`, `nxFold`, `nxCardWire`, `nxCardAct`. A card is a
+  persistent node registered in `cardNodes`, built again when its key changes and never during a slider gesture. It keeps today's
+  field (`.reply textarea`, not drawn) for the words typed for it. A button pressed by the keyboard keeps the cursor when the card
+  is built again.
+- The answer in parts: `nxAnswerOf`, `nxAnswer`, `nxLines`, `nxGrey`, `nxSliders`, `nxEmbeds`, `nxSuggest`, `nxRequests`,
+  `nxWorkOf`, `nxWorkLine`, `nxTold`.
+- What needs the person: `nxNeed` (a question, a failure, a finding, a second voice), `nxQuestionHtml`, `nxFailHtml`, `nxFinding`,
+  `nxFailOf`, `nxNoAnswer`. At most one filled button in a card: when two things ask for one, the older keeps it and the other
+  waits folded to one line.
+- A question: `nxQuestion(q, pick, anchor)`, `nxPick`, `nxSkip`, `nxTasteAsk`. It sets `XR.q`, `XR.qPick` and `XR.qOpts` as
+  today's question card does, so a typed answer (`askTyped`) and the taste question's own guard hold. `XR.q` is an object whose
+  `remove()` takes the question out of its card. A question with no part has a card of its own, tagged with the page's name and
+  kept in the overlay only; the panel opens for it, since a request was sent. The taste question has a card of its own tagged
+  “Your taste”, the last of the list, with no number. It never opens the panel: it is kept until the panel is open.
+- The cards of the overlay's own: `nxOwn`, `nxPage`, `nxOwnTidy`, `nxOwnDrop`.
+- A failure: `nxAgain` (“Send again”), `nxWordsBack` (“Change the words”), `nxFailReq`, `nxAskPut`. A request with no answer and
+  nothing at work on it reads “No answer came.”, also after a reload (at full size, on a plain comment).
+- The requests that wait: `nxWaitAdd(t, text, refs)`, `nxDrain(t)`, `nxDrainIdle`. They are sent one by one when the work ends,
+  and stay waiting while the card holds a failure or a question.
+- “more”: `nxDone(t, on)` (“Done with this” and “Bring back”: `thread/resolve`, after `keepLive`), Delete with its question in the
+  card (`deleteThread`).
+- The value lines: `nxSnap`, `nxValues`, `nxValuesPost`, `nxValuesAgain`, `nxDecls`, `nxShort`, `nxRead`.
+- Undo and Compare: `nxCardUndo`, `nxRedoable`, `nxCompare`, `nxCompareEnd`, `nxReport`, `nxReportSync`, `nxAskHas`, `nxAskLet`,
+  `nxSelect`. The card's Undo is the undo line's `nxUndoCard(t)`. Its button says Redo, and calls `nxRedo()`, only while the step
+  taken back last is this card's. A comparison ends when it is pressed again, when another card opens, when the panel closes,
+  when a request is sent and when its card is gone. No sliders are drawn while it is lit.
+- The draw: `nxRender`.
+
+**The stubs it replaced**, in the section “next: the stubs”: `nxPanelOpen(why)`, `nxPanelClose(why)`, `nxPanelToggle()`,
+`nxTell(t, o, ms)`, `nxFail(t, o)`. `nxDrawnStub` is gone: the card's draw ends with `nxEach('drawn', dk)`.
+
+**`nxTell(t, o, ms)`** says something in a comment's card, where it stays. `o` is:
+
+- a string, or `{ note, lead, under }`: one small line. `lead` is said before the words, in the card only (“Not kept: …”).
+  `under: 'sliders'` puts the line under the sliders; a line told while a finding is shown stands under the finding;
+- `{ work }`: a line of work. It joins the steps of the folded work, and is the card's live line while nothing else works on the
+  card, for `ms` when given. `{ work: '' }` ends it;
+- `{ did, lines, note }`: a result;
+- `{ failed }`: a failure. Its words, or `{ what, why, now, again }`. Beside it `text` and `refs` (the request to send again) or
+  `again` (a function that tries again: the card then offers “Try again”);
+- `{ held }`: words the comment already holds. Nothing more is drawn.
+
+With the switch off, or with no comment, it is today's toast: the same words, for `ms`. `track('said', { where: 'card', text })`
+keeps what the toast's tracking gave. `kit.say(threadId, o, ms)` is the same call for add-ons.
+
+| Toast (of today's code) | With the switch on |
+|---|---|
+| `askHere`: “The request did not go: … Your words are in the card: send them again.” | never reached: `nxAskHere` says the failure in the comment's card |
+| `toolAct`: “… is not part of this Stardust.”, “… opens from a computer …”, “… works on a part of the page …” | the answer of the request's card; with no part, of a card tagged with the page's name, kept in the overlay only |
+| `toolAct`: the tool's own error | the card's failure, with “Try again” |
+| `askSaid`: “Making a changed page. Assumed: …” | a toast still: it fires when a run starts on a board, and a run has no card until the boards' conversation |
+| `deleteThread`: the server's error | the card stays, with “Not deleted: …” |
+| `saveDraft`: “Could not save the comment”, “Stardust did not answer in 20 seconds” | the card's failure; the words are in the ask again |
+| `reply`: the stream's error | the card's failure |
+| `reply`: “A thread has an answer” | nothing: the part's number says it |
+| `verify`: the repair's error | one small line under the finding |
+| `use`: its two errors | one small line (nothing calls `use` from a card today) |
+| `setShown`: the server's error | “Not kept: …” |
+| `tnKeep`: the server's error | “Not kept: …”, under the sliders |
+| `dsSay`: a new block made where the design system was not read | nothing: the comment holds the sentence |
+| `dsSay`: “Following this site's design system (…).” | one line of the card's folded work |
+
+**What is stored.** A comment becomes a card with no migration. An entry of Stardust's may carry `did` (what was done, 2 to 6
+words), `values` (the value lines, up to 12 of 120 characters, measured by the overlay) and `over` (the model's count of words
+when the note was cut to 20). “Leave it” adds one entry `{ author: 'stardust', kind: 'left', text: 'Left as it is.' }` through
+`thread/add`; it is never drawn. The route `proposal/values` (`{ threadId, entryId, proposalId, lines }`) keeps an entry's lines.
+A value line is the label, a no-break space, the value before, ` → `, the value after. Everything a card draws that came from
+the model, the page, the server or the person goes through `esc(`.
+
+**For add-ons.** The hooks are called at the same moments: `card(el, thread)` with the new card's element (`.nx-card`; the open one
+is `.nx-card.open`), `entry` for each entry (the card shows what it returns, and shows no face, no name and no time), `entryKey`,
+`toggle` in the folded card, `marks`, `keep`, `handoff`, and the others where today's code calls them. `partTools(part, comment)`
+fills the ask's line wherever the ask has a part; `tools(thread)` is not called. An entry an add-on draws is no request of the
+card. `kit.say` says a line of work, a result or a failure in a comment's card.
+
+**`window.__slNext`** gains `panel()` (`{ open, shown, title, day, days, menu, waiting, cards }`; a card: `id`, `own`, `tag`, `n`,
+`open`, `kind` (`working`, `question`, `failure`, `finding`, `change`, `plain`), `did`, `bold`, `values`, `more`, `note`, `grey`,
+`greys`, `options`, `buttons` (`{ words, filled }`), `waiting`, `question`, `need`, `said`, `told`, `menu`, `confirm`, `requests`,
+`live`, `work`, `count`, `line`, `sliders`) and `marks()` (`[{ id, tag, n, quiet, seen, edge }]`: what the parts wear).
+
+**Tests.** `test/smoke/next.d/02b-card.mjs`, 16 steps: a change and its card; Undo and Compare; the note's cap; with the panel
+closed, the number on the part and the report at the part; the page as it is; Fit clear of the panel; a question in its card; a
+failure in its card; a request that waits; a finding, across a reload, and Leave it; more, the list by day and Bring back; the
+menu behind the title and the taste question; what an add-on says, a start card on the toolbar, words typed at a part; a tool that is not here, a request with no answer and a
+switch the server does not keep; no marks
+on a node; and, with the switch off, the same words as today's toasts. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
+part: its entry with no face in the new interface and as it was with it off, and its words about a comment through `kit.say`.
 
 ### the toolbar (`next-03a-toolbar`)
 
@@ -427,7 +581,64 @@ way back); “As it is used” is today's Usage data tool; the standing line has
 
 ### width (`next-03b-width`)
 
-Not built yet.
+The page at a phone's or a tablet's width, at full size. It is a still: the open page as it stands, with its changes, written as a
+document (`nxSnapPage`, made the way `bdSnapHtml` makes one of a page's frame) and drawn by `bdStill` in a frame 390 or 768 px wide,
+on a ground that covers the page, its name above it (“Phone · 390 px wide · a picture”). The site's styles lay it out again at that
+width. No script of the site runs for it: the frame runs none, and the copy of the page is made in a document of its own, so no
+picture is asked for again in the page and no `onload` or `onerror` of the page runs again. A layout a script makes does not follow
+the width; the name says “a picture” and its tooltip says why. Nothing in it can be pointed at. `bdStill`, `bdCss` and `bdSnapHtml`
+are used as they are.
+
+- The stub replaced, in “next: the stubs”: `nxWidth(w)`. `w` is `'phone'` or `'tablet'` (or `390`, `768`); `'desktop'` or `null`
+  leaves the view. It answers `true` when the page then shows as asked, `false` where it cannot. `nxWidthWhyNot(w)` has the words
+  for each case: a word that is no width, a board, Stardust hidden, the sign-in gate, a wall's frame, the switch off.
+- The section “next: width” holds `NX_WIDTHS`, `NX.width`; `nxWidthOf`, `nxWidthName`, `nxWidthSays`, `nxWidthWhyNot`; `nxSnapPage`;
+  `nxWidthPath`, `nxWidthIn`, `nxWidthAt`, `nxWidthPlace`; `nxWidthSettle`, `nxWidthSwap`, `nxWidthDraw`, `nxWidthAsk`;
+  `nxWidthAfter`; `nxWidthShow`, `nxWidthOff`; `nxWidthTick`; `nxWidthMenu`; one listener for Escape. Its rules are under
+  “next: width” in `NX_CSS`; `NX_PAGE_CSS` has none (the view is not for boards).
+- Added with `nxOn`: one part on `drawn`. The view is left where it cannot show, and a change that just landed is in the still at once.
+- One line in an old function: `grab` (the picture of the tab, for `captureScreen` and `takeBg`), first statement,
+  `if (NEXT && NX.width?.w) return null;`. While a width shows, a picture of the tab would be a picture of the view, so none goes
+  with a request and none is kept as the page's. A request then goes as it does without the extension.
+- Called as they are: `bdStill`, `bdCss`, `pvHold` (the still's screen-height units are held at one screen of the device: 844 px
+  for the phone, 1024 px for the tablet), `openMenu`, `closeMenu`, `nxAskGone`, `xrDismiss`, `nxBarSay`. Read: `patchedAt`, which
+  `applyPatch` and `removePatch` set.
+- What the still keeps of the page: the head's stylesheets and styles, the changes' styles, the rules a script wrote into a `style`
+  element that has no text, and what the page wrote on its `html` and `body` elements. What it leaves out of the body: scripts,
+  `noscript`, frames, `object`, `embed`, a `link` that is no stylesheet, Stardust's own pieces. A `video` or an `audio` does not
+  start and is not asked for (`preload="none"`). In a still narrower than 900 px a header's menu that the site's script opened for
+  a desktop is closed (`header nav[aria-expanded]`), as that script leaves it there.
+- It opens where the person is on the page: a part that was in the window's upper half (the smallest under a few points) is as far
+  from the window's top in the view as it was on the page. At the page's top the view starts at its top.
+- It does not wait for every picture. The first still shows at once and gets its height, its held units and its place as soon as
+  its parts and its styles are there. A still made again takes the place of the one before when it is drawn, or after four seconds
+  as it is.
+- It is made again when a change lands or is taken off while it shows, and once more 1.6 s later for what a change's script did.
+  One still is made at a time, and at most one every 150 ms.
+- How it is left: Escape; `nxWidth(null)`; “As wide as the window” in its menu; Stardust hidden; a board; the sign-in gate. Escape
+  goes to what is nearer first: a field of Stardust's that has the cursor, a menu, the references, a start card, the first-time
+  card, a dialog, the memory view, Edit. Then the view, then an open part, then Stardust. A part that was pointed at is let go when
+  the view comes, and the ask is above the toolbar again with its words. An open card stays.
+- The view takes the focus when it comes, unless the cursor is in a field of Stardust's: Page Down, Space and End scroll the view,
+  and Tab starts from it.
+- The view never draws inside a draw: leaving and coming ask for the next draw (`nxWidthAfter`).
+- For the toolbar's place (the toolbar's piece): a press calls `nxWidthMenu(button)`, which opens “As wide as the window”,
+  “Tablet · 768 px wide”, “Phone · 390 px wide” with `openMenu`, the one that shows ticked. The place is lit while `NX.width?.w`
+  holds a width (read with `?.`: this section runs after the toolbar's). The line of words is `nxWidthSays()` (“Phone · 390 wide”,
+  “Tablet · 768 wide”, or nothing). Where `nxWidthWhyNot()` answers words the place is drawn off, with those words in its tooltip.
+  The view keeps to the room the panel leaves through `--nx-room` on the host.
+- Tracked: `width`, with `w` (390, 768, or 0 when it is left).
+- `window.__slNext.width()` answers `{ w, name, line, h, stills, why }`: the width that shows or `null`, the frame's name, the
+  toolbar's line, the frame's height, the stills made for this view, why it cannot show here. `width.show(w)` is `nxWidth(w)`;
+  `width.why(w)` is `nxWidthWhyNot(w)`; `width.menu()` is the place pressed.
+- Tests: `test/smoke/next.d/03-width.mjs`, four steps. A phone's width shows the page in one column with a change that is on, as tall
+  as the page, with a part 1.2 screens tall held at 1.2 of a phone's screen, also while a picture has not come; no script, no
+  object, embed or link, the film not started, the rules a script wrote kept; the view has the focus; the pointer names no part
+  and a click follows no link. A change of styles and one of the page's parts land and leave while it shows; thirteen changes in a
+  row make few stills; a still whose picture does not come shows after four seconds; the page's own pictures are loaded once and
+  their handlers run once. A tablet's width. The menu's three rows. Escape closes the menu first, then the view, and Stardust
+  stays open; from the ask it is the field's first. With the page scrolled, a part keeps its place. Hidden, it is left. Not on a
+  board. Not held by the smoke: the line in `grab` (it needs the extension).
 
 ### the first-time card (`next-03c-first-time`)
 
