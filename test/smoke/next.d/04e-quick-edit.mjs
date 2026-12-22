@@ -324,6 +324,79 @@ export default async function quickEdit({ browser, page, $, step, open, tags, be
     if (kept.length !== 1 || j(tn.map((x) => [x.property, x.value !== x.from])) !== j([['words', true], ['font-size', false], ['font-weight', false]])) throw new Error(`what the server holds after the words: ${j(kept)}`);
   });
 
+  await step('after its review: a refusal says the server\'s sentence; a first keep that is refused is said under the sliders and tried again; a row held across the first keep still follows the hand; a question takes the place of sliders nobody moved', async () => {
+    await fresh(`${API}/quick-e`);
+    // the server refuses the call (the passcode): its sentence, in today's words, not "did not answer"
+    await page.route(`${API}/api/tune/offer`, (rt) => rt.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'passcode' }) }));
+    await pick('.hero h1');
+    await press('at the heading');
+    let c = await card((x) => !!x.grey && !x.live.length, 'a refused call');
+    if (c.grey !== 'Live changes need the passcode.' || c.sliders) throw new Error(`a refused call: ${j({ grey: c.grey, sliders: c.sliders })}`);
+    await page.unroute(`${API}/api/tune/offer`);
+    // the comment's save refused at the first gesture: no request failed, the page is changed, and the card says so under its sliders
+    await press('in the card, again');
+    await quickIs('ready', 'the second press');
+    let refuse = true;
+    await page.route(`${API}/api/threads`, (rt) => {
+      if (rt.request().method() !== 'POST' || !refuse) return rt.continue();
+      refuse = false;
+      return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'no room' }) });
+    });
+    let h = await handle('font-size');
+    await drag(h, 8);
+    c = await card((x) => x.said.length > 0, 'the save refused');
+    if (c.kind === 'failure' || j(c.said) !== j(['Not kept: no room.']) || c.buttons.some((b) => /Send again|Change the words/.test(b.words)) || !c.values.some((v) => /^Size.40px → 48px$/.test(v)) || (await size('.hero h1')) !== '48px') throw new Error(`the first keep refused: ${j({ kind: c.kind, said: c.said, buttons: c.buttons, values: c.values })}`);
+    if ((await held()).length) throw new Error('a refused save left a comment on the server');
+    // the next gesture saves it; the line under the sliders goes. The save is held back, and a row of the card is dragged across its end
+    await page.unroute(`${API}/api/threads`);
+    await page.route(`${API}/api/threads`, async (rt) => {
+      if (rt.request().method() === 'POST') await new Promise((ok) => { setTimeout(ok, 1200); });
+      return rt.continue();
+    });
+    h = await handle('font-size');
+    await drag(h, 4);
+    await sizeIs('.hero h1', '52px', 'the second gesture');
+    const lb = await $('.nx-card.open .nx-tnf[data-tk$="|font-size"] label').boundingBox();
+    await page.mouse.move(lb.x + 10, lb.y + lb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(lb.x + 13, lb.y + lb.height / 2, { steps: 3 });
+    await sizeIs('.hero h1', '55px', 'a row dragged while the save is on its way');
+    await page.waitForFunction(() => { const st = window.__stardustLive.state; const t = st.threads.find((x) => x.id === st.open); return !!t && !t.draft; }, null, { timeout: T(15) });
+    await page.waitForTimeout(700);
+    await page.mouse.move(lb.x + 18, lb.y + lb.height / 2, { steps: 5 });
+    await sizeIs('.hero h1', '60px', 'the same drag, after the comment was saved');
+    await page.mouse.up();
+    await page.unroute(`${API}/api/threads`);
+    await page.waitForFunction(() => { const st = window.__stardustLive.state; const t = st.threads.find((x) => x.id === st.open); return !!t && t.entries.length === 1 && t.entries[0].kind === 'hand' && !t.entries[0].quick; }, null, { timeout: T(15) })
+      .catch(async () => { throw new Error(`after the drag the set did not move to its stored entry: ${j(await state())}`); });
+    c = await card((x) => x.n === 1 && !x.said.length, 'after the keep');
+    const t0 = Date.now();
+    let stored = null;
+    while (Date.now() - t0 < T(10)) {
+      stored = (await held())[0]?.entries?.[0]?.tuners?.find((x) => x.property === 'font-size') || null;
+      if (stored?.value === 60) break;
+      await page.waitForTimeout(200);
+    }
+    if (stored?.value !== 60 || (await held()).length !== 1) throw new Error(`what the server holds after the drag: ${j(await held())}`);
+    // a request that is asked a question first, while sliders wait on another part: the card holds the question, not the sliders
+    await page.keyboard.press('Escape');
+    await pick('.odd h2');
+    await press('at the title');
+    await quickIs('ready', 'on the title');
+    const QUESTION = { ask: { key: 'which-way', says: 'Stand out in which way?', options: [{ id: 'o1', title: 'Bolder words', sub: 'The size stays' }, { id: 'o2', title: 'A pale band behind it', sub: 'Edge to edge' }] } };
+    await page.route(`${API}/api/ask/route`, (rt) => { const b = rt.request().postDataJSON(); if (b.where !== 'comment') return rt.continue(); return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(QUESTION) }); });
+    try {
+      await $('.nx-ask textarea').fill('Make it stand out');
+      await page.keyboard.press('Enter');
+      c = await card((x) => x.kind === 'question', 'the question');
+      const s = await state();
+      if (c.sliders || c.grey === READY || s.quick !== 'idle' || !s.open?.draft || s.open.entries.length) throw new Error(`a question while the sliders waited: ${j({ sliders: c.sliders, grey: c.grey, s })}`);
+      if ((await page.evaluate(() => window.__slHandles().length)) !== 0) throw new Error('the handles stay while the question waits');
+    } finally {
+      await page.unroute(`${API}/api/ask/route`);
+    }
+  });
+
   await step("with the switch off: no quick edit anywhere, nothing is offered, a tuning is kept by today's save, a draft goes or stays by today's rule", async () => {
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await before(c, { __SL_API: API });
