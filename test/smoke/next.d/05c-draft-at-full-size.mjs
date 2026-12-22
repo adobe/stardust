@@ -93,16 +93,16 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
     if (real.length) throw new Error(`${what}: ${real.join('; ')}`);
   };
   const shot = (p, name) => p.screenshot({ path: path.join(OUT, `05c-${name}.png`) }).catch(() => {});
-  const where = (p) => p.evaluate(() => ({ ...window.__slNext.where(), move: window.__slNext.move(), draft: window.__slNext.draft() }));
+  const where = (p) => p.evaluate(() => ({ ...window.__slNext.where(), move: window.__slNext.step(), draft: window.__slNext.draft() }));
   const said = async (p, what) => {
     throw new Error(`${what}: ${JSON.stringify(await where(p).catch(() => null))}`);
   };
   // at rest on the page or on its board (no draft), or at a draft
   const settled = (p, view, what) => p.waitForFunction((v) => {
-    const m = window.__slNext.move();
+    const m = window.__slNext.step();
     return !m.moving && !window.__slNext.draft() && window.__slNext.where().view === v && (v === 'full' || m.mounted);
   }, view, { timeout: T(20) }).catch(() => said(p, what));
-  const atDraft = (p, what) => p.waitForFunction(() => !window.__slNext.move().moving && window.__slNext.draft()?.shown === true && window.__slNext.where().view === 'full', null, { timeout: T(20) }).catch(() => said(p, what));
+  const atDraft = (p, what) => p.waitForFunction(() => !window.__slNext.step().moving && window.__slNext.draft()?.shown === true && window.__slNext.where().view === 'full', null, { timeout: T(20) }).catch(() => said(p, what));
   // what the document is: the page's layout, its classes, what it holds, what of a board or of a draft is in it
   const snap = (p) => p.evaluate((left) => {
     const box = (el) => {
@@ -757,6 +757,159 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       clean(problems, 'versions, a tool and a second request at a draft');
     });
 
+    await step('changes of the page taken off and put back at a draft in another order than they came are on the page after as that order makes them, and come off in any order; the line of undo is as it was after a draft and takes a change back out of order', async () => {
+      // three kinds, each as two changes of one part (A, then B): an attribute, an element's markup, a style
+      const KINDS = [
+        ['an attribute', [{ op: 'attr', target: 'main .teaser.wide h2', set: { title: 'A' } }], [{ op: 'attr', target: 'main .teaser.wide h2', set: { title: 'B' } }]],
+        ["an element's markup", [{ op: 'content', target: 'main .quote p', html: '<b>A</b>' }], [{ op: 'content', target: 'main .quote p', html: '<i>B</i>' }]],
+        ['a style', [{ op: 'style', css: 'main .teaser.wide h2 { font-weight: 300; }' }], [{ op: 'style', css: 'main .teaser.wide h2 { font-weight: 800; }' }]],
+      ];
+      const { p, problems, loads } = await tab();
+      await open(p, '/blocks');
+      await p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
+      // what the page is: its markup, the heading's weight, the sheets adopted, what a change marked
+      const sig = () => p.evaluate(() => {
+        const m = document.querySelector('main:not([data-sl-nx-kept])');
+        const h = document.querySelector('main .teaser.wide h2');
+        return JSON.stringify({ mains: document.querySelectorAll('main').length, html: m.innerHTML, weight: getComputedStyle(h).fontWeight, sheets: document.adoptedStyleSheets.length, marked: document.querySelectorAll('[data-sl-patch]').length, change: getComputedStyle(m).getPropertyValue('--sl-comment-change').trim() });
+      });
+      const call = (fn, arg, force) => p.evaluate(([f, a, fo]) => window.__stardustLive[f](a, fo), [fn, arg, !!force]);
+      const toDraft = async () => {
+        await blur(p);
+        await p.keyboard.press('b');
+        await settled(p, 'board', 'B did not step out');
+        await held(p, QUOTE, 'A quote.', T(8));
+        await p.evaluate((id) => window.__slBoard.select(id), QUOTE);
+        await p.locator('.sl-bd-tools button[data-t="open"]').click();
+        await atDraft(p, 'Open did not step in');
+      };
+      const toPage = async () => {
+        await blur(p);
+        await p.keyboard.press('b');
+        await settled(p, 'board', 'B did not step out of the draft');
+        await blur(p);
+        await p.keyboard.press('b');
+        await settled(p, 'full', 'B did not step in to the page');
+        await p.waitForTimeout(200);
+      };
+      const s0 = await sig();
+      const found = [];
+      for (const [kind, opsA, opsB] of KINDS) {
+        const A = { id: `pd_a_${kind.length}`, ops: opsA };
+        const B = { id: `pd_b_${kind.length}`, ops: opsB };
+        // the references, on the page with no draft: A, B, A off, A on again (A is the later one now); then B off (A's alone)
+        // (ab: as they came, B over A. ba: A over B, which is what turning them round must give, and not ab)
+        await call('applyPatch', A);
+        await call('applyPatch', B);
+        const ab = await sig();
+        await call('removePatch', A.id);
+        await call('applyPatch', A);
+        const ba = await sig();
+        await call('removePatch', B.id);
+        const a = await sig();
+        await call('removePatch', A.id);
+        if ((await sig()) !== s0 || ba === ab || a === s0 || ab === s0) {
+          found.push(`${kind}: the references are not what they should be: ${JSON.stringify({ back: (await sig()) === s0, turned: ba !== ab, a: a !== s0, ab: ab !== s0 })}`);
+          continue;
+        }
+        // 1. both come on at the page, in the order A, B; at the draft A is taken off and put back: it is the later one after
+        await call('applyPatch', A);
+        await call('applyPatch', B);
+        await toDraft();
+        const d0 = await sig();
+        await call('removePatch', A.id);
+        await call('applyPatch', A);
+        const at = await p.evaluate(() => window.__slNext.draft().off.join());
+        if ((await sig()) !== d0 || at !== `p_comment1,${B.id},${A.id}`) found.push(`${kind}: at the draft something was drawn, or what is kept is ${at}`);
+        await toPage();
+        if ((await sig()) !== ba) found.push(`${kind}: on at the page, turned round at the draft: the page is not what B then A make`);
+        // then off out of order (B, the earlier one now, first): A's alone, then as it was
+        await call('removePatch', B.id);
+        if ((await sig()) !== a) found.push(`${kind}: after the draft, B taken off first: the page is not A's alone`);
+        await call('removePatch', A.id);
+        if ((await sig()) !== s0) found.push(`${kind}: after the draft, both taken off: the page is not as it was`);
+        // 2. both arrive at the draft (A, B, A off, A on again), one of them forced
+        await toDraft();
+        await call('applyPatch', A, true);
+        await call('applyPatch', B);
+        await call('removePatch', A.id);
+        await call('applyPatch', A, true);
+        if ((await sig()) !== d0) found.push(`${kind}: changes that arrived at the draft were drawn on it`);
+        await toPage();
+        if ((await sig()) !== ba) found.push(`${kind}: arrived and turned round at the draft: the page is not what B then A make`);
+        await call('removePatch', B.id);
+        if ((await sig()) !== a) found.push(`${kind}: arrived at the draft, B taken off first: the page is not A's alone`);
+        await call('removePatch', A.id);
+        if ((await sig()) !== s0) {
+          found.push(`${kind}: arrived at the draft, both taken off: the page is not as it was`);
+          break;
+        }
+      }
+      if (found.length) throw new Error(found.join(' || '));
+      if (loads.n !== 1) throw new Error(`${loads.n - 1} loads`);
+      clean(problems, 'changes turned round at a draft');
+      // the line of undo: two changes made by asking, a draft and back, and the line is as it was; then the first change is
+      // taken back while the second is on (out of order), and put back
+      const u = await tab({ space: WRITTEN });
+      await open(u.p, '/eds');
+      await u.p.waitForFunction(() => window.__slNext?.where?.().view === 'full' && document.querySelectorAll('main .hero[data-block-status="loaded"]').length === 1, null, { timeout: T(20) });
+      const line = () => u.p.evaluate(() => window.__slNext.line());
+      const steps = async (n, r, what) => {
+        await u.p.waitForFunction(([a, b]) => {
+          const l = window.__slNext.line();
+          return l.steps.length === a && l.redo === b;
+        }, [n, r], { timeout: T(60) }).catch(async () => {
+          throw new Error(`${what}: the line is not at ${n} steps with ${r} to put back: ${JSON.stringify(await line())}`);
+        });
+        return line();
+      };
+      const ask = async (part, words) => {
+        await selectOn(u.p, true);
+        await u.p.locator(part).first().click();
+        const ta = u.p.locator('#stardust-host .nx-ask[data-at="part"] textarea');
+        await ta.waitFor({ timeout: T(10) });
+        await ta.fill(words);
+        await ta.press('Enter');
+      };
+      await ask('main .hero h1', 'Bolder');
+      await steps(1, 0, 'a first change');
+      await ask('main .cards h3', 'This one too');
+      const l0 = await steps(2, 0, 'a second change');
+      const on = () => u.p.evaluate(() => (window.__slShown?.() || []).map((x) => x.id).join());
+      const on0 = await on();
+      await blur(u.p);
+      await u.p.keyboard.press('Escape');
+      await u.p.keyboard.press('b');
+      await settled(u.p, 'board', 'B did not step out');
+      await held(u.p, CARDS, 'One', T(8)).catch(() => {});
+      await u.p.evaluate((id) => window.__slBoard.select(id), CARDS);
+      await u.p.locator('.sl-bd-tools button[data-t="open"]').click();
+      await atDraft(u.p, 'Open did not step in');
+      await u.p.waitForTimeout(400);
+      const atD = await u.p.evaluate(() => ({ line: JSON.stringify(window.__slNext.line().steps), off: window.__slNext.draft().off.length }));
+      if (atD.line !== JSON.stringify(l0.steps) || atD.off < 2) throw new Error(`the line at the draft: ${JSON.stringify(atD)}`);
+      await blur(u.p);
+      await u.p.keyboard.press('b');
+      await settled(u.p, 'board', 'B did not step out of the draft');
+      await blur(u.p);
+      await u.p.keyboard.press('b');
+      await settled(u.p, 'full', 'B did not step in to the page');
+      await u.p.waitForTimeout(400);
+      const l1 = await line();
+      if (JSON.stringify(l1.steps) !== JSON.stringify(l0.steps) || l1.redo !== 0 || (await on()) !== on0) throw new Error(`the line after the draft: ${JSON.stringify(l1)}, on: ${await on()}, before: ${JSON.stringify(l0.steps)}, ${on0}`);
+      // the first change's card takes it back while the second is on; the second stays on, and Redo puts the first back
+      const first = l0.steps[0];
+      const took = await u.p.evaluate((tid) => window.__slNext.undoCard(tid), first.tid);
+      const l2 = await steps(1, 1, 'the first change taken back out of order');
+      const on2 = await on();
+      if (!took || l2.steps[0].id !== l0.steps[1].id || on2.split(',').length !== on0.split(',').length - 1 || on2.split(',').some((id) => !on0.split(',').includes(id))) throw new Error(`after the draft, the first change taken back: ${JSON.stringify({ took, steps: l2.steps.map((x) => x.id), on: on2, before: on0 })}`);
+      await blur(u.p);
+      await u.p.keyboard.press('ControlOrMeta+Shift+z');
+      await steps(2, 0, 'the first change put back');
+      if ((await on()).split(',').sort().join() !== on0.split(',').sort().join()) throw new Error(`after Redo the changes on are ${await on()}, before ${on0}`);
+      u.problems.length = 0;
+    });
+
     await step('"Leave it" on a check\'s finding is the card\'s, at full size and with the page\'s board up: the finding is left and the board stays (two pieces had a function of one name)', async () => {
       // a finding: the fake model's change that the check after it refuses, asked at the paragraph of /eds
       const finding = async (space) => {
@@ -777,7 +930,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       const left = (p) => p.evaluate(() => {
         const S = window.__stardustLive.state;
         const t = S.threads.find((x) => x.id === S.open);
-        return { kind: window.__slNext.panel().cards.find((c) => c.open)?.kind || null, last: t?.entries.at(-1)?.kind || '', view: window.__slNext.where().view, stage: !!document.querySelector('.sl-cv-stage'), mounted: window.__slNext.move().mounted, frames: document.querySelectorAll('.sl-pv-frame').length };
+        return { kind: window.__slNext.panel().cards.find((c) => c.open)?.kind || null, last: t?.entries.at(-1)?.kind || '', view: window.__slNext.where().view, stage: !!document.querySelector('.sl-cv-stage'), mounted: window.__slNext.step().mounted, frames: document.querySelectorAll('.sl-pv-frame').length };
       });
       // at full size
       const a = await finding(PAGES);

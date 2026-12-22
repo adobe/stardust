@@ -76,9 +76,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
     if (real.length) throw new Error(`${what}: ${real.join('; ')}`);
   };
   const shot = (p, name) => p.screenshot({ path: path.join(OUT, `05b-${name}.png`) }).catch(() => {});
-  const where = (p) => p.evaluate(() => ({ ...window.__slNext.where(), move: window.__slNext.move() }));
+  const where = (p) => p.evaluate(() => ({ ...window.__slNext.where(), move: window.__slNext.step() }));
   const settled = (p, view, what) => p.waitForFunction((v) => {
-    const m = window.__slNext.move();
+    const m = window.__slNext.step();
     return !m.moving && window.__slNext.where().view === v && (v === 'full' || m.mounted);
   }, view, { timeout: T(20) }).catch(async () => {
     throw new Error(`${what}: ${JSON.stringify(await where(p).catch(() => null))}`);
@@ -811,7 +811,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       const errors = [];
       p.on('pageerror', (e) => errors.push(e.message));
       await open(p, '/blocks?sl-variants&sl-ask=Handed%20to%20the%20board');
-      await p.waitForFunction(() => window.__slNext?.move?.().mounted, null, { timeout: T(20) });
+      await p.waitForFunction(() => window.__slNext?.step?.().mounted, null, { timeout: T(20) });
       await p.keyboard.press('b');
       await p.waitForTimeout(700);
       let w = await where(p);
@@ -892,7 +892,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await rta.press('Enter');
       await r.p.locator('#stardust-host .nx-q').waitFor({ timeout: T(10) });
       await r.p.locator('#stardust-host .nx-q .nx-q-opt', { hasText: 'Step out and make it' }).click();
-      await r.p.waitForFunction(() => window.__slNext.move().mounted, null, { timeout: T(20) });
+      await r.p.waitForFunction(() => window.__slNext.step().mounted, null, { timeout: T(20) });
       await blur(r.p);
       await r.p.keyboard.press('b');
       await r.p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0 || window.__slNext.where().view === 'full', null, { timeout: T(15) });
