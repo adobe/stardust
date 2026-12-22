@@ -12,7 +12,7 @@
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
 // billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
 // with a note that runs long: REPLY_LONG); the short calls around it
-// (suggestions, tuners, the thread's memory, a version's name, the part a request names) get answers of the right shape. /demo?direct is the demo page as a page whose
+// (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
@@ -26,7 +26,15 @@ export const REPLY_LONG = '<title>Lighter hero heading</title>\n<did>Made the he
 // what the designer asked now, as the reply's request says it to the model ("Designer now says: …", its first line)
 const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   return (/^Designer now says: (.*)$/m.exec(t) || [])[1] || ''; };
-const replyTo = (req) => (saidNow(req).toLowerCase().includes(ASK_LONG) ? REPLY_LONG : REPLY);
+// A third answer, only for a request that holds the words ASK_MOVE ("…and show me on a phone", say): REPLY with one move before its note
+// (moves.mjs: the page at phone width). The server takes the move only from an overlay that says it runs moves (moves: true in the
+// reply's body); from any other the tag is dropped and the entry is REPLY's.
+export const ASK_MOVE = 'show me on a phone';
+export const REPLY_MOVE = REPLY.replace('<note>', '<move>{"move":"width","width":"phone","note":"Showed the page at phone width"}</move>\n<note>');
+const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_MOVE) ? REPLY_MOVE : REPLY; };
+// An answer to a question (answer.mjs: the guide and what is known of the site in, JSON out): it rests on one section of the guide and
+// shows one place, the versions. Asked "where …", the server opens the place at once (show.now).
+export const ANSWER = '{"about":"docs","first":"In Versions, on the toolbar.","text":"Nothing is saved until you press Save to the site.","facts":[],"sources":["g:saving"],"show":{"move":"versions"}}';
 export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
@@ -39,6 +47,7 @@ const located = (req) => { const u = [...(req?.messages || [])].reverse().find((
   return hero && !said.toLowerCase().includes(ASK_NOWHERE) ? `{"index": ${hero[1]}, "others": [], "page": false, "why": "the hero is the part named"}` : '{"index": null, "others": [], "page": false, "why": "no part fits"}'; };
 const short = (system, req) => { const s = JSON.stringify(system || '');
   if (s.includes('typed a request about one part of a web page')) return located(req);
+  if (s.includes('answering a question from the person using it')) return ANSWER;
   if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
