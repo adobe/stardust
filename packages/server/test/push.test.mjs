@@ -116,6 +116,32 @@ describe('pushed: through the API, with GitHub access only', () => {
     assert.deepEqual([k.branch, k.pr, k.version, k.via, k.examples], ['sl-design-warmer', 'https://github.com/example/demo/pull/9', 1, 'browser', ['/']]);
     p = (await as(h, ctx, 'ben', 'design/draft/prompt', { id })).body; assert.equal(p.pushed.pr, 'https://github.com/example/demo/pull/9'); assert.ok(p.prompt.includes(DEFAULT_SETUP));
   });
+  // design/draft/push/plan takes the version the caller saw (base, optional): a change made elsewhere between the caller's read of the
+  // draft and the plan does not go with the save unseen. Given and not the draft's version: 409 with the draft's version, nothing
+  // planned, so nothing written (the push writes the plan's files and reads nothing else). Not given: the plan as it was.
+  test('the plan on the draft the caller saw: a base that is not the draft\'s version is refused with the draft\'s version, nothing planned or kept', async () => {
+    const { h, ctx, id } = await setup(); const { draftStore } = await import('../src/draft.mjs'); const SAID = (n) => ({ error: `The draft has changed since you saw it: it is at version ${n}.`, version: n });
+    const none = await as(h, ctx, 'ana', 'design/draft/push/plan', { id }); const right = await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: 1 }); const nul = await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: null });
+    // with no base the plan is the one of before: its fields, no other; the right base (and none said) plans the same, byte for byte
+    assert.deepEqual([none.status, right.status, nul.status], [200, 200, 200]); assert.deepEqual(Object.keys(none.body), ['name', 'branch', 'version', 'title', 'body', 'files', 'examples']);
+    assert.equal(JSON.stringify(right.body), JSON.stringify(none.body)); assert.equal(JSON.stringify(nul.body), JSON.stringify(none.body));
+    // someone else changes the draft after this tab read it at version 1
+    await as(h, ctx, 'ben', 'design/draft/change', { id, changes: [{ token: 'color.brand', value: '#0a7d5a' }] }); const before = (await as(h, ctx, 'ana', 'design/draft', { id })).body; assert.equal(before.draft.version, 2);
+    const no = await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: 1 }); assert.equal(no.status, 409); assert.deepEqual(no.body, SAID(2), 'no file, no branch, no title: nothing a push could write');
+    assert.deepEqual((await as(h, ctx, 'ana', 'design/draft', { id })).body, before); assert.deepEqual(await draftStore(ctx).pushes('example/demo', id), []); assert.equal((await as(h, ctx, 'ana', 'design/draft/prompt', { id })).body.pushed, null);
+    for (const base of ['abc', '', 0, -1, 1, 2.5, [2], true, {}, '2.0']) { const r = await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base }); assert.equal(r.status, 409, JSON.stringify(base)); assert.deepEqual(r.body, SAID(2), JSON.stringify(base)); }
+    // the caller reads the draft, sees version 2, and saves that: the plan is of the version it names
+    const yes = (await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: 2 })).body; assert.equal(yes.version, 2); assert.match(yes.files.find((f) => f.path === 'styles/styles.css').content, /--brand-red: #0a7d5a/); assert.match(yes.body, /\(version 2\)/);
+    assert.equal(JSON.stringify((await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: '2' })).body), JSON.stringify(yes));
+    // with no base the plan takes the draft as it is now, as before (nothing is refused that was not)
+    assert.equal(JSON.stringify((await as(h, ctx, 'ana', 'design/draft/push/plan', { id })).body), JSON.stringify(yes));
+    // the refusals of before keep their place and their words: no access is said before the base is looked at
+    const ben = await as(h, ctx, 'ben', 'design/draft/push/plan', { id, base: 1 }); assert.equal(ben.status, 403); assert.match(ben.body.error, /needs push access to example\/demo/); assert.equal('version' in ben.body, false);
+    assert.deepEqual([(await as(h, ctx, 'ana', 'design/draft/push/plan', { id: 'ds_nosuchdraft', base: 1 })).status, (await as(h, ctx, 'ana', 'design/draft/push/plan', { id: 'ds_nosuchdraft', base: 1 })).body], [404, { error: 'No such draft.' }]);
+    // what was written is kept whatever the draft did since: the record of a push names the version pushed, and takes no base
+    const k = await as(h, ctx, 'ana', 'design/draft/pushed', { id, branch: 'sl-design-warmer', pr: '', version: 1, via: 'browser', base: 1 }); assert.equal(k.status, 200); assert.deepEqual([k.body.pushed.version, k.body.pushed.branch], [1, 'sl-design-warmer']);
+    assert.deepEqual(Object.keys(k.body.pushed), ['at', 'by', 'branch', 'pr', 'version', 'via', 'examples']);
+  });
   test('the setup lines a deployment\'s module names', async () => {
     const { h, ctx, id } = await setup([{ name: 'ours', promptSetup: 'Setup, once: our own lines.' }]);
     assert.match((await as(h, ctx, 'ana', 'design/draft/prompt', { id })).body.prompt, /\n\nSetup, once: our own lines\.\n\n/);

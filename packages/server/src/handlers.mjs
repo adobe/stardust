@@ -1467,9 +1467,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const keepSay = async (n, data) => { try { return await drafts.saveSay(site, id0(), n, data); } catch (er) { console.error('[say]', er?.message || er); return null; } };
     const id0 = () => String(body.id || '');
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
-    // The version the caller saw (base, optional: design/draft/restore): given and not the draft's version, nothing is written and the
-    // answer is 409 with the draft's version ({ error, version }), for the caller to read the draft and ask again. Not given (an overlay
-    // of before, today's interface), nothing is asked of it. A base is a version's number, or its digits; null is none given.
+    // The version the caller saw (base, optional: design/draft/restore and design/draft/push/plan): given and not the draft's version,
+    // nothing is written or planned and the answer is 409 with the draft's version ({ error, version }), for the caller to read the
+    // draft and ask again. Not given (an overlay of before, today's interface), nothing is asked of it. A base is a version's number,
+    // or its digits; null is none given.
     const baseOf = () => (body.base == null ? null : typeof body.base === 'number' ? body.base : typeof body.base === 'string' && /^\d{1,9}$/.test(body.base) ? Number(body.base) : NaN);
     const movedOn = (d) => { const b = baseOf(); return b === null || b === d.version ? null : { error: `The draft has changed since you saw it: it is at version ${d.version}.`, status: 409, moved: d.version }; };
     const done = (r) => (r.error ? (r.moved ? { status: 409, body: { error: r.error, version: r.moved } } : err(r.error, r.status || 400)) : null);
@@ -1534,14 +1535,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       // Pushed (push.mjs; decisions 15, 18, 23): with GitHub access to the site (the site's memory's check), the draft to a design branch: its
       // design/, the CSS it drives added to the site's stylesheets, the approved examples as design/examples/<page type>.html; written by the
       // extension's background after its card (or a deployment's server), then told here (design/draft/pushed). design/draft/prompt: the
-      // prompt for the whole-site run with the stardust skills, filled with the project's facts
+      // prompt for the whole-site run with the stardust skills, filled with the project's facts. design/draft/push/plan { id, base? }
       if (route === 'design/draft/push/plan' || route === 'design/draft/pushed' || route === 'design/draft/prompt') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404);
         const approved = (await drafts.pages(site, id)).filter((m) => m.status === 'approved' && m.type); const branch = siteBranchOf(e, `design ${d.name}`)?.branch;
         if (route === 'design/draft/prompt') { let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
           const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
           return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last?.branch || branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
         const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : noAccessText(access, 'Pushing a design system'), 403);
-        if (route === 'design/draft/push/plan') { const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
+        // (base: the plan is of the version the caller saw, or none is made; the push writes the plan's files and reads nothing else, so
+        // what is written is that version. The record of a push, design/draft/pushed, takes no base: what was written is kept)
+        if (route === 'design/draft/push/plan') { const no = movedOn(d); if (no) return done(no); const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
           return ok({ name: d.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
         const pr = String(body.pr || ''); if (String(body.branch || '') !== branch || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
         const v = { at: now(), by, branch: body.branch, pr: pr || null, version: Number(body.version) || d.version, via: body.via === 'browser' ? 'browser' : 'server', examples: approved.map((m) => m.path) }; await drafts.savePush(site, id, v);
