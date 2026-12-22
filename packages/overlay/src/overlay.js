@@ -2361,7 +2361,7 @@
   // Pushed (core push.mjs, docs/REDESIGN.md): with GitHub access to the site, the draft to its design branch, with the approved examples and a
   // pull request: the extension's background writes it once the person says yes in its card (else the server's deployment, with the token the
   // extension gives it); then the server keeps the push. Answers { branch, pr, left } or { error }, or { cancelled } when the card said no
-  async function dsPush(id) { const plan = await api('design/draft/push/plan', { id }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error };
+  async function dsPush(id, base) { const plan = await api('design/draft/push/plan', { id, ...(NEXT && Number.isInteger(base) ? { base } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error, ...(NEXT && Number.isInteger(plan.version) ? { version: plan.version } : {}) };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
     const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
     if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
@@ -9669,25 +9669,48 @@ ${FD_CSS}
   //   b moved or restyled so that it lies under the pointer before the person presses;
   //   b, or what b stands for, rewritten by a listener of the page's that runs before Stardust's.
   // It is not a wall against a page's script, which can ask the server itself (the add-ons' kit hands it the routes).
+  // o, for the pieces whose controls ask more or other than a click:
+  //   o.own: b must be in Stardust's own shadow root (a control of the panel's faces);
+  //   o.event: e may be another event of the browser's own than a click (a pointer down that chooses, a tick's change, typed
+  //   words' input, a key): it has no start to match, so it is held to the rest of the rule: the browser's own, still being
+  //   handed around, aimed at b or at what is in it, b in the document, no label for b, a pointer inside b's box, a key on
+  //   the control that holds the focus;
+  //   o.past: the test is asked after the control may have been drawn again (an answer of a question is picked a moment
+  //   after its click, the card redrawn): b need not be in the document any more and its box is not measured. The two
+  //   paths are the proof: the start's and the click's both hold b.
+  // A control of Stardust's own tree takes no event aimed outside that tree.
   // True marks the start as used by that click. It reads no flag and no timer
-  function nxPressed(b, e) {
+  function nxPressed(b, e, o) {
     const P = NX.press;
+    const opt = o || {};
     let click = e || null;
     if (!click) {
       for (let i = P.clicks.length - 1; i >= 0 && !click; i -= 1) {
         if (P.clicks[i].eventPhase !== 0) click = P.clicks[i];
       }
     }
-    if (!b || !click || click.isTrusted !== true || click.type !== 'click' || click.eventPhase === 0 || typeof click.composedPath !== 'function') return false;
-    if (!click.composedPath().includes(b)) return false;
+    if (!b || (!opt.past && !b.isConnected) || !click || click.isTrusted !== true || click.eventPhase === 0 || typeof click.composedPath !== 'function') return false;
+    const path = click.composedPath();
+    const aim = path[0];
+    if (!aim || !path.includes(b) || !(aim === b || b.contains(aim))) return false;
     if (b.labels && b.labels.length) return false;
+    const tree = b.getRootNode();
+    if (opt.own && tree !== root) return false;
+    if (tree === root && aim.getRootNode() !== root) return false;
+    const r = b.getBoundingClientRect();
+    const inside = (x, y) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1;
+    if (click.type !== 'click') {
+      if (!opt.event) return false;
+      /* (another event than a click: a pointer's is inside b's box; a key's is on the control that holds the focus) */
+      if (/^(pointer|mouse)/.test(click.type)) return inside(click.clientX, click.clientY);
+      if (/^key/.test(click.type)) return nxPressFocus() === b;
+      return true;
+    }
     const s = P.start;
     if (!s || !s.path.includes(b) || (s.click && s.click !== click)) return false;
     if (s.kind === 'pointer') {
-      const r = b.getBoundingClientRect();
-      const inside = (x, y) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1;
-      if (!inside(s.x, s.y) || !inside(click.clientX, click.clientY)) return false;
-    } else if (nxPressFocus() !== b) return false;
+      if (!opt.past && (!inside(s.x, s.y) || !inside(click.clientX, click.clientY))) return false;
+    } else if (!opt.past && nxPressFocus() !== b) return false;
     s.click = click;
     return true;
   }
@@ -19398,15 +19421,9 @@ ${FD_CSS}
   // none; a pointer's click outside the control's own box is none. Nothing is kept of the event. (The root is open: a script
   // that moves the real control under the pointer is not held)
   function nxSgOwn(e, b) {
-    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !b || !b.isConnected) return false;
-    const path = e.composedPath();
-    if (!path.includes(b) || !b.contains(path[0]) || b.getRootNode() !== root) return false;
-    if (b.labels && b.labels.length) return false;
-    if (e.type === 'click' && e.detail > 0) {
-      const r = b.getBoundingClientRect();
-      if (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1) return false;
-    }
-    return true;
+    /* (the one test of a press of the new interface, nxPressed: a click started on the control and ended on it; a tick's
+       change and typed words' input are held to the rest of its rule; the control is in Stardust's own tree) */
+    return nxPressed(b, e, { own: true, event: true });
   }
   // a press, a tick or words that are not the person's own: nothing is taken, and the face is drawn again as Stardust holds
   // it (a tick or words a script put on screen leave)
@@ -26385,7 +26402,8 @@ ${FD_CSS}
   // event itself is the proof, and it is one only while it is the event in hand. id: the answer; n: its place, from 1
   function nxOwnPress(e, id, n) {
     if (!e || e.isTrusted !== true || e.eventPhase === 0) return false;
-    if (e.type === 'click') return e.composedPath().some((x) => x?.classList?.contains?.('nx-q-opt') && x.dataset.o === id);
+    /* (a click: the one test of a press of the new interface, on that answer's own control) */
+    if (e.type === 'click') return nxPressed(e.composedPath().find((x) => x?.classList?.contains?.('nx-q-opt') && x.dataset.o === id) || null, e, { past: true });
     if (e.type === 'keydown') return e.key === String(n) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey;
     return false;
   }
@@ -26568,15 +26586,9 @@ ${FD_CSS}
   // control through a label (a label names it, or holds it) is none; a pointer's click outside the control's box is none.
   // Nothing is kept of the event. (The root is open: a script that moves the real control under the pointer is not held)
   function nxSsOwn(e, b) {
-    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !b || !b.isConnected) return false;
-    const path = e.composedPath();
-    if (!path.includes(b) || !b.contains(path[0]) || b.getRootNode() !== root) return false;
-    if (b.labels && b.labels.length) return false;
-    if (e.type === 'click' && e.detail > 0) {
-      const r = b.getBoundingClientRect();
-      if (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1) return false;
-    }
-    return true;
+    /* (the one test of a press of the new interface, nxPressed: a click started on the control and ended on it; a tick's
+       change and typed words' input are held to the rest of its rule; the control is in Stardust's own tree) */
+    return nxPressed(b, e, { own: true, event: true });
   }
   // the face is on screen: turned on, and the panel open (a declaration: the toolbar asks before this section has run)
   function nxSsShown() {
@@ -29206,6 +29218,10 @@ ${FD_CSS}
   const nxRollHere = () => NEXT && CV.on && !!nxSysId() && !!RP.d && !forwardedOut;
   // the site as found: there is no draft, so nothing to roll out or save, and nothing here starts one
   const nxRollFound = () => NEXT && CV.on && CV.system === 'site' && !forwardedOut;
+  // The Redesign view (the designs piece's: nxRdOn): there one card speaks for a design, the designs piece's own. This
+  // card is not drawn there; a save asked for there says its result beside the toolbar, and a roll-out is asked for on
+  // the design's own board
+  const nxRollView2 = () => nxRdOn();
   const nxRollId = () => `design:${nxSysId() || 'site'}`;
   // a note beside the control that was pressed (the versions card's layer); with no control, over the toolbar
   const nxRollSay = (el, words) => (el ? nxNoteAt(el, words) : nxNote(null, words));
@@ -30165,6 +30181,17 @@ ${FD_CSS}
     if (!paths.length) return false;
     return !!nxRollStart(paths, { el: o.el, whole: true });
   }
+  // The way forward of a design on the Redesign view (the designs piece's seam 'design:way'): "See it on the page types",
+  // the designs piece's own words, since the press rolls nothing out: it is the person's own press on that button
+  // (nxPressed), and it goes to the design's own board with this card open. The card says there how many calls a roll-out
+  // makes, and the press that starts one is made there, under those words
+  async function nxRollFromView(id, e, b) {
+    if (!nxPressed(b, e)) return false;
+    const ok = await nxDesignOpen(id);
+    if (!ok || forwardedOut || nxSysId() !== id) return false;
+    nxRollShow();
+    return true;
+  }
   // sysMigrate's part ("Redraw its page in this design" on a page type's toolbar; a page shown in this design from the
   // navigator; today's hook for tests): one page redrawn, said in its row of the design's card. It wants a person's own
   // press (nxPressed): o.press and o.el, the click and its control; with none given, the press on the frame's tool that
@@ -30259,14 +30286,18 @@ ${FD_CSS}
   // was saved is what the push itself says it wrote (its version, its examples), never what was read before: when that
   // is not the version this board shows, the card says so first and offers to show it. Not confirmed, and not saved (the
   // server's words, under the button), each end the work and say which. A promise of { saved, branch, pr, version },
-  // { cancelled } or { error }; null when it did not start
+  // { cancelled } or { error } (with `version` when the server refused the plan because the design moved on); null when
+  // it did not start. On the Redesign view the board holds the design but this piece's card is not drawn: the save is
+  // made the same way (the hold, the base), and what came of it is said on the toolbar's line or beside it
   async function nxSysSaveRun(id, o = {}) {
     const Y = NX.sys;
     const R = Y.roll;
     const P = Y.prompt;
     const el = o.el || null;
     if (!id || forwardedOut) return null;
-    const here = nxRollHere() && nxSysId() === id;
+    /* (holds: the board holds that design; here: and this piece's card speaks for it, which it does not on the Redesign view) */
+    const holds = nxRollHere() && nxSysId() === id;
+    const here = holds && !nxRollView2();
     if (P.save) {
       nxRollSay(el, 'The design is being saved.');
       return null;
@@ -30284,9 +30315,9 @@ ${FD_CSS}
       return null;
     }
     const name = (here ? RP.d.name : '') || 'The design';
-    const job = { id, now: 'Getting the design ready…', busy: here };
+    const job = { id, now: 'Getting the design ready…', busy: holds };
     P.save = job;
-    if (here) Y.busy = true;
+    if (holds) Y.busy = true;
     let r = null;
     let board = 0;
     try {
@@ -30302,14 +30333,15 @@ ${FD_CSS}
           }
           return null;
         }
-        board = Number(RP.d.version) || 0;
       }
+      if (holds) board = Number(RP.d.version) || 0;
       /* (with the extension the save card waits for the person's yes: no time of ours ends that) */
       if (!BR) job.timer = setTimeout(() => {
         if (P.save === job) nxRollUnwait(true);
       }, R.patience);
       try {
-        r = await dsPush(id);
+        /* (the plan is asked for with the version this board shows: the server plans no other, and says which it holds) */
+        r = await dsPush(id, board || undefined);
       } catch (e) {
         r = { error: String(e?.message || e) };
       }
@@ -30325,11 +30357,17 @@ ${FD_CSS}
     }
     if (forwardedOut) return null;
     const mine = here && nxRollHere() && P.draft === id && nxSysId() === id;
+    const moved = !!r && !!r.error && Number.isInteger(r.version);
     let out = null;
     let said = null;
     if (r?.cancelled) {
       said = { kind: 'declined', words: 'The save was not confirmed: nothing was written.' };
       out = { cancelled: true };
+    } else if (moved && r.version > board) {
+      /* (the server planned nothing: the design is at another version than the one this board shows) */
+      if (mine) R.stale = { to: r.version };
+      else said = { kind: 'failed', words: `Not saved. The design moved on: it is at version ${r.version}. Open its board to see it, then save.` };
+      out = { error: nxSysOne(r.error, 400), version: r.version };
     } else if (!r || r.error || !r.branch) {
       const why = nxSysOne(r?.error || 'no answer', 400);
       said = { kind: 'failed', words: `Not saved. ${nxRollDot(why)}` };
@@ -30506,8 +30544,8 @@ ${FD_CSS}
     nxOn('list', (list) => {
       const B = NX.bd;
       const R = NX.sys.roll;
-      const here = nxRollHere();
-      const found = !here && nxRollFound();
+      const here = nxRollHere() && !nxRollView2();
+      const found = !here && nxRollFound() && !nxRollView2();
       const id = here || found ? nxRollId() : '';
       /* (the card open as found stays open when the first change starts the draft) */
       if (here && B.open === 'design:site') B.open = id;
@@ -30523,6 +30561,8 @@ ${FD_CSS}
       list.unshift({ id, design: true, createdAt: NX_ROLL_FIRST });
     });
     nxOn('card', (t) => (t.design ? nxRollCard(t) : undefined));
+    // the designs piece's seam: the way forward of a design on the Redesign view
+    nxOn('design:way', (x) => ({ words: 'See it on the page types', run: (e, b) => nxRollFromView(x.id, e, b) }));
     // every draw: what the card drew of the board
     nxOn('drawn', () => {
       NX.sys.roll.key = nxRollKey();
@@ -30970,17 +31010,9 @@ ${FD_CSS}
   // pointer, landed inside the control's box; a key's press is the focused control's. A control of Stardust's own tree takes
   // no event aimed outside it
   function nxRdPress(e, b) {
-    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !b || !b.isConnected) return false;
-    if (b.labels && b.labels.length) return false;
-    const path = e.composedPath();
-    const t = path[0];
-    if (!t || !path.includes(b) || !(t === b || b.contains(t))) return false;
-    const own = b.getRootNode();
-    if (own === root && t.getRootNode() !== root) return false;
-    const r = b.getBoundingClientRect();
-    const at = typeof e.clientX === 'number' && (e.detail > 0 || e.clientX !== 0 || e.clientY !== 0 || /^pointer|^mouse/.test(e.type));
-    if (at) return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    return own.activeElement === b;
+    /* (the one test of a press of the new interface, nxPressed: a click started on the control and ended on it; the pointer
+       down that chooses a frame and a key are held to the rest of its rule) */
+    return nxPressed(b, e, { event: true });
   }
   // Before an act writes a design: the designs are read, and the act goes on only when the design is still what the screen
   // shows (its name, its version). Else the list is drawn as it is now and `say` is told why nothing was done

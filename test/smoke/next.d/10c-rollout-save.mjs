@@ -652,22 +652,32 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       clean(a.problems, 'problems');
     });
 
-    await step('a change that lands while a design is saved: the save holds requests off from its read to its answer, and the card says the version that was written, first, with the way to show it', async () => {
+    await step('a change that lands while a design is saved: the save holds requests off from its read to its answer, the plan is asked for with the version the card shows, and a plan the server refuses saves nothing and says the design moved on; a save that was let go is not forgotten', async () => {
       const idB = await draft('Moved while saved', THREE);
       const b = await tab();
       await board(b.p, idB);
       await openCard(b.p);
-      const gate = { go: null, held: false };
+      const gate = { go: null, held: false, done: false };
       let pushed = null;
+      // the plan, as the server answers it now that it takes a base: of that version, or a refusal that says which version
+      // the design is at, with nothing planned (this server has no repository: the answer is made here, by the same rule)
+      const planned = async (body) => {
+        const now = (await post('design/draft', { id: idB })).draft.version;
+        if (body.base !== now) return { status: 409, body: { error: `The draft has changed since you saw it: it is at version ${now}.`, version: now } };
+        return { body: { ...plan(idB, now, []), files: [{ path: 'design/DESIGN.md', content: `# A deeper red, version ${now}` }] } };
+      };
       b.rule = async (route, body) => {
         if (route === 'design/draft/push/plan') {
-          // (someone else's change lands after the design was read and before the plan is made: the plan is of version 3)
-          await post('design/draft/change', { id: idB, note: 'someone else', changes: [{ token: 'color.other', value: '#123456', type: 'color' }] });
-          gate.held = true;
-          await new Promise((ok) => {
-            gate.go = ok;
-          });
-          return { body: { ...plan(idB, 3, []), files: [{ path: 'design/DESIGN.md', content: '# A deeper red, version 3' }] } };
+          if (!gate.done) {
+            // (someone else's change lands after the design was read and before the plan is asked for: the design is at 3)
+            gate.done = true;
+            await post('design/draft/change', { id: idB, note: 'someone else', changes: [{ token: 'color.other', value: '#123456', type: 'color' }] });
+            gate.held = true;
+            await new Promise((ok) => {
+              gate.go = ok;
+            });
+          }
+          return planned(body);
         }
         if (route === 'pages/design') return { body: { branch: BRANCH, pr: PR, left: [] } };
         if (route === 'design/draft/pushed') {
@@ -677,44 +687,49 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
         if (route === 'design/draft/prompt' && pushed) return { body: { ...(await post('design/draft/prompt', { id: idB })), pushed } };
         return null;
       };
-      const before = (await card(b.p)).plan.at(-1);
       await press(b.p, 'save');
       await until(b.p, () => !!window.__slNext.system().design.saving, null, 'the save did not start');
-      await b.p.waitForFunction(() => true);
       for (let i = 0; i < 200 && !gate.held; i += 1) await b.p.evaluate(() => new Promise((ok) => { requestAnimationFrame(ok); }));
       // while it is being saved, a request on the design is held off
       const mid = await sys(b.p);
       if (!gate.held || !mid.busy || !mid.design.saving) throw new Error(`while it is being saved: ${j({ held: gate.held, busy: mid.busy, saving: mid.design.saving })}`);
       gate.go();
-      await until(b.p, () => !window.__slNext.system().design.saving && !!window.__slNext.system().design.saved, null, 'the save did not end');
+      await until(b.p, () => !window.__slNext.system().design.saving && window.__slNext.system().design.stale === 3, null, 'the plan\'s refusal did not end the save as a design that moved on');
       await until(b.p, () => !window.__slNext.system().busy, null, 'the save did not let requests in again');
+      await settle(b);
       let s = await sys(b.p);
       let c = await card(b.p);
-      const write = of(b.sent, 'pages/design').at(-1).body;
-      if (write.version !== 3 || s.design.saved.version !== 3 || s.design.saved.same || s.version !== 2) throw new Error(`what was written, and what the card holds as saved: ${j({ written: write.version, saved: s.design.saved, board: s.version, before })}`);
-      if (c.faults[0] !== 'Saved at version 3, newer than this board shows (version 2): a change made elsewhere went with it.' || s.design.stale !== 3 || !c.buttons.includes('Show version 3*') || /^Saved/.test(s.state) || !/saved at a newer version/.test(s.state)) throw new Error(`what the card says of a save that took a newer version: ${j({ faults: c.faults, stale: s.design.stale, buttons: c.buttons, state: s.state, saved: c.saved })}`);
-      await shot(b.p, '13-saved-newer');
-      // the same after the server's record is read again; then the newest shown: saved, as it stands
+      // the plan was asked for with the version the card showed; the server planned nothing, and nothing was written
+      const asked1 = of(b.sent, 'design/draft/push/plan').at(-1).body;
+      if (asked1.base !== 2 || of(b.sent, 'pages/design').length || of(b.sent, 'design/draft/pushed').length || s.design.saved) throw new Error(`a plan refused because the design moved on: ${j({ base: asked1.base, writes: of(b.sent, 'pages/design').length, saved: s.design.saved })}`);
+      if (c.faults[0] !== 'The design moved on: it is at version 3, and this board shows version 2. Nothing is rolled out or saved from an older version.' || c.buttons.join('|') !== 'Show version 3*' || /^Saved/.test(s.state) || c.note) throw new Error(`what the card says when the plan is refused: ${j({ faults: c.faults, buttons: c.buttons, state: s.state, note: c.note })}`);
+      await shot(b.p, '13-plan-refused');
+      // the newest shown, then saved: version 3 is what is written, with that base
       await press(b.p, 'catch');
       await until(b.p, () => window.__slNext.system().version === 3 && !window.__slNext.system().design.stale, null, '"Show version 3" did not show it');
+      await press(b.p, 'save');
+      await until(b.p, () => window.__slNext.system().design.saved?.same === true && !window.__slNext.system().design.saving, null, 'the newest version was not saved');
+      await settle(b);
       s = await sys(b.p);
       c = await card(b.p);
-      if (!/^Saved · for the developers to review/.test(s.state) || c.saved !== 'Saved for the developers' || c.faults.length) throw new Error(`with the newest shown: ${j({ state: s.state, saved: c.saved, faults: c.faults })}`);
+      const write = of(b.sent, 'pages/design').at(-1).body;
+      if (write.version !== 3 || of(b.sent, 'design/draft/push/plan').at(-1).body.base !== 3 || !/^Saved · for the developers to review/.test(s.state) || c.saved !== 'Saved for the developers' || c.faults.length) throw new Error(`with the newest shown and saved: ${j({ written: write.version, state: s.state, saved: c.saved, faults: c.faults })}`);
       // A save that gets no answer: "Stop waiting" stops the waiting, not the save. The design takes requests again, the card
       // says a save is still on its way, and no other save starts until its answer comes. Then a change is made (version 4):
       // the save let go lands with the version it planned, the card says what it wrote, and the next save takes the newest:
       // the last thing written for the developers is the newest version
-      const wait = { go: null, held: false, v: 3 };
+      const wait = { go: null, held: false };
       b.rule = async (route, body) => {
         if (route === 'design/draft/push/plan') {
-          const v = wait.v;
+          /* (the plan is made when it is asked for; the first one's answer is held on its way back) */
+          const answer = await planned(body);
           if (!wait.held) {
             wait.held = true;
             await new Promise((ok) => {
               wait.go = ok;
             });
           }
-          return { body: { ...plan(idB, v, []), files: [{ path: 'design/DESIGN.md', content: `# A deeper red, version ${v}` }] } };
+          return answer;
         }
         if (route === 'pages/design') return { body: { branch: BRANCH, pr: PR, left: [] } };
         if (route === 'design/draft/pushed') return { body: { pushed: { at: new Date().toISOString(), by: 'Sam', branch: BRANCH, pr: PR, version: body.version, via: 'server', examples: [] } } };
@@ -735,7 +750,6 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (s.design.said?.kind !== 'unknown' || !s.design.left || c.note !== 'The save has not answered. A save is still on its way: it may yet land. This card says what it wrote when its answer comes.' || c.buttons.some((x) => /^Save for/.test(x))) throw new Error(`after "Stop waiting": ${j({ said: s.design.said, left: s.design.left, note: c.note, buttons: c.buttons })}`);
       // someone changes the design meanwhile; a save asked for by code starts nothing, and no button offers one
       await post('design/draft/change', { id: idB, note: 'someone else, again', changes: [{ token: 'color.third', value: '#654321', type: 'color' }] });
-      wait.v = 4;
       await settle(b);
       if (of(b.sent, 'design/draft/push/plan').length !== p0 + 1 || of(b.sent, 'pages/design').length !== w0) throw new Error(`while a save is on its way: ${j({ plans: of(b.sent, 'design/draft/push/plan').length - p0, writes: of(b.sent, 'pages/design').length - w0 })}`);
       // its answer comes: it wrote version 3, and the card says so; Save is offered again
@@ -1044,6 +1058,10 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       const dlg = await host(off.p)('.npdlg').textContent();
       if (push !== 'Push it to a design branch' || !(await seen()).some((x) => x === 'Getting the design system ready to push…') || !dlg.includes('A deeper red: pushed to sl-design-a-deeper-red with its approved example, with a pull request for the site\'s code owner. The prompt for the whole site is below.')) throw new Error(`today's push: ${j({ push, toasts: await seen(), dlg: dlg.slice(0, 400) })}`);
       const sentOff = { plan: of(off.sent, 'design/draft/push/plan').at(-1).body, write: of(off.sent, 'pages/design').at(-1).body, told: of(off.sent, 'design/draft/pushed').at(-1).body };
+      // (with the switch on the plan is asked for with the version the card shows, `base`; with it off it has none: today's bytes)
+      if (kept.plan.base !== 2 || 'base' in sentOff.plan) throw new Error(`the plan's base: ${j({ on: kept.plan.base, off: sentOff.plan.base })}`);
+      const { base: _b, ...planOn } = kept.plan;
+      kept.plan = planOn;
       for (const k of ['plan', 'write', 'told']) {
         if (own(sentOff[k]) !== own(kept[k])) throw new Error(`the push's ${k} is not the same with the switch on and off: ${j({ off: own(sentOff[k]).slice(0, 400), on: own(kept[k]).slice(0, 400) })}`);
       }
