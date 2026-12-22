@@ -558,8 +558,11 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
     const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
-    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
-      proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
+    // (the reply in parts: a page's change keeps its note to 20 words in whole sentences, with the count it ran to; a change on a page and a
+    // block placed on it carry what was done in a few words, when the model said it)
+    const nt = noteOf(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, { kind: kind === 'page' ? 'page' : 'made' }); const did = kind === 'page' || kind === 'place' ? didOf(args.did) : '';
+    const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(),
+      proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}), ...(did ? { did } : {}), ...(nt.over ? { over: nt.over } : {}) };
     // lineage (elements.mjs): each made element names itself (node) and the element it was made from (from): the node selected on the board
     // when it was asked, else the block of a look, else the page a handed-over block was asked from (a new block made on its own board has none);
     // a block keeps the lineage it was first made with through its revisions, and a look of it its own
@@ -2016,6 +2019,16 @@ async function reply(ctx, page, body) {
 // at most n words, cut at the end of a sentence (a cut mid-sentence reads as broken); one long sentence is cut by words
 const sentences = (t, n) => { const parts = String(t).trim().split(/(?<=[.!?])\s+/); let out = '';
   for (const p of parts) { const next = out ? `${out} ${p}` : p; if (next.trim().split(/\s+/).length > n) break; out = next; } return out.trim() || words(t, n); };
+// The reply in parts (the card's answer: a few bold words, the measured values, the note). The note of a page's change with no references is
+// held to the prompt's own 20 words, in whole sentences (one long sentence is cut by words); `over` is the count the model wrote, only when
+// the note was cut. Every other note keeps its cap: 45 words with references, 45 for what the engine makes besides (kind 'made': a look, a
+// block, a block placed on the page), 30 for the one call's other notes (kind 'answer': words with no change, a look, a prepared answer).
+export const noteOf = (note, { refs = 0, kind = 'page' } = {}) => { const t = String(note ?? '').trim().split(/\s+/).join(' ');
+  if (refs || kind !== 'page') return { text: words(t, refs || kind === 'made' ? 45 : 30) };
+  const n = t ? t.split(' ').length : 0; return n > 20 ? { text: sentences(t, 20), over: n } : { text: t }; };
+// what was done, in a few words (the model's `did`, the card's bold first words): one line, its closing full stop gone, 60 characters at most;
+// '' when the model wrote none
+export const didOf = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().replace(/[.…]+$/, '').trim().slice(0, 60).trim() : '');
 // OpTel answers in the thread: its tools reach this page's read and the whole site's last 30 days.
 async function* optelReply(ctx, page, body, t, threads, text, src) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
@@ -2073,12 +2086,17 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   // the canvas of a new block (use cases 2 and 3): only on the engine
   if (body.reach?.newBlock && typeof body.reach.newBlock === 'object') { if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('A new block needs Stardust\'s engine, which is off on this server.', 409); return blockReply(ctx, page, body, t, text, { dsP }); }
   if (canvas && ctx.engine && !refs.length && !repair && ctx.env?.SL_ENGINE !== 'off') return engineReply(ctx, page, body, t, text, { reach, canvas, own, looks, dsP });
-  const finish = async (note, patch, extra = {}, more = {}) => { const e = { id: mkId('e'), author: 'stardust', text: words(note || 'Done.', refs.length ? 45 : 30), at: now(), ...more };
+  // (the reply in parts: a change on a page, asked with no references, keeps its note to 20 words in whole sentences, with the count it ran to
+  // (`over`), and carries what was done in a few words (`did`, in `more`) when the model said it; `kind` 'answer' for the notes that keep
+  // today's cap: words with no change, a new look, a change on a block's board, a prepared answer)
+  const finish = async (note, patch, extra = {}, { did: didSaid, ...more } = {}, kind = patch?.ops && !extra.prepared && !canvas ? 'page' : 'answer') => { const nt = noteOf(note || 'Done.', { refs: refs.length, kind });
+    const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...more };
     if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra };
+      { const did = didOf(didSaid); if (did) e.did = did; if (nt.over) e.over = nt.over; }
       if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) };
       const lk = e.proposal.reach?.level === 'variant' && e.proposal.reach.look; if (lk) { const node = `look:${e.proposal.reach.block}:${lk.class}`; Object.assign(e, { node, from: keepFrom(threads, node, lineage(body.from, { look: e.proposal.reach })) }); } } // lineage (elements.mjs)
     // a repair takes the first answer's place (the first change is already off the page)
-    if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
+    if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; delete was.did; delete was.values; delete was.over; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
     t.entries.push(e); if (e.proposal) await takeOver(e.proposal); await saveThreads(ctx, pid, threads); await forSite(e, null); return { type: 'result', entry: e, thread: t }; };
   const free = !refs.length && !repair; // a plain request: prepared answers may serve it
 
@@ -2129,7 +2147,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
         mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body) };
       if ((yield* engineStream(ctx, pid, t, text, { kind: 'page', doc: { ...doc, kind: 'page' }, input: piInput(user), target, fallback: true })) !== 'fallback') return; }
     try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user: single() })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} (from cache ${ev.usage?.cache_read_input_tokens || 0}, kept ${ev.usage?.cache_creation_input_tokens || 0}) · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
-      const { title, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
+      const { title, did, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
       // the thread's name in its card's header (as AWT's request title): the latest answer's
       if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; }
       // New looks (at the "new" reach, or asked for on a block's canvas): each <look> with its patch is a change of its own, a variant of its
@@ -2139,14 +2157,14 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
         const base = { level: 'new', block: reach?.level === 'new' ? reach.block : canvas, classes: own }; const taken = [...looks]; const ok = [];
         for (const f of fresh.slice(0, 6)) { const p = f.patch?.error ? f.patch : newLook(base, f.patch || {}, f.class ? { class: f.class, note: f.note } : null, title, taken); if (p.error) { yield { type: 'error', message: p.error }; continue; } taken.push(p.look.class); ok.push({ p, note: f.note }); }
         if (!ok.length) { yield await finish(note || out.slice(0, 200), null); return; }
-        let last = null; for (const [i, x] of ok.entries()) { reach = x.p.look.reach; t.reach = reach; last = await finish(i === 0 ? note || x.note : `${x.p.look.class}: ${x.note || 'a new look'}`, x.p, {}, i === ok.length - 1 && sug.length ? { suggest: sug } : {}); yield last; }
+        let last = null; for (const [i, x] of ok.entries()) { reach = x.p.look.reach; t.reach = reach; last = await finish(i === 0 ? note || x.note : `${x.p.look.class}: ${x.note || 'a new look'}`, x.p, {}, { ...(i === ok.length - 1 && sug.length ? { suggest: sug } : {}), ...(i === 0 ? { did } : {}) }, 'answer'); yield last; }
         console.log(`[reply] ${page.id} new look${ok.length === 1 ? '' : 's'} of ${base.block}: ${ok.map((x) => x.p.look.class).join(', ')}`);
         const tn = await tunerStep(ctx, pid, t, threads, last.entry, { text, target, reach }); if (tn) yield tn; return; }
       if (patch?.error) yield { type: 'error', message: patch.error };
       const took = patch && !patch.error ? [...new Set(String(replaces || '').match(/\bc\d+\b/g) || [])].map((l) => mine.find((m) => m.label === l)?.id).filter(Boolean) : []; if (took.length) console.log(`[reply] ${page.id} takes the place of ${took.join(', ')}`);
       // the answer cut off by its token cap (thinking took the room): the designer learns that, not "Done."
       const cut = stop === 'max_tokens' && !patch; if (cut) yield { type: 'error', message: 'The answer ran out of room before a change.' };
-      const res = await finish(cut ? 'Ran out of room before a change; ask again.' : note || out.slice(0, 200), patch && !patch.error ? patch : null, took.length ? { replaces: took } : {}, sug.length && !cut ? { suggest: sug } : {}); yield res;
+      const res = await finish(cut ? 'Ran out of room before a change; ask again.' : note || out.slice(0, 200), patch && !patch.error ? patch : null, took.length ? { replaces: took } : {}, { ...(sug.length && !cut ? { suggest: sug } : {}), did }); yield res;
       // tuners (TUNERS.md): a late event after the answer, so the designer reads the answer while the tuners are decided
       if (!cut) { const tn = await tunerStep(ctx, pid, t, threads, res.entry, { text, target, reach }); if (tn) yield tn; }
     } catch (e) { console.error('[reply]', t.id, e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; } })() };
