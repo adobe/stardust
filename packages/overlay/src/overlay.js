@@ -3036,7 +3036,7 @@
     const named = refs.length ? 'stardust' : (text.match(/@(optel|stardust)\b/i) || [])[1]?.toLowerCase() || null;
     const routed = named ? Promise.resolve(named) : api('route', { threadId: t.id, text }).then((r) => r.agent || null).catch(() => null);
     const mine = { id: `e_${Date.now()}`, author: 'designer', text, at: new Date().toISOString(), refs: refs.map((id) => { const b = S.board.find((r) => r.id === id); const f = S.files?.[id]; return b ? { id, label: b.label, host: refHost(b), thumb: b.thumb } : f ? { id, label: f.label, host: '', thumb: f.thumb, file: f.mime } : null; }).filter(Boolean) };
-    t.entries.push(mine); fresh(mine.id); S.working[t.id] = { thinking: '', agent: named }; S.scroll[t.id] = 1e6; (S.stuck = S.stuck || {})[t.id] = true; if (NEXT) for (const fn of NXS['reply:sent'] || []) fn(t, mine, opts); render();
+    t.entries.push(mine); fresh(mine.id); S.working[t.id] = { thinking: '', agent: named }; S.scroll[t.id] = 1e6; (S.stuck = S.stuck || {})[t.id] = true; if (NEXT) nxEach('reply:sent', t, mine, opts); render();
     // on the board: the node it is asked from (its lineage, kept by the server), and for a generation a skeleton under it at once
     const bdFrom = CV.on ? bdNodeOf(t) : null; const bdFromId = bdFrom && /^(block|look):/.test(bdFrom) && bdFrom !== 'block:new' ? bdFrom : null; const bdFromCls = bdFromId ? bdClsOf(bdNode(bdFromId)) : [];
     if (CV.on && bdFrom && !opts.review && (BD_GEN.test(text) || (CV.fresh && !CV.b))) { const fromMade = bdFromId ? bdNode(bdFromId)?.made || null : null; BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text, n: bdCountOf(text), before: new Set(bdMades().keys()), ...(fromMade && fromMade !== CV.id ? { made: fromMade, looks: new Set((cvMadeOf(fromMade)?.block.contract?.looks || []).map((l) => l.class || l.name)) } : {}) }); bdRender(); }
@@ -3045,7 +3045,7 @@
     routed.then((a) => { if (a && !forwardedOut) setAgent(t, a); });
     const agent = await routed; if (forwardedOut) { delete S.working[t.id]; return; }
     // OpTel's tool steps replace the thinking line, each fading in
-    const line = (s, step) => { S.working[t.id].thinking = s; if (NEXT) for (const fn of NXS['reply:line'] || []) fn(t, s, step); const th = cardNodes.get(t.id)?.el.querySelector('.thinking, .tnw .lbl, .nx-live'); if (!th) return; follow(t, th, () => { th.textContent = s; }); if (step) { th.classList.remove('step'); void th.offsetWidth; th.classList.add('step'); } };
+    const line = (s, step) => { S.working[t.id].thinking = s; if (NEXT) nxEach('reply:line', t, s, step); const th = cardNodes.get(t.id)?.el.querySelector('.thinking, .tnw .lbl, .nx-live'); if (!th) return; follow(t, th, () => { th.textContent = s; }); if (step) { th.classList.remove('step'); void th.offsetWidth; th.classList.add('step'); } };
     // the page map with the neighbours' CSS (a section the designer's words point at gets more room) and the blocks' own scripts
     const map = window.__SL_NOMAP ? null : await mapScripts(pageMap(el, { text, skip: tcss ? new Set(tcss.used) : null })); if (forwardedOut) { delete S.working[t.id]; return; } let got = null, before = null; let took = [...(opts.replaces || [])];
     // how far the change reaches, with the CSS of that level as the page has it: the block's whole CSS, or the shared styles
@@ -3078,7 +3078,7 @@
       else if (ev.type === 'error') { if (!NEXT || nxSeam('reply:failed', t, ev) === undefined) toast(ev.message, 6000); }
       else if (ev.type === 'design') dsSay(ev);
       else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
-      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { if (NEXT) for (const fn of NXS['reply:before'] || []) fn(t, ev.entry); took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); if (NEXT) for (const fn of NXS['reply:after'] || []) fn(t, ev.entry);
+      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { if (NEXT) nxEach('reply:before', t, ev.entry); took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); if (NEXT) nxEach('reply:after', t, ev.entry);
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
           const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
         if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
@@ -3098,7 +3098,7 @@
     // step 2: a variant or block change is checked on every variant of the library (the card says which it reached)
     { const last = [...t.entries].reverse().find((x) => x.author === 'stardust' && x.proposal?.reach && P[x.proposal.id]); if (last && !last.proposal.block && /^(block|variant)$/.test(last.proposal.reach.level)) reachCheck(last.proposal).then((res) => { if (!res) return; (S.reachRes ||= {})[last.proposal.id] = res; S.reachV = (S.reachV || 0) + 1; render(); }).catch((e) => console.warn('[stardust live] reach check', e)); }
     if ((t.engine && !t.engine.done) || broke) followRun(t); // a run goes on without this stream (or may: it broke): the card follows its thread
-    delete S.working[t.id]; if (NEXT) { for (const fn of NXS['reply:end'] || []) fn(t); } else if (!(S.exp.has(t.id) && (shows(t) || dockId() === t.id))) toast('A thread has an answer', 2500); render(); }
+    delete S.working[t.id]; if (NEXT) nxEach('reply:end', t); else if (!(S.exp.has(t.id) && (shows(t) || dockId() === t.id))) toast('A thread has an answer', 2500); render(); }
   // A run on the engine (engine.mjs) goes on without the stream that started it (a closed tab, a reload, a restart of the server): the card
   // follows its thread until it settles, putting each change on the page as it arrives, as the stream would have
   async function followRun(t) { if ((S.following ||= new Set()).has(t.id)) return; S.following.add(t.id); const t0 = Date.now();
@@ -3219,7 +3219,7 @@
     if (!got) { ck(miss0.length ? 'no-repair-off' : 'no-repair'); const m0 = CKM.get(id) || []; applyPatch({ id, ops: e.proposal.ops }); CKM.set(id, m0); if (miss0.length) setShown({ [id]: false }); const r0 = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: `Checked on the page: ${found[0]}${miss0.length ? ' Switched off.' : ''}` }] }); if (forwardedOut) return; if (r0.thread) Object.assign(t, r0.thread); ckShow(t, id); return; }
     // Stardust asks instead: the changes the first one took the place of are back on (the server switched them on again)
     if (!got.proposal) { ck('repair-asked'); for (const pr of proposals()) if (took.includes(pr.id) && shownOf(pr) && !P[pr.id]) applyPatch({ id: pr.id, ops: pr.ops }); render(); return; }
-    if (NEXT) for (const fn of NXS['reply:before'] || []) fn(t, got); const b2 = snapBefore(got.proposal.ops); applyPatch({ id: got.proposal.id, ops: got.proposal.ops }); if (NEXT) for (const fn of NXS['reply:after'] || []) fn(t, got); if (!P[got.proposal.id]) { ck('repair-not-applied', { next: got.proposal.id }); return; } line('Checking the change on the page…'); await pause(1200); if (forwardedOut) return;
+    if (NEXT) nxEach('reply:before', t, got); const b2 = snapBefore(got.proposal.ops); applyPatch({ id: got.proposal.id, ops: got.proposal.ops }); if (NEXT) nxEach('reply:after', t, got); if (!P[got.proposal.id]) { ck('repair-not-applied', { next: got.proposal.id }); return; } line('Checking the change on the page…'); await pause(1200); if (forwardedOut) return;
     const miss = reachFindings(got.proposal); const still = [...miss, ...checkChange(got.proposal.id, b2)]; ck(still.length ? (miss.length ? 'still-broken-off' : 'still-broken') : 'repaired', { next: got.proposal.id, still: still.map((f) => String(f).slice(0, 200)) }); if (!still.length) return;
     if (miss.length) setShown({ [got.proposal.id]: false });
     const r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: `Checked on the page: ${still[0]}${miss.length ? ' Switched off.' : ''}` }] }); if (forwardedOut) return; if (r.thread) Object.assign(t, r.thread); ckShow(t, got.proposal.id); }
@@ -9429,7 +9429,7 @@ ${FD_CSS}
       if (S.edit) edClose();
       pinsL.innerHTML = '';
       pinNodes.clear();
-      nxSeam('drawn', dk);
+      nxEach('drawn', dk);
       return null;
     }
     placeEdit();
@@ -9445,7 +9445,7 @@ ${FD_CSS}
     S.threads.forEach((t) => {
       t._new = false;
     });
-    nxSeam('drawn', dk);
+    nxEach('drawn', dk);
     return null;
   }
   if (NEXT) {
