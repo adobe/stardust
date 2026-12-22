@@ -7338,8 +7338,8 @@ ${FD_CSS}
     html.sl-nx .sl-bd-node.sel .sl-bd-asm{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b}
     html.sl-nx .sl-bd-node.sel.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(12px * var(--bdi,1)) calc(30px * var(--bdi,1)) rgba(20,26,51,.16)}
     html.sl-nx .sl-bd-node.dragging.sl-pv-frame .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) #f2a93b,0 calc(22px * var(--bdi,1)) calc(44px * var(--bdi,1)) rgba(20,26,51,.22)}
-    /* 2: the lines: grey at rest, amber from the selected frame, pale to a frame being made (as today) */
-    html.sl-nx .sl-bd-wires path{stroke:#aab0c0}
+    /* 2: the lines: grey at rest and paler than the selected one (1.59 to 1 on the board's ground, the amber 1.72), amber from the selected frame, pale to a frame being made (as today) */
+    html.sl-nx .sl-bd-wires path{stroke:#b9bfce}
     html.sl-nx .sl-bd-wires path.sel{stroke:#f2a93b}
     html.sl-nx .sl-bd-wires path.pending{stroke:#ccd2e8}
     /* 3: where a selected suggested action applies */
