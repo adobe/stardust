@@ -2018,8 +2018,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); const map = await keepBoth(rec); return ok({ have: true, pages: map.pages }); }
     // (asked first whether it is needed: { fresh: true } says the browser should read it, the day's record being older or missing)
     if (body.fresh) { const had = await ctx.store.get(key); return ok(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3 ? { have: true, pages: had.pages } : { need: true }); }
-    if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
-      // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }])
+    if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/(?![/\\])[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
+      // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }]. They are listed as the site's pages;
+      // they never make the map whole, which only the server's own read can say: usage.mjs sitePages)
       if (!pages.length) return err('No pages to read.'); const index = indexRows(body.index); const rec = await keepBoth({ ...usageRecordOf(pages), ...(index.length ? { index, indexFrom: 'index' } : {}) }); return ok({ have: true, pages: rec.pages }); }
     const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
     const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }

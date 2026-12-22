@@ -13,7 +13,10 @@
 // one of each drawn on the redesign's board. From, in this order: the design system's context.json (pageTypes), else the pages' template
 // metadata (the site's query index), else the site's map grouped by the blocks each page uses. The creator adjusts them, and what they keep is
 // written into the draft's context.json (draft.mjs, a change { pageTypes }).
-const PATH = /^\/[^\s<>"']{0,200}$/; const MAX = 12;
+import { PAGE_PATH as PATH } from './usage.mjs';
+
+// (a page's path is held to the site's own: usage.mjs PAGE_PATH. A design system's context.json is a file: "//other.example/x" is no page)
+const MAX = 12;
 const line = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const cap = (w) => line(w, 40).replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
 // a page's words: its last path segment's
