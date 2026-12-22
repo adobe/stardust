@@ -16048,8 +16048,9 @@ ${FD_CSS}
     const found = (tip) => ({ state: 'live', tip });
     for (const t of RP.types) {
       const k = (t.pages || []).length || 1;
-      const word = `${k} page${k === 1 ? '' : 's'}`;
-      const st = draft ? covState(RP.coverage?.rows.find((r) => r.type === t.name)?.cells) : found(`As the site draws it · ${word}`);
+      // (how many pages a type has is said only of a map that is whole)
+      const word = K.eds && K.pages?.whole ? `${k} page${k === 1 ? '' : 's'}` : '';
+      const st = draft ? covState(RP.coverage?.rows.find((r) => r.type === t.name)?.cells) : found(word ? `As the site draws it · ${word}` : 'As the site draws it');
       out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: t.name, word, url: `${o}${t.example}`, type: t, parent: rid, ...st });
     }
     for (const b of RP.blocks) {
@@ -16452,7 +16453,10 @@ ${FD_CSS}
       const n = BD.model.filter((x) => x.kind === 'ptype').length;
       const typed = K.pages?.typed || 0;
       const read = K.pages?.read || 0;
-      const pages = !K.eds || !typed ? '' : read > typed ? ` · ${typed} of ${read} pages` : ` · ${typed} page${typed === 1 ? '' : 's'}`;
+      // (a count of pages is said only of a map that is whole, by the server's own word: else the page types alone)
+      const whole = K.eds && !!K.pages?.whole;
+      const pages = !whole || !typed ? '' : read > typed ? ` · ${typed} of ${read} pages` : ` · ${typed} page${typed === 1 ? '' : 's'}`;
+      const among = K.eds && K.of && !K.reading && !whole && K.typesFrom !== 'none' && K.typesFrom !== 'context' ? ', among the pages read' : '';
       const how = K.reading ? 'Reading the site…'
         : !K.eds ? 'The page that is open'
           : !K.of ? 'Reading the site…'
@@ -16460,7 +16464,7 @@ ${FD_CSS}
               : K.typesFrom === 'template' ? 'From the pages’ templates'
                 : K.typesFrom === 'blocks' ? 'Grouped by the blocks they use'
                   : 'No page types found: this page stands for the site';
-      return { title: 'Page types', count: n ? ` · ${n}${pages}` : '', how };
+      return { title: 'Page types', count: n ? ` · ${n}${pages}` : '', how: `${how}${among}` };
     }
     const n = RP.blocks.length;
     const all = K.onPage;
@@ -17315,7 +17319,7 @@ ${FD_CSS}
       up: K.up,
       eds: K.eds,
       reading: K.reading,
-      types: BD.model.filter((n) => n.kind === 'ptype').map((n) => `${n.name} · ${n.word}`),
+      types: BD.model.filter((n) => n.kind === 'ptype').map((n) => (n.word ? `${n.name} · ${n.word}` : n.name)),
       typesFrom: K.typesFrom,
       blocks: BD.model.filter((n) => n.kind === 'sblock').map((n) => n.block),
       more: K.more,

@@ -608,6 +608,27 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     }).catch(() => {});
 
+    await step('a map that is not whole: no count of pages is said, in the area’s title, a frame’s word or its tooltip', async () => {
+      const B = await tab();
+      await B.p.route('**/api/design/site', async (route) => {
+        try {
+          const r = await route.fetch();
+          const j = await r.json();
+          await route.fulfill({ response: r, json: { ...j, pages: { ...j.pages, read: 100, known: 1240, whole: false, typed: 22 } } });
+        } catch {}
+      });
+      await open(B.p, '/acme/home?sl-system');
+      await drawn(B.p);
+      const s = await said(B.p);
+      const tips = await B.p.evaluate(() => window.__slSystem.state.nodes.filter((n) => n.kind === 'ptype').map((n) => n.tip));
+      const pages = /\d[\d,]*\s+(of\s+[\w\s,]*)?pages?\b/;
+      must(s.pages.whole === false && s.areas[0] === 'Page types · 2From the pages’ templates, among the pages read', `the area's title: ${s.areas[0]}`);
+      must(s.types.join('|') === 'Product|Home' && !tips.some((t) => pages.test(t)) && !s.areas.some((a) => pages.test(a)), `a count of pages is said: ${JSON.stringify([s.types, tips, s.areas])}`);
+      await B.p.unrouteAll({ behavior: 'ignoreErrors' });
+      clean(B.problems, 'a map that is not whole');
+      await B.ctx.close();
+    }).catch(() => {});
+
     await step('with the switch off, and on a phone: today’s window from the menu’s row, today’s board rooted on a draft by its address, nothing as found', async () => {
       for (const o of [{ ui: null }, { ui: 'next', width: 480 }]) {
         const B = await tab(o);
