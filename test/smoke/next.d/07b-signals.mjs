@@ -881,25 +881,30 @@ export default async function signals({ browser, page, $, step, problems, before
       await shut();
     });
 
-    await step('on the design system\'s board (the site as found) D and "as it is used" do nothing, and the place says why', async () => {
+    // (the site's own signals are the piece after this one's, next-09d-site-signals: there D and the place show them, in the
+    // panel. What this step holds is this piece's part: the page's signals stay off, nothing is marked on the page, no load)
+    await step('on the design system\'s board (the site as found) D and "as it is used" are the site\'s signals: the page\'s own stay off and nothing is marked on the page', async () => {
       const n0 = problems.length;
       await fresh(`${API}/used-r?sl-system`);
       await page.locator('.sl-cv-bar').waitFor({ timeout: T(30) });
-      await page.waitForTimeout(800);
+      await until(() => window.__slNext.siteSignals?.() != null, null, 'the site is not up');
       const url0 = page.url();
       const b = await page.evaluate(() => window.__slNext.bar());
-      if (!b.off.includes('used') || !/^As it is used · this board has no view of its use yet( D)?$/.test(b.tips.used)) throw new Error(`on the design system's board the place says ${j({ off: b.off, tip: b.tips.used })}`);
+      if (b.off.includes('used') || !/^As it is used( D)?$/.test(b.tips.used)) throw new Error(`on the design system's board the place says ${j({ off: b.off, tip: b.tips.used })}`);
       await page.mouse.move(700, 300);
       await blur();
       await page.keyboard.press('d');
-      await page.waitForTimeout(500);
+      await until(() => window.__slNext.siteSignals().on, null, 'D on the design system\'s board did not show the site\'s signals');
       let s = await sig();
       if (s.on || await page.locator('[data-nx-sg]').count() || page.url() !== url0) throw new Error(`D on the design system's board: ${j({ on: s.on, url: page.url() })}`);
+      await page.keyboard.press('d');
+      await until(() => !window.__slNext.siteSignals().on, null, 'D again did not turn the site\'s signals off');
       await place('used').click({ force: true });
-      // (said on the toolbar's line; where a state stands on the line, as on this board, in a toast: the toolbar's own rule)
-      await until(() => /no view of its use/i.test(window.__slNext.bar().words) || [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.toastwrap .toast')].some((x) => /no view of its use/i.test(x.textContent)), null, 'a press on the place drawn off did not say why');
+      await until(() => window.__slNext.siteSignals().on, null, 'a press on the place did not show the site\'s signals');
       s = await sig();
       if (s.on || await page.locator('[data-nx-sg]').count() || page.url() !== url0) throw new Error(`a press on "as it is used" on the design system's board: ${j({ on: s.on, url: page.url() })}`);
+      await place('used').click({ force: true });
+      await until(() => !window.__slNext.siteSignals().on, null, 'a second press did not turn them off');
       // just ask's move there is refused in words
       const made = await page.evaluate(() => window.__slNext.move({ move: 'view', view: 'used' }));
       const last = await page.evaluate(() => window.__slNext.moves().at(-1));

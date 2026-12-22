@@ -517,9 +517,10 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       must(n.board === 'page' && n.open && !n.head.menu && /sl-system/.test(n.head.way) && n.head.state === '4 pages', `the head on a page's board: ${j(n.head)}`);
       must(n.rows.filter((r) => r.group === 'here').map((r) => r.v).join() === 'cards,hero' && n.lit.join() === 'Acme', `On this page ${j(n.rows.filter((r) => r.group === 'here'))}, lit ${n.lit.join()}`);
       must(n.groups.map((x) => x.key).join() === 'here,colours,blocks,types,pages,progress', `the groups on a page's board: ${n.groups.map((x) => x.key).join()}`);
-      // today's Usage data panel is still the board's own left panel
-      const two = await B.p.evaluate(() => ({ mine: document.querySelectorAll('.nx-nav').length, old: document.querySelectorAll('.sl-cv-nav').length, first: document.querySelector('.sl-cv-nav')?.classList.contains('sl-pg-panel') }));
-      must(two.mine === 1 && two.old === 1 && two.first, `the panels on a page's board: ${j(two)}`);
+      // the navigator is the board's one left panel: today's Usage data panel is not built since the signals on boards
+      // (next.d/07c-signals-boards.mjs), and the top bar's left button is the navigator's
+      const two = await B.p.evaluate(() => ({ mine: document.querySelectorAll('.nx-nav').length, old: document.querySelectorAll('.sl-cv-nav, .sl-pg-panel').length, button: document.querySelector('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)')?.dataset.tip || '' }));
+      must(two.mine === 1 && two.old === 0 && two.button === 'The navigator', `the panels on a page's board: ${j(two)}`);
       await shot(B.p, 'navigator-page-board-dark');
       // a page type: the site, in place, with that type's frame selected
       await press(rowOf(B.p, 'types', 'Product'), 'the Product row');

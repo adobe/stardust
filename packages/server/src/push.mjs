@@ -15,7 +15,7 @@
 //   designPrompt  the prompt for a local agent with the stardust skills, filled with the project's facts (the site, the branch, the page types
 //                 and their examples): the whole-site migration is a long task Stardust Live does not run itself (yet)
 // Written by site-write.mjs writeDesign, from the extension's background (or a deployment's server).
-import { draftCss } from './draft.mjs';
+import { draftCss, designName } from './draft.mjs';
 import { slugify, designPathOk } from './site-write.mjs';
 
 const line = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -24,9 +24,10 @@ export const exampleFile = (type) => `design/examples/${slugify(type, 60) || 'pa
 // The files: [{ path, content, append }], each a path the push may write (site-write.mjs designFilesOk)
 export function designFiles({ draft, examples = [] }) {
   const files = Object.entries(draft.files || {}).filter(([p]) => !p.startsWith('__') && designPathOk(`design/${p}`)).map(([p, content]) => ({ path: `design/${p}`, content: String(content), append: false }));
-  const said = `Stardust Live: the design system "${line(draft.name, 80)}", version ${draft.version}`;
+  // (the name goes into a comment of the site's stylesheets: cleaned here, whatever is stored, so that it can end no comment and start no rule)
+  const said = `Stardust Live: the design system "${designName(draft.name) || 'A new direction'}", version ${Number(draft.version) || 1}`;
   // the tokens as the custom properties the site's CSS reads, then the draft's own part of the site's stylesheet
-  const tokens = /:root \{[\s\S]*?\n\}/.exec(draftCss({ ...draft, css: {} }))?.[0] || '';
+  const tokens = /^:root \{[\s\S]*?\n\}/m.exec(draftCss({ ...draft, css: {} }))?.[0] || '';
   const css = draft.css || {}; const styles = [tokens, css['styles/styles.css'] || ''].filter((x) => x.trim()).join('\n\n');
   if (styles) files.push({ path: 'styles/styles.css', content: `/* ${said} */\n${styles.trim()}\n`, append: true });
   for (const [p, t] of Object.entries(css)) if (p !== 'styles/styles.css' && String(t).trim()) files.push({ path: p, content: `/* ${said} */\n${String(t).trim()}\n`, append: true });
@@ -35,7 +36,7 @@ export function designFiles({ draft, examples = [] }) {
 }
 // the pull request's words
 export function designBody({ draft, examples = [], site }) {
-  return [`Stardust Live: the draft design system "${line(draft.name, 80)}" (version ${draft.version}), agreed in Stardust Live for ${site.org}/${site.site}.`, '',
+  return [`Stardust Live: the draft design system "${designName(draft.name) || 'A new direction'}" (version ${draft.version}), agreed in Stardust Live for ${site.org}/${site.site}.`, '',
     '- `design/`: the design system (DESIGN.md, tokens, contracts) as the draft has it.', '- `styles/` and block stylesheets: the CSS it drives, added after the site\'s own, each part marked.',
     examples.length ? `- \`design/examples/\`: the approved example of each page type: ${examples.map((e) => `${line(e.type, 60)} (${e.path})`).join(', ')}.` : '- No approved examples yet.', '',
     'Merging this is enough for a redesign of code only. Pages whose documents must change (blocks replaced or renamed, looks or section styles they must name) are migrated with the stardust skills: the prompt for that is in Stardust Live, with this design.'].join('\n');

@@ -657,7 +657,7 @@ export default async function toolbar({ browser, page, $, step, problems, before
     await back();
   }
 
-  await step('on a board: the board lit, Width and "as it is used" drawn off, C opens the panel, B is the way back', async () => {
+  await step('on a board: the board lit, Width drawn off, D is the block\'s signals where one stands, C opens the panel, B is the way back', async () => {
     const was = await page.evaluate(() => localStorage.getItem('sl:space'));
     await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
     try {
@@ -667,14 +667,18 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await page.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(15) });
       await lit('board', true, 'on a board the board is not lit');
       const b = await bar();
-      if (b.items.join() !== NINE.join() || !b.off.includes('width') || !b.off.includes('used') || !/^Width · /.test(b.tips.width) || b.lit.includes('point') === b.lit.includes('use')) throw new Error(`on a block's board the toolbar says ${j(b)}`);
-      // Width drawn off does nothing but say why; D does nothing here
+      if (b.items.join() !== NINE.join() || !b.off.includes('width') || b.off.includes('used') || !/^Width · /.test(b.tips.width) || b.lit.includes('point') === b.lit.includes('use')) throw new Error(`on a block's board the toolbar says ${j(b)}`);
+      // Width drawn off does nothing but say why
       await place('width').click({ force: true });
       await until(() => /board/i.test(window.__slNext.bar().words), null, 'a press on Width on a board did not say why');
       if (await $('.menu').count()) throw new Error('Width opened a menu on a board');
+      // D: the block's signals, where one stands (next.d/07c-signals-boards.mjs holds them whole); D again puts them out
       await page.keyboard.press('d');
-      await page.waitForTimeout(300);
+      await lit('used', true, 'D on a block\'s board did not turn on "as it is used"');
       if (!/sl-component=teaser/.test(page.url())) throw new Error(`D on a block's board went to ${page.url()}`);
+      await page.keyboard.press('d');
+      await lit('used', false, 'D again on a block\'s board did not turn "as it is used" off');
+      await $('.nx-panel.open').waitFor({ state: 'detached', timeout: T(5) });
       // C opens the panel here too
       await page.keyboard.press('c');
       await $('.nx-panel.open').waitFor({ timeout: T(5) });
@@ -688,7 +692,7 @@ export default async function toolbar({ browser, page, $, step, problems, before
     }
   });
 
-  await step("D on a page is the signals'; B to its board: the Usage data panel there, D closes and opens it, B is the way back and the way out again", async () => {
+  await step("D on a page is the signals'; B to its board: D is the signals' there too, in the panel, with no Usage data panel; B is the way back and the way out again", async () => {
     // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: on the board both keys do what they do today)
     const was = await page.evaluate(() => localStorage.getItem('sl:space'));
     await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
@@ -714,31 +718,28 @@ export default async function toolbar({ browser, page, $, step, problems, before
       if (/sl-variants/.test(page.url())) throw new Error(`D on the page went to ${page.url()}`);
       await page.keyboard.press('d');
       await lit('used', false, 'D again on the page did not turn "as it is used" off');
-      // B from the page: the page's board, with its Usage data panel (a load, as today; in place once out and in is there)
+      // B from the page: the page's board (a load, as today; in place once out and in is there). Today's Usage data panel
+      // is not built there since the signals on boards (next.d/07c-signals-boards.mjs holds them whole)
       await page.keyboard.press('b');
       await page.waitForURL(/sl-variants/, { timeout: T(15) });
       await loaded();
-      await page.locator('.sl-cv-nav').waitFor({ timeout: T(20) });
+      await page.locator('.sl-cv-bar').waitFor({ timeout: T(20) });
       await lit('board', true, "on the page's board the board is not lit");
       const b = await bar();
       if (!b.off.includes('width') || b.off.includes('used')) throw new Error(`on the page's board the toolbar says ${j(b)}`);
-      // D there closes and opens the panel, and "as it is used" is lit while it is open
-      const open0 = () => page.evaluate(() => !document.querySelector('.sl-cv-nav').classList.contains('shut'));
-      const first = await open0();
-      await lit('used', first, `the Usage data panel is ${first ? 'open' : 'shut'} and "as it is used" does not say so`);
+      if (await page.locator('.sl-cv-nav').count()) throw new Error("the page's board built today's Usage data panel");
+      // D there turns the signals on and off, where one stands, and "as it is used" is lit while they show
+      await lit('used', false, 'on the page\'s board "as it is used" is lit before anything turned it on');
       await page.keyboard.press('d');
-      await page.waitForTimeout(300);
-      if ((await open0()) === first) throw new Error("D on the page's board did not switch the Usage data panel");
-      await lit('used', !first, 'after D "as it is used" did not follow the panel');
+      await lit('used', true, 'D on the page\'s board did not turn "as it is used" on');
+      if (!/sl-variants/.test(page.url())) throw new Error(`D on the page's board went to ${page.url()}`);
       await page.keyboard.press('d');
-      await page.waitForTimeout(300);
-      if ((await open0()) !== first) throw new Error("D again on the page's board did not switch the panel back");
-      await lit('used', first, 'after D again "as it is used" did not follow the panel');
+      await lit('used', false, 'D again on the page\'s board did not turn "as it is used" off');
       // its place does the same as the key
       await place('used').click();
-      await lit('used', !first, 'a press on "as it is used" did not switch the panel');
+      await lit('used', true, 'a press on "as it is used" did not turn the signals on');
       await place('used').click();
-      await lit('used', first, 'a second press on "as it is used" did not switch the panel back');
+      await lit('used', false, 'a second press on "as it is used" did not turn them off');
       // B: back to the page (a load, or in place), and from the page to its board again, in place
       await page.keyboard.press('b');
       await page.waitForURL((u) => !/sl-variants/.test(u.href), { timeout: T(15) });

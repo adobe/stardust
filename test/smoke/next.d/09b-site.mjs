@@ -264,15 +264,17 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await A.p.locator('.nx-site-menu [data-m="draft"]').click();
       await until(A.p, (id) => window.__slNext.site().draft === id && window.__slSystem.state.version === 1, first, 'the draft did not come back');
       must(await A.p.evaluate(() => location.search) === `?sl-system=${first}`, 'the address does not name the draft again');
-      // an alternative, then Remove: one press asks, the second removes
+      // another from it (a copy, named "name 2": the designs' piece's one act, in the menu and on a design's card), then
+      // Remove: one press asks, the second removes, and counts once half a second has passed since the first
       await (await menuButton(A.p)).click();
       await A.p.locator('.nx-site-menu [data-m="more"]').click();
       await A.p.locator('.nx-site-menu [data-m="alt"]').click();
       await until(A.p, () => window.__slNext.site().drafts.length === 2 && (window.__slNext.site().menu || []).length === 3, null, 'no alternative was made');
-      must((await drafts(A.p)).some((d) => d.name === 'make the brand red deeper for, an alternative' && d.from === first), 'the alternative is not a copy of the draft');
-      await A.p.locator('.nx-site-row', { hasText: 'an alternative' }).locator('[data-m="more"]').click();
+      must((await drafts(A.p)).some((d) => d.name === 'make the brand red deeper for 2' && d.from === first), 'the alternative is not a copy of the draft');
+      await A.p.locator('.nx-site-row', { hasText: 'make the brand red deeper for 2' }).locator('[data-m="more"]').click();
       await A.p.locator('.nx-site-menu [data-m="rm"]').click();
       must((await A.p.locator('.nx-site-menu [data-m="rm"]').textContent()) === 'Remove it' && (await drafts(A.p)).length === 2, 'Remove did not ask for a second press');
+      await until(A.p, () => window.__slNext.designs().sure?.ready === true, null, 'the second press of Remove is never taken');
       await A.p.locator('.nx-site-menu [data-m="rm"]').click();
       await until(A.p, () => window.__slNext.site().drafts.length === 1, null, 'the alternative was not removed');
       must((await said(A.p)).draft === first, 'removing another draft changed the one that is open');
