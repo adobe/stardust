@@ -896,7 +896,8 @@ tuning kept without `learn`, today's entry and today's toasts.
 
 A part is tuned with no request (`TUNERS.md`, "The quick edit"). The ask has an icon, after the words and before the reach and
 send, while it has one part with no sliders yet: at a part, and in the card of a comment. Never above the toolbar (there is no part), on a touch screen, on a
-board, on the page itself, on a request about several parts, or on a card that works, asks or failed.
+board, on a draft shown at full size (by hand's guard, `nxHandOff`), on the page itself, on a request about several parts, or on a
+card that works, asks or failed.
 
 **The section** `next: the quick edit` holds:
 
@@ -909,7 +910,9 @@ board, on the page itself, on a request about several parts, or on a card that w
 - While it chooses: the card's live line "Choosing what to tune here…" (`nxTell`'s line of work), a spinner in the tag and a dashed
   outline on the part (`nxQuickMarks`, after each draw), and in the card's ask Stop in the place of send and the grey words "Or ask
   for a change to …" (`nxQuickAsk`). `nxQuickStop(t)` takes the entry away; the answer of a call that was stopped, or whose card
-  is gone, is not looked at. A request sent meanwhile, or while the sliders wait, takes their place (`nxQuickDrop`).
+  is gone, is not looked at. A request sent meanwhile, or while the sliders wait, takes their place, and so does a request that is
+  asked a question first (`nxQuickDrop`, on `reply:sent` and `reply:asked`). A call the server refuses says the server's sentence
+  (`nxQuickRefused`: the passcode in today's words); one that did not reach it says the quick edit did not answer.
 - What is taken of the answer: `nxQuickShape` reads each tuner again (a number or a colour on one selector; its label and its why
   are only ever drawn as text), `nxQuickInPart` holds its selector to the part (it must match something in the part and nothing
   outside it; at a wider reach, what it matches elsewhere must be in a block of the reach's name), `nxQuickClips` leaves out the
@@ -923,7 +926,8 @@ board, on the page itself, on a request about several parts, or on a card that w
   steps on the line follow its new id (`nxLineRekey`), an entry of kind `hand` is added (`thread/add`, as words typed in place add
   one), the set and the change the gesture made move onto it, and it is kept as any tuning (`proposal/tune`, with `learn`). Where
   the draft is saved another way before a slider moved (words typed in place, a dropped picture), the sliders join the entry made
-  for that change (`nxQuickSched`).
+  for that change (`nxQuickSched`). A save that is refused is said under the sliders ("Not kept: …"), not as a request that
+  failed, and tried again at the next gesture; the set moves to its stored entry only once no gesture runs.
 - A part left with nothing moved leaves no card: `nxQuickIdle(t)`.
 - `window.__slNext.quick(tid)`: `'idle' | 'choosing' | 'ready'`, for a comment (the open one when none is named).
 
@@ -937,21 +941,23 @@ board, on the page itself, on a request about several parts, or on a card that w
 **Lines of other sections of the new interface** that call this one: `nxAskEl`, at the end of its `draw`:
 `nxEach('ask:drawn', el, at, t);` (an event every piece can hear: the ask was drawn; this piece adds its icon and Stop there);
 `nxAnswerOf`, after `nxHandAnswer(t, A);`: `nxQuickAnswer(t, A);` (the grey line). Parts added from the section:
-`nxOn('ask:drawn', nxQuickAsk)`, `nxOn('drawn', nxQuickMarks)`, `nxOn('reply:sent', …)`.
+`nxOn('ask:drawn', nxQuickAsk)`, `nxOn('drawn', nxQuickMarks)`, `nxOn('reply:sent', …)`, `nxOn('reply:asked', …)`.
 
 **Stored and sent:** nothing new is stored. Sent: `tune/offer`. The first keep sends what words typed in place send
 (`threads`, `thread/add` with `kind: 'hand'`, `proposal/tune`). Rules under `/* next: the quick edit */` in `NX_CSS`; none in
 `NX_PAGE_CSS`.
 
-**Tests:** `test/smoke/next.d/04e-quick-edit.mjs`, five steps on a page of its own (`/quick`, at an address for each step: a
+**Tests:** `test/smoke/next.d/04e-quick-edit.mjs`, six steps on a page of its own (`/quick`, at an address for each step: a
 heading, a picture in a frame that clips and one in a frame that does not, a title whose answer is not to be trusted, a rule, a
 title whose answer comes late). The icon, the sliders at the page's values and nothing stored, then the first handle: one
 comment, one entry of kind `hand`, a change `pt…`, the tag's number, "By hand, on the page.", ⌘Z on the stack that followed the
 new id. Choosing (the live line, the tag, Stop), a part left untouched, a request in the place of sliders nobody moved. What is
 offered held to the part: a tuner on the page's body, one on the part and another title, one on nothing, markup in a label, a
-zoom only where the frame clips, nothing to tune. Words typed in place while the sliders wait. With the switch off: no quick
+zoom only where the frame clips, nothing to tune. Words typed in place while the sliders wait. After its review: a refused call's
+sentence, a first keep refused and tried again, a row held across the first keep, a question in the place of sliders nobody moved.
+With the switch off: no quick
 edit anywhere, nothing offered, a tuning kept by today's save, a draft that goes or stays by today's rule. The smoke's server
-answers `tune/offer` itself, in the route's shape, until the server has the route (`server.mjs`: it steps aside once `llm.mjs`
+answered `tune/offer` itself, in the route's shape, until the server had the route (`server.mjs`: it steps aside now that `llm.mjs`
 exports `quickTuners`), and its fake model answers the quick edit's call by what the part is.
 
 ### more to tune (`next-04f-more-to-tune`)
