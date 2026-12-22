@@ -44,8 +44,9 @@
   let nxRefused = false;
   const NEXT = (() => { if (O.ui === 'off') return false; let word = null;
     try { const q = location.search.slice(1).split('&'); const said = (p) => p === 'sl-ui=next' || p === 'sl-ui=now'; const w = q.find(said);
-      /* (the rest of the address is kept letter for letter: a page's own words in it are part of which page it is) */
-      if (w) { sessionStorage.setItem('sl:ui-next', w === 'sl-ui=next' ? '1' : '0'); const rest = q.filter((p) => !said(p)).join('&'); history.replaceState(history.state, '', location.pathname + (rest ? `?${rest}` : '') + location.hash); }
+      /* (the rest of the address is kept letter for letter: a page's own words in it are part of which page it is. The address is written
+         whole, so a page's <base> elsewhere does not matter; where it still cannot be cleaned, the word is read all the same) */
+      if (w) { sessionStorage.setItem('sl:ui-next', w === 'sl-ui=next' ? '1' : '0'); const rest = q.filter((p) => !said(p)).join('&'); try { history.replaceState(history.state, '', location.href.split('#')[0].split('?')[0] + (rest ? `?${rest}` : '') + location.hash); } catch {} }
       const kept = sessionStorage.getItem('sl:ui-next'); word = kept === '1' ? 'next' : kept === '0' ? 'now' : null; } catch {}
     if ((word || (O.ui === 'next' ? 'next' : 'now')) !== 'next') return false;
     try { if (localStorage.getItem('sl:ui-refused') === API) { nxRefused = true; return false; } } catch {}
@@ -3659,7 +3660,7 @@
   // signed out: when the API needs a sign-in, nothing works without it, so the page says that and nothing else, in place of the panel; signed in
   // again (the extension tells every tab; the viewer comes back from the sign-in website), the overlay starts over
   let gated = false;
-  async function signedOut() { if (gated) return; gated = true; if (FORWARDED) { forwardedOut = true; forwardedAuthGen += 1; S.visible = true; host.style.display = ''; showBar(); const b = $('.ims'); b?.classList.add('hidden'); } else { await authReady; imsUi(); }
+  async function signedOut() { if (gated) return; gated = true; if (FORWARDED) { forwardedOut = true; bootDone('signed-out'); forwardedAuthGen += 1; S.visible = true; host.style.display = ''; showBar(); const b = $('.ims'); b?.classList.add('hidden'); } else { await authReady; imsUi(); }
     startCard(FORWARDED ? FORWARDED_GATE : imsOn ? `<p><b>${esc(AUTH.label)}</b> to use Stardust here.</p><p class="sub">What you ask, change and save goes out as you.</p><div class="acts"><button data-signin>${esc(AUTH.label)}</button></div>`
       : `<p>Stardust needs a sign-in, and this host cannot sign in.</p><p class="sub">Use the Stardust extension, or open the page where the sign-in can return.</p>`);
     $('.startwrap [data-signin]')?.addEventListener('click', () => imsSignIn()); if (FORWARDED) forwardedShut(); }
@@ -7217,6 +7218,10 @@ ${FD_CSS}
   // The new interface's own code lives in sections like this one, together, just before the add-ons section, in the order of its steps
   // (docs/NEXT.md): names start with nx, classes with nx-, and today's functions hand over to them by one line that names NEXT.
   // NX is its state; window.__slNext is there only while it is on (for tests: each step adds what its checks need)
+  // the server keeps the new interface off (identify's off holds next, in its answer or in its refusal of someone signed out) and this
+  // overlay started in it before that was known: nothing takes a mounted overlay down, so the page is loaded again, once, in today's
+  // interface for the tab, and the refusal is remembered for the site until that server stops saying no. True when the page is going
+  function nxRefuse() { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) location.reload(); return kept; }
   const NX = {};
   if (NEXT) window.__slNext = { on: true };
 
@@ -7274,17 +7279,18 @@ ${FD_CSS}
   function cannotStart(message, firstStart) { if (forwardedOut) return; startCard(`<p><b>The overlay could not start.</b></p><p class="sub">${esc(String(message || '').slice(0, 200))}</p><div class="acts"><button data-again>Try again</button></div>`);
     $('.startwrap [data-again]').onclick = () => { startCard(''); forwardedProblemText = ''; boot(true, firstStart); imsUi(); }; }
   // one hook says the overlay is up, in both interfaces (window.__stardustLive): ready is true once boot has drawn the page's threads, or
-  // has stopped on a card instead, and stopped then says which ('no-server', 'signed-out', 'no-page'; 'no-start' in forwarded mode)
-  const bootDone = (why = null) => { mounted.stopped = why; mounted.ready = true; };
+  // has stopped on a card instead, and stopped then says which ('no-server', 'signed-out', 'no-page'; 'no-start' in forwarded mode).
+  // In forwarded mode the host's sign-in can end at any moment (signedOut: the gate, for good, no boot follows): that is 'signed-out'
+  // too, said there, so each place where boot leaves because the gate came (forwardedOut) has said it already, and nothing takes it back
+  const bootDone = (why = null) => { mounted.stopped = forwardedOut ? 'signed-out' : why; mounted.ready = true; };
   async function boot(again, retry) { const firstStart = !again || retry; if (!AUTHOR.name && MODE !== 'viewer' && !BR) await askName(); if (!AUTHOR.name && !again) chameleon.watch();
     if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { bootDone('no-server'); if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
-    if (forwardedOut) return; if (isSignIn(r?.error)) { bootDone('signed-out'); signedOut(); return; } if (FORWARDED && r?.error) { bootDone('no-start'); return cannotStart(r.error, firstStart); } maybeTour();
+    if (forwardedOut) return; if (isSignIn(r?.error)) { if (NEXT && Array.isArray(r.off) && r.off.includes('next') && nxRefuse()) return; bootDone('signed-out'); signedOut(); return; } if (FORWARDED && r?.error) { bootDone('no-start'); return cannotStart(r.error, firstStart); } maybeTour();
     loadBoard();
     S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]);
-    // the new interface where the server keeps it off (docs/NEXT.md): this overlay started in it before the answer came, and nothing takes a
-    // mounted overlay down, so the page is loaded again, once: today's interface for the tab, and the refusal remembered for the site until
-    // that server stops saying no (which the start it kept in today's interface finds out here)
-    if (NEXT && S.off.has('next')) { let kept = false; try { sessionStorage.setItem('sl:ui-next', '0'); kept = true; } catch {} try { localStorage.setItem('sl:ui-refused', API); kept = true; } catch {} if (kept) { location.reload(); return; } } if (nxRefused && !S.off.has('next')) { nxRefused = false; try { localStorage.removeItem('sl:ui-refused'); } catch {} }
+    // the new interface where the server keeps it off (docs/NEXT.md, nxRefuse): one more load; and a refusal remembered for a server that
+    // no longer says no ends here, in the start it kept in today's interface
+    if (NEXT && S.off.has('next') && nxRefuse()) return; if (nxRefused && !S.off.has('next')) { nxRefused = false; try { localStorage.removeItem('sl:ui-refused'); } catch {} }
     $('.svs').classList.toggle('hidden', S.off.has('gallery')); $('.views').classList.toggle('hidden', S.off.has('versions')); if (S.off.has('split')) $('.sps').classList.add('hidden');
     addonUse = addonSetup; for (const a of ADDONS) addonSetup(a); // registered before: set up now the features are known
     // the server's add-ons (a site renderer among them is waited for by the renderer choice)
