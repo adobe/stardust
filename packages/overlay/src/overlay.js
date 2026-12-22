@@ -16020,8 +16020,8 @@ ${FD_CSS}
   // never kept. Pointing passes through; resting the pointer on a mark shows its sentence
   const NX_SG_MARKS_CSS = `:host{all:initial}.l{position:absolute;left:0;top:0;font:600 11px/16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;pointer-events:none}
     .l>*{position:absolute;box-sizing:border-box;pointer-events:none}
-    .strip{left:0;top:0;width:24px;background:rgba(29,42,99,.10);box-shadow:inset -1px 0 0 rgba(29,42,99,.18)}
-    .bar{left:0;height:8px;border-radius:0 3px 3px 0;background:#00a888}.bar.most{background:rgba(0,168,136,.40)}
+    .strip{width:24px;background:rgba(29,42,99,.10);box-shadow:inset -1px 0 0 rgba(29,42,99,.18)}
+    .bar{height:8px;border-radius:0 3px 3px 0;background:#00a888}.bar.most{background:rgba(0,168,136,.40)}
     .chip{padding:1px 7px;border-radius:9px;background:#1d2a63;color:#fff;white-space:nowrap;box-shadow:0 1px 4px rgba(8,12,40,.3)}
     .circle{border-radius:50%;background:rgba(0,168,136,.30);box-shadow:inset 0 0 0 1.5px #00a888}
     .ring{border-radius:50%;border:2px dashed #9887ef}
@@ -16085,19 +16085,44 @@ ${FD_CSS}
       if (G.layer) nxSgMarksOff();
       return;
     }
-    const sx = window.scrollX;
-    const sy = window.scrollY;
+    const marked = !!data && !data.audiences && !nxSgThin(data);
+    const pe = nxSgPlaceEl();
+    if (!marked && !pe) {
+      if (G.layer) nxSgMarksOff();
+      G.counts = { bars: 0, circles: 0, rings: 0, place: 0 };
+      G.rects = [];
+      return;
+    }
+    if (!G.layer || !G.layer.isConnected) {
+      const host = document.createElement('div');
+      host.setAttribute('data-sl-chrome', '');
+      host.setAttribute('data-nx-sg', '');
+      host.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:0;z-index:2147482000;pointer-events:none';
+      host.attachShadow({ mode: 'open' }).innerHTML = `<style>${NX_SG_MARKS_CSS}</style><div class="l"></div>`;
+      document.body.appendChild(host);
+      G.layer = host;
+      G.mk = '';
+      G.tip = null;
+    }
+    // Every mark is placed from its part's own box against the layer's own corner, wherever the layer is: a body that is
+    // positioned and set off (centred, pushed down, moved), a page that scrolls inside a container. dx: the document's left
+    // edge, seen from the layer: the strip, its bars and their chips stand there
+    const o = G.layer.getBoundingClientRect();
+    const dx = -window.scrollX - o.left;
     const box = (el) => {
       const r = el.getBoundingClientRect();
-      return { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
+      return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
     };
     const px = (n) => `${Math.round(n)}px`;
     const items = [];
     const rects = [];
     const counts = { bars: 0, circles: 0, rings: 0, place: 0 };
-    const watch = [document.documentElement, document.body, document.querySelector('main')];
-    if (data && !data.audiences && !nxSgThin(data)) {
-      items.push(`<div class="strip" style="height:${px(document.documentElement.scrollHeight)}"></div>`);
+    const main = document.querySelector('main');
+    const watch = [document.documentElement, document.body, main];
+    if (marked) {
+      /* (the strip runs down the page's own content, not down the document's height, which the strip itself would count) */
+      const mb = box(main || document.body);
+      items.push(`<div class="strip" style="left:${px(dx)};top:${px(mb.y)};height:${px(mb.h)}"></div>`);
       for (const { s, el } of nxSgPlaces(data)) {
         if (!el) continue;
         watch.push(el);
@@ -16106,12 +16131,12 @@ ${FD_CSS}
         const words = nxSgSaw(s);
         if (words) {
           const h = Math.max(4, b.h - 4);
-          if (s.most != null && Number(s.most) > Number(s.saw)) items.push(`<i class="bar most" style="top:${px(b.y + 2)};height:${px(h)};width:${px(Math.max(2, Math.min(1, Number(s.most)) * 24))}"></i>`);
-          if (Number(s.saw) > 0) items.push(`<i class="bar" style="top:${px(b.y + 2)};height:${px(h)};width:${px(Math.max(2, Math.min(1, Number(s.saw)) * 24))}"></i>`);
-          items.push(`<span class="chip" style="top:${px(b.y + 6)};left:30px">${esc(words)} saw this</span>`);
+          if (s.most != null && Number(s.most) > Number(s.saw)) items.push(`<i class="bar most" style="left:${px(dx)};top:${px(b.y + 2)};height:${px(h)};width:${px(Math.max(2, Math.min(1, Number(s.most)) * 24))}"></i>`);
+          if (Number(s.saw) > 0) items.push(`<i class="bar" style="left:${px(dx)};top:${px(b.y + 2)};height:${px(h)};width:${px(Math.max(2, Math.min(1, Number(s.saw)) * 24))}"></i>`);
+          items.push(`<span class="chip" style="top:${px(b.y + 6)};left:${px(dx + 30)}">${esc(words)} saw this</span>`);
           counts.bars += 1;
           const says = s.most != null && Number(s.most) > Number(s.saw) ? `${nxSgCap(words)} of views saw the ${nxSgName(s)} block: some of what the visits saw could not be placed on this page.` : `${nxSgCap(words)} of views saw the ${nxSgName(s)} block.`;
-          rects.push({ x: 0, y: b.y, w: 150, h: Math.min(b.h, 28), says });
+          rects.push({ x: dx, y: b.y, w: 150, h: Math.min(b.h, 28), says });
         }
         for (const t of s.targets || []) {
           const share = nxSgPct(t.share);
@@ -16139,30 +16164,15 @@ ${FD_CSS}
         }
       }
     }
-    const pe = nxSgPlaceEl();
     if (pe) {
       const b = box(pe);
       const whole = pe === document.body || pe.localName === 'main';
-      items.push(`<div class="place" data-whole="${whole ? 1 : 0}" style="left:${px(Math.max(26, b.x - 4))};top:${px(b.y - 4)};width:${px(b.w + 8 - Math.max(0, 26 - (b.x - 4)))};height:${px(b.h + 8)}"></div>`);
+      const left = Math.max(dx + 26, b.x - 4);
+      items.push(`<div class="place" data-whole="${whole ? 1 : 0}" style="left:${px(left)};top:${px(b.y - 4)};width:${px(b.x + b.w + 4 - left)};height:${px(b.h + 8)}"></div>`);
       counts.place = 1;
     }
     G.counts = counts;
     G.rects = rects;
-    if (!items.length) {
-      if (G.layer) nxSgMarksOff();
-      return;
-    }
-    if (!G.layer || !G.layer.isConnected) {
-      const host = document.createElement('div');
-      host.setAttribute('data-sl-chrome', '');
-      host.setAttribute('data-nx-sg', '');
-      host.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:0;z-index:2147482000;pointer-events:none';
-      host.attachShadow({ mode: 'open' }).innerHTML = `<style>${NX_SG_MARKS_CSS}</style><div class="l"></div>`;
-      document.body.appendChild(host);
-      G.layer = host;
-      G.mk = '';
-      G.tip = null;
-    }
     nxSgWatch(watch);
     const html = items.join('');
     if (html === G.mk) return;
@@ -16174,8 +16184,9 @@ ${FD_CSS}
   function nxSgHover(e) {
     const G = NX.sig;
     if (!G.on || !G.layer) return;
-    const x = e.clientX + window.scrollX;
-    const y = e.clientY + window.scrollY;
+    const o = G.layer.getBoundingClientRect();
+    const x = e.clientX - o.left;
+    const y = e.clientY - o.top;
     const hit = e.composedPath().includes(host) ? null : G.rects.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
     const l = G.layer.shadowRoot.querySelector('.l');
     let tip = l.querySelector('.tip');
@@ -16192,7 +16203,7 @@ ${FD_CSS}
       l.appendChild(tip);
     }
     tip.textContent = hit.says;
-    tip.style.left = `${Math.round(Math.min(hit.x + 30, window.scrollX + innerWidth - 280))}px`;
+    tip.style.left = `${Math.round(Math.min(hit.x + 30, innerWidth - 280 - o.left))}px`;
     tip.style.top = `${Math.round(hit.y + hit.h + 6)}px`;
     G.tip = hit.says;
   }
