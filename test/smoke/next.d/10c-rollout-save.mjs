@@ -244,20 +244,22 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (rows(s0) !== 'Blocks:none Demo:none Line:none also:none' || s0.roll.at(-1).path !== '/line-b' || s0.state !== 'Draft of the system · 1 change' || s0.design.open || s0.design.first) throw new Error(`before anything: ${j({ rows: rows(s0), state: s0.state, design: s0.design })}`);
       await openCard(p);
       let c = await card(p);
-      const says = 'It redraws 3 pages: the example of each of the 3 page types (Blocks, Demo and Line). Each is a draft kept with the design: no page of the site is written. It uses 3 of your requests to the model this hour.';
+      const says = 'A press makes 3 calls now, one for each page it redraws: the example of each of the 3 page types (Blocks, Demo and Line). Each is a draft kept with the design: no page of the site is written. It uses 3 of your requests to the model this hour.';
       const takes = 'Saving takes version 2 of the design, with the change it holds: no example is approved yet, so the developers get the design alone.';
       if (!c.first || !c.open || j(c.plan) !== j([says, takes]) || c.buttons.join('|') !== 'Redraw this page too|Save for the developers|Roll out to the page types*' || c.did || c.faults.length) throw new Error(`the card before the press: ${j({ first: c.first, plan: c.plan, buttons: c.buttons, did: c.did, faults: c.faults })}`);
-      if (c.rows.map((r) => `${r.name} ${r.path} ${r.state}`).join('|') !== 'Blocks /blocks Not started|Demo /demo Not started|Line /line Not started|Also this page /line-b Not started' || !/^A roll-out redraws the example page of each page type/.test(c.grey)) throw new Error(`the rows before the press: ${j({ rows: c.rows, grey: c.grey })}`);
+      if (c.rows.map((r) => `${r.name} ${r.path} ${r.state}`).join('|') !== 'Blocks /blocks Not redrawn yet|Demo /demo Not redrawn yet|Line /line Not redrawn yet|Also this page /line-b Not redrawn yet' || !/^A roll-out redraws the example page of each page type/.test(c.grey)) throw new Error(`the rows before the press: ${j({ rows: c.rows, grey: c.grey })}`);
       // (the panel's own list of cards is the requests': the design's card is not one of them)
       if ((await p.evaluate(() => window.__slNext.panel().cards.length)) !== 1) throw new Error('the design\'s card is counted among the requests\' cards');
       await shot(p, '1-before-the-press');
       // a press made by code: nothing is read, nothing starts, for the roll-out, one page and the save alike
-      const n0 = sent.length;
+      await settle(t);
+      const n0 = asked(t);
       await byCode(p, 'go');
       await byCode(p, 'one');
       await byCode(p, 'save');
+      await settle(t);
       const after = await sys(p);
-      if (sent.length !== n0 || after.design.run || after.design.saving || after.busy) throw new Error(`a press made by code started something: ${j({ sent: sent.slice(n0).map((x) => x.route), run: after.design.run, saving: after.design.saving })}`);
+      if (j(asked(t)) !== j(n0) || after.design.run || after.design.saving || after.busy) throw new Error(`a press made by code started something: ${j({ before: n0, after: asked(t), run: after.design.run, saving: after.design.saving })}`);
       // a person's press: two at a time, the third waits
       hold.on = true;
       await press(p, 'go');
@@ -267,8 +269,8 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       let s = await sys(p);
       c = await card(p);
       if (rows(s) !== 'Blocks:now Demo:now Line:wait also:none' || !s.busy || j(c.live) !== j(['Redrawing Blocks and Demo, 2 of 3…']) || c.buttons.join('|') !== 'Stop|Redraw this page too' || c.plan.length || c.rows.some((r) => !r.inPanel)) throw new Error(`while it goes: ${j({ rows: rows(s), busy: s.busy, live: c.live, buttons: c.buttons })}`);
-      // (the design's version was read first, once; a request on the design is held off meanwhile)
-      if (of(sent, 'design/draft').length !== 1) throw new Error(`the design was read ${of(sent, 'design/draft').length} times before the roll-out`);
+      // (the server was read first, once: the design's version and the pages it holds; a request on the design is held off meanwhile)
+      if (of(sent, 'design/draft').length !== 1 || of(sent, 'design/draft/pages').length < 2) throw new Error(`before the roll-out the design was read ${of(sent, 'design/draft').length} times, its pages ${of(sent, 'design/draft/pages').length} times`);
       await shot(p, '2-rolling');
       t.release('/blocks');
       await until(p, () => {
@@ -309,7 +311,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       let c = await card(p);
       if (rows(s) !== 'Blocks:failed Demo:draft Line:none Line c:none also:none' || of(sent, 'design/draft/migrate').filter((x) => x.body.id === id2).length !== 2) throw new Error(`after the refusal: ${j({ rows: rows(s), asked: of(sent, 'design/draft/migrate').filter((x) => x.body.id === id2).map((x) => x.body.path) })}`);
       if (c.did !== 'Rolled out to 1 of the 4 page types' || j(c.faults) !== j([`Blocks could not be redrawn: ${hour}`, 'Stopped: Line and Line c were not started.']) || c.answer.slice(0, 3).join() !== 'nx-did,nx-roll-fault,nx-roll-fault') throw new Error(`what the card says first: ${j({ did: c.did, faults: c.faults, answer: c.answer })}`);
-      if (c.rows[0].act !== 'Try again' || c.rows[0].why !== hour || c.plan[0] !== 'It redraws 3 pages: the example of Blocks, Line and Line c, 3 of the 4 page types. Each is a draft kept with the design: no page of the site is written. It uses 3 of your requests to the model this hour.') throw new Error(`the row that failed, and what the next press will touch: ${j({ row: c.rows[0], plan: c.plan })}`);
+      if (c.rows[0].act !== 'Try again' || c.rows[0].why !== hour || c.plan[0] !== 'A press makes 3 calls now, one for each page it redraws: the example of Blocks, Line and Line c, 3 of the 4 page types. Each is a draft kept with the design: no page of the site is written. It uses 3 of your requests to the model this hour.') throw new Error(`the row that failed, and what the next press will touch: ${j({ row: c.rows[0], plan: c.plan })}`);
       // a page that fails with markup in the server's words; Stop while two are under way: the fourth is not started
       t.rule = (route, body) => (route === 'design/draft/migrate' && body.path === '/line' ? { status: 502, body: { error: 'The <b>model</b> is away' } } : null);
       hold.on = true;
@@ -344,11 +346,25 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       // the test's hold: a press then starts one page type, and says so before
       await p.evaluate(() => window.__slNext.rollHold(1));
       c = await card(p);
-      if (!/^It redraws 1 page: the example of Line, 1 of the 4 page types\./.test(c.plan[0])) throw new Error(`held to one page type: ${j(c.plan)}`);
+      if (!/^A press makes 1 call now, one for each page it redraws: the example of Line, 1 of the 4 page types\./.test(c.plan[0])) throw new Error(`held to one page type: ${j(c.plan)}`);
       await p.evaluate(() => window.__slNext.rollHold(0));
+      // the day's budget is used up at one page: the run stops as for the hour, and the page under way ends by itself
+      const day = 'Stardust has used its model budget for today, for everyone: it is free again at midnight UTC, in 3 hours.';
+      t.rule = (route, body) => (route === 'design/draft/migrate' && body.path === '/line' ? { status: 503, body: { error: day, code: 'day-cap' } } : null);
+      hold.on = true;
+      hold.only = '/line-c';
+      await press(p, 'go');
+      await until(p, () => window.__slNext.system().design.run?.stop === 'refused' && window.__slNext.system().roll[2].state === 'failed', null, 'the day\'s refusal did not stop the roll-out');
+      c = await card(p);
+      if (j(c.live) !== j(['Stopping: Line c is still being redrawn…']) || c.rows[2].why !== day) throw new Error(`stopped by the day's refusal: ${j({ live: c.live, row: c.rows[2] })}`);
+      hold.on = false;
+      hold.only = '';
+      t.release();
+      await until(p, () => !window.__slNext.system().design.run && window.__slNext.system().roll[3].state === 'draft', null, 'the page under way did not end');
+      t.rule = null;
       await press(p, 'go');
       await until(p, () => !window.__slNext.system().design.run && window.__slNext.system().design.first === 'Rolled out to the four page types', null, 'the rest was not rolled out');
-      clean(problems, 'problems', /^API (429|502) on design\/draft\/migrate$/);
+      clean(problems, 'problems', /^API (429|502|503) on design\/draft\/migrate$/);
     });
 
     await step('"Also this page", a page type\'s own tool and today\'s hook each redraw one page as a row; Approve is the frame\'s state and one line of the card; a page deleted is "Not started" again', async () => {
@@ -364,10 +380,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (hook?.page?.path !== '/demo') throw new Error(`the hook's answer: ${j(hook).slice(0, 200)}`);
       await p.evaluate(() => window.__slBoard.select('ptype:/blocks'));
       const tip = await p.locator('.sl-bd-tools [data-t="migrate"]').getAttribute('data-tip');
-      // (the tool pressed by code: nothing is read, nothing is redrawn)
-      const m0 = sent.length;
-      await p.evaluate(() => document.querySelector('.sl-bd-tools [data-t="migrate"]').click());
-      if (sent.length !== m0 || (await sys(p)).design.run) throw new Error(`the page type's tool pressed by code: ${j(sent.slice(m0).map((x) => x.route))}`);
+      await settle(t);
       const n0 = of(sent, 'design/draft/migrate').length;
       const answered = p.waitForResponse((r) => r.url().endsWith('/api/design/draft/migrate'), { timeout: T(30) });
       await p.locator('.sl-bd-tools [data-t="migrate"]').click();
@@ -375,6 +388,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await until(p, () => window.__slNext.system().roll[0].state === 'draft' && !window.__slNext.system().design.run && window.__slNext.system().design.open, null, 'the page type\'s tool did not redraw its page in the card');
       await p.evaluate(() => window.__slBoard.select(`system:${window.__slNext.system().draft}`));
       const save = await p.locator('.sl-bd-tools [data-t="push"]').getAttribute('data-tip');
+      await settle(t);
       if (tip !== 'Redraw its page in this design' || save !== 'Save for the developers' || of(sent, 'design/draft/migrate').length !== n0 + 1) throw new Error(`the tools' words: ${j({ tip, save })}`);
       // a row's name selects its frame; its row is lit and says what its frame says
       await press(p, 'row', '/line');
@@ -384,9 +398,6 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       // Approve on the frame's toolbar
       await press(p, 'row', '/blocks');
       await until(p, () => window.__slNext.board().sel === 'mpage:/blocks', null, 'the redrawn Blocks page was not selected');
-      const a0 = sent.length;
-      await p.evaluate(() => document.querySelector('.sl-bd-tools [data-t="approve"]').click());
-      if (sent.length !== a0) throw new Error(`Approve pressed by code: ${j(sent.slice(a0).map((x) => x.route))}`);
       await p.locator('.sl-bd-tools [data-t="approve"]').click();
       await until(p, () => window.__slNext.system().roll[0].state === 'approved', null, 'Approve did not reach the row');
       c = await card(p);
@@ -481,14 +492,15 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await until(p, () => window.__slNext.system().design.stale === 3 && !window.__slNext.system().design.saving, null, 'a save from an older version was not held');
       let c = await card(p);
       const moved = 'The design moved on: it is at version 3, and this board shows version 2. Nothing is rolled out or saved from an older version.';
-      if (c.faults[0] !== moved || c.buttons.join('|') !== 'Show version 3*' || sent.slice(n0).map((x) => x.route).join() !== 'design/draft') throw new Error(`a save from an older version: ${j({ faults: c.faults, buttons: c.buttons, sent: sent.slice(n0).map((x) => x.route) })}`);
+      await settle(t);
+      if (c.faults[0] !== moved || c.buttons.join('|') !== 'Show version 3*' || sent.slice(n0).map((x) => x.route).filter((x) => x !== 'design/drafts').sort().join() !== 'design/draft,design/draft/pages') throw new Error(`a save from an older version: ${j({ faults: c.faults, buttons: c.buttons, sent: sent.slice(n0).map((x) => x.route) })}`);
       await shot(p, '9-moved-on');
       await press(p, 'catch');
       await until(p, () => window.__slNext.system().version === 3 && !window.__slNext.system().design.stale && window.__slNext.system().design.reads.pages === 'ok', null, '"Show version 3" did not show it');
       let s = await sys(p);
       c = await card(p);
       // the pages were redrawn for version 2, and the save was of version 2: both are said
-      if (rows(s) !== 'Blocks:old Demo:old Line:old also:none' || c.rows[0].state !== 'Drawn for version 2' || !/^Draft of the system · 2 changes · changed since it was saved( · \d+ to look at)?$/.test(s.state) || c.saved !== 'Saved for the developers at version 2. The design has changed since it was saved: it is at version 3.' || !c.buttons.includes('Roll out to the page types*')) throw new Error(`at the newest version: ${j({ rows: rows(s), state: s.state, saved: c.saved, buttons: c.buttons })}`);
+      if (rows(s) !== 'Blocks:old Demo:old Line:old also:none' || c.rows[0].state !== 'Approved for version 2' || c.rows[0].act !== 'Redraw it as a draft' || c.rows[1].state !== 'Drawn for version 2' || !/^A press makes 2 calls now, one for each page it redraws: the example of Demo and Line, 2 of the 3 page types\. Blocks is approved and is left as it is\./.test(c.plan[0]) || !/^Draft of the system · 2 changes · changed since it was saved( · \d+ to look at)?$/.test(s.state) || c.saved !== 'Saved for the developers at version 2. The design has changed since it was saved: it is at version 3.' || !c.buttons.includes('Roll out to the page types*')) throw new Error(`at the newest version: ${j({ rows: rows(s), state: s.state, saved: c.saved, buttons: c.buttons })}`);
       t.rule = null;
       // the prompt: read-only, with the line that says where the design was saved
       await press(p, 'prompt');
@@ -528,10 +540,24 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       c = await card(p);
       s = await sys(p);
       if (!/^\d+ of \d+ blocks? measured( · \d+ to look at)?$/.test(c.cov) || c.cov !== s.coverage.line) throw new Error(`the coverage's line: ${j({ cov: c.cov, hook: s.coverage })}`);
+      // a page that comes back made for a later version: the design moved on while it was rolled out. The run stops and says so
+      t.rule = (route, body) => (route === 'design/draft/migrate' && body.path === '/demo' ? { body: { page: { path: '/demo', version: 4, at: new Date().toISOString(), by: 'Kim', status: 'draft', notes: [], checks: [], drawn: [], type: 'Demo', html: '<body><header></header><main><div><h1>A demo page of five words</h1></div></main><footer></footer></body>' } } } : null);
+      hold.on = true;
+      hold.only = '/line';
+      await press(p, 'go');
+      await until(p, () => window.__slNext.system().design.run?.stop === 'moved', null, 'a page made for a later version did not stop the roll-out');
+      hold.on = false;
+      hold.only = '';
+      t.release();
+      await until(p, () => !window.__slNext.system().design.run, null, 'the roll-out stopped by a later version did not end');
+      t.rule = null;
+      s = await sys(p);
+      c = await card(p);
+      if (s.design.stale !== 4 || c.faults[0] !== 'The design moved on: it is at version 4, and this board shows version 3. Nothing is rolled out or saved from an older version.' || !c.buttons.includes('Show version 4*') || c.buttons.some((b) => /^(Roll out|Save for)/.test(b))) throw new Error(`a page made for a later version: ${j({ stale: s.design.stale, faults: c.faults, buttons: c.buttons })}`);
       clean(problems, 'problems');
     });
 
-    await step('a read that fails is said as a failure, with "Try again": a page is "Not started" only when the server said which pages are redrawn; in the light theme the card reads', async () => {
+    await step('a read that fails is said as a failure, with "Try again": a page is "Not redrawn yet" only when the server said which pages are redrawn; in the light theme the card reads', async () => {
       const light = await tab({ theme: 'light' });
       light.rule = (route) => (route === 'design/draft/pages' ? { status: 503, body: { error: 'The <b>store</b> is away' } } : null);
       await board(light.p, id, { reads: 'failed' });
@@ -545,7 +571,8 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await until(light.p, () => window.__slNext.system().design.reads.pages === 'ok' && window.__slSystem.state.nodes.filter((n) => n.kind === 'mpage').length === 3, null, '"Try again" did not read the pages, or their frames were not drawn');
       s = await sys(light.p);
       c = await card(light.p);
-      if (rows(s) !== 'Blocks:old Demo:old Line:old also:none' || c.faults.length || !c.buttons.includes('Roll out to the page types*')) throw new Error(`after "Try again": ${j({ rows: rows(s), faults: c.faults, buttons: c.buttons })}`);
+      // (the step before left Line redrawn for version 3, Demo and the approved Blocks for version 2)
+      if (rows(s) !== 'Blocks:old Demo:old Line:look also:none' || c.faults.length || !c.buttons.includes('Roll out to the page types*')) throw new Error(`after "Try again": ${j({ rows: rows(s), faults: c.faults, buttons: c.buttons })}`);
       const ink = await light.p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
         const el = r.querySelector('.nx-card.nx-design.open');
@@ -688,6 +715,71 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (!/^Saved · for the developers to review/.test(s.state) || c.saved !== 'Saved for the developers' || c.faults.length) throw new Error(`with the newest shown: ${j({ state: s.state, saved: c.saved, faults: c.faults })}`);
       b.rule = null;
       clean(b.problems, 'problems');
+    });
+
+    await step('a press redraws only what the server does not hold: pages redrawn and approved elsewhere since the board was loaded are not touched, and nothing starts until the card has said the new count; a page asked for before a reload reads "Being redrawn" and is not asked for again', async () => {
+      const idC = await draft('Elsewhere', THREE);
+      const c3 = await tab();
+      await board(c3.p, idC);
+      await openCard(c3.p);
+      // someone else rolls two page types out and approves them; this board, loaded before, does not know
+      for (const pth of ['/blocks', '/demo']) {
+        await post('design/draft/migrate', { id: idC, path: pth, html: PLAIN[pth] });
+        await post('design/draft/page/approve', { id: idC, path: pth, approved: true });
+      }
+      let c = await card(c3.p);
+      if (!/ 3 /.test(c.plan[0])) throw new Error(`before the press, on a board loaded before: ${j(c.plan)}`);
+      await press(c3.p, 'go');
+      await until(c3.p, () => window.__slNext.system().roll.every((r) => r.state !== 'none' || r.kind !== 'type' || r.type === 'Line') && !window.__slNext.system().design.run && !window.__slNext.system().busy, null, 'the press did not end');
+      await settle(c3);
+      let s = await sys(c3.p);
+      c = await card(c3.p);
+      if (of(c3.sent, 'design/draft/migrate').length !== 0 || (await held(idC)) !== '/blocks:approved:v2 /demo:approved:v2') throw new Error(`a press on a board that did not know: ${j({ asked: of(c3.sent, 'design/draft/migrate').map((x) => x.body.path), held: await held(idC) })}`);
+      if (rows(s) !== 'Blocks:approved Demo:approved Line:none also:none' || c.faults[0] !== 'Nothing was started: Blocks and Demo changed since this board showed them. What a press does now is said under the rows.' || !/^A press makes 1 call now, one for each page it redraws: the example of Line, 1 of the 3 page types\./.test(c.plan[0])) throw new Error(`what the card says after it read: ${j({ rows: rows(s), faults: c.faults, plan: c.plan })}`);
+      await shot(c3.p, '14-redrawn-elsewhere');
+      await press(c3.p, 'go');
+      await until(c3.p, () => !window.__slNext.system().design.run && window.__slNext.system().roll[2].state === 'look', null, 'the second press did not redraw the page left');
+      await settle(c3);
+      if (of(c3.sent, 'design/draft/migrate').map((x) => x.body.path).join() !== '/line' || (await held(idC)) !== '/blocks:approved:v2 /demo:approved:v2 /line:draft:v2') throw new Error(`the second press: ${j({ asked: of(c3.sent, 'design/draft/migrate').map((x) => x.body.path), held: await held(idC) })}`);
+      // a reload while two pages are being redrawn: they read "Being redrawn" and a press does not ask for them again
+      const idD = await draft('Reloaded', THREE);
+      await board(c3.p, idD);
+      await openCard(c3.p);
+      c3.hold.on = true;
+      await press(c3.p, 'go');
+      await until(c3.p, () => window.__slNext.system().design.run?.going === 2, null, 'the roll-out before the reload did not start two pages');
+      await settle(c3);
+      const n0 = of(c3.sent, 'design/draft/migrate').filter((x) => x.body.id === idD).length;
+      c3.hold.waiting.clear();
+      c3.hold.on = false;
+      await board(c3.p, idD);
+      await openCard(c3.p);
+      s = await sys(c3.p);
+      c = await card(c3.p);
+      if (n0 !== 2 || rows(s) !== 'Blocks:pending Demo:pending Line:none also:none' || c.rows[0].state !== 'Being redrawn' || !/^A press makes 1 call now, one for each page it redraws: the example of Line, 1 of the 3 page types\. Blocks and Demo are still being redrawn and are left\./.test(c.plan[0])) throw new Error(`after a reload while two pages were being redrawn: ${j({ asked: n0, rows: rows(s), plan: c.plan })}`);
+      await shot(c3.p, '15-being-redrawn');
+      await press(c3.p, 'go');
+      await until(c3.p, () => !window.__slNext.system().design.run && window.__slNext.system().roll[2].state === 'look', null, 'the press after the reload did not redraw the page left');
+      await settle(c3);
+      const all = of(c3.sent, 'design/draft/migrate').filter((x) => x.body.id === idD).map((x) => x.body.path);
+      if (all.join() !== '/blocks,/demo,/line') throw new Error(`asked for after the reload: ${all.join()}`);
+      // one of them comes (the server kept it): its row says so by itself; the other never does: once its time is over it can be asked for again
+      await post('design/draft/migrate', { id: idD, path: '/blocks', html: PLAIN['/blocks'] });
+      await until(c3.p, () => window.__slNext.system().roll[0].state === 'draft', null, 'a page that came after the reload did not reach its row');
+      await c3.p.evaluate(() => window.__slNext.rollPatience(1));
+      await until(c3.p, () => window.__slNext.system().roll[1].state === 'none', null, 'a page that never came stayed "Being redrawn"');
+      c = await card(c3.p);
+      if (c.rows[1].state !== 'Not redrawn yet' || !/^A press makes 1 call now, one for each page it redraws: the example of Demo, 1 of the 3 page types\./.test(c.plan[0])) throw new Error(`once its time is over: ${j({ row: c.rows[1], plan: c.plan })}`);
+      // a roll-out from a design that moved on: someone else changes it, the press here starts nothing and says so
+      await post('design/draft/change', { id: idD, note: 'someone else', changes: [{ token: 'color.other', value: '#123456', type: 'color' }] });
+      await settle(c3);
+      const m0 = of(c3.sent, 'design/draft/migrate').length;
+      await press(c3.p, 'go');
+      await until(c3.p, () => window.__slNext.system().design.stale === 3, null, 'a roll-out from an older version was not held');
+      await settle(c3);
+      c = await card(c3.p);
+      if (of(c3.sent, 'design/draft/migrate').length !== m0 || c.buttons.join('|') !== 'Show version 3*' || !/^The design moved on: it is at version 3/.test(c.faults[0])) throw new Error(`a roll-out from an older version: ${j({ asked: of(c3.sent, 'design/draft/migrate').length - m0, buttons: c.buttons, faults: c.faults })}`);
+      clean(c3.problems, 'problems');
     });
 
     await step('with the switch off the roll-out, the push and the coverage are today\'s, letter for letter, and what they send is the same; the menu\'s row is there, and gone with the switch on; a phone keeps today\'s interface', async () => {

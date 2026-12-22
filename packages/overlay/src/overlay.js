@@ -16024,11 +16024,14 @@ ${FD_CSS}
   // prompt for the whole site.
   // A roll-out redraws each page type's example with the design, two at a time, each one call of design/draft/migrate and
   // each a draft kept with the design (migRun, as today). It costs model calls and makes drafts, so it starts only on a
-  // person's own press (the browser's own click, still being handed around, on the control itself: nxRollPressed; never a
-  // flag, never a click made by code), after the card has said how many pages and page types it will touch and that
-  // each is one of the person's requests of the hour. It can be stopped. What it could not do stands right under the
-  // card's first words, open and folded. Nothing of it is kept that could start it again: a board loaded again, a move,
-  // an answer that comes late and Back start nothing.
+  // person's own press, after the card has said how many calls it will make now, for which page types, and that each is
+  // one of the person's requests of the hour. A person's own press is the browser's own click, still being handed around,
+  // on the control itself (nxRollPressed): never a flag, never a click made by code, whatever it lands beside. It can be
+  // stopped. What it could not do stands right under the card's first words, open and folded. Nothing of it is kept that
+  // could start it again: a board loaded again, a move, an answer that comes late and Back start nothing.
+  // Before any call the server is read: the design's version and the pages it holds. A press touches only what the server
+  // does not hold; a page that is approved is never redrawn by a roll-out; and when what a press would do is no longer
+  // what the card said, nothing starts and the card says the new count first.
   // "Save for the developers" is today's push (dsPush: the plan, the save card, the write, design/draft/pushed), not one
   // byte more. The card says the work, then what came of it: saved (the branch and the pull request behind "Details", in
   // today's words), not confirmed, or not saved, with the server's words under the button. A save holds requests on the
@@ -16044,12 +16047,16 @@ ${FD_CSS}
   // coverage's list is open; key what the card last drew of the board, sync a draw asked for, sel the selection it last
   // saw; got the pages redrawn as the card's own read gave them, by path; pagesRead 'wait', 'ok' or 'failed' (pagesWhy the
   // server's words), covWhy why the coverage could not be read; reading and checking a read under way; stale the version
-  // the design moved on to ({ to }); note why nothing started; presses the last clicks the window saw (the
-  // events themselves). NX.sys.prompt: draft; open whether the prompt is unfolded; got what design/draft/prompt answered ({ prompt,
+  // the design moved on to ({ to }); note why nothing started; presses the last clicks the window saw (the events
+  // themselves); asked the pages this tab asked for and has no answer for yet (kept for the tab: after a reload they read
+  // "Being redrawn"), patience how long one is waited for, poll a timer that reads the pages again while one is awaited;
+  // made a count of the pages this tab's runs made, again that the pages are to be read once more when the run ends;
+  // leaving that the page is being left (for three seconds: a call cut off then is no answer).
+  // NX.sys.prompt: draft; open whether the prompt is unfolded; got what design/draft/prompt answered ({ prompt,
   // error }); asking; copied a timer while the button says "Copied"; pushed the last save ({ at, by, branch, pr, version,
   // examples, words, left, kept, tab }); save the save under way ({ id, now, busy }); said what the last save came to when it did not save ({ kind,
   // words }); details whether "Details" is open; bar the last line given to the toolbar
-  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', presses: [] };
+  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', presses: [], asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0 };
   NX.sys.prompt = { draft: null, open: false, got: null, asking: false, copied: 0, pushed: null, save: null, said: null, details: false, bar: '' };
   // a page of the site by its path, as the server takes one (core usage.mjs PAGE_PATH)
   const NX_ROLL_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
@@ -16086,6 +16093,38 @@ ${FD_CSS}
     }
     return false;
   }
+  // The pages this tab asked to be redrawn and has no answer for yet, by path: { t: when, was: the time of the page the
+  // server held then }. Kept for the tab with the design (sessionStorage['sl:nx-roll-asked:<draft>']), so that after a
+  // reload they read "Being redrawn" and are not asked for again. Nothing in it starts anything
+  function nxRollAskedKeep() {
+    const R = NX.sys.roll;
+    if (!R.draft) return;
+    try {
+      sessionStorage.setItem(`sl:nx-roll-asked:${R.draft}`, JSON.stringify([...R.asked]));
+    } catch {}
+  }
+  function nxRollAskedRead(id) {
+    const out = new Map();
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(`sl:nx-roll-asked:${id}`) || '[]');
+      for (const x of Array.isArray(raw) ? raw.slice(0, 40) : []) {
+        if (!Array.isArray(x) || typeof x[0] !== 'string' || !NX_ROLL_PATH.test(x[0])) continue;
+        const t = Number(x[1]?.t) || 0;
+        if (t) out.set(x[0], { t, was: String(x[1]?.was || '') });
+      }
+    } catch {}
+    return out;
+  }
+  // whether a page asked for is still awaited: its time is not over, and the server holds no other page than it held then
+  function nxRollAwaited(path, m) {
+    const R = NX.sys.roll;
+    const a = R.asked.get(path);
+    if (!a) return false;
+    if (Date.now() - a.t <= R.patience && String(m?.at || '') === a.was) return true;
+    R.asked.delete(path);
+    nxRollAskedKeep();
+    return false;
+  }
   // The state is about one design. A board being loaded ends the run under way for this tab (what the server is still
   // making is kept with the design and shows when its pages are read); the same design loaded again keeps what could not
   // be done, another design starts everything again
@@ -16098,7 +16137,10 @@ ${FD_CSS}
       R.run.dead = true;
       R.run = null;
       Y.busy = false;
+      window.removeEventListener('beforeunload', nxRollLeaving);
+      window.removeEventListener('pagehide', nxRollLeaving);
     }
+    R.leaving = false;
     if (P.save?.busy) {
       P.save.busy = false;
       Y.busy = false;
@@ -16108,6 +16150,10 @@ ${FD_CSS}
     }
     R.key = '';
     R.sel = '';
+    R.checking = false;
+    clearTimeout(R.poll);
+    R.poll = 0;
+    R.asked = nxRollAskedRead(id);
     if (R.draft === id) return;
     R.draft = id;
     R.rows = new Map();
@@ -16138,9 +16184,10 @@ ${FD_CSS}
     return RP.types.some((t) => t.example === p) ? '' : p;
   }
   // One row: a page type's example ('type'), the page Stardust was opened on ('also'), or a page redrawn before that is
-  // neither ('page'). Its state: 'none' (not started: only when the server said which pages are redrawn), 'unknown' (that
-  // read has not come, or failed), 'wait', 'now' and 'failed' (this tab's), 'draft', 'look' and 'approved' (drawn for the
-  // design's version: current), 'old' (drawn for another version)
+  // neither ('page'). Its state: 'none' (not redrawn yet: only when the server said which pages are redrawn), 'unknown'
+  // (that read has not come, or failed), 'wait', 'now' and 'failed' (this tab's), 'pending' (asked for before this page
+  // was loaded, no answer yet), 'draft', 'look' and 'approved' (drawn for the design's version: current), 'old' (drawn
+  // for another version; `approved` says whether it is approved)
   function nxRollRow(kind, name, path) {
     const R = NX.sys.roll;
     const tab = R.rows.get(path) || null;
@@ -16148,7 +16195,7 @@ ${FD_CSS}
     const m = RP.pages.find((x) => x.path === path) || R.got.get(path) || null;
     const said = m ? [...(m.checks || []), ...(m.drawn || [])].map(String) : [];
     let state = 'none';
-    let words = 'Not started';
+    let words = 'Not redrawn yet';
     if (tab?.state === 'now') {
       state = 'now';
       words = 'Being redrawn…';
@@ -16158,9 +16205,12 @@ ${FD_CSS}
     } else if (tab?.state === 'failed') {
       state = 'failed';
       words = 'Not redrawn';
+    } else if (nxRollAwaited(path, m)) {
+      state = 'pending';
+      words = 'Being redrawn';
     } else if (m && Number(m.version) !== v) {
       state = 'old';
-      words = `Drawn for version ${Number(m.version) || 0}`;
+      words = `${m.status === 'approved' ? 'Approved' : 'Drawn'} for version ${Number(m.version) || 0}`;
     } else if (m?.status === 'approved') {
       state = 'approved';
       words = 'Approved';
@@ -16176,10 +16226,12 @@ ${FD_CSS}
     }
     const current = state === 'draft' || state === 'look' || state === 'approved';
     const node = m ? `mpage:${path.toLowerCase()}` : kind === 'type' ? `ptype:${path.toLowerCase()}` : '';
-    return { kind, name: String(name), path, state, words, why: state === 'failed' ? String(tab.why || '') : '', found: current ? said : [], current, node };
+    return { kind, name: String(name), path, state, words, why: state === 'failed' ? String(tab.why || '') : '', found: current ? said : [], current, approved: m?.status === 'approved', node };
   }
-  // what the card shows of the roll-out, worked out once: the rows, how many page types are drawn for this version, what
-  // a press would redraw (todo: the examples not drawn for this version), how many wait to be reviewed
+  // What the card shows of the roll-out, worked out once: the rows, how many page types are drawn for this version, what
+  // a press would redraw (todo: the examples that are not redrawn, were drawn for another version and are not approved,
+  // or failed), what it leaves (kept: approved for another version; awaited: still being redrawn), how many wait to be
+  // reviewed
   function nxRollView() {
     const R = NX.sys.roll;
     const rows = [];
@@ -16191,17 +16243,23 @@ ${FD_CSS}
     }
     const types = rows.filter((r) => r.kind === 'type');
     const drawn = types.filter((r) => r.current).length;
-    let todo = types.filter((r) => r.state === 'none' || r.state === 'old' || r.state === 'failed');
+    let todo = types.filter((r) => r.state === 'none' || r.state === 'failed' || (r.state === 'old' && !r.approved));
     if (R.hold > 0) todo = todo.slice(0, R.hold);
+    const kept = types.filter((r) => r.state === 'old' && r.approved);
+    const awaited = types.filter((r) => r.state === 'pending');
     const current = rows.filter((r) => r.current);
     const review = current.filter((r) => r.state !== 'approved').length;
-    return { rows, types, total: types.length, drawn, todo, review, approved: current.length - review, run: R.run };
+    return { rows, types, total: types.length, drawn, todo, kept, awaited, review, approved: current.length - review, run: R.run };
   }
-  // Whether pages may be counted. Only the server says that the site's map is whole, and it says it with a change's reach
-  // (design/draft/says): the newest one decides. A page type that holds as many pages as a type lists may have more
+  // Whether pages may be counted. Only the server says that the site's map is whole, and it says it for the page types
+  // one change reached (design/draft/says, the reach). So a number is said only when the newest reach is the server's own
+  // (kept, or read from the store), says the map is whole and reached every page type there is now, and no page type holds
+  // as many pages as a type lists (it may then have more)
   function nxRollWhole() {
     const s = [...NX.sys.says.values()].filter((x) => x.reach).sort((a, b) => a.n - b.n).pop();
-    return !!s && s.reach.whole === true && s.reach.kept === true && RP.types.every((t) => (t.pages || []).length < NX_ROLL_CAP);
+    if (!s || s.reach.whole !== true || (s.tab && s.reach.kept !== true)) return false;
+    const reached = new Set((Array.isArray(s.reach.types) ? s.reach.types : []).map(String));
+    return RP.types.length > 0 && RP.types.every((t) => reached.has(String(t.name)) && (t.pages || []).length < NX_ROLL_CAP);
   }
   // the card's first words: how far the design is rolled out
   function nxRollFirst(V) {
@@ -16309,14 +16367,18 @@ ${FD_CSS}
     }
     return `Each type's example page is redrawn with the design, as a draft. ${rest} when the site's developers run it; Stardust hands them these examples once approved.`;
   }
-  // What a press on "Roll out to the page types" will touch, said before the press: how many pages, which page types,
-  // that each is a draft, and that each is one of the person's requests to the model this hour
+  // What a press on "Roll out to the page types" does now, said before the press: exactly how many calls, for which page
+  // types, that each is a draft and one of the person's requests to the model this hour; and what it leaves (a page that
+  // is approved, a page still being redrawn)
   function nxRollPlanSays(V) {
     const k = V.todo.length;
-    if (!k) return '';
-    const names = nxRollList(V.todo.map((r) => r.name));
-    const which = k === V.total ? `the example of ${k === 1 ? 'the page type' : `each of the ${k} page types`} (${names})` : `the example of ${names}, ${k} of the ${V.total} page types`;
-    return `It redraws ${k} page${k === 1 ? '' : 's'}: ${which}. Each is a draft kept with the design: no page of the site is written. It uses ${k} of your requests to the model this hour.`;
+    const names = (rs) => nxRollList(rs.map((r) => r.name));
+    const left = [];
+    if (V.kept.length) left.push(`${names(V.kept)} ${V.kept.length === 1 ? 'is approved and is left as it is' : 'are approved and are left as they are'}.`);
+    if (V.awaited.length) left.push(`${names(V.awaited)} ${V.awaited.length === 1 ? 'is still being redrawn and is left' : 'are still being redrawn and are left'}.`);
+    if (!k) return left.join(' ');
+    const which = k === V.total ? `the example of ${k === 1 ? 'the page type' : `each of the ${k} page types`} (${names(V.todo)})` : `the example of ${names(V.todo)}, ${k} of the ${V.total} page types`;
+    return [`A press makes ${k} call${k === 1 ? '' : 's'} now, one for each page it redraws: ${which}.`, ...left, `Each is a draft kept with the design: no page of the site is written. It uses ${k} of your requests to the model this hour.`].join(' ');
   }
   // the live line of a roll-out: "Redrawing Product, 2 of 4…"; once stopped, what is still being redrawn
   function nxRollNow(V) {
@@ -16351,10 +16413,12 @@ ${FD_CSS}
       const own = nxRollOwn(r);
       if (own.length) lines.push(`<ul class="nx-roll-found">${own.slice(0, 6).map((f) => `<li>${esc(f)}</li>`).join('')}${own.length > 6 ? `<li>and ${own.length - 6} more</li>` : ''}</ul>`);
     }
+    /* (an approved page is redrawn only by its own button, which says what becomes of it) */
     let act = '';
     if (r.state === 'failed') act = 'Try again';
+    else if (r.state === 'old' && r.approved) act = 'Redraw it as a draft';
     else if (r.kind !== 'type' && (r.state === 'none' || r.state === 'old')) act = r.kind === 'also' ? 'Redraw this page too' : 'Redraw it';
-    if (act && can) lines.push(`<div class="nx-roll-act"><button type="button" class="nx-btn sm" data-nx-roll="one" data-path="${esc(r.path)}">${esc(act)}</button></div>`);
+    if (act && can) lines.push(`<div class="nx-roll-act"><button type="button" class="nx-btn sm" data-nx-roll="one" data-path="${esc(r.path)}"${r.approved ? ' data-force="1"' : ''}>${esc(act)}</button></div>`);
     return `<li class="nx-roll-row${on ? ' nx-roll-on' : ''}" data-state="${r.state}" data-path="${esc(r.path)}">${lines.join('')}</li>`;
   }
   // the coverage in words (nxCovLines): one line, and its list behind a fold
@@ -16511,7 +16575,7 @@ ${FD_CSS}
     const c = RP.coverage?.counts;
     const types = RP.types.map((t) => `${t.name}@${t.example}`).join(',');
     const pages = RP.pages.map((m) => `${m.path}@${m.version}@${m.status}@${(m.checks || []).length}@${(m.drawn || []).length}`).join(',');
-    return [RP.d.version, RP.d.name, BD.sel || '', types, pages, c ? `${c.measured}/${c.cells}/${c.findings}/${c.system}/${c.uncovered}` : '-', NX.sys.says.size, NX.sys.roll.pagesRead, NX.sys.roll.got.size].join('|');
+    return [RP.d.version, RP.d.name, BD.sel || '', types, pages, c ? `${c.measured}/${c.cells}/${c.findings}/${c.system}/${c.uncovered}` : '-', NX.sys.says.size, NX.sys.roll.pagesRead, NX.sys.roll.got.size, NX.sys.roll.asked.size, NX.sys.versions.length].join('|');
   }
   // a page the server said is redrawn and the board does not hold (the board's own read of them failed, or came before):
   // given to the board, so that its frame is drawn. True when one was
@@ -16541,38 +16605,83 @@ ${FD_CSS}
     });
   }
   /* ---- what the card reads for itself ---- */
+  // The pages the server holds, as a read gives them: kept (got), and the board's own pages follow them (a page redrawn,
+  // approved, taken back or deleted elsewhere), so that the rows and the frames say what the server holds. A page this
+  // tab is redrawing now is left to its answer
+  function nxRollPagesTake(list) {
+    const R = NX.sys.roll;
+    R.got = new Map();
+    for (const m of list) {
+      if (m && typeof m.path === 'string') R.got.set(m.path, m);
+    }
+    R.pagesRead = 'ok';
+    R.pagesWhy = '';
+    if (!nxRollHere()) return;
+    const busy = (p) => !!R.rows.get(p) && R.rows.get(p).state !== 'failed';
+    let touched = false;
+    const off = (p) => {
+      const key = `mpage:${p.toLowerCase()}`;
+      RP.docs.delete(p);
+      RP.els.get(key)?.remove();
+      RP.els.delete(key);
+    };
+    for (const [p, m] of R.got) {
+      if (busy(p)) continue;
+      const i = RP.pages.findIndex((x) => x.path === p);
+      if (i < 0) {
+        RP.pages.push(m);
+        touched = true;
+        continue;
+      }
+      const had = RP.pages[i];
+      const same = (a, b) => String(a ?? '') === String(b ?? '');
+      if (same(had.version, m.version) && same(had.status, m.status) && same(had.at, m.at) && (had.checks || []).length === (m.checks || []).length && (had.drawn || []).length === (m.drawn || []).length) continue;
+      /* (made again: its frame is drawn again from the server's document) */
+      if (!same(had.version, m.version) || (!same(had.at, m.at) && same(had.status, m.status))) off(p);
+      RP.pages[i] = m;
+      touched = true;
+    }
+    for (const x of [...RP.pages]) {
+      if (R.got.has(x.path) || busy(x.path)) continue;
+      RP.pages = RP.pages.filter((y) => y !== x);
+      off(x.path);
+      if (BD.sel === `mpage:${x.path.toLowerCase()}`) bdSelect(null);
+      touched = true;
+    }
+    if (touched) bdRender();
+  }
   // The pages redrawn before, the last save and the prompt, and the coverage when the board has none: read when a
-  // design's board loads and again on "Try again". A read that fails is kept as a failure, with the server's words
-  async function nxRollRead(id) {
+  // design's board loads and again on "Try again" (o.pages: the pages alone, while one asked for before a reload is
+  // awaited). A read that fails is kept as a failure, with the server's words
+  async function nxRollRead(id, o = {}) {
     const R = NX.sys.roll;
     if (!id || R.reading || forwardedOut) return;
     R.reading = true;
     const fail = (e) => ({ error: String(e?.message || e) });
     const gone = () => forwardedOut || CV.system !== id || R.draft !== id;
+    const made = R.made;
     try {
       const pg = await api('design/draft/pages', { id }).catch(fail);
       if (gone()) return;
-      if (Array.isArray(pg?.pages)) {
-        R.got = new Map();
-        for (const m of pg.pages) {
-          if (m && typeof m.path === 'string') R.got.set(m.path, m);
-        }
-        R.pagesRead = 'ok';
-        R.pagesWhy = '';
-      } else {
+      /* (a read that began before a page of this tab's run came would take that page off again: read once more after the run) */
+      if (Array.isArray(pg?.pages) && (R.run || R.made !== made)) R.again = true;
+      else if (Array.isArray(pg?.pages)) nxRollPagesTake(pg.pages);
+      else {
         R.pagesRead = 'failed';
         R.pagesWhy = nxSysOne(pg?.error || 'no answer', 300);
       }
-      await nxSysPromptRead(id);
-      if (gone()) return;
-      R.covWhy = '';
-      if (!RP.coverage) {
-        const c = await api('design/draft/coverage', { id }).catch(fail);
+      if (!o.pages) {
+        await nxSysPromptRead(id);
         if (gone()) return;
-        if (!c?.coverage) R.covWhy = nxSysOne(c?.error || 'no answer', 300);
-        else if (!RP.coverage && RP.d && c.coverage.version === RP.d.version) {
-          RP.coverage = c.coverage;
-          bdRender();
+        R.covWhy = '';
+        if (!RP.coverage) {
+          const c = await api('design/draft/coverage', { id }).catch(fail);
+          if (gone()) return;
+          if (!c?.coverage) R.covWhy = nxSysOne(c?.error || 'no answer', 300);
+          else if (!RP.coverage && RP.d && c.coverage.version === RP.d.version) {
+            RP.coverage = c.coverage;
+            bdRender();
+          }
         }
       }
     } finally {
@@ -16580,18 +16689,43 @@ ${FD_CSS}
     }
     nxRollSync();
     nxRollDraw();
+    nxRollWatch();
   }
-  // The design as the server has it now, read before a roll-out or a save starts. True only when it is at the version
-  // this board shows. When it moved on, nothing starts and the card says so, with the way to show the newest; when it
-  // could not be read, nothing starts and the card says why
-  async function nxRollGate() {
+  // while a page asked for before this page was loaded is awaited, the pages are read again every few seconds: its row
+  // says by itself when it came, or that its time is over
+  function nxRollWatch() {
+    const R = NX.sys.roll;
+    clearTimeout(R.poll);
+    R.poll = 0;
+    if (!nxRollHere() || R.run) return;
+    const id = CV.system;
+    const awaited = [...R.asked.keys()].some((p) => nxRollAwaited(p, RP.pages.find((x) => x.path === p) || R.got.get(p) || null));
+    if (!awaited) return;
+    R.poll = setTimeout(() => {
+      R.poll = 0;
+      if (nxRollHere() && CV.system === id) nxRollRead(id, { pages: true });
+    }, 5000);
+  }
+  // The server read before anything starts: the design's version and the pages it holds, with the board's pages made to
+  // follow them. `says` answers what the press would do, as the card says it (the calls of a roll-out, a row's state,
+  // what a save takes): asked before the read and after it. True only when the design is at the version this board shows
+  // and the press would still do what the card said. Otherwise nothing starts and the card says why, first: the design
+  // moved on (with the way to show the newest), a read failed, or what a press does changed (the rows that changed are
+  // named, and the card now says the new count). A press that meets a read under way is told so beside its control
+  async function nxRollGate(el, says) {
     const R = NX.sys.roll;
     const id = CV.system;
-    if (R.checking || !nxRollHere()) return false;
+    if (!nxRollHere()) return false;
+    if (R.checking) {
+      nxNote(el || null, 'Stardust is reading the design. Press again in a moment.');
+      return false;
+    }
     R.checking = true;
+    const fail = (e) => ({ error: String(e?.message || e) });
     let r = null;
+    let pg = null;
     try {
-      r = await api('design/draft', { id }).catch((e) => ({ error: String(e?.message || e) }));
+      [r, pg] = await Promise.all([api('design/draft', { id }).catch(fail), api('design/draft/pages', { id }).catch(fail)]);
     } finally {
       R.checking = false;
     }
@@ -16600,11 +16734,20 @@ ${FD_CSS}
     const here = Number(RP.d.version) || 0;
     R.note = '';
     if (!r || r.error || !Number.isInteger(v)) R.note = `Not started. The design could not be read: ${nxRollDot(nxSysOne(r?.error || 'no answer', 300))}`;
+    else if (!Array.isArray(pg?.pages)) R.note = `Not started. The pages redrawn could not be read: ${nxRollDot(nxSysOne(pg?.error || 'no answer', 300))}`;
     else if (v < here) R.note = `Not started. The server answered an older version of the design (${v}; this board shows ${here}). Try again in a moment.`;
     else if (v > here) R.stale = { to: v };
     else {
       R.stale = null;
-      return true;
+      const rows = () => new Map(nxRollView().rows.map((x) => [x.path, `${x.name}|${x.words}`]));
+      const before = rows();
+      const said = says();
+      nxRollPagesTake(pg.pages);
+      if (says() === said) return true;
+      const after = rows();
+      const changed = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).map((p) => (after.get(p) || before.get(p)).split('|')[0]);
+      const names = changed.length ? nxRollList(changed.map((n) => (n === 'Also this page' ? 'this page' : n))) : 'What the server holds';
+      R.note = `Nothing was started: ${names} changed since this board showed ${changed.length === 1 ? 'it' : 'them'}. What a press does now is said under the rows.`;
     }
     nxRollShow();
     return false;
@@ -16614,7 +16757,11 @@ ${FD_CSS}
     const Y = NX.sys;
     const R = Y.roll;
     const id = CV.system;
-    if (!nxRollHere() || R.checking) return;
+    if (!nxRollHere()) return;
+    if (R.checking) {
+      nxNote(el || null, 'Stardust is reading the design. Press again in a moment.');
+      return;
+    }
     if (Y.busy || Y.prompt.save) {
       nxNote(el || null, 'A change is being made. Show the newest when it is done.');
       return;
@@ -16640,7 +16787,19 @@ ${FD_CSS}
   }
   /* ---- the roll-out ---- */
   // whether a run is still its board's: not ended, the board that started it up, on its design, no board loaded since
-  const nxRollLive = (run) => !run.dead && !forwardedOut && NX.sys.roll.run === run && run.epoch === NX.sys.roll.epoch && CV.on && CV.system === run.id;
+  // (nor while the page is being left: a call the browser cuts off then is no answer, and nothing starts after it)
+  const nxRollLive = (run) => !run.dead && !forwardedOut && !NX.sys.roll.leaving && NX.sys.roll.run === run && run.epoch === NX.sys.roll.epoch && CV.on && CV.system === run.id;
+  // The page is being left (a reload, another address): the browser cuts the calls under way off, and what comes back from
+  // them is no answer of the server's. The pages asked for stay "asked" (after a reload they read "Being redrawn"). Listened
+  // for only while a run goes; let go after three seconds, in case the page was not left after all
+  function nxRollLeaving() {
+    const R = NX.sys.roll;
+    R.leaving = true;
+    clearTimeout(R.leavingT);
+    R.leavingT = setTimeout(() => {
+      R.leaving = false;
+    }, 3000);
+  }
   // a page redrawn, as its answer gives it: kept with the board's pages and drawn under its page type, as today
   function nxRollTake(page) {
     const key = `mpage:${page.path.toLowerCase()}`;
@@ -16653,9 +16812,11 @@ ${FD_CSS}
     } else RP.pages.push(page);
     RP.docs.set(page.path, page);
     NX.sys.roll.got.set(page.path, page);
+    NX.sys.roll.made += 1;
     bdRender();
   }
-  // a run's end, once: the pages not started are let go and said, requests are let in again
+  // a run's end, once: the pages not started are let go and said, requests are let in again. What it sets comes before
+  // what it draws: a draw that throws leaves no run and no hold standing
   function nxRollEnd(run) {
     if (run.ended) return;
     run.ended = true;
@@ -16673,21 +16834,37 @@ ${FD_CSS}
     R.run = null;
     R.ran = true;
     Y.busy = false;
+    window.removeEventListener('beforeunload', nxRollLeaving);
+    window.removeEventListener('pagehide', nxRollLeaving);
     if (run.stop && left.length) R.last = { why: run.stop, left };
     track('redesign', { rollout: 'end', of: run.of, made: run.made, failed: run.failed, stopped: run.stop || '' });
-    nxRollDraw();
+    try {
+      nxRollDraw();
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+    }
+    if (R.again || R.pagesRead !== 'ok') {
+      R.again = false;
+      nxRollRead(run.id, { pages: true });
+    } else nxRollWatch();
   }
-  // one page: design/draft/migrate through migRun, as today. An answer that comes after its board is gone draws nothing
-  // and starts nothing. A refusal for the hour's or the day's requests stops the run: the pages after it would be refused
-  // the same way
+  // One page: design/draft/migrate through migRun, as today. A call that does not answer in the time one is waited for
+  // (four minutes) is given up: its row says so, and the run goes on. An answer that comes after its board is gone draws
+  // nothing and starts nothing. A refusal for the hour's or the day's requests stops the run: the pages after it would be
+  // refused the same way. A page that comes back made for a later version stops it too: the design moved on. Whatever
+  // happens here, the run goes on or ends: nothing is left standing
   async function nxRollDo(run, p) {
     const R = NX.sys.roll;
     let r = null;
+    let late = 0;
     try {
-      r = await migRun(p);
+      r = await Promise.race([migRun(p), new Promise((ok) => {
+        late = setTimeout(() => ok({ error: `No answer came in ${Math.max(1, Math.round(R.patience / 60000))} minutes. If the page comes later, its row will say so after the board is loaded again` }), R.patience);
+      })]);
     } catch (e) {
       r = { error: String(e?.message || e) };
     }
+    clearTimeout(late);
     run.going -= 1;
     const mine = run.waits.filter((w) => w.path === p);
     run.waits = run.waits.filter((w) => w.path !== p);
@@ -16696,23 +16873,35 @@ ${FD_CSS}
       if (!run.going) nxRollEnd(run);
       return;
     }
+    R.asked.delete(p);
+    nxRollAskedKeep();
     run.done += 1;
-    if (r?.page?.path) {
-      run.made += 1;
-      R.rows.delete(p);
-      nxRollTake(r.page);
-      /* (a page made for a later version than the board shows: the design moved on while it was rolled out) */
-      if (Number(r.page.version) > (Number(RP.d?.version) || 0)) {
-        R.stale = { to: Number(r.page.version) };
-        run.stop = run.stop || 'moved';
+    try {
+      if (r?.page?.path) {
+        run.made += 1;
+        R.rows.delete(p);
+        /* (a page made for a later version than the board shows: the design moved on while it was rolled out) */
+        if (Number(r.page.version) > (Number(RP.d?.version) || 0)) {
+          R.stale = { to: Number(r.page.version) };
+          run.stop = run.stop || 'moved';
+        }
+        nxRollTake(r.page);
+      } else {
+        run.failed += 1;
+        R.rows.set(p, { state: 'failed', why: nxSysOne(r?.error || 'no answer', 300) });
+        if (r?.code === 'rate' || r?.code === 'day-cap') run.stop = run.stop || 'refused';
       }
-    } else {
-      run.failed += 1;
-      R.rows.set(p, { state: 'failed', why: nxSysOne(r?.error || 'no answer', 300) });
-      if (r?.code === 'rate' || r?.code === 'day-cap') run.stop = run.stop || 'refused';
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
     }
     for (const w of mine) w.done(r?.page?.path ? { page: r.page } : { error: String(r?.error || 'no answer') });
-    nxRollPump(run);
+    try {
+      nxRollPump(run);
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+      run.stop = run.stop || 'failed';
+      if (!run.going) nxRollEnd(run);
+    }
   }
   // two at a time, in the order of the rows; with nothing left to start and nothing under way, the run ends
   function nxRollPump(run) {
@@ -16722,6 +16911,8 @@ ${FD_CSS}
       run.going += 1;
       run.started += 1;
       R.rows.set(p, { state: 'now' });
+      R.asked.set(p, { t: Date.now(), was: String((RP.pages.find((x) => x.path === p) || R.got.get(p))?.at || '') });
+      nxRollAskedKeep();
       nxRollDo(run, p);
     }
     if (!run.going && (!run.queue.length || run.stop || !nxRollLive(run))) nxRollEnd(run);
@@ -16760,21 +16951,50 @@ ${FD_CSS}
     const run = { id: CV.system, epoch: R.epoch, queue: [...paths], of: paths.length, started: 0, done: 0, made: 0, failed: 0, going: 0, stop: '', dead: false, ended: false, waits: [], t0: Date.now() };
     R.run = run;
     Y.busy = true;
+    window.addEventListener('beforeunload', nxRollLeaving);
+    window.addEventListener('pagehide', nxRollLeaving);
     if (o.whole) R.last = null;
     R.told = '';
     R.note = '';
     for (const p of paths) R.rows.set(p, { state: 'wait' });
     track('redesign', { rollout: paths.length, whole: !!o.whole });
-    nxRollShow();
-    nxRollPump(run);
+    clearTimeout(R.poll);
+    R.poll = 0;
+    try {
+      nxRollShow();
+      nxRollPump(run);
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+      run.stop = run.stop || 'failed';
+      if (!run.going) nxRollEnd(run);
+    }
     return run;
   }
-  // one page redrawn (it joins the run under way; with none, the design's version is read first): a promise of { page },
-  // { error }, or { stopped } when the run was stopped before its turn
-  async function nxRollOne(path, el) {
-    const R = NX.sys.roll;
+  // One page redrawn. It joins the run under way; with none, the server is read first (nxRollGate): when the page's row
+  // is no longer what the card showed, nothing starts. A page that is approved is not redrawn (o.force: the row's own
+  // "Redraw it as a draft"), nor one that is still being redrawn: a note says so beside the control. A promise of
+  // { page }, { error }, or { stopped } when the run was stopped before its turn
+  async function nxRollOne(path, el, o = {}) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    const row = () => nxRollView().rows.find((r) => r.path === path) || nxRollRow('page', cvPageName(path), path);
+    const no = (words) => {
+      if (words) nxNote(el || null, words);
+      return { error: 'not started' };
+    };
+    const held = () => {
+      const r = row();
+      if (r.state === 'pending' || r.state === 'now' || r.state === 'wait') return 'It is being redrawn.';
+      if (r.approved && !o.force) return 'It is approved: take the approval back, then redraw it.';
+      return '';
+    };
+    if (!nxRollHere()) return no('');
+    if (held()) return no(held());
     const going = !!R.run && nxRollLive(R.run) && !R.run.stop;
-    if (!going && !R.run && !NX.sys.busy && !NX.sys.prompt.save && !(await nxRollGate())) return { error: 'not started' };
+    if (!going && !R.run && !Y.busy && !Y.prompt.save) {
+      if (!(await nxRollGate(el, () => row().words))) return no('');
+      if (held()) return no(held());
+    }
     const run = nxRollStart([path], { el });
     if (!run) return { error: 'not started' };
     return new Promise((done) => {
@@ -16791,9 +17011,10 @@ ${FD_CSS}
     return true;
   }
   // The roll-out of a design to its page types (the design whose board is open). It starts only with a person's own
-  // press: o.press is the event of that press and o.el the control it was made on (nxRollPressed). Without one the
-  // design's card is shown, where the button stands under what it will touch. The design's version is read first: from one that moved on nothing
-  // starts. A promise of true when a roll-out started
+  // press: o.press is the event of that press and o.el the control it was made on (nxRollPressed: the browser's own click,
+  // still being handed around, on that control). Without one the design's card is shown, where the button stands under
+  // what it will do. The server is read first (nxRollGate): from a design that moved on, or when the calls a press would
+  // make are no longer the ones the card said, nothing starts. A promise of true when a roll-out started
   async function nxRollOut(id, o = {}) {
     const Y = NX.sys;
     const did = id || CV.system;
@@ -16803,18 +17024,20 @@ ${FD_CSS}
       return false;
     }
     if (Y.roll.run) {
-      nxNote(o.el || null, 'The roll-out is going.');
+      nxNote(o.el, 'The roll-out is going.');
       return false;
     }
     if (Y.prompt.save || Y.busy) {
-      nxNote(o.el || null, Y.prompt.save ? 'The design is being saved. Roll out when it is done.' : 'A change is being made. Roll out when it is done.');
+      nxNote(o.el, Y.prompt.save ? 'The design is being saved. Roll out when it is done.' : 'A change is being made. Roll out when it is done.');
       return false;
     }
-    if (!(await nxRollGate())) return false;
+    const calls = () => nxRollView().todo.map((r) => r.path).join('\n');
+    if (!calls()) return false;
+    if (!(await nxRollGate(o.el, calls))) return false;
     if (!nxRollHere() || CV.system !== did) return false;
     const paths = nxRollView().todo.map((r) => r.path);
     if (!paths.length) return false;
-    return !!nxRollStart(paths, { el: o.el || null, whole: true });
+    return !!nxRollStart(paths, { el: o.el, whole: true });
   }
   // sysMigrate's part ("Redraw its page in this design" on a page type's toolbar; a page shown in this design from the
   // navigator): one page redrawn, said in its row of the design's card. It wants a person's own press, as the roll-out
@@ -17166,7 +17389,7 @@ ${FD_CSS}
       return (n.mig.checks || []).length + (n.mig.drawn || []).length ? 'to look at' : 'a draft';
     });
     // for tests: the roll-out's rows, the prompt once read, and the design's card as it stands; the most page types a
-    // press starts (0: all)
+    // press starts (0: all); how long a page asked for is waited for
     {
       const base = window.__slNext.system;
       window.__slNext.system = () => {
@@ -17186,7 +17409,7 @@ ${FD_CSS}
           open: nxRollIsOpen(),
           first: nxRollFirst(V),
           faults: nxRollFaults(V),
-          plan: { pages: V.todo.length, types: V.todo.map((r) => r.name), total: V.total, says: nxRollPlanSays(V) },
+          plan: { pages: V.todo.length, calls: V.todo.map((r) => r.path), types: V.todo.map((r) => r.name), total: V.total, says: nxRollPlanSays(V) },
           run: V.run ? { of: V.run.of, started: V.run.started, done: V.run.done, going: V.run.going, stop: V.run.stop, now: nxRollNow(V) } : null,
           review: nxRollReview(V),
           told: R.told,
@@ -17208,6 +17431,12 @@ ${FD_CSS}
         NX.sys.roll.hold = Math.max(0, Number(n) || 0);
         render();
         return NX.sys.roll.hold;
+      };
+      // (for tests: how long a page asked for is waited for, in milliseconds)
+      window.__slNext.rollPatience = (ms) => {
+        NX.sys.roll.patience = Math.max(1, Number(ms) || 240000);
+        render();
+        return NX.sys.roll.patience;
       };
     }
   }
