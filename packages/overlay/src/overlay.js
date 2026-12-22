@@ -7338,10 +7338,11 @@ ${FD_CSS}
     :host([data-ui="next"]) .card>.nx-ask{flex:none;padding:5px 6px;border-top:1px solid var(--nx-line)}
     :host([data-ui="next"]) .card.min>.nx-ask{display:none}
     /* one row of 34 px that grows with the words: attach, the add-ons' tools, the words, the reach, send */
+    /* (what is attached stands before the words, on their line where 200 px are left for them, else on a line of its own over them) */
     :host([data-ui="next"]) .nx-ask-row{display:flex;align-items:flex-end;gap:2px;min-height:34px}
     :host([data-ui="next"]) .nx-ask-in{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;padding:0 4px}
     :host([data-ui="next"]) .nx-ask-tools,:host([data-ui="next"]) .nx-ask-reach,:host([data-ui="next"]) .nx-ask-files{display:contents}
-    :host([data-ui="next"]) .nx-ask-in textarea{all:unset;display:block;box-sizing:border-box;flex:1 1 120px;width:auto;min-width:0;min-height:34px;max-height:160px;overflow-y:auto;padding:6px 2px 7px;font:inherit;color:var(--nx-ink);caret-color:var(--nx-ink);white-space:pre-wrap;overflow-wrap:break-word;cursor:text}
+    :host([data-ui="next"]) .nx-ask-in textarea{all:unset;display:block;box-sizing:border-box;flex:1 1 200px;width:auto;min-width:0;min-height:34px;max-height:160px;overflow-y:auto;padding:6px 2px 7px;font:inherit;color:var(--nx-ink);caret-color:var(--nx-ink);white-space:pre-wrap;overflow-wrap:break-word;cursor:text}
     :host([data-ui="next"]) .nx-ask-in textarea::placeholder{color:var(--nx-ink-3);opacity:1}
     :host([data-ui="next"]) .nx-ask-in textarea:disabled{opacity:.6}
     :host([data-ui="next"]) .nx-ask-in textarea[readonly]{color:var(--nx-ink-2)}
