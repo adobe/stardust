@@ -324,13 +324,8 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       });
       await p.mouse.click(at2.x, at2.y);
       await back('a press on the frame that wears the selection');
-      // Enter with the page's frame selected; with a draft's frame selected it is the next piece's, and nothing moves
+      // Enter with the page's frame selected (with a draft's frame selected it steps in to the draft: 05c-draft-at-full-size.mjs)
       await out('out, for Enter');
-      await p.evaluate(() => window.__slBoard.select('variant:/blocks/variants/set-aaaaa1/short'));
-      await p.keyboard.press('Enter');
-      await p.waitForTimeout(400);
-      w = await where(p);
-      if (w.view !== 'board' || w.move.moving) throw new Error(`Enter on a draft's frame moved the view: ${JSON.stringify(w)}`);
       await p.evaluate(() => window.__slBoard.select('page:/blocks'));
       await p.keyboard.press('Enter');
       await back('Enter with the page\'s frame selected');
