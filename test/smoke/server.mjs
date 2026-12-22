@@ -202,7 +202,7 @@ export const MORE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 <section class="hero"><h1>A heading</h1><p>Its words.</p></section>
 <section class="band"><div class="row"><span>One</span><span>Two</span><span>Three</span></div></section>
 <section class="slow"><h3>A slow one</h3></section>
-<section class="nav"><ul><li class="it">One item</li><li>Another item</li></ul></section>
+<section class="nav"><ul><li class="one">One item</li><li>Another item</li></ul></section>
 </main><footer></footer></body></html>`;
 // Where the server's tunerList does not read a choice yet, the smoke's server keeps one as the server will: a choice whose property
 // and value are on the server's closed lists (copied here) is stored, any other is dropped. It is stored in the place of a tuner the

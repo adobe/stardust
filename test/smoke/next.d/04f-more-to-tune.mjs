@@ -300,18 +300,18 @@ export default async function moreToTune({ browser, page, $, step, open, tags, b
     const hide = async (address) => {
       await fresh(address);
       await page.route(`${API}/api/tune/offer`, (rt) => rt.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'passcode' }) }));
-      await pick('.nav li.it', 40);
+      await pick('.nav li.one', 40);
       await $('.nx-ask .nx-quick:not([hidden])').click();
       await card((x) => !!x.grey && !x.live.length && x.sliders === 0, 'the item\'s card');
       await page.unroute(`${API}/api/tune/offer`);
-      if ((await css('.nav li.it', 'display')) !== 'list-item') throw new Error('the item is not a list item');
+      if ((await css('.nav li.one', 'display')) !== 'list-item') throw new Error('the item is not a list item');
       await openGroup('Visibility');
       await row('shown').locator('select').selectOption('none');
-      await shows('.nav li.it', 'display', 'none', 'Hidden chosen');
+      await shows('.nav li.one', 'display', 'none', 'Hidden chosen');
       await until((x) => !!x && x.tuners.join() === 'display:list-item>none' && /display:\s*none/.test(x.css), 'hidden, kept');
     };
     const shownAgain = async (address, how) => {
-      await shows('.nav li.it', 'display', 'list-item', how);
+      await shows('.nav li.one', 'display', 'list-item', how);
       const c = await card((x) => x.sliders === 0, how);
       if (c.said.some((x) => /Not kept/.test(x))) throw new Error(`${how}: the card says ${j(c.said)}`);
       // what is kept: no slider, and a change that no longer hides the part; nothing was refused
@@ -321,7 +321,7 @@ export default async function moreToTune({ browser, page, $, step, open, tags, b
       await $('.nx-bar').waitFor({ timeout: T(15) });
       await page.waitForFunction(() => window.__stardustLive.state.threads.length > 0, null, { timeout: T(15) });
       await page.waitForTimeout(500);
-      if ((await css('.nav li.it', 'display')) !== 'list-item') throw new Error(`${how}: after a reload the item's display is ${await css('.nav li.it', 'display')}`);
+      if ((await css('.nav li.one', 'display')) !== 'list-item') throw new Error(`${how}: after a reload the item's display is ${await css('.nav li.one', 'display')}`);
     };
     try {
       await hide(`${API}/more-e`);
