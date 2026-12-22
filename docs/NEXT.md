@@ -686,6 +686,12 @@ every part, a version that cannot be opened); after a reload; words said as type
 fails as it is made; which keys the line takes, and that a key with nothing to take back stays the page's; and, with the switch
 off, the keys as they are today. The loader takes a file named with its piece's letter.
 
+
+Raised by another piece: `NX.lineBusy` is also raised by a draft at full size, from the moment a draft stands in the document
+until the page is back (`nxDraftDraw`, `nxDraftAway`, under “a draft at full size”). The page's comments are set aside and its
+changes are off the page then, so a draw would find no change and the line would drop every step; with the counter raised the
+line adopts nothing, and it is as it was when the page comes back. Command-Z is taken there too, before the line's own part.
+
 ### by hand (`next-04d-by-hand`)
 
 Not built yet.
@@ -886,10 +892,15 @@ The section “next: out and in” holds: `nxO`, `nxPartsOff`, `nxMoved`, `nxMou
 `nxOpenPart`; `nxComing`, `nxHold`; `nxPush`, `nxOut`, `nxOutRun`, `nxOutFailed`; `nxInEl`, `nxIn`, `nxInRun`, `nxAddressIn`; `nxBoardDown` (the body of `nxBoardLeave()`; the card's piece has an `nxLeave` of its own, “Leave it” on a finding);
 `nxPop`; `nxB`; the three listeners (Enter, and a press on the selected frame); `nxBezier`, `nxStageTop`, `nxViewAt`,
 `nxFrameHeld`, `nxZoom`, `nxZoomEnd`, `nxCoverOn`, `nxCoverOff`, `nxZoomOut`, `nxZoomIn`; `nxOutAsk`, `nxOutWaits` and its part on the ask's send, `nxOutThen`, `nxOutWords`,
-`nxHandTo`, `nxNewPage`; `window.__slNext.move`. Its rules: the layer over the window and the pins' layer on a page's board in
+`nxHandTo`, `nxNewPage`; `window.__slNext.step`. Its rules: the layer over the window and the pins' layer on a page's board in
 `NX_CSS`; the softer hiding and the bars during a move in `NX_PAGE_CSS`.
 
-For tests: `window.__slNext.move()` answers `{ moving, pushed, back: { x, y, part } or null, mounted, partsOff }`.
+For tests: `window.__slNext.step()` answers `{ moving, pushed, back: { x, y, part } or null, mounted, partsOff }`.
+(`window.__slNext.move` is just ask's: it runs a move from an answer.)
+
+How a later piece tells that out and in is there: in the overlay, `nxStepIn.length >= 1` (the function takes the frame and
+`o`; the stub it replaced declared no argument), which is what just ask's move to full size reads; in a test,
+`typeof window.__slNext.step === 'function'`.
 
 The tests: `test/smoke/next.d/05b-out-and-in.mjs`, twelve steps, on a server of its own with the smoke's seeded pages (the second
 port after the three of `next.mjs`), the page made a few screens tall. Three rounds out and in by B with the page at its middle
