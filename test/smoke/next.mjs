@@ -154,7 +154,8 @@ async function demo(browser, { off, out }) {
         eq("the mark's core", await drawn('.bar .mk svg rect.core', ['fill']), { fill: WHITE }); eq("the mark's rays", await drawn('.bar .mk svg g', ['fill']), { fill: WHITE });
         // the part under the pointer, then selected: an amber outline, an amber tag with navy words
         if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) });
-        for (const q of ['.hl', '.xbox']) if (await $(q).first().isVisible().catch(() => false)) eq(`${q}, the part under the pointer`, hue((await drawn(q, ['borderTopColor'])).borderTopColor), AMBER);
+        { let read = 0; for (const q of ['.hl', '.xbox']) if (await $(q).first().isVisible().catch(() => false)) { read += 1; eq(`${q}, the part under the pointer`, hue((await drawn(q, ['borderTopColor'])).borderTopColor), AMBER); }
+          if (!read) throw new Error('(d) the part under the pointer: no outline was there to read'); }
         await heading.click(); await $('.xchip:not(.ghost) textarea').waitFor({ timeout: T(10) }); await $('.xsel').waitFor({ timeout: T(5) });
         eq("the selected heading's outline", await drawn('.xsel', ['borderTopColor', 'borderTopStyle']), { borderTopColor: AMBER, borderTopStyle: 'solid' });
         eq("the selected heading's tag", await drawn('.xselchip', ['backgroundColor', 'color']), { backgroundColor: AMBER, color: NAVY });

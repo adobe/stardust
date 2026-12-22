@@ -67,7 +67,7 @@ board's pieces of later steps draw with the properties.
 
 | Section | Holds | Since |
 |---|---|---|
-| next: the ground | `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
+| next: the ground | `nxRefuse`, `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
 
 ## The seams
 
