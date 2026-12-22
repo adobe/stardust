@@ -1228,6 +1228,11 @@ Nothing is added to what those calls send. Saved: "Saved for the developers" in 
 written." Failed or refused: "Not saved." and the server's words, under the buttons. Each ends the card's work. A press in the
 card counts only when it is the person's own.
 
+**A person's own press.** In the card, the click's `isTrusted`. On the frame's toolbar, where `bdAct` is given no event, a
+capture listener on the window keeps `NX.sys.roll.pressed` true while the browser hands one of its own clicks or keys around
+(false again once every listener has had it): a click made by code never sets it. `window.__slSystem.migrate` is a hook for
+tests and checks none.
+
 **The prompt** (`nxSysPrompt(id)`, sysPrompt's part): unfolded in the card, a read-only box, the line that says whether the
 design was saved and on which branch, "Copy the prompt" ("Copied" for a moment; a copy the browser refuses leaves the text
 selected and a note beside the button).
@@ -1248,7 +1253,7 @@ Lines changed in old functions (none is in a `see-frame` part):
 | `sysFrame`, a redrawn page's frame, before its document is drawn | `if (NEXT && !doc.defaultView) return;` (a frame taken off the board while its page was being read: today's code throws there) |
 
 Parts added with `nxOn`: `sysLoad` (the run of the board before is over, the card's reads start; the call passes on),
-`sysPrompt`, `bdAct` (passes on), `list` (the card is put first; a frame the card is about opens it when selected), `card`,
+`sysPrompt`, `bdAct` (on a design's board the tools that redraw a page, approve one or save the design are taken, and nothing is done, when no person's press is under way; a page deleted is let go; every other call passes on), `list` (the card is put first; a frame the card is about opens it when selected), `card`,
 `drawn`, `where`, `frame:what` (a redrawn page's grey word: "a draft", "to look at", "approved", "for version N"; it is also
 where the card learns that the board was drawn again). No new seam name is called.
 
