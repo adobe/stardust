@@ -4132,7 +4132,7 @@
   const tnLines = (e) => { const all = e.tuners || []; const dup = (tn) => all.filter((x) => x.property === tn.property).length > 1; return all.filter((tn) => tn.value != null && (tn.value !== tn.from || tn.token)).map((tn) => tn.kind === 'text' ? `words → “${tnPlainText(tn.value).slice(0, 40)}${tnPlainText(tn.value).length > 40 ? '…' : ''}”` : tn.kind === 'image' ? `${tn.label}: new image` : `${dup(tn) ? tn.label : tn.property} ${tnFmt(tn.from)} → ${tn.token ? tn.token.replace(/^--/, '') : `${tnFmt(tn.value)}${tn.unit || ''}`}${tn.off ? ' (not taking on this page)' : ''}`); };
   // the tuned proposal kept in place (debounced while tuning): its ops and base, the tuners with their values, the entry's lines
   function tnKeep(t, eid, leaving) { const T = tnOf(t); const run = async () => { if (leaving ? t.draft : !(await saveDraft(t))) return; if (forwardedOut) return; const e = t.entries.find((x) => x.id === eid); if (!e?.tuners?.length) return; const pr = tnProposal(t, e); const lines = tnLines(e); e.tuned = lines; const rev = T.dirty.get(eid);
-    const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr?.id, ops: pr?.ops, tuners: e.tuners, tuned: lines, reach: pr?.reach || null }, 'POST', {}, leaving ? { keepalive: true } : {}); if (forwardedOut) return; if (r.error) return toast(r.error, 4000); if (T.dirty.get(eid) === rev) T.dirty.delete(eid);
+    const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr?.id, ops: pr?.ops, tuners: e.tuners, tuned: lines, reach: pr?.reach || null, ...(NEXT ? { learn: true } : {}) }, 'POST', {}, leaving ? { keepalive: true } : {}); if (forwardedOut) return; if (r.error) return toast(r.error, 4000); if (T.dirty.get(eid) === rev) T.dirty.delete(eid);
     if (r.entry) { e.updatedAt = r.entry.updatedAt; if (pr && r.entry.proposal?.id === pr.id) pr.note = r.entry.proposal.note; } };
     if (leaving) return run(); T.chain = T.chain.then(run, run).catch(() => {}); return T.chain; } /* one save at a time per thread, in the order the gestures ended */
   // tuners arrived with an answer (or a later request for more): their values filled from the page (a tuner whose selector matches nothing is dropped),
@@ -4171,7 +4171,7 @@
   function tnHtml(t, e) { if (!e.tuners?.length) return e.tunote ? `<div class="tnr"><div class="tnd">${esc(e.tunote)}</div></div>` : ''; const lines = tnLines(e);
     return `<div class="tnr" data-tne="${esc(e.id)}">${e.tuners.map((tn, i) => { if (tnWords(tn)) return `<div class="tnf words${tn.value !== tn.from ? ' tuned' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${esc(tn.selector)}">${esc(tn.label)}</label><div class="tnc">${tn.kind === 'text' ? `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place">` : `<span class="tnu" style="max-width:none">${esc(fileOf(tn.value) || 'image')}</span>`}</div></div>`; const col = tnColor(tn); const hex = col && /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888'; return `<div class="tnf${tn.value !== tn.from || tn.token ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${col ? '' : 'grip'}" title="${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.why || '')}${col ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${esc(tn.label)}</label>${col ? `<input class="tsw" type="color" value="${hex}" title="${esc(tn.why || tn.label)}: pick a colour">` : `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || tn.label)}">`}<div class="tnc"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu">${esc(tn.unit || '')}</span><button class="etok${tn.token ? ' on' : ''}" title="${tn.token ? `Bound to ${esc(tn.token)} · a token of the site` : 'A token of the site'}">◇</button></div></div>`; }).join('')}<div class="tnd">${esc(lines.length ? `Tuned by you: ${lines.join(', ')}` : '')}</div>${e.tunote ? `<div class="tnd note">${esc(e.tunote)}</div>` : ''}</div>`; }
   // the tuners of a card wired: label drags scrub (⇧ ×10), typing and ↑ ↓ set, ◇ binds a token; a tuner without a value yet (an older save) is filled from the page
-  function tnWire(c, t) { for (const box of c.querySelectorAll('.tnr')) { const eid = box.dataset.tne; const E = () => t.entries.find((x) => x.id === eid); let filled = false; for (const tn of E()?.tuners || []) if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
+  function tnWire(c, t) { if (NEXT && c.classList.contains('nx-card')) return nxTunersWire(c, t); for (const box of c.querySelectorAll('.tnr')) { const eid = box.dataset.tne; const E = () => t.entries.find((x) => x.id === eid); let filled = false; for (const tn of E()?.tuners || []) if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
       box.querySelectorAll('.tnf.words').forEach((row) => { const i = +row.dataset.i; const TNi = () => E()?.tuners?.[i]; const input = row.querySelector('input.ein'); const rich = () => /<[a-z]/i.test(String(TNi()?.value ?? '')); row._refresh = () => { const tn = TNi(); if (tn && input && root.activeElement !== input) input.value = tnPlainText(tn.value); if (input) { input.readOnly = rich(); input.title = rich() ? 'These words have formatting (a link, emphasis, a line break): double-click them on the page to edit' : 'the words, in place'; } row.classList.toggle('tuned', !!tn && tn.value !== tn.from); }; row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid); row.onmouseleave = () => tnhHot(row.dataset.tk, false); row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid)); row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
         if (input) { input.oninput = () => { const tn = TNi(); if (!tn || rich()) return; tnScrubOn(t, 'type'); tnSet(t, E(), tn, esc(input.value)); }; input.onblur = () => tnScrubOff(t); input.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === 'Escape') input.blur(); }; } });
       box.querySelectorAll('.tnf:not(.words)').forEach((row) => { const i = +row.dataset.i; const TNi = () => E()?.tuners?.[i]; const input = row.querySelector('input.ein'); const unit = row.querySelector('.tnu'); const slider = row.querySelector('input.tns');
@@ -4186,24 +4186,24 @@
         row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid); row.onmouseleave = () => tnhHot(row.dataset.tk, false); row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid)); row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
         row.querySelector('.etok').onclick = (e) => { const tn = TNi(); if (!tn) return; edPop(e.currentTarget, tnColor(tn) ? 'color' : 'length', (name) => { const tok = edTokens().find((x) => x.name === name); const n = parseFloat(tok?.computed); const x = TNi(); if (x) { tnScrubOn(t, 'token'); tnSet(t, E(), x, tnColor(x) ? edShort(tok?.computed || x.value) : Number.isFinite(n) ? tnRound(n, x.step) : x.value, name); tnScrubOff(t); } }, tnRel(tn)); }; });
       if (filled) tnSched(t, E()); box.querySelectorAll('.tnf').forEach((row) => row._refresh?.()); } }
-  function tnRefresh(t) { const c = cardNodes.get(t.id)?.el; if (!c) return; for (const box of c.querySelectorAll('.tnr')) { const e = t.entries.find((x) => x.id === box.dataset.tne); box.querySelectorAll('.tnf').forEach((row) => row._refresh?.()); const d = box.querySelector('.tnd'); if (d && e) { const lines = tnLines(e); d.textContent = lines.length ? `Tuned by you: ${lines.join(', ')}` : ''; } } }
+  function tnRefresh(t) { if (NEXT && nxTunersRefresh(t)) return; const c = cardNodes.get(t.id)?.el; if (!c) return; for (const box of c.querySelectorAll('.tnr')) { const e = t.entries.find((x) => x.id === box.dataset.tne); box.querySelectorAll('.tnf').forEach((row) => row._refresh?.()); const d = box.querySelector('.tnd'); if (d && e) { const lines = tnLines(e); d.textContent = lines.length ? `Tuned by you: ${lines.join(', ')}` : ''; } } }
   // handles on the thread's part while its latest tuner set is open: a drag adds the matching tuner to that set, at the
   // selection's selector, and applies it as a tuner drag would
   const TN_LABEL = { width: 'Width', height: 'Height', 'padding-top': 'Padding top', 'padding-right': 'Padding right', 'padding-bottom': 'Padding bottom', 'padding-left': 'Padding left' };
-  function tnHandle(t, prop, value) { const e = tnEntry(t); if (!e) return; const sel = t.selector; const el = tnEl(sel); let tn = e.tuners.find((x) => x.property === prop && (x.selector === sel || (el && tnEl(x.selector) === el))); // the set's own tuner for this part and property, in whatever selector form
+  function tnHandle(t, prop, value) { const e = NEXT ? nxTunerSet(t) : tnEntry(t); if (!e) return; const sel = t.selector; const el = tnEl(sel); let tn = e.tuners.find((x) => x.property === prop && (x.selector === sel || (el && tnEl(x.selector) === el))); // the set's own tuner for this part and property, in whatever selector form
     if (!tn) { tn = { label: TN_LABEL[prop] || prop, selector: sel, property: prop, unit: 'px', min: /padding/.test(prop) ? 0 : 1, max: /padding/.test(prop) ? 400 : 4000, step: 1, why: 'from the handle on the page', value: null, from: null }; if (!tnFill(tn, tnProposal(t, e)?.ops)) return; e.tuners.push(tn); render(); }
     tnSet(t, e, tn, parseFloat(value)); }
-  function tnBox() { const t = S.threads.find((x) => x.id === S.open); const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? tnEntry(t) : null; if (!e) { if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return; } if (S.tnBox?.tid === t.id) return; if (S.tnBox) S.tnBox.on = false;
+  function tnBox() { const t = S.threads.find((x) => x.id === S.open); const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? (NEXT ? nxTunerSet(t) : tnEntry(t)) : null; if (!e) { if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return; } if (S.tnBox?.tid === t.id) return; if (S.tnBox) S.tnBox.on = false;
     const ctl = { tid: t.id, on: true, alive: () => ctl.on, el: () => { const el = targetOf(t); return el && !ours(el) && el.isConnected ? el : null; }, zones: () => { const el = targetOf(t); return (tnEntry(t)?.tuners || []).filter((x) => /^padding-/.test(x.property) && tnEl(x.selector) === el).map((x) => x.property.split('-')[1]); }, // the sides whose padding has a handle of its own: the generic zone yields there
       squares: () => (tnEntry(t)?.tuners || []).some((x) => /^(min-|max-)?(width|height)$/.test(x.property)), begin: () => tnScrubOn(t, 'handle'), set: (prop, v) => tnHandle(t, prop, v), end: () => tnScrubOff(t) }; S.tnBox = ctl; edBoxLoop(ctl); }
   /* ---------- words and images on the page: double-click a text to change its words in place, drop an image file on a
      picture to replace it. Both become tuners of the open comment's latest set ("Words", "Image": a content op, attr ops), applied live, one
      undo step, kept with the set; with no comment open, a comment is made on the part first. */
   // the open comment takes the edit when the part is inside its part; else the edit is a new selection, a new comment
-  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.' }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
+  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
   // the set that takes a words or image tuner: the latest set of the thread, or the thread's last Stardust entry made into one
   function tnSetFor(t) { let e = tnEntry(t); if (!e) { e = [...t.entries].reverse().find((x) => x.author === 'stardust'); if (!e) return null; e.tuners = []; } return e; }
-  async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = tnSetFor(t); if (!e) return toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
+  async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = tnSetFor(t); if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
     if (!tn) { tn = { label, selector: sel, property: kind === 'text' ? 'words' : 'image', kind, unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: from, from }; e.tuners.push(tn); }
     tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
   const tnLeafOk = (el) => !!el && el.nodeType === 1 && !ours(el) && [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()) && !el.querySelector('img, picture, video, svg, canvas, iframe, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, section, article, figure');
@@ -4217,9 +4217,9 @@
   function tnTextCommit(cancel) { const w = TNW; if (!w) return; TNW = null; w.off(); const { el, before } = w; el.removeAttribute('contenteditable'); el.removeAttribute('spellcheck'); el.classList.remove('sl-words'); const after = el.innerHTML; el.innerHTML = before; if (cancel || after === before) return;
     // the words the page had before any edit of this set are the start value: a patch's content op is already on the element when it shows
     const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
-  async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (!/^image\//.test(file.type)) return toast('Only an image can be dropped on the page.', 3000); if (!img) return toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return toast('That image is over 15 MB: use a smaller one.', 4000);
-    toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return toast(up.error || 'The image did not upload.', 4000);
-    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (!forwardedOut) toast('The image is on the page.', 2500); }
+  async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (!/^image\//.test(file.type)) return NEXT ? nxHandSay('drop', target, 'Only an image can be dropped on the page.') : toast('Only an image can be dropped on the page.', 3000); if (!img) return NEXT ? nxHandSay('drop', target, 'Drop the image on a picture.') : toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return NEXT ? nxHandSay('drop', img, 'Use a PNG, JPEG, GIF or WebP image.') : toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return NEXT ? nxHandSay('drop', img, 'That image is over 15 MB: use a smaller one.') : toast('That image is over 15 MB: use a smaller one.', 4000);
+    if (NEXT) nxHandSay('placing', img, 'Placing the picture…'); else toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return NEXT ? nxHandSay('failed', img, up.error || 'The picture did not upload.') : toast(up.error || 'The image did not upload.', 4000);
+    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (NEXT) nxHandSay('placed', img, ''); else if (!forwardedOut) toast('The image is on the page.', 2500); }
   document.addEventListener('dblclick', (e) => { clearTimeout(S.clickT); if (!S.visible || S.edit || TNW || e.composedPath().some(ours) || !(S.select || S.comments)) return; const el = tnTextLeaf(e.target); if (!el) return; e.preventDefault(); e.stopPropagation(); tnBackTo(el); tnTextStart(el); }, true);
   // the drop target: while an image file is dragged over the page every picture in view shows it can take it, and the one under
   // the pointer says so ("Drop to replace “alt”"); cleared on drop or when the drag leaves the window
@@ -4247,7 +4247,7 @@
   const TNH = { layer: null, key: '', items: [], raf: 0, show: false, hov: '', foc: '', eid: '', last: '' };
   // the set the handles are for: the one last pointed at in the card (a row hovered, a value focused), else the latest; it stays when the
   // pointer goes back to the page, so its handles can be taken; a new set takes over when it arrives
-  const tnhEntry = (t) => (TNH.eid && t.entries.find((x) => x.id === TNH.eid && x.tuners?.length)) || tnEntry(t);
+  const tnhEntry = (t) => (NEXT ? nxTunerSet(t) : (TNH.eid && t.entries.find((x) => x.id === TNH.eid && x.tuners?.length)) || tnEntry(t));
   const tnhCur = (t, e) => t.entries.find((x) => x.id === e.id) || e; // the layer's set, fresh
   const tnEls = (sel) => { try { return [...document.querySelectorAll(tnPlain(sel))].filter((x) => !ours(x) && x.getClientRects().length).slice(0, 12); } catch { return []; } };
   const tnhVis = (el) => { const r = el.getBoundingClientRect(); return r.bottom > -40 && r.top < innerHeight + 40 && (r.width || r.height); };
@@ -4255,7 +4255,7 @@
   function tnhKind(tn, el) { const p = tn.property; if (tnColor(tn)) return 'swatch'; if (p === 'opacity') return 'opacity'; if (p === 'scale') return 'ring'; if (TN_PAIR[p]) return TN_PAIR[p][1] === 0 ? 'frame' : null; if (tnTime(tn)) return 'time'; if (tn.kind === 'text' || tn.kind === 'image') return null;
     if (/^margin-(top|bottom)$/.test(p)) { const sib = p === 'margin-top' ? el.previousElementSibling : el.nextElementSibling; return sib && !ours(sib) && sib.getClientRects().length ? 'gap' : 'margin'; } if (/^margin-(left|right)$/.test(p)) return 'margin';
     if (/^padding-/.test(p)) return 'pad'; if (p === 'gap' || p === 'column-gap' || p === 'row-gap') return /grid|flex/.test(getComputedStyle(el).display) ? 'gutters' : null;
-    if (p === 'font-size') return 'size'; if (p === 'letter-spacing') return 'track'; if (p === 'line-height') return 'lead'; if (/^(min-|max-)?width$/.test(p)) return 'sqW'; if (/^(min-|max-)?height$/.test(p)) return 'sqH'; if (/radius$/.test(p)) return 'dots'; if (/^(left|top)$/.test(p)) return 'move'; return null; }
+    if (p === 'font-weight') return NEXT ? 'weight' : null; if (p === 'font-size') return 'size'; if (p === 'letter-spacing') return 'track'; if (p === 'line-height') return 'lead'; if (/^(min-|max-)?width$/.test(p)) return 'sqW'; if (/^(min-|max-)?height$/.test(p)) return 'sqH'; if (/radius$/.test(p)) return 'dots'; if (/^(left|top)$/.test(p)) return 'move'; return null; }
   // the lines of an element's own words (the boxes of its text nodes, joined per line): where a type chip sits, not the block's edge
   const tnhLines = (el) => { const out = []; const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let tx, n = 0; while ((tx = tw.nextNode()) && n < 40) { if (!tx.nodeValue.trim()) continue; n += 1; rg.selectNodeContents(tx); for (const c of rg.getClientRects()) { if (c.width < 1 || c.height < 1) continue; const k = out.find((o) => Math.abs(o.top - c.top) < c.height * 0.5); if (k) { k.left = Math.min(k.left, c.left); k.right = Math.max(k.right, c.right); k.bottom = Math.max(k.bottom, c.bottom); } else out.push({ left: c.left, right: c.right, top: c.top, bottom: c.bottom }); } } return out.sort((a, b) => a.top - b.top); };
   const tnhEl = (cls, tk, title) => { const n = edH('div', { class: `th ${cls}`, 'data-tk': tk, title }); n.appendChild(edH('span', { class: 'pill' })); return n; };
@@ -4270,7 +4270,7 @@
   const tnhIsHot = (tk) => !!tk && (tk === TNH.hov || tk === TNH.foc);
   function tnhLit() { const L = TNH.layer; if (!L) return; L.classList.toggle('lit', !!(TNH.hov || TNH.foc)); L.querySelectorAll('.th').forEach((n) => n.classList.toggle('hot', tnhIsHot(n.dataset.tk))); }
   function tnhHot(tk, on, src = 'hov', eid = '') { if (on) TNH[src] = tk; else if (TNH[src] === tk) TNH[src] = ''; if (on && eid) TNH.eid = eid; tnhSync(); tnhLit(); }
-  const tnhRowHot = (tk, on) => { const eid = TNH.key.split('|')[1] || ''; for (const c of cardsL.querySelectorAll(`.tnf[data-tk="${CSS.escape(tk)}"]`)) c.classList.toggle('hot', on && c.closest('.tnr')?.dataset.tne === eid); };
+  const tnhRowHot = (tk, on) => { if (NEXT) return nxTunerHot(tk, on); const eid = TNH.key.split('|')[1] || ''; for (const c of cardsL.querySelectorAll(`.tnf[data-tk="${CSS.escape(tk)}"]`)) c.classList.toggle('hot', on && c.closest('.tnr')?.dataset.tne === eid); };
   // one handle item: its node(s) and a layout function that keeps it where the property lives
   const tnhSlot = (e, tn, el) => e.tuners.filter((x) => x !== tn && e.tuners.indexOf(x) < e.tuners.indexOf(tn) && (tnColor(x) || x.property === 'opacity' || tnTime(x)) && tnIs(el, x.selector)).length; // the corner chips of one element stack
   function tnhMake(t, e, tn, el, kind) { const L = TNH.layer; const tk = tnKey(tn); const add = (cls, title) => { const n = tnhEl(cls, tk, title || tn.label); if (tnhIsHot(tk)) n.classList.add('hot'); n.onmouseenter = () => tnhRowHot(tk, true); n.onmouseleave = () => tnhRowHot(tk, false); L.appendChild(n); return n; }; const set = (v) => tnSet(t, tnhCur(t, e), tn, v); const R = () => el.getBoundingClientRect();
@@ -4282,10 +4282,11 @@
       return { n: null, lay: () => { const ks = kids(); const bx = ks.map((x) => x.getBoundingClientRect()); let i = 0; const B = R(); if (cols) for (let a = 0; a < bx.length - 1; a += 1) { const L2 = bx[a], Rr = bx[a + 1]; if (Math.abs(L2.top - Rr.top) > 2 || Rr.left < L2.right) continue; const w = Math.max(Rr.left - L2.right, 12); const n = take(i++, 'gx'); tnhPlace(n, L2.right + (Rr.left - L2.right) / 2 - w / 2, Math.min(L2.top, Rr.top), w, Math.max(L2.height, Rr.height)); tnhPill(n, tnhVal(tn)); }
         if (rows) { const tops = [...new Set(bx.map((b) => Math.round(b.top)))].sort((a, b) => a - b); for (let r = 0; r < tops.length - 1; r += 1) { const above = bx.filter((b) => Math.round(b.top) === tops[r]), below = bx.filter((b) => Math.round(b.top) === tops[r + 1]); const ab = Math.max(...above.map((b) => b.bottom)), bt = Math.min(...below.map((b) => b.top)); if (bt < ab) continue; const hh = Math.max(bt - ab, 12); const n = take(i++, 'gy'); tnhPlace(n, B.left, ab + (bt - ab) / 2 - hh / 2, B.width, hh); tnhPill(n, tnhVal(tn)); } }
         for (let j = i; j < pool.length; j += 1) pool[j].style.display = 'none'; for (let j = 0; j < i; j += 1) pool[j].style.display = ''; }, nodes: pool }; }
+    if (kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);
     if (kind === 'size' || kind === 'track' || kind === 'lead') { const n = add(`chip${kind === 'lead' ? ' ns' : ''}`, `${tn.label} · drag`); n.insertAdjacentText('afterbegin', kind === 'size' ? 'Aa' : kind === 'track' ? 'A↔A' : '↕'); const per = kind === 'lead' ? 0.005 : kind === 'track' ? 0.1 : 1; tnhGrab(n, t, tn, (dx, dy, k, s) => set(s + (kind === 'lead' ? dy : dx) * per * k));
       if (kind === 'track') n.classList.add('wide'); const withSize = () => kind === 'track' && tnhCur(t, e).tuners.some((x) => x.property === 'font-size' && !x.off && tnIs(el, x.selector)); const put = (x, y) => Object.assign(n.style, { left: `${x}px`, top: `${y}px`, height: '24px', width: kind === 'track' ? '' : '24px' });
       return { n, lay: () => { const ls = tnhLines(el); const B = R(); const F = ls[0] || B, last = ls[ls.length - 1] || B; if (kind === 'lead') { put(Math.max(2, F.left - 32), F.top + (F.bottom - F.top) / 2 - 12); tnhPill(n, tnhVal(tn)); return; }
-        const W = document.documentElement.clientWidth, need = 8 + 24 + 6 + 40; let row = F; if (F.right + need > W - 4) row = last; let x = row.right + 8, y = row.top + (row.bottom - row.top) / 2 - 12; if (x + need - 8 > W - 4) { x = Math.max(4, W - need - 4); y = last.bottom + 6; } put(x + (withSize() ? 30 : 0), y); tnhPill(n, tnhVal(tn)); } }; }
+        const W = document.documentElement.clientWidth, need = 8 + 24 + 6 + 40; let row = F; if (F.right + need > W - 4) row = last; let x = row.right + 8, y = row.top + (row.bottom - row.top) / 2 - 12; if (x + need - 8 > W - 4) { x = Math.max(4, W - need - 4); y = last.bottom + 6; } put(x + (withSize() ? 30 : 0) + (NEXT && kind === 'track' ? nxWeightShift(t, e, el) : 0), y); tnhPill(n, tnhVal(tn)); } }; }
     if (kind === 'sqW' || kind === 'sqH') { const n = add(`sq ${kind === 'sqW' ? 'e' : 's'}`, `${tn.label} · drag`); tnhGrab(n, t, tn, (dx, dy, k, s) => set(s + (kind === 'sqW' ? dx : dy) * k)); return { n, lay: () => { const B = R(); if (kind === 'sqW') tnhPlace(n, B.right - 5, B.top + B.height / 2 - 5, 9, 9); else tnhPlace(n, B.left + B.width / 2 - 5, B.bottom - 5, 9, 9); tnhPill(n, tnhVal(tn)); } }; }
     if (kind === 'dots') { const ks = /^border-(top|bottom)-(left|right)-radius$/.exec(tn.property); const corners = ks ? [`${ks[1][0]}${ks[2][0]}`] : ['tl', 'tr', 'br', 'bl']; const ns = corners.map((c) => { const n = add('dot', `${tn.label} · drag toward the centre to round more`); tnhGrab(n, t, tn, (dx, dy, k, s) => set(s - ((c[1] === 'l' ? -dx : dx) + (c[0] === 't' ? -dy : dy)) / 2 * k)); n.dataset.c = c; return n; });
       return { n: null, nodes: ns, lay: () => { const B = R(); const r = Math.max(tn.value || 0, 6); for (const n of ns) { const c = n.dataset.c; tnhPlace(n, (c[1] === 'l' ? B.left + r : B.right - r) - 5, (c[0] === 't' ? B.top + r : B.bottom - r) - 5, 10, 10); tnhPill(n, tnhVal(tn)); } } }; }
@@ -7672,6 +7673,61 @@ ${FD_CSS}
     @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-line-pulse{animation:none}}
 
     /* next: by hand */
+    /* the sliders in the card, under a hairline below the answer. A row: the label (82 px; it scrubs when dragged), a 2 px track with
+       a 12 px knob, the value in bold with its start value in grey before it once moved. The value is a field: it reads as words
+       until the pointer is on it or the cursor in it. ◇ (a token of the site) shows with the pointer on the row, and while one is tied */
+    :host([data-ui="next"]) .nx-tn{margin:10px 4px 0 0;padding-top:7px;border-top:1px solid var(--nx-line)}
+    :host([data-ui="next"]) :is(.nx-card-head,.nx-live-row)+.nx-tn{margin-top:6px}
+    :host([data-ui="next"]) .nx-tnf{display:grid;grid-template-columns:82px minmax(40px,1fr) auto;align-items:center;column-gap:10px;min-height:28px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-tnf.words{grid-template-columns:82px minmax(0,1fr)}
+    :host([data-ui="next"]) .nx-tnf>label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:none}
+    :host([data-ui="next"]) .nx-tnf>label.grip{cursor:ew-resize}
+    :host([data-ui="next"]) .nx-tnf:is(.hot,:hover,:focus-within)>label{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-tnf .tns{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:none;cursor:pointer;--p:0%}
+    :host([data-ui="next"]) .nx-tnf .tns::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:linear-gradient(to right,var(--nx-ink-2) var(--p),var(--nx-line-2) var(--p))}
+    :host([data-ui="next"]) .nx-tnf .tns::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px var(--nx-ground)}
+    :host([data-ui="next"]) .nx-tnf .tns::-moz-range-track{height:2px;border-radius:1px;background:var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-tnf .tns::-moz-range-progress{height:2px;border-radius:1px;background:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-tnf .tns::-moz-range-thumb{width:12px;height:12px;border:none;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px var(--nx-ground)}
+    :host([data-ui="next"]) .nx-tnv{display:inline-flex;align-items:center;justify-content:flex-end;min-width:92px;color:var(--nx-ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+    :host([data-ui="next"]) .nx-tn-from{margin-right:2px;color:var(--nx-ink-3);font-weight:400}
+    :host([data-ui="next"]) .nx-tn-from:empty{display:none}
+    :host([data-ui="next"]) .nx-tnf .ein{all:unset;box-sizing:border-box;min-width:14px;height:22px;padding:0 4px;color:var(--nx-ink);font:inherit;font-variant-numeric:tabular-nums;text-align:right;cursor:text}
+    :host([data-ui="next"]) .nx-tnf .ein:hover{box-shadow:inset 0 0 0 1px var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-tnf .ein:focus{background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-focus)}
+    :host([data-ui="next"]) .nx-tnf .ein:focus-visible{outline:none}
+    :host([data-ui="next"]) .nx-tnf .ein[readonly]{cursor:default}
+    :host([data-ui="next"]) .nx-tnf .tnu{margin-left:-2px;padding-right:4px}
+    :host([data-ui="next"]) .nx-tnf .tnu:empty{display:none}
+    :host([data-ui="next"]) .nx-tnf .etok{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:3px;max-width:104px;height:22px;margin-right:2px;padding:0 4px;border-radius:5px;color:var(--nx-ink-3);font-weight:400;cursor:pointer;visibility:hidden}
+    :host([data-ui="next"]) .nx-tnf:is(:hover,:focus-within) .etok,:host([data-ui="next"]) .nx-tnf .etok.on{visibility:visible}
+    :host([data-ui="next"]) .nx-tnf .etok:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-tnf .etok.on{color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-tn-tok{overflow:hidden;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-tn-tok:empty{display:none}
+    :host([data-ui="next"]) .nx-tnf.off :is(.tns,.ein,.tnu){opacity:.45}
+    /* a colour: a 12 px disc and its value, the start value at the end */
+    :host([data-ui="next"]) .nx-tnk{display:flex;align-items:center;gap:6px;min-width:0;color:var(--nx-ink);font-weight:600}
+    :host([data-ui="next"]) .nx-tnf .tsw{all:unset;box-sizing:border-box;flex:none;width:12px;height:12px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px var(--nx-line-2);cursor:pointer}
+    :host([data-ui="next"]) .nx-tnf .tsw::-webkit-color-swatch-wrapper{padding:0}
+    :host([data-ui="next"]) .nx-tnf .tsw::-webkit-color-swatch{border:none}
+    :host([data-ui="next"]) .nx-tnf .tsw::-moz-color-swatch{border:none}
+    :host([data-ui="next"]) .nx-tnk .ein{text-align:left}
+    :host([data-ui="next"]) .nx-tnf.color .nx-tnv{min-width:0}
+    /* words: the words themselves, in the row's width */
+    :host([data-ui="next"]) .nx-tnw{display:flex;min-width:0;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-tnw .ein{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
+    /* a picture's line in the answer: the one it was and the one it is, 84 by 52, square as the site's own things are */
+    :host([data-ui="next"]) .nx-pics{display:flex;align-items:center;gap:8px;margin:6px 0 5px}
+    :host([data-ui="next"]) .nx-pics img{flex:none;width:84px;height:52px;object-fit:cover;background:var(--nx-box);box-shadow:0 0 0 1px var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-pics-to{display:inline-grid;color:var(--nx-ink-3)}
+    :host([data-ui="next"]) .nx-pics-to svg{width:12px;height:12px}
+    :host([data-ui="next"]) .nx-answer.off .nx-pics{opacity:.55}
+    /* the card's twin with words after the part's name ("words changed"): the words give way before the name does */
+    :host([data-ui="next"]) .nx-twin>.nx-tag-w{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-twin:has(>.nx-tag-w)>b{flex:none}
+    /* the weight's handle on the part: "B" as bold as what it sets */
+    :host([data-ui="next"]) .tnh .chip.nx-w{font-weight:800}
 
     /* next: the quick edit */
 
@@ -8444,7 +8500,7 @@ ${FD_CSS}
   // The number: the card's place among the page's own request cards, oldest first. A card has it from its first request; a card of
   // usage data alone has none. It is worked out, never stored: deleting a card renumbers the later ones, as today's pins do
   function nxNumber(t) {
-    const counts = (x) => !x.draft && !isDock(x) && x.kind !== 'issue' && !x.resolved && nxAsked(x);
+    const counts = (x) => !x.draft && !isDock(x) && x.kind !== 'issue' && !x.resolved && (nxAsked(x) || nxHandCard(x));
     if (!t || !counts(t)) return 0;
     return S.threads.filter(counts).sort(nxByTime).indexOf(t) + 1;
   }
@@ -8500,6 +8556,7 @@ ${FD_CSS}
     if (k === 'question') return 'waiting for you';
     if (k === 'failure') return 'did not go';
     if (k === 'finding') return '1 found';
+    if (nxHandWord(t)) return nxHandWord(t);
     return '';
   }
   // The tag: the number in a disc, the part's icon (a spinner while its card works), its name, then a word for its state. One
@@ -8570,9 +8627,7 @@ ${FD_CSS}
         out.push(line);
       }
     }
-    for (const x of t.entries) {
-      if (x.tuners?.length && tnProposal(t, x) === e.proposal) out.push(...(x.tuned?.length ? x.tuned : tnLines(x)));
-    }
+    nxCardValues(t, e, out);
     return out;
   }
   // Stardust's plain words: an answer with no change, that is not a line of the check, of the work or of what was assumed
@@ -8609,6 +8664,7 @@ ${FD_CSS}
     const lines = e ? nxLines(t, e) : [];
     const A = { e, off: !!e && !on, did: e?.did ? String(e.did) : '', lines: lines.slice(0, 4), more: Math.max(0, lines.length - 4), note: e ? String(e.text || '') : '', plain, grey: '' };
     A.grey = nxGrey(t, A);
+    nxHandAnswer(t, A);
     return A;
   }
   function nxAnswer(t, A = nxAnswerOf(t)) {
@@ -8618,13 +8674,13 @@ ${FD_CSS}
     if (A.more) rows.push(`<p class="nx-val nx-more">and ${A.more} more</p>`);
     if (A.note) rows.push(`<p class="${A.did || A.lines.length ? 'nx-note' : 'nx-plain'}">${esc(A.note)}</p>`);
     if (A.plain) rows.push(`<p class="nx-plain">${esc(A.plain)}</p>`);
+    if (A.pics) rows.push(A.pics);
     if (A.grey) rows.push(`<p class="nx-grey">${esc(A.grey)}</p>`);
     return rows.length ? `<div class="nx-answer${A.off ? ' off' : ''}">${rows.join('')}</div>` : '';
   }
-  // the sliders of the answer's change, as today's (tnHtml); step 4 rebuilds them
-  function nxSliders(t, A) {
-    if (!A.e || A.off) return '';
-    return t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === A.e.proposal).map((x) => tnHtml(t, x)).join('');
+  // the sliders of the card: its rows (the section "next: by hand"), which also says when a card has none
+  function nxSliders(t) {
+    return nxTunersHtml(t);
   }
   // What needs the person. Here: a check's finding (one sentence, Leave it, Fix it) and a second voice (usage data's sentence, an
   // impact, a finding's head). At most one filled button in a card
@@ -8664,7 +8720,7 @@ ${FD_CSS}
   // The work of a card's latest answer: how long it took (from the request's time to the answer's), and its steps: the ones seen in
   // this tab, the earlier changes of the card, what the check tied to tokens, a look at the result, the lines of earlier checks, why
   function nxWorkOf(t) {
-    const told = (e) => e.author === 'stardust' && (!!e.proposal || nxPlain(e));
+    const told = (e) => e.author === 'stardust' && !nxHandHolder(e) && (!!e.proposal || nxPlain(e));
     const ans = [...t.entries].reverse().find(told);
     if (!ans) return null;
     const at = t.entries.indexOf(ans);
@@ -8739,7 +8795,7 @@ ${FD_CSS}
     if (S.working[t.id]) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span>`;
     const tog = t.entries.map((e) => (e.proposal ? '' : hookHtml('toggle', t, e))).join('');
     const mark = n ? `<i class="nx-n quiet">${n}</i>` : `<span class="nx-tag-ic">${nxPart(t).icon}</span>`;
-    const count = reqs ? `<span class="nx-fold-count">${reqs} request${reqs === 1 ? '' : 's'}</span>` : '';
+    const count = nxHandCount(t, reqs) ? `<span class="nx-fold-count">${esc(nxHandCount(t, reqs))}</span>` : '';
     return `<div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(nxName(t))}</span>${count}</div><p class="nx-fold-line">${line}</p>${tog}`;
   }
   // open: the head (the twin; Show when the part is out of sight; Compare; Undo, Redo after it), the live line while it works, the
@@ -10300,6 +10356,548 @@ ${FD_CSS}
   if (NEXT) window.__slNext.undoCard = (tid) => nxUndoCard(nxLineThread(tid) || false);
 
   /* ---------- next: by hand ---------- */
+  // Step 4 (docs/NEXT.md, "by hand"). What is faster done than said is in the same card as what was asked. The sliders of a part are
+  // rows in its card, under a hairline below the answer (nxTunersHtml, nxTunersWire, nxTunersRefresh): a label that scrubs when
+  // dragged, a thin track with its knob, the value, which is a field when clicked, with its start value in grey before it once moved.
+  // They do what today's rows do, through the same functions (tnSet, tnScrubOn, tnScrubOff, edDrag, edPop), and carry today's class
+  // names for what is read by name (.tnf, .tns, .ein, .etok: Command-Z in a slider's field, the handles' lit row, the tests). A change
+  // by hand is a line of the card like any other: one value line for each property, from its first value to its last (nxCardValues),
+  // one grey sentence that says what was by hand (nxByHand), a picture's line with its two small pictures, the count of the folded
+  // card, the tag's words. The set the card shows is the set the handles on the part move (nxTunerSet). The state: placing, a dropped
+  // picture on its way ({ tid } while its card says so, { el, node } while a tag on the picture does)
+  NX.hand = { placing: null, timer: 0 };
+  // The entry that holds a set made by hand: Stardust's, of kind hand (tnThreadFor gives it the kind); one made before this piece
+  // is told by its words and by its change, made with no base (kind tuned). Its words are never drawn
+  function nxHandHolder(e) {
+    if (!e || e.author !== 'stardust') return false;
+    if (e.kind === 'hand') return true;
+    return e.text === 'Edited on the page.' && (!e.proposal || e.proposal.kind === 'tuned');
+  }
+  // a card made by hand has its number from its first gesture (the gesture makes its change), as a card has it from its first request
+  function nxHandCard(t) {
+    return !!t && (t.entries || []).some((e) => nxHandHolder(e) && !!e.proposal);
+  }
+  // the card's change as its answer reads it (nxAnswerOf): its latest change that is on the page, else its latest change, said off
+  function nxHandChange(t) {
+    const changes = t.entries.filter((e) => e.proposal);
+    const on = [...changes].reverse().find((e) => nxLit(e.proposal)) || null;
+    return { e: on || changes[changes.length - 1] || null, off: !on && changes.length > 0 };
+  }
+  // The sets of sliders a card shows: its latest set while that set has no change yet (sliders with no change: the first gesture
+  // makes it), else every set that edits the change the card's answer is about. None while the card shows its part as it was, and
+  // none when that change is off the page: a card is the twin of its part, so what has no row has no handle either
+  function nxTunerSets(t) {
+    if (!t || NX.cmp === t.id) return [];
+    const last = tnEntry(t);
+    if (!last) return [];
+    if (!tnProposal(t, last)) return [last];
+    const C = nxHandChange(t);
+    if (!C.e || C.off) return [];
+    return t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === C.e.proposal);
+  }
+  // the one set the hand moves on the page (the handles, the selection's box, a handle's new slider): the set of the row last
+  // pointed at in the card, else the last of the card's sets
+  function nxTunerSet(t) {
+    const sets = nxTunerSets(t);
+    return sets.find((x) => x.id === TNH.eid) || sets[sets.length - 1] || null;
+  }
+  // a slider that left its start value (or is tied to a token): what the hand moved
+  const nxTunerMoved = (tn) => tn.value != null && (tn.value !== tn.from || !!tn.token);
+  // a slider's name in its part's card: its label, without the part's name where the label starts with it ("Heading size" in the
+  // heading's card is "Size": the card is the part's)
+  function nxTunerLabel(tn, t) {
+    if (tn.kind === 'image') return 'Picture';
+    const l = String(tn.label || tn.property).trim();
+    const tag = t ? String(nxName(t)).split(' · ').pop().toLowerCase() : '';
+    if (!tag || !l.toLowerCase().startsWith(`${tag} `) || l.length < tag.length + 2) return l;
+    const rest = l.slice(tag.length + 1);
+    return `${rest[0].toUpperCase()}${rest.slice(1)}`;
+  }
+  const nxTokenName = (tn) => (tn.token ? String(tn.token).replace(/^--/, '') : '');
+  // what stands in grey before a row's value: its start value once it moved; that the page does not take it
+  function nxTunerFrom(tn) {
+    if (tn.off) return 'not taking';
+    if (!nxTunerMoved(tn) || tn.from == null) return '';
+    return `${tnFmt(tn.from)} →`;
+  }
+
+  /* ---- the sliders in the card ---- */
+  // one row: words (a field with the words), a colour (a disc and its value), or a number (the track and the value). The start
+  // value and the token's name are written by the row's refresh. A dropped picture has no row: there is nothing to move in one, and
+  // the card's answer shows the two pictures
+  function nxTunerRow(t, tn, i) {
+    const tk = esc(tnKey(tn));
+    const label = nxTunerLabel(tn, t);
+    const moved = nxTunerMoved(tn);
+    if (tn.kind === 'image') return '';
+    if (tn.kind === 'text') {
+      const field = `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place" aria-label="${esc(label)}">`;
+      return `<div class="tnf nx-tnf words${moved ? ' tuned' : ''}" data-i="${i}" data-tk="${tk}"><label title="${esc(tn.selector)}">${esc(label)}</label><span class="nx-tnw">${field}</span></div>`;
+    }
+    const col = tnColor(tn);
+    const off = tn.off ? 'Not taking on this page: something else sets it · ' : '';
+    const why = esc(tn.why || '');
+    const tip = col ? `${off}${why}` : `${off}${why}${tn.why ? ' · ' : ''}drag to change, ⇧ faster`;
+    const cls = `tnf nx-tnf${moved ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}`;
+    const full = label === String(tn.label || '') ? '' : `${esc(tn.label)} · `;
+    const name = `<label class="${col ? '' : 'grip'}" title="${full}${tip}">${esc(label)}</label>`;
+    const value = `<input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}" aria-label="${esc(label)}${tn.unit ? `, in ${esc(tn.unit)}` : ''}">`;
+    const token = '<button type="button" class="etok" aria-label="A token of the site" title="A token of the site"><span aria-hidden="true">◇</span><span class="nx-tn-tok"></span></button>';
+    const from = '<span class="nx-tn-from"></span>';
+    if (col) {
+      const hex = /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888';
+      const disc = `<input class="tsw" type="color" value="${esc(hex)}" title="${esc(tn.why || label)}: pick a colour" aria-label="${esc(label)}: pick a colour">`;
+      return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}<span class="nx-tnk">${disc}${value}</span><span class="nx-tnv">${token}${from}</span></div>`;
+    }
+    const track = `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || label)}" aria-label="${esc(label)}">`;
+    return `<div class="${cls}" data-i="${i}" data-tk="${tk}">${name}${track}<span class="nx-tnv">${token}${from}${value}<span class="tnu">${esc(tn.unit || '')}</span></span></div>`;
+  }
+  // the card's sliders: a row for each slider of each of its sets (nxTunerSets), in one block
+  function nxTunersHtml(t) {
+    const sets = nxTunerSets(t);
+    if (!sets.length) return '';
+    const box = (e) => {
+      const rows = e.tuners.map((tn, i) => nxTunerRow(t, tn, i)).join('');
+      return rows ? `<div class="nx-tnr" data-tne="${esc(e.id)}">${rows}</div>` : '';
+    };
+    const boxes = sets.map(box).join('');
+    return boxes ? `<div class="nx-tn">${boxes}</div>` : '';
+  }
+  // a row lit from its handle on the page, and its handles lit from the row
+  function nxTunerRowHot(row, eid) {
+    row.onmouseenter = () => tnhHot(row.dataset.tk, true, 'hov', eid);
+    row.onmouseleave = () => tnhHot(row.dataset.tk, false);
+    row.addEventListener('focusin', () => tnhHot(row.dataset.tk, true, 'foc', eid));
+    row.addEventListener('focusout', () => tnhHot(row.dataset.tk, false, 'foc'));
+  }
+  // a words row: the words typed in the card are the same gesture as words typed in place (words with formatting are read only here)
+  function nxTunerWordsWire(row, t, E) {
+    const i = +row.dataset.i;
+    const eid = row.closest('.nx-tnr').dataset.tne;
+    const TNi = () => E()?.tuners?.[i];
+    const input = row.querySelector('input.ein');
+    const rich = () => /<[a-z]/i.test(String(TNi()?.value ?? ''));
+    row._refresh = () => {
+      const tn = TNi();
+      row.classList.toggle('tuned', !!tn && nxTunerMoved(tn));
+      if (!input) return;
+      if (tn && root.activeElement !== input) input.value = tnPlainText(tn.value);
+      input.readOnly = rich();
+      input.title = rich() ? 'These words have formatting (a link, emphasis, a line break): double-click them on the page to edit' : 'the words, in place';
+    };
+    nxTunerRowHot(row, eid);
+    if (!input) return;
+    input.oninput = () => {
+      const tn = TNi();
+      if (!tn || rich()) return;
+      tnScrubOn(t, 'type');
+      tnSet(t, E(), tn, esc(input.value));
+    };
+    input.onblur = () => tnScrubOff(t);
+    input.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' || ev.key === 'Escape') input.blur();
+    };
+  }
+  // a number's or a colour's row: the label drags (⇧ ten times faster), the track is one gesture from pointer down to up, the value is
+  // typed (↑ ↓ step it, ⇧ by ten), ◇ ties it to a token of the site
+  function nxTunerRowWire(row, t, E) {
+    const i = +row.dataset.i;
+    const eid = row.closest('.nx-tnr').dataset.tne;
+    const TNi = () => E()?.tuners?.[i];
+    const input = row.querySelector('input.ein');
+    const unit = row.querySelector('.tnu');
+    const slider = row.querySelector('input.tns');
+    const sw = row.querySelector('input.tsw');
+    const from = row.querySelector('.nx-tn-from');
+    const tok = row.querySelector('.etok');
+    row._refresh = () => {
+      const tn = TNi();
+      if (!tn) return;
+      if (root.activeElement !== input) input.value = tnFmt(tn.value);
+      input.style.width = `calc(${Math.max(1, input.value.length)}ch + 8px)`;
+      if (slider) {
+        if (root.activeElement !== slider) {
+          slider.min = tn.min;
+          slider.max = tn.max;
+          slider.step = tn.step;
+          slider.value = tn.value ?? tn.min;
+        }
+        const span = tn.max - tn.min;
+        const at = span > 0 ? (((tn.value ?? tn.min) - tn.min) / span) * 100 : 0;
+        slider.style.setProperty('--p', `${Math.max(0, Math.min(100, at))}%`);
+      }
+      if (sw) {
+        const v = edShort(edEval(tn.property, tnVal(tn)) || '');
+        if (/^#[0-9a-f]{6}$/i.test(v || '')) sw.value = v;
+      }
+      if (unit) unit.textContent = tn.unit || '';
+      from.textContent = nxTunerFrom(tn);
+      tok.classList.toggle('on', !!tn.token);
+      tok.title = tn.token ? `Bound to ${tn.token} · a token of the site` : 'A token of the site';
+      tok.querySelector('.nx-tn-tok').textContent = nxTokenName(tn);
+      row.classList.toggle('tuned', nxTunerMoved(tn));
+      row.classList.toggle('off', !!tn.off);
+    };
+    if (slider) {
+      slider.onpointerdown = () => tnScrubOn(t, 'slider');
+      slider.oninput = () => {
+        const tn = TNi();
+        if (!tn) return;
+        tnScrubOn(t, 'slider');
+        tnSet(t, E(), tn, parseFloat(slider.value));
+      };
+      slider.onpointerup = () => tnScrubOff(t);
+      slider.onpointercancel = () => tnScrubOff(t);
+      slider.onkeyup = () => tnScrubOff(t);
+      slider.onblur = () => tnScrubOff(t);
+      slider.onkeydown = (e) => e.stopPropagation();
+    }
+    if (sw) {
+      sw.oninput = () => {
+        const tn = TNi();
+        if (!tn) return;
+        tnScrubOn(t, 'swatch');
+        tnSet(t, E(), tn, sw.value);
+      };
+      sw.onchange = () => tnScrubOff(t);
+    }
+    const live = (src) => {
+      const tn = TNi();
+      if (!tn) return;
+      if (tnColor(tn)) {
+        const v = input.value.trim();
+        if (!v || !(/^var\(/.test(v) || edEval(tn.property, v))) return;
+        tnScrubOn(t, src);
+        tnSet(t, E(), tn, v);
+        return;
+      }
+      const n = parseFloat(input.value);
+      if (!Number.isFinite(n)) return;
+      tnScrubOn(t, src);
+      tnSet(t, E(), tn, n);
+    };
+    input.oninput = () => {
+      input.style.width = `calc(${Math.max(1, input.value.length)}ch + 8px)`;
+      live('type');
+    };
+    input.onfocus = () => input.select();
+    input.onblur = () => {
+      tnScrubOff(t);
+      row._refresh();
+    };
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        live('type');
+        input.blur();
+        return;
+      }
+      if (e.key === 'Escape') {
+        input.blur();
+        return;
+      }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const tn = TNi();
+      if (!tn || tnColor(tn)) return;
+      const n = (parseFloat(input.value) || 0) + (e.shiftKey ? 10 : 1) * tn.step * (e.key === 'ArrowUp' ? 1 : -1);
+      input.value = tnFmt(tnRound(n, tn.step));
+      live('key');
+    };
+    row.querySelector('label').onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      const tn = TNi();
+      if (!tn || tnColor(tn)) return;
+      const start = tn.value ?? 0;
+      tnScrubOn(t, 'drag');
+      edDrag(e, (dx, _dy, ev) => {
+        const x = TNi();
+        if (x) tnSet(t, E(), x, start + dx * x.step * (ev.shiftKey ? 10 : 1));
+      }, () => tnScrubOff(t));
+    };
+    nxTunerRowHot(row, eid);
+    tok.onclick = (e) => {
+      const tn = TNi();
+      if (!tn) return;
+      edPop(e.currentTarget, tnColor(tn) ? 'color' : 'length', (name) => {
+        const found = edTokens().find((x) => x.name === name);
+        const n = parseFloat(found?.computed);
+        const x = TNi();
+        if (!x) return;
+        tnScrubOn(t, 'token');
+        tnSet(t, E(), x, tnColor(x) ? edShort(found?.computed || x.value) : Number.isFinite(n) ? tnRound(n, x.step) : x.value, name);
+        tnScrubOff(t);
+      }, tnRel(tn));
+    };
+  }
+  // The rows of a card wired. A slider with no value yet (an older save) is filled from the page. The control that had the cursor in
+  // the card this one takes the place of has it again (a card is built again when its key changes: a kept tuning, a new line)
+  function nxTunersWire(c, t) {
+    const at = root.activeElement;
+    const old = at?.closest?.('.nx-tnf');
+    const was = cardNodes.get(t.id)?.el;
+    const keep = old && was?.contains(old) ? { tk: old.dataset.tk, cls: at.classList[0] || '' } : null;
+    for (const box of c.querySelectorAll('.nx-tnr')) {
+      const eid = box.dataset.tne;
+      const E = () => t.entries.find((x) => x.id === eid);
+      let filled = false;
+      for (const tn of E()?.tuners || []) {
+        if (tn.value == null && tnFill(tn, tnProposal(t, E())?.ops)) filled = true;
+      }
+      box.querySelectorAll('.nx-tnf.words').forEach((row) => nxTunerWordsWire(row, t, E));
+      box.querySelectorAll('.nx-tnf:not(.words)').forEach((row) => nxTunerRowWire(row, t, E));
+      if (filled) tnSched(t, E());
+      box.querySelectorAll('.nx-tnf').forEach((row) => row._refresh?.());
+    }
+    if (!keep?.cls) return;
+    queueMicrotask(() => {
+      if (!c.isConnected) return;
+      const row = [...c.querySelectorAll('.nx-tnf')].find((r) => r.dataset.tk === keep.tk);
+      row?.querySelector(`.${keep.cls}`)?.focus({ preventScroll: true });
+    });
+  }
+  // the card's answer follows the hand while a gesture runs (the card itself is not built again during one)
+  function nxHandAnswerSync(c, t) {
+    const html = nxAnswer(t);
+    if (c._nxAnswer === html) return;
+    c._nxAnswer = html;
+    const was = c.querySelector(':scope > .nx-answer');
+    if (was && html) was.outerHTML = html;
+    else if (was) was.remove();
+    else if (html) (c.querySelector(':scope > .nx-live-row') || c.querySelector(':scope > .nx-card-head'))?.insertAdjacentHTML('afterend', html);
+  }
+  // Today's tnRefresh hands over here: the rows show their sliders' values, and the card's value lines and its grey line follow. A
+  // folded card is built again at once (its line and its count). False for a card that is today's (the docked one): its rows are
+  // today's, and today's code refreshes them
+  function nxTunersRefresh(t) {
+    const cur = cardNodes.get(t.id);
+    const c = cur?.el || null;
+    if (c && !c.classList.contains('nx-card')) return false;
+    if (!c) return true;
+    if (!c.classList.contains('open')) {
+      if (TN[t.id]?.scrub || !c.isConnected) return true;
+      cur.key = '';
+      nxCard(t);
+      return true;
+    }
+    c.querySelectorAll('.nx-tnf').forEach((row) => row._refresh?.());
+    nxHandAnswerSync(c, t);
+    return true;
+  }
+  // a handle under the pointer lights its row in the card (the rows of the set the handles are for)
+  function nxTunerHot(tk, on) {
+    const eid = TNH.key.split('|')[1] || '';
+    for (const row of NX.panel.list?.querySelectorAll('.nx-tnf') || []) {
+      if (row.dataset.tk !== tk) continue;
+      row.classList.toggle('hot', on && row.closest('.nx-tnr')?.dataset.tne === eid);
+    }
+  }
+
+  /* ---- by hand: the card's lines ---- */
+  // What the hand moved on a card: the sliders of the sets that edit the card's change (the one its answer is about) that left
+  // their start value and that the page takes (whether that change is on the page or off it: off says so). nums the numbers and colours, words the words typed, pics the pictures dropped; n
+  // how many (the count of the folded card); onPage when the hand was on the page for each (a handle, words in place, a drop)
+  function nxByHand(t) {
+    const C = nxHandChange(t);
+    const pr = C.e ? C.e.proposal : null;
+    const all = pr ? t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === pr).flatMap((x) => x.tuners) : [];
+    const moved = all.filter((tn) => nxTunerMoved(tn) && !tn.off);
+    const nums = moved.filter((tn) => !tnWords(tn));
+    const words = moved.filter((tn) => tn.kind === 'text');
+    const pics = moved.filter((tn) => tn.kind === 'image');
+    return { e: C.e, off: C.off, moved, nums, words, pics, n: moved.length, onPage: moved.length > 0 && moved.every((tn) => tn.by === 'page') };
+  }
+  // a property as the card's lines name it ("Size", "Weight"); the slider's own label where two sliders of the card are on one
+  // property (two parts), and for the framing of a photo, which is no property of its own
+  function nxHandName(tn, among) {
+    const twice = among.filter((x) => x.property === tn.property).length > 1;
+    if (twice || tnFraming(tn)) return String(tn.label || tn.property);
+    return nxPropName(tn.property);
+  }
+  const nxHandCut = (s) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+  // The card's value lines with the hand's joined in: one line for each property, from its first value to its last. A slider that
+  // moved a property a change's own line names keeps that line's first value and gives its own as the last ("Size 52px → 59px"
+  // after a request and a nudge); else it adds its line, from its start value. Words: “…” → “…”. A picture has no line here: the
+  // card shows the two pictures. `out` is the change's measured lines (nxLines), changed in place
+  function nxCardValues(t, e, out) {
+    const H = nxByHand(t);
+    if (!H.e || H.e !== e) return out;
+    const joined = new Set();
+    const put = (name, from, to) => {
+      const i = out.findIndex((l, k) => !joined.has(k) && nxLineParts(l).label === name);
+      if (i < 0) {
+        joined.add(out.length);
+        out.push(`${name}\u00a0${from} → ${to}`);
+        return;
+      }
+      joined.add(i);
+      out[i] = `${name}\u00a0${nxLineParts(out[i]).from} → ${to}`;
+    };
+    for (const tn of H.nums) put(nxHandName(tn, H.nums), `${tnFmt(tn.from)}${tn.unit || ''}`, tn.token ? nxTokenName(tn) : `${tnFmt(tn.value)}${tn.unit || ''}`);
+    for (const tn of H.words) put('Words', `“${nxHandCut(tnPlainText(tn.from))}”`, `“${nxHandCut(tnPlainText(tn.value))}”`);
+    return out;
+  }
+  // "Size", "Size and weight", "Size, weight and colour"
+  function nxHandNames(H) {
+    const names = [...new Set(H.nums.map((tn) => nxHandName(tn, H.nums)))];
+    if (H.words.length) names.push('words');
+    if (H.pics.length) names.push('picture');
+    const low = names.map((n, i) => (i ? nxLineLow(n) : n));
+    if (low.length < 3) return low.join(' and ');
+    return `${low.slice(0, -1).join(', ')} and ${low[low.length - 1]}`;
+  }
+  // The sentence that says what was by hand, for the card's one grey line. A picture alone, and words: their own sentences. A card
+  // with no request: "By hand, on the page." when every gesture was on the page, else "By hand.". A card with requests: after what
+  // the grey line already says (lead), "Size and weight: by hand."; alone, "Size: moved by hand, on the page" (or "…by hand" from
+  // the card)
+  function nxHandSays(t, H, lead) {
+    if (!H.n) return '';
+    if (H.pics.length && !H.nums.length && !H.words.length) return 'Dropped on the page, by hand. Its size and its words are as they were.';
+    if (H.words.length && !H.pics.length) return H.words.every((tn) => tn.by !== 'card') ? 'The words: typed on the page, by hand.' : 'The words: typed by hand.';
+    if (!nxAsked(t)) return H.onPage ? 'By hand, on the page.' : 'By hand.';
+    if (lead) return `${nxHandNames(H)}: by hand.`;
+    return `${nxHandNames(H)}: moved by hand${H.onPage ? ', on the page' : ''}`;
+  }
+  // a picture's line: the one it was and the one it is, small, side by side
+  function nxHandPics(pics) {
+    const one = (tn) => `<div class="nx-pics"><img src="${esc(tn.from)}" alt="The picture as it was"><span class="nx-pics-to" aria-hidden="true">${bdSvg('chev')}</span><img src="${esc(tn.value)}" alt="The picture now"></div>`;
+    return pics.map(one).join('');
+  }
+  // The card's answer (nxAnswerOf) with the hand in it: a holder entry's own words are not drawn; a dropped picture is said in bold
+  // with its two pictures; the grey line gains the by-hand sentence after what it says (not while the card was told something,
+  // shows its part as it was or says its change is off). A card made by hand whose every value is back says so
+  function nxHandAnswer(t, A) {
+    if (A.e && nxHandHolder(A.e)) A.note = '';
+    if (A.plain && t.entries.some((e) => nxHandHolder(e) && String(e.text || '') === A.plain)) A.plain = '';
+    const H = nxByHand(t);
+    if (H.pics.length) {
+      if (!A.did) A.did = 'Picture replaced';
+      A.pics = nxHandPics(H.pics);
+    }
+    if (NX.said[t.id] || NX.cmp === t.id || A.off) return A;
+    if (H.n) A.grey = A.grey ? `${A.grey} ${nxHandSays(t, H, true)}` : nxHandSays(t, H, false);
+    else if (A.e && nxHandHolder(A.e) && !A.lines.length && !A.plain) A.plain = 'Nothing is changed here now.';
+    return A;
+  }
+  // the folded card's count names the hand: "2 requests, 1 change by hand"
+  function nxHandCount(t, reqs) {
+    const n = nxByHand(t).n;
+    const asked = reqs ? `${reqs} request${reqs === 1 ? '' : 's'}` : '';
+    const hand = n ? `${n} change${n === 1 ? '' : 's'} by hand` : '';
+    return [asked, hand].filter(Boolean).join(', ');
+  }
+  // the tag's words while the part's words are not the page's own
+  function nxHandWord(t) {
+    const H = nxByHand(t);
+    return H.words.length && !H.off ? 'words changed' : '';
+  }
+
+  /* ---- the weight's handle ---- */
+  // "B", after "Aa" on the first line of the part's words: a drag sideways steps the weight by 100 for every 14 px, the value in its
+  // pill. Only the new interface has it (tnhKind). Placed as the size's chip is (tnhMake), one chip further when the size has one
+  function nxWeightHandle(t, e, tn, el, add, set) {
+    const n = add('chip nx-w', `${tn.label} · drag`);
+    n.insertAdjacentText('afterbegin', 'B');
+    tnhGrab(n, t, tn, (dx, _dy, _k, s) => set(s + Math.round(dx / 14) * 100));
+    const sized = () => tnhCur(t, e).tuners.some((x) => x.property === 'font-size' && !x.off && tnIs(el, x.selector));
+    const lay = () => {
+      const lines = tnhLines(el);
+      const B = el.getBoundingClientRect();
+      const first = lines[0] || B;
+      const last = lines[lines.length - 1] || B;
+      const W = document.documentElement.clientWidth;
+      const need = 8 + 24 + 6 + 40;
+      const row = first.right + need > W - 4 ? last : first;
+      let x = row.right + 8;
+      let y = row.top + (row.bottom - row.top) / 2 - 12;
+      if (x + need - 8 > W - 4) {
+        x = Math.max(4, W - need - 4);
+        y = last.bottom + 6;
+      }
+      Object.assign(n.style, { left: `${x + (sized() ? 30 : 0)}px`, top: `${y}px`, width: '24px', height: '24px' });
+      tnhPill(n, tnFmt(tn.value));
+    };
+    return { n, lay };
+  }
+  // how far the tracking's chip steps aside for the weight's (it already steps aside for the size's)
+  function nxWeightShift(t, e, el) {
+    return tnhCur(t, e).tuners.some((x) => x.property === 'font-weight' && !x.off && tnIs(el, x.selector)) ? 30 : 0;
+  }
+
+  /* ---- what the toasts of words and pictures become ---- */
+  // the card that takes a change made on this element: the open comment when the element is inside its part (as tnThreadFor chooses)
+  function nxHandCardOf(el) {
+    const t = S.threads.find((x) => x.id === S.open);
+    const tgt = t && !t.draft ? targetOf(t) : null;
+    return tgt && el && (tgt === el || tgt.contains(el)) ? t : null;
+  }
+  // the dropped picture is no longer on its way: its card stops saying so, the tag on the picture goes
+  function nxHandPlaced() {
+    const H = NX.hand;
+    const p = H.placing;
+    clearTimeout(H.timer);
+    H.placing = null;
+    if (!p) return null;
+    p.node?.remove();
+    if (p.tid && S.working[p.tid]?.hand) {
+      delete S.working[p.tid];
+      render();
+    }
+    return p;
+  }
+  // A dropped picture on its way. Its card says so in its work line while it has one (the card works: its tag turns, its line says
+  // "Placing the picture…"); a picture with no card yet wears a working tag itself. It ends when the picture is placed or was not
+  // taken, and by itself after 25 s
+  function nxHandPlacing(el, words) {
+    nxHandPlaced();
+    const H = NX.hand;
+    const t = nxHandCardOf(el);
+    if (t && !S.working[t.id]) {
+      S.working[t.id] = { thinking: words, agent: 'stardust', hand: true };
+      H.placing = { tid: t.id };
+      render();
+    } else if (!t && el && !ours(el)) {
+      const node = edH('div', { class: 'nx-marks nx-hand-at' });
+      const mark = edH('div', { class: 'nx-mark dashed', html: `<span class="nx-tag"><i class="nx-spin" role="img" aria-label="Working"></i><b>${esc(words)}</b></span>` });
+      node.appendChild(mark);
+      const r = el.getBoundingClientRect();
+      Object.assign(mark.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.width + 6}px`, height: `${r.height + 6}px` });
+      mark.classList.toggle('in', r.top < 30);
+      pinsL.appendChild(node);
+      H.placing = { el, node };
+    }
+    H.timer = setTimeout(nxHandPlaced, 25000);
+  }
+  // Where the words of a change by hand go in place of today's toast. part: words or a picture that no comment could take, a note at
+  // the part. drop: a file that cannot be dropped there, a note at the place of the drop. placing: the picture is on its way
+  // (nxHandPlacing). failed: it did not arrive: the card's failure, or a note on the picture when it has no card. placed: nothing
+  // is said, the card's "Picture replaced" says it. nxNote and nxFail are the pieces' shared calls (a toast until their pieces land)
+  function nxHandSay(kind, el, words) {
+    if (forwardedOut) {
+      nxHandPlaced();
+      return undefined;
+    }
+    const at = el && !ours(el) ? el : null;
+    if (kind === 'placing') return nxHandPlacing(at, words);
+    const was = nxHandPlaced();
+    if (kind === 'placed') return undefined;
+    if (kind === 'failed') {
+      const t = (was?.tid && S.threads.find((x) => x.id === was.tid)) || nxHandCardOf(was?.el || at);
+      if (t) return nxFail(t, words);
+      return nxNote(was?.el || at, words);
+    }
+    return nxNote(at, words);
+  }
+  // for tests: the rows as the card draws them
+  if (NEXT) window.__slNext.tuners = (tid) => {
+    const t = S.threads.find((x) => x.id === tid) || S.threads.find((x) => x.id === S.open) || null;
+    if (!t) return [];
+    const c = cardNodes.get(t.id)?.el || null;
+    const drawn = c ? [...c.querySelectorAll('.nx-tnf')].map((r) => r.dataset.tk) : [];
+    const rows = nxTunerSets(t).flatMap((e) => e.tuners);
+    return rows.map((tn) => ({ key: tnKey(tn), label: nxTunerLabel(tn, t), kind: tn.kind || 'number', value: tn.value, from: tn.from, by: tn.by || null, off: !!tn.off, token: tn.token || null, drawn: drawn.includes(tnKey(tn)) }));
+  };
 
   /* ---------- next: the quick edit ---------- */
 
