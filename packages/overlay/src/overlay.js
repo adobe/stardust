@@ -447,7 +447,7 @@
     if (img && !root.querySelector('.card, .nx-panel.open') && Math.round(scrollY) === at.scrollY) bg = { img, ...at, at: Date.now() }; }
   async function captureScreen(target) { if (!BR) return null; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const vis = (b) => b.width && b.height && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && b.width * b.height < innerWidth * innerHeight * 0.9;
-    const ui = [...root.querySelectorAll('.card, .nx-panel, .bar, .toast, .runwrap > *, .startwrap > *')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
+    const ui = [...root.querySelectorAll('.card, .nx-panel, .bar, .nx-bar, .toast, .runwrap > *, .startwrap > *')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar, .nx-bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
     const img = await grab(); if (!img) return null;
     const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); const sx = c.width / innerWidth, sy = c.height / innerHeight;
     const clean = bg && bg.scrollY === Math.round(scrollY) && bg.w === innerWidth && bg.h === innerHeight && Date.now() - bg.at < 10 * 60e3 ? bg : null;
@@ -656,8 +656,8 @@
     <button class="rdz hidden" title="Redesign the page for its open issues">${MARK(16)}</button>
     <button class="views" title="Versions">${I.layers}</button><span class="sps${BR ? '' : ' hidden'}"><button class="spl" title="Split view: open a page beside this one">${I.split}</button><button class="spm" title="Split view or wall">${I.chev}</button></span></span>
     <span class="sep"></span><button class="ims hidden" title="Sign in">${I.user}</button><button class="more" title="Menu">${I.menu}</button><button class="x" aria-label="Close Stardust" data-tip="Close Stardust" data-key="Esc">${I.x}</button>
-  </div></div>`;
-  const $ = (s) => root.querySelector(s); const ui = $('.ui'); const hl = $('.hl'); const pinsL = $('.pins'); const cardsL = $('.cards'); const bar = $('.bar');
+  </div>${NEXT ? '<div class="nx-bar" role="toolbar" aria-label="Stardust"></div>' : ''}</div>`;
+  const $ = (s) => root.querySelector(s); const ui = $('.ui'); const hl = $('.hl'); const pinsL = $('.pins'); const cardsL = $('.cards'); const bar = $(NEXT ? '.nx-bar' : '.bar');
   const forwardedInert = (el) => { if (el?.nodeType === 1 && !el.closest('.startwrap')) el.inert = true; }; let forwardedObserver = null;
   const showBar = () => { bar.classList.remove('mini'); ui.classList.remove('mini'); const mark = $('.bar .lg'); if (mark) mark.title = 'Tuck the toolbar away'; };
   if (TILE) { bar.classList.add('mini'); ui.classList.add('mini'); }
@@ -3710,7 +3710,7 @@
       m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
-      hooks('versionsMenu', m); }, $('.views')); }
+      hooks('versionsMenu', m); }, NEXT ? nxBarItem('versions') : $('.views')); }
   function rename(v, r) { r.innerHTML = `<input value="${esc(v.name)}" maxlength="60">`; const i = r.querySelector('input'); i.focus(); i.select();
     i.onkeydown = async (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return versionsMenu(); if (ev.key !== 'Enter') return; const name = i.value.trim(); if (!name || name === v.name) return versionsMenu(); i.disabled = true; const x = await api('views/rename', { viewId: v.id, name }); if (x.views) S.views = x.views; else if (x.error) toast(x.error, 4000); versionsMenu(); }; }
 
@@ -3734,7 +3734,7 @@
   // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above),
   // with a notch pointing at the icon that opened it (a tool's chevron: the tool), and that icon lit while it is open
   // want: a width of its own (the gallery: as wide as its references), at least the toolbar's and at most the window's, centred on the toolbar
-  function dock(el, from, want = 0) { el._from = from; el._want = want; const b = bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
+  function dock(el, from, want = 0) { el._from = from; el._want = want; const b = NEXT ? nxDockBox(el) : bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
     const o = vp(), bl = b.left - o.x, bt = b.top - o.y, bb = b.bottom - o.y;
     const w = Math.min(o.w - 16, Math.max(b.width, want * UZ)), x = Math.max(8, Math.min(o.w - 8 - w, bl + b.width / 2 - w / 2)); Object.assign(el.style, { width: `${w / UZ}px`, minWidth: '0', maxWidth: 'none', maxHeight: PH() ? `${(o.h * 0.5) / UZ}px` : '', overflowY: PH() ? 'auto' : '' });
     const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : bb + 10;
@@ -3744,7 +3744,7 @@
   function redock() { for (const el of [$('.menu'), $('.galwrap > .gal'), $('.startwrap > *')]) if (el) dock(el, el._from, el._want); }
   new ResizeObserver(() => redock()).observe(bar);
   // a card from the toolbar's Stardust or OpTel points at that icon; when the toolbar doesn't show it, at the menu it was in
-  const startFrom = (c) => { const k = c.querySelector('[data-kind]')?.dataset.kind; const b = k === 'optel' ? $('.op') : k === 'stardust' ? $('.rdz') : null; return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width ? b : k ? $('.more') : null; };
+  const startFrom = (c) => { if (NEXT) return nxBarFrom(c); const k = c.querySelector('[data-kind]')?.dataset.kind; const b = k === 'optel' ? $('.op') : k === 'stardust' ? $('.rdz') : null; return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width ? b : k ? $('.more') : null; };
   function closeMenu() { S.menu = null; $('.menuwrap').innerHTML = ''; bar.querySelectorAll('button.open').forEach((x) => x.classList.remove('open')); if (PH()) placeCards(); }
   function openMenu(html, wire, from) { closeMenu(); S.menu = true; $('.menuwrap').innerHTML = `<div class="menu">${html}</div>`; const m = $('.menu'); wire(m); dock(m, from); from?.classList.add('open'); if (PH()) placeCards(); }
   // the comment tool: Select (a click opens a new comment; only the comments opened in this round show) or Comments (every comment,
@@ -3761,7 +3761,7 @@
   $('.sel').onclick = () => setCm('select', !S.select); $('.cmt').onclick = () => (NEXT ? nxPanelToggle() : setCm('comments', !S.comments));
   // the Save tool: Select (pick parts of the page to keep, or drag them onto the page being redesigned) or Gallery (the references); its chevron chooses
   S.svMode = !BR || localStorage.getItem('sl:svmode') === 'gallery' ? 'gallery' : 'select'; if (!BR) $('.svm').classList.add('hidden');
-  function saveToggle(on = !S.save) { track('board', { on: !!on }); if (S.gal) galleryClose(); setSave(on); if (S.save) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); if (!S.board.length) toast('Click anything worth keeping, or drag it onto the page being redesigned.', 3500); } hl.style.display = 'none'; render(); }
+  function saveToggle(on = !S.save) { track('board', { on: !!on }); if (S.gal) galleryClose(); setSave(on); if (S.save) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); if (!NEXT && !S.board.length) toast('Click anything worth keeping, or drag it onto the page being redesigned.', 3500); } hl.style.display = 'none'; render(); }
   $('.sv').onclick = () => { if (S.svMode === 'gallery') { if (!S.gal) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); } galleryToggle(); } else saveToggle(); };
   $('.svm').onclick = () => { if (S.menu) return closeMenu(); openMenu(`<button data-m="select" class="${S.svMode === 'select' ? 'on' : ''}">Select<span class="sub">keep or drag parts of this page</span></button><button data-m="gallery" class="${S.svMode === 'gallery' ? 'on' : ''}">Gallery<span class="sub">your references</span></button>`, (m) => m.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { closeMenu(); S.svMode = b.dataset.m; localStorage.setItem('sl:svmode', S.svMode); if (S.svMode === 'gallery') { if (S.save) setSave(false); if (S.select || S.comments) setCm(S.cmMode, false); if (!S.gal) galleryToggle(); else render(); } else saveToggle(true); }; }), $('.svm')); };
   $('.views').onclick = () => { if (S.menu) return closeMenu(); versionsMenu(); };
@@ -3844,7 +3844,9 @@
     if (FORWARDED) { if (!imsSigned) return imsUi(); const who = imsProfile?.displayName || imsProfile?.email || 'you'; const email = imsProfile?.email || '';
       return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}`, () => {}, $('.ims')); }
     if (!imsSigned) return imsSignIn(); const who = imsProfile?.displayName || imsProfile?.email || 'you'; const email = imsProfile?.email || '';
-    return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}<hr><button data-a="out">Sign out</button>`, (m) => { m.querySelector('[data-a="out"]').onclick = async () => { closeMenu(); track('signout'); flushTrack(); if (BR) await extReq({ auth: 'signout' }); else { await api('auth/logout', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } imsUi(); signedOut(); }; }, $('.ims')); };
+    return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}<hr><button data-a="out">Sign out</button>`, (m) => { m.querySelector('[data-a="out"]').onclick = () => imsSignOut(); }, $('.ims')); };
+  // "Sign out" (from the person's menu, and from the new interface's menu behind the mark)
+  async function imsSignOut() { closeMenu(); track('signout'); flushTrack(); if (BR) await extReq({ auth: 'signout' }); else { await api('auth/logout', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } imsUi(); signedOut(); }
   // what the API asks of the people who use it: the host's own answer (mount option `auth`: false, or { signIn, required, label }), else the API's
   const authReady = (FORWARDED ? Promise.resolve(null) : O.auth !== undefined ? Promise.resolve(O.auth || null) : api('auth/config', {}, 'GET').catch(() => null)).then((c) => {
     const u = typeof c?.signIn === 'string' ? c.signIn.trim().replace(/\/$/, '') : ''; AUTH.url = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$))/.test(u) ? u : null;
@@ -3857,7 +3859,7 @@
     startCard(FORWARDED ? FORWARDED_GATE : imsOn ? `<p><b>${esc(AUTH.label)}</b> to use Stardust here.</p><p class="sub">What you ask, change and save goes out as you.</p><div class="acts"><button data-signin>${esc(AUTH.label)}</button></div>`
       : `<p>Stardust needs a sign-in, and this host cannot sign in.</p><p class="sub">Use the Stardust extension, or open the page where the sign-in can return.</p>`);
     $('.startwrap [data-signin]')?.addEventListener('click', () => imsSignIn()); if (FORWARDED) forwardedShut(); }
-  function forwardedShut() { $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
+  function forwardedShut() { if (NEXT) nxShut(); $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
     for (const el of root.children) { if (el === ui) for (const child of ui.children) forwardedInert(child); else forwardedInert(el); } if (!forwardedObserver) { forwardedObserver = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) forwardedInert(n); }); forwardedObserver.observe(root, { childList: true, subtree: true }); } for (const [id, w] of Object.entries(waiting)) { w.disconnect(); clearTimeout(w.t); delete waiting[id]; } clearTimeout(resume.t); for (const id of Object.keys(S.incoming)) delete S.incoming[id];
     if (rmPending) { clearTimeout(rmPending.t); rmPending = null; } if (S.edit) { clearTimeout(S.edit.t); edClose(); } for (const T of Object.values(TN)) { for (const id of Object.keys(T.timers)) { clearTimeout(T.timers[id]); delete T.timers[id]; } T.undo.length = 0; T.redo.length = 0; T.scrub = null; T.dirty.clear(); } for (const stop of edDragStops) stop();
     hl.style.display = 'none'; clearTimeout(press?.lp); press = null; undrag(); tnTextCommit(true); dzHide(); root.querySelectorAll('.dname, .dstage').forEach((el) => el.remove()); document.querySelectorAll('[data-sl-run]').forEach((el) => el.remove()); for (const cancel of FRAME_WAITS) cancel(); FRAME_WAITS.clear(); clearTimeout(toast.t); $('.toastwrap').innerHTML = ''; $('.first')?.remove(); tourAway(); bdMenuClose(); for (const el of [CV.bar, CV.stage, CV.nav, CV.props, BD.tools]) if (el) el.inert = true; for (const line of LINES) line.close(); LINES.clear();
@@ -3945,10 +3947,13 @@
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;
     openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="design">Design system<span class="sub">what Stardust follows on this site; add one</span></button><button data-a="memory">What Stardust remembers<span class="sub">agreed for this site, and yours</span></button>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button>'}${(CV.on && !CV.page) || S.off?.has('variants') ? '' : '<button data-a="improve">Improve this page<span class="sub">what could be better, from what its visitors do; or say what you want</span></button>'}${CV.on || S.off?.has('variants') ? '' : '<button data-a="board">The page\'s board<span class="sub">this page, its variants and versions, side by side · B</span></button>'}${CV.on || !sysProject() ? '' : '<button data-a="migrate">Migrate this page<span class="sub">to the redesign open: a draft, the site untouched</span></button>'}${PV.explain ? '<button data-a="why">Why this variant<span class="sub">its intent and the data behind it</span></button>' : ''}<hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
-      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
-          // the page from scratch: no read, no tints, no run card, the original page back
-          try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
-          render(); boot(true); } }; }), $('.more')); };
+      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') await resetPage(); }; }), $('.more')); };
+  // "Reset this page": my threads and views go, on the server and here, and the page starts over (from the menu, and from the new
+  // interface's menu behind the mark)
+  async function resetPage() { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
+    // the page from scratch: no read, no tints, no run card, the original page back
+    try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
+    render(); boot(true); }
   /* ---------- edit on the page (EDIT.md): the comment card's Edit tool ----------
      The card's Edit tool opens a panel under the card, in the
      same column. The designer picks a part of the page (a click; ↑ ↓ for a bigger or smaller part; a click on a sibling stays at the same
@@ -4551,7 +4556,7 @@
   for (const type of ['keypress', 'keyup']) window.addEventListener(type, (e) => { if (!slKeyTook || e.code !== slKeyTook) return; if (type === 'keyup') slKeyTook = ''; e.preventDefault(); e.stopImmediatePropagation(); }, true);
   // Esc closes Stardust when nothing else took it (a card, a menu, the Ask bar, a comparison, a dialog close first, each in its own handler);
   // on a board with a node selected it lets go of the node first
-  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.__slTook || e.defaultPrevented || !slKeyFree(e)) return; if (CV.on && BD.sel) { e.preventDefault(); bdSelect(null); return; } e.preventDefault(); track('key', { key: 'esc' }); toggle(); });
+  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.__slTook || e.defaultPrevented || !slKeyFree(e)) return; if (CV.on && BD.sel) { e.preventDefault(); bdSelect(null); return; } e.preventDefault(); if (NEXT && nxEsc()) return; track('key', { key: 'esc' }); toggle(); });
   window.__slKeys = Object.keys(slKeys); // for tests
   function toggle() { S.visible = !S.visible; if (S.visible && forwardedOut) showBar(); track(S.visible ? 'open' : 'close'); host.style.display = S.visible ? '' : 'none'; hl.style.display = 'none'; if (!S.visible) closeMenu(); render(); if (BR) window.postMessage({ __sl: 'shown', on: S.visible }, '*'); }
 
@@ -7874,6 +7879,79 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-entry img{display:block;max-width:100%;margin-top:6px;border-radius:6px}
 
     /* next: the toolbar */
+    /* ---- step 3: the toolbar (the section "next: the toolbar") ---- */
+    /* today's toolbar stays in the tree (its buttons are wired at the top level; a phone draws with it) and is not drawn */
+    :host([data-ui="next"]) .bar{display:none}
+    /* the pill (DESIGN.md, The Toolbar Pill): solid navy, 16 px rounded, 6 px padding, 40 px places with 19 px icons and 10 px
+       corners, centred 14 px above the bottom edge, in the room the open panel leaves (--nx-room, set by nxBarSync). It keeps its
+       navy in the navy theme and is white, see-through over a blur, in the light one */
+    :host([data-ui="next"]) .nx-bar{position:fixed;left:calc(50% - var(--nx-room,0px) / 2);bottom:14px;transform:translateX(-50%);box-sizing:border-box;display:flex;align-items:center;gap:2px;height:54px;padding:6px;border-radius:16px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:var(--nx-shadow);backdrop-filter:blur(24px);color:var(--nx-ink-2);font:400 12px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;pointer-events:auto;user-select:none;-webkit-user-select:none;zoom:var(--uz,1)}
+    :host([data-ui="next"].t-light) .nx-bar{background:rgba(255,255,255,.8);border-color:rgba(20,26,51,.12)}
+    :host([data-ui="next"]) .nx-bar.hidden{display:none}
+    :host([data-ui="next"]) .nx-bar.drag{box-shadow:var(--nx-shadow),0 12px 32px rgba(0,0,0,.3)}
+    /* a place: muted at rest, the hover ground under the pointer; lit, a square in the fill pair (white with a navy icon; inverted
+       in the light theme); drawn off at 38% where it cannot work, with the reason in its tooltip */
+    :host([data-ui="next"]) .nx-bar button[data-n]{all:unset;box-sizing:border-box;position:relative;flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;cursor:pointer;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-bar button[data-n][hidden]{display:none}
+    :host([data-ui="next"]) .nx-bar button[data-n] svg{display:block;width:19px;height:19px}
+    :host([data-ui="next"]) .nx-bar button[data-n="close"] svg{width:16px;height:16px}
+    :host([data-ui="next"]) .nx-bar button[data-n]:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-bar button[data-n]:is(.on,.open){background:var(--nx-fill);color:var(--nx-fill-ink)}
+    :host([data-ui="next"]) .nx-bar button[data-n][aria-disabled="true"],:host([data-ui="next"]) .nx-bar button[data-n][aria-disabled="true"]:hover{background:none;color:var(--nx-ink-2);opacity:.38;cursor:default}
+    :host([data-ui="next"]) .nx-bar button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    /* the mark: white on its deep tile in both themes; it is the handle the toolbar is dragged by. Its menu open: a ring in the
+       fill colour; while Stardust works: a softer ring, and the mark breathes */
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"],:host([data-ui="next"]) .nx-bar button[data-n="mark"]:is(:hover,.open,.on){background:#0d1330;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);cursor:grab;touch-action:none}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"] svg{width:24px;height:24px}
+    :host([data-ui="next"]) .nx-bar.drag button[data-n="mark"]{cursor:grabbing}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+    :host([data-ui="next"].t-light) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px rgba(20,26,51,.25)}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].open{box-shadow:0 0 0 2px var(--nx-fill)}
+    @keyframes nx-bar-busy{0%,100%{opacity:1}50%{opacity:.45}}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy svg{animation:nx-bar-busy 1.4s ease-in-out infinite}
+    /* Point and Use: one switch of two, on one ground */
+    :host([data-ui="next"]) .nx-bar-two{flex:none;display:flex;border-radius:10px;background:rgba(255,255,255,.07)}
+    :host([data-ui="next"].t-light) .nx-bar-two{background:#f3f4f8}
+    /* Versions: a dot when the page was edited since the version it came from */
+    :host([data-ui="next"]) .nx-bar button[data-n="versions"].dirty::after{content:"";position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px #151e42}
+    :host([data-ui="next"].t-light) .nx-bar button[data-n="versions"].dirty::after{box-shadow:0 0 0 2px #fff}
+    :host([data-ui="next"]) .nx-bar button[data-n="versions"].dirty.open::after{background:var(--nx-fill-ink);box-shadow:0 0 0 2px var(--nx-fill)}
+    /* the thin rules between the groups */
+    :host([data-ui="next"]) .nx-bar-rule{flex:none;width:1px;height:20px;margin:0 4px;background:var(--nx-line)}
+    /* the line of words: a slot of fixed width, so the toolbar never changes width when the words do; what does not fit is cut
+       (and stands whole in the tooltip); its bold words in the ink, a figure or a key in a small box; at most one small filled
+       button, inside the slot */
+    :host([data-ui="next"]) .nx-say{flex:none;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:268px;padding:0 4px}
+    :host([data-ui="next"]) .nx-say-w{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-say-w b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-say-w :is(.nx-fig,kbd){display:inline-block;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:12px;font-weight:600;line-height:18px;text-align:center;vertical-align:top}
+    :host([data-ui="next"]) .nx-say-w .nx-fig{margin-right:3px}
+    :host([data-ui="next"]) .nx-say-w kbd{margin:0 2px}
+    @keyframes nx-say-in{from{opacity:0}to{opacity:1}}
+    :host([data-ui="next"]) .nx-say-w.nx-say-new{animation:nx-say-in .12s ease-out both}
+    :host([data-ui="next"]) .nx-say-b{all:unset;box-sizing:border-box;flex:none;height:28px;padding:0 10px;border-radius:8px;background:var(--nx-fill);color:var(--nx-fill-ink);font-size:12px;font-weight:600;line-height:28px;cursor:pointer}
+    :host([data-ui="next"]) .nx-say-b[hidden]{display:none}
+    :host([data-ui="next"]) .nx-say-b:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    /* a narrow window, or little room beside the panel: the line folds away so the places still fit */
+    :host([data-ui="next"]) .nx-bar.nx-tight :is(.nx-say,.nx-bar-rule-say){display:none}
+    /* tucked to its mark (a wall's tile: a dot in the corner, as today) */
+    :host([data-ui="next"]) .nx-bar.mini > :not([data-n="mark"]){display:none}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini{left:12px;bottom:12px;transform:none;width:14px;height:14px;padding:0;border-radius:50%}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini button[data-n="mark"]{width:14px;height:14px;border-radius:50%;background:none;box-shadow:none;cursor:pointer}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini button[data-n="mark"] svg{display:none}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-say-w.nx-say-new,:host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy svg{animation:none}}
+    /* what is docked sits over the ask and is as wide as it: no notch points down at a place (the place that opened it is lit) */
+    :host([data-ui="next"]) :is(.menu,.gal,.start,.card.docked).notched::after{display:none}
+    /* the key to the toolbar, drawn as a menu: five questions, each with the places that answer it */
+    :host([data-ui="next"]) .menu:has(.nx-key){padding:4px 16px 14px}
+    :host([data-ui="next"]) .nx-key{font-size:13px;line-height:19px;color:var(--nx-ink-2);white-space:normal;outline:none}
+    :host([data-ui="next"]) .nx-key-q{margin:12px 0 5px;font-size:12px;line-height:16px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-key ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+    :host([data-ui="next"]) .nx-key li{display:grid;grid-template-columns:16px 1fr;column-gap:10px}
+    :host([data-ui="next"]) .nx-key li b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-key-ic{display:grid;place-items:center;width:16px;height:19px;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-key-ic svg{width:15px;height:15px}
+    :host([data-ui="next"]) .nx-key kbd{padding:2px 5px;margin-left:2px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:11px;font-weight:600}
 
     /* next: width */
     /* the page at another width: a dim ground over the page, the frame in the middle of the room the panel leaves (--nx-room, the toolbar's), its name above it as a frame's is on a board. The ground, the name and the frame's edge are the board's: they do not change with the theme */
@@ -8140,8 +8218,11 @@ ${FD_CSS}
   // the comment whose card is open in the column (cards are drawn only while Select or Comments is on; a docked card keeps its own composer)
   const nxAskOpen = () => { if (!NX.panel?.open || !S.open || !S.exp.has(S.open)) return null; const t = S.threads.find((x) => x.id === S.open); const c = t && !isDock(t) ? cardNodes.get(t.id)?.el : null; return c && c.isConnected && c.classList.contains('nx-card') && c.classList.contains('open') ? t : null; };
   // where the ask is: nowhere when Stardust is hidden, its toolbar is off or the window is a wall's tile; at the part when a part is
-  // chosen; in the open card; nowhere while a menu, the references or a start card is docked on the toolbar; else above the toolbar
-  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if ($('.startwrap > *')) return null; if (NX.panel?.open) return 'bar'; if (S.menu || S.gal) return null; return 'bar'; }
+  // chosen; in the open card; nowhere under a start card while the panel is open and no card is (the card's rule), under the
+  // sign-in gate's card, or under the older redesign's docked card (it has its own field); else above the toolbar, or in the
+  // panel's foot (a menu, the references or a start card is docked over the ask above the toolbar: nxDockBox, the section "next:
+  // the toolbar")
+  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if ($('.startwrap > *') && (NX.panel?.open || gated || $('.startwrap > .card.docked'))) return null; return 'bar'; }
   // what is attached to a holder (a comment, XC, XB): files and references, in the order they were attached
   const nxAskHolder = (at, t) => (at === 'part' ? XC : at === 'panel' ? t : XB);
   const nxAskRefs = (h) => (S.attach[h?.id] || []).map((id) => S.board.find((r) => r.id === id) || S.incoming[id] || S.files?.[id]).filter(Boolean);
@@ -8634,23 +8715,51 @@ ${FD_CSS}
     const more = o !== null && typeof o === 'object' ? { text: o.text, refs: o.refs, again: o.again } : {};
     return nxTell(t, { failed: o?.failed ?? o, ...more }, 6000);
   }
-  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup (its tags taken out,
-  // and what the markup had to escape read back as written: the toast escapes its own words)
+  // next-03a-toolbar: the toolbar's passing line: what just happened, as markup (who writes it escapes its own words), for ms
+  // (4 s when none is given), then the line below it comes back. Where the line cannot be read (Stardust's toolbar switched off
+  // or tucked to its mark, its line folded away in a narrow window, the switch off) the words are today's toast. The section
+  // "next: the toolbar"
   function nxBarSay(html, ms) {
-    const words = String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-    if (words) toast(words, ms);
+    const B = NX.bar;
+    const words = String(html ?? '').trim();
+    if (!words) return;
+    /* (where the line cannot be read, and while a state stands on it: the words are not lost) */
+    if (!nxBarReads() || B.stand.size) {
+      toast(nxBarText(words), ms);
+      return;
+    }
+    const stay = ms > 0 ? ms : 4000;
+    clearTimeout(B.sayT);
+    B.said = { html: words, until: Date.now() + stay };
+    B.sayT = setTimeout(() => {
+      B.said = null;
+      nxWords();
+    }, stay);
+    track('says', { text: nxBarText(words).slice(0, 300), kind: 'passing' });
+    nxWords();
   }
-  // owner: next-03a-toolbar (a standing state on the toolbar's line: o is { html, button }; next-11a-saving gives it the real states).
-  // Meanwhile: a toast, once for each key; its button is not drawn
+  // next-03a-toolbar: a set-up state stands on the toolbar's line until it is put right: o is { html, button, run, tip } (button:
+  // the label of the one small button, run what it does; or button: { label, run }; tip: the tooltip's words). Set again under the
+  // same key, it is drawn again. With several keys the first set shows (next-11a-saving gives the real states and their order).
+  // Where the line cannot be read it is said once, as a toast
   function nxBarStand(key, o) {
-    const stood = NX.stood || (NX.stood = new Set());
-    if (stood.has(key)) return;
-    stood.add(key);
-    nxBarSay(o?.html, 6000);
+    const B = NX.bar;
+    if (!key) return;
+    const b = o?.button;
+    const st = { html: String(o?.html ?? '').trim(), button: typeof b === 'string' ? b : b?.label || '', run: o?.run || b?.run || null, tip: o?.tip || '' };
+    if (!st.html) {
+      nxBarStandOff(key);
+      return;
+    }
+    const was = B.stand.get(key);
+    B.stand.set(key, st);
+    if (!was || was.html !== st.html) track('says', { text: nxBarText(st.html).slice(0, 300), kind: 'standing', key: String(key) });
+    if (!was && !nxBarReads()) toast(nxBarText(st.html), 6000, st.button && st.run ? { label: st.button, run: st.run } : null);
+    nxWords();
   }
-  // owner: next-03a-toolbar. Meanwhile: the key is forgotten, so its state is said again the next time it stands
+  // next-03a-toolbar: the state under that key no longer stands
   function nxBarStandOff(key) {
-    NX.stood?.delete(key);
+    if (NX.bar.stand.delete(key)) nxWords();
   }
   // owner: the first of next-06b-board-cards and next-11a-saving to land (the note beside a control). Meanwhile: today's toast
   function nxNote(el, text) {
@@ -10628,6 +10737,666 @@ ${FD_CSS}
   }
 
   /* ---------- next: the toolbar ---------- */
+  // Step 3 (docs/NEXT.md, "the toolbar"). The toolbar says where one is, what a click does and how the page is shown. It holds no
+  // input, never acts on a thing and keeps its width. It is a second element, .nx-bar, beside today's toolbar (which stays in the
+  // tree, not drawn: its buttons are wired at the top level, and a phone draws with it); `bar` names it while the switch is on, so
+  // what measures or marks the toolbar follows. Its places, in order: the mark (its menu: what is left of today's menu, and the key
+  // to the toolbar), the board (B) | Point and Use, one switch of two (V) | As it is used (D), Width | Changes (C), Versions | the
+  // line of words, with at most one small button | Close (Esc). A place that cannot work here is drawn off and says why in its
+  // tooltip. The line says one thing at a time, the first that holds: a set-up state that stands (nxBarStand), what just happened
+  // (nxBarSay, 4 s), a way of clicking or showing that is on, what is changed. A menu, the references or a start card is docked
+  // over the ask when the ask stands above the toolbar (nxDockBox), 460 px wide as the ask is.
+  // The state: el the toolbar, items its places by name, words and btn the line's two pieces, stand the standing states by key (the
+  // first set shows), said the passing line and sayT its clock, line what is drawn (so that only a change draws), room the width
+  // the open panel takes, drag the mark's press while it is held, dragged when a drag ended (its click opens no menu), askSeen
+  // and askRO the ask above the toolbar and the observer of its size, dockSig the box things are docked on
+  NX.bar = { el: null, items: {}, words: null, btn: null, stand: new Map(), said: null, sayT: 0, line: null, room: -1, drag: null, dragged: 0, askSeen: null, askRO: null, dockSig: '' };
+  // the places' icons: today's where they exist (the arrow, the bars, the layers, the cross, the mark), drawn here for the board,
+  // the hand, the two screens and the list (1.6 px strokes on a 24 px grid, rounded ends)
+  const nxBarSvg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NX_BAR_I = {
+    board: nxBarSvg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'),
+    use: nxBarSvg('<path d="M8.2 12.6V5.4a1.5 1.5 0 0 1 3 0v5.2"/><path d="M11.2 10.2V3.9a1.5 1.5 0 0 1 3 0v6.3"/><path d="M14.2 10.4V5.2a1.5 1.5 0 0 1 3 0v6.2"/><path d="M17.2 11.4V8.2a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1.3a6 6 0 0 1-4.5-2l-3.6-4.1a1.55 1.55 0 0 1 2.3-2.1l2.1 2.1"/>'),
+    width: nxBarSvg('<path d="M15 9V6.6A1.6 1.6 0 0 0 13.4 5H4.1a1.6 1.6 0 0 0-1.6 1.6v6.8A1.6 1.6 0 0 0 4.1 15h7.4"/><path d="M5.5 19h6M8.5 15v4"/><rect x="14.5" y="9.5" width="7" height="11.5" rx="1.6"/>'),
+    changes: nxBarSvg('<path d="M9 7h11M9 12h11M9 17h11"/><path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="2.2"/>'),
+    ask: nxBarSvg('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>'),
+  };
+  // the Stardust mark in the colour of its place (white on the toolbar's tile, the ink in a card)
+  function nxMarkSvg(size) {
+    return MARK(size).replaceAll('#e8b95e', 'currentColor').replaceAll('#ffd98a', 'currentColor');
+  }
+  const nxBarBars = () => BARS.replace('fill="#ffd98a"', 'fill="currentColor"');
+  // the words of markup, as a toast or a tooltip writes them (tags out; what the markup had to escape read back as written)
+  function nxBarText(html) {
+    return String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  }
+  // The toolbar is filled, once (the element is in the markup from the start, empty: `bar` names it). Each place is a button with
+  // its name (data-n), its tooltip (data-tip, data-key: today's one white label, barTipOn) and its act; the line's slot has a
+  // fixed width, so the toolbar never changes width when the words do
+  function nxBarMount() {
+    const B = NX.bar;
+    const el = bar;
+    const place = (n, tip, key, label, icon, more = '') => `<button type="button" data-n="${n}" data-tip="${tip}"${key ? ` data-key="${key}"` : ''} aria-label="${label}"${more}>${icon}</button>`;
+    const rule = '<i class="nx-bar-rule" aria-hidden="true"></i>';
+    el.innerHTML = [
+      place('mark', 'Stardust', '', 'Stardust: dark mode, what it remembers, reset, close', nxMarkSvg(22), ' aria-expanded="false"'),
+      place('board', 'The board', 'B', 'The board: step out, the page with what was made from it', NX_BAR_I.board, ' aria-pressed="false"'),
+      rule,
+      '<span class="nx-bar-two" role="group" aria-label="What a click does">',
+      place('point', 'Point', 'V', 'Point: a click chooses a part of the page', I.cursor, ' aria-pressed="false"'),
+      place('use', 'Use', 'V', 'Use: a click does what it does for a visitor', NX_BAR_I.use, ' aria-pressed="false"'),
+      '</span>',
+      rule,
+      place('used', 'As it is used', 'D', 'As it is used: the page with what its visitors do', nxBarBars(), ' aria-pressed="false"'),
+      place('width', 'Width', '', 'Width: the page on a phone or a tablet', NX_BAR_I.width, ' aria-expanded="false"'),
+      rule,
+      place('changes', 'Changes', 'C', 'Changes: part by part', NX_BAR_I.changes, ' aria-pressed="false"'),
+      place('versions', 'Versions', '', 'Versions: points to go back to', I.layers, ' aria-expanded="false"'),
+      '<i class="nx-bar-rule nx-bar-rule-say" aria-hidden="true"></i>',
+      '<span class="nx-say"><span class="nx-say-w" role="status" aria-live="polite"></span><button type="button" class="nx-say-b" hidden></button></span>',
+      rule,
+      place('close', 'Close Stardust', 'Esc', 'Close Stardust', I.x),
+    ].join('');
+    B.el = el;
+    B.words = el.querySelector('.nx-say-w');
+    B.btn = el.querySelector('.nx-say-b');
+    for (const b of el.querySelectorAll('button[data-n]')) {
+      B.items[b.dataset.n] = b;
+      b.addEventListener('click', (e) => {
+        nxBarPress(b, e.detail === 0);
+        /* (pressed with the pointer, a place does not keep the focus: its ring would show at the next key, on a place the
+           person is no longer at. Pressed from the keyboard it keeps it) */
+        if (e.detail > 0) b.blur();
+      });
+      b.addEventListener('pointerenter', () => barTipOn(b, 350));
+      b.addEventListener('pointerleave', barTipOff);
+      b.addEventListener('pointerdown', barTipOff);
+      b.addEventListener('focus', () => {
+        if (b.matches(':focus-visible')) barTipOn(b, 0);
+      });
+      b.addEventListener('blur', barTipOff);
+    }
+    // words that are cut stand whole in the tooltip
+    B.words.addEventListener('pointerenter', () => {
+      const cut = B.words.scrollWidth > B.words.clientWidth + 1;
+      if (cut) B.words.dataset.tip = nxBarText(B.words.innerHTML);
+      else delete B.words.dataset.tip;
+      if (cut) barTipOn(B.words, 350);
+    });
+    B.words.addEventListener('pointerleave', barTipOff);
+    nxBarDrag(B.items.mark);
+    B.askRO = new ResizeObserver(() => nxDockTick());
+    nxBarSync();
+  }
+  // The mark is pressed (its menu), or dragged: a press that moves more than 4 px moves the toolbar, which stays where it was left
+  // (placeBar, sl:barpos, as today); a double press puts it back. In a wall's tile a press tucks the toolbar away, as today
+  function nxBarDrag(mark) {
+    const B = NX.bar;
+    mark.addEventListener('pointerdown', (e) => {
+      if (e.button || TILE) return;
+      const r = bar.getBoundingClientRect();
+      B.drag = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, on: false };
+      try {
+        mark.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+    mark.addEventListener('pointermove', (e) => {
+      const d = B.drag;
+      if (!d) return;
+      if (!d.on) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) return;
+        d.on = true;
+        closeMenu();
+        barTipOff();
+        bar.classList.add('drag');
+      }
+      const o = vp();
+      S.barPos = { fx: (e.clientX - o.x - d.dx + d.w / 2) / o.w, fy: (e.clientY - o.y - d.dy + d.h / 2) / o.h };
+      placeBar();
+    });
+    const end = () => {
+      const d = B.drag;
+      B.drag = null;
+      if (!d?.on) return;
+      bar.classList.remove('drag');
+      B.dragged = Date.now();
+      try {
+        if (S.barPos) localStorage.setItem('sl:barpos', JSON.stringify(S.barPos));
+      } catch {}
+      track('bar', { place: 'mark', moved: true });
+    };
+    mark.addEventListener('pointerup', end);
+    mark.addEventListener('pointercancel', end);
+    mark.addEventListener('dblclick', () => {
+      if (TILE) return;
+      closeMenu();
+      S.barPos = null;
+      try {
+        localStorage.removeItem('sl:barpos');
+      } catch {}
+      placeBar();
+    });
+  }
+  // a place by its name (the versions menu opens from it; a note stands beside it)
+  function nxBarItem(name) {
+    return NX.bar.items[name] || null;
+  }
+  // which place a start card points at: the read's card at "as it is used", the older redesign's at the mark
+  function nxBarFrom(card) {
+    const k = card?.querySelector('[data-kind]')?.dataset.kind;
+    if (k === 'optel') return nxBarItem('used');
+    if (k === 'stardust') return nxBarItem('mark');
+    return null;
+  }
+  // a place is pressed. One that is drawn off says why on the line (its tooltip says it too)
+  function nxBarPress(b, byKey) {
+    const B = NX.bar;
+    const n = b.dataset.n;
+    barTipOff();
+    if (n === 'mark' && Date.now() - B.dragged < 400) return;
+    if (b.getAttribute('aria-disabled') === 'true') {
+      if (b.dataset.why) nxBarSay(esc(b.dataset.why), 4000);
+      return;
+    }
+    track('bar', { place: n });
+    nxBarAct(n);
+    nxBarSync();
+    if (byKey) nxMenuFocus();
+  }
+  // The keyboard and the menus. The menu stands before the toolbar in the tree, so Tab from a place would never reach it: a menu
+  // opened from the keyboard takes the focus on its first row (the key card, which has no row, on itself). When it closes by
+  // Escape, or by a row pressed from the keyboard, the focus goes back to the place that opened it. Opened and closed with the
+  // pointer, the focus is left alone
+  function nxMenuFocus() {
+    const m = S.menu ? $('.menu') : null;
+    if (!m) return;
+    const first = m.querySelector('button:not([disabled]), input, [tabindex="-1"]');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function nxMenuBack(place) {
+    if (S.menu) {
+      nxMenuFocus();
+      return;
+    }
+    if (!place || !place.isConnected || !S.visible || root.activeElement) return;
+    place.focus({ preventScroll: true });
+  }
+  // What each place does. Point and Use set, they do not switch. A menu's place closes its own menu when it is open
+  function nxBarAct(name) {
+    const b = nxBarItem(name);
+    const mine = !!S.menu && !!b?.classList.contains('open');
+    if (name === 'mark') {
+      if (TILE) nxBarTuck();
+      else if (mine) closeMenu();
+      else nxMarkMenu();
+    } else if (name === 'board') nxBarBoard();
+    else if (name === 'point') setCm('select', true);
+    else if (name === 'use') setCm('select', false);
+    else if (name === 'used') nxBarUsed('toolbar');
+    else if (name === 'width') {
+      if (mine) closeMenu();
+      else nxBarWidth(b);
+    } else if (name === 'changes') nxPanelToggle();
+    else if (name === 'versions') {
+      if (mine) closeMenu();
+      else versionsMenu();
+    } else if (name === 'close') toggle();
+  }
+  // in a wall's tile: the toolbar tucked to its mark, and back (today's rule for the mark there)
+  function nxBarTuck() {
+    closeMenu();
+    const m = bar.classList.toggle('mini');
+    ui.classList.toggle('mini', m);
+  }
+  // The board. Out and in are next-05b-out-and-in's (nxB, when it is there); until then, and on a block's or the design system's
+  // board, today's ways: the link back from a board, the page's board from a page (the stub nxStepOut)
+  function nxBarBoard() {
+    if (typeof nxB === 'function' && !(CV.on && !CV.page)) {
+      nxB();
+      return;
+    }
+    if (CV.on) {
+      document.querySelector('.sl-cv-back')?.click();
+      return;
+    }
+    nxStepOut();
+  }
+  // "As it is used": what today's Usage data tool does, until the signals take it (next-07b-signals replaces this body)
+  function nxBarUsed(from) {
+    if (CV.on && !CV.page) return;
+    usageBtn(from);
+  }
+  // Width: next-03b-width's menu. (That menu, asked for while any menu is open, closes it and stops there: another place's menu
+  // is closed first, so that one press on Width opens Width's)
+  function nxBarWidth(b) {
+    if (typeof nxWidthMenu !== 'function') {
+      nxWidth(390);
+      return;
+    }
+    if (S.menu) closeMenu();
+    nxWidthMenu(b);
+  }
+  // The single keys (F22), as a part of the key handler's one seam. This part takes no key. While the switch is on today's table
+  // does what the places do: V is setCm('select', …) (the handler of today's Select), C is nxPanelToggle (the card's seam in
+  // today's Comments handler), B the way back from a board or the page's board, D the Usage data tool (nothing on a block's
+  // board). So each key is passed on: to the pieces that take one (out and in for B, the signals for D), else to the table. All
+  // this part does is bring the toolbar up to date once the key has been acted on
+  function nxKey(k) {
+    setTimeout(nxBarSync, 0);
+    return undefined;
+  }
+  if (NEXT) nxOn('slKeys', (k) => nxKey(k));
+  // why "as it is used" cannot work here ('' when it can): a block's or the design system's board has no view of it yet; the
+  // page collects no usage data, or that is still being looked for (what today's tool says of itself)
+  function nxBarUsedWhy() {
+    if (CV.page) return '';
+    if (CV.on) return 'This board has no view of its use yet';
+    const op = $('.op');
+    if (op.classList.contains('wait')) {
+      const said = (op.title || '').replace(/^Real Usage Data:\s*/, '');
+      return said ? said[0].toUpperCase() + said.slice(1) : 'This page collects no usage data';
+    }
+    if (op.classList.contains('hidden')) return 'This page has no usage data';
+    return '';
+  }
+  // why the board cannot be opened from here ('' when it can): the page's board is switched off on this server (today's menu
+  // leaves its row out there). On a board the place is the way back, whatever is switched off
+  function nxBarBoardWhy() {
+    if (CV.on) return '';
+    return S.off?.has('variants') ? 'The page\'s board is switched off here' : '';
+  }
+  function nxBarWidthWhy() {
+    if (typeof nxWidthWhyNot === 'function') return nxWidthWhyNot();
+    return CV.on ? 'On a board, a frame\'s own tool shows it on a phone' : '';
+  }
+  // whether the page was edited since the version it came from. The toolbar is brought up to date between draws too (a card
+  // coming to the toolbar, a menu closing), when the page's state may be half set: that must never stop it
+  function nxBarEdited() {
+    try {
+      return !!S.page && edited();
+    } catch {
+      return false;
+    }
+  }
+  // the version that shows, for the tooltip of Versions
+  function nxBarVersion() {
+    const v = curView();
+    const base = v?.kind === 'unsaved' ? S.views.find((x) => x.id === v.base && x.kind !== 'unsaved') : v;
+    const name = base ? base.name : 'Original';
+    return nxBarEdited() ? `${name}, edited` : name;
+  }
+  // After every draw (and after a press): what is lit, what is off, the room the open panel takes, then the line
+  function nxBarSync() {
+    const B = NX.bar;
+    if (!B.el) return;
+    const lit = (n, on) => {
+      const b = B.items[n];
+      if (b.classList.contains('on') !== !!on) b.classList.toggle('on', !!on);
+      const v = on ? 'true' : 'false';
+      if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v);
+    };
+    const off = (n, why) => {
+      const b = B.items[n];
+      const name = b.dataset.name || (b.dataset.name = b.dataset.tip);
+      const tip = why ? `${name} · ${why[0].toLowerCase()}${why.slice(1)}` : name;
+      if (b.dataset.tip !== tip) b.dataset.tip = tip;
+      if ((b.dataset.why || '') !== why) b.dataset.why = why;
+      const v = why ? 'true' : 'false';
+      if ((b.getAttribute('aria-disabled') || 'false') !== v) b.setAttribute('aria-disabled', v);
+    };
+    off('board', nxBarBoardWhy());
+    lit('board', CV.on);
+    lit('point', S.select);
+    lit('use', !S.select);
+    off('used', nxBarUsedWhy());
+    lit('used', (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')) || !!$('.startwrap [data-kind="optel"]'));
+    off('width', nxBarWidthWhy());
+    lit('width', !!NX.width?.w);
+    lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
+    const vs = B.items.versions;
+    const none = !!S.off?.has('versions');
+    if (vs.hidden !== none) vs.hidden = none;
+    const dirty = nxBarEdited();
+    if (vs.classList.contains('dirty') !== dirty) vs.classList.toggle('dirty', dirty);
+    const vt = `Versions · ${nxBarVersion()}`;
+    if (vs.dataset.tip !== vt) vs.dataset.tip = vt;
+    for (const n of ['mark', 'width', 'versions']) {
+      const b = B.items[n];
+      const v = S.menu && b.classList.contains('open') ? 'true' : 'false';
+      if (b.getAttribute('aria-expanded') !== v) b.setAttribute('aria-expanded', v);
+    }
+    const busy = Object.keys(S.working).length > 0;
+    if (B.items.mark.classList.contains('nx-busy') !== busy) B.items.mark.classList.toggle('nx-busy', busy);
+    // the room the open panel takes: the toolbar centres in what is left, and folds its line away where the places would not fit
+    // (read from the panel's own rules, not from its box: it slides in, and its box is on the way for a moment)
+    const ps = NX.panel?.open && S.visible && NX.panel.el?.isConnected ? getComputedStyle(NX.panel.el) : null;
+    const room = ps && ps.display !== 'none' ? Math.max(0, Math.round((parseFloat(ps.right) || 0) + (parseFloat(ps.width) || 0))) : 0;
+    const tight = ui.getBoundingClientRect().width / UZ - room < 740;
+    if (B.el.classList.contains('nx-tight') !== tight) B.el.classList.toggle('nx-tight', tight);
+    if (room !== B.room) {
+      B.room = room;
+      host.style.setProperty('--nx-room', `${room}px`);
+      requestAnimationFrame(() => {
+        if (S.barPos) placeBar();
+        redock();
+        nxAskPlace();
+      });
+    }
+    if (!S.visible && NX.width?.w) nxWidth(null);
+    nxWords();
+    requestAnimationFrame(nxDockTick);
+  }
+  if (NEXT) nxOn('drawn', () => {
+    nxBarSync();
+  });
+  // The parts that are changed: the cards the panel numbers (next-02b-card) that have a change on the page, and when the newest
+  // of those changes was made
+  function nxChanged() {
+    let n = 0;
+    let last = 0;
+    for (const t of S.threads) {
+      if (!nxNumber(t)) continue;
+      const on = t.entries.filter((e) => nxLit(e.proposal));
+      if (!on.length) continue;
+      n += 1;
+      for (const e of on) last = Math.max(last, Date.parse(e.at) || 0);
+    }
+    return { n, last };
+  }
+  // the day a change was made, as the line says it: nothing for today, "yesterday", a weekday within the week, else the date
+  function nxBarDay(at) {
+    if (!at) return '';
+    const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((day(new Date()) - day(new Date(at))) / 864e5);
+    if (days <= 0) return '';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return `on ${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })}`;
+    return `on ${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+  }
+  // a way of clicking or showing that is on, in words ('' when none: pointing at the page as wide as the window)
+  function nxBarMode() {
+    if (forwardedOut) return '';
+    if (S.save) return 'Keeping references · click a part · <kbd>Esc</kbd> ends';
+    const w = typeof nxWidthSays === 'function' ? nxWidthSays() : '';
+    if (w) return esc(w);
+    if (!S.select && !CV.on && !TILE) return 'Using the page · <kbd>V</kbd> to point at parts again';
+    return '';
+  }
+  // The line, one at a time, the first that holds: a standing state with its one button; what just happened; a way of clicking or
+  // showing that is on; what is changed; else nothing. Drawn only when it differs from what is there
+  function nxWords() {
+    const B = NX.bar;
+    if (!B.el) return;
+    let html = '';
+    let button = '';
+    let run = null;
+    let tip = '';
+    const st = B.stand.size ? B.stand.values().next().value : null;
+    if (st) {
+      html = st.html;
+      button = st.button;
+      run = st.run;
+      tip = st.tip;
+    } else if (B.said && Date.now() < B.said.until) html = B.said.html;
+    else html = nxBarMode();
+    if (!html) {
+      const c = nxChanged();
+      const day = nxBarDay(c.last);
+      if (c.n) html = `<b class="nx-fig">${c.n}</b> ${c.n === 1 ? 'part' : 'parts'} changed${day ? `, the last ${day}` : ''}`;
+    }
+    /* (behind the sign-in gate the toolbar cannot be used: it says nothing) */
+    if (forwardedOut) {
+      html = '';
+      button = '';
+      run = null;
+    }
+    const sig = `${html}\n${button}`;
+    B.btn.onclick = run ? () => {
+      track('bar', { place: 'line' });
+      run();
+    } : null;
+    if (sig === B.line) return;
+    const first = B.line === null;
+    B.line = sig;
+    B.words.innerHTML = html;
+    if (tip) B.words.title = tip;
+    else B.words.removeAttribute('title');
+    B.btn.textContent = button;
+    B.btn.hidden = !button;
+    if (first || nxCalm()) return;
+    B.words.classList.remove('nx-say-new');
+    void B.words.offsetWidth;
+    B.words.classList.add('nx-say-new');
+  }
+  // whether the line can be read now: Stardust shown, its toolbar drawn whole (not switched off, not tucked to its mark, its
+  // line not folded away), not behind the sign-in gate
+  function nxBarReads() {
+    const B = NX.bar;
+    return NEXT && !!B.el && S.visible && !forwardedOut && !S.barOff && !B.el.classList.contains('mini') && !B.el.classList.contains('nx-tight');
+  }
+  // who is signed in, for the menu's first row: signed (with the name and the address), out, checking and unknown (where the
+  // host carries the sign-in), none (no sign-in here: no row). The same state today's person button is written from
+  function nxPerson() {
+    if (!imsOn || (FORWARDED && forwardedPersonMissing && !imsSigned)) return { state: 'none', name: '', email: '' };
+    if (FORWARDED && forwardedOut) return { state: 'out', name: '', email: '' };
+    if (imsSigned) {
+      const name = imsProfile?.displayName || imsProfile?.email || 'you';
+      const email = imsProfile?.email || '';
+      return { state: 'signed', name, email: email !== name ? email : '' };
+    }
+    if (FORWARDED) return { state: forwardedProblemText ? 'unknown' : 'checking', name: '', email: '' };
+    return { state: 'out', name: '', email: '' };
+  }
+  // Behind the mark: what is left of today's menu, each row calling what today's row calls, with today's conditions and today's
+  // names (data-a). The person stands first; "What the toolbar says" stands where "Take the tour" stood. Not here any more: the
+  // older redesign's row, "New page" (the ask takes it), "The page's board" (the toolbar's second place), the tour
+  function nxMarkMenu() {
+    const dark = host.className !== 't-light';
+    const who = nxPerson();
+    const row = (a, name, sub, more = '') => `<button type="button" data-a="${a}">${name}${sub ? `<span class="sub">${sub}</span>` : ''}${more}</button>`;
+    const rows = [];
+    if (who.state === 'signed') {
+      rows.push(`<div class="vh"><span>Signed in as ${esc(who.name)}</span></div>`);
+      if (who.email) rows.push(`<div class="vh"><span class="sub">${esc(who.email)}</span></div>`);
+      if (!FORWARDED) rows.push(row('out', 'Sign out', ''));
+    } else if (who.state === 'out') rows.push(row('signin', esc(AUTH.label), ''));
+    else if (who.state === 'checking') rows.push('<div class="vh"><span>Checking who is signed in</span></div>');
+    else if (who.state === 'unknown') rows.push('<div class="vh"><span>Who is signed in could not be checked</span><button type="button" data-a="who">Try again</button></div>');
+    if (who.state !== 'none') rows.push('<hr>');
+    rows.push(row('theme', 'Dark mode', '', `<span class="tgl${dark ? ' on' : ''}"><i></i></span>`));
+    rows.push('<hr>');
+    rows.push(row('memory', 'What Stardust remembers', 'agreed for this site, and yours'));
+    rows.push(row('design', 'Design system', 'what Stardust follows on this site; add one'));
+    if (!((CV.on && !CV.page) || S.off?.has('variants'))) rows.push(row('improve', 'Improve this page', 'what could be better, from what its visitors do; or say what you want'));
+    if (!CV.on && sysProject()) rows.push(row('migrate', 'Migrate this page', 'to the redesign open: a draft, the site untouched'));
+    if (PV.explain) rows.push(row('why', 'Why this variant', 'its intent and the data behind it'));
+    if (BR && !S.off?.has('split')) {
+      rows.push('<hr>');
+      if (WF) rows.push(row('wall', 'Exit wall', 'back to this page alone'));
+      else {
+        rows.push(row('split', S.split ? 'Exit split view' : 'Split view', 'a page beside this one'));
+        rows.push(row('wall', 'Wall', 'this page among four more'));
+      }
+    }
+    rows.push('<hr>');
+    rows.push(row('key', 'What the toolbar says', 'its places, and the question each answers'));
+    rows.push(row('reset', 'Reset this page', 'my threads and views'));
+    rows.push('<hr>');
+    rows.push(row('close', 'Close', ''));
+    const act = {
+      out: () => imsSignOut(),
+      signin: () => imsSignIn(),
+      who: () => imsUi(),
+      theme: () => setTheme(dark ? 'light' : 'dark'),
+      memory: () => memOpen(),
+      design: () => dsOpen(),
+      improve: () => improveOpen('menu'),
+      migrate: () => migHere(),
+      why: () => pvWhy(PV.explain),
+      split: () => $('.spl').onclick(),
+      wall: () => (WF ? parent.postMessage({ __sl: 'wall-exit' }, '*') : wallOpen()),
+      key: () => nxKeyCard(),
+      reset: () => resetPage(),
+      close: () => toggle(),
+    };
+    const wire = (m) => {
+      for (const b of m.querySelectorAll('[data-a]')) {
+        b.onclick = (e) => {
+          const byKey = e.detail === 0;
+          closeMenu();
+          track('bar', { place: 'mark', row: b.dataset.a });
+          act[b.dataset.a]?.();
+          nxBarSync();
+          if (byKey) nxMenuBack(nxBarItem('mark'));
+        };
+      }
+    };
+    openMenu(rows.join(''), wire, nxBarItem('mark'));
+    nxBarSync();
+  }
+  // The key to the toolbar (state 53): five questions, each with the places that answer it, drawn as a menu over the toolbar
+  function nxKeyCard() {
+    const row = (icon, name, words, key) => `<li><span class="nx-key-ic" aria-hidden="true">${icon}</span><span><b>${name}</b> ${words}${key ? `\u00a0<kbd>${key}</kbd>` : ''}</span></li>`;
+    const group = (q, rows) => `<p class="nx-key-q">${q}</p><ul>${rows.join('')}</ul>`;
+    const html = [
+      '<div class="nx-key" role="group" aria-label="What the toolbar says" tabindex="-1">',
+      group('What do I want?', [row(NX_BAR_I.ask, 'Ask', 'anything, in your own words. One line: above the toolbar, or at the part, or in the panel', '⌘K')]),
+      group('Where am I?', [
+        row(nxMarkSvg(16), 'Stardust', 'dark mode, what it remembers, reset, close', ''),
+        row(NX_BAR_I.board, 'The board', 'step out: the page with what was made from it', 'B'),
+      ]),
+      group('What does a click do?', [
+        row(I.cursor, 'Point', 'it chooses a part of the page', 'V'),
+        row(NX_BAR_I.use, 'Use', 'it does what it does for a visitor: links, menus, the carousel', 'V'),
+      ]),
+      group('How is the page shown?', [
+        row(nxBarBars(), 'As it is used', 'with what visitors do drawn on it', 'D'),
+        row(NX_BAR_I.width, 'Width', 'on a phone or a tablet', ''),
+      ]),
+      group('What have I done, and kept?', [
+        row(NX_BAR_I.changes, 'Changes', 'part by part; ask here too', 'C'),
+        row(I.layers, 'Versions', 'points to go back to; save to the site', ''),
+      ]),
+      '</div>',
+    ].join('');
+    openMenu(html, () => {}, nxBarItem('mark'));
+    nxBarSync();
+  }
+  // Pointing is on when Stardust opens at full size: at the first open in a tab (across a reload the tab keeps the choice: resume).
+  // Not in Save mode, on a touch screen, in a wall's tile, with the toolbar switched off, or on a board
+  function nxPointAtStart() {
+    if (S.save || TOUCH() || TILE || S.barOff || onCanvas()) return;
+    setCm('select', true);
+  }
+  // Escape, when nothing nearer took it and before Stardust closes: the first-time card, else the width view (each has a listener
+  // of its own that comes first while it shows; this holds when one did not). True when one closed
+  function nxEsc() {
+    if (nxFirstAway(true, 'esc')) return true;
+    if (NX.width?.w) {
+      nxWidth(null);
+      return true;
+    }
+    return false;
+  }
+  // the sign-in gate: the first-time card and the width view are taken away, the panel closes (by its own function: “Changes”
+  // is not left lit on a toolbar that cannot be used), and what the line was saying ends
+  function nxShut() {
+    const B = NX.bar;
+    nxFirstAway(false, 'gate');
+    if (NX.width?.w) nxWidth(null);
+    nxPanelClose('gate');
+    clearTimeout(B.sayT);
+    B.said = null;
+    B.stand.clear();
+    nxWords();
+  }
+  // The box a menu, the references or a start card is docked on (dock's seam). It holds the ask when the ask stands above the
+  // toolbar, so they sit over the ask and the ask stays in sight; a menu and a card are as wide as the ask (460 px, more when
+  // they ask for more), the references as wide as the toolbar
+  function nxDockBox(el) {
+    const b = bar.getBoundingClientRect();
+    if (!b.width) return b;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected && A.el.parentNode === xl ? A.el.getBoundingClientRect() : null;
+    const over = a && a.width ? a : b;
+    const wide = !!el?.classList.contains('gal');
+    const w = wide ? b.width : Math.min(b.width, 460 * UZ);
+    return { left: b.left + (b.width - w) / 2, width: w, top: Math.min(over.top, b.top), bottom: Math.max(over.bottom, b.bottom) };
+  }
+  // what is docked follows the ask as it grows, comes and goes (the toolbar's own moves are redock's already)
+  function nxDockTick() {
+    const B = NX.bar;
+    if (!B.el) return;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected && A.el.parentNode === xl ? A.el : null;
+    if (a !== B.askSeen) {
+      B.askRO.disconnect();
+      if (a) B.askRO.observe(a);
+      B.askSeen = a;
+    }
+    if (!$('.menu') && !$('.galwrap > .gal') && !$('.startwrap > *')) {
+      B.dockSig = '';
+      return;
+    }
+    const b = nxDockBox(null);
+    const sig = [b.left, b.top, b.width, b.bottom].map((v) => Math.round(v)).join(',');
+    if (sig === B.dockSig) return;
+    B.dockSig = sig;
+    redock();
+  }
+  if (NEXT) {
+    nxBarMount();
+    // Escape closes a menu or the key card before anything else: before a part is let go and before Save mode ends (today's
+    // handler closes those first). A field of the menu keeps its own Escape (a version's name being typed); a list of the ask
+    // took the key before this
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !S.menu || !S.visible || forwardedOut || typing(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const from = bar.querySelector('button.open');
+      const had = root.activeElement;
+      const held = !!had && ($('.menuwrap').contains(had) || bar.contains(had));
+      closeMenu();
+      nxBarSync();
+      if (held) nxMenuBack(from);
+      track('key', { key: 'esc' });
+    }, true);
+    // a press on Stardust outside a menu and outside the toolbar closes the menu (a press on the page does already): the ask
+    // stays in sight under a menu now, and a press in it must not leave the menu over it
+    window.addEventListener('pointerdown', (e) => {
+      if (!S.menu) return;
+      const path = e.composedPath();
+      if (!path.includes(root) || path.includes($('.menuwrap')) || path.includes(bar)) return;
+      closeMenu();
+      nxBarSync();
+    }, true);
+    // a card coming to the toolbar or leaving it (the read's card lights "as it is used"), and a menu closing by itself
+    new MutationObserver(() => nxBarSync()).observe($('.startwrap'), { childList: true });
+    new MutationObserver(() => nxBarSync()).observe($('.menuwrap'), { childList: true });
+    // for tests: the places in order, the ones lit, the ones drawn off, the line's words and its button's label, the toolbar's
+    // own width, who is signed in. say, stand and standOff are the line's three functions; item(name) is a place's box
+    window.__slNext.bar = () => {
+      const B = NX.bar;
+      const all = [...B.el.querySelectorAll('button[data-n]')].filter((b) => !b.hidden);
+      const who = nxPerson();
+      return {
+        items: all.map((b) => b.dataset.n),
+        lit: all.filter((b) => b.classList.contains('on') || b.classList.contains('open')).map((b) => b.dataset.n),
+        off: all.filter((b) => b.getAttribute('aria-disabled') === 'true').map((b) => b.dataset.n),
+        words: nxBarText(B.words.innerHTML),
+        button: B.btn.hidden ? null : B.btn.textContent,
+        width: B.el.offsetWidth,
+        person: { state: who.state, name: who.name },
+        tips: Object.fromEntries(all.map((b) => [b.dataset.n, b.dataset.key ? `${b.dataset.tip} ${b.dataset.key}` : b.dataset.tip])),
+        busy: B.items.mark.classList.contains('nx-busy'),
+        folded: B.el.classList.contains('nx-tight'),
+        room: B.room,
+      };
+    };
+    window.__slNext.bar.say = (html, ms) => nxBarSay(html, ms);
+    window.__slNext.bar.stand = (key, o) => nxBarStand(key, o);
+    window.__slNext.bar.standOff = (key) => nxBarStandOff(key);
+  }
 
   /* ---------- next: width ---------- */
   // Step 3 (docs/NEXT.md, "The pieces": width). The page at a phone's or a tablet's width, at full size: a still of the page as it
@@ -11084,7 +11853,7 @@ ${FD_CSS}
       '<b class="nx-first-t" id="sl-nx-first-t">Stardust is on this page</b>',
       '<p id="sl-nx-first-p">It changes the page as you ask and keeps every change as a draft until you save it.</p>',
       '<ul>',
-      row(bdSvg('mark'), 'Say what you want', 'in your own words, above the toolbar'),
+      row(nxMarkSvg(16), 'Say what you want', 'in your own words, above the toolbar'),
       row(I.cursor, 'Or point at a part', 'and say it there, or move it by hand'),
       row(BARS.replace('fill="#ffd98a"', 'fill="currentColor"'), 'Or look first', 'at how the page is used'),
       '</ul>',
@@ -12594,7 +13363,7 @@ ${FD_CSS}
   // a first visit (nothing kept for this browser, no comment yet): Select is on, the tools are named, one line says what to do; gone at the first pick
   // the first-use line is about editing the page: never on a canvas (the variants', a block's), where it would point at nothing
   const onCanvas = () => PV.on || CV.on || /[?&]sl-(variants|component|new-block)\b/.test(location.search);
-  function firstUse() { if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); if (NEXT) return; bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
+  function firstUse() { if (NEXT) return nxPointAtStart(); if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
     // gone at the first real action: a pick (newThread), any press on the overlay (a tool, a card, a panel, a reply), or a thread you already wrote in
     // (one loaded after this ran); put away, not gone, while a panel or menu sits above the bar where the line would cover it
     root.addEventListener('pointerdown', firstDone, { capture: true, once: true });
@@ -12616,7 +13385,7 @@ ${FD_CSS}
       for (const e of t.entries) if (!had.has(e.id)) { fresh(e.id); if (e.proposal?.ops && shownOf(e.proposal)) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); } }
     render(); if (!forwardedOut && Object.values(S.working).some((w) => w.resumed)) resume.t = setTimeout(landed, 2500); }
   function openLinkedVersion() { const m = location.hash.match(/[#&]sl-version=([a-z0-9_]{3,60})/i); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
-    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => toast(`Showing “${v.name}”.`, 3000)); }
+    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => (NEXT ? nxBarSay(`Showing “${esc(v.name)}”`, 4000) : toast(`Showing “${v.name}”.`, 3000))); }
   // OpTel collects on this page: EDS's sampleRUM, the RUM script (rum.hlx.page, rum.aem.page, ot.aem.live, the helix-rum packages), or its beacons already sent
   const RUM = /rum\.hlx\.page|rum\.aem\.page|ot\.aem\.live|helix-rum-(js|enhancer)|\/\.rum\//;
   const optelPresent = () => !!(window.hlx?.rum || typeof window.sampleRUM === 'function' || [...document.scripts].some((x) => RUM.test(x.src || '') || (!x.src && RUM.test((x.textContent || '').slice(0, 4000)))) || performance.getEntriesByType('resource').some((e) => RUM.test(e.name)));

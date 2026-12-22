@@ -101,7 +101,7 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
   const pids = (tid, p = page) => p.evaluate((id) => window.__stardustLive.state.threads.find((t) => t.id === id).entries.map((e) => e.proposal?.id).filter(Boolean), tid);
   const fresh = async (address, p = page) => {
     await open(p, address);
-    await inHost(p)('.bar').waitFor({ timeout: T(15) });
+    await inHost(p)('.nx-bar').waitFor({ timeout: T(15) });
     const l = await line(p).catch(() => null);
     if (!l || l.steps.length || l.redo) throw new Error(`${address} does not start with an empty line: ${j(l)}`);
   };
@@ -265,7 +265,7 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
       }
     });
     // a version saved: a mark after the last step; no step
-    await $('.bar .views').click();
+    await $('.nx-bar [data-n="versions"]').click();
     await $('.menu [data-vs="new"]').click();
     await page.waitForFunction(() => window.__slNext.line().marks.length === 1, null, { timeout: T(15) }).catch(async () => { throw new Error(`saving a version left no mark: ${j(await line())}`); });
     l = await line();
@@ -280,7 +280,7 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await typeInPlace('.hero p', 'Other words.');
     await at(2, 0, 'words after the save');
     // Original opened: one step, whatever it switched. The work in progress was kept as the Unsaved entry
-    await $('.bar .views').click();
+    await $('.nx-bar [data-n="versions"]').click();
     await $('.menu [data-v=""]').click();
     l = await at(3, 0, 'Original opened');
     if (l.steps[2].kind !== 'version' || !/^Opened “Original”$/.test(l.steps[2].say)) throw new Error(`the version's step: ${j(l.steps[2])}`);

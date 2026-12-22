@@ -12,7 +12,8 @@
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
 // billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
 // with a note that runs long: REPLY_LONG); the short calls around it
-// (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question) get answers of the right shape. /demo?direct is the demo page as a page whose
+// (suggestions, tuners, the quick edit's tuners, the thread's memory, a version's name, the part a request names, an answer to a question,
+// a request on the design system) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
@@ -62,9 +63,21 @@ const TUNER_SIZE = '{"label":"Heading size","selector":".hero h1","property":"fo
 const TUNER_WEIGHT = '{"label":"Heading weight","selector":".hero h1","property":"font-weight","unit":"","min":100,"max":900,"step":100,"why":"the request was about its weight"}';
 const tunersTo = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   const said = (/^Designer's request: (.*)$/m.exec(t) || [])[1] || ''; return `{"tuners":[${TUNER_SIZE}${said.toLowerCase().includes(ASK_WEIGHT) ? `,${TUNER_WEIGHT}` : ''}]}`; };
+// A request on the design system (draft.mjs SYSTEM_ASK: the draft in, its changes out as JSON): the draft's first colour token gets a new
+// value, SYSTEM_VALUE; a draft with no colour token, or a request that holds the words ASK_WHICH ("which red do you mean?", say), gets a
+// question and no change. Asked only by design/draft/ask, which no step of today's interface reaches with the fake.
+export const SYSTEM_VALUE = '#c8102e'; export const ASK_WHICH = 'which red';
+const systemAsk = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const token = /^([A-Za-z0-9_.-]+) \(color, [^)]*\): /m.exec(t); const said = (/The designer asks:\n([\s\S]*)$/.exec(t) || [])[1] || '';
+  // (asked again after the pages were drawn, for what is still needed: nothing is)
+  if (t.includes('Answer what is still needed')) return JSON.stringify({ say: 'What is left is right.', changes: [] });
+  return token && !said.toLowerCase().includes(ASK_WHICH) ? JSON.stringify({ say: 'A deeper red.', changes: [{ token: token[1], value: SYSTEM_VALUE }] }) : JSON.stringify({ say: 'Which colour should change?', changes: [] }); };
 const short = (system, req) => { const s = JSON.stringify(system || '');
+  if (s.includes("working on a redesign of a website's design system")) return systemAsk(req);
   if (s.includes('typed a request about one part of a web page')) return located(req);
   if (s.includes('answering a question from the person using it')) return ANSWER;
+  // (the quick edit: tuners for a part with no request, told by its own instructions: the same slider, chosen from what the part is)
+  if (s.includes('they have just selected')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"a heading is tuned by its size first"}]}';
   if (s.includes('hand controls (tuners)')) return tunersTo(req);
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
