@@ -14,6 +14,9 @@ Versions are named snapshots of the page, like tags in Git. The designer opens o
 - **Unsaved:** opening another version with edits not saved keeps them, automatically, as one *Unsaved* entry; opening it brings them back,
   and while it is open the menu starts with *Unsaved changes since ‹version›*, **Save** (over that version) and **Save as new**; any save
   clears it.
+- **A point on the line** (the new interface, behind its switch): the page has one line of undo (`NEXT.md`, “the undo line”). Saving a
+  version puts a mark on it; opening a version is a step on it, so ⌘Z goes back to what was open before, with its unsaved work. Undo
+  changes the page, never a saved version.
 - **Link:** each version copies a link that opens the page in this comment space at that version (`#space=…&sl-version=…`).
 - Redesigns ("Redesign 1") are versions in the same list.
 - The menu stays open through every action, so the designer sees what happens: the row acted on lights up softly and fades, Save / Save as
