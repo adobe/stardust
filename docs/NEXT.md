@@ -161,7 +161,7 @@ and the pieces add their parts to it from their own sections. Three functions st
   the old function's answer. `null` will do for a function that returns nothing.
 
 The seam, once in the old function: `if (NEXT) { const r = nxSeam('<name>', …); if (r !== undefined) return r; }`. A piece's part, in
-its own section: `if (NEXT) nxOn('xrAct', (a, o) => { if (a.output === 'define') return nxSigOpen(a); });`. With no part added, or
+its own section: `if (NEXT) nxOn('xrAct', (a, o) => { if (a.output === 'define') { nxSigOpen(a); return true; } });` (a part that took the call returns anything but `undefined`: one that did its work and returns nothing passes the call on, and today's code runs too). With no part added, or
 when every part returns `undefined`, today's code runs. The old line is never touched again.
 
 The rules:
@@ -173,7 +173,10 @@ The rules:
    the table says what that is.
 4. A part that takes every call ends the list. From the card's piece on, `render` is such a function: its part draws the new
    interface and returns. A piece that adds something to every draw adds it to `drawn`, a seam of the new interface's own:
-   `nxOn('drawn', (dk) => { … })`, and returns nothing there. Until the card's piece lands, a stub calls `drawn` from `render`'s seam.
+   `nxOn('drawn', (dk) => { … })`. `drawn` is an event: every part runs, whatever one of them returns. Until the card's piece lands,
+   a stub calls `drawn` from `render`'s seam, before today's column is drawn; from then on it is called at the end of the card's
+   draw. It also runs while Stardust is hidden and while neither pointing nor the panel is on, so a part reads the state, never
+   the column's nodes. A part that throws is not caught: it stops the draw, and the smoke sees it.
 5. A piece that must enter an old function at another point adds a line of its own there, named for the point
    (`nxSeam('saveVersion:saved', r.view)`) when another piece will enter there too, in the plain form when not. It lists the line
    under its own heading below.
@@ -214,7 +217,7 @@ function's own check.
 
 A piece calls a function another piece owns. Until the owner lands, the function is a stub in the section “next: the stubs”: the name
 and the arguments its builder gives it, doing today's thing. The owner replaces it in place, in that section, and never writes a
-second copy. The stubs are declarations, so they exist before anything runs. Nothing calls them yet.
+second copy. The stubs are declarations, so they exist before anything runs. Until its owner lands, each is called only by the pieces that meet it; the kit's `say`, `note` and `line` call `nxTell`, `nxNote` and `nxBarSay`.
 
 | Stub | Owner | Meanwhile |
 |---|---|---|
@@ -225,7 +228,7 @@ second copy. The stubs are declarations, so they exist before anything runs. Not
 | `nxBarSay(html, ms)` | the toolbar | a toast with the markup's words |
 | `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | a toast once for each key; off forgets the key |
 | `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
-| `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when something moved |
+| `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when it was handled (Edit's own stack answers `true` with nothing to take back) |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
 | `nxWidth(w)` | width | says that the page at another width is not here yet; `false` |
 | `nxWhere()` | where you are | `{ view, crumbs, state }` read from today's top bar: `'board'` or `'full'`, the crumbs as drawn, no state |

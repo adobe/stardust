@@ -62,6 +62,11 @@
     (NXS[name] || (NXS[name] = [])).push(fn);
   }
   function nxSeam(name, ...a) {
+    /* 'drawn' is an event for every piece (render has drawn): each part runs, whatever one of them returns */
+    if (name === 'drawn') {
+      for (const fn of NXS.drawn || []) fn(...a);
+      return undefined;
+    }
     for (const fn of NXS[name] || []) {
       const r = fn(...a);
       if (r !== undefined) return r;
@@ -8164,6 +8169,8 @@ ${FD_CSS}
       return false;
     }
     if (!CV.on) {
+      /* (a page of this site only: never another origin, never an address that runs script) */
+      if (to.origin !== location.origin) return false;
       if (to.href !== location.href) location.href = to.href;
       return true;
     }
@@ -8272,7 +8279,7 @@ ${FD_CSS}
     // With the switch off each is today's toast
     say: (threadId, o, ms) => nxTell(S.threads.find((x) => x.id === threadId) || null, o, ms),
     note: (el, words) => (NEXT ? nxNote(el, words) : words ? toast(String(words), 5000) : undefined),
-    line: (html, ms) => (NEXT ? nxBarSay(html, ms) : toast(String(html ?? '').replace(/<[^>]+>/g, ''), ms)),
+    line: (html, ms) => { const words = String(html ?? '').replace(/<[^>]+>/g, '').trim(); if (!words) return; if (NEXT) nxBarSay(html, ms); else toast(words, ms); },
     load: loadScript, bridge: FORWARDED ? () => Promise.resolve({ error: forwardedOut ? FORWARDED_ENDED : 'Forwarded mode has no bridge.' }) : (msg) => bridgeReq(msg), touch: () => TOUCH(),
     // a network for add-on scripts: through the extension's background when there is one (its calls skip the page's CSP)
     net: BR ? { json: async (url, init = {}) => { const r = await viaBridge(url, init, false); if (r.error) throw new Error(r.error); return JSON.parse(r.text); }, stream: (url, onEvent) => viaBridge(url, {}, true, onEvent) }
