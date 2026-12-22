@@ -313,6 +313,13 @@ const migrated = (req) => { const u = [...(req?.messages || [])].reverse().find(
     yield { type: 'content_block_stop', index: 0 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; }, finalMessage: async () => message(reply) });
   fake.messages.stream = (req) => (JSON.stringify(req?.system || '').includes('migrating one page of a website to a redesigned design system') ? text(migrated(req)) : streamed(req)); }
 
+// SMOKE_SITE_HERE=1 (next.d/10c-rollout-save.mjs): what the server itself asks of the made-up site its pages say they are on
+// (window.__SL_PAGE_URL on SMOKE_SITE: its map, its index, its navigation, its styles) is answered here, as a site with nothing
+// on it. Without it those reads go to the network, where no such site is: the same answer, after a wait that is the network's
+export const SMOKE_SITE = 'https://main--smoke--owner.aem.page';
+if (process.env.SMOKE_SITE_HERE) { const net = globalThis.fetch;
+  globalThis.fetch = (input, init) => { const u = typeof input === 'string' ? input : String(input?.url || input); return u === SMOKE_SITE || u.startsWith(`${SMOKE_SITE}/`) ? Promise.resolve(new Response('', { status: 404 })) : net(input, init); }; }
+
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
 const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there

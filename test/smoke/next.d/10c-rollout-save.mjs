@@ -50,7 +50,9 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
   const port = Number(new URL(API).port) + 11;
   const MINE = `http://127.0.0.1:${port}`;
   const j = (x) => JSON.stringify(x);
-  const api = await startApi({ port, env: { SL_ON: 'next' } });
+  // (SMOKE_SITE_HERE: what the server asks of the made-up site is answered by the server itself, so nothing leaves this
+  // machine and no step waits on the network: server.mjs)
+  const api = await startApi({ port, env: { SL_ON: 'next', SMOKE_SITE_HERE: '1' } });
   const made = [];
   const post = async (route, body) => {
     const r = await fetch(`${MINE}/api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: EDS, ...body }) });
