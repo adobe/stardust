@@ -1158,6 +1158,10 @@ Seams of the new interface's own, added to the undo line's section as lines of t
 | `step:now` | `nxLineNow`, first statements | a call | `step, back` | answers its step's words |
 | `step:stays` | `nxLineStays`, first statement | a call | `step, back` | answers anything to keep its step where it was when it did not run |
 
+For the pieces after this one, two seams of this section, each a call: `sys:body` (text, on) answers fields to add to a
+request's first call; `sys:answer` (r, text, on, live) takes an answer that changed nothing and is that piece's to tell (what
+the part answers is what `nxSysAsk` returns). With no part such an answer is a card of the tab.
+
 The section is "next: a system request is a card"; its rules stand under the comment of the same name in `NX_CSS`. Its state is
 `NX.sys`. `nxSysSave(id)` stays the stub (the next piece's). The card is open by `NX.bd.open` (an id that starts `sys:`), so one
 card is open at most, with the comments', the overlay's own and the runs'.
