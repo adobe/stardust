@@ -7975,6 +7975,9 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-src-text p+p{margin-top:6px}
     :host([data-ui="next"]) .nx-ans-acts{display:flex;justify-content:flex-end;margin:12px 0 0}
     :host([data-ui="next"]) .nx-ans-moved{color:var(--nx-ink)}
+    /* while a card waits for another part: a small label at the pointer that says what a click will do */
+    :host([data-ui="next"]) .nx-pick-tip{position:fixed;z-index:6;pointer-events:none;padding:3px 8px;border-radius:6px;background:var(--nx-signal);color:var(--nx-signal-ink);font:600 11px/16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
+    :host([data-ui="next"]) .nx-pick-tip[hidden]{display:none}
     /* "Not this part?": a quiet link at the end of the card's grey line */
     :host([data-ui="next"]) .nx-link{all:unset;cursor:pointer;color:inherit;text-decoration:underline;text-underline-offset:2px}
     :host([data-ui="next"]) .nx-link:hover{color:var(--nx-ink)}
@@ -11803,11 +11806,12 @@ ${FD_CSS}
   // (the timer of "Finding the part…"). NX.ans: open (the source unfolded in a card), guide (the guide's sections read), ran (what
   // a move of an answer did, by entry)
   NX.moved = [];
-  NX.just = { which: null, point: null, repoint: null, n: {}, go: null, wait: 0 };
+  NX.just = { which: null, point: null, repoint: null, tip: null, n: {}, go: null, wait: 0 };
   NX.ans = { open: {}, guide: {}, ran: {}, wired: false };
   const NX_GLOBE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.6 12h16.8M12 3.6c2.5 2.3 3.7 5.1 3.7 8.4s-1.2 6.1-3.7 8.4c-2.5-2.3-3.7-5.1-3.7-8.4s1.2-6.1 3.7-8.4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
   const NX_POINT_SAYS = 'Point at the part, or say where it is.';
   const NX_FINDING = 'Finding the part…';
+  const NX_REPOINT_SAYS = 'Point at the part on the page, or press Escape to leave it as it is.';
   const NX_VIEWS = ['site', 'board', 'full', 'used'];
   const NX_WIDE = ['desktop', 'tablet', 'phone'];
   /* (control and direction characters: none in a selector, a path or a line that is drawn) */
@@ -12330,6 +12334,8 @@ ${FD_CSS}
   function nxPickClick(e) {
     const J = NX.just;
     if (!NEXT || forwardedOut || !S.visible || CV.on || (!J.which && !J.point && !J.repoint)) return;
+    /* (a click a script made is no answer of the person's) */
+    if (!e.isTrusted) return;
     if (!xrOn() || e.detail > 1 || e.shiftKey || e.composedPath().some(ours)) return;
     const el = (XR.ghostFor && XR.ghostFor.isConnected ? XR.ghostFor : hover) || document.elementFromPoint(e.clientX, e.clientY);
     if (!el || ours(el) || !document.body.contains(el) || el === document.body) return;
@@ -12357,7 +12363,7 @@ ${FD_CSS}
     }
     if (J.repoint) {
       const t = S.threads.find((x) => x.id === J.repoint);
-      J.repoint = null;
+      nxRepointEnd(false);
       return t ? nxRepoint(t, [el], [selectorFor(el)], '') : null;
     }
     const P0 = J.point;
@@ -12365,7 +12371,17 @@ ${FD_CSS}
     if (!P0) return null;
     return nxFound({ output: 'element', text: P0.text }, { refs: P0.refs, els: [el] });
   }
-  if (NEXT) window.addEventListener('click', nxPickClick, true);
+  if (NEXT) {
+    window.addEventListener('click', nxPickClick, true);
+    // Escape, while a card waits for another part: the wait ends, and the key does nothing more (the card stays open)
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !NX.just.repoint || forwardedOut) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      e.__slTook = true;
+      nxRepointEnd(true);
+    }, true);
+  }
 
   /* ---- "Not this part?" ---- */
   // the card's grey line for a part Stardust chose from words (nxGrey draws it; the draw makes its last words a link: nxChosenLink)
@@ -12395,14 +12411,57 @@ ${FD_CSS}
     const others = nxOthers(t.chosen.others);
     const asked = others.length ? nxWhich({ says: 'Which part?', options: others.map((x) => ({ title: x.label, act: { selector: x.selectors[0], selectors: x.selectors, part: { label: x.label } } })) }, { thread: t }) : false;
     if (asked) return;
+    nxRepointWait(t);
+  }
+  // A card waits for another part. It is a state the person sees and can leave. Seen: the card says it, and how to leave, where
+  // its way out stood; a small label follows the pointer and says what a click will do. Left: Escape, the panel closed, the card
+  // folded or another one opened, pointing turned off, Stardust hidden, a request sent in the card (the draw ends it: nxRepointSeen),
+  // each said in one line; then the way out is back in the card. It never outlives its card, and it ends at the click that answers it
+  function nxRepointWait(t) {
+    nxRepointEnd(false);
     if (!S.select) setCm('select', true);
     NX.just.repoint = t.id;
-    nxTell(t, 'Point at the part on the page.');
+    const tip = document.createElement('div');
+    tip.className = 'nx-pick-tip';
+    tip.textContent = `Click the part for ${nxName(t)} · Esc leaves it`;
+    tip.hidden = true;
+    xl.append(tip);
+    NX.just.tip = tip;
+    window.addEventListener('mousemove', nxPickTipAt, true);
+    nxTell(t, NX_REPOINT_SAYS);
+  }
+  function nxPickTipAt(e) {
+    const tip = NX.just.tip;
+    if (!tip) return;
+    const on = !e.composedPath().some(ours);
+    if (tip.hidden === on) tip.hidden = !on;
+    Object.assign(tip.style, { left: `${(e.clientX + 14) / UZ}px`, top: `${(e.clientY - 30) / UZ}px` });
+  }
+  // the wait ends (say: it was left with no part chosen, and one line says so). True when a card was waiting
+  function nxRepointEnd(say) {
+    const id = NX.just.repoint;
+    NX.just.repoint = null;
+    window.removeEventListener('mousemove', nxPickTipAt, true);
+    NX.just.tip?.remove();
+    NX.just.tip = null;
+    if (!id) return false;
+    if (NX.said[id]?.text === NX_REPOINT_SAYS) delete NX.said[id];
+    if (say) nxBarSay(esc('Left as it is: the card stays on its part'), 3500);
+    queueMicrotask(render);
+    return true;
+  }
+  // at every draw: the wait holds only while its card is the open one in the open panel, with pointing on and nothing at work
+  function nxRepointSeen() {
+    const id = NX.just.repoint;
+    if (!id) return;
+    const t = S.threads.find((x) => x.id === id);
+    if (!t) nxRepointEnd(false);
+    else if (!S.visible || !NX.panel.open || S.open !== id || !S.exp.has(id) || !S.select || S.working[id] || CV.on) nxRepointEnd(true);
   }
   // The card is pointed at another part (thread/selectors, with what was chosen taken away), and its first request runs there
   // again: the changes that are on go off in the same frame the new one goes on (reply's `replaces`, as the reach's switch does)
   async function nxRepoint(t, els, sels, label = '') {
-    NX.just.repoint = null;
+    nxRepointEnd(false);
     if (!S.threads.includes(t) || t.draft || S.working[t.id] || !els.length || els.some((x) => !x)) return false;
     const name = nxPlainOf(label, 80) || (els.length > 1 ? `${els.length} parts` : String(partName(els[0]).text || 'Part').slice(0, 80));
     const r = await api('thread/selectors', { threadId: t.id, selectors: sels, label: name, chosen: null }).catch((e) => ({ error: String(e?.message || e) }));
@@ -12421,8 +12480,20 @@ ${FD_CSS}
     const live = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id);
     render();
     if (!first) return true;
-    await reply(t, String(first.text), [], { routed: true, replaces: live });
+    await nxRepointRun(t, String(first.text), live);
     return true;
+  }
+  // the card's first request, on its new part. When it does not go, the card's failure offers one "Try again" that sends it as it
+  // was sent: the changes still on the first part go off only as the new one goes on
+  async function nxRepointRun(t, words, live) {
+    await reply(t, words, [], { routed: true, replaces: live.filter((id) => !!P[id]) });
+    const F = NX.fail[t.id];
+    if (forwardedOut || !F || !S.threads.includes(t)) return;
+    F.again = () => nxRepointRun(t, words, live);
+    F.plain = false;
+    const node = cardNodes.get(t.id);
+    if (node) node.key = '';
+    render();
   }
 
   /* ---- an answer's card ---- */
@@ -12732,7 +12803,7 @@ ${FD_CSS}
       host.toggleAttribute('data-nx-ring', nxRing());
       const W = NX.just.which;
       if (W && NX.q[W.thread ? W.thread.id : 'page']?.q !== W.q) nxWhichEnd();
-      if (NX.just.repoint && !S.threads.some((x) => x.id === NX.just.repoint)) NX.just.repoint = null;
+      nxRepointSeen();
       nxChosenLink();
     });
     // for tests: the moves run in this tab, the table's names, one move run; the ring; what waits for a click; and an answer's

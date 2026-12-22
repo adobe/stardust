@@ -126,7 +126,7 @@ export default async function justAsk({ browser, page, $, step, open, before, wa
     await $('.nx-card.open .nx-grey .nx-link').click();
     await page.waitForFunction((id) => window.__slNext.just().repoint === id, s0.open.id, { timeout: T(5) }).catch(() => { throw new Error('the card does not wait for another part'); });
     const told = await state();
-    must(told.card.grey === 'Point at the part on the page.', 'the card does not ask to point', told.card.grey);
+    must(/^Point at the part on the page/.test(told.card.grey), 'the card does not ask to point', told.card.grey);
     await click(page.locator('.teaser h2'));
     await page.waitForFunction(() => { const st = window.__stardustLive.state; const t = st.threads.find((x) => x.id === st.open); return !!t && t.entries.filter((e) => e.proposal).length === 2 && !Object.keys(st.working || {}).length; }, null, { timeout: T(60) })
       .catch(async () => { throw new Error(`the words did not run on the other part: ${j((await state()).open)}`); });
@@ -399,6 +399,52 @@ export default async function justAsk({ browser, page, $, step, open, before, wa
     if (!(await $('.nx-card.open .nx-work-steps').count())) await $('.nx-card.open [data-nx="work"]').click();
     const work = await $('.nx-card.open .nx-work-steps li').allTextContents();
     must(work.filter((w) => /^Taken back: /.test(w)).length === 1 && work.filter((w) => /one step/i.test(w)).length === 2, 'the card\'s work does not say what was undone once, and each refusal', work);
+    await away();
+  });
+
+  await step('a card that waits for another part says so, and can be left: Escape, the panel closed, pointing off; it never moves at a later click', async () => {
+    await open(page, `${API}/ask-j`);
+    await send('make the hero heading stand out');
+    const s0 = await done('the request on the part found');
+    const tid = s0.open.id;
+    const waits = () => page.evaluate(() => ({ repoint: window.__slNext.just().repoint, tip: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-pick-tip')?.textContent || '', grey: window.__slNext.panel().cards.find((c) => c.open)?.grey || '', link: document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open .nx-link').length }));
+    const press = async () => { await $('.nx-card.open .nx-grey .nx-link').click(); await page.waitForFunction((id) => window.__slNext.just().repoint === id, tid, { timeout: T(5) }).catch(() => { throw new Error('the card does not wait for another part'); }); };
+    const left = async (how) => {
+      await page.waitForFunction(() => window.__slNext.just().repoint === null, null, { timeout: T(5) }).catch(async () => { throw new Error(`${how}: the card still waits for a part: ${j(await waits())}`); });
+      await page.waitForTimeout(300);
+      const w = await waits();
+      must(!w.tip, `${how}: the pointer still says to click a part`, w);
+      return w;
+    };
+    // the state is on screen: the card says it and how to leave it, the pointer carries it
+    await press();
+    await page.mouse.move(300, 300, { steps: 2 });
+    await page.waitForTimeout(200);
+    const w = await waits();
+    must(/^Point at the part on the page/.test(w.grey) && /Escape/.test(w.grey), 'the card does not say it waits, and how to leave', w);
+    must(/part/i.test(w.tip), 'the pointer does not say what a click will do', w);
+    // Escape ends it: the line and the link are back, and the card is still open
+    await page.keyboard.press('Escape');
+    const a = await left('Escape');
+    must(a.link === 1 && /Not this part\?$/.test(a.grey), 'after Escape the way out is not back in the card', a);
+    must((await state()).open?.id === tid, 'Escape also closed the card');
+    // pointing turned off ends it
+    await press();
+    await $('.sel, .nx-bar [data-nx-bar="point"]').first().click();
+    await left('pointing turned off');
+    if (!(await page.evaluate(() => window.__stardustLive.state.select))) await $('.sel, .nx-bar [data-nx-bar="point"]').first().click();
+    // the panel closed ends it, and a click on a part afterwards is a click as any other: the card does not move, nothing is sent
+    await press();
+    await shut();
+    await left('the panel closed');
+    const sent = posts();
+    await click(page.locator('.teaser h2'));
+    await page.waitForTimeout(700);
+    sent.off();
+    const after = await page.evaluate((id) => { const t = window.__stardustLive.state.threads.find((x) => x.id === id); return { on: document.querySelector(t.selector)?.localName, requests: t.entries.filter((e) => e.author === 'designer').length, chosen: !!t.chosen }; }, tid);
+    must(after.on === 'h1' && after.requests === 1 && after.chosen, 'the card moved at a click made after its wait was left', after);
+    must(!sent.list.some((x) => x.route === 'thread/selectors' || x.route === 'reply'), 'a click after the wait was left pointed the card elsewhere or sent its request again', sent.list.map((x) => x.route));
+    await page.keyboard.press('Escape');
     await away();
   });
 
