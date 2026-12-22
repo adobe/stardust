@@ -219,8 +219,12 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await until(A.p, () => window.__slSystem.state.id === window.__slNext.site().draft && window.__slSystem.state.version === 1, null, 'the board is not drawn with the draft');
       // the request went to the draft, once, with the item named; the page has no comment of it
       must(A.asks.length === 1 && A.asks[0].id === first && /^make the brand red deeper for every page of the site\n\nAbout the colour brand-red \(#e1163c\)/.test(A.asks[0].text), `the request: ${JSON.stringify(A.asks.map((x) => x.text))}`);
-      must((await A.p.evaluate(() => window.__slNext.panel().cards.length)) === 0, 'the request became a comment of the page');
-      must((await A.p.evaluate(() => window.__slNext.ask().at)) === 'bar', 'the ask did not go home');
+      // (with a request on the design system a card, the panel holds that request's card, the draft's, and no comment of the page)
+      const cards = await A.p.evaluate(() => window.__slNext.panel().cards.map((c) => ({ kind: c.kind, id: c.id })));
+      must(cards.filter((c) => c.kind !== 'system').length === 0, 'the request became a comment of the page');
+      must(cards.length === 1 && cards[0].id.startsWith(`sys:${first}:`), `the request's card is not the card of the draft it started: ${JSON.stringify(cards)}`);
+      // (the request's card opens the panel, so the ask's home is the panel's foot; it has left the item)
+      must(['bar', 'panel'].includes(await A.p.evaluate(() => window.__slNext.ask().at)) && !(await said(A.p)).sel, 'the ask did not go home');
       // every frame carries the draft's CSS (a draft from nothing has none yet: the style element is there)
       const frames = await A.p.evaluate(() => [...document.querySelectorAll('.sl-cv-stage .sl-bd-node iframe')].map((f) => !!f.contentDocument.getElementById('sl-draft-css')));
       must(frames.length >= 6 && frames.every(Boolean), `frames without the draft's CSS: ${frames.join()}`);
@@ -229,6 +233,11 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       // the root keeps its place and its element: the same card, under the draft's id
       must((await A.p.evaluate(() => window.__slSystem.state.nodes[0].id)) === `system:${first}`, 'the root is not the draft');
       await shot(A.p, 'first-change');
+      // (a request was sent: the panel is in, with the request's card. It is closed from the toolbar for the steps that
+      // follow, which hold that nothing else opens it)
+      must(await A.p.evaluate(() => window.__slNext.panel().open), 'the request did not bring the panel in');
+      await inHost(A.p, '.nx-bar [data-n="changes"]').click();
+      await A.p.waitForFunction(() => !window.__slNext.panel().open, null, { timeout: T(5) });
       clean(A.problems, 'the first change');
     });
 
@@ -330,7 +339,9 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(rows.join('|') === 'Version 2 · open|Version 1 +', `the versions: ${rows.join('|')}`);
       await shot(A.p, 'versions');
       await press(inHost(A.p, '.menu .nx-vback'), 'Bring back');
-      await until(A.p, () => window.__slSystem.state.version === 3 && window.__slNext.where().state === 'Draft of the system · 2 changes', null, 'the version was not brought back');
+      // (the state's words on a draft are the next piece's, nxSysState: the changes the draft holds. Version 1 brought back
+      // holds none, though it is the draft's third version)
+      await until(A.p, () => window.__slSystem.state.version === 3 && window.__slNext.where().state === 'Draft of the system · no changes yet', null, 'the version was not brought back');
       // the root's card: selected, it says the draft; what needs a look, and the prompt read only with Copy
       if (!(await said(A.p)).card?.open) await press(inHost(A.p, '.nx-sitecard'), 'the root’s card');
       await until(A.p, () => window.__slNext.site().card?.open && window.__slNext.site().card.folds.length === 3, null, 'the card has no place for what needs a look and the prompt');

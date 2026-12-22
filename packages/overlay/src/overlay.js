@@ -6163,7 +6163,7 @@ ${FD_CSS}
   async function migShow(id, path) { const [p, dr] = await Promise.all([api('design/draft/page', { id, path }).catch(() => null), api('design/draft', { id }).catch(() => null)]); if (forwardedOut) return;
     if (!p?.page?.html || !dr?.cssText) { toast('That migrated page is not there any more.', 4000); return; } RP.css = dr.cssText; await pvReady(document); await pvDrawDoc(document, p.page.html); sysCssIn(document);
     NEXT ? nxAt('migrated', { path, name: dr.draft.name, approved: p.page.status === 'approved' }) : toast(`${path}, migrated to “${dr.draft.name}”: a draft drawn with the draft system${p.page.status === 'approved' ? ', approved' : ''}. The site is untouched.`, 6000); }
-  function sysTake(r) { RP.d = r.draft; RP.files = r.files || {}; RP.css = r.cssText || ''; fdLoad(); }
+  function sysTake(r) { RP.d = r.draft; RP.files = r.files || {}; RP.css = r.cssText || ''; fdLoad(); if (NEXT) nxEach('sysTake', r); }
   function sysModel() { if (NEXT) return nxSiteModel(); const rid = `system:${CV.system}`; if (!RP.d) return [{ id: rid, kind: 'system', sys: true, name: 'A redesign', parent: null, state: 'system' }];
     const o = location.origin; const out = [{ id: rid, kind: 'system', sys: true, name: RP.d.name, parent: null, state: 'system' }];
     for (const t of RP.types) out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: t.name, url: `${o}${t.example}`, type: t, parent: rid, ...covState(RP.coverage?.rows.find((r) => r.type === t.name)?.cells) });
@@ -6219,7 +6219,7 @@ ${FD_CSS}
     for (const ev of ['pointerdown', 'mousedown', 'click', 'keydown', 'keyup', 'wheel']) ed.addEventListener(ev, (e) => e.stopPropagation()); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); else if (e.key === 'Escape') ed.remove(); }); ed.querySelector('.go').onclick = go; ed.querySelector('button:not(.go)').onclick = () => ed.remove(); inp.focus(); inp.select(); }
   function fdWire(box) { if (box._fd) return; box._fd = true; box.addEventListener('click', (e) => { const it = e.target.closest?.('[data-fd]'); if (!it || !box.contains(it)) return; e.stopPropagation(); const [g, i] = it.dataset.fd.split(':'); fdEditOpen(box, g, Number(i)); }); }
   // a change written at once from the card, then looked at on the frames as a request's change is: the numbers go to the card
-  async function sysEdit(changes, note) { if (forwardedOut) return null; const snap = sysSnap(); const r = await api('design/draft/change', { id: CV.system, changes, note }).catch((e) => ({ error: String(e?.message || e) })); if (!r || r.error) { toast(`Not changed: ${r?.error || 'no answer'}`, 6000); return r; }
+  async function sysEdit(changes, note) { if (NEXT) return nxSysSet(changes, note); if (forwardedOut) return null; const snap = sysSnap(); const r = await api('design/draft/change', { id: CV.system, changes, note }).catch((e) => ({ error: String(e?.message || e) })); if (!r || r.error) { toast(`Not changed: ${r?.error || 'no answer'}`, 6000); return r; }
     sysApply(r); await new Promise((ok) => setTimeout(ok, 900)); const m = sysCompare(snap, { targets: [] }); const c = await api('design/draft/ask', { id: CV.system, text: note, checked: m, round: 2 }).catch(() => null);
     fdKeep({ text: note, says: [], drawn: c?.say || '', at: Date.now() }); bdRender(); toast(sysLine(c?.say) || 'Changed.', 6000); return { say: c?.say || '', drawn: c?.drawn || null, version: RP.d?.version }; }
   // what a change drew, in a line (the whole is on the system's card)
@@ -6294,7 +6294,9 @@ ${FD_CSS}
     // what the request was shown and left as written: how many elements each still draws in the frames
     const left = (check?.left || []).slice(0, 80).map((t) => { let k = 0; if (!STATE.test(t.selector)) for (const f of snap) { const conds = String(t.media || '').split(' | ').filter((c) => /^@media\b/i.test(c)).map((c) => c.replace(/^@media\s*/i, '')); let ok = true; try { ok = conds.every((c) => f.fr.contentWindow.matchMedia(c).matches); } catch {} if (!ok) continue; try { k += f.doc.querySelectorAll(t.selector).length; } catch {} } return { at: t.at, matched: k }; });
     const by = new Map(); let n = 0; for (const el of changed) { if (inTarget.has(el)) continue; n += 1; const w = el.closest('.block')?.classList[0] || (el.closest('header') ? 'header' : el.closest('footer') ? 'footer' : el.localName); by.set(w, (by.get(w) || 0) + 1); }
-    return { frames: snap.length, changed: changed.size, targets, left, elsewhere: { n, by: [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([where, k]) => ({ where, n: k })) } }; }
+    // (NEXT, by: for each frame, the id of its node on the board and how many of its elements look different: how far a change reached.
+    // With the switch off the answer is today's, field for field)
+    return { frames: snap.length, changed: changed.size, targets, left, elsewhere: { n, by: [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([where, k]) => ({ where, n: k })) }, ...(NEXT ? { by: snap.map((f) => { const nd = f.fr.closest?.('.sl-bd-node'); return { node: nd?.dataset.node || nd?.dataset.id || '', changed: f.els.reduce((k, el) => k + (changed.has(el) ? 1 : 0), 0) }; }) } : {}) }; }
   // a request in the project: the changes it makes, written into the draft (design/draft/ask: it reads what the site's CSS writes and
   // overrides exact rules of it), drawn in every frame, and checked there: what looks different is sent back, once more for the rules that
   // drew no change, and the answer says in numbers what changed, or that nothing visible did
@@ -8348,6 +8350,15 @@ ${FD_CSS}
     /* next: the site's signals */
 
     /* next: a system request is a card */
+    :host([data-ui="next"]) .nx-sys-sw{flex:none;display:inline-block;box-sizing:border-box;width:11px;height:11px;border-radius:3px;border:1px solid color-mix(in srgb,currentColor 45%,transparent)}
+    :host([data-ui="next"]) .nx-ask.nx-sys-ask :is(.nx-at,.nx-ask-tools){display:none}
+    :host([data-ui="next"]) .nx-ask-row .nx-ic.nx-sys-far{background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink);cursor:default}
+    :host([data-ui="next"]) .xbox.nx-sys-sel{border:0;border-radius:0;outline:2px solid var(--nx-signal);outline-offset:2px}
+    :host([data-ui="next"]) .xbox.nx-sys-sel>.nx-tag{position:absolute;left:-4px;top:-27px;max-width:none;box-shadow:0 1px 3px rgba(8,12,40,.25);zoom:var(--uz,1)}
+    :host([data-ui="next"]) .nx-sys-reach{margin-top:1px}
+    :host([data-ui="next"]) .nx-sys-told{display:flex;align-items:flex-start;gap:7px;margin-top:6px;color:var(--nx-ink-2);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-sys-told svg{flex:none;width:14px;height:14px;margin-top:2px}
+    :host([data-ui="next"]) .nx-sys-acts{margin:8px 4px 0 0}
 
     /* next: roll-out and save */
 
@@ -12829,6 +12840,9 @@ ${FD_CSS}
   }
   // a step is checked before it runs (back: to be taken back; else to be put back): the line never runs one it has not checked
   function nxStepOk(step, back) {
+    /* (the seam 'step:ok': a piece that puts a step of its own kind on the line answers whether it can run) */
+    const own = nxSeam('step:ok', step, back);
+    if (own !== undefined) return own;
     if (step.kind === 'hand') {
       const t = nxLineThread(step.tid);
       const T = t ? TN[t.id] : null;
@@ -12981,6 +12995,8 @@ ${FD_CSS}
   // a step that passed its check and still did not move the page. A version that could not be opened stays where it was, on the
   // line or on the redo side, and the line says so: the same key tries again. Any other step cannot run, and leaves
   function nxLineStays(step, back) {
+    /* (the seam 'step:stays': a piece's own step that did not run stays where it was, and the piece says why) */
+    if (nxSeam('step:stays', step, back) !== undefined) return;
     if (step.kind !== 'version') {
       nxLineDrop(step);
       return;
@@ -13015,6 +13031,9 @@ ${FD_CSS}
   }
   // what a step is now, the part named first (the step may be out of sight): "Heading size, to 32 px"
   function nxLineNow(step, back) {
+    /* (the seam 'step:now': a piece's own step in its own words) */
+    const mine = nxSeam('step:now', step, back);
+    if (mine !== undefined) return mine;
     const tag = step.tag || 'The page';
     if (step.kind === 'version') return back ? `${tag}, back to ${nxViewName(step.from)}` : `${tag}, to ${nxViewName(step.to)}`;
     const t = nxLineThread(step.tid);
@@ -21648,6 +21667,1355 @@ ${FD_CSS}
   /* ---------- next: the site's signals ---------- */
 
   /* ---------- next: a system request is a card ---------- */
+  // Step 10, its second piece (docs/NEXT.md, "a system request is a card"). On the design system's board a request is a card
+  // of the panel's list, as a change to a page is: the request in its box, what changed in values (read in code where a token
+  // is set, never the model's words), how far it reaches on the frames the board draws, what the change made worse, Stardust's
+  // words, and the work folded to one line. The card is rebuilt from what the server keeps with each version (a "say":
+  // design/draft/says), so it is there after a reload and for everyone who reads the site's drafts. An item of the root's
+  // card is selected by the site's piece ("next: the site as found"), with the one ask at it; this section makes the item
+  // what the request's card is about, sets a value alone typed at a token by hand (its card says "By hand."), and lights
+  // the ask's reach. As found there is no draft and no card: the first change starts the draft (the site's piece), and its
+  // card is that draft's. Nothing is said in a toast.
+  // The state, NX.sys: draft the draft the rest is about; says what was kept with each version, by its number (what the tab
+  // was answered first, the store's read only filling what the tab does not hold); versions the draft's versions, oldest
+  // first; cards the list built from them (null: to build again); asked the cards of this tab alone (a request that changed
+  // nothing, one that did not go); live the request under way; look what the frames found before the newest change (the
+  // findings after it that were not there are what needs a look); fix the requests "Fix the two" sent, by the card they were
+  // sent from (for the tab); secs how long each took; note one line a card was told; items the items requests were sent from, until their cards are made; mark the outline
+  // of the open card's item; read whether what was said has been read ('wait', 'ok', 'failed'); shown what each open card
+  // says its Undo takes with it, pressed the card whose Undo was pressed with that in sight, took what a step took with it;
+  // roll and prompt are the next piece's
+  NX.sys = { draft: null, says: new Map(), versions: [], cards: null, asked: [], live: null, look: null, fix: {}, secs: {}, note: {}, items: [], mark: null, markT: 0, busy: false, seq: 0, seen: null, ph: '', watch: 0, soon: 0, read: 'wait', tries: 0, again: 0, shown: {}, pressed: null, took: {}, fresh: 0, roll: null, prompt: null };
+  const NX_SYS_BACK = /^version (\d+) brought back$/;
+  // when this tab came to the page: a comment older than that is the page's own, made before this board
+  const NX_SYS_T0 = Date.now();
+  const nxSysKey = (k, id) => `sl:nx-sys-${k}:${id}`;
+  // the draft on the board, or null: the site as found (the section "next: the site as found") has no draft and no card
+  const nxSysId = () => (CV.on ? sysDraft() : null);
+  const nxSysOne = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  // what an ask was at, as the server keeps it: an item of the foundations ({ group, name, path, css }), a design, or nothing
+  function nxSysOnOf(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.design === true) return { design: true };
+    const group = nxSysOne(raw.group, 40);
+    const name = nxSysOne(raw.name, 80);
+    if (!group && !name) return null;
+    const path = nxSysOne(raw.path, 120);
+    const css = nxSysOne(raw.css, 80);
+    return { group, name, ...(path ? { path } : {}), ...(css ? { css } : {}) };
+  }
+  // what this tab alone holds, kept for the tab: the cards of requests that changed nothing, and what belongs to the newest
+  // change (what the frames found before it, the offer put away, the requests sent from a card, how long each took)
+  function nxSysKeep() {
+    const Y = NX.sys;
+    if (!Y.draft) return;
+    try {
+      const asked = Y.asked.filter((a) => !a.failed).slice(-12).map((a) => ({ k: a.k, at: a.at, text: a.text, on: a.on, say: a.say }));
+      sessionStorage.setItem(nxSysKey('asked', Y.draft), JSON.stringify(asked));
+      sessionStorage.setItem(nxSysKey('tab', Y.draft), JSON.stringify({ look: Y.look, fix: Y.fix, secs: Y.secs }));
+    } catch {}
+  }
+  // the state is about one draft: another draft starts it again, with what the tab kept for that one
+  function nxSysFor(id) {
+    const Y = NX.sys;
+    if (Y.draft === id) return;
+    Y.draft = id;
+    Y.says = new Map();
+    Y.versions = [];
+    Y.cards = null;
+    Y.live = null;
+    Y.note = {};
+    Y.asked = [];
+    Y.look = null;
+    Y.fix = {};
+    Y.secs = {};
+    Y.seen = null;
+    Y.read = 'wait';
+    Y.tries = 0;
+    clearTimeout(Y.again);
+    Y.shown = {};
+    Y.pressed = null;
+    Y.took = {};
+    const read = (k) => {
+      try {
+        return JSON.parse(sessionStorage.getItem(nxSysKey(k, id)) || 'null');
+      } catch {
+        return null;
+      }
+    };
+    const asked = read('asked');
+    for (const a of Array.isArray(asked) ? asked.slice(-12) : []) {
+      if (!a || typeof a !== 'object' || typeof a.text !== 'string') continue;
+      const k = Number(a.k) || 0;
+      Y.asked.push({ id: `sys:${id}:a${k}`, k, at: nxSysOne(a.at, 40), text: nxSysOne(a.text, 300), on: nxSysOnOf(a.on), say: nxSysOne(a.say, 1200), failed: '', hand: null });
+    }
+    const tab = read('tab');
+    if (!tab || typeof tab !== 'object') return;
+    const K = tab.look;
+    if (K && typeof K === 'object' && Number.isInteger(K.n) && Number.isInteger(K.v) && Array.isArray(K.cells) && Array.isArray(K.keys)) {
+      Y.look = { n: K.n, v: K.v, cells: K.cells.map(String).slice(0, 600), keys: K.keys.map(String).slice(0, 2000), left: !!K.left, t: Date.now() };
+    }
+    for (const [k, v] of Object.entries(tab.fix && typeof tab.fix === 'object' ? tab.fix : {})) {
+      if (Number.isInteger(Number(k)) && Number.isInteger(Number(v))) Y.fix[k] = Number(v);
+    }
+    for (const [k, v] of Object.entries(tab.secs && typeof tab.secs === 'object' ? tab.secs : {})) {
+      if (Number.isInteger(Number(k)) && Number.isFinite(Number(v))) Y.secs[k] = Math.max(1, Math.round(Number(v)));
+    }
+  }
+  // the draft's versions as an answer gives them, oldest first
+  function nxSysVersions(list) {
+    if (!Array.isArray(list)) return;
+    const Y = NX.sys;
+    Y.versions = list.map((v) => ({ n: Number(v?.n), at: String(v?.at || ''), by: String(v?.by || ''), note: String(v?.note || '') })).filter((v) => Number.isInteger(v.n)).sort((a, b) => a.n - b.n);
+    Y.cards = null;
+  }
+  // Whether the draft as it stands holds the change of version n. A version brought back holds what that version held and
+  // nothing made after it; any other version holds itself and what the one before it held. A version older than the ones
+  // kept is taken as held by everything after it. `from`: as the draft would stand at that version (what a version brought
+  // back would hold); left out: as it stands
+  function nxSysHolds(n, from) {
+    const Y = NX.sys;
+    const vs = Y.versions;
+    if (!vs.length) return true;
+    const by = new Map(vs.map((v) => [v.n, v]));
+    let at = from || RP.d?.version || vs[vs.length - 1].n;
+    for (let i = 0; i < 400; i += 1) {
+      if (n > at) return false;
+      const v = by.get(at);
+      if (!v) return true;
+      /* (a request typed in those very words made a version of its own: it has a say, a version brought back has none) */
+      const back = Y.says.has(at) ? null : NX_SYS_BACK.exec(v.note);
+      if (back) {
+        at = Number(back[1]);
+        continue;
+      }
+      if (at === n) return true;
+      at -= 1;
+    }
+    return true;
+  }
+  // The cards: one for each request (a say that is no round after drawing), in the order of the versions. The rounds after
+  // drawing fold into their request's card, as its work; a request sent from a card ("Fix the two") folds into that card
+  // for the tab. A version with no say (made before answers were kept) is a card with its request alone; version 1 and a
+  // version brought back are none. Then the cards of this tab alone, and the request under way while it has no version yet
+  function nxSysCardList() {
+    const Y = NX.sys;
+    const id = nxSysId();
+    if (!NEXT || !id || Y.draft !== id) return [];
+    if (Y.cards) return Y.cards;
+    const out = [];
+    const owner = new Map();
+    const ns = [...new Set([...Y.says.keys(), ...Y.versions.map((v) => v.n)])].sort((a, b) => a - b);
+    for (const n of ns) {
+      const s = Y.says.get(n) || null;
+      const v = Y.versions.find((x) => x.n === n) || null;
+      if (s?.after) {
+        const c = owner.get(Number(s.after));
+        if (c) {
+          c.rounds.push(s);
+          c.last = Math.max(c.last, n);
+          owner.set(n, c);
+        }
+        continue;
+      }
+      if (!s && (!v || n === 1 || NX_SYS_BACK.test(v.note) || / \(after drawing\)$/.test(v.note) || /^(started from |an alternative, copied)/.test(v.note))) continue;
+      const parent = s && Y.fix[n] ? owner.get(Number(Y.fix[n])) : null;
+      if (parent) {
+        parent.more.push(s);
+        parent.last = Math.max(parent.last, n);
+        owner.set(n, parent);
+        continue;
+      }
+      /* (no say: not read yet or not readable while the read has not come; else made before answers were kept, or lost
+         when an earlier version has one) */
+      const lost = Y.read === 'ok' && [...Y.says.keys()].some((k) => k < n);
+      const say = s || { n, at: v.at, by: v.by, text: v.note, on: null, say: '', said: [], values: [], old: Y.read === 'ok', lost, unread: Y.read !== 'ok' };
+      const c = { id: `sys:${id}:${n}`, sys: true, n, last: n, createdAt: say.at || v?.at || new Date().toISOString(), say, more: [], rounds: [], asked: null, live: null };
+      out.push(c);
+      owner.set(n, c);
+    }
+    for (const a of Y.asked) out.push({ id: a.id, sys: true, n: 0, last: 0, createdAt: a.at, say: null, more: [], rounds: [], asked: a, live: null });
+    const L = Y.live;
+    if (L && !L.n && !L.parent) out.push({ id: `sys:${id}:live`, sys: true, n: 0, last: 0, createdAt: L.at, say: null, more: [], rounds: [], asked: null, live: L });
+    out.sort(nxByTime);
+    Y.cards = out;
+    return out;
+  }
+  const nxSysCardOf = (cid) => nxSysCardList().find((c) => c.id === cid) || null;
+  // the card a version belongs to (its request's, a round's, a fix's)
+  const nxSysCardAt = (n) => nxSysCardList().find((c) => c.n && (c.n === n || c.more.some((s) => s.n === n) || c.rounds.some((s) => s.n === n))) || null;
+  const nxSysIsOpen = (c) => !!c && NX.bd.open === c.id;
+  // the request under way, when it is this card's
+  function nxSysLiveOf(c) {
+    const L = NX.sys.live;
+    if (!L) return null;
+    if (c.live === L) return L;
+    if (!c.n) return null;
+    if (L.n) return nxSysCardAt(L.n) === c ? L : null;
+    return L.parent === c.n ? L : null;
+  }
+  // Stardust's own sentences, and after them the numbers the server adds (the declarations it touched: design-ask.mjs
+  // reachSays; that the site's stylesheets could not be read): the numbers stand under the folded work, word for word
+  function nxSysWords(say) {
+    const s = String(say || '');
+    const at = s.search(/(^|\s)(Of the \d[\d,]* declarations? of the site's CSS it touches|The site's stylesheets could not be read here)/);
+    if (at < 0) return { own: s.trim(), numbers: '' };
+    return { own: s.slice(0, at).trim(), numbers: s.slice(at).trim() };
+  }
+  // the item of the foundations an ask was at, as the board draws it now: { g, i, x, el }, or null when it is not there
+  function nxSysItem(on) {
+    if (!on || on.design || !nxSysId()) return null;
+    /* (the lists of the root's card, as the site's piece reads them: the durations are among the others) */
+    const own = RP.fd && Object.hasOwn(RP.fd, on.group) && Array.isArray(RP.fd[on.group]) ? RP.fd[on.group] : [];
+    const list = on.group === 'motion' && Array.isArray(RP.fd?.others) ? RP.fd.others.filter((x) => x.kind === 'duration') : own;
+    let i = -1;
+    if (on.path) i = list.findIndex((x) => x.path === on.path);
+    if (i < 0 && on.css) i = list.findIndex((x) => x.css === on.css);
+    if (i < 0 && !on.path && !on.css) i = list.findIndex((x) => String(x.name || x.value) === on.name);
+    if (i < 0) return null;
+    const node = RP.els.get(`system:${CV.system}`);
+    const el = node?.querySelector(`[data-fd="${on.group}:${i}"]`) || null;
+    return { g: on.group, i, x: list[i], el };
+  }
+  /* ---- what needs a look ---- */
+  // what the frames hold now, each finding with its place (the coverage's own measure: covMeasure). A finding is told from
+  // another by its words with the numbers taken out, so one that was there before with other numbers is not a new one
+  function nxSysFound() {
+    const out = [];
+    for (const [cell, c] of RP.cov) {
+      const list = [...(c.decorated === false ? [`the ${c.block} block was not decorated by the site's code`] : []), ...(c.findings || [])];
+      for (const text of list) out.push({ cell, type: c.type || '', block: c.block, text: String(text), key: `${cell}|${String(text).replace(/\d+(\.\d+)?/g, '#')}` });
+    }
+    return out;
+  }
+  const nxSysBefore = () => ({ cells: [...RP.cov.keys()], keys: nxSysFound().map((f) => f.key) });
+  // What a card's change made worse: the findings of the frames, measured again after the change, that were not there before
+  // it, in the places that were measured before it. Only for the newest change, while the draft stands at it: it is true or
+  // not each time the frames are measured. waiting: the frames are being measured again
+  function nxSysLookOf(c) {
+    const K = NX.sys.look;
+    if (!K || !c.n || K.n !== c.n || K.v !== RP.d?.version) return null;
+    const cells = new Set(K.cells);
+    const keys = new Set(K.keys);
+    const waiting = K.cells.some((k) => !RP.cov.has(k)) && Date.now() - K.t < 12000;
+    const list = nxSysFound().filter((f) => cells.has(f.cell) && !keys.has(f.key));
+    return { waiting, list, left: !!K.left };
+  }
+  const nxSysPlace = (f) => (f.type ? `on ${f.type}, the ${f.block} block` : `the ${f.block} block`);
+  // one sentence that names what needs a look: the first two, with their places
+  function nxSysLookSays(list) {
+    const two = list.slice(0, 2).map((f) => {
+      const at = nxSysPlace(f);
+      return `${at[0].toUpperCase()}${at.slice(1)}: ${f.text}`;
+    });
+    const more = list.length - two.length;
+    return `${two.join('. ')}.${more > 0 ? ` And ${more} more.` : ''}`;
+  }
+  // the frames are measured again after a change, a few at a time: the card follows, for a while
+  function nxSysLookWatch() {
+    const Y = NX.sys;
+    clearInterval(Y.watch);
+    let sig = '';
+    let k = 0;
+    Y.watch = setInterval(() => {
+      k += 1;
+      const K = Y.look;
+      if (!K || forwardedOut || !nxSysId() || k > 40) {
+        clearInterval(Y.watch);
+        Y.watch = 0;
+        return;
+      }
+      const waits = K.cells.some((c) => !RP.cov.has(c)) && Date.now() - K.t < 12000;
+      const now = `${RP.cov.size}|${nxSysFound().length}|${waits ? 'w' : ''}`;
+      if (now === sig) return;
+      sig = now;
+      nxSysDraw();
+    }, 500);
+  }
+  /* ---- how far a change reaches ---- */
+  // Counted on the frames the board drew, from what sysCompare answers for each frame's node: a page type is reached when an
+  // element of its example's frame looks different, a block likewise by its own frame; notDrawn counts the page types whose
+  // frame was not drawn yet when the request was sent. It travels in checked.reach; the server alone says how many pages
+  // that is and whether the site's map is whole
+  function nxSysReach(m) {
+    const by = new Map();
+    for (const x of m?.by || []) by.set(x.node, Math.max(by.get(x.node) || 0, Number(x.changed) || 0));
+    const types = [];
+    const blocks = [];
+    const pages = new Set();
+    let notDrawn = 0;
+    for (const n of BD.model) {
+      if (n.kind === 'ptype') {
+        if (!by.has(n.id)) {
+          notDrawn += 1;
+          continue;
+        }
+        if (!by.get(n.id)) continue;
+        types.push(n.type.name);
+        for (const p of n.type.pages || [n.type.example]) pages.add(p);
+      } else if (n.kind === 'sblock' && by.get(n.id)) blocks.push(n.block);
+    }
+    return { types: types.slice(0, 12), blocks: blocks.slice(0, 40), notDrawn, pages: pages.size };
+  }
+  // what the tab was answered for a version: kept as it came, and the cards are built again
+  function nxSysSay(n, say) {
+    const Y = NX.sys;
+    Y.says.set(n, { ...say, n, tab: true });
+    Y.cards = null;
+  }
+  // a measure is about to be sent for the request of version n: its place in the order of the measures sent
+  function nxSysSent(n) {
+    const Y = NX.sys;
+    const s = Y.says.get(n);
+    Y.seq += 1;
+    if (s) s.seq = Y.seq;
+    return Y.seq;
+  }
+  // A measure's last answer joins the say of its own request, by the request's version: a late answer never writes on
+  // another card, and never over the numbers of a measure sent after it for the same card
+  function nxSysMeasured(n, seq, c, reach) {
+    const Y = NX.sys;
+    const s = Y.says.get(n);
+    if (!s || (s.seq || 0) > seq) return;
+    if (c) {
+      s.drawn = c.drawn || null;
+      s.drawnSays = String(c.say || '');
+    }
+    const total = BD.model.filter((x) => x.kind === 'ptype').length;
+    s.reach = { ...reach, whole: false, total };
+    Y.cards = null;
+  }
+  /* ---- reading what is kept ---- */
+  // design/draft/says, oldest first. What the tab was answered is used as it came: the store's read only fills what the tab
+  // does not hold (a Worker's store can answer the older value for a minute), and says how many pages a reach is and whether
+  // the site's map is whole, which the server alone says. `more`: read again in a while when the newest request's reach is
+  // not there yet
+  async function nxSysRead(more = 0) {
+    const Y = NX.sys;
+    const id = nxSysId();
+    if (!id || forwardedOut) return;
+    clearTimeout(Y.again);
+    if (Y.read !== 'ok') {
+      Y.read = 'wait';
+      Y.cards = null;
+    }
+    const r = await api('design/draft/says', { id }).catch(() => null);
+    if (forwardedOut || nxSysId() !== id || Y.draft !== id) return;
+    if (!Array.isArray(r?.says)) {
+      /* (a read that failed is said on the cards, and tried again by itself three times; "Try again" on a card reads too) */
+      if (Y.read !== 'ok') {
+        Y.read = 'failed';
+        Y.tries += 1;
+        if (Y.tries <= 3) Y.again = setTimeout(() => nxSysRead(0), [2000, 6000, 15000][Y.tries - 1]);
+      }
+      nxSysDraw();
+      return;
+    }
+    Y.read = 'ok';
+    Y.tries = 0;
+    let waits = false;
+    for (const s of r.says) {
+      const n = Number(s?.n);
+      if (!Number.isInteger(n)) continue;
+      const have = Y.says.get(n);
+      if (!have) {
+        Y.says.set(n, { ...s, n });
+        continue;
+      }
+      if (!have.tab) {
+        Y.says.set(n, { ...have, ...s, n });
+        continue;
+      }
+      for (const [k, v] of Object.entries(s)) {
+        if (have[k] == null && k !== 'reach') have[k] = v;
+      }
+      if (s.reach && have.reach) {
+        have.reach.pages = Number(s.reach.pages) || 0;
+        have.reach.whole = s.reach.whole === true;
+        have.reach.kept = true;
+      } else if (s.reach) have.reach = { ...s.reach, kept: true };
+      if (have.reach && !have.reach.kept) waits = true;
+    }
+    nxSysDraw();
+    if (waits && more > 0) setTimeout(() => nxSysRead(more - 1), more > 1 ? 4000 : 20000);
+  }
+  // the says read once more, a moment after the draft changed by another way than a request of this section
+  function nxSysReadSoon() {
+    const Y = NX.sys;
+    clearTimeout(Y.soon);
+    Y.soon = setTimeout(() => nxSysRead(0), 400);
+  }
+  // the board's bar (the state after the address) and the panel, drawn again
+  function nxSysDraw() {
+    NX.sys.cards = null;
+    if (forwardedOut) return;
+    if (CV.on && CV.system) cvBar();
+    render();
+  }
+  // a card made the open one (the others fold, no part is selected); it never opens the panel
+  function nxSysShow(cid) {
+    if (S.open) {
+      S.exp.clear();
+      S.open = null;
+      dropDrafts();
+    }
+    NX.ownOpen = null;
+    NX.bd.open = cid;
+    nxSysDraw();
+    const c = nxSysCardOf(cid);
+    if (c) nxReveal(c);
+  }
+  /* ---- the card ---- */
+  // what a card shows, worked out once for its markup, for the line of undo and for the tests
+  function nxSysModel(c) {
+    const L = nxSysLiveOf(c);
+    const reqs = c.n ? [c.say, ...c.more] : [];
+    const latest = reqs[reqs.length - 1] || null;
+    const on = (c.n ? c.say.on : (c.asked || c.live)?.on) || null;
+    const item = on && !on.design ? on : null;
+    const name = item?.name || RP.d?.name || 'This design';
+    // each token once, from the value it had before the card's first request to the one it has after its last
+    const vals = new Map();
+    const all = c.n ? [c.say, ...c.more, ...c.rounds].sort((a, b) => a.n - b.n) : [];
+    for (const s of all) {
+      for (const v of Array.isArray(s.values) ? s.values : []) {
+        const had = vals.get(v.token);
+        vals.set(v.token, had ? { ...had, to: v.to } : { ...v });
+      }
+    }
+    const lines = [];
+    for (const v of vals.values()) {
+      const nm = item?.path && v.token === item.path ? item.name : v.name || v.token;
+      if (v.from == null) lines.push({ label: `New: ${v.token}`, from: '', to: String(v.to ?? '') });
+      else if (String(v.from) === String(v.to)) lines.push({ plain: `${nm} ${v.to}, as it was` });
+      else lines.push({ label: String(nm), from: String(v.from), to: String(v.to ?? '') });
+    }
+    const cnt = [...reqs].reverse().find((s) => Number(s.counts?.overridden) > 0)?.counts || null;
+    if (cnt) {
+      const k = Number(cnt.overridden);
+      const f = Number(cnt.files) || 1;
+      lines.push({ plain: `${k} rule${k === 1 ? '' : 's'} overridden in ${f} stylesheet${f === 1 ? '' : 's'}` });
+    }
+    if (!lines.length && latest && !latest.old && !latest.unread) {
+      for (const w of (latest.said || []).slice(0, 4)) lines.push({ plain: String(w) });
+    }
+    // how far the card's requests reached, together: pages only where one measure covers them all and the server said whole
+    const reaches = reqs.map((s) => s.reach).filter(Boolean);
+    let R = null;
+    if (reaches.length) {
+      const types = [...new Set(reaches.flatMap((x) => x.types || []))];
+      const blocks = [...new Set(reaches.flatMap((x) => x.blocks || []))];
+      const cover = [...reaches].reverse().find((x) => (x.types || []).length === types.length) || null;
+      const last = reaches[reaches.length - 1];
+      R = { types, blocks, notDrawn: Number(last.notDrawn) || 0, total: last.total, pages: Number(cover?.pages) || 0, whole: cover?.whole === true };
+    }
+    const held = c.n ? nxSysHolds(c.n) : true;
+    const look = c.n && held && !L ? nxSysLookOf(c) : null;
+    const W = latest ? nxSysWords(latest.say) : { own: '', numbers: '' };
+    const first = lines[0] || null;
+    const swatch = item?.group === 'colours' ? String((item.path && vals.get(item.path)?.to) || nxSysItem(item)?.x?.value || '') : '';
+    return { c, L, on, item, name, lines, R, held, look, latest, reqs, W, first, swatch, hand: !!c.say?.hand, old: !!c.say?.old, lost: !!c.say?.lost, unread: !!c.say?.unread, asked: c.asked || null };
+  }
+  const nxSysLineText = (l) => (l.plain != null ? l.plain : `${l.label} ${l.from ? `${l.from} → ` : ''}${l.to}`);
+  const nxSysLineHtml = (l) => (l.plain != null ? esc(l.plain) : `${esc(l.label)}\u00a0${l.from ? `${esc(l.from)} → ` : ''}<b>${esc(l.to)}</b>`);
+  // "Reaches …": pages only when the server says the site's map is whole, page types otherwise; then what needs a look
+  function nxSysReachLine(M) {
+    const R = M.R;
+    if (!R) return '';
+    const total = Math.max(Number(R.total) || BD.model.filter((n) => n.kind === 'ptype').length, (R.types || []).length);
+    const k = (R.types || []).length;
+    const b = (R.blocks || []).length;
+    const pages = Number(R.pages) || 0;
+    let line = '';
+    if (R.whole === true && pages > 0) line = `Reaches ${pages} page${pages === 1 ? '' : 's'}`;
+    else if (k) line = `Reaches ${k} of ${total} page type${total === 1 ? '' : 's'}`;
+    else if (b) line = `Reaches ${b} block${b === 1 ? '' : 's'}`;
+    else if (!total || (Number(R.notDrawn) || 0) >= total) line = 'Not seen on a page yet';
+    else line = `Reaches 0 of ${total} page type${total === 1 ? '' : 's'}`;
+    const K = M.look;
+    if (K?.waiting) return `${line} · looking at how it reads…`;
+    const n = K ? K.list.length : 0;
+    return n ? `${line} · ${n} need${n === 1 ? 's' : ''} a look` : line;
+  }
+  // one grey paragraph: Stardust's words (a value set by hand: "By hand."), what needs a look, the page types not counted
+  function nxSysGrey(M) {
+    if (M.unread) return NX.sys.read === 'failed' ? 'What was said could not be read.' : 'What was said is being read…';
+    if (M.old) return M.lost ? 'Its answer was not kept.' : 'Made before answers were kept.';
+    const out = [];
+    if (!M.held) out.push('This change is off the draft.');
+    if (M.hand && M.reqs.length === 1) out.push('By hand.');
+    else if (M.W.own) out.push(M.W.own);
+    if (M.look && !M.look.waiting && M.look.list.length) out.push(nxSysLookSays(M.look.list));
+    const nd = Number(M.R?.notDrawn) || 0;
+    if (nd) out.push(`${nd} page type${nd === 1 ? ' was' : 's were'} not drawn yet and ${nd === 1 ? 'is' : 'are'} not counted.`);
+    return out.join(' ');
+  }
+  // the tag: the card's number in a disc, a swatch for a colour (the draft's mark for anything else; a spinner while it
+  // works), the item's name, else the design's. One function draws it on the item and at the head of its card
+  function nxSysTagHtml(M, { twin = false, n = 0, working = false, word = '' } = {}) {
+    const num = n ? `<i class="nx-n">${n}</i>` : '';
+    const mark = M.swatch ? `<i class="nx-sys-sw" style="background:${fdSafe(M.swatch)}"></i>` : bdSvg('look');
+    const ic = working ? '<i class="nx-spin" role="img" aria-label="Working"></i>' : `<span class="nx-tag-ic">${mark}</span>`;
+    const w = word ? `<span class="nx-tag-w"> · ${esc(word)}</span>` : '';
+    return `<span class="nx-tag${twin ? ' nx-twin' : ''}${n ? ' nx-num' : ''}" title="${esc(M.item?.path || M.item?.css || M.name)}">${num}${ic}<b>${esc(M.name)}</b>${w}</span>`;
+  }
+  // the work, opened: the numbers word for word (the declarations a request touched, what the frames drew), what a round
+  // after drawing said, what was written, who asked
+  function nxSysSteps(M) {
+    const out = [];
+    const c = M.c;
+    for (const s of [...M.reqs, ...c.rounds].sort((a, b) => a.n - b.n)) {
+      if (s.after) {
+        if (s.say) out.push(`Looked again: ${s.say}`);
+        continue;
+      }
+      const w = nxSysWords(s.say);
+      if (w.numbers) out.push(w.numbers);
+    }
+    for (const s of M.reqs) {
+      if (s.drawnSays) out.push(String(s.drawnSays));
+    }
+    const said = [...M.reqs, ...c.rounds].flatMap((s) => (Array.isArray(s.said) ? s.said : []));
+    for (const w of said.slice(0, 8)) out.push(`Written: ${w}`);
+    if (said.length > 8) out.push(`and ${said.length - 8} more written`);
+    const who = String(c.say?.by || '');
+    if (who && who !== 'someone') out.push(`${M.hand ? 'Set' : 'Asked'} by ${who}`);
+    return out;
+  }
+  function nxSysWorkHtml(M) {
+    const c = M.c;
+    if (!c.n || M.L || M.old || M.unread) return '';
+    const secs = NX.sys.secs[M.latest.n];
+    const steps = nxSysSteps(M);
+    const words = `${secs ? `Worked for ${nxSecs(secs)}` : 'Worked'}${steps.length > 1 ? ` · ${steps.length} steps` : ''}`;
+    if (!steps.length) return `<p class="nx-work">${esc(words)}</p>`;
+    const open = NX.workOpen.has(c.id);
+    const list = open ? `<ul class="nx-work-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '';
+    return `<button type="button" class="nx-work" data-nx-sys="work" aria-expanded="${open}">${bdSvg('chev')}<span>${esc(words)}</span></button>${list}`;
+  }
+  // the requests of a card, each in its box (a value set by hand has none: its card says "By hand.")
+  function nxSysReqs(M) {
+    const out = [];
+    for (const s of M.reqs) {
+      if (!s.hand && !s.unread && s.text) out.push(`<div class="nx-req">${esc(nxSysShown(s))}</div>`);
+    }
+    const L = M.L;
+    if (L && !L.n && !L.hand && L.text) out.push(`<div class="nx-req">${esc(L.text)}</div>`);
+    if (M.asked && !M.asked.hand && M.asked.text) out.push(`<div class="nx-req">${esc(M.asked.text)}</div>`);
+    return out;
+  }
+  // The card, open: the tag and Undo; the live line while it works; the value lines (four, then "and n more"), how far it
+  // reaches, one grey paragraph; "Leave them" and "Fix the two" while something needs a look; a failure whole; then, under
+  // a hairline, the request in its box and the work folded to one line. Compare is not offered (no route gives the version
+  // before)
+  function nxSysOpenHtml(M) {
+    const c = M.c;
+    const Y = NX.sys;
+    const failed = M.asked?.failed || '';
+    const tag = nxSysTagHtml(M, { twin: true, n: nxNumber(c), working: !!M.L, word: failed ? 'did not go' : '' });
+    // (Undo brings back the version before the request, Redo the request's last: what else the press takes off the draft,
+    // or puts back, is said on the button and in a line before it is pressed)
+    const W = c.n && !M.L && !M.unread ? nxSysMoves(c) : null;
+    Y.shown[c.id] = W ? W.sig : '';
+    const k = W ? W.off.length : 0;
+    const label = M.held ? (k ? `Undo this and ${k} after it` : 'Undo') : 'Redo';
+    const undo = W ? `<button type="button" class="nx-btn sm nx-undo" data-nx-sys="undo">${NX_UNDO}${label}</button>` : '';
+    const drop = M.asked ? `<button type="button" class="nx-ic nx-card-x" data-nx-sys="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>` : '';
+    const head = `<div class="nx-card-head"><span class="nx-twins">${tag}</span><span class="nx-card-acts">${undo}${drop}</span></div>`;
+    const rows = [];
+    if (M.L) rows.push(`<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(M.L.now)}</span></div>`);
+    const ans = [];
+    for (const l of M.lines.slice(0, 4)) ans.push(`<p class="nx-val">${nxSysLineHtml(l)}</p>`);
+    if (M.lines.length > 4) ans.push(`<p class="nx-val nx-more">and ${M.lines.length - 4} more</p>`);
+    const reach = nxSysReachLine(M);
+    if (reach) ans.push(`<p class="nx-val nx-sys-reach">${esc(reach)}</p>`);
+    if (M.asked && !failed) {
+      if (M.asked.say) ans.push(`<p class="nx-plain">${esc(M.asked.say)}</p>`);
+      ans.push('<p class="nx-grey">Nothing is changed.</p>');
+    }
+    const grey = c.n ? nxSysGrey(M) : '';
+    if (grey) ans.push(`<p class="nx-grey">${esc(grey)}</p>`);
+    if (M.unread && c.say.text) ans.unshift(`<p class="nx-plain">${esc(c.say.text)}</p>`);
+    if (W && W.words) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(W.words)}</span></p>`);
+    const told = Y.note[c.id];
+    if (told) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(told)}</span></p>`);
+    if (M.unread && Y.read === 'failed') ans.push('<div class="nx-need-acts nx-sys-acts"><button type="button" class="nx-btn" data-nx-sys="read">Try again</button></div>');
+    if (ans.length) rows.push(`<div class="nx-answer${M.held ? '' : ' off'}">${ans.join('')}</div>`);
+    if (failed) rows.push(`<div class="nx-need"><div class="nx-fail"><p class="nx-need-h">${bdSvg('alert')}<b>Not changed.</b></p><p class="nx-need-t">${esc(/[.!?…]$/.test(failed) ? failed : `${failed}.`)} The draft is as it was.</p><div class="nx-need-acts"><button type="button" class="nx-btn fill" data-nx-sys="again">Send again</button></div></div></div>`);
+    const K = M.look;
+    if (K && !K.waiting && K.list.length && !K.left && !Y.busy) {
+      const k = K.list.length;
+      const fix = k === 1 ? 'Fix it' : k === 2 ? 'Fix the two' : `Fix the ${k}`;
+      rows.push(`<div class="nx-need-acts nx-sys-acts"><button type="button" class="nx-btn" data-nx-sys="leave">${k === 1 ? 'Leave it' : 'Leave them'}</button><button type="button" class="nx-btn fill" data-nx-sys="fix">${fix}</button></div>`);
+    }
+    const reqs = nxSysReqs(M);
+    const work = nxSysWorkHtml(M);
+    const foot = reqs.length || work ? `<div class="nx-reqs">${reqs.join('')}${work}</div>` : '';
+    return `${head}${rows.join('')}${foot}`;
+  }
+  // folded: the quiet number and the name, how many requests, then one line of what changed
+  function nxSysFoldHtml(M) {
+    const c = M.c;
+    const n = nxNumber(c);
+    const failed = M.asked?.failed || '';
+    let line = '';
+    if (M.first) line = nxSysLineHtml(M.first);
+    else if (M.old || M.unread) line = esc(topLine(c.say.text));
+    else if (failed) line = esc(`Not changed. ${failed}`);
+    else if (M.asked) line = esc(topLine(M.asked.say || 'Nothing is changed.'));
+    if (M.L) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(M.L.now)}</span>`;
+    const mark = n ? `<i class="nx-n quiet">${n}</i>` : `<span class="nx-tag-ic">${M.swatch ? `<i class="nx-sys-sw" style="background:${fdSafe(M.swatch)}"></i>` : bdSvg('look')}</span>`;
+    const k = nxSysReqs(M).length;
+    const count = M.hand && M.reqs.length === 1 ? 'by hand' : k ? `${k} request${k === 1 ? '' : 's'}` : '';
+    const word = failed ? '<span class="nx-fold-word"> · did not go</span>' : M.held ? '' : '<span class="nx-fold-word"> · off</span>';
+    return `<div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(M.name)}${word}</span>${count ? `<span class="nx-fold-count">${esc(count)}</span>` : ''}</div><p class="nx-fold-line">${line}</p>`;
+  }
+  // a press in a card: the work unfolded, Undo, the offer taken or put away, a request sent again, a card of the tab closed
+  function nxSysPress(c, b) {
+    const Y = NX.sys;
+    const what = b.dataset.nxSys;
+    if (what === 'work') {
+      if (!NX.workOpen.delete(c.id)) NX.workOpen.add(c.id);
+      render();
+    } else if (what === 'undo') {
+      nxSysUndo(c).catch((e) => console.warn('[stardust live] undo', e));
+    } else if (what === 'read') {
+      Y.tries = 0;
+      nxSysRead(0);
+    } else if (what === 'leave') {
+      if (Y.look) Y.look.left = true;
+      nxSysKeep();
+      render();
+    } else if (what === 'fix') {
+      nxSysFix(c, b);
+    } else if (what === 'again' || what === 'drop') {
+      const a = c.asked;
+      Y.asked = Y.asked.filter((x) => x !== a);
+      nxSysKeep();
+      nxSysDraw();
+      if (what === 'drop' || !a) return;
+      if (a.hand) nxSysSet(a.hand.changes, a.hand.note, a.on);
+      else nxSysAsk(a.full || a.text, a.on);
+    }
+  }
+  // A system's card: a persistent node in the list, registered as the comments' cards are, written again only when what
+  // it shows changed (the cursor stays on the button it was on)
+  function nxSysCard(c) {
+    const open = nxSysIsOpen(c);
+    const M = nxSysModel(c);
+    const html = open ? nxSysOpenHtml(M) : nxSysFoldHtml(M);
+    const cur = cardNodes.get(c.id);
+    let el = cur?.el?.isConnected && cur.el.classList.contains('nx-sys') ? cur.el : null;
+    const key = `${open ? 'o' : 'f'}${html}`;
+    if (el && cur.key === key) return el;
+    if (!el) {
+      el = document.createElement('div');
+      el._tid = c.id;
+      el.dataset.kind = 'system';
+      el.addEventListener('click', (e) => {
+        const now = nxSysCardOf(el._tid);
+        if (!now) return;
+        const b = e.target.closest('[data-nx-sys]');
+        if (b && el.contains(b)) {
+          e.stopPropagation();
+          if (!b.disabled) nxSysPress(now, b);
+          return;
+        }
+        if (el.classList.contains('folded') && !e.target.closest('button, a')) nxSysShow(now.id);
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.target !== el || !el.classList.contains('folded') || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (nxSysCardOf(el._tid)) nxSysShow(el._tid);
+      });
+      NX.panel.list.appendChild(el);
+    }
+    const had = root.activeElement && el.contains(root.activeElement) ? root.activeElement : null;
+    el.className = `nx-card nx-sys ${open ? 'open' : 'folded'}`;
+    el.setAttribute('aria-label', `${M.name}: ${M.first ? nxSysLineText(M.first) : 'a request on the design system'}`);
+    if (open) {
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+    } else {
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+    }
+    el.innerHTML = html;
+    if (had?.dataset.nxSys) el.querySelector(`[data-nx-sys="${had.dataset.nxSys}"]`)?.focus({ preventScroll: true });
+    cardNodes.set(c.id, { key, el });
+    return el;
+  }
+  /* ---- a request, a value by hand ---- */
+  // what a request with no place given is about: the item it was sent from (the part on 'askSend' kept it, and the
+  // request's words end with it); the item selected; else, for a request typed in the panel's foot (whose
+  // grey words name it: "Ask for another change to brand…"), the item of the open card. A request from elsewhere (the
+  // tests' hook, one handed from a page) is about no item
+  function nxSysAbout() {
+    const sel = nxSysAtItem();
+    if (sel) return nxSysOnItem(sel);
+    const foot = !!NX.ask.busy && NX.ask.at === 'bar' && NX.panel.open;
+    const c = foot && NX.bd.open ? nxSysCardOf(NX.bd.open) : null;
+    if (!c) return null;
+    const on = (c.n ? c.say.on : (c.asked || c.live)?.on) || null;
+    return on && !on.design ? on : null;
+  }
+  // a card of this tab alone: a request that changed nothing (Stardust's words, kept for the tab), or one that did not go
+  function nxSysAsked(a) {
+    const Y = NX.sys;
+    const k = Date.now();
+    /* (text: what the card draws and the tab keeps, 300 characters; full: the request whole, for "Send again") */
+    const card = { id: `sys:${Y.draft}:a${k}`, k, at: new Date().toISOString(), text: nxSysOne(nxSysShown({ text: a.text, on: a.on }), 300), full: String(a.text || ''), on: a.on || null, say: nxSysOne(a.say, 1200), failed: a.failed ? nxSysOne(a.failed, 300) : '', hand: a.hand || null };
+    Y.asked.push(card);
+    Y.live = null;
+    Y.cards = null;
+    nxSysKeep();
+    nxSysShow(card.id);
+  }
+  // A request on the design system, as a card (sysAsk's part: the same answer, { say, drawn, rounds, version }). The card
+  // is made at once, with the request in its box and the work line live; then the rounds of today: the draft changed and
+  // drawn in every frame, what looks different measured and sent back (with the request's version, n, and how far it
+  // reached), once more for the rules that drew no change. `on`: what the ask was at (left out: the item selected, else the
+  // open card's); o.fix: the card "Fix the two" was pressed on; o.el: the control pressed
+  async function nxSysAsk(text, on, o = {}) {
+    const Y = NX.sys;
+    const id = nxSysId();
+    const words = String(text || '').trim();
+    if (!words || forwardedOut || !id) return null;
+    if (Y.busy) {
+      nxNote(o.el || null, 'A change is being made. Send this when it is done.');
+      return null;
+    }
+    nxSysFor(id);
+    /* (a request sent from an item of the root's card: the site's piece added what it is about to its words. The item is
+       the card's, and the card draws the person's own words) */
+    const from = on === undefined ? Y.items.findLast((x) => words.includes(`\n\n${x.about}`)) : null;
+    if (from) Y.items = Y.items.filter((x) => x !== from);
+    const at = from ? from.on : on === undefined ? nxSysAbout() : on || null;
+    const parent = o.fix ? nxSysCardAt(o.fix) : null;
+    track('redesign', { ask: true });
+    Y.busy = true;
+    const L = { text: nxSysOne(nxSysShown({ text: words, on: at }), 300), on: at, at: new Date().toISOString(), t0: Date.now(), now: 'Changing the draft…', n: 0, parent: parent ? parent.n : 0, hand: false };
+    Y.live = L;
+    Y.cards = null;
+    nxPanelOpen('sent');
+    nxSysShow(parent ? parent.id : `sys:${id}:live`);
+    const snap = sysSnap();
+    const before = nxSysBefore();
+    let out = null;
+    try {
+      out = await nxSysRun(id, words, at, L, snap, before);
+    } finally {
+      Y.busy = false;
+      if (Y.live === L) Y.live = null;
+      if (!forwardedOut) nxSysDraw();
+    }
+    return out;
+  }
+  async function nxSysRun(id, words, at, L, snap, before) {
+    const Y = NX.sys;
+    const body = at ? { on: at } : {};
+    /* (the seam 'sys:body': a later piece adds fields to the request's first call, for an answer of its own shape) */
+    const more = nxSeam('sys:body', words, at) || {};
+    let r = await api('design/draft/ask', { id, text: words, ...body, ...more }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut || nxSysId() !== id) return null;
+    if (!r || r.error) {
+      nxSysAsked({ text: words, on: at, failed: r?.error || 'no answer' });
+      return r || { error: 'no answer' };
+    }
+    if (!r.changed) {
+      /* (the seam 'sys:answer': an answer that changed nothing and is another piece's to tell; what the part answers is the request's answer) */
+      const told = nxSeam('sys:answer', r, words, at, L);
+      if (told !== undefined) {
+        Y.live = null;
+        return told;
+      }
+      nxSysAsked({ text: words, on: at, say: r.say || 'Nothing changed.' });
+      return r;
+    }
+    const n = Number(r.n) || Number(r.draft?.version);
+    L.n = n;
+    if (L.parent) Y.fix[n] = L.parent;
+    Y.cards = null;
+    nxSysSay(n, { at: r.draft?.at || L.at, by: r.draft?.by || '', text: L.text, on: at, say: String(r.say || ''), said: r.said || [], values: r.values || [], counts: r.counts || {}, seq: 0 });
+    /* (a request sent from a card, "Fix it": what the card's change made worse is still counted against what the frames
+       held before that change, so a fix that does not fix leaves it said) */
+    const K0 = L.parent && Y.look && Y.look.n === L.parent ? Y.look : null;
+    Y.look = { n: L.parent || n, v: n, cells: K0 ? K0.cells : before.cells, keys: K0 ? K0.keys : before.keys, left: false, t: Date.now() };
+    const says = [r.say];
+    let drawn = null;
+    let targets = [];
+    const rounds = [];
+    const left = r.check?.left || [];
+    for (let round = 1; round <= 2 && r?.changed; round += 1) {
+      const was = r;
+      sysApply(was);
+      targets = [...targets.filter((t) => !(was.check?.targets || []).some((x) => x.at === t.at)), ...(was.check?.targets || [])];
+      L.now = round === 1 ? 'Looking at what changed on the pages…' : 'Looking again…';
+      nxSysShow(nxSysCardAt(n)?.id || `sys:${id}:${n}`);
+      await pause(900);
+      const m = sysCompare(snap, { targets, left: left.filter((l) => !targets.some((t) => t.at === l.at)) });
+      rounds.push(m);
+      const reach = nxSysReach(m);
+      const seq = nxSysSent(n);
+      const c = await api('design/draft/ask', { id, text: words, checked: { ...m, reach }, round, n, ...body }).catch((e) => ({ error: String(e?.message || e) }));
+      if (forwardedOut || nxSysId() !== id) return null;
+      if (!c || c.error) {
+        nxSysMeasured(n, seq, null, reach);
+        break;
+      }
+      drawn = c.drawn || drawn;
+      says.push(c.say);
+      if (c.changed) {
+        const k = Number(c.n) || Number(c.draft?.version);
+        nxSysSay(k, { at: c.draft?.at || L.at, by: c.draft?.by || '', text: L.text, on: at, say: String(c.say || ''), said: c.said || [], values: c.values || [], after: n });
+        Y.look.v = k;
+        r = c;
+        continue;
+      }
+      nxSysMeasured(n, seq, c, reach);
+      r = { ...c, changed: false };
+      break;
+    }
+    // (a round that changed the draft and was not measured after: the frames show its change)
+    if (r?.changed) sysApply(r);
+    const all = says.filter(Boolean);
+    const numbers = r?.final ? all.pop() : '';
+    const say = [...all, numbers].filter(Boolean).join(' ');
+    Y.secs[n] = Math.max(1, Math.round((Date.now() - L.t0) / 1000));
+    Y.look.t = Date.now();
+    Y.fresh = L.parent ? 0 : n;
+    nxSysKeep();
+    nxSysRead(2);
+    nxSysLookWatch();
+    return { say, drawn, rounds, version: RP.d?.version };
+  }
+  // A value set by hand (sysEdit's part: the same answer): design/draft/change, the frames redrawn, the one round of
+  // measure; its card has the value line and "By hand."
+  async function nxSysSet(changes, note, on) {
+    const Y = NX.sys;
+    const id = nxSysId();
+    if (forwardedOut || !id) return null;
+    if (Y.busy) {
+      nxNote(null, 'A change is being made. Set this when it is done.');
+      return null;
+    }
+    nxSysFor(id);
+    const at = on || null;
+    const words = String(note || '').trim();
+    track('redesign', { edit: true });
+    Y.busy = true;
+    const L = { text: nxSysOne(words, 300), on: at, at: new Date().toISOString(), t0: Date.now(), now: 'Setting the value…', n: 0, parent: 0, hand: true };
+    Y.live = L;
+    Y.cards = null;
+    nxPanelOpen('sent');
+    nxSysShow(`sys:${id}:live`);
+    const snap = sysSnap();
+    const before = nxSysBefore();
+    let out = null;
+    try {
+      out = await nxSysSetRun(id, changes, words, at, L, snap, before);
+    } finally {
+      Y.busy = false;
+      if (Y.live === L) Y.live = null;
+      if (!forwardedOut) nxSysDraw();
+    }
+    return out;
+  }
+  async function nxSysSetRun(id, changes, words, at, L, snap, before) {
+    const Y = NX.sys;
+    const body = at ? { on: at } : {};
+    const r = await api('design/draft/change', { id, changes, note: words, ...body }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut || nxSysId() !== id) return null;
+    if (!r || r.error) {
+      nxSysAsked({ text: words, on: at, failed: r?.error || 'no answer', hand: { changes, note: words } });
+      return r || { error: 'no answer' };
+    }
+    const n = Number(r.n) || Number(r.draft?.version);
+    L.n = n;
+    nxSysSay(n, { at: r.draft?.at || L.at, by: r.draft?.by || '', text: L.text, on: at, say: '', said: r.said || [], values: r.values || [], hand: true, seq: 0 });
+    Y.look = { n, v: n, cells: before.cells, keys: before.keys, left: false, t: Date.now() };
+    sysApply(r);
+    L.now = 'Looking at what changed on the pages…';
+    nxSysShow(`sys:${id}:${n}`);
+    await pause(900);
+    const m = sysCompare(snap, { targets: [] });
+    const reach = nxSysReach(m);
+    const seq = nxSysSent(n);
+    const c = words ? await api('design/draft/ask', { id, text: words, checked: { ...m, reach }, round: 2, n, ...body }).catch(() => null) : null;
+    if (forwardedOut || nxSysId() !== id) return null;
+    nxSysMeasured(n, seq, c && !c.error ? c : null, reach);
+    Y.secs[n] = Math.max(1, Math.round((Date.now() - L.t0) / 1000));
+    Y.look.t = Date.now();
+    Y.fresh = n;
+    nxSysKeep();
+    nxSysRead(2);
+    nxSysLookWatch();
+    return { say: c?.say || '', drawn: c?.drawn || null, version: RP.d?.version };
+  }
+  // "Fix the two": what the change made worse, each finding with its place, as the card's next request
+  function nxSysFix(c, b) {
+    const K = nxSysLookOf(c);
+    if (!K || !K.list.length) return;
+    const text = `Put right what this change made worse: ${K.list.slice(0, 8).map((f) => `${nxSysPlace(f)}: ${f.text}`).join('; ')}`;
+    nxSysAsk(text, nxSysModel(c).on, { fix: c.n, el: b });
+  }
+  /* ---- undo ---- */
+  // A system's change is a step on the page's one line of undo (the section "next: the undo line"), of kind version: taking
+  // it back brings back the version before the request, putting it back the request's last version, each as a new version
+  // of the draft (nothing is ever deleted from a draft). The card's Undo is that step.
+  // A version brought back is the draft as it stood then, whatever was made since. So: it is never sent on a draft this tab
+  // has not seen (the draft is read first; when it moved on it is drawn as it is and the card says so); what else the press
+  // takes off the draft, or puts back, is named before it (on the button and in a line of the card) and after it (on the
+  // toolbar's line); and a press that would take other changes with it runs only from the card that named them
+  // a card in a few words, for a line that names it: its first value line, and who made it when it was not this tab
+  function nxSysNamed(c) {
+    const M = nxSysModel(c);
+    const what = M.first ? nxSysLineText(M.first) : topLine(c.say?.text || '') || 'a change to the design';
+    const who = String(c.say?.by || '');
+    return !c.say?.tab && who && who !== 'someone' ? `${what} (by ${who})` : what;
+  }
+  function nxSysNames(cards) {
+    const out = cards.slice(0, 3).map(nxSysNamed);
+    if (cards.length > 3) out.push(`and ${cards.length - 3} more`);
+    return out.join('; ');
+  }
+  // What the card's Undo (Redo once its change is off the draft) would do besides the card's own change: off, the other
+  // changes the draft holds now and would not hold; on, the other ones it would hold again. to: the version brought back;
+  // sig: what was named, for the press; words: the line of the card
+  function nxSysMoves(c) {
+    const back = nxSysHolds(c.n);
+    const to = back ? c.n - 1 : c.last;
+    const others = nxSysCardList().filter((x) => x.n && x !== c);
+    const off = others.filter((x) => nxSysHolds(x.n) && !nxSysHolds(x.n, to));
+    const on = others.filter((x) => !nxSysHolds(x.n) && nxSysHolds(x.n, to));
+    const lines = [];
+    if (off.length) lines.push(back ? `Undo also takes off what was made after it: ${nxSysNames(off)}.` : `Redo takes off what was made since: ${nxSysNames(off)}.`);
+    if (on.length) lines.push(`${back ? 'Undo' : 'Redo'} also puts back: ${nxSysNames(on)}.`);
+    return { back, to, off, on, words: lines.join(' '), sig: `${back ? 'b' : 'f'}${to}|${RP.d?.version}|${off.map((x) => x.n).join()}|${on.map((x) => x.n).join()}` };
+  }
+  // `quiet`: a change that was there already (after a reload, another person's): it joins the line and leaves what can
+  // be put back as it was. A change made now is a new step, which empties the redo side as any new step does
+  function nxSysStep(c, quiet = false) {
+    const M = nxSysModel(c);
+    /* (its words name the change, and who made it when it was not made in this tab) */
+    const say = nxSysNamed(c);
+    const kept = quiet ? { line: NX.redo, tn: Object.keys(TN).map((id) => [id, TN[id].redo]) } : null;
+    const step = nxStep({ kind: 'version', sys: true, at: c.createdAt, tid: c.id, tag: M.name, say, draft: nxSysId(), n: c.n, from: null, to: null });
+    if (kept) {
+      NX.redo = kept.line;
+      for (const [id, list] of kept.tn) {
+        if (TN[id]) TN[id].redo = list;
+      }
+    }
+    step.undo = (after) => nxSysRestore(c.id, true, after);
+    step.redo = (after) => nxSysRestore(c.id, false, after);
+    return step;
+  }
+  async function nxSysRestore(cid, back, after) {
+    const Y = NX.sys;
+    const c = nxSysCardOf(cid);
+    const id = nxSysId();
+    if (!c || !c.n || !id || forwardedOut) return false;
+    const not = `Not ${back ? 'taken back' : 'put back'}`;
+    const stop = (why) => {
+      Y.note[cid] = why;
+      Y.pressed = null;
+      nxSysDraw();
+      return false;
+    };
+    if (Y.busy) return stop(`${not}: a change is being made. Try again when it is done.`);
+    const pressed = Y.pressed && Y.pressed.cid === cid ? Y.pressed.sig : '';
+    Y.pressed = null;
+    Y.busy = true;
+    let r = null;
+    let W = null;
+    try {
+      // the draft as the server holds it now
+      const now = await api('design/draft', { id }).catch((e) => ({ error: String(e?.message || e) }));
+      if (forwardedOut || nxSysId() !== id) return false;
+      if (!now || now.error || !now.draft) return stop(`${not}: ${now?.error || 'no answer'}`);
+      if (now.draft.version !== RP.d?.version) {
+        /* (it moved on: drawn as it is, with what was said since; nothing is brought back on what this tab had not seen) */
+        Y.busy = false;
+        Y.look = null;
+        sysApply(now);
+        await nxSysRead(0);
+        if (NX.panel.open) nxSysShow(cid);
+        return stop('The draft changed since. Look, then press again.');
+      }
+      W = nxSysMoves(nxSysCardOf(cid) || c);
+      if (W.back !== back) return stop(`${not}: the draft does not stand that way any more.`);
+      if ((W.off.length || W.on.length) && pressed !== W.sig) {
+        /* (other changes go with it and no card named them for this press: Command-Z, or a card drawn before the draft moved) */
+        if (NX.panel.open) nxSysShow(cid);
+        return stop(`${not}: ${W.words} Press ${back ? 'Undo' : 'Redo'} on its card to do that.`);
+      }
+      r = await api('design/draft/restore', { id, version: W.to }).catch((e) => ({ error: String(e?.message || e) }));
+    } finally {
+      Y.busy = false;
+    }
+    if (forwardedOut || nxSysId() !== id) return false;
+    if (!r || r.error || !r.draft) return stop(`${not}: ${r?.error || 'no answer'}`);
+    delete Y.note[cid];
+    Y.look = null;
+    Y.took[cid] = { off: W.off.length ? nxSysNames(W.off) : '', on: W.on.length ? nxSysNames(W.on) : '', k: W.off.length };
+    sysApply(r);
+    nxSysKeep();
+    after?.();
+    if (NX.panel.open) nxSysShow(cid);
+    else nxSysDraw();
+    return true;
+  }
+  // the card's Undo (Redo once its change is off the draft): the press of a card that says what goes with it
+  async function nxSysUndo(c) {
+    const Y = NX.sys;
+    if (forwardedOut || !c.n) return false;
+    const mine = (s) => s.sys && s.tid === c.id;
+    Y.pressed = { cid: c.id, sig: Y.shown[c.id] || '' };
+    if (nxSysHolds(c.n)) {
+      if (!NX.line.some(mine)) nxSysStep(c, true);
+      return nxUndoCard(c);
+    }
+    const top = NX.redo[NX.redo.length - 1];
+    if (top && mine(top)) return nxRedo();
+    /* (its step is not the next to put back: the version is brought back from here, and the line says it as it says a step) */
+    NX.redo = NX.redo.filter((s) => !mine(s));
+    NX.line = NX.line.filter((s) => !mine(s));
+    const ok = await nxSysRestore(c.id, false);
+    if (!ok) return false;
+    const now = nxSysCardOf(c.id);
+    if (now) nxLineSay(nxSysStep(now), false);
+    return true;
+  }
+  // each change the draft holds is a step, in the order they were made (after a reload too, as the page's changes are),
+  // once what was said is read
+  function nxSysAdopt() {
+    const Y = NX.sys;
+    if (Y.busy || !Y.versions.length || !RP.d || Y.read !== 'ok') return;
+    for (const c of nxSysCardList()) {
+      if (!c.n || !nxSysHolds(c.n)) continue;
+      if (NX.line.some((s) => s.sys && s.tid === c.id) || NX.redo.some((s) => s.sys && s.tid === c.id)) continue;
+      nxSysStep(c, !(c.say?.tab && c.n === Y.fresh));
+    }
+    Y.fresh = 0;
+  }
+  /* ---- an item of the foundations, selected ---- */
+  // an outline with its tag over an element of the board, kept on it as the board moves (the loop that follows elements)
+  function nxSysBox(node, html) {
+    const b = document.createElement('div');
+    b.className = 'xbox nx-sys-sel';
+    b.innerHTML = html;
+    xl.prepend(b);
+    const it = { node, b };
+    XR.track.add(it);
+    xrPlace(it);
+    xrLoop();
+    return {
+      node,
+      html,
+      remove() {
+        b.remove();
+        XR.track.delete(it);
+      },
+    };
+  }
+  // the outline of the open card's item, with the card's number in its tag ("1 Red"); the item selected wears its own
+  function nxSysMark() {
+    const Y = NX.sys;
+    /* (an item that is selected wears step 1's outline: no second one) */
+    if (nxSysAtItem()) {
+      Y.mark?.remove();
+      Y.mark = null;
+      return;
+    }
+    let want = null;
+    const open = nxSysId() && NX.panel.open && NX.bd.open && S.visible ? nxSysCardOf(NX.bd.open) : null;
+    if (open) {
+      const M = nxSysModel(open);
+      const at = M.item ? nxSysItem(M.item) : null;
+      if (at?.el) want = { el: at.el, html: nxSysTagHtml(M, { n: nxNumber(open), working: !!M.L }) };
+    }
+    const cur = Y.mark;
+    if (cur && (!want || cur.node !== want.el || cur.html !== want.html)) {
+      cur.remove();
+      Y.mark = null;
+    }
+    if (want && !Y.mark) Y.mark = nxSysBox(want.el, want.html);
+    // (the foundations are drawn again after every change of the draft, a moment after it: the mark is looked at again
+    // for as long as an item's card is open)
+    const watch = !!open && !!nxSysModel(open).item;
+    if (watch && !Y.markT) {
+      Y.markT = setInterval(() => {
+        if (forwardedOut) return;
+        const cur2 = NX.sys.mark;
+        if (!cur2 || !cur2.node.isConnected) nxSysMark();
+      }, 300);
+    } else if (!watch && Y.markT) {
+      clearInterval(Y.markT);
+      Y.markT = 0;
+    }
+  }
+  // a value alone: a colour as it is written, or one to four numbers with their units
+  const nxSysBare = (v) => /^(#[0-9a-f]{3,8}|(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|-?(\d+\.?\d*|\.\d+)(px|rem|em|%|pt|vh|vw|ch|ms|s)?(\s+-?(\d+\.?\d*|\.\d+)(px|rem|em|%|pt|vh|vw|ch)?){0,3})$/i.test(String(v).trim());
+  // An item of the root's card is selected by the site's piece (nxFdPick: step 1's ask at a part, its send taken on
+  // 'askSend'). What this section adds there: the item is what the request's card is about; a value alone typed at a
+  // token is set by hand; the ask's reach is lit and fixed (a change to the design system reaches the whole site) and it
+  // takes words alone (attach and the add-ons' tools are not drawn: design/draft/ask takes no file).
+  // the item the ask is at, as the site's piece keeps it ({ el, g, name, what, value, css, path, from }), or null
+  function nxSysAtItem() {
+    const it = XR.card?._nx ? XR.level?.el?.closest?.('.nx-fd [data-fd]') : null;
+    const sel = it ? nxSt().sel : null;
+    return sel && sel.el === it ? sel : null;
+  }
+  const nxSysOnItem = (sel) => nxSysOnOf({ group: sel.g, name: sel.name, path: sel.path, css: sel.css });
+  // the ask at an item, once the site's piece has put it there
+  function nxSysDress() {
+    const el = nxSysAtItem() ? XR.card : null;
+    if (!el || el.classList.contains('nx-sys-ask')) return;
+    el.classList.add('nx-sys-ask');
+    const slot = el.querySelector('.nx-ask-reach');
+    if (slot && !slot.firstChild) slot.innerHTML = `<button type="button" class="nx-ic nx-reach nx-sys-far" aria-disabled="true" aria-label="The change reaches the whole site" data-tip="The change reaches the whole site" data-level="site">${REACH_I.block}</button>`;
+    NX.sys.mark?.remove();
+    NX.sys.mark = null;
+  }
+  // the words the site's piece adds to a request at an item, for the model ("About the colour brand (#ffffff), the token
+  // color.brand."): they begin so
+  const nxSysAboutOf = (group, name) => `About the ${NX_FD_WHAT[group] || 'value'} ${name}`;
+  // a request as its card draws it: the person's own words, without what was added about the item it was asked at
+  function nxSysShown(say) {
+    const text = String(say?.text || '');
+    const on = say?.on;
+    if (!on || on.design || !on.name) return text;
+    const at = text.lastIndexOf(nxSysAboutOf(on.group, on.name));
+    return at > 0 ? text.slice(0, at).trim() : text;
+  }
+  // a value alone typed at a token: set by hand. As found there is no draft: the first change starts one (the site's
+  // piece's one draft), and the value is set in it
+  async function nxSysHand(sel, v, on) {
+    if (!sysDraft()) {
+      const ok = await nxSiteDraft(`${sel.name} ${v}`);
+      if (!ok || forwardedOut) {
+        if (!forwardedOut) nxFdAsk(v);
+        return null;
+      }
+    }
+    return nxSysSet([{ token: sel.path, value: v }], `${sel.path}: ${sel.value} becomes ${v}`, on);
+  }
+  // the grey words of the ask in the panel's foot while the open card is an item's: "Ask for another change to Red…"
+  function nxSysPh() {
+    const Y = NX.sys;
+    const A = NX.ask;
+    const c = nxSysId() && NX.panel.open && NX.bd.open ? nxSysCardOf(NX.bd.open) : null;
+    const M = c ? nxSysModel(c) : null;
+    const want = M?.item ? `Ask for ${c.n ? 'another change' : 'a change'} to ${M.name}…` : '';
+    /* (grey words another piece set stand: nxAskFocus's placeholder) */
+    if (A.ph && A.ph !== Y.ph) {
+      Y.ph = '';
+      return;
+    }
+    if (A.ph === want) {
+      Y.ph = want;
+      return;
+    }
+    A.ph = want;
+    Y.ph = want;
+    if (A.at === 'bar') A.el?._nx?.draw();
+  }
+  /* ---- the state after the address, the coverage in words ---- */
+  // the words after the address on a draft's board: "Draft of the system · 1 change · 2 to look at" (the changes the draft
+  // holds; what the coverage found, in today's words)
+  function nxSysState() {
+    const k = nxSysCardList().filter((c) => c.n && nxSysHolds(c.n)).length;
+    const look = (RP.coverage?.counts.findings || 0) + (RP.coverage?.counts.system || 0);
+    const rest = [];
+    rest.push(k ? `${k} change${k === 1 ? '' : 's'}` : 'no changes yet');
+    if (look) rest.push(`${look} to look at`);
+    return { lead: 'Draft of the system', rest };
+  }
+  // The coverage in words, from what the board's root and the window's list read today (covRoot, covHtml): one line, and
+  // the list behind it (the blocks on no page type, the system's own checks, each thing to look at with its place). Plain
+  // words: whoever draws them escapes them
+  function nxCovLines(c) {
+    if (!c?.counts) return { line: 'Its coverage is not known yet.', list: [] };
+    const n = c.counts;
+    const look = (n.findings || 0) + (n.system || 0);
+    const line = `${n.measured} of ${n.cells} block${n.cells === 1 ? '' : 's'} measured${look ? ` · ${look} to look at` : ''}`;
+    const list = [];
+    if ((c.uncovered || []).length) list.push(`On no page type: ${c.uncovered.join(', ')}`);
+    for (const f of c.system || []) list.push(`The system: ${f.says}`);
+    const found = [];
+    for (const r of c.rows || []) {
+      for (const x of r.cells || []) {
+        if (x.decorated === false) found.push(`${r.type}, ${x.block}: not decorated by the site's code`);
+        for (const f of x.findings || []) found.push(`${r.type}, ${x.block}: ${f}`);
+      }
+    }
+    for (const x of c.blocks || []) {
+      for (const f of x.findings || []) found.push(`${x.block}: ${f}`);
+    }
+    list.push(...found.slice(0, 20));
+    if (found.length > 20) list.push(`and ${found.length - 20} more`);
+    return { line, list };
+  }
+  // window.__slSystem.last with the switch on: the newest say, in the shape today's "last change" has
+  function nxSysLast() {
+    const Y = NX.sys;
+    if (!nxSysId() || Y.draft !== nxSysId()) return null;
+    const s = [...Y.says.values()].filter((x) => !x.after).sort((a, b) => a.n - b.n).pop();
+    if (!s) return null;
+    return { text: String(s.text || ''), says: [nxSysWords(s.say).own, nxSysWords(s.say).numbers].filter(Boolean), drawn: String(s.drawnSays || ''), at: Date.parse(s.at) || 0, n: s.n };
+  }
+  if (NEXT) {
+    // a request that reaches a draft (the Ask, an item of the root's card, the tests' hook; as found the site's piece
+    // starts the draft first and then passes the call on) is a card of that draft
+    nxOn('sysAsk', (text) => (nxSysId() ? nxSysAsk(text) : undefined));
+    // the draft as an answer gives it (the load, a first change that started it, a request, a value by hand, a version
+    // brought back): its versions; and, the first time a draft is taken, what was said is read (the load is the site's
+    // piece's, which takes sysLoad whole). "The last change" of today's card is not kept: the request's own card has it
+    nxOn('sysTake', (r) => {
+      const Y = NX.sys;
+      const id = r?.draft?.id;
+      if (!id) return;
+      nxSysFor(id);
+      nxSysVersions(r.versions);
+      RP.last = null;
+      const v = r.draft.version;
+      if (Y.seen == null) {
+        nxSysRead(0);
+        if (Y.look) nxSysLookWatch();
+      } else if (Y.seen !== v && !Y.busy) nxSysReadSoon();
+      Y.seen = v;
+    });
+    // the ask's send at an item of the root's card, before the site's piece takes it: a value alone at a token is set by
+    // hand (taken here); a value alone at a value read from the CSS goes on as today's sentence, which makes its token;
+    // any other request goes on, and the item is kept for its card
+    (NXS.askSend || (NXS.askSend = [])).unshift((at, x) => {
+      const Y = NX.sys;
+      const sel = at === 'part' && CV.on && CV.system ? nxSysAtItem() : null;
+      const v = sel ? x.ta.value.trim() : '';
+      if (!v || !nxSt().eds) return undefined;
+      const on = nxSysOnItem(sel);
+      if (nxSysBare(v) && sel.from === 'tokens' && sel.path) {
+        delete S.attach[XC.id];
+        xrDismiss();
+        nxSt().sel = null;
+        track('nx-ask', { at: 'part', sent: true, files: 0, form: null, hand: true });
+        if (v !== sel.value) nxSysHand(sel, v, on).catch((e) => console.warn('[stardust live] a value by hand', e));
+        return null;
+      }
+      if (nxSysBare(v)) x.ta.value = `Change the ${sel.what} ${sel.css ? `${sel.css} (${sel.value})` : sel.value} to ${v} everywhere the site's CSS writes it, with a token for it.`;
+      Y.items = [...Y.items.slice(-5), { on, about: nxSysAboutOf(sel.g, sel.name) }];
+      return undefined;
+    });
+    // a click on an item of the root's card: once the site's piece has put the ask at it, its reach is lit and fixed
+    window.addEventListener('click', (e) => {
+      if (!CV.on || !CV.system || !e.target?.closest?.('.nx-fd [data-fd]')) return;
+      setTimeout(() => {
+        if (!forwardedOut) nxSysDress();
+      }, 0);
+    }, true);
+    // on the design system's board the list is the system's: the comments of the page under it are not its cards (one
+    // made on this board, in this tab, stays: a request that act or ask did not take becomes a comment there)
+    nxOn('threads', (t) => (CV.on && CV.system && !((Date.parse(t.createdAt) || 0) >= NX_SYS_T0) ? false : undefined));
+    // the numbers of the system's cards: their place among the requests that made a version, oldest first. This part
+    // stands before the boards' conversation's, which answers every call
+    (NXS.number || (NXS.number = [])).unshift((t) => {
+      if (!CV.on || !CV.system) return undefined;
+      if (!t?.sys || !t.n) return 0;
+      return nxSysCardList().filter((c) => c.n).findIndex((c) => c.id === t.id) + 1;
+    });
+    nxOn('list', (list) => {
+      const B = NX.bd;
+      const mine = nxSysId() ? nxSysCardList() : [];
+      if (B.open && B.open.startsWith('sys:') && !mine.some((c) => c.id === B.open)) B.open = null;
+      if (!mine.length) return;
+      const last = list.filter((t) => t.own);
+      const timed = [...list.filter((t) => !t.own), ...mine].sort(nxByTime);
+      list.length = 0;
+      list.push(...timed, ...last);
+    });
+    nxOn('card', (t) => (t.sys ? nxSysCard(t) : undefined));
+    // every draw: the steps of the line, the outline of the open card's item, the ask's grey words
+    nxOn('drawn', () => {
+      const Y = NX.sys;
+      const here = !!nxSysId();
+      if (here) nxSysAdopt();
+      if (here || Y.mark) nxSysMark();
+      if (here || Y.ph) nxSysPh();
+    });
+    // the state after the address
+    nxOn('where', (m) => {
+      if (!nxSysId() || !RP.d) return;
+      const s = nxSysState();
+      m.lead = s.lead;
+      m.rest = s.rest;
+    });
+    // the line of undo: a system's step is checked, said and kept by this section
+    nxOn('step:ok', (step, back) => {
+      if (!step.sys) return undefined;
+      const c = nxSysCardOf(step.tid);
+      if (!c || nxSysId() !== step.draft) return false;
+      return back ? nxSysHolds(c.n) : !nxSysHolds(c.n);
+    });
+    nxOn('step:now', (step, back) => {
+      if (!step.sys) return undefined;
+      const what = String(step.say).startsWith(step.tag) ? step.say : `${step.tag}, ${step.say}`;
+      const T = NX.sys.took[step.tid] || { off: '', on: '', k: 0 };
+      if (back) return `${what}${T.off ? `, and ${T.k} made after it: ${T.off}` : ''}${T.on ? `; put back: ${T.on}` : ''}`;
+      return `${what}${T.on ? `, with ${T.on}` : ''}${T.off ? `; taken off: ${T.off}` : ''}`;
+    });
+    // a step that did not run stays where it was, and the toolbar's line says why (the card says it too, when it is open)
+    nxOn('step:stays', (step, back) => {
+      if (!step.sys) return undefined;
+      nxLineSays(esc(NX.sys.note[step.tid] || `Not ${back ? 'taken back' : 'put back'}.`));
+      return null;
+    });
+    // for tests: the hook of today's board reads the newest say; the system as the new interface says it
+    Object.defineProperty(window.__slSystem, 'last', { configurable: true, get: () => nxSysLast() });
+    window.__slNext.system = () => {
+      const Y = NX.sys;
+      const here = !!nxSysId();
+      const cards = here ? nxSysCardList() : [];
+      return {
+        draft: here ? nxSysId() : null,
+        version: here ? RP.d?.version || null : null,
+        state: here ? nxWhere().state : null,
+        busy: Y.busy,
+        read: Y.read,
+        cards: cards.map((c) => {
+          const M = nxSysModel(c);
+          const el = cardNodes.get(c.id)?.el || null;
+          const K = M.look;
+          return { id: c.id, n: c.n, last: c.last, num: nxNumber(c), tag: M.name, on: M.on, kind: c.live ? 'live' : M.asked?.failed ? 'failed' : M.asked ? 'asked' : M.unread ? 'unread' : M.hand ? 'hand' : M.old ? 'old' : 'request', values: M.lines.map(nxSysLineText), reach: M.R ? { types: M.R.types || [], blocks: M.R.blocks || [], notDrawn: M.R.notDrawn || 0, pages: M.R.pages || 0, whole: M.R.whole === true } : null, line: nxSysReachLine(M), look: K ? { n: K.list.length, waiting: K.waiting, left: K.left, list: K.list.map((f) => `${nxSysPlace(f)}: ${f.text}`) } : null, held: M.held, live: M.L?.now || '', open: nxSysIsOpen(c), requests: M.reqs.length, text: el ? nxText(el) : '' };
+        }),
+        picked: nxSysAtItem() ? nxSysOnItem(nxSysAtItem()) : null,
+        mark: Y.mark ? String(Y.mark.html).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '',
+        coverage: here ? nxCovLines(RP.coverage) : null,
+        steps: NX.line.filter((s) => s.sys).length,
+        designs: null,
+        roll: null,
+        prompt: null,
+      };
+    };
+    {
+      const base = window.__slNext.panel;
+      window.__slNext.panel = () => {
+        const p = base();
+        if (!nxSysId()) return p;
+        const order = [...(NX.panel.list?.children || [])].map((el) => el._tid);
+        const place = (c) => (order.includes(c.id) ? order.indexOf(c.id) : order.length);
+        for (const c of nxSysCardList()) {
+          const el = cardNodes.get(c.id)?.el || null;
+          const all = (s) => [...(el?.querySelectorAll(s) || [])];
+          const open = nxSysIsOpen(c);
+          p.cards.push({ id: c.id, tag: open && el ? nxText(el.querySelector('.nx-twin')) : `${nxNumber(c) || ''}${nxSysModel(c).name}`, n: nxNumber(c), open, kind: 'system', values: all('.nx-val:not(.nx-more):not(.nx-sys-reach)').map(nxText), reach: nxText(el?.querySelector('.nx-sys-reach')), grey: all('.nx-grey').map(nxText).join(' '), buttons: all('.nx-btn:not([hidden])').map((b) => ({ words: nxText(b), filled: b.classList.contains('fill') })), live: all('.nx-live').map(nxText), work: nxText(el?.querySelector('.nx-reqs > .nx-work')), steps: all('.nx-work-steps > li').map(nxText), requests: all('.nx-req').map(nxText), need: all('.nx-need-h').map(nxText), line: nxText(el?.querySelector('.nx-fold-line')), count: nxText(el?.querySelector('.nx-fold-count')) });
+        }
+        p.cards.sort((a, b) => place(a) - place(b));
+        return p;
+      };
+    }
+  }
 
   /* ---------- next: roll-out and save ---------- */
 
