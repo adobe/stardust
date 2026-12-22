@@ -2367,7 +2367,7 @@
     if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via }).catch((e) => ({ error: String(e?.message || e) }));
-    return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null }; }
+    return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null, ...(NEXT ? { version: plan.version, paths: plan.examples.map((x) => x.path) } : {}) }; }
   const pushSaid = (x, r) => (r.error ? `Not pushed: ${r.error}` : `${x}: pushed to ${r.branch}${r.examples ? ` with ${r.examples === 1 ? 'its approved example' : `its ${r.examples} approved examples`}` : ''}${r.pr ? ', with a pull request for the site\'s code owner' : `. ${(r.left || [])[0] || 'No pull request was opened.'}`}.${r.kept ? ` (Not kept here: ${r.kept})` : ''} The prompt for the whole site is below.`);
   // pushed from the dialog or the board: the dialog steps aside for the extension's card (which must be in plain view to be confirmed), then
   // comes back with what was pushed and the draft's prompt open (after a no in the card: back as it was, when it was open)
@@ -16031,7 +16031,8 @@ ${FD_CSS}
   // an answer that comes late and Back start nothing.
   // "Save for the developers" is today's push (dsPush: the plan, the save card, the write, design/draft/pushed), not one
   // byte more. The card says the work, then what came of it: saved (the branch and the pull request behind "Details", in
-  // today's words), not confirmed, or not saved, with the server's words under the button.
+  // today's words), not confirmed, or not saved, with the server's words under the button. A save holds requests on the
+  // design off from its read to its answer, and what the card says was saved is what the push itself says it wrote.
   // Neither works from a design that moved on: the design's version is read first, and when it is not the one this board
   // shows, nothing starts and the card says so, with the way to show the newest. What the card reads for itself (the pages
   // redrawn before, the last save, the coverage when the board has none) is said as a failure when it fails, with "Try
@@ -16046,7 +16047,7 @@ ${FD_CSS}
   // the design moved on to ({ to }); note why nothing started; presses the last clicks the window saw (the
   // events themselves). NX.sys.prompt: draft; open whether the prompt is unfolded; got what design/draft/prompt answered ({ prompt,
   // error }); asking; copied a timer while the button says "Copied"; pushed the last save ({ at, by, branch, pr, version,
-  // words, tab }); save the save under way ({ id, now }); said what the last save came to when it did not save ({ kind,
+  // examples, words, left, kept, tab }); save the save under way ({ id, now, busy }); said what the last save came to when it did not save ({ kind,
   // words }); details whether "Details" is open; bar the last line given to the toolbar
   NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', presses: [] };
   NX.sys.prompt = { draft: null, open: false, got: null, asking: false, copied: 0, pushed: null, save: null, said: null, details: false, bar: '' };
@@ -16064,8 +16065,10 @@ ${FD_CSS}
   const nxRollCount = (n) => (n >= 2 && n <= 9 ? NX_COUNT[n].toLowerCase() : String(n));
   const nxRollDot = (w) => (/[.!?…]$/.test(w) ? w : `${w}.`);
   function nxRollWhen(x) {
+    const t = new Date(x);
+    if (!x || Number.isNaN(t.getTime())) return '';
     try {
-      return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+      return t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     } catch {
       return '';
     }
@@ -16094,6 +16097,10 @@ ${FD_CSS}
     if (R.run) {
       R.run.dead = true;
       R.run = null;
+      Y.busy = false;
+    }
+    if (P.save?.busy) {
+      P.save.busy = false;
       Y.busy = false;
     }
     for (const [p, x] of [...R.rows]) {
@@ -16203,15 +16210,22 @@ ${FD_CSS}
     if (V.drawn) return `Rolled out to ${V.drawn} of the ${V.total} page types`;
     return NX.sys.roll.ran ? 'No page type is redrawn' : '';
   }
-  // What a roll-out could not do, each in a sentence: a page that could not be redrawn, with the server's words; the page
-  // types a stop left not started. They stand under the card's first words, open and folded, until they are tried again
+  // What could not be done, each in a sentence, in the order a person needs them: a save that took another version than
+  // this board shows; a design that moved on; why nothing started; what could not be read; what a save left undone; each
+  // page that could not be redrawn, with the server's words; the page types a stop left not started. They stand under
+  // the card's first words, open and folded
   function nxRollFaults(V) {
     const R = NX.sys.roll;
+    const pu = NX.sys.prompt.pushed;
+    const v = Number(RP.d.version) || 0;
     const out = [];
     const to = nxRollStale();
-    if (to) out.push(`The design moved on: it is at version ${to}, and this board shows version ${Number(RP.d.version) || 0}. Nothing is rolled out or saved from an older version.`);
+    if (pu && Number(pu.version) > v) out.push(`Saved at version ${Number(pu.version)}, newer than this board shows (version ${v}): a change made elsewhere went with it.`);
+    else if (to) out.push(`The design moved on: it is at version ${to}, and this board shows version ${v}. Nothing is rolled out or saved from an older version.`);
     if (R.note) out.push(R.note);
     for (const w of nxRollUnread()) out.push(w);
+    if (pu?.kept) out.push(`It was saved, but Stardust could not keep the record of it: ${nxRollDot(pu.kept)} After a reload this design reads as not saved.`);
+    if (pu?.left) out.push(nxRollDot(pu.left));
     for (const r of V.rows) {
       if (r.state !== 'failed') continue;
       const what = r.kind === 'also' ? `This page (${r.path})` : r.name;
@@ -16238,6 +16252,34 @@ ${FD_CSS}
     if (R.covWhy && !RP.coverage) out.push(`The coverage could not be read: ${nxRollDot(R.covWhy)}`);
     if (g && g.error) out.push(`Whether the design was saved could not be read: ${nxRollDot(g.error)}`);
     return out;
+  }
+  // the version whose content a version holds: a version brought back holds what the one it names held
+  function nxRollContentOf(v) {
+    const by = new Map(NX.sys.versions.map((x) => [x.n, x]));
+    let at = v;
+    for (let i = 0; i < 60; i += 1) {
+      const back = NX_SYS_BACK.exec(by.get(at)?.note || '');
+      if (!back) return at;
+      at = Number(back[1]);
+    }
+    return at;
+  }
+  // How the design stands against its last save: '' (never saved, as far as is known), 'same' (what a save would send is
+  // what was saved: the version's content and the approved examples), 'newer' (the save took a later version than this
+  // board shows), 'older' (the design changed since), 'examples' (an example was approved, taken back, redrawn or deleted
+  // since)
+  function nxRollSavedAs() {
+    const pu = NX.sys.prompt.pushed;
+    if (!pu || !RP.d) return '';
+    const v = Number(RP.d.version) || 0;
+    const sv = Number(pu.version) || 0;
+    if (sv > v) return 'newer';
+    if (sv < v && nxRollContentOf(v) !== sv) return 'older';
+    if (!Array.isArray(pu.examples)) return 'same';
+    const now = RP.pages.filter((m) => m.status === 'approved' && m.type);
+    if (now.map((m) => m.path).sort().join('\n') !== [...pu.examples].sort().join('\n')) return 'examples';
+    const t = Date.parse(pu.at) || 0;
+    return t && now.some((m) => (Date.parse(m.at) || 0) > t) ? 'examples' : 'same';
   }
   // What a save takes with it, said before the press: the design's version, the changes it holds, the approved examples
   function nxRollSaveSays() {
@@ -16335,8 +16377,11 @@ ${FD_CSS}
     const pu = P.pushed;
     if (!pu) return out.join('');
     const v = Number(RP.d.version) || 0;
-    const same = Number(pu.version) === v;
-    const more = same ? '' : ` at version ${esc(pu.version)}. The design has changed since it was saved: it is at version ${v}.`;
+    const as = nxRollSavedAs();
+    let more = '';
+    if (as === 'newer') more = ` at version ${esc(pu.version)}.`;
+    else if (as === 'older') more = ` at version ${esc(pu.version)}. The design has changed since it was saved: it is at version ${v}.`;
+    else if (as === 'examples') more = '. Its approved examples have changed since it was saved: save again to send them.';
     out.push(`<p class="nx-roll-saved">${bdSvg('check')}<span><b>Saved for the developers</b>${more}</span></p>`);
     const open = P.details;
     const lines = [];
@@ -16411,7 +16456,7 @@ ${FD_CSS}
       if (plan) rows.push(`<p class="nx-grey nx-roll-plan">${esc(plan)}</p>`);
       rows.push(`<p class="nx-grey nx-roll-plan nx-roll-takes">${esc(nxRollSaveSays())}</p>`);
       const go = V.todo.length ? '<button type="button" class="nx-btn fill" data-nx-roll="go">Roll out to the page types</button>' : '';
-      const saved = !!P.pushed && Number(P.pushed.version) === Number(RP.d.version);
+      const saved = nxRollSavedAs() === 'same';
       const save = `<button type="button" class="nx-btn${go || saved ? '' : ' fill'}" data-nx-roll="save">Save for the developers</button>`;
       rows.push(`<div class="nx-way nx-roll-way"><span class="nx-way-word">${esc(nxRollReview(V))}</span><span class="nx-sp"></span>${save}${go}</div>`);
     }
@@ -16432,7 +16477,7 @@ ${FD_CSS}
       wrap = parts.length > 0;
       const first = nxRollFirst(V);
       if (first) parts.push(first);
-      if (P.pushed && Number(P.pushed.version) === Number(RP.d.version)) parts.push('Saved for the developers');
+      if (nxRollSavedAs() === 'same') parts.push('Saved for the developers');
       if (!parts.length) parts.push(nxCovLines(RP.coverage).line);
       line = esc(parts.map((w) => w.replace(/\.$/, '')).join(' · '));
     }
@@ -16789,11 +16834,12 @@ ${FD_CSS}
     nxRollDraw();
   }
   /* ---- save for the developers, the prompt ---- */
-  // the last save as the server keeps it, checked
+  // the last save as the server keeps it, checked (examples: the paths of the approved examples it sent)
   function nxRollPushOf(raw) {
     if (!raw || typeof raw !== 'object' || !raw.branch) return null;
     const pr = String(raw.pr || '');
-    return { at: nxSysOne(raw.at, 40), by: nxSysOne(raw.by, 80), branch: nxSysOne(raw.branch, 120), pr: /^https:\/\/github\.com\//.test(pr) ? pr.slice(0, 300) : '', version: Number(raw.version) || 0, words: '', tab: false };
+    const examples = Array.isArray(raw.examples) ? raw.examples.filter((x) => typeof x === 'string').slice(0, 40) : null;
+    return { at: nxSysOne(raw.at, 40), by: nxSysOne(raw.by, 80), branch: nxSysOne(raw.branch, 120), pr: /^https:\/\/github\.com\//.test(pr) ? pr.slice(0, 300) : '', version: Number(raw.version) || 0, examples, words: '', left: '', kept: '', tab: false };
   }
   // design/draft/prompt: the prompt, and the last save (which the state after the address and the card read). What this
   // tab saved is kept as it came: the store's read replaces it only when it is not behind it
@@ -16810,7 +16856,14 @@ ${FD_CSS}
     if (forwardedOut || CV.system !== id || P.draft !== id) return;
     P.got = r && !r.error && typeof r.prompt === 'string' ? { prompt: r.prompt, error: '' } : { prompt: '', error: nxSysOne(r?.error || 'The prompt could not be made.', 300) };
     const pu = nxRollPushOf(r?.pushed);
-    if (pu && (!P.pushed?.tab || pu.version >= P.pushed.version)) P.pushed = { ...pu, words: P.pushed?.tab && pu.version === P.pushed.version && pu.branch === P.pushed.branch ? P.pushed.words : '' };
+    const tab = P.pushed?.tab ? P.pushed : null;
+    /* (what this tab saved is what the push itself said it wrote: the store's record takes its place only when it is of the
+       same save, or of a later one; the words of the push stay with it) */
+    if (pu && (!tab || pu.version > tab.version || (pu.version === tab.version && pu.branch === tab.branch))) {
+      const same = !!tab && pu.version === tab.version && pu.branch === tab.branch;
+      P.pushed = same ? { ...pu, words: tab.words, left: tab.left, kept: '' } : pu;
+    }
+    if (nxRollHere() && P.pushed && Number(P.pushed.version) > (Number(RP.d.version) || 0)) NX.sys.roll.stale = { to: Number(P.pushed.version) };
     nxRollDraw();
   }
   // sysPrompt's part ("The prompt for the whole site" on the design's toolbar and in its card): the prompt unfolded in
@@ -16851,11 +16904,16 @@ ${FD_CSS}
     }).catch(no);
   }
   // "Save for the developers" (nxSysSave's body): the work line, then today's push, whole and nothing more (dsPush: the
-  // plan, the save card, the write, design/draft/pushed). What came of it is said in the design's card: saved, with the
-  // toolbar's line and the state; not confirmed; or not saved, in the server's words, under the button. A promise of
-  // { saved, branch, pr }, { cancelled } or { error }; null when it did not start
+  // plan, the save card, the write, design/draft/pushed). From its read to its answer it holds requests on the design
+  // off (NX.sys.busy), so that this tab cannot change the design under it. The server is read first: a design that moved
+  // on is not saved from this board, nor one whose save would take something else than the card said. What the card says
+  // was saved is what the push itself says it wrote (its version, its examples), never what was read before: when that
+  // is not the version this board shows, the card says so first and offers to show it. Not confirmed, and not saved (the
+  // server's words, under the button), each end the work and say which. A promise of { saved, branch, pr, version },
+  // { cancelled } or { error }; null when it did not start
   async function nxSysSaveRun(id, o = {}) {
     const Y = NX.sys;
+    const R = Y.roll;
     const P = Y.prompt;
     const el = o.el || null;
     if (!id || forwardedOut) return null;
@@ -16864,7 +16922,7 @@ ${FD_CSS}
       nxNote(el, 'The design is being saved.');
       return null;
     }
-    if (here && Y.roll.run) {
+    if (here && R.run) {
       nxNote(el, 'The roll-out is still going. Save when it is done, or stop it.');
       return null;
     }
@@ -16873,29 +16931,34 @@ ${FD_CSS}
       return null;
     }
     const name = (here ? RP.d.name : '') || 'The design';
-    const version = here ? Number(RP.d.version) || 0 : 0;
-    const job = { id, now: 'Getting the design ready…' };
+    const job = { id, now: 'Getting the design ready…', busy: here };
     P.save = job;
-    if (here) {
-      P.said = null;
-      nxRollShow();
-      /* (the design's version is read first: one that moved on is not saved from this board) */
-      const fresh = await nxRollGate();
-      if (!fresh || P.save !== job) {
-        if (P.save === job) P.save = null;
-        nxRollDraw();
-        return null;
-      }
-    }
+    if (here) Y.busy = true;
     let r = null;
+    let board = 0;
     try {
-      r = await dsPush(id);
-    } catch (e) {
-      r = { error: String(e?.message || e) };
+      if (here) {
+        P.said = null;
+        nxRollShow();
+        const fresh = await nxRollGate(el, () => nxRollSaveSays());
+        if (!fresh || P.save !== job) return null;
+        board = Number(RP.d.version) || 0;
+      }
+      try {
+        r = await dsPush(id);
+      } catch (e) {
+        r = { error: String(e?.message || e) };
+      }
+    } finally {
+      if (P.save === job) P.save = null;
+      if (job.busy) {
+        job.busy = false;
+        Y.busy = false;
+      }
+      if (!forwardedOut && here && !r) nxRollDraw();
     }
-    if (P.save === job) P.save = null;
     if (forwardedOut) return null;
-    const mine = here && P.draft === id && CV.system === id;
+    const mine = here && nxRollHere() && P.draft === id && CV.system === id;
     let out = null;
     let said = null;
     if (r?.cancelled) {
@@ -16906,12 +16969,19 @@ ${FD_CSS}
       said = { kind: 'failed', words: `Not saved. ${nxRollDot(why)}` };
       out = { error: why };
     } else {
+      /* (what was written: the push's own answer. Its version is the plan's; its examples are the plan's) */
+      const wrote = Number(r.version) || board;
       const words = pushSaid(name, r).replace(/ The prompt for the whole site is below\.$/, '');
       const pr = String(r.pr || '');
-      if (mine) P.pushed = { at: new Date().toISOString(), by: '', branch: nxSysOne(r.branch, 120), pr: /^https:\/\/github\.com\//.test(pr) ? pr.slice(0, 300) : '', version, words, tab: true };
+      const link = /^https:\/\/github\.com\//.test(pr) ? pr.slice(0, 300) : '';
+      const left = link ? '' : nxSysOne((Array.isArray(r.left) ? r.left : [])[0] || 'No pull request was opened.', 300);
+      if (mine) {
+        P.pushed = { at: '', by: '', branch: nxSysOne(r.branch, 120), pr: link, version: wrote, examples: Array.isArray(r.paths) ? r.paths.map(String) : null, words, left, kept: r.kept ? nxSysOne(r.kept, 300) : '', tab: true };
+        if (wrote > (Number(RP.d.version) || 0)) R.stale = { to: wrote };
+      }
       P.bar = `✓ Saved for the developers: ${name}`;
       nxBarSay(esc(P.bar), 6000);
-      out = { saved: true, branch: r.branch, pr: r.pr || null };
+      out = { saved: true, branch: r.branch, pr: r.pr || null, version: wrote };
     }
     if (mine) {
       P.said = said;
@@ -17007,16 +17077,19 @@ ${FD_CSS}
     return el;
   }
   // The state after the address on a design's board (after the changes the card piece counts, before what there is to
-  // look at): how many page types are redrawn for this version; a design saved at this version reads "Saved · for the
-  // developers to review", one changed since says so
+  // look at): how many page types are redrawn for this version. A design whose save holds what a save would send now reads
+  // "Saved · for the developers to review"; one saved at a later version than the board shows, and one changed since
+  // (the design or its approved examples), say so
   function nxRollState(rest) {
-    const pu = NX.sys.prompt.pushed;
     const v = Number(RP.d.version) || 0;
-    if (pu && Number(pu.version) === v) return { lead: 'Saved', rest: ['for the developers to review'] };
+    const as = nxRollSavedAs();
+    const look = rest.filter((w) => / to look at$/.test(w));
+    if (as === 'same') return { lead: 'Saved', rest: ['for the developers to review', ...look] };
     const drawn = RP.types.filter((t) => RP.pages.some((m) => m.path === t.example && Number(m.version) === v)).length;
     const add = [];
     if (drawn) add.push(`${drawn} page type${drawn === 1 ? '' : 's'} redrawn`);
-    if (pu) add.push('changed since it was saved');
+    if (as === 'newer') add.push('saved at a newer version');
+    else if (as) add.push('changed since it was saved');
     const out = [...rest];
     const at = out.findIndex((w) => / to look at$/.test(w));
     out.splice(at < 0 ? out.length : at, 0, ...add);
@@ -17122,7 +17195,7 @@ ${FD_CSS}
           takes: nxRollSaveSays(),
           saving: P.save ? P.save.now : '',
           said: P.said ? { kind: P.said.kind, words: P.said.words } : null,
-          saved: pu ? { branch: pu.branch, pr: pu.pr, version: pu.version, same: Number(pu.version) === Number(RP.d.version), words: pu.words } : null,
+          saved: pu ? { branch: pu.branch, pr: pu.pr, version: pu.version, same: nxRollSavedAs() === 'same', as: nxRollSavedAs(), examples: pu.examples, words: pu.words } : null,
           bar: P.bar,
           promptOpen: P.open,
           buttons: all('.nx-btn:not([hidden])').map((b) => ({ words: nxText(b), filled: b.classList.contains('fill') })),

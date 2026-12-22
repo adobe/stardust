@@ -424,7 +424,20 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await press(p, 'save');
       await until(p, () => /GitHub said/.test(window.__slNext.system().design.said?.words || '') && !window.__slNext.system().design.saving, null, 'a save that failed did not end the card\'s work');
       c = await card(p);
+      await settle(t);
       if (c.note !== 'Not saved. GitHub said <i>no</i>.' || /<i>no<\/i>/.test(c.html) || c.saved || of(sent, 'design/draft/pushed').length) throw new Error(`failed: ${j({ note: c.note, saved: c.saved })}`);
+      // written, but the record of it could not be kept and no pull request was opened: both are said first, not behind a fold
+      const base = saving(id, 2, { body: { branch: BRANCH, pr: null, left: ['The pull request could not be opened: the branch has no changes against main.'] } }, [{ type: 'Blocks', path: '/blocks', file: 'design/examples/blocks.html' }]);
+      t.rule = (route, body) => (route === 'design/draft/pushed' ? { status: 500, body: { error: 'The <b>store</b> is away' } } : base(route, body));
+      await press(p, 'save');
+      await until(p, () => !!window.__slNext.system().design.saved && !window.__slNext.system().design.saving, null, 'the save whose record failed did not end');
+      c = await card(p);
+      const undone = ['It was saved, but Stardust could not keep the record of it: The <b>store</b> is away. After a reload this design reads as not saved.', 'The pull request could not be opened: the branch has no changes against main.'];
+      if (j(c.faults) !== j(undone) || c.answer.slice(0, 3).join() !== 'nx-did,nx-roll-fault,nx-roll-fault' || /<b>store<\/b>/.test(c.html) || c.saved !== 'Saved for the developers') throw new Error(`a save whose record failed: ${j({ faults: c.faults, answer: c.answer, saved: c.saved })}`);
+      await p.keyboard.press('Escape');
+      await until(p, () => !window.__slNext.system().design.open, null, 'Escape did not fold the card');
+      if (!(await card(p)).fold.startsWith('It was saved, but Stardust could not keep the record of it')) throw new Error(`folded, a save whose record failed: ${(await card(p)).fold}`);
+      await openCard(p);
       // saved
       const examples = [{ type: 'Blocks', path: '/blocks', file: 'design/examples/blocks.html' }];
       t.rule = saving(id, 2, { body: { branch: BRANCH, pr: PR, left: [] } }, examples);
@@ -455,7 +468,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (!/Saved for the developers$/.test((await card(p)).fold)) throw new Error(`folded, saved: ${(await card(p)).fold}`);
       await shot(p, '8-saved');
       t.rule = null;
-      clean(problems, 'problems', /^API 502 on pages\/design$/);
+      clean(problems, 'problems', /^API (502 on pages\/design|500 on design\/draft\/pushed)$/);
     });
 
     await step('a design that moved on is neither rolled out nor saved from an older version: the card says so and shows the newest on a press; the prompt for the whole site is in the card, with Copy; the coverage in words', async () => {
@@ -623,6 +636,58 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (c3.approve !== c0.approve + 1 || c3.remove !== c0.remove || c3.write !== c0.write || (await held(idA)) !== '/blocks:approved:v2 /demo:draft:v2 /line:draft:v2') throw new Error(`a person's press on Approve, with a script pressing inside it: ${j({ before: c0, after: c3, held: await held(idA) })}`);
       a.rule = null;
       clean(a.problems, 'problems');
+    });
+
+    await step('a change that lands while a design is saved: the save holds requests off from its read to its answer, and the card says the version that was written, first, with the way to show it', async () => {
+      const idB = await draft('Moved while saved', THREE);
+      const b = await tab();
+      await board(b.p, idB);
+      await openCard(b.p);
+      const gate = { go: null, held: false };
+      let pushed = null;
+      b.rule = async (route, body) => {
+        if (route === 'design/draft/push/plan') {
+          // (someone else's change lands after the design was read and before the plan is made: the plan is of version 3)
+          await post('design/draft/change', { id: idB, note: 'someone else', changes: [{ token: 'color.other', value: '#123456', type: 'color' }] });
+          gate.held = true;
+          await new Promise((ok) => {
+            gate.go = ok;
+          });
+          return { body: { ...plan(idB, 3, []), files: [{ path: 'design/DESIGN.md', content: '# A deeper red, version 3' }] } };
+        }
+        if (route === 'pages/design') return { body: { branch: BRANCH, pr: PR, left: [] } };
+        if (route === 'design/draft/pushed') {
+          pushed = { at: new Date().toISOString(), by: 'Sam', branch: BRANCH, pr: PR, version: body.version, via: 'server', examples: [] };
+          return { body: { pushed } };
+        }
+        if (route === 'design/draft/prompt' && pushed) return { body: { ...(await post('design/draft/prompt', { id: idB })), pushed } };
+        return null;
+      };
+      const before = (await card(b.p)).plan.at(-1);
+      await press(b.p, 'save');
+      await until(b.p, () => !!window.__slNext.system().design.saving, null, 'the save did not start');
+      await b.p.waitForFunction(() => true);
+      for (let i = 0; i < 200 && !gate.held; i += 1) await b.p.evaluate(() => new Promise((ok) => { requestAnimationFrame(ok); }));
+      // while it is being saved, a request on the design is held off
+      const mid = await sys(b.p);
+      if (!gate.held || !mid.busy || !mid.design.saving) throw new Error(`while it is being saved: ${j({ held: gate.held, busy: mid.busy, saving: mid.design.saving })}`);
+      gate.go();
+      await until(b.p, () => !window.__slNext.system().design.saving && !!window.__slNext.system().design.saved, null, 'the save did not end');
+      await until(b.p, () => !window.__slNext.system().busy, null, 'the save did not let requests in again');
+      let s = await sys(b.p);
+      let c = await card(b.p);
+      const write = of(b.sent, 'pages/design').at(-1).body;
+      if (write.version !== 3 || s.design.saved.version !== 3 || s.design.saved.same || s.version !== 2) throw new Error(`what was written, and what the card holds as saved: ${j({ written: write.version, saved: s.design.saved, board: s.version, before })}`);
+      if (c.faults[0] !== 'Saved at version 3, newer than this board shows (version 2): a change made elsewhere went with it.' || s.design.stale !== 3 || !c.buttons.includes('Show version 3*') || /^Saved/.test(s.state) || !/saved at a newer version/.test(s.state)) throw new Error(`what the card says of a save that took a newer version: ${j({ faults: c.faults, stale: s.design.stale, buttons: c.buttons, state: s.state, saved: c.saved })}`);
+      await shot(b.p, '13-saved-newer');
+      // the same after the server's record is read again; then the newest shown: saved, as it stands
+      await press(b.p, 'catch');
+      await until(b.p, () => window.__slNext.system().version === 3 && !window.__slNext.system().design.stale, null, '"Show version 3" did not show it');
+      s = await sys(b.p);
+      c = await card(b.p);
+      if (!/^Saved · for the developers to review/.test(s.state) || c.saved !== 'Saved for the developers' || c.faults.length) throw new Error(`with the newest shown: ${j({ state: s.state, saved: c.saved, faults: c.faults })}`);
+      b.rule = null;
+      clean(b.problems, 'problems');
     });
 
     await step('with the switch off the roll-out, the push and the coverage are today\'s, letter for letter, and what they send is the same; the menu\'s row is there, and gone with the switch on; a phone keeps today\'s interface', async () => {
