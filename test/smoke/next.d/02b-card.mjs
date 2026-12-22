@@ -831,4 +831,46 @@ export default async function card({ page, browser, problems, before, watch, $, 
       await page.unroute(`${API}/api/memory/taste`);
     }
   });
+  // the ask at a part whose card works sends nothing meanwhile: the request waits, as one typed in the panel does
+  await step('a request sent from the ask at a part while that part\'s card works waits, and is sent when the work ends', async () => {
+    await line('/line-s');
+    const heading = page.locator('.hero h1');
+    await choose(heading);
+    await send('One');
+    await idle('the first request');
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(15) });
+    const tid = await openId();
+    // how many requests are at work on the server at once
+    let live = 0;
+    let most = 0;
+    const isReply = (rq) => rq.method() === 'POST' && new URL(rq.url()).pathname === '/api/reply';
+    const began = (rq) => { if (!isReply(rq)) return; live += 1; most = Math.max(most, live); };
+    const ended = (rq) => { if (isReply(rq)) live -= 1; };
+    page.on('request', began);
+    page.on('requestfinished', ended);
+    page.on('requestfailed', ended);
+    await page.route(`${API}/api/reply`, async (r) => { await new Promise((ok) => { setTimeout(ok, 2500); }); await r.continue().catch(() => {}); });
+    try {
+      await send('Two, slow');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'working'), null, { timeout: T(10) });
+      // the panel closed while the card works, its part chosen again: the ask is at the part
+      await shut();
+      await choose(heading);
+      await send('Three, from the part');
+      await page.waitForFunction(() => window.__slNext.panel().waiting.length === 1, null, { timeout: T(5) }).catch(async () => { throw new Error(`the request sent from the part does not wait: ${JSON.stringify({ waiting: (await panel()).waiting, atOnce: most })}`); });
+      // the panel is open (a request was sent), the card is the open one and works, the request is over the ask
+      const p = await panel();
+      const c = p.cards.find((x) => x.open);
+      if (!p.open || p.waiting.join('|') !== 'Three, from the part' || c?.id !== tid || c.kind !== 'working' || c.waiting !== 1 || c.requests.includes('Three, from the part') || (await ask()).text !== '') throw new Error(`a request waiting, sent from the part: ${JSON.stringify({ open: p.open, waiting: p.waiting, card: c && { id: c.id === tid, kind: c.kind, waiting: c.waiting, requests: c.requests }, ask: (await ask()).text })}`);
+      // sent when the work ends, in order, never two at once
+      await page.waitForFunction((id) => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === id); const mine = t.entries.filter((e) => e.author === 'designer').map((e) => e.text); return !s.working[id] && mine.join('|') === 'One|Two, slow|Three, from the part' && t.entries.at(-1).author === 'stardust' && !window.__slNext.panel().waiting.length; }, tid, { timeout: T(60) }).catch(async () => { throw new Error(`the waiting request was not sent in order when the work ended: ${JSON.stringify(await entries(tid))}`); });
+      if (most !== 1) throw new Error(`${most} requests were at work on one comment at once`);
+    } finally {
+      page.off('request', began);
+      page.off('requestfinished', ended);
+      page.off('requestfailed', ended);
+      await page.unroute(`${API}/api/reply`);
+    }
+    await shut();
+  });
 }
