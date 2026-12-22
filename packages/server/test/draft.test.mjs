@@ -13,6 +13,7 @@
 // the site; what is agreed written into the system itself (a token, a rule, a section, a contract, a stylesheet), each change a version that
 // can be brought back; alternatives as sibling drafts; the CSS it drives.
 import { test, describe } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
 import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS, SYSTEM_ASK, ASK_DIRECTIONS, directionsOf, askContent } from '../src/draft.mjs';
@@ -194,6 +195,27 @@ describe('directions', () => {
       assert.deepEqual([r.changed, r.say, r.directions, r.draft.version, 'n' in r, 'values' in r], [false, 'Two ways to a warmer site.', DIRS, 1, false, false]); assert.deepEqual((await post(ctx, 'design/draft/says', { url: URL, id })).body.says, []);
       assert.equal(calls.length, 1); assert.equal(last(calls[0]).endsWith(`The designer asks:\na warmer, more editorial site\n\n${ASK_DIRECTIONS}`), true); assert.equal(sys(calls[0]).includes('directions'), false, 'the instructions are the same bytes: the paragraph rides in the message');
     } finally { done(); } });
+  // (the review of 10d: directions were read at the first reading only, and the instructions tell the model to ask for declarations
+  // first whenever an idea touches the site's CSS, which a new character of the whole design does)
+  test('directions are read after the second reading too: a model that asks for declarations first, then answers directions; the paragraph says not to ask first', async () => {
+    const host = 'main--dirs2--acme.aem.page'; const url = `https://${host}/`; const served = { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': 'body { color: #111111; background: #ffffff; } h1 { font-size: 40px; }' };
+    const answers = (list) => { const calls = []; return { calls, llm: { messages: { async create(o) { calls.push(o); return { content: [{ type: 'text', text: JSON.stringify(list[calls.length - 1]) }] }; } } } }; };
+    const NEEDS = { needs: [{ property: 'color', where: 'body' }] }; const DIRECTIONS = { say: 'Two ways to a warmer site.', directions: DIRS }; const real = globalThis.fetch;
+    globalThis.fetch = async (u) => { const x = new globalThis.URL(String(u)); return x.hostname === host && x.pathname in served ? new Response(served[x.pathname]) : new Response('', { status: 404 }); };
+    try { await quiet(async () => { const m = answers([NEEDS, DIRECTIONS]); const ctx = makeCtx({ llm: m.llm, seed: { 'blockusage2:acme/dirs2': { at: new Date().toISOString(), usage: {}, where: {}, content: [{ path: '/', title: 'Home' }], pages: 1 } } });
+      await post(ctx, 'design/upload', { url, files: FILES }); const id = (await post(ctx, 'design/draft/new', { url, name: 'Warmer' })).body.draft.id;
+      const r = (await post(ctx, 'design/draft/ask', { url, id, text: 'a warmer, more editorial site', open: true })).body; assert.equal(m.calls.length, 2, 'the declarations were asked for, then the directions came');
+      assert.deepEqual([r.changed, r.say, r.directions, r.draft.version, 'n' in r], [false, 'Two ways to a warmer site.', DIRS, 1, false]); assert.deepEqual((await post(ctx, 'design/draft/says', { url, id })).body.says, [], 'nothing is written for directions');
+      // the same two answers without open: the second reading's directions are not read
+      const n = answers([NEEDS, DIRECTIONS]); const plain = { ...ctx, llm: n.llm }; const p = (await post(plain, 'design/draft/ask', { url, id, text: 'a warmer, more editorial site' })).body; assert.deepEqual([n.calls.length, p.changed, 'directions' in p, p.draft.version], [2, false, false, 1]);
+      // directions beside a change, at the second reading: the change is made, as at the first
+      const b = answers([NEEDS, { say: 'A deeper red.', changes: [{ token: 'color.brand', value: '#a30000' }], directions: DIRS }]); const both = (await post({ ...ctx, llm: b.llm }, 'design/draft/ask', { url, id, text: 'a deeper red', open: true })).body; assert.deepEqual([both.changed, 'directions' in both], [true, false]); });
+    } finally { globalThis.fetch = real; }
+    assert.match(ASK_DIRECTIONS, /do not answer changes, and do not ask for declarations first \(no "needs"\): directions come before any reading of the site's CSS\./); });
+  test('the instructions of a request on a draft are byte for byte as they were, as they are sent', async () => {
+    const { ctx, calls, id, done } = await setup({ say: 'Which red?', changes: [] }); try { await quiet(() => post(ctx, 'design/draft/ask', { url: URL, id, text: 'a deeper red' })); } finally { done(); }
+    const sent = calls[0].system; const text = typeof sent === 'string' ? sent : sent.map((b) => b.text).join(''); assert.equal(text, SYSTEM_ASK);
+    assert.equal(createHash('sha256').update(text).digest('hex'), 'b032c9b6853d2d38dc71beb990d12781f2da6d279060e6440d8106561b9481dc', 'SYSTEM_ASK changed: the directions must not move it (its cached form)'); });
   test('without open the paragraph is not sent and the same answer is a change with nothing in it: no directions, nothing written', async () => {
     for (const open of [undefined, false, 'true', 1]) { const { ctx, calls, id, done } = await setup({ say: 'Two ways to a warmer site.', directions: DIRS });
       try { const r = (await quiet(() => post(ctx, 'design/draft/ask', { url: URL, id, text: 'a warmer, more editorial site', ...(open === undefined ? {} : { open }) }))).body; assert.deepEqual([r.changed, 'directions' in r, r.draft.version], [false, false, 1], JSON.stringify(open));
