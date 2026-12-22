@@ -14553,8 +14553,11 @@ ${FD_CSS}
       const far = sel && NX.panel.open ? nxFrameCard(sel) : null;
       const more = far?.site ? [...cards, far] : cards;
       if (!more.length) return;
-      list.push(...more);
-      list.sort(nxByTime);
+      /* (among the comments by time; the overlay's own cards, which the panel keeps last, stay last) */
+      const last = list.filter((t) => t.own);
+      const timed = [...list.filter((t) => !t.own), ...more].sort(nxByTime);
+      list.length = 0;
+      list.push(...timed, ...last);
     });
     nxOn('card', (t) => (t.run ? nxRunCard(t) : t.site ? nxFarCard(t) : undefined));
     // every draw: the requests that wait, the way forward on a comment's card of a block's board, the rows above the frames
@@ -14674,15 +14677,16 @@ ${FD_CSS}
       const base = window.__slNext.panel;
       window.__slNext.panel = () => {
         const p = base();
-        const at = new Map(S.threads.map((t) => [t.id, t.createdAt]));
+        const order = [...(NX.panel.list?.children || [])].map((el) => el._tid);
+        const place = (c) => (order.includes(c.id) ? order.indexOf(c.id) : order.length);
         for (const c of nxRunCards()) {
           const el = cardNodes.get(c.id)?.el || null;
           const M = nxRunModel(c);
           const open = nxRunIsOpen(c);
-          at.set(c.id, c.createdAt);
           p.cards.push({ id: c.id, tag: open && el ? nxText(el.querySelector('.nx-twin')) : `${M.n || ''}${nxRunTag(M).name}`, n: M.n, open, kind: 'run', buttons: [...(el?.querySelectorAll('.nx-btn:not([hidden])') || [])].map((b) => ({ words: nxText(b), filled: b.classList.contains('fill') })), live: [...(el?.querySelectorAll('.nx-live') || [])].map(nxText), work: nxText(el?.querySelector('.nx-reqs > .nx-work')), requests: [...(el?.querySelectorAll('.nx-req') || [])].map(nxText), line: nxText(el?.querySelector('.nx-fold-line')), count: nxText(el?.querySelector('.nx-fold-count')) });
         }
-        p.cards.sort((a, b) => (Date.parse(at.get(a.id)) || 0) - (Date.parse(at.get(b.id)) || 0));
+        /* (in the order the list draws them) */
+        p.cards.sort((a, b) => place(a) - place(b));
         p.sub = nxText(NX.panel.el?.querySelector('.nx-panel-sub'));
         return p;
       };
