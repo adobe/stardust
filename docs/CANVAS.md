@@ -18,7 +18,8 @@ removes it. The site's board and a block's board are entered and left in place t
 ## Panels
 
 Two panels sit over the canvas, full height, like a design tool's: they never resize it. Both start folded; each stays as the creator
-left it, from canvas to canvas.
+left it, from canvas to canvas. In the new interface ([NEXT.md](NEXT.md)) nothing opens or closes a panel by itself, with one
+exception: the conversation slides in when a request is sent.
 
 - **Blocks**, on the left (its button at the left of the bar, or ⌘\\): the site's blocks, one name each, kept apart by a hairline by
   where they come from: on this page, in the site's library, made in Stardust, and in its design system only (greyed: a canvas needs a
@@ -27,7 +28,13 @@ left it, from canvas to canvas.
   prepared component page each block is its own page.
 - **Properties**, on the right (its button at the right of the bar, or ⌘.): what the block is, how to use it, its variants (one
   picked from here) and, from the block's contract in the site's design system (route `design/contract`), its fields, parts and looks.
-  Comments move to its left while it is open.
+  Comments move to its left while it is open. In the new interface the conversation sits to its left while it is open.
+- **The conversation**, on the right, in the new interface (C, or the Comments button): the cards of this page or block, the same
+  as at full size. Selecting a frame opens the card of the request that made it; that card carries the frame's one action in
+  words, and the frame keeps its icon toolbar. A run is told in its card, while it runs and afterwards: a page's board has no run
+  panel there, and its top bar no button for one. After the address and the state the top bar holds the switch Everything |
+  In progress: on, what is not saved yet and what was saved lately have their names on a band in their state's own colours, and the
+  conversation lists both. Nothing is hidden and nothing is faded.
 
 In the new interface ([NEXT.md](NEXT.md), "the navigator and a block in place") the two panels are these:
 

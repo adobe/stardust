@@ -486,9 +486,12 @@ try {
     await settle(x); if (!request('identify')) fail('identify was not asked independently');
     if (await x.$('.startwrap [data-again]').count()) fail('auth/me alone showed the start card');
     const title = (await who(x)).title; if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
-    if (!/identity unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 4000 }).catch(() => ''))) fail('the auth/me failure toast was not shown');
+    // (E2E_UI=next: the failure is the standing state `who` on the toolbar's line, the server's own sentence its tooltip; it ends when the check answers)
+    if (NEXT) { await waitFor(x.page, () => x.page.evaluate(() => window.__slNext.setup()?.key === 'who'), 'the standing state who'); const s = await x.page.evaluate(() => window.__slNext.setup()); if (s.words !== '⚠ Could not check who is signed in' || !/identity unavailable/i.test(s.tip) || s.button !== 'Try again') fail(`the standing state says ${JSON.stringify(s)}`); }
+    else if (!/identity unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 4000 }).catch(() => ''))) fail('the auth/me failure toast was not shown');
     state.me = 'person'; const before = state.hostReqs.length; await whoPress(x); await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).some((r) => r.route === 'auth/me')), 'the person retry');
     await waitFor(x.page, () => whoOn(x), 'the signed-in person');
+    if (NEXT && await x.page.evaluate(() => !!window.__slNext.setup())) fail('the standing state who stayed after the check answered');
   });
 
   await step('auth me network failure lets startup run and leaves the person unknown', { kind: 'tag', me: 'network' }, async (x) => {
@@ -516,7 +519,7 @@ try {
   await step('auth me 404 clears an earlier check failure before identify finishes', { kind: 'tag', me: [503, 404], hold: identifyHold }, async (x) => {
     await identifyHold.here; await waitFor(x.page, () => whoShown(x), 'the failed person check');
     await whoPress(x); await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the later 404');
-    identifyHold.release(); await identifyHold.done; await settle(x); if (await x.$('.toastwrap .toast').count()) fail('the earlier auth/me failure was shown after the 404');
+    identifyHold.release(); await identifyHold.done; await settle(x); if (NEXT ? await x.page.evaluate(() => !!window.__slNext.setup()) : await x.$('.toastwrap .toast').count()) fail('the earlier auth/me failure was shown after the 404');
   });
 
   await step('without forwarded mode the existing page session is still used', { kind: 'plain' }, async (x) => {

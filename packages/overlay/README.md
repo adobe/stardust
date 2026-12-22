@@ -181,8 +181,12 @@ for a comment that is not on the page, it is a toast.
 
 `kit` is what an add-on may use of the overlay: `api(route, body, method, headers)`, `apiBase`, `assets`, `bridged`, `space`, `mode`,
 `next` (true while the new interface is on: `docs/NEXT.md`),
-`say(threadId, o, ms)`, `note(el, words)` and `line(html, ms)` (what an add-on says, where it belongs: in a comment's card, beside a
-control, on the toolbar's line; with the new interface off each is `toast`),
+`say(threadId, o, ms)`, `note(at, words, o)` and `line(html, ms)` (what an add-on says, where it belongs: in a comment's card, beside a
+control, on the toolbar's line; with the new interface off each is `toast`. `at` is the control's element, or a place by its name:
+`'versions:row'` with `o.version` is that version's row in the versions card, and so is the row's own element; the note stays until
+the control is used again, and no words take it away),
+`saveSays(kind, o)` (what is in a save as the person knows it, the list `says` of a save's plan, `docs/WRITES.md`:
+`saveSays('version', { view })` gives a line for each part changed in a version; an empty list with the new interface off),
 `load(script)` (another script, the same way), `bridge(message)`, `net` (with the extension `{ json, stream }`; in forwarded mode
 `{ fetch, out, json, stream, socket }`; otherwise `null`), `touch()`,
 `state` (threads, views, `off`…), `patches`, `root` (the overlay's shadow root), `host`, `$(selector)`, `esc`, `ago`, `avatar`, `nameOf`,
