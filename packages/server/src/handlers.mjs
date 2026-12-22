@@ -51,7 +51,7 @@ import { measuresRoute, measureSet } from './outcomes.mjs';
 import { rolesOf, EVIDENCE_SYSTEM, SITE_EVIDENCE, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { branchOf as siteBranchOf, versionOf as siteVersionOf, versionOfBefore as siteVersionBefore, variantsFolder, versionPlaceOk, drawnMetaOf } from './site-write.mjs';
-import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf } from './draft.mjs';
+import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf, designName } from './draft.mjs';
 import { pageTypesOf, MAX_TYPE_PAGES } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
@@ -1576,7 +1576,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(body.note), on: sayOn(body.on), say: '', said: saidLines(r.said), values: r.values, hand: true });
         return ok({ ...shown(r.draft), said: r.said, values: r.values, n: r.draft.version }); }
       if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
-      if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
+      if (route === 'design/draft/rename') { const name = designName(body.name); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
       if (route === 'design/draft/remove') { if (!(await drafts.get(site, id))) return err('No such draft.', 404); await drafts.remove(site, id); return ok({ removed: id, drafts: await drafts.list(site) }); }
     } catch (er) { return err(clip(er?.message || er, 300), er?.status || 500); }
     return err('No such route.', 404); }
