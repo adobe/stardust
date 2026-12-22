@@ -11,8 +11,8 @@
  */
 // What the smoke's files share (run.mjs: today's interface; next.mjs: the one being built, docs/NEXT.md): the server each starts for
 // itself, what a page is given before the overlay comes, the listeners that record a problem, and a step.
-import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -52,4 +52,21 @@ export function stepper({ page, problems, steps, out }) { let n = 0;
     try { await fn(); if (problems.length > before) throw new Error(problems.slice(before).join('; ')); steps.push({ label, ok: true, ms: Date.now() - s0 }); }
     catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); throw e; }
     finally { await page.screenshot({ path: path.join(out, `${String(++n).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`) }).catch(() => {}); } };
+}
+
+// The steps each piece of the new interface brings: the files of a folder named NN-<piece>.mjs, in name order, each exporting one
+// function (its default) that is given what a step needs. `only` (NEXT_ONLY) keeps the files whose name holds one of its words, comma
+// separated. A file is loaded when its turn comes, so one that does not load fails as its own step and the others still run
+export async function pieces(dir, only = '') {
+  const want = String(only || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const names = (await readdir(dir).catch(() => [])).filter((f) => /^\d\d-.+\.mjs$/.test(f)).sort();
+  const mine = names.filter((f) => !want.length || want.some((w) => f.includes(w)));
+  return mine.map((f) => ({
+    name: f.replace(/\.mjs$/, ''),
+    run: async (given) => {
+      const mod = await import(pathToFileURL(path.join(dir, f)).href);
+      if (typeof mod.default !== 'function') throw new Error(`${f} exports no function as its default`);
+      return mod.default(given);
+    },
+  }));
 }

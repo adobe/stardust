@@ -12,13 +12,14 @@
 // Stardust smoke test, the interface being built behind a switch (docs/NEXT.md): the overlay on the demo page with the switch on, headless,
 // against a server of its own (test/smoke/server.mjs, the fixed fake model) that allows it (SL_ON=next), on a fresh state. run.mjs is the
 // same for today's interface, on a server that keeps the new one off. Each step of the build adds its checks here.
-//   node test/smoke/next.mjs           every step
+//   node test/smoke/next.mjs           every step: the twelve of this file, then each piece's own (next.d/, its README.md)
+//   NEXT_ONLY=<piece> node …/next.mjs  only the files of next.d/ whose name holds that word (comma separated), without the twelve
 //   --headed                           watch it
 // A screenshot per step in test/smoke/out/next/. It fails on an overlay error, an API error, or a step that never happens.
 import { chromium } from 'playwright';
 import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { mkdir, rm } from 'node:fs/promises';
-import { startApi, before, watch, inHost, stepper } from './harness.mjs';
+import { startApi, before, watch, inHost, stepper, pieces } from './harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out/next');
 const HEADED = process.argv.includes('--headed');
@@ -26,6 +27,7 @@ const HEADED = process.argv.includes('--headed');
 // for a server that keeps it off and knows nobody)
 const PORT = (Number(process.env.SMOKE_PORT) || 4394) + 1; const API = `http://127.0.0.1:${PORT}`; const API_OFF = `http://127.0.0.1:${PORT + 1}`; const API_OUT = `http://127.0.0.1:${PORT + 2}`;
 const T = (s) => s * 1000;
+const ONLY = process.env.NEXT_ONLY || '';
 
 const steps = [];
 async function demo(browser, { off, out }) {
@@ -36,7 +38,9 @@ async function demo(browser, { off, out }) {
   await ctx.addInitScript(() => { (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-next', setup: (kit) => { window.__smokeKit = { next: kit.next }; return {}; } }); });
   const page = await ctx.newPage(); const problems = watch(page, API);
   const $ = inHost(page);
-  const step = stepper({ page, problems, steps, out: OUT });
+  const run = stepper({ page, problems, steps, out: OUT });
+  // (NEXT_ONLY: the twelve steps of this file are passed over; what they define for the pieces' files is still defined)
+  const step = ONLY ? async () => {} : run;
   // the overlay added by its two script tags, as run.mjs's first step does, then the one hook that says it is up
   const up = (p) => p.waitForFunction(() => window.__stardustLive?.ready === true, null, { timeout: T(15) });
   const tags = async (p, api = API) => { await p.addScriptTag({ url: `${api}/capture.js` }); await p.addScriptTag({ url: `${api}/overlay.js` }); await up(p); };
@@ -71,7 +75,10 @@ async function demo(browser, { off, out }) {
       if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) { const g = ground(el); if (g) { read += 1; if (same(rgba(cs.color), g)) out.push(`${name(el)} "${el.textContent.trim().slice(0, 24)}": ${cs.color} on its ground`); } }
       for (const pse of ['::before', '::after']) { const ps = getComputedStyle(el, pse); if (!/^"..*"$|attr\(|counter/.test(ps.content)) continue; const g = rgba(ps.backgroundColor); if (g && g[3] > 0.5) { read += 1; if (same(rgba(ps.color), g)) out.push(`${name(el)}${pse}: ${ps.color} on its ground`); } } }
     return { read, bad: [...new Set(out)] }; };
+  // what a piece's file is given (next.d/README.md); the helpers of step 1 join it below, where they are defined
+  const given = { browser, ctx, page, problems, $, API, API_OFF: off, API_OUT: out, OUT, T, before, watch, up, tags, open, said, on, now, must, tokens, drawn, hue, AMBER, NAVY, WHITE, INK };
   const sweep = async (p, where) => { const got = await p.evaluate(SWEEP); if (got.read < 3) throw new Error(`(d) the sweep read ${got.read} parts with words ${where}`); if (got.bad.length) throw new Error(`(d) words in the colour of their own ground ${where}: ${got.bad.join(' | ')}`); };
+  given.sweep = sweep;
   try {
     await step('open: the switch on', async () => {
       // (a) the switch on: the host and <html> say so, window.__slNext is there, the kit says next, boot has drawn, and the shadow root has
@@ -238,6 +245,7 @@ async function demo(browser, { off, out }) {
     const settled = async (place, what) => { await askAt(place); const s = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const seen = (el) => !!el && el.getClientRects().length > 0;
       return { ask: window.__slNext.ask(), pieces: r.querySelectorAll('.nx-ask').length, askBar: r.querySelectorAll('.xaskbar').length, askCard: r.querySelectorAll('.xchip:not(.ghost)').length, composers: [...r.querySelectorAll('.cards > .card .reply')].filter(seen).length, askTool: seen(r.querySelector('.bar .ask')), most: window.__nxMost }; });
       if (s.ask.at !== place || s.ask.n !== (place ? 1 : 0) || s.pieces !== s.ask.n || s.askBar || s.askCard || s.composers || s.askTool || s.most > 1) throw new Error(`${what}: ${JSON.stringify(s)}`); return s.ask; };
+    Object.assign(given, { ask, askAt, rect, box, near, focused, threads, watchAsks, settled });
     try {
       await step('the ask above the toolbar', async () => {
         await open(page, `${API}/demo`); await watchAsks(); if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
@@ -345,6 +353,8 @@ async function demo(browser, { off, out }) {
       const answered = async (what) => { await askAt('panel'); await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !Object.keys(window.__stardustLive.state.working || {}).length && !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) }).catch(() => { throw new Error(`${what}: the request was not answered`); }); return settled('panel', what); };
       const posted = () => { const posts = []; const onRq = (rq) => { if (rq.method() !== 'POST') return; let b = null; try { b = rq.postDataJSON(); } catch {} posts.push({ route: new URL(rq.url()).pathname.replace(/^\/api\//, ''), text: b?.text || '', threadId: b?.threadId || '', answer: b?.answer || null }); }; page.on('request', onRq); return { posts, off: () => page.off('request', onRq) }; };
 
+      Object.assign(given, { click, choose, answered, posted });
+
       // A question of Stardust's belongs to the place it was asked in. Asked above the toolbar: the ask there has its grey words and
       // takes a typed answer. A part clicked meanwhile has its own grey words, and what is typed there is that part's request; so is
       // what is typed in its card. (act or ask's answers are stood in for: the smoke's server asks no question of its own)
@@ -443,6 +453,23 @@ async function demo(browser, { off, out }) {
           from = posts.length; n0 = await threads(); await page.keyboard.type('bolder'); await page.keyboard.press('Enter'); await answered("a request sent after the Ask menu's choice"); sent(from, 'A new direction for Teaser: bolder', [first, second], n0, await threads());
           await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { off(); } });
     } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
+  }
+  // ---- the pieces' own steps (next.d/, its README.md) ----
+  // each file's steps after the twelve above, in name order, on the same page, context and servers. A file that fails does not stop
+  // the files after it: each opens the page it needs first
+  if (steps.every((s) => s.ok)) {
+    const list = await pieces(path.join(HERE, 'next.d'), ONLY);
+    if (ONLY && !list.length) steps.push({ label: `NEXT_ONLY=${ONLY}: no file of next.d/ has that in its name`, ok: false, ms: 0 });
+    for (const piece of list) {
+      const mine = (label, fn) => run(`${piece.name} · ${label}`, fn);
+      const seen = steps.length;
+      try {
+        await piece.run({ ...given, step: mine });
+      } catch (e) {
+        // (a step that fails has said so itself)
+        if (steps.slice(seen).every((s) => s.ok)) steps.push({ label: `${piece.name} · nothing fails between its steps`, ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] });
+      }
+    }
   }
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });
   await ctx.close();
