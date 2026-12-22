@@ -700,12 +700,17 @@ handle on the part, words typed in place and a dropped picture are each a line o
   field; a dropped picture has no row. The rows carry today's class names where something reads them by name (`.tnf`, `.tns`,
   `.tnc`, `.ein`, `.etok`): ⌘Z in a slider's field (`inTuner`), the handles' lit row, the tests. A card that is built again gives the
   cursor back to the control that had it.
-- Which sliders a card shows, and the hand moves: `nxTunerSets(t)` (its latest set while that set has no change yet, else every set
-  that edits the change the card's answer is about; none while the card shows its part as it was or says its change is off) and
-  `nxTunerSet(t)` (the one the handles, the selection's box and a handle's new slider use).
+- Which sliders a card shows, and the hand moves. `nxTunerLive(t)`: the card's live sets, every set but one whose change is off the
+  page (a set with no change yet is live). A card may hold several: a set made by hand and a request's, two requests'. Where two
+  hold a slider on one property of one part the later one is the page's: the earlier is shadowed (`nxTunerShadowed`) and has no
+  row and no handle. `nxTunerSets(t)` is what the card shows (none while it shows its part as it was); `nxTunerSet(t)` the set the
+  handles are for; `nxTunerSetFor(t, prop)` the set a drag on the selection's box moves. `nxTunerOwner(t, key, eid)` is the set
+  that owns a slider: the one the gesture was made on (a gesture's items keep its entry, `eid`), else the last live set that
+  holds it. `nxHandSetFor(t, el, kind)` is the set that takes words or a picture: the live set that already holds that part's,
+  else the last live set, else a holder entry of its own; never a set whose change is off the page.
 - The card's lines: `nxCardValues(t, e, out)` joins the hand's values into the change's measured lines, one line for each property
-  from its first value to its last; `nxByHand(t)` says what the hand moved (numbers and colours, words, pictures, how many, whether
-  every gesture was on the page) and `nxHandSays` makes the one sentence of the grey line; `nxHandAnswer(t, A)` puts them in the
+  from its first value to its last; `nxByHand(t)` says what the hand moved, in every live set of the card (numbers and colours, words,
+  pictures, how many, whether every gesture was on the page) and `nxHandSays` makes the one sentence of the grey line; `nxHandAnswer(t, A)` puts them in the
   card's answer (a holder entry's own words are not drawn; "Picture replaced" with the two pictures); `nxHandCount(t, reqs)` is the
   folded card's count; `nxHandWord(t)` the tag's words ("words changed"); `nxHandCard(t)` gives a card made by hand its number.
 - The weight's handle: `nxWeightHandle` ("B" after "Aa"; a drag sideways steps the weight by 100 for every 14 px) and
@@ -725,7 +730,11 @@ handle on the part, words typed in place and a dropped picture are each a line o
 | `tnhRowHot` | `if (NEXT) return nxTunerHot(tk, on);` first |
 | `tnhKind` | `if (p === 'font-weight') return NEXT ? 'weight' : null;` |
 | `tnhMake` | `if (kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);` and, where the tracking's chip is put, `+ (NEXT && kind === 'track' ? nxWeightShift(t, e, el) : 0)` |
-| `tnhEntry`, `tnBox`, `tnHandle` | the set is `NEXT ? nxTunerSet(t) : …` (today's choice after the colon, unchanged) |
+| `tnhEntry`, `tnBox`, `tnHandle` | the set is `NEXT ? nxTunerSet(t) : …` (`nxTunerSetFor(t, prop)` in `tnHandle`; today's choice after the colon, unchanged) |
+| `tnOwner` | `(NEXT && nxTunerOwner(t, key, eid)) \|\| <today's answer>`; its callers `tnScrubOff`, `tnSwap` and the undo line's `nxHandStep` pass the item's `eid` |
+| `tnSet`, `tnSwap` | a gesture's item keeps its entry: `...(NEXT ? { eid: e.id } : {})`, carried through an undo |
+| `tnhSync` | a shadowed slider has no handle: `if (tn.off \|\| (NEXT && nxTunerShadowed(t, e, tn))) continue;` |
+| `tnWordsTuner` | the set that takes the words or the picture: `NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t)` |
 | `tnThreadFor` | the entry it adds: `{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }` |
 | `tnWordsTuner`, `tnImageDrop` | each of the eight toasts: `NEXT ? nxHandSay('<kind>', <element>, '<words>') : toast(…)` |
 | `tnKeep` | `...(NEXT ? { learn: true } : {})` in the body of `proposal/tune` |
@@ -737,12 +746,15 @@ handle on the part, words typed in place and a dropped picture are each a line o
 **Stored and sent:** a tuner's `by`; an entry's `kind: 'hand'` (through `thread/add`, which keeps it); `learn: true` in
 `proposal/tune`. Nothing else. Rules under `/* next: by hand */` in `NX_CSS`; none in `NX_PAGE_CSS`.
 
-**Tests:** `test/smoke/next.d/04d-by-hand.mjs`, five steps on pages of their own (`/line-v` to `/line-z`; the fake gives a second
+**Tests:** `test/smoke/next.d/04d-by-hand.mjs`, nine steps on pages of their own (`/line-h` to `/line-l`, `/line-v` to `/line-z`; the fake gives a second
 slider, the weight, for a request that names it): the rows (a label dragged, a value typed, one line for each property, ⌘Z in the
 field, no rows and no handles while Compare is lit, `learn` and `by` as posted); the handles with "B" (its place, its drag, the
 row it lights, the sentence, the folded count); words typed in place (a card with its number, the line, the sentence, the tag,
 the entry of kind `hand`, kept across a reload); a dropped picture (the working tag, the card, the two pictures, the card's work
-line for a second one, one that does not arrive, no toast); and, with the switch off, today's rows, no handle for the weight, a
+line for a second one, one that does not arrive); two requests on one card, then its slider (kept on the set the row is of, taken
+back, there after a reload); a change by hand that a request follows (it stays in the card); words typed twice with a request
+between (one slider, from the page's own words), and words on a part whose change is off (it stays off); two pictures on their way
+at once; and, with the switch off, today's rows, no handle for the weight, a
 tuning kept without `learn`, today's entry and today's toasts.
 
 ### the quick edit (`next-04e-quick-edit`)
