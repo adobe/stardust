@@ -205,7 +205,10 @@ the routes `memory/site*` in `handlers.mjs`, the view "What Stardust remembers" 
   hold for everyone in the scope their words name, and a request against one is still done as asked, naming the rule it breaks.
 - **The view**: "What Stardust remembers" (the menu) shows what is agreed for the site (with Edit, Remove, Make it a rule for a person with
   access), what people with access saved and decided there, and the person's own preferences and things ruled out (Make it the site's, with
-  access). `memory/site` answers the same.
+  access). `memory/site` answers the same. An answer in the conversation reads the same records and the same site items as this view, from the
+  same place. Something agreed for the site that an answer names is a row of this view. A record it names is a row here only when the
+  view lists it (a preference, a thing ruled out, what people with access saved and decided): a person's other records (a comment, a
+  run) are read by the answer and have no row. The answer's label can open the view at a row only for those that have one.
 
 ## Taste
 
@@ -249,6 +252,11 @@ sign-in.
 Preferences unused for long fade too: one stated more than 180 days ago is left out of the brief (its record stays as history). A rule the
 site's `DESIGN.md` already holds, as Stardust reads its design system, counts as merged: the brief leaves it to the design system and the
 view says it is in `DESIGN.md`.
+
+An answer in the conversation reads the same records and the same site items as this view, from the same place. Something agreed for
+the site that an answer names is a row of this view. A record it names is a row here only when the view lists it (a preference, a thing
+ruled out, what people with access saved and decided): a person's other records (a comment, a run) are read by the answer and have no
+row. The answer's label can open the view at a row only for those that have one.
 
 ## Limits
 
