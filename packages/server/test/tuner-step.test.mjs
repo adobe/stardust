@@ -109,6 +109,12 @@ describe('the tuner step: an answer without a change', () => {
   test('the tuned lines move with the set', async () => {
     const th = seedThread(); th.entries[1].tuned = ['Title size 64 → 80 px']; const ctx = makeCtx({ seed: { [THREADS_KEY]: [th] }, llm: stubLlm({ answer: NO_CHANGE, tuners: () => text(tunersJson([LINE])) }) });
     const { t, last } = await reply(ctx, { text: 'Let me tune the line height' }); assert.deepEqual(last.tuned, ['Title size 64 → 80 px']); assert.ok(!('tuned' in t.entries.find((e) => e.id === 'e_star1'))); });
+  test('a set that moves holds 24 at most: the earlier ones first, then the new ones that fit', async () => {
+    const th = seedThread(); th.entries[1].tuners = Array.from({ length: 21 }, (_, i) => ({ ...TUNERS()[0], selector: `.ev-hero .p${i}`, by: 'card' }));
+    const more = ['line-height', 'letter-spacing', 'gap', 'opacity', 'font-weight'].map((property) => ({ ...LINE, property }));
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [th] }, llm: stubLlm({ answer: NO_CHANGE, tuners: () => text(tunersJson(more)) }) }); const { last } = await reply(ctx, { text: 'Let me tune the rest' });
+    assert.equal(last.tuners.length, 24); assert.deepEqual(last.tuners.slice(0, 21).map((x) => x.selector), th.entries[1].tuners.map((x) => x.selector)); assert.equal(last.tuners[0].by, 'card', 'as it was kept');
+    assert.deepEqual(last.tuners.slice(21).map((x) => x.property), ['line-height', 'letter-spacing', 'gap']); });
   test('the call is told no change was made', async () => { const llm = stubLlm({ answer: NO_CHANGE, tuners: () => text(tunersJson([LINE])) }); await reply(withSet(llm), { text: 'Let me tune the line height' }); assert.match(llm.calls.tunerRequest.messages[0].content, /No change was made/); });
   test('no earlier set: the answer starts one', async () => { const { last } = await reply(fresh(stubLlm({ answer: NO_CHANGE, tuners: () => text(tunersJson([LINE])) })), { text: 'Let me tune the line height' }); assert.deepEqual(last.tuners.map((x) => x.property), ['line-height']); assert.ok(!('tunes' in last)); });
   test('a failure leaves the earlier set where it was', async () => { const { t, last } = await reply(withSet(stubLlm({ answer: NO_CHANGE, tuners: () => text('?') })), { text: 'Let me tune the line height' }); assert.equal(last.tunote, FAILED); assert.ok(!('tuners' in last)); assert.deepEqual(t.entries.find((e) => e.id === 'e_star1').tuners, TUNERS()); });

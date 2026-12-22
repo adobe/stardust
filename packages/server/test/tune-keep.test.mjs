@@ -41,10 +41,28 @@ describe('proposal/tune', () => {
   test('without ops only the tuner set is kept', async () => {
     const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ ops: undefined })); assert.equal(r.status, 200);
     const e = star(await stored(ctx)); assert.deepEqual(e.proposal.ops, MODEL_OPS()); assert.equal(e.proposal.base, undefined); assert.equal(e.tuners[0].value, 80); });
-  test('the tuner set goes through tunerList: 12 at most, bad ones out', async () => {
-    const ctx = seeded(); const props = ['font-size', 'line-height', 'letter-spacing', 'gap', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'width', 'max-width', 'height', 'opacity', 'font-weight', 'border-radius'];
-    await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ selector: 'h1', property: 'transform' }, { selector: 'h1 { }', property: 'gap' }, ...props.map((property) => ({ selector: 'h1', property }))] }));
-    const e = star(await stored(ctx)); assert.equal(e.tuners.length, 12); assert.equal(e.tuners[0].property, 'font-size'); });
+  const PROPS = ['font-size', 'line-height', 'letter-spacing', 'gap', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'width', 'max-width', 'height', 'opacity', 'font-weight', 'border-radius'];
+  const setOf = (k) => Array.from({ length: k }, (_, i) => ({ selector: i < PROPS.length ? 'h1' : 'h2', property: PROPS[i % PROPS.length] })); // k different tuners (k up to 28)
+  test('the tuner set goes through tunerList: 24 at most, bad ones out', async () => {
+    const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ selector: 'h1', property: 'transform' }, { selector: 'h1 { }', property: 'gap' }, ...setOf(28)] }));
+    const e = star(await stored(ctx)); assert.equal(e.tuners.length, 24); assert.equal(e.tuners[0].property, 'font-size'); });
+  test('a set of 14, which was cut at 12 before, is kept whole', async () => { const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuners: setOf(14) })); assert.equal(star(await stored(ctx)).tuners.length, 14); });
+  test('a set of 24 is kept whole; of a set of 25 the 25th is dropped', async () => {
+    const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuners: setOf(24) })); assert.equal(star(await stored(ctx)).tuners.length, 24);
+    const r = await post(ctx, 'proposal/tune', tuneBody({ tuners: setOf(25) })); assert.equal(r.status, 200); const e = star(await stored(ctx)); assert.equal(e.tuners.length, 24);
+    assert.deepEqual([e.tuners[23].selector, e.tuners[23].property], ['h2', PROPS[9]]); assert.ok(!e.tuners.some((x) => x.selector === 'h2' && x.property === PROPS[10]), 'the 25th'); });
+  test('by (where the hand last moved a tuner) is kept as page or card, and left out otherwise', async () => {
+    const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ ...TUNERS()[0], value: 80, by: 'page' }, { selector: 'h1', property: 'gap', by: 'card' }, { selector: 'h1', property: 'opacity', by: 'elsewhere' }, { selector: 'h1', property: 'width' }] }));
+    assert.equal(r.status, 200); assert.deepEqual(star(await stored(ctx)).tuners.map((x) => x.by), ['page', 'card', undefined, undefined]); assert.equal(r.body.entry.tuners[0].by, 'page'); });
+  test('without learn nothing is written but the thread (no taste signal)', async () => {
+    for (const learn of [undefined, false, 'true', 1, 'yes', {}]) { const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ ...TUNERS()[0], value: 80, from: 64 }], ...(learn === undefined ? {} : { learn }) }));
+      assert.equal(r.status, 200); assert.deepEqual(ctx.store.puts.filter((k) => !k.startsWith('siteguard:')), [THREADS_KEY], JSON.stringify(learn)); assert.deepEqual(await ctx.store.list('taste:'), []); } });
+  test('with learn: true the person\'s taste is written beside the thread', async () => { const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ ...TUNERS()[0], value: 80, from: 64 }], learn: true }));
+    assert.equal(r.status, 200); const keys = await ctx.store.list('taste:'); assert.equal(keys.length, 1); const { signals } = await ctx.store.get(keys[0]); assert.deepEqual(signals.map((x) => [x.id, x.trait, x.source, x.page]), [['edit:e_star1:type:larger', 'type:larger', 'edit', PID]]); });
+  test('with learn: true the answer and the stored thread are what they are without it', async () => {
+    const a = seeded(), b = seeded(); const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'updatedAt' ? undefined : v)));
+    const ra = await post(a, 'proposal/tune', tuneBody()); const rb = await post(b, 'proposal/tune', tuneBody({ learn: true })); assert.equal(rb.status, 200);
+    assert.deepEqual(strip(rb.body), strip(ra.body)); assert.deepEqual(strip(await stored(b)), strip(await stored(a))); assert.ok(!('learn' in star(await stored(b)))); });
   test('tuned lines: 12 at most, 120 characters each', async () => {
     const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuned: Array.from({ length: 20 }, () => 'x'.repeat(300)) })); const e = star(await stored(ctx)); assert.equal(e.tuned.length, 12); assert.equal(e.tuned[0].length, 120); });
 
@@ -70,6 +88,22 @@ describe('proposal/tune', () => {
       const t = seedThread({ tuners: false }); t.entries.push({ id: 'e_star2', author: 'stardust', text: 'Tune the size below.', at: '2026-11-10T10:01:00.000Z', tuners: TUNERS(), tunes: 'p_seed1' });
       const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const r = await post(ctx, 'proposal/tune', tuneBody({ entryId: 'e_star2' })); assert.equal(r.status, 200);
       const [th] = await stored(ctx); assert.deepEqual(star([th]).proposal.ops, [TUNED_STYLE, MODEL_OPS()[1], MODEL_OPS()[2]]); assert.deepEqual(star([th]).proposal.base, MODEL_OPS()); assert.ok(!th.entries[2].proposal); assert.equal(th.entries[2].tuners[0].value, 80); });
+  });
+
+  // the new interface marks the entry that holds a set made by hand (thread/add keeps the kind it is given); the server reads it as any answer
+  describe('an entry of kind hand', () => {
+    const hand = () => { const t = seedThread({ proposal: false, tuners: false }); t.entries = [{ id: 'e_hand1', author: 'stardust', kind: 'hand', text: 'Edited on the page.', at: '2026-11-10T10:00:00.000Z' }]; return makeCtx({ seed: { [THREADS_KEY]: [t] } }); };
+    const body = (more = {}) => tuneBody({ entryId: 'e_hand1', tuners: [{ ...TUNERS()[0], value: 80, by: 'page' }], ops: [TUNED_STYLE], proposalId: 'ptk3x9a2', ...more });
+    test('takes a set: the set and its pt… change are stored, and the kind stays', async () => {
+      const ctx = hand(); const r = await post(ctx, 'proposal/tune', body()); assert.equal(r.status, 200); const [t] = await stored(ctx); assert.equal(t.entries.length, 1, 'never a new entry'); const e = t.entries[0];
+      assert.equal(e.kind, 'hand'); assert.equal(e.text, 'Edited on the page.'); assert.deepEqual(e.tuners, [{ ...TUNERS()[0], why: '', value: 80, by: 'page' }]); assert.deepEqual(e.tuned, ['Title size 64 → 80 px']);
+      assert.deepEqual(e.proposal, { id: 'ptk3x9a2', ops: [TUNED_STYLE], base: [], note: 'Tuned by hand · tuned', kind: 'tuned', shown: true, tuned: true }); assert.deepEqual(r.body.entry, e); });
+    test('words typed on the page and a picture dropped, with by', async () => {
+      const ctx = hand(); const r = await post(ctx, 'proposal/tune', body({ tuners: [{ kind: 'text', selector: '.ev-hero h1', value: 'New words', from: 'Old words', by: 'page' }, { kind: 'image', selector: '.ev-hero img', value: './media_2.jpg', from: './media_1.jpg', by: 'page' }], ops: [{ op: 'content', target: '.ev-hero h1', html: 'New words' }, { op: 'attr', target: '.ev-hero img', set: { src: './media_2.jpg' } }] }));
+      assert.equal(r.status, 200, JSON.stringify(r.body)); const e = (await stored(ctx))[0].entries[0]; assert.deepEqual(e.tuners.map((x) => [x.kind, x.by]), [['text', 'page'], ['image', 'page']]); assert.equal(e.proposal.kind, 'tuned'); });
+    test('the next keep edits the same change, and a set of 24 fits', async () => {
+      const ctx = hand(); await post(ctx, 'proposal/tune', body()); const r = await post(ctx, 'proposal/tune', body({ tuners: setOf(25), proposalId: 'ptother99' })); assert.equal(r.status, 200);
+      const e = (await stored(ctx))[0].entries[0]; assert.equal(e.proposal.id, 'ptk3x9a2'); assert.equal(e.tuners.length, 24); assert.equal(e.kind, 'hand'); });
   });
 
   describe('which entry', () => {
