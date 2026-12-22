@@ -2337,10 +2337,14 @@ once: a tool renamed or a selection changed inside the press does nothing, and t
 one call. Today's hook `window.__slSystem.migrate(path)` goes through `nxMigrate` with the switch on: called by a script it
 redraws nothing and the design's card is shown; with the switch off it is as it was.
 
-**What the press test cannot hold.** Stardust's shadow root is open and the page's scripts run beside it. A script that moves or
-restyles the real control so that it lies under the pointer before the person presses, one that moves the focus onto it before
-the person's key, and one that rewrites the control or the selection before the press starts (a listener of the page's that
-runs before Stardust's) still get the press. A script that can rewrite the page's document is outside what the test promises.
+**What the press test holds, and what it does not.** It holds: no code, no other piece and no stray click presses a control,
+and a person's press on something else is not a press on it. It does not hold three presses that do start on the control
+(Stardust's shadow root is open and the page's scripts run beside it). The focus put on the control before the person's key: a
+person types in a field of the page, a script puts the focus on the control between two keys, and the next space or Enter
+presses it; nothing in the press says who put the focus there (Stardust's own redraws put it back by code, and so does a
+screen reader). The control moved or restyled so that it lies under the pointer before the person presses. The control, or
+the selection it acts on, rewritten by a listener of the page's that runs before Stardust's. It is not a wall against a
+page's script, which can ask the server itself through the add-ons' kit.
 The other pieces' tests of a press (`nxOwnPress` in the navigator's section, `nxSsOwn` in the site's signals', one in the
 signals on boards) are their own until the last join; this one is meant to take their place.
 
