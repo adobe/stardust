@@ -13497,7 +13497,8 @@ ${FD_CSS}
     const label = String(x.label || property.replace(/-/g, ' ')).slice(0, 40);
     const why = String(x.why || '').slice(0, 160);
     if (color) return { label, selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why, value: null, from: null };
-    return { label, selector, property, unit: String(x.unit || '').slice(0, 4), min, max, step, why, value: null, from: null };
+    const unit = ['px', '%', 'rem', 'em', 's', 'ms', ''].includes(String(x.unit ?? '')) ? String(x.unit ?? '') : 'px';
+    return { label, selector, property, unit, min, max, step, why, value: null, from: null };
   }
   // A slider's selector is held to the part: it must match something in the part, and nothing outside it (the part's markup is what
   // the server read, and a page can talk a model into `body`). At a wider reach what it matches outside the part must be in another
@@ -13545,6 +13546,14 @@ ${FD_CSS}
     }
     return out;
   }
+  // what the server said when it refused the call, as a sentence for the card (the passcode in today's words); none for a call
+  // that did not reach it or an answer with no words: the card then says the quick edit did not answer
+  function nxQuickRefused(r) {
+    if (!r || r.thrown || typeof r.error !== 'string') return '';
+    const said = r.error.trim();
+    if (said === 'passcode') return 'Live changes need the passcode.';
+    return /\s/.test(said) && !/^HTTP \d+$/.test(said) ? said.slice(0, 200) : '';
+  }
   // the call is over, or is no longer waited for: the card's live line ends
   function nxQuickQuiet(t) {
     if (NX.live[t.id]?.text === NX_QUICK_WORK) nxTell(t, { work: '' });
@@ -13586,7 +13595,7 @@ ${FD_CSS}
     try {
       r = await api('tune/offer', { part: nxPart(t).full, selector: t.selector, html, css, ...(rc.level !== 'element' ? { reach: rc } : {}) });
     } catch (err) {
-      r = { error: String(err?.message || err) };
+      r = { error: String(err?.message || err), thrown: true };
     }
     if (forwardedOut) return null;
     /* (stopped, or its card is gone: the answer is not looked at) */
@@ -13597,7 +13606,7 @@ ${FD_CSS}
       t.entries = t.entries.filter((x) => x !== e);
       NX.quick.of.delete(t);
       track('quick', { what: 'failed' });
-      nxTell(t, NX_QUICK_LOST);
+      nxTell(t, nxQuickRefused(r) || NX_QUICK_LOST);
       return t;
     }
     e.tuners = nxQuickFill(t, r.tuners);
@@ -13618,7 +13627,8 @@ ${FD_CSS}
     render();
     return true;
   }
-  // a request was sent on the comment: a set nobody moved does not outlive it (the request's answer brings its own sliders)
+  // a request was sent on the comment, or is asked a question first: a set nobody moved does not outlive it (the request's answer
+  // brings its own sliders, and a card with a question waiting holds the question and the words, nothing to move)
   function nxQuickDrop(t) {
     const e = NX.quick.of.get(t);
     if (!e || e.proposal || e.keeping || e.kept) return;
@@ -13636,9 +13646,17 @@ ${FD_CSS}
     if (e.keeping || e.kept) return;
     e.keeping = true;
     const old = t.id;
-    if (NX.said[old]?.text === NX_QUICK_LOST) delete NX.said[old];
+    if (NX.said[old]?.text === NX_QUICK_LOST || /^Not kept: /.test(NX.said[old]?.text || '')) delete NX.said[old];
     try {
-      if (!(await saveDraft(t))) return;
+      const failed = NX.fail[old];
+      if (!(await saveDraft(t))) {
+        /* (saveDraft says a save that did not go as a request that failed: here no request was made, and the page is changed) */
+        const F = NX.fail[t.id];
+        if (forwardedOut || !F || F === failed) return;
+        delete NX.fail[t.id];
+        nxTell(t, { note: String(F.why || 'the card could not be saved'), lead: 'Not kept', under: 'sliders' });
+        return;
+      }
       if (forwardedOut) return;
       if (t.id !== old) nxLineRekey(old, t.id);
       if (!t.entries.includes(e)) t.entries.push(e);
@@ -13654,6 +13672,13 @@ ${FD_CSS}
         nxTell(t, { note: r?.error || 'the card could not be saved', lead: 'Not kept', under: 'sliders' }, 4000);
         return;
       }
+      /* (a gesture still held on a row of the card: the set moves once it ends, or the row would lose its set under the hand) */
+      for (let i = 0; i < 400 && TN[t.id]?.scrub; i += 1) {
+        await new Promise((ok) => {
+          setTimeout(ok, 50);
+        });
+      }
+      if (forwardedOut || !S.threads.includes(t)) return;
       holder.tuners = e.tuners;
       if (e.proposal) holder.proposal = e.proposal;
       /* (a gesture's items keep the entry they were made on, 4d's nxTunerOwner: they follow the set to its stored entry) */
@@ -13780,6 +13805,7 @@ ${FD_CSS}
     nxOn('ask:drawn', nxQuickAsk);
     nxOn('drawn', nxQuickMarks);
     nxOn('reply:sent', (t) => nxQuickDrop(t));
+    nxOn('reply:asked', (t) => nxQuickDrop(t));
     // for tests: where the quick edit is, for a comment (the open one when none is named)
     window.__slNext.quick = (tid) => nxQuickState(S.threads.find((x) => x.id === (tid || S.open)) || null);
   }
