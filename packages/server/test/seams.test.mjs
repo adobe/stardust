@@ -91,6 +91,18 @@ test('the new interface is off unless SL_ON names it', async () => {
   assert.deepEqual([...(await call(handle, makeCtx({ env: { SL_ON: 'gallery, next ,split' } }), 'identify')).body.off].sort(), ['eds', 'express', 'figma']);
 });
 
+test("identify's refusal of someone signed out also says what the server keeps off; no other route's does", async () => {
+  const h = createHandler({ auth: { config: { required: true }, user: async () => null } });
+  const r = await call(h, makeCtx(), 'identify'); assert.equal(r.status, 401); assert.equal(r.body.error, 'Sign in to use Stardust.');
+  assert.deepEqual([...r.body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'next', 'split']);
+  assert.deepEqual([...(await call(h, makeCtx({ env: { SL_ON: 'next', SL_OFF: 'versions' } }), 'identify')).body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'split', 'versions']);
+  const t = await call(h, makeCtx(), 'threads', { selector: 'h1' }); assert.equal(t.status, 401); assert.deepEqual(Object.keys(t.body), ['error']);
+  // an auth that answers with a refusal of its own (an ended session): the same list beside its words and its status
+  const ended = createHandler({ auth: { config: { required: true }, user: async () => ({ error: 'Sign in again.', status: 403 }) } });
+  const e = await call(ended, makeCtx(), 'identify'); assert.equal(e.status, 403); assert.equal(e.body.error, 'Sign in again.'); assert.ok(e.body.off.includes('next'));
+  assert.deepEqual(Object.keys((await call(ended, makeCtx(), 'reset')).body), ['error']);
+});
+
 describe('providers', () => {
   const fake = () => { const sent = []; const api = { create: async (r) => { sent.push(r); return r; }, stream: (r) => { sent.push(r); return r; } }; return { sent, c: { messages: api, beta: { messages: api } } }; };
   test('the Claude API: a -fast id is the model in fast mode; refusals fall back server-side', async () => {
