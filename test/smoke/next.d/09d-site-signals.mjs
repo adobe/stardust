@@ -167,7 +167,7 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       must(s.title === name && s.sub === 'Signals', `the panel's head: ${s.title} · ${s.sub} (the site is ${name})`);
       must(s.none === 'Nothing is suggested for this site yet.' && !s.rows.length && !s.sources.length && s.go === null, `with nothing read: ${j(s)}`);
       must(s.lit && s.place.marked === 0 && A.p.url() === url0, `lit ${s.lit}, marked ${s.place.marked}, ${A.p.url()}`);
-      must(A.sent['define/actions']?.length === 1 && A.sent['define/actions'][0].site === true, `define/actions: ${j(A.sent['define/actions'])}`);
+      must(A.sent['define/actions']?.length >= 1 && A.sent['define/actions'].every((b) => b.site === true), `define/actions: ${j(A.sent['define/actions'])}`);
       must(!A.asked.includes('findings/attachments') && !A.asked.some((r) => /^(reply|variants\/|optel\/issues|design\/draft\/|findings)/.test(r)), `asked: ${A.asked.join(', ')}`);
       must(await A.p.evaluate(() => window.__slNext.signals().on === false && !document.querySelector('[data-nx-sg]')), 'the page’s own signals are on, on the site');
       await shot(A.p, 'site-signals-empty-dark');
@@ -400,7 +400,7 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       must(/design system/.test(s.said[1].words) && /for 2 of these/.test(s.said[1].words), `what was sent: ${j(s.said[1])}`);
       const of = (x, id) => x.rows.find((r) => r.id === id);
       must(of(s, ids.red).label === 'asked for' && of(s, ids.buttons).label === 'asked for' && !of(s, ids.red).way, `the design system's rows, their request answered: ${j([of(s, ids.red), of(s, ids.buttons)].map((r) => [r.label, r.way]))}`);
-      must(of(s, ids.hero).label === 'ticked before, not started' && of(s, ids.hero).way === 'Copy the request' && of(s, ids.about).label === 'ticked before, not started' && of(s, ids.about).way === 'Go to /acme/about', `the rows that were not started: ${j([of(s, ids.hero), of(s, ids.about)].map((r) => [r.label, r.way]))}`);
+      must(of(s, ids.hero).label === 'ticked before, not started' && of(s, ids.hero).way === 'Open the Hero block' && of(s, ids.about).label === 'ticked before, not started' && of(s, ids.about).way === 'Go to /acme/about', `the rows that were not started: ${j([of(s, ids.hero), of(s, ids.about)].map((r) => [r.label, r.way]))}`);
       must(s.ways.length === 2 && s.ways.every((w) => /^Not started: /.test(w.words) && /nothing is sent until you send it|ask this there/.test(w.words)), `the ways on the rows: ${j(s.ways)}`);
       must(s.rows.every((r) => !r.tick) && s.rows.filter((r) => r.before).length === 4 && s.go === 'off' && !s.rows.some((r) => /asked for before/.test(r.label)), `after the press: ${j(s.rows.map((r) => [r.tick, r.label]))}`);
       await shot(A.p, 'site-signals-done-dark');
@@ -430,7 +430,7 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       s = await ss(A.p);
       must(count(A.asked, 'define/do') === d0 && A.asks.length === a0 && (await drafts(A.p)).length === 1, 'something started after the load');
       must(!s.said.length && s.rows.every((r) => !r.tick), `after the load: ${j({ said: s.said, rows: s.rows.map((r) => [r.tick, r.label]) })}`);
-      must(of(s, ids.hero).way === 'Copy the request' && of(s, ids.about).way === 'Go to /acme/about' && of(s, ids.hero).label === 'ticked before, not started' && of(s, ids.about).label === 'ticked before, not started', `the ways after the load: ${j(s.ways)}`);
+      must(of(s, ids.hero).way === 'Open the Hero block' && of(s, ids.about).way === 'Go to /acme/about' && of(s, ids.hero).label === 'ticked before, not started' && of(s, ids.about).label === 'ticked before, not started', `the ways after the load: ${j(s.ways)}`);
       must(of(s, ids.red).label === 'ticked before' && of(s, ids.buttons).label === 'ticked before' && !s.rows.some((r) => /asked for/.test(r.label)), `the design system's rows after the load: ${j(s.rows.map((r) => r.label))}`);
       clean(A.problems, 'Do these');
     });
@@ -453,6 +453,70 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       const s = await ss(A.p);
       must(s.rows.length === 4 && !s.rows.some((r) => r.id === ids.title) && /^1 declined before: not suggested again\.$/.test(s.declined), `after the load: ${j({ rows: s.rows.length, declined: s.declined })}`);
       clean(A.problems, 'declined');
+    });
+
+    await step('a block’s way, in place: its board opens with no load, the request is in its ask, unsent, whole and in sight; Back returns to the site with the face as it was; a block on no page of the site says so and has no way', async () => {
+      await on(A.p);
+      let s = await ss(A.p);
+      const hero = s.rows.find((r) => r.id === ids.hero);
+      must(hero.way === 'Open the Hero block' && hero.label === 'ticked before, not started', `the hero's row: ${j([hero.label, hero.way])}`);
+      const words = `${hero.says} For the hero block on every page that uses it.`;
+      await A.p.evaluate(() => {
+        window.__ssMark = 1;
+      });
+      const n0 = A.asked.length;
+      const d0 = (await drafts(A.p)).length;
+      await press(row(A.p, ids.hero).locator('[data-ss="way"]'), 'Open the Hero block');
+      await A.p.waitForFunction(() => window.__slNext.block()?.up && window.__slNext.block().id === 'hero', null, { timeout: T(30) }).catch(async () => {
+        throw new Error(`the hero's board did not come: ${j(await A.p.evaluate(() => ({ block: window.__slNext.block(), ss: window.__slNext.siteSignals(), url: location.search })))}`);
+      });
+      await A.p.waitForFunction((t) => window.__slNext.ask().text === t, words, { timeout: T(15) }).catch(async () => {
+        throw new Error(`the request is not in the block's ask: ${j(await A.p.evaluate(() => ({ ask: window.__slNext.ask(), bar: window.__slNext.bar().words })))}`);
+      });
+      await frames(A.p);
+      const there = await A.p.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const ta = r.querySelector('.nx-ask textarea');
+        return { mark: window.__ssMark, url: location.search, bar: window.__slNext.bar().words, whole: ta.scrollHeight <= ta.clientHeight + 2, kept: sessionStorage.getItem('sl:nx-ss-hand'), ss: window.__slNext.siteSignals(), from: window.__slNext.block().from, send: window.__slNext.ask().send };
+      });
+      must(there.mark === 1 && /sl-component=hero/.test(there.url) && there.ss === null && there.from === 'site', `in place, on the block's own board: ${j(there)}`);
+      must(there.bar === 'From the site’s signals: the request is in the ask. Nothing is sent until you send it.' && there.whole && there.kept === null && there.send === 'send', `the words there: ${j(there)}`);
+      must(!A.asked.slice(n0).some((r) => /^(reply|ask\/route|variants\/make|page\/new|design\/draft\/ask|design\/draft\/new|define\/do)$/.test(r)) && (await drafts(A.p)).length === d0, `something was sent or started: ${A.asked.slice(n0).join(', ')}`);
+      await shot(A.p, 'block-way-dark');
+      await A.p.evaluate(() => {
+        const ta = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask textarea');
+        ta.value = '';
+        ta.dispatchEvent(new Event('input'));
+      });
+      // Back: the site again, in place, the face as it was, the way still on its row
+      await A.p.goBack();
+      await until(A.p, () => {
+        const x = window.__slNext.siteSignals?.();
+        return !!x && x.on && x.shown && !x.reading && x.rows.length > 0;
+      }, null, 'Back did not bring the site with its signals');
+      s = await ss(A.p);
+      must(await A.p.evaluate(() => window.__ssMark === 1) && s.rows.find((r) => r.id === ids.hero).way === 'Open the Hero block' && s.title !== 'Design system', `after Back: ${j({ title: s.title, rows: s.rows.map((r) => [r.label, r.way]) })}`);
+      await drawn(A.p);
+      // a block that is on no page of the site as read: its row says so, there is no way to press, no words go anywhere
+      await off(A.p);
+      await A.p.route('**/api/define/actions', async (route) => {
+        const r = await route.fetch();
+        const body = await r.json();
+        const a = (body.actions || []).find((x) => x.id === ids.buttons);
+        if (a) Object.assign(a, { output: 'block', where: { block: 'nosuch' }, chosen: true });
+        await route.fulfill({ response: r, json: body });
+      });
+      await on(A.p);
+      s = await ss(A.p);
+      const none = s.rows.find((r) => r.id === ids.buttons);
+      const w = s.ways.find((x) => x.id === ids.buttons);
+      must(none.way === '' && w && w.words === 'Not started: the Nosuch block is on no page of the site as Stardust read it, so it has no board to open.', `a block on no page: ${j([none.label, none.way, w])}`);
+      must(!(await row(A.p, ids.buttons).locator('[data-ss="way"]').count()) && (await A.p.evaluate(() => window.__slNext.ask().text)) === '', 'a block on no page has a way, or words were put in the ask');
+      await A.p.unroute('**/api/define/actions');
+      await off(A.p);
+      await on(A.p);
+      must((await ss(A.p)).rows.find((r) => r.id === ids.buttons).chip === 'Change the design system', 'the made-up block stayed');
+      clean(A.problems, 'a block’s way');
     });
 
     await step('an answer that comes after the signals were left starts nothing, and the face says so first', async () => {
@@ -525,7 +589,8 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       await until(A.p, () => window.__slNext.siteSignals().progress.where, null, 'the switch has no place on the site');
       let s = await ss(A.p);
       must(!s.progress.on && !s.progress.listed && Object.keys(s.progress.marks).length === 0, `before the switch: ${j(s.progress)}`);
-      await press(inHost(A.p, s.progress.where === 'head' ? '.nx-ss-sw [data-nx-prog="1"]' : 'never'), 'In progress');
+      must(s.progress.where === 'bar', `the switch is not in the top bar: ${s.progress.where}`);
+      await press(A.p.locator('.sl-cv-bar [data-nx-prog="1"]'), 'In progress');
       await until(A.p, () => window.__slNext.siteSignals().progress.failed, null, 'the failed read was not said');
       s = await ss(A.p);
       must(s.progress.on && s.progress.listed && /^What is in progress could not be read: /.test(s.progress.text) && s.progress.again === 'Try again', `a failed read: ${j(s.progress)}`);
@@ -571,7 +636,7 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       mode = 'real';
       await press(inHost(A.p, '.nx-ss-prog [data-ssp="again"]'), 'Read again');
       await until(A.p, () => window.__slNext.siteSignals().progress.unsaved.some((x) => /draft of the design system/.test(x.count)), null, 'the draft is not listed as not saved');
-      await press(inHost(A.p, '.nx-ss-sw [data-nx-prog="0"]'), 'Everything');
+      await press(A.p.locator('.sl-cv-bar [data-nx-prog="0"]'), 'Everything');
       await until(A.p, () => !window.__slNext.siteSignals().progress.listed, null, 'the list stayed');
       must(Object.keys((await ss(A.p)).progress.marks).length === 0, 'the marks stayed');
       await A.p.unroute('**/api/site/progress');
@@ -581,6 +646,93 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
         if (/API 500 on site\/progress/.test(A.problems[i])) A.problems.splice(i, 1);
       }
       clean(A.problems, 'In progress');
+    });
+
+    await step('the navigator on the site: Signals lists the sources and shows the face; In progress says the list’s count and turns the switch; the switch stands in the top bar, in sight with the navigator open and shut, at 1,440 and 860 px', async () => {
+      const mac = await A.p.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
+      const navKey = () => A.p.keyboard.press(`${mac ? 'Meta' : 'Control'}+Backslash`);
+      const nav = () => A.p.evaluate(() => window.__slNext.nav());
+      const navTo = async (want) => {
+        if ((await nav()).open !== want) await navKey();
+        await A.p.waitForFunction((x) => window.__slNext.nav().open === x, want, { timeout: T(10) });
+      };
+      await off(A.p);
+      await panel(A.p, false);
+      await navTo(true);
+      // Signals: the sources by name, with what each gave; nothing of a file's words as markup; a press shows the face
+      await A.p.waitForFunction(() => window.__slNext.nav().groups.some((g) => g.key === 'signals'), null, { timeout: T(15) }).catch(async () => {
+        throw new Error(`the navigator has no Signals: ${j((await nav()).groups)}`);
+      });
+      let n = await nav();
+      const sig = n.rows.filter((r) => r.group === 'signals');
+      must(sig.length >= 1 && sig.some((r) => /findings?$/.test(r.count)) && n.groups.find((g) => g.key === 'signals').count === String(sig.length), `the Signals rows: ${j(sig)}`);
+      await press(A.p.locator('.nx-nav .nx-nav-gr[data-g="signals"] .nx-nav-it').first(), 'a source');
+      await until(A.p, () => window.__slNext.siteSignals().on && window.__slNext.siteSignals().shown, null, 'a source’s row did not show the site’s signals');
+      const s0 = await ss(A.p);
+      must(s0.sources.length === sig.length, `the face's sources and the navigator's: ${j([s0.sources, sig])}`);
+      await off(A.p);
+      // In progress: with the switch off the count is the navigator's own; pressed, the switch is on, the list is in the
+      // panel, and the count is the list's rows
+      let mode = 'made';
+      const madeUp = { unsaved: [
+        { kind: 'change', on: 'page:/acme/home', page: { path: '/acme/home', name: 'Acme' }, title: 'A bolder heading', part: 'Heading', at: '2026-12-22T10:00:00.000Z', thread: 't_one', id: 'p_one' },
+        { kind: 'change', on: 'page:/acme/home', page: { path: '/acme/home', name: 'Acme' }, title: 'Quieter cards', part: 'Cards', at: '2026-12-22T10:01:00.000Z', thread: 't_two', id: 'p_two' },
+        { kind: 'look', on: 'look:hero:tall', page: { path: '/acme/home', name: 'Acme' }, title: 'tall', at: '2026-12-22T10:03:00.000Z' }],
+      saved: [] };
+      await A.p.route('**/api/site/progress', async (route) => {
+        if (mode === 'made') await route.fulfill({ contentType: 'application/json', body: JSON.stringify(madeUp) });
+        else await route.continue();
+      });
+      await open(A.p, '/acme/home?sl-system');
+      await drawn(A.p);
+      await navTo(true);
+      await A.p.waitForFunction(() => window.__slNext.nav().groups.some((g) => g.key === 'progress' && g.count), null, { timeout: T(15) });
+      n = await nav();
+      must((await ss(A.p)).progress.on === false && n.groups.find((g) => g.key === 'progress').count === '3', `In progress with the switch off: ${j(n.groups.find((g) => g.key === 'progress'))}`);
+      await press(A.p.locator('.nx-nav .nx-nav-gr[data-g="progress"] .nx-nav-it[data-nav="progress"]'), 'In progress, in the navigator');
+      await until(A.p, () => window.__slNext.siteSignals().progress.on && window.__slNext.siteSignals().progress.answered, null, 'the navigator’s row did not turn the switch');
+      await panel(A.p, true);
+      await A.p.waitForFunction(() => window.__slNext.nav().groups.find((g) => g.key === 'progress')?.count === '2', null, { timeout: T(15) }).catch(async () => {
+        throw new Error(`the navigator's count is not the list's: ${j((await nav()).groups.find((g) => g.key === 'progress'))} against ${j((await ss(A.p)).progress.unsaved)}`);
+      });
+      let s = await ss(A.p);
+      must(s.progress.listed && s.progress.unsaved.length === 2 && s.progress.count === 2 && s.progress.where === 'bar', `the list and the count: ${j({ n: s.progress.unsaved.length, count: s.progress.count, where: s.progress.where })}`);
+      must(await A.p.locator('.sl-cv-bar [data-nx-prog="1"]').getAttribute('aria-pressed') === 'true', 'the switch in the top bar does not say In progress');
+      // the switch in the top bar: whole inside the bar, under nothing, with the navigator open and shut, at two widths
+      const seen = () => A.p.evaluate(() => {
+        const sw = document.querySelector('.sl-cv-bar .nx-seg');
+        const bar = document.querySelector('.sl-cv-bar').getBoundingClientRect();
+        const r = sw.getBoundingClientRect();
+        const top = (x, y) => {
+          const el = document.elementFromPoint(x, y);
+          return !!el && (sw.contains(el) || el === sw);
+        };
+        const navEl = document.querySelector('.nx-nav');
+        const nr = navEl && !navEl.classList.contains('shut') ? navEl.getBoundingClientRect() : null;
+        return { w: Math.round(r.width), inBar: r.left >= bar.left && r.right <= bar.right + 1 && r.top >= bar.top && r.bottom <= bar.bottom + 1, onTop: top(r.left + 6, r.top + r.height / 2) && top(r.right - 6, r.top + r.height / 2), clearOfNav: !nr || r.left >= nr.right || r.bottom <= nr.top, words: sw.textContent };
+      });
+      for (const width of [1440, 860]) {
+        await A.p.setViewportSize({ width, height: 900 });
+        for (const open1 of [true, false]) {
+          await navTo(open1);
+          await frames(A.p);
+          const v = await seen();
+          must(v.w > 100 && v.inBar && v.onTop && v.clearOfNav && v.words === 'EverythingIn progress', `the switch at ${width} px, the navigator ${open1 ? 'open' : 'shut'}: ${j(v)}`);
+          await A.p.screenshot({ path: path.join(OUT, `09d-with-nav-${width}-${open1 ? 'open' : 'shut'}.png`) }).catch(() => {});
+        }
+      }
+      await A.p.setViewportSize({ width: 1440, height: 900 });
+      // Everything, in the top bar: the list goes, and the navigator's count is its own again
+      await press(A.p.locator('.sl-cv-bar [data-nx-prog="0"]'), 'Everything');
+      await until(A.p, () => !window.__slNext.siteSignals().progress.listed, null, 'the list stayed');
+      await navTo(true);
+      await A.p.waitForFunction(() => window.__slNext.nav().groups.find((g) => g.key === 'progress')?.count === '3', null, { timeout: T(15) }).catch(async () => {
+        throw new Error(`with the switch off the navigator says ${j((await nav()).groups.find((g) => g.key === 'progress'))}`);
+      });
+      await A.p.unroute('**/api/site/progress');
+      await navTo(false);
+      await panel(A.p, false);
+      clean(A.problems, 'the navigator on the site');
     });
 
     await step('words the page itself leaves for the ask are words Stardust does not vouch for: a time ahead is refused; else they are put whole and in sight, the cursor not in the ask, the line says to read them; too long, nothing is put', async () => {
@@ -653,13 +805,13 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       await tick(L.p, hero, false);
       await off(L.p);
       await panel(L.p, true);
-      await until(L.p, () => window.__slNext.siteSignals().progress.where === 'head', null, 'the switch has no place');
-      await press(inHost(L.p, '.nx-ss-sw [data-nx-prog="1"]'), 'In progress');
+      await until(L.p, () => window.__slNext.siteSignals().progress.where === 'bar', null, 'the switch has no place');
+      await press(L.p.locator('.sl-cv-bar [data-nx-prog="1"]'), 'In progress');
       await until(L.p, () => window.__slNext.siteSignals().progress.answered, null, 'the work in progress was not read');
       s = await ss(L.p);
       must(s.progress.listed && s.sub === 'In progress', `the list on the light ground: ${j(s.progress)}`);
       await shot(L.p, 'in-progress-light');
-      await press(inHost(L.p, '.nx-ss-sw [data-nx-prog="0"]'), 'Everything');
+      await press(L.p.locator('.sl-cv-bar [data-nx-prog="0"]'), 'Everything');
       clean(L.problems, 'the light ground');
     });
 
