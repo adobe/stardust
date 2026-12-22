@@ -50,10 +50,17 @@ export const ASK_NOWHERE = 'not on this page';
 const located = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   const hero = /^(\d+)\. block hero:/m.exec(t); const said = (/^The request: (.*)$/m.exec(t) || [])[1] || '';
   return hero && !said.toLowerCase().includes(ASK_NOWHERE) ? `{"index": ${hero[1]}, "others": [], "page": false, "why": "the hero is the part named"}` : '{"index": null, "others": [], "page": false, "why": "no part fits"}'; };
+// The sliders of an answer: the heading's size; and its weight too for a request that holds the words ASK_WEIGHT ("Make it bolder, and
+// its weight too", say), for the handle of the weight (next.d/04d-by-hand.mjs)
+export const ASK_WEIGHT = 'its weight too';
+const TUNER_SIZE = '{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}';
+const TUNER_WEIGHT = '{"label":"Heading weight","selector":".hero h1","property":"font-weight","unit":"","min":100,"max":900,"step":100,"why":"the request was about its weight"}';
+const tunersTo = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const said = (/^Designer's request: (.*)$/m.exec(t) || [])[1] || ''; return `{"tuners":[${TUNER_SIZE}${said.toLowerCase().includes(ASK_WEIGHT) ? `,${TUNER_WEIGHT}` : ''}]}`; };
 const short = (system, req) => { const s = JSON.stringify(system || '');
   if (s.includes('typed a request about one part of a web page')) return located(req);
   if (s.includes('answering a question from the person using it')) return ANSWER;
-  if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
+  if (s.includes('hand controls (tuners)')) return tunersTo(req);
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
   return 'Bolder hero'; };
