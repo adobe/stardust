@@ -11,7 +11,9 @@ Versions are named snapshots of the page, like tags in Git. The designer opens o
   names a new version from what its changes did ("Warmer hero, tighter tracking"); the designer can rename it (click the open version's
   name, Enter saves, Escape leaves it).
 - **Edited since…:** once the page differs from the version it came from (Original when none), the versions icon gets a dot and the menu
-  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**.
+  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**. With the new interface the dot is on “Versions”
+  on the toolbar, the toolbar’s line of words counts the parts that are changed, and the tooltip of “Versions” names the version that
+  is shown.
 - **Unsaved:** opening another version with edits not saved keeps them, automatically, as one *Unsaved* entry; opening it brings them back,
   and while it is open the menu starts with *Unsaved changes since ‹version›*, **Save** (over that version) and **Save as new**; any save
   clears it.
@@ -22,6 +24,14 @@ Versions are named snapshots of the page, like tags in Git. The designer opens o
 - Redesigns ("Redesign 1") are versions in the same list.
 - The menu stays open through every action, so the designer sees what happens: the row acted on lights up softly and fades, Save / Save as
   new read *Saving…* until the row appears.
+
+**The new interface (behind its switch, December 2026).** Versions is a card above the toolbar with the same rows, the newest first and
+Original last. Its head says what is not saved yet (“Not saved yet · 2 parts changed”) and holds Save and Save as new; after a save it
+reads “Saved as a version, named from what changed”. The open version's row is outlined and has Rename and Copy link (the link the list
+above names). “Saved” means kept in Stardust: saving a version writes nothing to the site. A deployment's add-on may offer one more act
+on the row, “Save to the site”, which is asked in the extension's card. A save that fails, a name that is refused and a version that is
+no longer there are said in the card, beside what was pressed, and stay there until it is pressed again. At a draft shown at full size
+the card does not open: a draft has no versions.
 
 A version records which changes are on, not a copy of the page: deleting a comment removes its changes from every version.
 
@@ -63,6 +73,9 @@ board and looked at and gated like variants. Saved, it becomes a version of the 
   deployment's own write route;
 - told to the server with `variants/written` (`version`): the set keeps it, and the page's versions list it as `kind: 'changed'`, which
   opens its address rather than switching changes on the page; saving changes over it makes another version.
+
+The new interface calls this act “Keep as the page”. It does what is written here and no more: the page people see changes only when
+the version is promoted, which is not built (below). The card says so before the person agrees.
 
 Promoting a version (its document over the page's, its branch merged) is not built: it stays an explicit action for later. When it is,
 it copies the version's document over the page's path and must take out what the draft carries for its own place (below): the rows of the

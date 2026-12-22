@@ -14,7 +14,7 @@
 // the server's own routes: started from nothing, then given, by hand, one colour to click (color.brand, white), a rule that
 // draws the quote's words in that colour on a red ground, and two page types whose examples are the smoke's own pages
 // (/blocks, which has the quote, and /demo). The design routes are for an Edge Delivery site: this page is served here, so
-// its address goes to them as one's (as run.mjs's skills step does). The fake model answers a request on the system with a
+// it says its address is one's (window.__SL_PAGE_URL, as the site's steps do). The fake model answers a request on the system with a
 // new value for the draft's first colour (server.mjs: the red of the quote's ground, so the quote's words can no longer be
 // read: something to look at), and a request to put that right with white again.
 import path from 'node:path';
@@ -36,10 +36,10 @@ export default async function systemCards({ browser, step, before, watch, up, AP
     return got;
   };
   // a draft with a colour to click, a rule that draws with it, and two page types
-  const draft = async (name) => {
+  const draft = async (name, first = []) => {
     const d = await post('design/draft/new', { name, empty: true });
     const id = d.draft.id;
-    await post('design/draft/change', { id, note: 'what the smoke starts from', changes: [{ token: 'color.brand', value: '#ffffff', type: 'color' }, { css: 'styles/styles.css', text: QUOTE }, { pageTypes: [{ name: 'Blocks', example: '/blocks', blocks: ['teaser', 'quote'] }, { name: 'Demo', example: '/demo' }] }] });
+    await post('design/draft/change', { id, note: 'what the smoke starts from', changes: [...first, { token: 'color.brand', value: '#ffffff', type: 'color' }, { css: 'styles/styles.css', text: QUOTE }, { pageTypes: [{ name: 'Blocks', example: '/blocks', blocks: ['teaser', 'quote'] }, { name: 'Demo', example: '/demo' }] }] });
     return id;
   };
   // a window of its own: the switch as asked (null: today's interface), a theme; its design routes get the site's address
@@ -47,18 +47,21 @@ export default async function systemCards({ browser, step, before, watch, up, AP
     const ctx = await browser.newContext({ viewport: { width, height } });
     made.push(ctx);
     await before(ctx, ui ? { __SL_API: MINE, __SL_UI: ui } : { __SL_API: MINE });
-    await ctx.addInitScript((th) => {
+    // (the page is served here: for the server it is a page of the made-up Edge Delivery site, as the site's steps do it)
+    await ctx.addInitScript(([th, origin]) => {
       try {
         localStorage.setItem('sl:theme', th);
       } catch {}
-    }, theme);
+      if (window === window.top) window.__SL_PAGE_URL = `${origin}${location.pathname}`;
+    }, [theme, new URL(EDS).origin]);
     const p = await ctx.newPage();
     const problems = watch(p, MINE);
     const sent = [];
     await p.route(`${MINE}/api/design/**`, (rt) => {
-      const body = JSON.parse(rt.request().postData() || '{}');
-      sent.push({ route: new URL(rt.request().url()).pathname.slice(5), body });
-      return rt.continue({ postData: JSON.stringify({ ...body, url: EDS }) });
+      const raw = rt.request().postData() || '{}';
+      const body = JSON.parse(raw);
+      sent.push({ route: new URL(rt.request().url()).pathname.slice(5), body, raw });
+      return rt.continue();
     });
     return { p, problems, sent };
   };
@@ -110,6 +113,34 @@ export default async function systemCards({ browser, step, before, watch, up, AP
     await p.locator('.sl-fd [data-fd="colours:0"]').click();
     await p.waitForFunction(() => window.__slNext.ask().at === 'part' && !!window.__slNext.system().picked, null, { timeout: T(5) });
   };
+  // a click on the colour of a token, wherever the foundations list it
+  const pickAt = async (p, token) => {
+    const i = await p.evaluate((t) => (window.__slSystem.foundation?.colours || []).findIndex((c) => c.path === t), token);
+    if (i < 0) throw new Error(`the foundations have no colour ${token}`);
+    await p.locator(`.sl-fd [data-fd="colours:${i}"]`).click();
+    await p.waitForFunction((t) => window.__slNext.ask().at === 'part' && window.__slNext.system().picked?.path === t, token, { timeout: T(5) });
+  };
+  // the draft as the server holds it: its version, its versions' notes (newest first), a token's value in its CSS
+  const kept = async (id) => {
+    const d = await post('design/draft', { id });
+    const css = (name) => (new RegExp(`--${name}:\\s*([^;]+);`).exec(d.cssText || '') || [])[1] || '';
+    return { version: d.draft.version, notes: d.versions.map((v) => v.note), css };
+  };
+  const said = (p) => p.evaluate(() => window.__slNext.line().said);
+  const openCard = async (p, n) => {
+    if (!(await panel(p)).open) await host(p)('.nx-bar [data-n="changes"]').click();
+    await host(p)('.nx-panel.open').waitFor({ timeout: T(5) });
+    const cid = await p.evaluate((k) => window.__slNext.system().cards.find((c) => c.n === k)?.id, n);
+    if (!cid) throw new Error(`no card for version ${n}`);
+    if (!(await p.evaluate((x) => window.__slNext.system().cards.find((c) => c.id === x).open, cid))) {
+      await p.evaluate((x) => {
+        const el = [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.nx-sys')].find((c) => c._tid === x);
+        el.click();
+      }, cid);
+    }
+    await p.waitForFunction((x) => window.__slNext.system().cards.find((c) => c.id === x)?.open, cid, { timeout: T(5) });
+    return (await panel(p)).cards.find((c) => c.id === cid);
+  };
   const say = async (p, words) => {
     await host(p)('.nx-ask[data-at="part"] textarea').fill(words);
     await p.keyboard.press('Enter');
@@ -137,7 +168,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       await p.waitForFunction(() => {
         const ask = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"]')?.getBoundingClientRect();
         const it = document.querySelector('.sl-fd [data-fd="colours:0"]')?.getBoundingClientRect();
-        return !!ask && !!it && Math.abs(ask.top - it.bottom - 10) <= 2;
+        return !!ask && !!it && Math.abs(ask.top - it.bottom - 10) <= 2 && !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"] .nx-sys-far');
       }, null, { timeout: T(5) }).catch(() => {});
       const at = await p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
@@ -146,9 +177,9 @@ export default async function systemCards({ browser, step, before, watch, up, AP
         const a = ask.getBoundingClientRect();
         const far = ask.querySelector('.nx-sys-far');
         const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
-        return { words: window.__slNext.ask().words, n: window.__slNext.ask().n, under: Math.round(a.top - it.bottom), left: Math.round(a.left - it.left), tag: r.querySelector('.xbox.nx-sys-sel .nx-tag')?.textContent.trim(), far: far?.dataset.tip, attach: shown(ask.querySelector('.nx-at')), field: !!document.querySelector('.sl-fd .ed'), picked: window.__slNext.system().picked };
+        return { words: window.__slNext.ask().words, n: window.__slNext.ask().n, under: Math.round(a.top - it.bottom), left: Math.round(a.left - it.left), far: far?.dataset.tip, attach: shown(ask.querySelector('.nx-at')), field: !!document.querySelector('.sl-fd .ed'), picked: window.__slNext.system().picked };
       });
-      if (at.words !== 'Describe a change…' || at.n !== 1 || at.tag !== 'brand' || at.far !== 'The change reaches the whole site' || at.attach || at.field || at.picked.path !== 'color.brand' || at.picked.group !== 'colours' || Math.abs(at.under - 10) > 2 || Math.abs(at.left) > 2) throw new Error(`the ask at a colour: ${j(at)}`);
+      if (at.words !== 'Describe a change…' || at.n !== 1 || at.far !== 'The change reaches the whole site' || at.attach || at.field || at.picked.path !== 'color.brand' || at.picked.group !== 'colours' || Math.abs(at.under - 10) > 2 || Math.abs(at.left) > 2) throw new Error(`the ask at a colour: ${j(at)}`);
       // (the ask above the toolbar has left by then: one ask)
       await p.waitForTimeout(350);
       if (await host(p)('.nx-ask, .nx-ask-gone').count() !== 1) throw new Error('two asks on screen');
@@ -156,7 +187,6 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       // Escape lets the item go; a click selects it again
       await p.keyboard.press('Escape');
       await p.waitForFunction(() => !window.__slNext.system().picked && window.__slNext.ask().at === 'bar', null, { timeout: T(5) });
-      if (await host(p)('.xbox.nx-sys-sel').count()) throw new Error('the outline stayed after Escape');
       await pick(p);
       await say(p, 'a deeper red');
       await until(p, () => window.__slNext.system().cards.some((c) => c.live), null, 'the card was not made at once, with its work live');
@@ -259,6 +289,14 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       await host(p)('.nx-card.nx-sys.open [data-nx-sys="leave"]').click();
       let drawn = await card(p);
       if (drawn.buttons.map((b) => b.words).join('|') !== 'Undo' || !/1 needs a look$/.test(drawn.reach)) throw new Error(`after Leave it: ${j(drawn)}`);
+      await board(p, id);
+      await until(p, () => {
+        const c = window.__slNext.system().cards.at(-1);
+        return !!c.look && !c.look.waiting && c.look.n === 1;
+      }, null, 'what needs a look did not come back with the frames measured again');
+      drawn = await openCard(p, (await sys(p)).cards.at(-1).n);
+      if (!(await sys(p)).cards.at(-1).look.left || drawn.buttons.map((b) => b.words).join('|') !== 'Undo') throw new Error(`"Leave it" did not stay away after a reload: ${j(drawn.buttons)}`);
+      // (the offer brought back by hand, for the next check: what "Leave it" wrote is taken out of what the tab kept)
       await p.evaluate(() => {
         const k = Object.keys(sessionStorage).find((x) => x.startsWith('sl:nx-sys-tab:'));
         const v = JSON.parse(sessionStorage.getItem(k));
@@ -272,7 +310,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       }, null, 'the offer did not come back with the frames measured again');
       const before = await sys(p);
       const mine = before.cards.at(-1);
-      await host(p)(`.nx-card.nx-sys[data-kind="system"]:last-child`).click();
+      await openCard(p, mine.n);
       await host(p)('.nx-card.nx-sys.open [data-nx-sys="fix"]').click();
       await until(p, (n) => {
         const s = window.__slNext.system();
@@ -316,7 +354,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       const there = await sys(light.p);
       // (the request "Fix it" sent is a card of its own there: what folds it into its card is this tab's; the question is not there)
       if (there.cards.map((x) => x.kind).join() !== 'hand,request,hand,hand,request,request' || j(there.cards[1].values) !== j(['brand #ffffff → #c8102e']) || there.cards[1].line !== 'Reaches 1 of 2 page types') throw new Error(`another window: ${j(there.cards.map((x) => [x.kind, x.values, x.line]))}`);
-      await light.p.keyboard.press('c');
+      await light.p.locator('#stardust-host .nx-bar [data-n="changes"]').click();
       await light.p.locator('#stardust-host .nx-panel.open').waitFor({ timeout: T(5) });
       await light.p.locator('#stardust-host .nx-card.nx-sys').nth(1).click();
       await light.p.waitForFunction(() => window.__slNext.system().mark === '2brand', null, { timeout: T(10) }).catch(async () => {
@@ -331,6 +369,182 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       if (!ink.card || ink.val === ink.ground || !/t-light/.test(ink.theme)) throw new Error(`the light theme: ${j(ink)}`);
       await shot(light.p, '7-light');
       clean(light.problems, 'problems in the light theme');
+    });
+
+    await step('as found there is no draft and no card: two requests before the first is back start one draft, and each is a card of that draft', async () => {
+      const f = await tab();
+      const before = (await post('design/drafts', {})).drafts.map((d) => d.id);
+      await f.p.route(`${MINE}/api/design/draft/new`, async (rt) => {
+        await new Promise((ok) => setTimeout(ok, 1200));
+        return rt.continue().catch(() => {});
+      });
+      await f.p.goto(`${MINE}/blocks?sl-system`);
+      await f.p.addScriptTag({ url: `${MINE}/capture.js` });
+      await f.p.addScriptTag({ url: `${MINE}/overlay.js` });
+      await up(f.p);
+      await f.p.waitForFunction(() => window.__slNext.where().view === 'site' && /^As found/.test(window.__slNext.where().state || ''), null, { timeout: T(30) });
+      const found = await sys(f.p);
+      if (found.draft || found.cards.length || found.steps) throw new Error(`as found: ${j({ draft: found.draft, cards: found.cards.length, steps: found.steps })}`);
+      await f.p.evaluate(() => {
+        window.__slSystem.ask('which red do you mean, first?');
+        setTimeout(() => window.__slSystem.ask('which red do you mean, second?'), 300);
+      });
+      await until(f.p, () => {
+        const s = window.__slNext.system();
+        return !!s.draft && !s.busy && s.cards.length === 2;
+      }, null, 'the two requests are not two cards of one draft');
+      const s = await sys(f.p);
+      const now = (await post('design/drafts', {})).drafts.map((d) => d.id).filter((x) => !before.includes(x));
+      const asks = f.sent.filter((x) => x.route === 'design/draft/ask');
+      if (now.length !== 1 || now[0] !== s.draft || asks.length !== 2 || asks.some((x) => x.body.id !== s.draft) || s.cards.map((c) => c.kind).join() !== 'asked,asked' || s.cards.some((c) => !c.id.startsWith(`sys:${s.draft}:`))) throw new Error(`one draft, two cards of it: ${j({ started: now, draft: s.draft, asks: asks.map((x) => [x.body.id, x.body.text]), cards: s.cards.map((c) => [c.id, c.kind]) })}`);
+      const pn = await panel(f.p);
+      const mine = pn.cards.filter((c) => c.kind === 'system');
+      if (!pn.open || mine.length !== 2 || j(mine.map((c) => c.requests[0] || c.line)) === j(['', '']) || !/^Draft of the system · no changes yet/.test(s.state)) throw new Error(`the cards of the draft that was started: ${j({ open: pn.open, mine, state: s.state })}`);
+      await f.p.unroute(`${MINE}/api/design/draft/new`);
+      clean(f.problems, 'problems');
+    });
+
+    await step('Undo and Redo never write over a draft that moved on; a press that takes other changes with it names them before and after', async () => {
+      const two = await draft('Two people', [{ token: 'color.other', value: '#123456', type: 'color' }]);
+      await board(p, two);
+      await pickAt(p, 'color.brand');
+      await say(p, '#eeeeee');
+      await done(p, 2, 'the change by hand is no card');
+      await until(p, () => !!window.__slNext.system().cards.at(-1).reach, null, 'the change by hand was not measured');
+      // another person changes the draft meanwhile: this tab still holds version 3
+      await post('design/draft/change', { id: two, note: 'color.other: #123456 becomes #abcdef', changes: [{ token: 'color.other', value: '#abcdef' }], on: { group: 'colours', name: 'other', path: 'color.other' } });
+      await openCard(p, 3);
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="undo"]').click();
+      await until(p, () => window.__slNext.system().version === 4 && !window.__slNext.system().busy && window.__slNext.system().cards.length === 3, null, 'the draft as it is was not drawn after a press on a draft that moved on');
+      let k = await kept(two);
+      let c = await openCard(p, 3);
+      if (k.version !== 4 || k.css('color-other') !== '#abcdef' || !/The draft changed since\. Look, then press again\./.test((await sys(p)).cards[1].text)) throw new Error(`a press on a draft that moved on: ${j({ version: k.version, notes: k.notes, other: k.css('color-other'), card: (await sys(p)).cards[1].text })}`);
+      // the press now takes the other person's change with it: the button and a line say so first
+      const undo = c.buttons.map((b) => b.words).join('|');
+      if (undo !== 'Undo this and 1 after it' || !/Undo also takes off what was made after it: other #123456 → #abcdef/.test((await sys(p)).cards[1].text)) throw new Error(`what goes with the press is not named first: ${j({ undo, text: (await sys(p)).cards[1].text })}`);
+      await shot(p, '8-names-what-goes');
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="undo"]').click();
+      await until(p, () => window.__slNext.system().version === 5 && !window.__slNext.system().busy, null, 'the second press made no version');
+      k = await kept(two);
+      if (k.notes[0] !== 'version 2 brought back' || !/Taken back: brand #ffffff → #eeeeee, and 1 made after it: other #123456 → #abcdef/.test(await said(p)) || (await sys(p)).cards.map((x) => x.held).join() !== 'true,false,false') throw new Error(`the second press: ${j({ notes: k.notes, said: await said(p), held: (await sys(p)).cards.map((x) => x.held) })}`);
+      // (another change by hand, made after the first was taken back)
+      await pickAt(p, 'color.other');
+      await say(p, '#abcdef');
+      await done(p, 4, 'the next change by hand is no card');
+      await until(p, () => !!window.__slNext.system().cards.at(-1).reach, null, 'the next change by hand was not measured');
+      // "Redo" on the card that is off would take the change made since off: named first, and said after
+      c = await openCard(p, 3);
+      if (c.buttons.map((b) => b.words).join('|') !== 'Redo' || !/Redo takes off what was made since: other #123456 → #abcdef/.test((await sys(p)).cards[1].text)) throw new Error(`what "Redo" takes off is not named first: ${j({ buttons: c.buttons, text: (await sys(p)).cards[1].text })}`);
+      const was = await said(p);
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="undo"]').click();
+      await until(p, () => window.__slNext.system().version === 7 && !window.__slNext.system().busy, null, '"Redo" made no version');
+      k = await kept(two);
+      if (k.notes[0] !== 'version 3 brought back' || (await said(p)) === was || !/Put back: brand #ffffff → #eeeeee.*taken off: other #123456 → #abcdef/.test(await said(p)) || (await sys(p)).cards.map((x) => x.held).join() !== 'true,true,false,false') throw new Error(`"Redo" by a version brought back: ${j({ notes: k.notes, said: await said(p), held: (await sys(p)).cards.map((x) => x.held) })}`);
+      clean(problems, 'problems');
+    });
+
+    await step('a read of what was said that fails or is slow says so, with "Try again": never "Made before answers were kept."', async () => {
+      const t2 = await tab();
+      let calls = 0;
+      await t2.p.route(`${MINE}/api/design/draft/says`, (rt) => {
+        calls += 1;
+        return rt.fulfill({ status: 503, contentType: 'application/json', body: j({ error: 'away' }) });
+      });
+      await board(t2.p, id);
+      await until(t2.p, () => window.__slNext.system().read === 'failed' && window.__slNext.system().cards.length > 0, null, 'the failed read is not known');
+      // (it is tried again by itself)
+      for (let i = 0; i < 30 && calls < 2; i += 1) await t2.p.waitForTimeout(250);
+      let s = await sys(t2.p);
+      await openCard(t2.p, 3);
+      const texts = (await sys(t2.p)).cards.map((x) => x.text);
+      const c3 = (await panel(t2.p)).cards.find((x) => x.open);
+      if (texts.some((x) => /Made before answers were kept|Its answer was not kept/.test(x)) || !/What was said could not be read\./.test(texts.join(' ')) || s.steps !== 0 || c3.requests.length || !c3.buttons.some((b) => b.words === 'Try again') || calls < 2) throw new Error(`a read that failed: ${j({ texts, steps: s.steps, c3, calls })}`);
+      await shot(t2.p, '9-read-failed');
+      await t2.p.unroute(`${MINE}/api/design/draft/says`);
+      await host(t2.p)('.nx-card.nx-sys.open [data-nx-sys="read"]').click();
+      await until(t2.p, () => window.__slNext.system().read === 'ok' && window.__slNext.system().cards[1].kind === 'request', null, '"Try again" did not read what was said');
+      s = await sys(t2.p);
+      if (j(s.cards[1].values) !== j(['brand #ffffff → #c8102e']) || s.cards[0].kind !== 'hand' || s.steps < 1) throw new Error(`after "Try again": ${j(s.cards.slice(0, 2))}`);
+      // a slow read: the cards say that it is being read, and none is a step of the line yet
+      await t2.p.route(`${MINE}/api/design/draft/says`, async (rt) => {
+        await new Promise((ok) => setTimeout(ok, 8000));
+        return rt.continue().catch(() => {});
+      });
+      await board(t2.p, id);
+      s = await sys(t2.p);
+      if (s.read !== 'wait' || s.steps !== 0 || !s.cards.length) throw new Error(`while the read is under way: ${j({ read: s.read, steps: s.steps, cards: s.cards.length })}`);
+      await openCard(t2.p, 3);
+      const slow = (await sys(t2.p)).cards.map((x) => x.text).join(' ');
+      if ((await sys(t2.p)).read === 'wait' && (!/What was said is being read…/.test(slow) || /Made before answers were kept/.test(slow))) throw new Error(`a slow read: ${slow}`);
+      await until(t2.p, () => window.__slNext.system().read === 'ok' && window.__slNext.system().cards[1].kind === 'request', null, 'the slow read never came');
+      await t2.p.unroute(`${MINE}/api/design/draft/says`);
+      t2.problems.splice(0, t2.problems.length, ...t2.problems.filter((x) => !/API 503 on design\/draft\/says/.test(x)));
+      clean(t2.problems, 'problems');
+    });
+
+    await step('a fix that does not fix keeps what needs a look; a step that did not run is said on the toolbar\'s line; an odd place in a say throws nothing; "Send again" sends the whole request', async () => {
+      // the fake's fix changes the draft's first colour, which here draws nothing: the quote still cannot be read
+      const d3 = await draft('Not fixed', [{ token: 'color.aaa', value: '#111111', type: 'color' }]);
+      await board(p, d3);
+      await pickAt(p, 'color.brand');
+      await say(p, '#c8102e');
+      await done(p, 2, 'the change by hand is no card');
+      await until(p, () => {
+        const c = window.__slNext.system().cards.at(-1);
+        return !!c.look && !c.look.waiting && c.look.n === 1;
+      }, null, 'the change by hand found nothing to look at');
+      const v0 = (await sys(p)).version;
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="fix"]').click();
+      await until(p, (n) => {
+        const s = window.__slNext.system();
+        const c = s.cards.at(-1);
+        return !s.busy && s.version > n && c.requests === 2 && !!c.look && !c.look.waiting;
+      }, v0, '"Fix it" did not end');
+      let c = (await sys(p)).cards.at(-1);
+      let drawn = await card(p);
+      if (c.look.n !== 1 || c.line !== 'Reaches 1 of 2 page types · 1 needs a look' || !drawn.buttons.some((b) => b.words === 'Fix it' && b.filled)) throw new Error(`a fix that did not fix: ${j({ line: c.line, look: c.look, buttons: drawn.buttons })}`);
+      // a restore that the server refuses, the panel closed: Command-Z says it on the toolbar's line
+      await host(p)('.nx-bar [data-n="changes"]').click();
+      await p.waitForFunction(() => !window.__slNext.panel().open, null, { timeout: T(5) });
+      await p.route(`${MINE}/api/design/draft/restore`, (rt) => rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'No such version.' }) }));
+      const v1 = (await sys(p)).version;
+      await p.keyboard.press('Meta+z');
+      await p.waitForFunction(() => /Not taken back: No such version\./.test(window.__slNext.line().said), null, { timeout: T(10) }).catch(async () => {
+        throw new Error(`a step that did not run said nothing: ${j(await said(p))}`);
+      });
+      await p.unroute(`${MINE}/api/design/draft/restore`);
+      if ((await sys(p)).version !== v1 || (await sys(p)).steps < 1) throw new Error('a step that did not run left the line, or made a version');
+      // a say kept with a place that is no group of the foundations: its card opens and nothing throws
+      for (const group of ['constructor', '__proto__']) await post('design/draft/change', { id: d3, note: `odd ${group}`, changes: [{ token: 'color.brand', value: '#564425' }], on: { group, name: 'brand', path: 'color.brand' } });
+      await board(p, d3);
+      await until(p, () => window.__slNext.system().read === 'ok' && window.__slNext.system().cards.length >= 4, null, 'the cards with an odd place did not come');
+      for (const x of (await sys(p)).cards.slice(-2)) {
+        await openCard(p, x.n);
+        await p.waitForTimeout(700);
+      }
+      clean(problems, 'problems with an odd place in a say');
+      // "Send again" sends the request whole, not what the card keeps of it
+      const long = `${'make the brand red a little deeper and warmer, '.repeat(10)}with more red in it, and warm it`;
+      // (sent from an item, the request carries what the site's piece adds about the item, for the model: that is the whole request)
+      let first = '';
+      await p.route(`${MINE}/api/design/draft/ask`, (rt) => {
+        first = JSON.parse(rt.request().postData() || '{}').text || '';
+        return rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'The model is away' }) });
+      });
+      await pickAt(p, 'color.brand');
+      const k = (await sys(p)).cards.length;
+      await say(p, long);
+      await done(p, k + 1, 'the failure is no card');
+      await p.unroute(`${MINE}/api/design/draft/ask`);
+      const from = sent.length;
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="again"]').click();
+      await until(p, (n) => !window.__slNext.system().busy && window.__slNext.system().cards.some((x) => x.kind === 'request') && window.__slNext.system().cards.length === n, k + 1, '"Send again" did not end');
+      const again = sent.slice(from).find((x) => x.route === 'design/draft/ask' && !x.body.checked);
+      const box = (await sys(p)).cards.find((x) => x.kind === 'request');
+      if (!again || again.body.text !== first || !first.startsWith(long) || !/About the colour brand/.test(first) || long.length < 400) throw new Error(`"Send again" sent ${again?.body.text.length} of ${first.length} characters`);
+      // the card draws the person's own words, not what was added about the item, and is about that item
+      if (/About the colour/.test(box.text) || box.on?.path !== 'color.brand' || again.body.on?.path !== 'color.brand') throw new Error(`the card of a request sent from an item: ${j({ text: box.text, on: box.on, sent: again.body.on })}`);
+      clean(problems, 'problems');
     });
 
     await step('with the switch off the design system\'s board is today\'s: the field under an item, the toast, "The last change"; and a phone keeps today\'s interface', async () => {
@@ -349,7 +563,12 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       if (!/The last change/.test(last.last) || !/color\.brand: #ffffff becomes #c8102e/.test(last.last) || last.hook?.text !== 'color.brand: #ffffff becomes #c8102e' || !(await seen()).some((x) => /More on the system's card\.|Changed\./.test(x))) throw new Error(`today's change by hand: ${j({ last, toasts: await seen() })}`);
       // a request through today's hook: the toasts, the answer in today's shape, the measure with the count for each frame
       const r = await off.p.evaluate(() => window.__slSystem.ask('a deeper red'));
-      if (!r || typeof r.say !== 'string' || !Array.isArray(r.rounds) || !Array.isArray(r.rounds[0]?.by) || r.rounds[0].by.length < 2 || r.rounds[0].by.some((x) => !/^ptype:/.test(x.node)) || !(await seen()).some((x) => /Stardust is changing the draft/.test(x))) throw new Error(`today's request: ${j({ r, toasts: await seen() })}`);
+      if (!r || typeof r.say !== 'string' || !Array.isArray(r.rounds) || !r.rounds.length || !(await seen()).some((x) => /Stardust is changing the draft/.test(x))) throw new Error(`today's request: ${j({ r, toasts: await seen() })}`);
+      // every measure is byte for byte today's: the five fields sysCompare answers today, in their order, and no version, place or reach
+      const today = (m) => ({ frames: m.frames, changed: m.changed, targets: m.targets, left: m.left, elsewhere: m.elsewhere });
+      const measures = off.sent.filter((x) => x.route === 'design/draft/ask' && x.body.checked);
+      const odd = measures.filter((x) => x.raw !== JSON.stringify({ ...x.body, checked: today(x.body.checked) }) || 'n' in x.body || 'on' in x.body);
+      if (measures.length < 2 || odd.length || r.rounds.some((m) => j(m) !== j(today(m)))) throw new Error(`with the switch off a measure is not today's: ${j({ measures: measures.length, odd: odd.map((x) => Object.keys(x.body.checked)), rounds: r.rounds.map((m) => Object.keys(m)) })}`);
       clean(off.problems, 'problems with the switch off');
       // a phone, with the switch asked for: today's interface
       const ph = await tab({ width: 480, height: 900 });

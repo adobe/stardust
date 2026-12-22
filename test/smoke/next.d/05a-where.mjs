@@ -207,11 +207,12 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await open(p, '/blocks?sl-variants');
       await until(p, () => window.__slNext?.where?.().state === 'Live page · 1 change · 4 variants', null, 'the page\'s board with its four drafts');
       let w = await said(p);
-      if (w.view !== 'board' || w.crumbs.length !== 2 || ways(w).join() !== 'plain,hereway' || w.crumbs[1].name !== '/blocks' || w.on !== 'page:/blocks') throw new Error(`where() on a page's board: ${JSON.stringify(w)}`);
+      // (the site's name is a way from step 9 on: the site as found, next.d/09b-site.mjs)
+      if (w.view !== 'board' || w.crumbs.length !== 2 || ways(w).join() !== 'way,hereway' || w.crumbs[1].name !== '/blocks' || w.on !== 'page:/blocks') throw new Error(`where() on a page's board: ${JSON.stringify(w)}`);
       await until(p, () => document.querySelector('.sl-cv-bar .nx-state')?.textContent === 'Live page · 1 change · 4 variants', null, 'the top bar did not follow');
       let b = await bar(p);
-      // (the site's name is drawn and is no way yet; the page's name is the way in)
-      if (b.label !== 'Where you are' || !same(b.stops, names(w)) || b.tags.join() !== 'span,a:in' || b.state !== w.state || b.lead !== 'Live page' || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}`);
+      // (the site's name is the way out to the site, from step 9 on; the page's name is the way in)
+      if (b.label !== 'Where you are' || !same(b.stops, names(w)) || b.tags.join() !== 'a,a:in' || !/[?&]sl-system(&|$)/.test(b.hrefs[0]) || b.state !== w.state || b.lead !== 'Live page' || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}`);
       if (new URL(b.hrefs[1], MINE).search !== '' || new URL(b.hrefs[1], MINE).pathname !== '/blocks') throw new Error(`the page's name leads to ${b.hrefs[1]}`);
       await sweep(p, 'on a page\'s board');
       await shot(p, 'board-page');
@@ -221,10 +222,10 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await open(p, `/blocks?sl-variants&sl-root=${SEEDED.quoteFirst}`);
       await until(p, () => window.__slNext?.where?.().state === 'Draft · 1 variant', null, 'the board opened on a variant');
       w = await said(p);
-      if (!same(names(w).slice(1), ['/blocks', 'Quote first']) || ways(w).join() !== 'plain,way,here' || w.on !== `variant:${SEEDED.quoteFirst}`) throw new Error(`where() on a variant's board: ${JSON.stringify(w)}`);
+      if (!same(names(w).slice(1), ['/blocks', 'Quote first']) || ways(w).join() !== 'way,way,here' || w.on !== `variant:${SEEDED.quoteFirst}`) throw new Error(`where() on a variant's board: ${JSON.stringify(w)}`);
       await until(p, () => document.querySelector('.sl-cv-bar .nx-state')?.textContent === 'Draft · 1 variant', null, 'the top bar did not follow');
       b = await bar(p);
-      if (!same(b.stops, names(w)) || b.tags.join() !== 'span,a:root,b' || b.lead !== 'Draft') throw new Error(`the top bar on a variant's board: ${JSON.stringify(b)}`);
+      if (!same(b.stops, names(w)) || b.tags.join() !== 'a,a:root,b' || b.lead !== 'Draft') throw new Error(`the top bar on a variant's board: ${JSON.stringify(b)}`);
       await shot(p, 'board-variant');
       await p.evaluate(() => { window.__nxSame = 1; });
       await p.locator('.sl-cv-bar .crumbs a[data-nx-way="root"]').click();
@@ -327,7 +328,7 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await shot(long.p, 'chip-long-names');
       // the toolbar dragged over the chip's place and away again: the chip gives way and comes back with it, with no other draw
       const grip = await long.p.evaluate(() => {
-        const r = document.getElementById('stardust-host').shadowRoot.querySelector('.bar .lg').getBoundingClientRect();
+        const r = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar [data-n="mark"]').getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       });
       const clear = async (what) => {

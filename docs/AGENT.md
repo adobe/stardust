@@ -96,6 +96,8 @@ Ask bar, or a comment's first request), and is read by the server before anythin
   a new block opens a new block's board with the request. In the new interface nothing moves the view without the creator's own move. A
   request made at full size that is made on the board (a changed page, variants, a new page) asks first, in the conversation:
   “Step out and make it”. On yes the board is entered in place and the run starts there; the request does not travel in the address.
+  Words that ask what to improve ask first too (“Step out and show it”: the usage data is shown on the board); only the press on
+  the usage data's own tool, or its key, steps out with no question, since the press is the move.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
   words in the ask answers too, in the place the question was asked (above the toolbar, or in the card it sits over; never at a
   part); in today's interface, in the Ask bar. Never about the reach: options lead to different outputs or intents, never the same thing wider.
@@ -132,7 +134,12 @@ Stardust may work its own interface in view, through a closed list (`moves.mjs`)
 `versions`, `undo`. A move is sent three ways and checked each time by `moveOf`: by act or ask, in code (`act.moves`); by an answer
 (`show`); by the agent, with the tool `move` on the engine or the tag `<move>` in the one call, as an entry of the thread (`move: {…}`,
 with one line of plain words) that the overlay runs and that stays as the record of what Stardust did in view. Three moves a request at
-most; each is a turn of the run.
+most; each is a turn of the run. A `page` move is a path of this site and nothing more: one with a query or a fragment is no move
+(words in an address can start work when the page opens). The overlay checks every move again before it runs it (`nxMoveOf`: the same
+rules, and the path on the page's own origin), gives a selector to `querySelector` only, and never points at one of its own pieces.
+Two moves are held closer in the overlay, because a page's words reach the reply's prompt: `undo` in a card's answer takes back
+that card's own last step and no other card's, once a request; `page` is never made without a press: in a card's answer it is a
+button (“Go to /path”), and the person goes.
 
 The agent is offered moves only when the overlay says it can run them (`moves: true` in the body of `reply`, which the new interface
 sends): the paragraph about them then joins the instructions after everything that does not change, and a move is taken. Without it
@@ -150,9 +157,11 @@ is short), and what is known of the site (the person's records, what is agreed f
 read, its map, this page's cards). The answer names the ids it used; an id that was not given is dropped in code, and an answer that
 names none says it speaks in general (`general`). Its words are plain text, 60 at most; its first sentence is kept apart for the
 card (`answer.first`). A question for visitors' numbers is answered by the usage agent, as before, and names the usage data as its
-source. An answer may carry one move (`show`, through `moveOf`); asked where a thing is, the place is opened at once (`show.now`).
-It changes nothing and is in no version. The question is kept as a record of the person's (action `question`, key `answer`), which
-the memory's view and a later answer read.
+source. An answer may carry one move (`show`, through `moveOf`), never `undo`: an answer changes nothing on the page. Asked where a
+thing is, the place is opened at once (`show.now`), unless the place is another page: that one is offered ("Show me") and the
+person goes. It changes nothing and is in no version. The question is kept as a record of the person's (action `question`, key
+`answer`), which the memory's view and the agent's `recall` read; a later answer is not given it, so a question asked before is
+never a source.
 
 `POST /api/answer { url, text, threadId?, refs? }` streams `{ type: 'thread', thread }`, `{ type: 'tool', label }`,
 `{ type: 'result', entry, thread }` or `{ type: 'error', message }`. `GET /api/guide` lists the guide's sections; with `id` it
@@ -188,17 +197,28 @@ it too ("What could be better"). When nothing stands out in the page's findings 
 "What would you like better on this page?" (in today's interface the Ask bar opens with them); the board's usage data is waited for
 first, a while.
 
+With the new interface, at full size, the same rule opens the signals where the creator stands: the marks on the page and the signals
+in the panel. Nothing is loaded and the view does not move. “As it is used” on the toolbar (D) opens the same. When nothing stands
+out in the page's findings, the panel says so and the ask is ready for what the creator wants better. On the page's board the
+Usage data panel still answers, until the signals reach the boards.
+
 ## The entry points
 
 Shortcuts, never gates: the ask, wherever it is, can lead to every output (in today's interface, the Ask bar or a comment).
 
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
-  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
+  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own. With the new interface the
+  page’s board is a place on the toolbar (B), a new page is asked for in the ask, and the signals took the place of “Improve this
+  page” (the next item).
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
   chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page
   is Improve this page: the define stage on the page's findings.
+- **The signals** (the new interface: “as it is used” on the toolbar, D): the one way to what visitors do and what else is known.
+  At full size they took the place of the menu's "Improve this page" and of Real Usage Data's menu ("Read", "Fix the page"). What
+  "Read" found shows there as suggested actions; the read itself is asked for in the panel ("Look closer at each section"). "Fix
+  the page" on a page with a prepared redesign is no door there, and leaves with the older redesign runs.
 - **Redesign from a direction** (a prepared run, replayed): the direction the creator gives is kept as the page's stated intent, recorded
   (`POST /api/direct/intent`). On a page without a prepared run, a direction is a request in the Ask bar like any other.
 

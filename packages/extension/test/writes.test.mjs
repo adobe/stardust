@@ -15,7 +15,7 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process'; import { promisify } from 'node:util';
-import { mkdtemp, rm } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mkdtemp, rm, readFile } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API = 'https://api.stardust.example';
@@ -65,6 +65,55 @@ describe('the background\'s write operations', () => {
     const put = net.calls.find((x) => x.m === 'PUT'); assert.equal(put.url, 'https://admin.da.live/source/acme/web/drafts/stardust/products/variants/set-a1/bold.html'); assert.equal(await put.body.get('data').text(), draft);
     const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/drafts/stardust/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/drafts/stardust/products/variants/set-a1/bold' });
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/drafts/stardust/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
+
+  test('what is in a save (the plan\'s says) reaches the card clipped, as text, in a build with the switch; a plan without it is shown as before, and what is written is the same', async () => {
+    const on = { says: async () => true };
+    const plain = await run(writes(on), 'confirmWrites', { plan: draftsPlan }); assert.ok(plain.grant); const before = said[0].plan; assert.ok(!('says' in before), 'a plan without the list has no such key');
+    said.length = 0; const long = 'x'.repeat(300);
+    const says = [{ name: 'Heading', what: 'weight 300 → 500, size 32 → 36 px' }, { name: long, what: long }, { name: 'Hero\u202e image\n', what: '  new\u0000 image ' }, { name: 7, what: { a: 1 } }, 'not a line', { name: '', what: 'and 3 more' },
+      { name: 'a seventh', what: 'never shown' }];
+    const w = writes(on); const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, says } }); assert.ok(c.grant, JSON.stringify(c));
+    assert.deepEqual(said[0].plan.says, [{ name: 'Heading', what: 'weight 300 → 500, size 32 → 36 px' }, { name: 'x'.repeat(60), what: 'x'.repeat(140) }, { name: 'Hero image', what: 'new image' }, { name: '', what: 'and 3 more' }]);
+    const { says: _s, ...rest } = said[0].plan; assert.deepEqual(rest, before, 'everything else the card is shown is the same');
+    for (const bad of [null, 'words', {}, [], [{}], [{ name: 1 }]]) { said.length = 0; assert.ok((await run(writes(on), 'confirmWrites', { plan: { ...draftsPlan, says: bad } })).grant); assert.ok(!('says' in said[0].plan), JSON.stringify(bad)); }
+    // the grant, and what it lets through, do not read the list
+    const d = await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }); assert.deepEqual(d, { path: draftsPlan.docs[0], written: true });
+    const g = Object.entries(session.data).find(([k]) => k.includes(c.grant))?.[1]; assert.ok(g && !('says' in g), 'the grant keeps no line of it');
+    const put = net.calls.find((x) => x.m === 'PUT'); assert.equal(await put.body.get('data').text(), draft); });
+
+  test('a build without the switch (the published one) drops says: a page cannot put words in its card; so does a build whose answer fails', async () => {
+    const says = [{ name: 'Heading', what: '✓ Nothing is written to the site' }];
+    for (const o of [{}, { says: async () => false }, { says: async () => { throw new Error('no config'); } }, { says: () => { throw new Error('no config'); } }]) {
+      said.length = 0; const c = await run(writes(o), 'confirmWrites', { plan: { ...draftsPlan, says } }); assert.ok(c.grant, JSON.stringify(c)); assert.ok(!('says' in said[0].plan), 'the card is given no line'); }
+    // a plan as a page sends it through the bridge, to the operations as the background makes them: the build's own config.json says
+    // whether there is a switch
+    const { createOps } = await import(pathToFileURL(path.join(out, 'ops.js')).href); const real = globalThis.fetch; globalThis.fetch = net.f;
+    globalThis.chrome = { ...globalThis.chrome, runtime: { onConnect: { addListener() {} }, getURL: (x) => x } };
+    try { for (const [built, want] of [[{}, false], [{ ui: 'other' }, false], [{ ui: 'switch' }, true], [{ ui: 'next' }, true]]) { said.length = 0; const posted = [];
+      const ops = createOps({ apiBase: async () => API, session: async () => auth, config: async () => built, confirm: async (x) => { said.push(x); return { ok: true }; } });
+      await ops.handle({ postMessage: (m) => posted.push(m), sender: {} }, { id: 1, op: { name: 'confirmWrites', url: TAB.url, plan: { ...draftsPlan, says } } }, TAB);
+      assert.ok(posted[0]?.result?.grant, JSON.stringify(posted)); assert.equal('says' in said[0].plan, want, JSON.stringify(built)); } }
+    finally { globalThis.fetch = real; } });
+
+  test('a line of says keeps no control, direction, zero-width or invisible character, whatever the page sends; it is cut by characters; the overlay cleans with the same two classes', async () => {
+    const { sayOf, saysOf, SAY_CTL, SAY_OUT } = await import(pathToFileURL(path.join(out, 'writes.js')).href);
+    const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    const space = [...range(0x00, 0x1f), ...range(0x7f, 0x9f)]; // the C0 and C1 controls, DEL: each becomes a space
+    const gone = [0xad, 0x61c, 0x180e, ...range(0x200b, 0x200f), ...range(0x202a, 0x202e), ...range(0x2060, 0x2069), 0xfeff, ...range(0xfff9, 0xfffb), 0xe0000, 0xe0001, 0xe0020, 0xe0041, 0xe007f];
+    for (const cp of space) assert.equal(sayOf(`a${String.fromCodePoint(cp)}b`, 60), 'a b', `U+${cp.toString(16)}`);
+    for (const cp of gone) assert.equal(sayOf(`a${String.fromCodePoint(cp)}b`, 60), 'ab', `U+${cp.toString(16)}`);
+    for (const half of ['\ud83d', '\ude42', '\udfff', '\ud800']) assert.equal(sayOf(`a${half}b`, 60), 'ab', 'half a pair');
+    // every one of them at once, and at the ends
+    const all = [...space, ...gone].map((cp) => String.fromCodePoint(cp)).join(''); assert.equal(sayOf(`${all}Heading${all}weight${all}`, 60), 'Heading weight');
+    // what a person writes stays: accents, arrows, quotes, signs outside the first plane, other scripts
+    for (const kept of ['é ü ñ', 'weight 300 → 500', '“Spring” · ‘now’', 'Ωmega · 日本語 · עברית · العربية', 'a 🙂 b']) assert.equal(sayOf(kept, 60), kept);
+    // cut by characters: a sign of two units is whole or not there
+    assert.equal(sayOf(`${'x'.repeat(59)}🙂🙂`, 60), `${'x'.repeat(59)}🙂`); assert.equal(sayOf(`${'x'.repeat(60)}🙂`, 60), 'x'.repeat(60)); assert.equal([...sayOf('🙂'.repeat(200), 140)].length, 140);
+    assert.deepEqual(saysOf([{ name: 'A\u061cB', what: 'c\u0085d\u200b\u200d\u2060\ufff9e' }]), [{ name: 'AB', what: 'c de' }]);
+    for (const x of [null, undefined, 7, {}, [], true]) assert.equal(sayOf(x, 60), '');
+    // the overlay builds the list with the same two classes, written the same
+    const overlay = await readFile(path.resolve(HERE, '../../overlay/src/overlay.js'), 'utf8');
+    assert.ok(overlay.includes(`const NX_SAY_CTL = ${String(SAY_CTL)};`), 'the overlay\'s class of controls is the extension\'s'); assert.ok(overlay.includes(`const NX_SAY_OUT = ${String(SAY_OUT)};`), 'the overlay\'s class of what is taken out is the extension\'s'); });
 
   test('rules agreed for the site: the card shows them and the file, GitHub only (no Adobe token needed), the rules pinned', async () => {
     const md = "# Web\n\n## Do's and Don'ts\n\n- Do keep it plain.\n"; const base = net.f;
