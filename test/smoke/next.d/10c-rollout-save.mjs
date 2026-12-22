@@ -1,0 +1,577 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Roll out to the page types, save for the developers (docs/NEXT.md, "next-10c-rollout-save"). The steps need a design's board
+// with page types, so this file brings a server of its own, on the eleventh port after next.mjs's. Each design is a draft made
+// through the server's own routes, with page types whose examples are the smoke's own pages (/blocks, /demo, /line, /line-c);
+// the board is opened from /line-b, which is no type's example ("Also this page"). The design routes are for an Edge Delivery
+// site: these pages are served here, so their address goes to them as one's (as run.mjs's skills step does). A page's document
+// as authored (<path>.plain.html, which the overlay reads in the browser before it asks for a page to be redrawn) is given by
+// this file. The fake model answers a migration with the page's own document, less a paragraph that holds MIGRATE_DROPS
+// (server.mjs): /line has one, so its page comes back with something to look at. A save needs GitHub access, which the
+// smoke's server never has: its own answer is the refusal; the plan, the write and what is kept after it are answered by this
+// file, the same for both interfaces, and what each interface sends for them is compared.
+import path from 'node:path';
+import { startApi } from '../harness.mjs';
+
+const EDS = 'https://main--smoke--owner.aem.page/line-b';
+const PLAIN = {
+  '/blocks': '<div><h2>A teaser of the blocks</h2><p>These words stay as they were.</p></div>',
+  '/demo': '<div><h1>A demo page of five words</h1><p>This page says its own words.</p></div>',
+  '/line': '<div><h1>A heading</h1><p>This sentence stays where it was.</p><p>This sentence goes away when redrawn.</p></div>',
+  '/line-b': '<div><h1>A heading</h1><p>This page is no type\'s example.</p></div>',
+  '/line-c': '<div><h1>A heading</h1><p>The fourth page type has these words.</p></div>',
+};
+const BRANCH = 'sl-design-a-deeper-red';
+const PR = 'https://github.com/owner/smoke/pull/7';
+
+export default async function rolloutSave({ browser, step, before, watch, up, API, OUT, T }) {
+  const port = Number(new URL(API).port) + 11;
+  const MINE = `http://127.0.0.1:${port}`;
+  const j = (x) => JSON.stringify(x);
+  const api = await startApi({ port, env: { SL_ON: 'next' } });
+  const made = [];
+  const post = async (route, body) => {
+    const r = await fetch(`${MINE}/api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: EDS, ...body }) });
+    const got = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`${route} answered ${r.status}: ${j(got)}`);
+    return got;
+  };
+  // a design with a colour and its page types
+  const draft = async (name, types) => {
+    const d = await post('design/draft/new', { name, empty: true });
+    const id = d.draft.id;
+    await post('design/draft/change', { id, note: 'what the smoke starts from', changes: [{ token: 'color.brand', value: '#ffffff', type: 'color' }, { pageTypes: types }] });
+    return id;
+  };
+  const THREE = [{ name: 'Blocks', example: '/blocks' }, { name: 'Demo', example: '/demo' }, { name: 'Line', example: '/line' }];
+  const FOUR = [...THREE, { name: 'Line c', example: '/line-c' }];
+  // A window of its own: the switch as asked (null: today's interface), a theme. Its design routes get the site's address;
+  // what it sends is kept (`sent`). `rule(route, path)` may answer a call in the server's place: it returns { status, body },
+  // or nothing to let the call through. With `hold.on` a call to redraw a page waits until `release(path)` (or `release()`)
+  const tab = async ({ ui = 'next', theme = 'dark', width = 1440, height = 900 } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    made.push(ctx);
+    await before(ctx, ui ? { __SL_API: MINE, __SL_UI: ui } : { __SL_API: MINE });
+    await ctx.addInitScript((th) => {
+      try {
+        localStorage.setItem('sl:theme', th);
+      } catch {}
+    }, theme);
+    const p = await ctx.newPage();
+    const problems = watch(p, MINE);
+    // (where an error of the overlay came from, for the message of the step that meets it)
+    p.on('pageerror', (e) => {
+      if (/\/(overlay|capture)\.js/.test(e.stack || '')) problems.push(`at ${(e.stack || '').split('\n').slice(1, 7).map((l) => l.trim().replace(/^at /, '').replace(/\(?http[^ ]*\/(overlay|capture)\.js/, '$1.js').replace(/\)$/, '')).join(' < ')}`);
+    });
+    const sent = [];
+    const hold = { on: false, waiting: new Map(), flying: 0, most: 0 };
+    const t = { p, problems, sent, hold, rule: null };
+    t.release = (pth) => {
+      for (const [k, go] of [...hold.waiting]) {
+        if (pth && k !== pth) continue;
+        hold.waiting.delete(k);
+        go();
+      }
+    };
+    await p.route(`${MINE}/**/*.plain.html`, (rt) => {
+      const at = new URL(rt.request().url()).pathname.replace(/\.plain\.html$/, '');
+      return Object.hasOwn(PLAIN, at) ? rt.fulfill({ status: 200, contentType: 'text/html', body: PLAIN[at] }) : rt.fulfill({ status: 404, body: '' });
+    });
+    await p.route(`${MINE}/api/**`, async (rt) => {
+      const route = new URL(rt.request().url()).pathname.slice(5);
+      if (rt.request().method() !== 'POST' || !/^(design\/|pages\/design$)/.test(route)) return rt.continue();
+      const body = JSON.parse(rt.request().postData() || '{}');
+      sent.push({ route, body });
+      if (route === 'design/draft/migrate') {
+        hold.flying += 1;
+        hold.most = Math.max(hold.most, hold.flying);
+        if (hold.on) {
+          await new Promise((go) => {
+            hold.waiting.set(body.path, go);
+          });
+        }
+        hold.flying -= 1;
+      }
+      const own = t.rule ? t.rule(route, body) : null;
+      if (own) return rt.fulfill({ status: own.status || 200, contentType: 'application/json', body: j(own.body) }).catch(() => {});
+      return rt.continue({ postData: JSON.stringify({ ...body, url: EDS }) }).catch(() => {});
+    });
+    return t;
+  };
+  // the problems a step makes on purpose are not problems: a call this file answers with a failure
+  const clean = (problems, what, meant = /^$/) => {
+    const real = problems.filter((x) => !/no usage data key/.test(x) && !meant.test(x));
+    problems.length = 0;
+    if (real.length) throw new Error(`${what}: ${real.join('; ')}`);
+  };
+  const shot = (p, name) => p.screenshot({ path: path.join(OUT, `10c-${name}.png`) }).catch(() => {});
+  const host = (p) => (s) => p.locator(`#stardust-host ${s}`);
+  const sys = (p) => p.evaluate(() => window.__slNext.system());
+  const until = (p, fn, arg, what) => p.waitForFunction(fn, arg, { timeout: T(40) }).catch(async () => {
+    const s = await sys(p).catch(() => null);
+    throw new Error(`${what}: ${j({ state: s?.state, roll: s?.roll, design: s?.design }).slice(0, 1400)}`);
+  });
+  const rows = (s) => s.roll.map((r) => `${r.type || r.kind}:${r.state}`).join(' ');
+  // a design's board, opened from a page that is no type's example: its page types' frames there, what the card reads read
+  const board = async (p, id, { types = 3, reads = 'ok' } = {}) => {
+    await p.goto(`${MINE}/line-b?sl-system=${id}`);
+    await p.addScriptTag({ url: `${MINE}/capture.js` });
+    await p.addScriptTag({ url: `${MINE}/overlay.js` });
+    await up(p);
+    await p.waitForFunction((k) => {
+      const s = window.__slSystem?.state;
+      return !!s && s.nodes.filter((n) => n.kind === 'ptype').length === k && /^(live|still|-)+$/.test(s.frames) && (s.frames.match(/live|still/g) || []).length >= 1;
+    }, types, { timeout: T(40) }).catch(async () => {
+      throw new Error(`the design's board did not come: ${j(await p.evaluate(() => window.__slSystem?.state).catch(() => null)).slice(0, 700)}`);
+    });
+    if (reads) await until(p, (want) => window.__slNext?.system().design?.reads.pages === want, reads, 'the card did not read the pages redrawn before');
+  };
+  // every toast drawn from now on
+  const toasts = async (p) => {
+    await p.evaluate(() => {
+      window.__smokeToasts = [];
+      const w = document.getElementById('stardust-host').shadowRoot.querySelector('.toastwrap');
+      new MutationObserver(() => {
+        const t = w.textContent.trim();
+        if (t) window.__smokeToasts.push(t);
+      }).observe(w, { childList: true, subtree: true });
+    });
+    return () => p.evaluate(() => window.__smokeToasts);
+  };
+  // the design's card, opened by a press on it (the panel first, by its key)
+  const openCard = async (p) => {
+    if (!(await p.evaluate(() => window.__slNext.panel().open))) {
+      await p.keyboard.press('c');
+      await p.locator('#stardust-host .nx-panel.open').waitFor({ timeout: T(5) });
+    }
+    if (!(await sys(p)).design.open) await host(p)('.nx-card.nx-design').click();
+    await until(p, () => window.__slNext.system().design.open, null, 'the design\'s card did not open');
+  };
+  const card = (p) => p.evaluate(() => {
+    const el = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-design');
+    const text = (x) => (x ? x.textContent.replace(/\s+/g, ' ').trim() : '');
+    const all = (s) => [...(el?.querySelectorAll(s) || [])];
+    return {
+      first: el?.parentNode.firstElementChild === el,
+      open: !!el?.classList.contains('open'),
+      answer: all('.nx-answer > *').map((x) => x.className.split(' ').find((c) => /^nx-(did|roll-fault|roll-rows|roll-left|roll-grey|roll-act|roll-told)$/.test(c)) || x.className),
+      did: text(el?.querySelector('.nx-did')),
+      faults: all('.nx-roll-fault').map(text),
+      rows: all('.nx-roll-row').map((x) => ({ name: text(x.querySelector('.nx-roll-name b')), path: text(x.querySelector('.nx-roll-name span')), state: text(x.querySelector('.nx-roll-st')), why: text(x.querySelector('.nx-roll-why')), on: x.classList.contains('nx-roll-on'), inPanel: !!x.closest('.nx-panel') && x.getBoundingClientRect().left >= x.closest('.nx-panel').getBoundingClientRect().left, found: [...x.querySelectorAll('.nx-roll-found li')].map(text), act: text(x.querySelector('.nx-roll-act .nx-btn')) })),
+      plan: all('.nx-roll-plan').map(text),
+      grey: text(el?.querySelector('.nx-roll-grey')),
+      left: text(el?.querySelector('.nx-roll-left')),
+      told: text(el?.querySelector('.nx-roll-told')),
+      way: text(el?.querySelector('.nx-way-word')),
+      buttons: all('.nx-btn').map((b) => `${text(b)}${b.classList.contains('fill') ? '*' : ''}`),
+      live: all('.nx-live').map(text),
+      note: text(el?.querySelector('.nx-roll-note')),
+      saved: text(el?.querySelector('.nx-roll-saved')),
+      details: all('.nx-roll-det-list li').map(text),
+      link: el?.querySelector('.nx-roll-det-list a')?.getAttribute('href') || '',
+      cov: text(el?.querySelector('.nx-roll-cov')),
+      covList: all('.nx-roll-cov-list li').map(text),
+      fold: text(el?.querySelector('.nx-fold-line')),
+      count: text(el?.querySelector('.nx-fold-count')),
+      html: el?.innerHTML || '',
+    };
+  });
+  const press = (p, what, pth) => host(p)(`.nx-card.nx-design [data-nx-roll="${what}"]${pth ? `[data-path="${pth}"]` : ''}`).click();
+  // a press made by code, as a script or a move of the agent would make one
+  const byCode = (p, what) => p.evaluate((w) => document.getElementById('stardust-host').shadowRoot.querySelector(`.nx-card.nx-design [data-nx-roll="${w}"]`).click(), what);
+  const of = (sent, route) => sent.filter((x) => x.route === route);
+  // what a call carries of its own: everything but what names the window that sent it
+  const own = (body) => {
+    const { sess, space, board: bd, ...rest } = body;
+    return j(rest);
+  };
+  // the answers of a save, in the server's place (GitHub is not there): the plan, the write, what is kept
+  const plan = (id, version, examples = []) => ({ name: 'A deeper red', branch: BRANCH, version, title: 'Design system: A deeper red', body: 'The design system, for review.', files: [{ path: 'design/DESIGN.md', content: '# A deeper red' }], examples });
+  const saving = (id, version, write, examples) => (route) => {
+    if (route === 'design/draft/push/plan') return { body: plan(id, version, examples) };
+    if (route === 'pages/design') return write;
+    if (route === 'design/draft/pushed') return { body: { pushed: { at: new Date().toISOString(), by: 'Sam', branch: BRANCH, pr: PR, version, via: 'server', examples: [] } } };
+    return null;
+  };
+  const kept = {};
+
+  try {
+    const id = await draft('A deeper red', THREE);
+    const t = await tab();
+    const { p, problems, sent, hold } = t;
+
+    await step('the design\'s card says what a roll-out will touch before the press; a press made by code starts nothing; a person\'s press redraws the page types two at a time, each row saying its state, with no toast and no page loaded', async () => {
+      await board(p, id);
+      await p.evaluate(() => {
+        window.__smokeStayed = true;
+      });
+      const seen = await toasts(p);
+      const s0 = await sys(p);
+      if (rows(s0) !== 'Blocks:none Demo:none Line:none also:none' || s0.roll.at(-1).path !== '/line-b' || s0.state !== 'Draft of the system · 1 change' || s0.design.open || s0.design.first) throw new Error(`before anything: ${j({ rows: rows(s0), state: s0.state, design: s0.design })}`);
+      await openCard(p);
+      let c = await card(p);
+      const says = 'It redraws 3 pages: the example of each of the 3 page types (Blocks, Demo and Line). Each is a draft kept with the design: no page of the site is written. It uses 3 of your requests to the model this hour.';
+      const takes = 'Saving takes version 2 of the design, with the change it holds: no example is approved yet, so the developers get the design alone.';
+      if (!c.first || !c.open || j(c.plan) !== j([says, takes]) || c.buttons.join('|') !== 'Redraw this page too|Save for the developers|Roll out to the page types*' || c.did || c.faults.length) throw new Error(`the card before the press: ${j({ first: c.first, plan: c.plan, buttons: c.buttons, did: c.did, faults: c.faults })}`);
+      if (c.rows.map((r) => `${r.name} ${r.path} ${r.state}`).join('|') !== 'Blocks /blocks Not started|Demo /demo Not started|Line /line Not started|Also this page /line-b Not started' || !/^A roll-out redraws the example page of each page type/.test(c.grey)) throw new Error(`the rows before the press: ${j({ rows: c.rows, grey: c.grey })}`);
+      // (the panel's own list of cards is the requests': the design's card is not one of them)
+      if ((await p.evaluate(() => window.__slNext.panel().cards.length)) !== 1) throw new Error('the design\'s card is counted among the requests\' cards');
+      await shot(p, '1-before-the-press');
+      // a press made by code: nothing is read, nothing starts, for the roll-out, one page and the save alike
+      const n0 = sent.length;
+      await byCode(p, 'go');
+      await byCode(p, 'one');
+      await byCode(p, 'save');
+      const after = await sys(p);
+      if (sent.length !== n0 || after.design.run || after.design.saving || after.busy) throw new Error(`a press made by code started something: ${j({ sent: sent.slice(n0).map((x) => x.route), run: after.design.run, saving: after.design.saving })}`);
+      // a person's press: two at a time, the third waits
+      hold.on = true;
+      await press(p, 'go');
+      await until(p, () => window.__slNext.system().design.run?.going === 2, null, 'the roll-out did not start two pages');
+      await p.waitForFunction(() => true);
+      if (hold.waiting.size !== 2 || of(sent, 'design/draft/migrate').length !== 2) throw new Error(`asked for at the start: ${j(of(sent, 'design/draft/migrate').map((x) => x.body.path))}`);
+      let s = await sys(p);
+      c = await card(p);
+      if (rows(s) !== 'Blocks:now Demo:now Line:wait also:none' || !s.busy || j(c.live) !== j(['Redrawing Blocks and Demo, 2 of 3…']) || c.buttons.join('|') !== 'Stop|Redraw this page too' || c.plan.length || c.rows.some((r) => !r.inPanel)) throw new Error(`while it goes: ${j({ rows: rows(s), busy: s.busy, live: c.live, buttons: c.buttons })}`);
+      // (the design's version was read first, once; a request on the design is held off meanwhile)
+      if (of(sent, 'design/draft').length !== 1) throw new Error(`the design was read ${of(sent, 'design/draft').length} times before the roll-out`);
+      await shot(p, '2-rolling');
+      t.release('/blocks');
+      await until(p, () => {
+        const r = window.__slNext.system().roll;
+        return r[0].state === 'draft' && r[2].state === 'now';
+      }, null, 'the third page did not start when the first was done');
+      c = await card(p);
+      if (j(c.live) !== j(['Redrawing Demo and Line, 3 of 3…']) || c.did !== 'Rolled out to 1 of the 3 page types') throw new Error(`with one done: ${j({ live: c.live, did: c.did })}`);
+      hold.on = false;
+      t.release();
+      await until(p, () => !window.__slNext.system().design.run && !window.__slNext.system().busy, null, 'the roll-out did not end');
+      s = await sys(p);
+      c = await card(p);
+      if (rows(s) !== 'Blocks:draft Demo:draft Line:look also:none' || hold.most !== 2 || c.did !== 'Rolled out to the three page types' || c.faults.length || c.way !== '3 to review') throw new Error(`when it ended: ${j({ rows: rows(s), most: hold.most, did: c.did, faults: c.faults, way: c.way })}`);
+      if (c.rows[2].state !== 'A draft · 1 to look at' || !/^Each type's example page is redrawn with the design, as a draft\. The other pages of these page types follow when the site's developers run it; Stardust hands them these examples once approved\.$/.test(c.grey) || /\d+ pages/.test(c.grey)) throw new Error(`the rows and the paragraph after: ${j({ rows: c.rows.map((r) => r.state), grey: c.grey })}`);
+      if (c.buttons.join('|') !== 'Redraw this page too|Save for the developers*' || !/^Draft of the system · 1 change · 3 page types redrawn( · \d+ to look at)?$/.test(s.state)) throw new Error(`the buttons and the state after: ${j({ buttons: c.buttons, state: s.state })}`);
+      // each call is today's: the design, the page, its document as the browser read it; each page is drawn under its type
+      const calls = of(sent, 'design/draft/migrate');
+      if (calls.length !== 3 || calls.some((x) => x.body.id !== id || x.body.html !== PLAIN[x.body.path]) || calls.map((x) => x.body.path).join() !== '/blocks,/demo,/line') throw new Error(`what was asked for: ${j(calls.map((x) => [x.body.path, (x.body.html || '').length]))}`);
+      kept.migrate = calls[0].body;
+      const nodes = await p.evaluate(() => window.__slSystem.state.nodes.filter((n) => n.kind === 'mpage').map((n) => `${n.id}<${n.parent}`).sort());
+      if (nodes.join() !== 'mpage:/blocks<ptype:/blocks,mpage:/demo<ptype:/demo,mpage:/line<ptype:/line') throw new Error(`the frames of the pages redrawn: ${nodes.join()}`);
+      if ((await seen()).length || !(await p.evaluate(() => window.__smokeStayed === true))) throw new Error(`a toast was drawn, or a page was loaded: ${j(await seen())}`);
+      await shot(p, '3-rolled-out');
+      clean(problems, 'problems');
+    });
+
+    await step('what a roll-out could not do stands right under the card\'s first words, open and folded: a refusal for the hour stops it, a page that failed says why in the server\'s words and offers "Try again", Stop leaves the rest not started; after a reload nothing starts by itself', async () => {
+      const id2 = await draft('Four types', FOUR);
+      await board(p, id2, { types: 4 });
+      await openCard(p);
+      // the hour's requests are used up at the first page: the page under way ends, the others are not started
+      const hour = 'That is 30 requests to the model in an hour, the most one person can make: the next one can go in 12 minutes.';
+      t.rule = (route, body) => (route === 'design/draft/migrate' && body.path === '/blocks' ? { status: 429, body: { error: hour, code: 'rate' } } : null);
+      await press(p, 'go');
+      await until(p, () => !window.__slNext.system().design.run && window.__slNext.system().roll[0].state === 'failed', null, 'the refused roll-out did not end');
+      let s = await sys(p);
+      let c = await card(p);
+      if (rows(s) !== 'Blocks:failed Demo:draft Line:none Line c:none also:none' || of(sent, 'design/draft/migrate').filter((x) => x.body.id === id2).length !== 2) throw new Error(`after the refusal: ${j({ rows: rows(s), asked: of(sent, 'design/draft/migrate').filter((x) => x.body.id === id2).map((x) => x.body.path) })}`);
+      if (c.did !== 'Rolled out to 1 of the 4 page types' || j(c.faults) !== j([`Blocks could not be redrawn: ${hour}`, 'Stopped: Line and Line c were not started.']) || c.answer.slice(0, 3).join() !== 'nx-did,nx-roll-fault,nx-roll-fault') throw new Error(`what the card says first: ${j({ did: c.did, faults: c.faults, answer: c.answer })}`);
+      if (c.rows[0].act !== 'Try again' || c.rows[0].why !== hour || c.plan[0] !== 'It redraws 3 pages: the example of Blocks, Line and Line c, 3 of the 4 page types. Each is a draft kept with the design: no page of the site is written. It uses 3 of your requests to the model this hour.') throw new Error(`the row that failed, and what the next press will touch: ${j({ row: c.rows[0], plan: c.plan })}`);
+      // a page that fails with markup in the server's words; Stop while two are under way: the fourth is not started
+      t.rule = (route, body) => (route === 'design/draft/migrate' && body.path === '/line' ? { status: 502, body: { error: 'The <b>model</b> is away' } } : null);
+      hold.on = true;
+      await press(p, 'go');
+      await until(p, () => window.__slNext.system().design.run?.going === 2, null, 'the second roll-out did not start two pages');
+      await press(p, 'stop');
+      await until(p, () => window.__slNext.system().design.run?.stop === 'person', null, 'Stop was not taken');
+      c = await card(p);
+      if (j(c.live) !== j(['Stopping: Blocks and Line are still being redrawn…']) || c.buttons.includes('Stop')) throw new Error(`while it stops: ${j({ live: c.live, buttons: c.buttons })}`);
+      hold.on = false;
+      t.release();
+      await until(p, () => !window.__slNext.system().design.run, null, 'the stopped roll-out did not end');
+      t.rule = null;
+      s = await sys(p);
+      c = await card(p);
+      if (rows(s) !== 'Blocks:draft Demo:draft Line:failed Line c:none also:none' || s.busy) throw new Error(`after Stop: ${j({ rows: rows(s), busy: s.busy })}`);
+      if (c.did !== 'Rolled out to 2 of the 4 page types' || j(c.faults) !== j(['Line could not be redrawn: The <b>model</b> is away.', 'Stopped: Line c was not started.']) || c.left !== 'Not redrawn for this version: Line and Line c.' || /<b>model<\/b>/.test(c.html) || c.answer.slice(0, 3).join() !== 'nx-did,nx-roll-fault,nx-roll-fault') throw new Error(`what the card says after Stop: ${j({ did: c.did, faults: c.faults, left: c.left, answer: c.answer })}`);
+      await shot(p, '4-could-not');
+      // folded, the same is said first
+      await p.keyboard.press('Escape');
+      await until(p, () => !window.__slNext.system().design.open, null, 'Escape did not fold the card');
+      c = await card(p);
+      if (!/^Line could not be redrawn: The <b>model<\/b> is away · Stopped: Line c was not started · Rolled out to 2 of the 4 page types$/.test(c.fold) || c.count !== '4 page types') throw new Error(`folded: ${j({ fold: c.fold, count: c.count })}`);
+      await shot(p, '5-could-not-folded');
+      // a reload: the rows are the server's, the page types not redrawn are named, and nothing is asked for again
+      const n0 = of(sent, 'design/draft/migrate').length;
+      await board(p, id2, { types: 4 });
+      await openCard(p);
+      s = await sys(p);
+      c = await card(p);
+      if (rows(s) !== 'Blocks:draft Demo:draft Line:none Line c:none also:none' || s.design.run || s.busy || of(sent, 'design/draft/migrate').length !== n0 || c.left !== 'Not redrawn for this version: Line and Line c.' || !c.buttons.includes('Roll out to the page types*')) throw new Error(`after the reload: ${j({ rows: rows(s), run: s.design.run, asked: of(sent, 'design/draft/migrate').length - n0, left: c.left, buttons: c.buttons })}`);
+      // the test's hold: a press then starts one page type, and says so before
+      await p.evaluate(() => window.__slNext.rollHold(1));
+      c = await card(p);
+      if (!/^It redraws 1 page: the example of Line, 1 of the 4 page types\./.test(c.plan[0])) throw new Error(`held to one page type: ${j(c.plan)}`);
+      await p.evaluate(() => window.__slNext.rollHold(0));
+      await press(p, 'go');
+      await until(p, () => !window.__slNext.system().design.run && window.__slNext.system().design.first === 'Rolled out to the four page types', null, 'the rest was not rolled out');
+      clean(problems, 'problems', /^API (429|502) on design\/draft\/migrate$/);
+    });
+
+    await step('"Also this page", a page type\'s own tool and today\'s hook each redraw one page as a row; Approve is the frame\'s state and one line of the card; a page deleted is "Not started" again', async () => {
+      await board(p, id);
+      await openCard(p);
+      const seen = await toasts(p);
+      await press(p, 'one', '/line-b');
+      await until(p, () => window.__slNext.system().roll.at(-1).state === 'draft' && !window.__slNext.system().design.run, null, '"Also this page" was not redrawn');
+      const also = await p.evaluate(() => window.__slSystem.state.nodes.find((n) => n.id === 'mpage:/line-b')?.parent);
+      if (!/^system:/.test(also || '')) throw new Error(`the frame of the page redrawn: ${also}`);
+      // today's hook for tests, and the page type's own tool with its new words
+      const hook = await p.evaluate(() => window.__slSystem.migrate('/demo'));
+      if (hook?.page?.path !== '/demo') throw new Error(`the hook's answer: ${j(hook).slice(0, 200)}`);
+      await p.evaluate(() => window.__slBoard.select('ptype:/blocks'));
+      const tip = await p.locator('.sl-bd-tools [data-t="migrate"]').getAttribute('data-tip');
+      const n0 = of(sent, 'design/draft/migrate').length;
+      const answered = p.waitForResponse((r) => r.url().endsWith('/api/design/draft/migrate'), { timeout: T(30) });
+      await p.locator('.sl-bd-tools [data-t="migrate"]').click();
+      await answered;
+      await until(p, () => window.__slNext.system().roll[0].state === 'draft' && !window.__slNext.system().design.run && window.__slNext.system().design.open, null, 'the page type\'s tool did not redraw its page in the card');
+      await p.evaluate(() => window.__slBoard.select(`system:${window.__slNext.system().draft}`));
+      const save = await p.locator('.sl-bd-tools [data-t="push"]').getAttribute('data-tip');
+      if (tip !== 'Redraw its page in this design' || save !== 'Save for the developers' || of(sent, 'design/draft/migrate').length !== n0 + 1) throw new Error(`the tools' words: ${j({ tip, save })}`);
+      // a row's name selects its frame; its row is lit and says what its frame says
+      await press(p, 'row', '/line');
+      await until(p, () => window.__slNext.board().sel === 'mpage:/line', null, 'a press on a row\'s name did not select its frame');
+      let c = await card(p);
+      if (!c.open || !c.rows[2].on || !c.rows[2].found.some((x) => /^Redrawn: 1 of the page's sentences are not there any more/.test(x))) throw new Error(`the row of the selected frame: ${j(c.rows[2])}`);
+      // Approve on the frame's toolbar
+      await press(p, 'row', '/blocks');
+      await until(p, () => window.__slNext.board().sel === 'mpage:/blocks', null, 'the redrawn Blocks page was not selected');
+      await p.locator('.sl-bd-tools [data-t="approve"]').click();
+      await until(p, () => window.__slNext.system().roll[0].state === 'approved', null, 'Approve did not reach the row');
+      c = await card(p);
+      const what = await p.evaluate(() => window.__slNext.board().frames.find((f) => f.id === 'mpage:/blocks').what);
+      if (c.told !== 'Approved: Blocks goes to the developers with the design, as its page type\'s example.' || what !== 'approved' || c.way !== '3 to review' || !/1 approved example goes with it\.$/.test(c.plan.at(-1))) throw new Error(`after Approve: ${j({ told: c.told, what, way: c.way, plan: c.plan })}`);
+      // a page deleted with its frame's tool is gone from the server: its row is "Not started" again
+      await press(p, 'row', '/line-b');
+      await until(p, () => window.__slNext.board().sel === 'mpage:/line-b', null, 'the page redrawn too was not selected');
+      await p.locator('.sl-bd-tools [data-t="del"]').click();
+      await until(p, () => window.__slNext.system().roll.at(-1).state === 'none', null, 'the deleted page is still a row that is drawn');
+      if ((await seen()).length) throw new Error(`a toast was drawn: ${j(await seen())}`);
+      await shot(p, '6-rows');
+      clean(problems, 'problems');
+    });
+
+    await step('"Save for the developers" is today\'s push: without access the server\'s words stand under the button and no write is asked for; a save not confirmed and one that failed each end the card\'s work and say which; saved, the card says so with today\'s words behind "Details", the toolbar\'s line and the state', async () => {
+      const seen = await toasts(p);
+      await p.evaluate(() => window.__slBoard.select(null));
+      await openCard(p);
+      // the smoke's server has no GitHub access to the site: its own refusal
+      await press(p, 'save');
+      await until(p, () => window.__slNext.system().design.said?.kind === 'failed' && !window.__slNext.system().design.saving, null, 'the refusal did not end the card\'s work');
+      let c = await card(p);
+      if (!/^Not saved\. Pushing a design system needs push access to owner\/smoke: /.test(c.note) || of(sent, 'pages/design').length || !c.buttons.includes('Save for the developers*')) throw new Error(`the refusal: ${j({ note: c.note, writes: of(sent, 'pages/design').length, buttons: c.buttons })}`);
+      await shot(p, '7-refused');
+      // not confirmed: the card's work ends, it says which, nothing is kept
+      t.rule = saving(id, 2, { body: { error: 'Not confirmed.', code: 'not_confirmed' } }, [{ type: 'Blocks', path: '/blocks', file: 'design/examples/blocks.html' }]);
+      await press(p, 'save');
+      await until(p, () => window.__slNext.system().design.said?.kind === 'declined' && !window.__slNext.system().design.saving, null, 'a save not confirmed did not end the card\'s work');
+      c = await card(p);
+      let s = await sys(p);
+      if (c.note !== 'The save was not confirmed: nothing was written.' || c.saved || of(sent, 'design/draft/pushed').length || /^Saved/.test(s.state) || c.live.length) throw new Error(`not confirmed: ${j({ note: c.note, saved: c.saved, state: s.state })}`);
+      // failed, with markup in the server's words
+      t.rule = saving(id, 2, { status: 502, body: { error: 'GitHub said <i>no</i>' } }, []);
+      await press(p, 'save');
+      await until(p, () => /GitHub said/.test(window.__slNext.system().design.said?.words || '') && !window.__slNext.system().design.saving, null, 'a save that failed did not end the card\'s work');
+      c = await card(p);
+      if (c.note !== 'Not saved. GitHub said <i>no</i>.' || /<i>no<\/i>/.test(c.html) || c.saved || of(sent, 'design/draft/pushed').length) throw new Error(`failed: ${j({ note: c.note, saved: c.saved })}`);
+      // saved
+      const examples = [{ type: 'Blocks', path: '/blocks', file: 'design/examples/blocks.html' }];
+      t.rule = saving(id, 2, { body: { branch: BRANCH, pr: PR, left: [] } }, examples);
+      const reads = of(sent, 'design/draft').length;
+      await press(p, 'save');
+      await until(p, () => window.__slNext.system().design.saved?.same === true && !window.__slNext.system().design.saving, null, 'the save did not end as saved');
+      s = await sys(p);
+      c = await card(p);
+      if (s.state !== 'Saved · for the developers to review' || s.design.bar !== '✓ Saved for the developers: A deeper red' || c.saved !== 'Saved for the developers' || c.note || c.buttons.join('|') !== 'Redraw this page too|Save for the developers') throw new Error(`saved: ${j({ state: s.state, bar: s.design.bar, saved: c.saved, note: c.note, buttons: c.buttons })}`);
+      // (the design's version was read before the save, once)
+      if (of(sent, 'design/draft').length !== reads + 1) throw new Error(`the design was read ${of(sent, 'design/draft').length - reads} times before the save`);
+      await press(p, 'details');
+      c = await card(p);
+      if (j(c.details) !== j(['A deeper red: pushed to sl-design-a-deeper-red with its approved example, with a pull request for the site\'s code owner.', 'Its pull request']) || c.link !== PR) throw new Error(`"Details": ${j({ details: c.details, link: c.link })}`);
+      // what was written is what the plan gave, and nothing more
+      const write = of(sent, 'pages/design').at(-1).body;
+      const told = of(sent, 'design/draft/pushed').at(-1).body;
+      const pl = plan(id, 2, examples);
+      if (j(write.files) !== j(pl.files) || write.title !== pl.title || write.body !== pl.body || write.name !== pl.name || write.version !== 2 || j(write.examples) !== j(examples) || told.id !== id || told.branch !== BRANCH || told.pr !== PR || told.version !== 2 || told.via !== 'server') throw new Error(`what the save sent: ${j({ write, told }).slice(0, 600)}`);
+      kept.write = write;
+      kept.told = told;
+      kept.plan = of(sent, 'design/draft/push/plan').at(-1).body;
+      // (the toolbar's line is its stub's toast until the toolbar's piece is joined: the only words said outside the card)
+      const said = await seen();
+      if (said.some((x) => x !== '✓ Saved for the developers: A deeper red')) throw new Error(`a toast was drawn: ${j(said)}`);
+      await p.keyboard.press('Escape');
+      await until(p, () => !window.__slNext.system().design.open, null, 'Escape did not fold the card');
+      if (!/Saved for the developers$/.test((await card(p)).fold)) throw new Error(`folded, saved: ${(await card(p)).fold}`);
+      await shot(p, '8-saved');
+      t.rule = null;
+      clean(problems, 'problems', /^API 502 on pages\/design$/);
+    });
+
+    await step('a design that moved on is neither rolled out nor saved from an older version: the card says so and shows the newest on a press; the prompt for the whole site is in the card, with Copy; the coverage in words', async () => {
+      // someone else changes the design: it is at version 3, this board shows 2
+      await post('design/draft/change', { id, note: 'someone else', changes: [{ token: 'color.other', value: '#123456', type: 'color' }] });
+      await openCard(p);
+      t.rule = saving(id, 3, { body: { branch: BRANCH, pr: PR, left: [] } }, []);
+      const n0 = sent.length;
+      await press(p, 'save');
+      await until(p, () => window.__slNext.system().design.stale === 3 && !window.__slNext.system().design.saving, null, 'a save from an older version was not held');
+      let c = await card(p);
+      const moved = 'The design moved on: it is at version 3, and this board shows version 2. Nothing is rolled out or saved from an older version.';
+      if (c.faults[0] !== moved || c.buttons.join('|') !== 'Show version 3*' || sent.slice(n0).map((x) => x.route).join() !== 'design/draft') throw new Error(`a save from an older version: ${j({ faults: c.faults, buttons: c.buttons, sent: sent.slice(n0).map((x) => x.route) })}`);
+      await shot(p, '9-moved-on');
+      await press(p, 'catch');
+      await until(p, () => window.__slNext.system().version === 3 && !window.__slNext.system().design.stale && window.__slNext.system().design.reads.pages === 'ok', null, '"Show version 3" did not show it');
+      let s = await sys(p);
+      c = await card(p);
+      // the pages were redrawn for version 2, and the save was of version 2: both are said
+      if (rows(s) !== 'Blocks:old Demo:old Line:old also:none' || c.rows[0].state !== 'Drawn for version 2' || !/^Draft of the system · 2 changes · changed since it was saved( · \d+ to look at)?$/.test(s.state) || c.saved !== 'Saved for the developers at version 2. The design has changed since it was saved: it is at version 3.' || !c.buttons.includes('Roll out to the page types*')) throw new Error(`at the newest version: ${j({ rows: rows(s), state: s.state, saved: c.saved, buttons: c.buttons })}`);
+      t.rule = null;
+      // the prompt: read-only, with the line that says where the design was saved
+      await press(p, 'prompt');
+      await until(p, () => !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-roll-prompt textarea'), null, 'the prompt did not open in the card');
+      const pr = await p.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const ta = r.querySelector('.nx-roll-prompt textarea');
+        return { text: ta.value, readOnly: ta.readOnly, line: r.querySelector('.nx-roll-prompt .nx-grey').textContent, hook: window.__slNext.system().prompt, link: r.querySelector('.nx-roll-prompt a')?.getAttribute('href') };
+      });
+      if (!/^Apply an approved redesign/.test(pr.text) || !pr.readOnly || pr.hook !== pr.text || !/^Saved for the developers on sl-design-a-deeper-red \(version 2[^)]*\): its pull request\. The rest of the site is migrated with the stardust skills/.test(pr.line) || pr.link !== PR) throw new Error(`the prompt: ${j({ ...pr, text: pr.text.slice(0, 60), hook: (pr.hook || '').slice(0, 30) })}`);
+      // a copy the browser refuses: the text stays selected, a note beside the button
+      await p.evaluate(() => {
+        window.__smokeCopy = { no: true, got: null };
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x) => (window.__smokeCopy.no ? Promise.reject(new Error('no')) : Promise.resolve(void (window.__smokeCopy.got = x))) } });
+      });
+      await press(p, 'copy');
+      await host(p)('.nx-note-at').waitFor({ timeout: T(5) });
+      const no = await p.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const ta = r.querySelector('.nx-roll-prompt textarea');
+        return { note: r.querySelector('.nx-note-at').textContent, selected: ta.selectionStart === 0 && ta.selectionEnd === ta.value.length, button: r.querySelector('[data-nx-roll="copy"]').textContent };
+      });
+      if (no.note !== 'The browser did not let Stardust copy. The text is selected: copy it from there.' || !no.selected || no.button !== 'Copy the prompt') throw new Error(`a copy refused: ${j(no)}`);
+      await p.evaluate(() => {
+        window.__smokeCopy.no = false;
+      });
+      await press(p, 'copy');
+      await until(p, () => document.getElementById('stardust-host').shadowRoot.querySelector('[data-nx-roll="copy"]')?.textContent === 'Copied', null, 'the copy was not said');
+      if ((await p.evaluate(() => window.__smokeCopy.got)) !== pr.text) throw new Error('what was copied is not the prompt');
+      await shot(p, '10-prompt');
+      // the prompt asked for from the design's toolbar opens it in the card too
+      await press(p, 'prompt');
+      await p.evaluate(() => window.__slBoard.select(`system:${window.__slNext.system().draft}`));
+      await p.locator('.sl-bd-tools [data-t="prompt"]').click();
+      await until(p, () => window.__slNext.system().design.promptOpen && window.__slNext.system().design.open, null, 'the toolbar\'s prompt did not open it in the card');
+      // the coverage in words: one line, as the state counts it
+      c = await card(p);
+      s = await sys(p);
+      if (!/^\d+ of \d+ blocks? measured( · \d+ to look at)?$/.test(c.cov) || c.cov !== s.coverage.line) throw new Error(`the coverage's line: ${j({ cov: c.cov, hook: s.coverage })}`);
+      clean(problems, 'problems');
+    });
+
+    await step('a read that fails is said as a failure, with "Try again": a page is "Not started" only when the server said which pages are redrawn; in the light theme the card reads', async () => {
+      const light = await tab({ theme: 'light' });
+      light.rule = (route) => (route === 'design/draft/pages' ? { status: 503, body: { error: 'The <b>store</b> is away' } } : null);
+      await board(light.p, id, { reads: 'failed' });
+      await openCard(light.p);
+      let s = await sys(light.p);
+      let c = await card(light.p);
+      if (rows(s) !== 'Blocks:unknown Demo:unknown Line:unknown also:unknown' || c.rows[0].state !== 'Not known' || c.faults[0] !== 'The pages redrawn before could not be read: The <b>store</b> is away.' || /<b>store<\/b>/.test(c.html) || c.buttons.includes('Roll out to the page types*') || !c.buttons.includes('Try again') || c.left || c.plan.length !== 1) throw new Error(`with the read failed: ${j({ rows: rows(s), faults: c.faults, buttons: c.buttons, left: c.left, plan: c.plan })}`);
+      await shot(light.p, '11-read-failed-light');
+      light.rule = null;
+      await press(light.p, 'read');
+      await until(light.p, () => window.__slNext.system().design.reads.pages === 'ok' && window.__slSystem.state.nodes.filter((n) => n.kind === 'mpage').length === 3, null, '"Try again" did not read the pages, or their frames were not drawn');
+      s = await sys(light.p);
+      c = await card(light.p);
+      if (rows(s) !== 'Blocks:old Demo:old Line:old also:none' || c.faults.length || !c.buttons.includes('Roll out to the page types*')) throw new Error(`after "Try again": ${j({ rows: rows(s), faults: c.faults, buttons: c.buttons })}`);
+      const ink = await light.p.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const el = r.querySelector('.nx-card.nx-design.open');
+        const cs = (x) => getComputedStyle(x);
+        return { name: cs(el.querySelector('.nx-roll-name b')).color, state: cs(el.querySelector('.nx-roll-st')).color, ground: cs(r.querySelector('.nx-panel')).backgroundColor, theme: document.getElementById('stardust-host').className };
+      });
+      if (ink.name === ink.ground || ink.state === ink.ground || !/t-light/.test(ink.theme)) throw new Error(`the light theme: ${j(ink)}`);
+      await shot(light.p, '12-light');
+      clean(light.problems, 'problems in the light theme', /^API 503 on design\/draft\/pages$/);
+    });
+
+    await step('with the switch off the roll-out, the push and the coverage are today\'s, letter for letter, and what they send is the same; the menu\'s row is there, and gone with the switch on; a phone keeps today\'s interface', async () => {
+      const off = await tab({ ui: null });
+      await board(off.p, id, { reads: null });
+      const seen = await toasts(off.p);
+      const st = await off.p.evaluate(() => ({ next: !!window.__slNext, nx: document.getElementById('stardust-host').shadowRoot.querySelectorAll('[class*="nx-"]').length, bar: document.querySelector('.sl-cv-bar')?.textContent || '', root: window.__slSystem.state.nodes[0].tip }));
+      if (st.next || st.nx || !/version 3 · 3 page types/.test(st.bar) || !/^Coverage: \d+ of \d+ blocks measured/.test(st.root)) throw new Error(`today's board: ${j(st)}`);
+      // a page type's tool: today's words and toasts, and the same call
+      await off.p.evaluate(() => window.__slBoard.select('ptype:/blocks'));
+      const tip = await off.p.locator('.sl-bd-tools [data-t="migrate"]').getAttribute('data-tip');
+      await off.p.locator('.sl-bd-tools [data-t="migrate"]').click();
+      await off.p.waitForFunction(() => (window.__smokeToasts || []).some((x) => /^Blocks migrated: a draft drawn with the draft system/.test(x)), null, { timeout: T(30) }).catch(async () => {
+        throw new Error(`today's migration: ${j(await seen())}`);
+      });
+      const call = of(off.sent, 'design/draft/migrate').at(-1).body;
+      if (tip !== 'Migrate its page to the draft system' || !(await seen()).some((x) => x === 'Stardust is migrating Blocks to the draft…') || own(call) !== own(kept.migrate)) throw new Error(`today's migration, and what it sent: ${j({ tip, toasts: await seen(), off: own(call).slice(0, 300), on: own(kept.migrate).slice(0, 300) })}`);
+      // the push: today's words, the Design system window after it, and the same three calls
+      off.rule = saving(id, 2, { body: { branch: BRANCH, pr: PR, left: [] } }, [{ type: 'Blocks', path: '/blocks', file: 'design/examples/blocks.html' }]);
+      await off.p.evaluate(() => window.__slBoard.select(window.__slSystem.state.nodes[0].id));
+      const push = await off.p.locator('.sl-bd-tools [data-t="push"]').getAttribute('data-tip');
+      await off.p.locator('.sl-bd-tools [data-t="push"]').click();
+      await host(off.p)('.npdlg .np-prompt textarea').waitFor({ timeout: T(20) });
+      const dlg = await host(off.p)('.npdlg').textContent();
+      if (push !== 'Push it to a design branch' || !(await seen()).some((x) => x === 'Getting the design system ready to push…') || !dlg.includes('A deeper red: pushed to sl-design-a-deeper-red with its approved example, with a pull request for the site\'s code owner. The prompt for the whole site is below.')) throw new Error(`today's push: ${j({ push, toasts: await seen(), dlg: dlg.slice(0, 400) })}`);
+      const sentOff = { plan: of(off.sent, 'design/draft/push/plan').at(-1).body, write: of(off.sent, 'pages/design').at(-1).body, told: of(off.sent, 'design/draft/pushed').at(-1).body };
+      for (const k of ['plan', 'write', 'told']) {
+        if (own(sentOff[k]) !== own(kept[k])) throw new Error(`the push's ${k} is not the same with the switch on and off: ${j({ off: own(sentOff[k]).slice(0, 400), on: own(kept[k]).slice(0, 400) })}`);
+      }
+      // the coverage in full: today's list in the window
+      await host(off.p)('.npdlg [data-dr="cov"]').first().click();
+      await off.p.waitForFunction(() => /blocks on the page types measured/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.npdlg ol.np-log')?.textContent || ''), null, { timeout: T(10) }).catch(() => {
+        throw new Error('today\'s coverage is not listed in the window');
+      });
+      clean(off.problems, 'problems with the switch off');
+      // the menu's row at full size, with a project open: there today, not drawn with the switch on
+      const row = async (w) => {
+        await w.p.goto(`${MINE}/line-b`);
+        await w.p.addScriptTag({ url: `${MINE}/capture.js` });
+        await w.p.addScriptTag({ url: `${MINE}/overlay.js` });
+        await up(w.p);
+        await host(w.p)('.bar .more').click();
+        await host(w.p)('.menu [data-a="design"]').waitFor({ timeout: T(5) });
+        return { there: await host(w.p)('.menu [data-a="migrate"]').count(), shown: await host(w.p)('.menu [data-a="migrate"]').isVisible().catch(() => false) };
+      };
+      const today = await row(off);
+      const next = await row(t);
+      if (today.there !== 1 || !today.shown || next.shown) throw new Error(`the menu's row "Migrate this page": ${j({ today, next })}`);
+      clean(off.problems, 'problems with the switch off, at full size');
+      clean(problems, 'problems');
+      // a phone, with the switch asked for: today's interface
+      const ph = await tab({ width: 480, height: 900 });
+      await ph.p.goto(`${MINE}/line-b?sl-system=${id}`);
+      await ph.p.addScriptTag({ url: `${MINE}/capture.js` });
+      await ph.p.addScriptTag({ url: `${MINE}/overlay.js` });
+      await up(ph.p);
+      const small = await ph.p.evaluate(() => ({ ui: window.__stardustLive.ui, next: !!window.__slNext }));
+      if (small.ui !== 'now' || small.next) throw new Error(`a phone: ${j(small)}`);
+      clean(ph.problems, 'problems on a phone');
+    });
+  } finally {
+    for (const ctx of made) await ctx.close().catch(() => {});
+    await api.stop();
+  }
+}

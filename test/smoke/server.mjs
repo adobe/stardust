@@ -156,6 +156,20 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
+// A page migrated to a draft design system (migrate.mjs MIGRATE_SYSTEM: the draft and the page's document as authored in, the document
+// rewritten out, streamed): the page's own document comes back whole, with one note, so that its checks pass. A paragraph that holds
+// the words MIGRATE_DROPS ("This sentence goes away when redrawn.", say) is left out: one of the page's sentences is then not there any
+// more, which is something to look at. Asked only by design/draft/migrate, which no step of today's smoke reaches
+// (next.d/10c-rollout-save.mjs)
+export const MIGRATE_DROPS = 'goes away';
+const migrated = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const doc = (/, as authored:\n([\s\S]*)$/.exec(t) || [])[1] || ''; const kept = doc.replace(/<p>[^<]*<\/p>/g, (p) => (p.includes(MIGRATE_DROPS) ? '' : p));
+  return `<page><body><header></header><main>${kept}</main><footer></footer></body></page>\n<note>kept as authored: the draft has these blocks</note>`; };
+{ const streamed = fake.messages.stream; const text = (reply) => ({ async* [Symbol.asyncIterator]() { yield { type: 'message_start', message: { model: 'fake', usage } }; yield { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } };
+    for (let i = 0; i < reply.length; i += 400) yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply.slice(i, i + 400) } };
+    yield { type: 'content_block_stop', index: 0 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; }, finalMessage: async () => message(reply) });
+  fake.messages.stream = (req) => (JSON.stringify(req?.system || '').includes('migrating one page of a website to a redesigned design system') ? text(migrated(req)) : streamed(req)); }
+
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
 const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there
