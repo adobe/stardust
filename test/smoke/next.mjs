@@ -465,6 +465,7 @@ async function demo(browser, { off, out }) {
       const seen = steps.length;
       try {
         await piece.run({ ...given, step: mine });
+        if (steps.length === seen) steps.push({ label: `${piece.name} · it has at least one step`, ok: false, ms: 0, error: 'the file ran no step' });
       } catch (e) {
         // (a step that fails has said so itself)
         if (steps.slice(seen).every((s) => s.ok)) steps.push({ label: `${piece.name} · nothing fails between its steps`, ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] });
