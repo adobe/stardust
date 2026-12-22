@@ -153,7 +153,7 @@ export default async function patchChecks({ page, browser, $, step, tags, open, 
     await tags(page, API);
     await page.evaluate(() => window.Stardust.use({ name: 'smoke-patch-checks', setup: (kit) => { window.__pcKit = kit; return {}; } }));
     await page.waitForFunction(() => !!window.__pcKit, null, { timeout: T(5) });
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     for (let i = 0; i < 3 && (await ask()).at !== 'bar'; i += 1) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
@@ -406,12 +406,12 @@ export default async function patchChecks({ page, browser, $, step, tags, open, 
     const found = [];
     // saved as a new version, from the versions menu
     await page.keyboard.press('Escape');
-    await $('.bar .views').click();
+    await $('.nx-bar [data-n="versions"]').click();
     await $('.menu [data-vs="new"]').click({ timeout: T(5) });
     await page.waitForFunction(() => !!window.__pcKit.versions.current()?.id && window.__pcKit.versions.current().kind !== 'unsaved' && !window.__pcKit.versions.edited(), null, { timeout: T(10) }).catch(() => { throw new Error('the version was not saved'); });
     const v = await page.evaluate(() => window.__pcKit.versions.current().id);
     const pick = async (id, what) => {
-      if (!(await $('.menu [data-v=""]').count())) await $('.bar .views').click();
+      if (!(await $('.menu [data-v=""]').count())) await $('.nx-bar [data-n="versions"]').click();
       await $(`.menu [data-v="${id}"]`).click({ timeout: T(5) });
       await page.waitForFunction((x) => (window.__pcKit.versions.current()?.id || '') === x, id, { timeout: T(10) }).catch(() => { throw new Error(`${what} did not open`); });
     };

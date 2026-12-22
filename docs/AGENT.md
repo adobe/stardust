@@ -191,7 +191,9 @@ Shortcuts, never gates: the ask, wherever it is, can lead to every output (in to
 
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
-  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
+  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own. With the new interface the
+  page’s board is a place on the toolbar (B), a new page is asked for in the ask, and “Improve this page” stays behind the Stardust
+  mark until the signals take it.
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
   chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page
