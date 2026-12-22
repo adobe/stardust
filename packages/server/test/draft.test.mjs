@@ -172,6 +172,46 @@ describe('the answer kept with its version (design/draft/says)', () => {
     const real = globalThis.fetch; globalThis.fetch = serve; try { await quiet(async () => { const mk = async (name) => { const id = (await post(ctx, 'design/draft/new', { url, name })).body.draft.id; await post(ctx, 'design/draft/change', { url, id, changes: [{ token: 'color.brand', value: '#000000' }] }); return id; };
       await mk('One'); assert.equal(await count(), 1); assert.ok(await sweepDrafts(ctx.db, 'acme/says', new Date(Date.now() + 60e3).toISOString()) > 0); assert.equal(await count(), 0, 'swept with its draft');
       await mk('Two'); assert.equal(await count(), 1); await dropDraftsLike(ctx.db, 'acme/%'); assert.equal(await count(), 0, 'dropped with its draft'); }); } finally { globalThis.fetch = real; } });
+  // (the review of 10a. Must fix: where none of the names sent was a page type here, the board's own number of pages was kept, and whole
+  // was the map's whatever was sent. Should fix: a type cut at 200 pages was still whole; the measure's sentence was kept with markup)
+  const REACH = 'main--reach--acme.aem.page'; const reachUrl = `https://${REACH}/`; const reachPaths = ['/', '/a', '/b', '/news/x', '/news/y'];
+  const reachPage = (p) => (p.startsWith('/news') ? '<div><h1>News</h1><div class="quote"><div><div>x</div></div></div></div>' : `<div><h1>Page</h1><div class="cards"><div><div>x</div></div></div>${p === '/' ? '<div class="hero"><div><div>x</div></div></div>' : ''}</div>`);
+  const reachSite = async (u) => { const x = new URL(String(u)); if (x.hostname !== REACH) return new Response('', { status: 404 }); if (x.pathname === '/query-index.json') return new Response(JSON.stringify({ data: reachPaths.map((path) => ({ path, title: '' })) }));
+    if (/^\/(nav|footer)\.plain\.html$/.test(x.pathname)) return new Response('<div><a href="/">Home</a> <a href="/news/x">News</a></div>');
+    const m = /^(\/.*)\.plain\.html$/.exec(x.pathname); const path = m ? (m[1] === '/index' ? '/' : m[1]) : ''; return reachPaths.includes(path) ? new Response(reachPage(path)) : x.pathname in files ? new Response(files[x.pathname]) : new Response('', { status: 404 }); };
+  // a draft of a site whose map is whole, written as a route writes it (site/read with keep: the server's own read of the site's index,
+  // its pages, its navigation and its footer),
+  // and a say to measure (a value set by hand: no model call)
+  const reachSetup = async () => { const ctx = makeCtx({ llm: { messages: { async create() { throw new Error('no model call is made for a measure'); } } } });
+    assert.deepEqual((await post(ctx, 'site/read', { url: reachUrl, keep: true })).body, { have: true, pages: 5 }); const site = (await post(ctx, 'design/site', { url: reachUrl })).body; assert.deepEqual([site.pages.whole, site.pages.known, site.pages.read], [true, 5, 5], 'the map is whole');
+    await post(ctx, 'design/upload', { url: reachUrl, files: DS }); const id = (await post(ctx, 'design/draft/new', { url: reachUrl, name: 'Reach' })).body.draft.id; const n = (await post(ctx, 'design/draft/change', { url: reachUrl, id, changes: [{ token: 'color.brand', value: '#000000' }] })).body.n;
+    const measured = async (reach, more = {}) => { const r = await post(ctx, 'design/draft/ask', { url: reachUrl, id, text: 'x', n, round: 2, checked: { frames: 3, changed: 4, targets: [], elsewhere: { n: 0, by: [] }, ...more, reach } }); assert.equal(r.body.final, true); return { answer: r.body, say: (await post(ctx, 'design/draft/says', { url: reachUrl, id })).body.says.find((x) => x.n === n) }; };
+    return { ctx, id, types: site.pageTypes, measured }; };
+  const withSite = async (run) => { const real = globalThis.fetch; globalThis.fetch = reachSite; try { await quiet(run); } finally { globalThis.fetch = real; } };
+  test('the reach kept with a say: the pages are counted from the server\'s own page types, never the board\'s number; whole only when every type sent is one of them and the map is whole', async () => { await withSite(async () => {
+    const { types, measured } = await reachSetup(); const names = types.map((t) => t.name); assert.equal(names.length >= 2, true); const all = new Set(types.flatMap((t) => t.pages)).size; assert.equal(all, 5);
+    // every type sent is a page type here, the map is whole: the pages, and whole (the board's own number is not read)
+    assert.deepEqual((await measured({ types: names, pages: 999, whole: false })).say.reach, { types: names, blocks: [], notDrawn: 0, pages: 5, whole: true });
+    assert.deepEqual((await measured({ types: [names[0]], pages: 999 })).say.reach, { types: [names[0]], blocks: [], notDrawn: 0, pages: types[0].pages.length, whole: true });
+    // none of the names sent is a page type here: no page is counted, and it is not whole
+    assert.deepEqual((await measured({ types: ['No such type'], pages: 999, whole: true })).say.reach, { types: ['No such type'], blocks: [], notDrawn: 0, pages: 0, whole: false });
+    assert.deepEqual((await measured({ types: [], pages: 41, whole: true })).say.reach, { types: [], blocks: [], notDrawn: 0, pages: 0, whole: false });
+    // one of them is not (a request renamed the page types between the board's load and the measure): the pages of the known ones, not whole
+    assert.deepEqual((await measured({ types: [names[0], 'No such type'], pages: 999 })).say.reach, { types: [names[0], 'No such type'], blocks: [], notDrawn: 0, pages: types[0].pages.length, whole: false }); }); });
+  test('the reach is not whole when a page type reached holds the cap of 200 pages, or names a page the map does not hold; the same types on a map that is not whole', async () => { await withSite(async () => {
+    const { ctx, id, measured } = await reachSetup(); const big = Array.from({ length: 250 }, (_, i) => `/products/p${i}`);
+    await post(ctx, 'design/draft/change', { url: reachUrl, id, changes: [{ pageTypes: [{ name: 'Products', example: '/a', pages: big }, { name: 'News', example: '/news/x', pages: ['/news/y'] }, { name: 'Named', example: '/b', pages: ['/not-in-the-map'] }] }] });
+    assert.deepEqual((await measured({ types: ['News'] })).say.reach, { types: ['News'], blocks: [], notDrawn: 0, pages: 2, whole: true }, 'a type the draft names whose pages the map holds');
+    assert.deepEqual((await measured({ types: ['Products'] })).say.reach, { types: ['Products'], blocks: [], notDrawn: 0, pages: 200, whole: false }, 'cut at 200: the count is not the whole of it');
+    assert.deepEqual((await measured({ types: ['Named'] })).say.reach, { types: ['Named'], blocks: [], notDrawn: 0, pages: 2, whole: false }, 'a file names a page the server did not read');
+    assert.deepEqual((await measured({ types: ['News', 'Products'] })).say.reach.whole, false);
+    // a browser's record takes the map's place: the same type, the same pages, not whole any more
+    const rec = await ctx.store.get('blockusage2:acme/reach'); const idx = await ctx.store.get('siteindex:acme/reach'); await post(ctx, 'site/read', { url: reachUrl, record: { ...rec, index: idx.rows, indexFrom: 'index', indexClosed: true } });
+    assert.deepEqual((await measured({ types: ['News'], pages: 2, whole: true })).say.reach, { types: ['News'], blocks: [], notDrawn: 0, pages: 2, whole: false }); }); });
+  test('the measure\'s sentence is kept as plain words: where the elements changed is the caller\'s own words; the answer to the caller is as it was', async () => { await withSite(async () => {
+    const { measured } = await reachSetup(); const by = [{ where: '<img src=x onerror=alert(1)>', n: 4 }, { where: 'cards\u202e <b>bold</b>', n: 2 }]; const { answer, say } = await measured({ types: [] }, { elsewhere: { n: 6, by } });
+    assert.equal(answer.say, '4 elements look different on the 3 pages and blocks drawn here; 6 of the elements changed outside those rules, through the tokens (<img src=x onerror=alert(1)> 4, cards\u202e <b>bold</b> 2).');
+    assert.equal(/[<>\u202e]/.test(say.drawnSays), false, say.drawnSays); assert.match(say.drawnSays, /^4 elements look different on the 3 pages and blocks drawn here; 6 of the elements changed outside those rules, through the tokens \(/); assert.match(say.drawnSays, /4, cards bold 2\)\.$/); }); });
   test('the last 30 are kept, as versions are; a later call for the same version merges; what the ask was at is four clipped strings, a design, or nothing', async () => {
     for (const ctx of [makeCtx({}), { ...makeCtx({}), db: nodeDb(':memory:') }]) { const st = draftStore(ctx); for (let n = 2; n <= 40; n += 1) await st.saveSay('acme/web', 'ds_abcdef12', n, { at: '2026-12-22T10:00:00.000Z', text: `request ${n}` });
       const all = await st.says('acme/web', 'ds_abcdef12'); assert.deepEqual([all.length, all[0].n, all.at(-1).n], [SAYS, 11, 40]); await st.saveSay('acme/web', 'ds_abcdef12', 40, { drawn: { frames: 2 } });

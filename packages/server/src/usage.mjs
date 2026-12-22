@@ -20,6 +20,23 @@ const MAX_PAGES = 100;
 // 500 come back, else the sitemap's paths; 5,000 at most. A row is { path, title }, the title in plain words ('' where the source gave none)
 export const MAX_INDEX = 5000;
 const NOT_PAGE = /^\/(nav|footer|fragments)\b/;
+// A page's path on its own site: one leading slash, never a second one or a backslash (a browser reads //host/x and /\host/x as another
+// host's address), no space, quote or angle bracket, 200 characters. Every path kept or given to be gone to is held to it, wherever it
+// was read: an index, a sitemap, a browser's record, a file
+export const PAGE_PATH = /^\/(?![/\\])[^\s<>"'\\]{0,200}$/;
+// the pages of the site a page's markup links to, as paths (a file, the navigation, the footer, a fragment and another host's page are none)
+const pagePath = (p) => p.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1');
+function linkedPages(html, origin, path) { const out = new Set();
+  for (const m of String(html).matchAll(/href="([^"]+)"/g)) { let u; try { u = new URL(m[1].replace(/&amp;|&#x26;/g, '&'), `${origin}${path}`); } catch { continue; } if (u.origin !== origin) continue;
+    const p = pagePath(u.pathname); if (/\.[a-z0-9]{2,5}$/i.test(p) || NOT_PAGE.test(p)) continue; out.add(p); }
+  return [...out]; }
+// a page of the site as text; null for an answer that is not one (an error, an answer from somewhere else: a login page the site sent to)
+const pageText = async (get, origin, u) => { if (!u) return null; try { const r = await get(u, { signal: AbortSignal.timeout(8000) }); if (!r.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; return r.text(); } catch { return null; } };
+// Whether the navigation and the footer link only to pages the index names (rows): two requests. Both must be read and hold something:
+// where one cannot be read, a page only it links to may be missing, and the answer is no
+export async function navInward({ origin, rows, fetch: get = globalThis.fetch }) { const named = new Set((Array.isArray(rows) ? rows : []).map((r) => pagePath(r.path)));
+  const got = await Promise.all(['/nav', '/footer'].map((p) => pageText(get, origin, `${origin}${p}.plain.html`)));
+  return got.every((h, i) => typeof h === 'string' && h.trim() !== '' && !linkedPages(h, origin, i ? '/footer' : '/nav').some((p) => !named.has(p))); }
 const plainLine = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const short = (html) => html.replace(/<picture>[\s\S]*?<\/picture>/g, '<picture>…</picture>').replace(/>([^<]{60})[^<]+</g, '>$1…<').replace(/\s+/g, ' ').trim();
 
@@ -61,23 +78,29 @@ export function offPattern(usage, name, looks, { fresh = [], declared = [] } = {
 
 // the site's pages, found and read (100 at most, four at a time). What comes back is the site's record (usageRecordOf) with, beside it, the
 // site's index: index ([{ path, title }]), indexFrom ('index': the query index, 'sitemap', or 'links': none was found and links were
-// followed, the index is then empty) and indexCut (true when it stopped at 5,000). progress({ read, of }): told after every four pages,
-// `of` the pages it will read when an index or a sitemap named them, null when it follows links
-export async function readUsage({ origin, path = '/', fetch: get = globalThis.fetch, progress = null }) {
-  const plain = (p) => `${origin}${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
+// followed, the index is then empty), indexCut (true when it stopped at 5,000) and indexClosed (true when, as far as this read can tell,
+// the index names every page of the site: a sitemap that was not cut; a query index that was not cut, whose every row was read, that no
+// page read links out of, and that the navigation and the footer do not link out of either, since an index often names a part of a
+// site, its posts only). The navigation and the footer are read for that only when the caller asks (nav: true, two requests more, for
+// their links alone: they are no pages of the map). Without it the read asks exactly what it always asked, a query index is never
+// closed, and indexInward says that only that check is missing (closeIndex makes it later). progress({ read, of }): told after every
+// four pages, `of` the pages it will read when an index or a sitemap named them, null when it follows links.
+// Only the site's own host and port are asked: a path is put after the origin only when it starts with one slash.
+export async function readUsage({ origin, path = '/', fetch: get = globalThis.fetch, progress = null, nav = false }) {
+  const plain = (p) => (/^\/(?![/\\])/.test(p) ? `${origin}${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html` : null);
   // (an answer from somewhere else, a login page the site redirected to, is no page of the site)
-  const text = async (u) => { try { const r = await get(u, { signal: AbortSignal.timeout(8000) }); if (!r.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; return r.text(); } catch { return null; } };
+  const text = (u) => pageText(get, origin, u);
   const said = (read, of) => { try { progress?.({ read, of }); } catch { /* the read goes on */ } };
   let paths = []; const templates = {}; let index = []; let indexFrom = 'links'; let indexCut = false;
   // (the query index's template column, where the site has one: a page type's first source after the design system's own, pagetypes.mjs)
-  const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { const data = (t) => { const d = JSON.parse(t).data; return Array.isArray(d) ? d : []; }; const first = data(qi); const rows = first.filter((r) => typeof r?.path === 'string'); paths = rows.map((r) => r.path);
+  const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { const data = (t) => { const d = JSON.parse(t).data; return Array.isArray(d) ? d : []; }; const first = data(qi); const rows = first.filter((r) => typeof r?.path === 'string' && PATH.test(r.path)); paths = rows.map((r) => r.path); // (a row that is no path of the site, ".other.example/x", ":8080/y", is never read)
     for (const r of rows) if (typeof r.template === 'string' && r.template.trim()) templates[r.path] = r.template.trim().slice(0, 60);
     // (the rest of the index, for its paths and titles only: read on while a full 500 come back and each brings a path not seen yet)
     const all = [...rows]; const seenPath = new Set(paths);
     for (let off = 500, last = first.length; last === 500 && off < MAX_INDEX; off += 500) { let more = []; try { const t = await text(`${origin}/query-index.json?limit=500&offset=${off}`); more = t ? data(t) : []; } catch { more = []; }
-      last = more.length; const fresh = more.filter((r) => typeof r?.path === 'string' && !seenPath.has(r.path)); if (!fresh.length) break; for (const r of fresh) { seenPath.add(r.path); all.push(r); } if (last === 500 && off + 500 >= MAX_INDEX) indexCut = true; }
+      last = more.length; const fresh = more.filter((r) => typeof r?.path === 'string' && PATH.test(r.path) && !seenPath.has(r.path)); if (!fresh.length) break; for (const r of fresh) { seenPath.add(r.path); all.push(r); } if (last === 500 && off + 500 >= MAX_INDEX) indexCut = true; }
     index = indexRows(all.map((r) => ({ path: r.path, title: typeof r.title === 'string' ? r.title : '' }))); if (index.length) indexFrom = 'index'; } catch {} }
-  if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) { paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin ? u.pathname : null; } catch { return null; } }).filter(Boolean);
+  if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) { paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin && PATH.test(u.pathname) ? u.pathname : null; } catch { return null; } }).filter(Boolean);
     index = indexRows(paths.map((p) => ({ path: p, title: '' }))); if (index.length) { indexFrom = 'sitemap'; indexCut = paths.length > MAX_INDEX; } } }
   const pages = []; const seen = new Set();
   if (paths.length) { const pick = paths.filter((p) => !NOT_PAGE.test(p)).slice(0, MAX_PAGES);
@@ -89,7 +112,13 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
       for (const [k, h] of got.entries()) { if (!h) continue; pages.push({ path: batch[k], html: h }); for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], origin); if (u.origin !== origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; }
         if (/\.[a-z0-9]{2,5}$/i.test(p) || seen.has(p) || queue.includes(p)) continue; queue.push(p); } }
       said(pages.length, null); } }
-  return { ...usageRecordOf(pages, templates), index, indexFrom, ...(indexCut ? { indexCut: true } : {}) };
+  // (whether the index names every page: a sitemap is taken at its word. A query index: every row read, no page read links to a page of
+  // the site it does not name (inward), and the navigation and the footer, which are no rows of an index, link to none either. Those two
+  // are read only for a caller that asks, nav; without it the index is left as inward, not closed)
+  const named = new Set(index.map((r) => pagePath(r.path))); const got = new Set(pages.map((pg) => pg.path));
+  const inward = !indexCut && indexFrom === 'index' && index.every((r) => got.has(r.path)) && !pages.some((pg) => linkedPages(pg.html, origin, pg.path).some((p) => !named.has(p)));
+  const indexClosed = !indexCut && (indexFrom === 'sitemap' || (inward && nav === true && await navInward({ origin, rows: index, fetch: get })));
+  return { ...usageRecordOf(pages, templates), index, indexFrom, ...(indexCut ? { indexCut: true } : {}), ...(indexClosed ? { indexClosed: true } : inward && nav !== true ? { indexInward: true } : {}) };
 }
 // the site's record from its pages' authored markup ({ path, html }), read by the server or, for a site behind a login, by the creator's browser
 // where: the pages each block is on (30 at most, in the order read): for a canvas to draw a block that is not on the page it is opened on, and
@@ -104,9 +133,20 @@ export function indexRows(list) { const out = []; const seen = new Set();
     out.push({ path: p, title: plainLine(typeof r === 'string' ? '' : r?.title, 200) }); if (out.length >= MAX_INDEX) break; }
   return out; }
 // A read's two parts, as they are kept: the map (the record as it always was: the index is left out of it) and the index beside it
-// ({ rows, from, cut, at }: siteindex:<org/site>)
-export function splitIndex(rec) { const { index, indexFrom, indexCut, ...map } = rec || {}; const rows = indexRows(index);
-  return { map, index: { rows, from: rows.length && (indexFrom === 'index' || indexFrom === 'sitemap') ? indexFrom : 'links', cut: indexCut === true, at: map.at || new Date().toISOString() } }; }
+// ({ rows, from, cut, at, closed?, inward? }: siteindex:<org/site>). at is the map's own time: an index is read with its map. closed: the
+// read found that the index names every page (readUsage's indexClosed). inward: a query index that only lacks the check of the
+// navigation and the footer (readUsage's indexInward: closeIndex makes it). Only the server's own read brings either: a browser's
+// record goes through usageRecordCheck, which never takes them, and the pages an overlay sends have none
+export function splitIndex(rec) { const { index, indexFrom, indexCut, indexClosed, indexInward, ...map } = rec || {}; const rows = indexRows(index); const from = rows.length && (indexFrom === 'index' || indexFrom === 'sitemap') ? indexFrom : 'links';
+  const sure = from !== 'links' && indexCut !== true;
+  return { map, index: { rows, from, cut: indexCut === true, at: map.at || new Date().toISOString(), ...(sure && indexClosed === true ? { closed: true } : sure && from === 'index' && indexInward === true ? { inward: true } : {}) } }; }
+// The check a read with no nav left out, made for a caller that asks for it (site/read with keep: true), once for a map: the navigation
+// and the footer read for their links (two requests), the index kept again as closed, or as it is with inward taken off (not sure: it
+// is not asked again until the map is read anew). Nothing is read for a map that could not be whole anyway (a row not read, a
+// browser's record, an index of another read). → whether the index is closed now
+export async function closeIndex(ctx, site, origin, { fetch: get } = {}) { const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`), ctx.store.get(indexKey(site))]);
+  if (idx?.closed === true) return true; if (!rec || idx?.inward !== true || idx.from !== 'index' || !sitePages(rec, { ...idx, closed: true }).whole) return false;
+  const sure = await navInward({ origin, rows: idx.rows, ...(get ? { fetch: get } : {}) }); const { inward, ...rest } = idx; await ctx.store.put(indexKey(site), { ...rest, ...(sure ? { closed: true } : {}) }); return sure; }
 export const indexKey = (site) => `siteindex:${site}`;
 // What is known of a site's pages, from its map and its index as kept (either may be null): the rows ([{ path, title, read }]: the index's,
 // else the map's own paths when no index or sitemap gave any), and
@@ -114,12 +154,16 @@ export const indexKey = (site) => `siteindex:${site}`;
 //   known  the pages the index names; where there is none, the pages read
 //   from   'index' | 'sitemap' | 'map' (the map's own paths) | null (no map kept)
 //   cut    true when the index stopped at 5,000
-//   whole  true only when an index or a sitemap named the pages, it was not cut, and every page it names is in the map
+//   whole  true only when the server itself read the whole site: its own read found an index or a sitemap that names every page (closed:
+//          a sitemap; a query index that no page read, nor the navigation, nor the footer links out of), it was not cut, the index is
+//          that of this map (the same read), and every page it names is in the map. Never on a client's word: a browser's record and
+//          an overlay's pages are listed, not whole. With a query index, never before a caller that sends keep had the navigation and
+//          the footer read
 export function sitePages(rec, idx) { const content = (rec?.content || []).filter((c) => PATH.test(c?.path || '')); const read = new Map(content.map((c) => [c.path, plainLine(c.title === c.path ? '' : c.title, 200)]));
   const listed = Array.isArray(idx?.rows) && idx.rows.length && (idx.from === 'index' || idx.from === 'sitemap') ? indexRows(idx.rows) : null;
   const rows = (listed || content.map((c) => ({ path: c.path, title: '' }))).map((r) => ({ path: r.path, title: r.title || read.get(r.path) || '', read: read.has(r.path) }));
   const from = listed ? idx.from : rec?.content ? 'map' : null; const cut = !!(listed && idx.cut);
-  return { rows, read: read.size, known: rows.length, from, cut, whole: !!listed && !cut && rows.every((r) => r.read) }; }
+  return { rows, read: read.size, known: rows.length, from, cut, whole: !!listed && !cut && idx.closed === true && typeof idx.at === 'string' && idx.at === rec?.at && rows.every((r) => r.read) }; }
 // A search of the site's pages for the navigator's field, which narrows as it is typed: a row is found when every word typed is in its
 // title, its path or (a page read) its headings, as written or as a whole word in another form ("boot" finds "Boots"). Ordered as
 // findContent scores a page (title and path 3, headings 1), a page read before one that is not, then the index's order; `max` at most,
@@ -133,7 +177,7 @@ export function findPages(rec, idx, query, { max = 30 } = {}) { const { rows } =
 
 // A site's record as a browser sends it (BROWSER.md, "The site's map": crawled in one person's browser, kept a day for everyone on the site):
 // checked and trimmed to the shape usageRecordOf makes, every string clipped, every list capped; null when it is no record
-const BLOCK = /^[a-z0-9][a-z0-9-]{0,60}$/; const PATH = /^\/[^\s<>"']{0,200}$/; const LOOKS = /^[a-z0-9 -]{0,200}$/;
+const BLOCK = /^[a-z0-9][a-z0-9-]{0,60}$/; const PATH = PAGE_PATH; const LOOKS = /^[a-z0-9 -]{0,200}$/;
 const str = (v, n) => String(v ?? '').slice(0, n); const int = (v, max = 1e6) => (Number.isInteger(+v) && +v >= 0 && +v <= max ? +v : 0);
 const imgIn = (x) => (x && typeof x === 'object' && /^\/media_[0-9a-f]+\.[a-z0-9]+$/i.test(x.src || '') ? { src: x.src, w: int(x.w, 1e5), h: int(x.h, 1e5), alt: str(x.alt, 200) } : null);
 export function usageRecordCheck(r) {
@@ -148,18 +192,20 @@ export function usageRecordCheck(r) {
     pictures: (Array.isArray(c.pictures) ? c.pictures : []).map(imgIn).filter(Boolean).slice(0, 8) }));
   const where = {}; for (const [name, ps] of Object.entries(r.where || {}).slice(0, 200)) if (BLOCK.test(name) && Array.isArray(ps)) where[name] = ps.filter((p) => PATH.test(p || '')).slice(0, 30);
   const templates = {}; for (const [p, t] of Object.entries(r.templates && typeof r.templates === 'object' ? r.templates : {}).slice(0, MAX_PAGES * 2)) if (PATH.test(p) && typeof t === 'string' && t.trim()) templates[p] = str(t.trim(), 60);
-  // (the site's index as the browser's read found it: kept beside the map, never in it: splitIndex)
+  // (the site's index as the browser's read found it: kept beside the map, never in it: splitIndex. Its rows and where they came from are
+  // taken; that it names every page (indexClosed, indexInward) never is: a map is whole only by the server's own read)
   const index = indexRows(r.index); const indexFrom = r.indexFrom === 'index' || r.indexFrom === 'sitemap' ? r.indexFrom : 'links';
   return { pages: int(r.pages, MAX_PAGES * 2), usage, content, where, ...(Object.keys(templates).length ? { templates } : {}), at: new Date().toISOString(), by: 'browser',
     ...(index.length && indexFrom !== 'links' ? { index, indexFrom, ...(r.indexCut === true ? { indexCut: true } : {}) } : {}) };
 }
 
 // the usage of a page's site, from the store when read in the last day
-export async function siteUsage(ctx, site, origin, path, { fetch: get } = {}) {
+// nav: the caller asks for the navigation and the footer to be read for their links when an index names the pages (readUsage)
+export async function siteUsage(ctx, site, origin, path, { fetch: get, nav = false } = {}) {
   // (a record from before where was kept is read again; one that cannot be read again, a site behind a login, stays as it was)
   const key = `blockusage2:${site}`; const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return had;
   // (the index is kept beside the map, under a key of its own: the map's shape is as it was)
-  const { map: fresh, index } = splitIndex(await readUsage({ origin, path, ...(get ? { fetch: get } : {}) })); if (fresh.pages) { await ctx.store.put(key, fresh); await Promise.resolve(ctx.store.put(indexKey(site), index)).catch(() => {}); return fresh; } return had?.usage ? had : fresh;
+  const { map: fresh, index } = splitIndex(await readUsage({ origin, path, nav: nav === true, ...(get ? { fetch: get } : {}) })); if (fresh.pages) { await ctx.store.put(key, fresh); await Promise.resolve(ctx.store.put(indexKey(site), index)).catch(() => {}); return fresh; } return had?.usage ? had : fresh;
 }
 
 // what the agent reads: how the site uses one block, with its examples

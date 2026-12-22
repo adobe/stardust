@@ -15,7 +15,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { kindOfValue, contrastOf, foundationOf } from '../src/foundation.mjs';
 import { parsePack } from '../src/design-pack.mjs';
-import { siteCssOf } from '../src/site-css.mjs';
+import { siteCssOf, SITE_CSS_V } from '../src/site-css.mjs';
+import { siteCssFor, siteInventory } from '../src/handlers.mjs';
 import { inventoryOf } from '../src/design-inventory.mjs';
 import { makeCtx, post, quiet } from './helpers.mjs';
 
@@ -113,20 +114,61 @@ describe('design/foundation, read once', () => {
       const b = (await post(ctx, 'design/foundation', { url }, { ghToken: TOKEN })).body; assert.deepEqual(ctx.designFetch.calls, ['sha', 'files', 'sha'], 'the second: one call for the SHA'); assert.deepEqual(b.foundation, a.foundation);
       assert.deepEqual(ctx.store.puts.filter((k) => /^designtexts:/.test(k)), [`designtexts:gh:acme/once@${'c'.repeat(40)}`], 'kept by the same source and SHA as the pack');
     } finally { globalThis.fetch = real; } });
-  test('the site\'s CSS reading and what its stylesheets write are kept a day in the store: a server that has not read the site answers from there; again reads it', async () => {
+  test('for a view that asks for it (keep), the site\'s CSS reading and what its stylesheets write are kept a day in the store: a server that has not read the site answers from there; again reads it', async () => {
     const url = 'https://main--kept--acme.aem.page/'; const real = globalThis.fetch; let asked = 0; const site = serving('main--kept--acme.aem.page', { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': CSS[0].css, '/blocks/cards/cards.css': CSS[1].css });
     globalThis.fetch = async (u) => { asked += 1; return site(u); };
     try { const map = { at: new Date().toISOString(), usage: { cards: {} }, where: { cards: ['/'] }, pages: 1 }; const ctx = makeCtx({ seed: { 'blockusage2:acme/kept': map } });
-      const a = (await post(ctx, 'design/foundation', { url })).body; assert.deepEqual([a.css.read, a.css.properties, a.css.declarations > 10], [true, 6, true]); assert.equal(asked > 0, true);
+      const a = (await post(ctx, 'design/foundation', { url, keep: true })).body; assert.deepEqual([a.css.read, a.css.properties, a.css.declarations > 10], [true, 6, true]); assert.equal(asked > 0, true);
       const css = await ctx.store.get('sitecss:acme/kept@main'); const inv = await ctx.store.get('siteinv:acme/kept@main'); assert.equal(Object.keys(css.site.vars).length, 6); assert.equal('files' in css.site, false); assert.equal(inv.inv.length, a.css.declarations);
       // another server (its memory is empty: another address of the same site stands in for it), the same store, the site not answering
-      const other = 'https://kept--kept--acme.aem.page/'; const fresh = makeCtx({ seed: { 'blockusage2:acme/kept': map, 'sitecss:acme/kept@kept': css, 'siteinv:acme/kept@kept': inv } }); asked = 0; globalThis.fetch = async () => { asked += 1; return new Response('', { status: 404 }); };
-      const b = (await post(fresh, 'design/foundation', { url: other })).body; assert.equal(asked, 0, 'nothing is read from the site'); assert.deepEqual([b.css, b.foundation.sizes.length], [a.css, a.foundation.sizes.length]);
+      // (what it finds was read two minutes ago: under a minute, a reading stands even for again, the test below)
+      const ago = new Date(Date.now() - 120e3).toISOString(); const other = 'https://kept--kept--acme.aem.page/'; const fresh = makeCtx({ seed: { 'blockusage2:acme/kept': map, 'sitecss:acme/kept@kept': { ...css, at: ago }, 'siteinv:acme/kept@kept': { ...inv, at: ago } } }); asked = 0; globalThis.fetch = async () => { asked += 1; return new Response('', { status: 404 }); };
+      const b = (await post(fresh, 'design/foundation', { url: other, keep: true })).body; assert.equal(asked, 0, 'nothing is read from the site'); assert.deepEqual([b.css, b.foundation.sizes.length], [a.css, a.foundation.sizes.length]);
       // older than a day: read again
       const old = new Date(Date.now() - 25 * 3600e3).toISOString(); const stale = makeCtx({ seed: { 'blockusage2:acme/kept': map, 'sitecss:acme/kept@old': { ...css, at: old }, 'siteinv:acme/kept@old': { ...inv, at: old } } });
-      const c = (await post(stale, 'design/foundation', { url: 'https://old--kept--acme.aem.page/' })).body; assert.equal(asked > 0, true, 'what was kept more than a day ago is not used'); assert.deepEqual([c.css.read, c.css.declarations], [false, 0]);
+      const c = (await post(stale, 'design/foundation', { url: 'https://old--kept--acme.aem.page/', keep: true })).body; assert.equal(asked > 0, true, 'what was kept more than a day ago is not used'); assert.deepEqual([c.css.read, c.css.declarations], [false, 0]);
       // again: true reads the site whatever is kept
-      asked = 0; const d = (await post(fresh, 'design/foundation', { url: other, again: true })).body; assert.equal(asked > 0, true); assert.equal(d.css.read, false, 'the site did not answer this time, and that is what is said');
+      asked = 0; const d = (await post(fresh, 'design/foundation', { url: other, keep: true, again: true })).body; assert.equal(asked > 0, true); assert.equal(d.css.read, false, 'the site did not answer this time, and that is what is said');
     } finally { globalThis.fetch = real; } });
+  // (the review of 9a, must fix 1: what the view loads from the store went into the shared memory stamped as read now, so a request on a
+  // draft, a run and today's window took a day-old list as ten minutes fresh)
+  const OLD_INV = [{ group: 'type', prop: 'font-size', value: '11px', selector: '.gone', file: 'styles/styles.css' }]; const OLD_SITE = { v: SITE_CSS_V, vars: { '--old': '1px' }, button: null, fonts: [] };
+  const NOW_CSS = ':root { --now: 2px; } body { font-size: 18px; }'; const mapOf = () => ({ at: new Date().toISOString(), usage: {}, where: {}, pages: 1, content: [] });
+  test('a day-old reading is given only to a caller that asks for it (keep): a caller with none reads what is ten minutes old at most', async () => {
+    const url = 'https://main--stale--acme.aem.page/'; const old = new Date(Date.now() - 23 * 3600e3).toISOString(); let asked = 0; const site = serving('main--stale--acme.aem.page', { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': NOW_CSS });
+    const get = async (u) => { asked += 1; return site(u); }; const ctx = makeCtx({ seed: { 'blockusage2:acme/stale': mapOf(), 'sitecss:acme/stale@main': { at: old, site: OLD_SITE }, 'siteinv:acme/stale@main': { at: old, inv: OLD_INV } } });
+    // the view, which asks for the day: what was kept 23 hours ago, and the site is not asked
+    assert.deepEqual((await siteInventory(ctx, url, get, { day: true })).map((d) => d.selector), ['.gone']); assert.deepEqual(Object.keys((await siteCssFor(url, get, '', { store: ctx.store })).vars), ['--old']); assert.equal(asked, 0, 'the view: from the store');
+    // right after it, a request on a draft and a run (no keep): the site as it is now, read from the site
+    const inv = await siteInventory(ctx, url, get); assert.equal(asked > 0, true, 'a caller with no keep reads the site'); assert.equal(inv.some((d) => d.selector === '.gone'), false, 'never the rule that is gone'); assert.equal(inv.some((d) => d.value === '18px'), true);
+    asked = 0; assert.deepEqual(Object.keys((await siteCssFor(url, get)).vars), ['--now']); assert.equal(asked > 0, true);
+    // and what they read is ten minutes fresh for everyone, the view too (kept again from that reading)
+    asked = 0; assert.equal((await siteInventory(ctx, url, get, { day: true })).some((d) => d.selector === '.gone'), false); assert.deepEqual(Object.keys((await siteCssFor(url, get, '', { store: ctx.store })).vars), ['--now']); assert.equal(asked, 0);
+    assert.deepEqual(Object.keys((await ctx.store.get('sitecss:acme/stale@main')).site.vars), ['--now'], 'the store holds the newer reading'); });
+  test('design/foundation without keep (today\'s window) is as it was: ten minutes in memory, the store neither read nor written; with keep, the day', async () => {
+    const url = 'https://main--window--acme.aem.page/'; const old = new Date(Date.now() - 23 * 3600e3).toISOString(); const real = globalThis.fetch; let asked = 0; const site = serving('main--window--acme.aem.page', { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': NOW_CSS });
+    globalThis.fetch = async (u) => { asked += 1; return site(u); };
+    try { const ctx = makeCtx({ seed: { 'blockusage2:acme/window': mapOf(), 'sitecss:acme/window@main': { at: old, site: OLD_SITE }, 'siteinv:acme/window@main': { at: old, inv: OLD_INV } } });
+      const a = (await post(ctx, 'design/foundation', { url })).body; assert.equal(asked > 0, true, 'no keep: the site is read'); assert.deepEqual([a.css.read, a.css.properties], [true, 1]); assert.equal(a.css.declarations > 0, true);
+      assert.deepEqual(ctx.store.puts.filter((k) => /^site(css|inv):/.test(k)), [], 'and nothing of it is written to the store'); assert.deepEqual(Object.keys((await ctx.store.get('sitecss:acme/window@main')).site.vars), ['--old']);
+      asked = 0; const b = (await post(ctx, 'design/foundation', { url })).body; assert.equal(asked, 0, 'within ten minutes: from memory'); assert.deepEqual(b.css, a.css);
+      for (const keep of ['yes', 1, {}]) { await post(ctx, 'design/foundation', { url, keep }); assert.deepEqual(ctx.store.puts.filter((k) => /^site(css|inv):/.test(k)), [], 'keep must be true itself'); }
+      // the new view on another address of the site (another server's memory): the day-old reading, nothing asked
+      asked = 0; const other = makeCtx({ seed: { 'blockusage2:acme/window': mapOf(), 'sitecss:acme/window@day': { at: old, site: OLD_SITE }, 'siteinv:acme/window@day': { at: old, inv: OLD_INV } } });
+      const c = (await post(other, 'design/foundation', { url: 'https://day--window--acme.aem.page/', keep: true })).body; assert.equal(asked, 0); assert.deepEqual([c.css.read, c.css.properties, c.css.declarations], [true, 1, 1]);
+    } finally { globalThis.fetch = real; } });
+  test('what is kept for the day ends after a day; again reads the site again, once a minute for a site at most', async () => {
+    const url = 'https://main--floor--acme.aem.page/'; const real = globalThis.fetch; const now = Date.now; let asked = 0; const site = serving('main--floor--acme.aem.page', { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': NOW_CSS });
+    globalThis.fetch = async (u) => { asked += 1; return site(u); };
+    try { const ctx = makeCtx({ seed: { 'blockusage2:acme/floor': mapOf() } }); await post(ctx, 'design/foundation', { url, keep: true }); const first = asked; assert.equal(first > 0, true);
+      assert.deepEqual(['sitecss:acme/floor@main', 'siteinv:acme/floor@main'].map((k) => Math.round((ctx.store.ends.get(k) - Date.now()) / 3600e3)), [24, 24], 'each is kept with its end, a day on');
+      for (let i = 0; i < 5; i += 1) await post(ctx, 'design/foundation', { url, keep: true, again: true }); assert.equal(asked, first, 'asked again five times within the minute: the site is not read again');
+      await post(ctx, 'design/foundation', { url, again: true }); assert.equal(asked, first, 'nor for a caller with no keep');
+      // another server within the minute (its memory is empty): the store's reading, a minute old at most, stands
+      const other = makeCtx({ seed: { 'blockusage2:acme/floor': mapOf(), 'sitecss:acme/floor@two': await ctx.store.get('sitecss:acme/floor@main'), 'siteinv:acme/floor@two': await ctx.store.get('siteinv:acme/floor@main') } });
+      await post(other, 'design/foundation', { url: 'https://two--floor--acme.aem.page/', keep: true, again: true }); assert.equal(asked, first);
+      Date.now = () => now() + 61e3; await post(ctx, 'design/foundation', { url, keep: true, again: true }); assert.equal(asked > first, true, 'a minute on: read again'); const second = asked;
+      await post(ctx, 'design/foundation', { url, keep: true, again: true }); assert.equal(asked, second);
+    } finally { globalThis.fetch = real; Date.now = now; } });
 });
 

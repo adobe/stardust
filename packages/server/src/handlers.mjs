@@ -52,7 +52,7 @@ import { rolesOf, EVIDENCE_SYSTEM, SITE_EVIDENCE, evidenceFindings, picksOf } fr
 import { scopeOps } from './scope.mjs';
 import { branchOf as siteBranchOf, versionOf as siteVersionOf, versionOfBefore as siteVersionBefore, variantsFolder, versionPlaceOk, drawnMetaOf } from './site-write.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf } from './draft.mjs';
-import { pageTypesOf } from './pagetypes.mjs';
+import { pageTypesOf, MAX_TYPE_PAGES } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
 import { MIGRATE_SYSTEM, migrateContent, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
@@ -77,7 +77,7 @@ import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-as
 import { siteBlockList, consideredOf, pageDocOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
-import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, splitIndex, indexKey, indexRows, sitePages, findPages } from './usage.mjs';
+import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, splitIndex, indexKey, indexRows, sitePages, findPages, closeIndex } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
@@ -378,19 +378,27 @@ const saidLines = (said) => (Array.isArray(said) ? said : []).slice(0, 20).map((
 const sayOf = (n, d) => (Number.isInteger(n) && n > 0 ? n : d);
 const countsOf = (c) => (c && typeof c === 'object' ? Object.fromEntries(['shown', 'cut', 'overridden', 'byToken', 'left', 'files'].filter((k) => Number.isFinite(Number(c[k]))).map((k) => [k, Number(c[k])])) : {});
 // How far a change reached, as the board counted it on its frames (the overlay's: { types: [page types' names], blocks: [names],
-// notDrawn, pages }), checked here: the names clipped, and two things said by the server. pages: the pages of the page types reached,
-// each once, as the server's own page types have them (the board's own count only when none of the names is a page type here). whole:
-// whether the site's map holds every page of the site (usage.mjs sitePages): only then may a card say pages, never the board's word.
+// notDrawn }), checked here: the names clipped, and two things said by the server alone (a number of pages or a whole the board sends
+// is never read). pages: the pages of the page types reached, each once, as the server's own page types have them; a name that is no
+// page type here counts none. whole: only then may a card say pages. True only when the site's map holds every page of the site by
+// the server's own read (usage.mjs sitePages), at least one type was sent and every one sent is a page type here, none of them holds
+// the cap of pages a type lists (its count is then cut), and every page counted is a page the map holds (a type from the draft's
+// context.json lists what the file names).
 async function sayReach(ctx, e, d, raw) { if (!raw || typeof raw !== 'object') return null; const names = (xs, n, len) => [...new Set((Array.isArray(xs) ? xs : []).map((x) => plainWords(String(x ?? ''), len)).filter(Boolean))].slice(0, n);
   const types = names(raw.types, 12, 60); const blocks = names(raw.blocks, 40, 60).filter((b) => /^[a-z0-9-]{1,60}$/.test(b)); const int = (v) => (Number.isInteger(Number(v)) && Number(v) >= 0 ? Math.min(Number(v), 100000) : 0);
   const site = `${e.org}/${e.site}`; const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]);
   let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const known = pageTypesOf({ context, site: rec }).types.filter((t) => types.includes(plainWords(t.name, 60)));
-  return { types, blocks, notDrawn: int(raw.notDrawn), pages: known.length ? new Set(known.flatMap((t) => t.pages)).size : int(raw.pages), whole: sitePages(rec, idx).whole }; }
+  const pages = new Set(known.flatMap((t) => t.pages)); const map = sitePages(rec, idx); const held = new Set(map.rows.filter((r) => r.read).map((r) => r.path));
+  const whole = map.whole && types.length > 0 && known.length === types.length && known.every((t) => t.pages.length < MAX_TYPE_PAGES) && [...pages].every((p) => held.has(p));
+  return { types, blocks, notDrawn: int(raw.notDrawn), pages: pages.size, whole }; }
+// a suggested action of the site (define.mjs siteActionsOf) as the intent kept for it, chosen or declined: the action's own id, its words
+// (says), the reach of its side, where it applies, the findings it rests on (rests: the ones still kept)
+const siteIntentOf = (a, sn, rests, status) => intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests, source: rests.length ? 'proposed' : 'stated', status });
 // a site's name for what is kept for it as a whole (its findings: define.mjs siteFindingsId): <org>/<site> on Edge Delivery, else its host
 const siteNameOf = (url) => { const e = edsOf(url || ''); if (e) return `${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 // how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
-async function siteRecord(store, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
-  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get }).catch(() => null)) || null; }
+async function siteRecord(store, url, get = globalThis.fetch, { nav = false } = {}) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
+  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get, nav }).catch(() => null)) || null; }
 async function usageForUrl(store, url, get = globalThis.fetch) { return (await siteRecord(store, url, get))?.usage || null; }
 // a page of the site as authored, its sections numbered (variant.mjs): kept ten minutes, for the run that reads it again and again
 const SECTIONS = new Map();
@@ -417,19 +425,27 @@ export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, wait
 // The site's own CSS (site-css.mjs): its custom properties, its button, its fonts. Read from the site once and kept ten minutes where it was
 // read (an Edge Delivery site only: the server reads no other host's files for this); where the server cannot read it (a site behind a
 // login), what the creator's browser saw on the page's root (seen: "--name: value" lines) stands in. null: nothing of it is known.
-// keep ({ store, again? }): asked for by the views that open on it (design/foundation; NEXT.md, step 9's spike): what was read is also kept
-// a day in that store (sitecss:<org/site>@<ref>), so a server instance that has not read the site yet answers from there. again: read from
-// the site whatever is kept. A run's own read passes none and is as it was: ten minutes, in memory.
-const SITE_CSS = new Map(); const KEPT_DAY = 86400e3;
+// keep ({ store?, again? }), sent by the views that open on it (design/foundation with keep: true, the new interface: NEXT.md, step 9's
+// spike). store: what was read is also kept a day in that store (sitecss:<org/site>@<ref>, with its end), and a reading up to a day old is
+// given to this caller: from memory, else from the store, so a server instance that has not read the site yet answers from there. Only
+// this caller: a reading in memory keeps the time the site was read, never the time it was loaded, so every caller with no keep (a run, a
+// new block, an answer, today's Design system window) reads what is ten minutes old at most, as it always did, and touches no store.
+// again: read from the site whatever is kept, once a minute for a site at most (a reading under a minute old stands).
+const SITE_CSS = new Map(); const KEPT_DAY = 86400e3; const AGAIN_FLOOR = 60e3;
 const keptSiteKey = (kind, e) => `${kind}:${e.org}/${e.site}@${e.ref}`;
+// whether a reading (read at `at`) stands for a caller: ten minutes, one minute where nothing could be read; a day for a caller that asked
+// for the day; under a minute for one that asked to read again
+const readingStands = (h, some, keep, day) => !!h && Number.isFinite(h.at) && Date.now() - h.at < (keep?.again ? AGAIN_FLOOR : !some ? 60e3 : day ? KEPT_DAY : 600e3);
+const keepReading = (st, key, at, value) => Promise.resolve(st.put(key, { at: new Date(at).toISOString(), ...value }, { ttl: KEPT_DAY / 1000 })).catch(() => {});
 export async function siteCssFor(url, get = globalThis.fetch, seen = '', keep = null) { let origin; try { origin = new URL(url).origin; } catch { return null; }
-  const e = edsOf(url); const st = keep?.store && e ? keep.store : null; const key = st ? keptSiteKey('sitecss', e) : null;
-  const had = keep?.again ? null : SITE_CSS.get(origin); let site = had && Date.now() - had.at < (had.site ? 600e3 : 60e3) ? had.site : undefined;
-  if (site === undefined && st && !keep.again) { const k = await Promise.resolve(st.get(key)).catch(() => null); if (k?.site?.v === SITE_CSS_V && Date.now() - Date.parse(k.at) < KEPT_DAY) { site = k.site; SITE_CSS.set(origin, { at: Date.now(), site, kept: true }); } }
-  else if (site && st && !had.kept) { had.kept = true; await Promise.resolve(st.put(key, { at: new Date(had.at).toISOString(), site })).catch(() => {}); }
-  if (site === undefined) { site = e ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
-    SITE_CSS.set(origin, { at: Date.now(), site, ...(site && st ? { kept: true } : {}) }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value);
-    if (site && st) await Promise.resolve(st.put(key, { at: new Date().toISOString(), site })).catch(() => {}); }
+  const e = edsOf(url); const st = keep?.store && e ? keep.store : null; const key = st ? keptSiteKey('sitecss', e) : null; const stands = (h) => readingStands(h, !!h?.site, keep, !!st);
+  let had = SITE_CSS.get(origin) || null;
+  if (!stands(had) && st) { const k = await Promise.resolve(st.get(key)).catch(() => null); const h = k?.site?.v === SITE_CSS_V ? { at: Date.parse(k.at), site: k.site, kept: true } : null; if (stands(h)) { had = h; SITE_CSS.set(origin, h); } }
+  let site;
+  if (stands(had)) { site = had.site; if (site && st && !had.kept) { had.kept = true; await keepReading(st, key, had.at, { site }); } }
+  else { site = e ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
+    const at = Date.now(); SITE_CSS.set(origin, { at, site, ...(site && st ? { kept: true } : {}) }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value);
+    if (site && st) await keepReading(st, key, at, { site }); }
   return site || siteFromVars(seen); }
 // what a run on a new block says first when the site's design system was not read (F38): what could not be read and why, what the block is
 // made on instead, and how to give the design system. '' when it was read.
@@ -448,15 +464,17 @@ export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') re
 // What the site's stylesheets write for its design (design-inventory.mjs): the shared ones and each block's own, read from the site (an Edge
 // Delivery site only) and kept ten minutes where they were read. [] when none could be read (a site behind a login: the request then
 // changes the draft alone, and says so).
-// keep ({ day: true, again? }): as siteCssFor's, for the views that open on it: what was read is also kept a day in ctx.store
-// (siteinv:<org/site>@<ref>). A request that changes a draft passes none: it reads what the stylesheets write within the last ten minutes.
+// keep ({ day?: true, again? }): as siteCssFor's. day: what was read is also kept a day in ctx.store (siteinv:<org/site>@<ref>, with its
+// end) and a reading up to a day old is given to this caller only. A request that changes a draft passes none: it reads what the
+// stylesheets write within the last ten minutes, since its overrides name exact rules of the site. again: once a minute for a site at most.
 const SITE_INV = new Map();
 export async function siteInventory(ctx, url, get = globalThis.fetch, keep = null) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const st = keep?.day && ctx.store ? ctx.store : null; const key = st ? keptSiteKey('siteinv', e) : null;
-  const had = keep?.again ? null : SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) { if (st && had.inv.length && !had.kept) { had.kept = true; await Promise.resolve(st.put(key, { at: new Date(had.at).toISOString(), inv: had.inv })).catch(() => {}); } return had.inv; }
-  if (st && !keep.again) { const k = await Promise.resolve(st.get(key)).catch(() => null); if (Array.isArray(k?.inv) && k.inv.length && Date.now() - Date.parse(k.at) < KEPT_DAY) { SITE_INV.set(origin, { at: Date.now(), inv: k.inv, kept: true }); return k.inv; } }
+  const stands = (h) => readingStands(h, !!h?.inv.length, keep, !!st); let had = SITE_INV.get(origin) || null;
+  if (!stands(had) && st) { const k = await Promise.resolve(st.get(key)).catch(() => null); const h = Array.isArray(k?.inv) && k.inv.length ? { at: Date.parse(k.at), inv: k.inv, kept: true } : null; if (stands(h)) { had = h; SITE_INV.set(origin, h); } }
+  if (stands(had)) { if (st && had.inv.length && !had.kept) { had.kept = true; await keepReading(st, key, had.at, { inv: had.inv }); } return had.inv; }
   const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set(['header', 'footer', ...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])]; // (the header and the footer are blocks of every page, though no page's content names them)
-  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv, ...(st && inv.length ? { kept: true } : {}) }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value);
-  if (st && inv.length) await Promise.resolve(st.put(key, { at: new Date().toISOString(), inv })).catch(() => {}); return inv; }
+  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); const at = Date.now(); SITE_INV.set(origin, { at, inv, ...(st && inv.length ? { kept: true } : {}) }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value);
+  if (st && inv.length) await keepReading(st, key, at, { inv }); return inv; }
 // A move as an entry of a thread (moves.mjs): { id, author: 'stardust', text, at, move, callId? }, or why there is none ({ error }, said to the
 // model). allowed: the overlay said it runs moves. A card must be one of this page's; three moves at most since the person's last words.
 export function moveEntry(t, threads, raw, { allowed = false, callId = null } = {}) {
@@ -1278,7 +1296,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // `base`), the tuner set keeps its values, the entry its "tuned" lines; never a new entry. A tuners-only answer gets its proposal here, with the
   // overlay's id (pt…), the first time a tuner moves. A block or site reach updates the site's list as the reply did.
   if (route === 'proposal/tune') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
-    const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const tuners = tunerList(body.tuners, 24, [], cleanHtml); // a Stardust entry may take a set made on the page (words, an image)
+    const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const lost = []; const tuners = tunerList(body.tuners, 24, lost, cleanHtml, { choices: true }); // a Stardust entry may take a set made on the page (words, an image); a keyword (kind choice) is read here only
+    // (a set that held a choice and of which nothing can be kept is refused, the set as it was: a choice off the list never retires a set)
+    if (!tuners.length && Array.isArray(body.tuners) && body.tuners.some((x) => x?.kind === 'choice')) return err(`No tuner for ${lost.join(', ') || 'this'}: not one of the choices a tuner offers.`, 400);
     if (!tuners.length) { delete e.tuners; delete e.tuned; e.updatedAt = now(); await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); } // a set retired (its change was replaced)
     e.tuners = tuners; e.tuned = (Array.isArray(body.tuned) ? body.tuned : []).map((l) => clip(l, 120)).slice(0, 12); e.updatedAt = now();
     if (Array.isArray(body.ops)) { let pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null; let fresh = false; const cl = keptOps(ctx, req, body.ops, [...(pr?.base || []), ...(pr?.ops || [])], !!(pr?.reach || reachOf(body.reach))); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, pr?.reach || reachOf(body.reach));
@@ -1541,7 +1561,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           // version is read as its request's)
           const says = drawnSays(dr, { inv }); const kept = await Promise.resolve(drafts.says(site, id)).catch(() => []); const named = kept.find((x) => x.n === sayOf(body.n, null));
           const of = named ? named.after || named.n : kept.filter((x) => !x.after && !x.hand && x.text === sayText(text)).at(-1)?.n;
-          if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: says, ...(reach ? { reach } : {}) }); }
+          if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: plainWords(says, 600), ...(reach ? { reach } : {}) }); } // (kept as plain words: the sentence holds the caller's own words for where elements changed, and everyone on the site reads it)
           return ok({ say: says, changed: false, final: true, drawn: numbers, ...shown(d0) }); }
         let answer; try { answer = await askDraft({ llm, d: d0, text, inv }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
         if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
@@ -1569,8 +1589,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       // (its files as they are written, where they can be read again: a reference in DESIGN.md's front matter is not in the parsed pack.
       // Kept by the folder's SHA beside the pack, so the folder is read once for a SHA and not at every open: design.mjs sourceTexts)
       if (pack) { const got = await sourceTexts(ctx, source, ds).catch(() => null); texts = got?.files ? Object.fromEntries(got.files) : { 'DESIGN.md': JSON.stringify(pack.design || {}), ...Object.fromEntries(Object.entries(pack.components || {}).map(([n, c]) => [`components/${n}.json`, `${JSON.stringify(c.contract || {})}\n${c.doc || ''}`])) }; } }
-    // (the site's CSS reading and what its stylesheets write are kept a day in the store for this view; { again: true } reads the site again)
-    const again = body.again === true; const [site, inv] = await Promise.all([siteCssFor(url, globalThis.fetch, '', { store: ctx.store, again }).catch(() => null), siteInventory(ctx, url, globalThis.fetch, { day: true, again }).catch(() => [])]);
+    // (the site's CSS reading and what its stylesheets write: ten minutes old at most, in memory, as they always were. { keep: true }, which
+    // the new interface's views send: up to a day old, kept in the store. { again: true }: read from the site again, once a minute at most)
+    const keep = body.keep === true; const again = body.again === true; const how = keep || again;
+    const [site, inv] = await Promise.all([siteCssFor(url, globalThis.fetch, '', how ? { ...(keep ? { store: ctx.store } : {}), again } : null).catch(() => null), siteInventory(ctx, url, globalThis.fetch, how ? { day: keep, again } : null).catch(() => [])]);
     return ok({ of, foundation: foundationOf({ pack, texts, site, inv }), css: { read: !!site, properties: Object.keys(site?.vars || {}).length, declarations: inv.length } }); }
   if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
@@ -1687,8 +1709,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const byId = new Map(actions.map((a) => [a.id, a])); const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => { const a = byId.get(String(t.id)); const says = plainWords(clip(t.says, 600), 600); return { ...a, says: says || a.does }; });
       const split = siteSplitOf(ticked); if (route === 'define/split') return ok({ split }); if (!ticked.length) return err('Tick what to do first.');
       const have = new Set(findings.map((f) => f.id)); const kept = [];
-      for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12);
-        const it = intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests: r, source: r.length ? 'proposed' : 'stated', status: 'chosen' });
+      for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const it = siteIntentOf(a, sn, r, 'chosen');
         if (it.error || checkIntent(it, findings).length) continue; await mem.saveIntent(sid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
         await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
       return ok({ split, chosen: kept, runs: siteRunsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
@@ -1714,6 +1735,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
     // (a block fix opens on the block's board: on the most viewed page that uses it when this page does not carry it, as a named block does)
     return ok({ split, chosen: kept, runs: runsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
+  // { site: true } (the new interface's signals on the site): the site's suggested actions the person drops (dropped: [{ id, why? }]) are
+  // kept as declined intents of the site, under its id, and are not proposed there again. Only an action of the site's own list, by its
+  // id: its words, its reach and where it applies are the list's, never the caller's. Choosing is define/do's: chosen is not read here.
+  if (route === 'define/decide' && body.site === true) { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const sn = siteNameOf(url); if (!sn) return err('This page is not on a site Stardust knows.'); const sid = siteFindingsId(sn);
+    const [findings, intents] = await Promise.all([mem.findings(sid).catch(() => []), mem.intents(sid).catch(() => [])]); const byId = new Map(siteActionsOf(findings, { sid, intents, max: 1000 }).map((a) => [a.id, a])); const have = new Set(findings.map((f) => f.id)); const declined = [];
+    for (const c of (Array.isArray(body.dropped) ? body.dropped : []).filter((x) => x && typeof x === 'object').slice(0, 12)) { const a = byId.get(String(c.id)); if (!a || declined.some((d) => d.id === a.id)) continue;
+      const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const it = siteIntentOf({ ...a, says: a.does }, sn, r, 'declined'); if (it.error || checkIntent(it, findings).length) continue;
+      await mem.saveIntent(sid, it, { site: siteOf(url, ctx.profiles) }).catch((e) => console.error('[intents]', e?.message || e));
+      await keepRecord(ctx, page, url, { action: 'intent', step: 'declined', intent: it.id, says: it.says, findings: r, ...(c.why ? { why: words(clip(c.why, 300), 40) } : {}), changes: [] }); declined.push({ id: it.id, says: it.says, rests: r }); }
+    return ok({ site: sn, chosen: [], declined, act: null }); }
   if (route === 'define/decide') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const findings = await mem.findings(page.id).catch(() => []); const have = new Set(findings.map((f) => f.id));
     const list = (x) => (Array.isArray(x) ? x : []).filter((c) => c && typeof c === 'object').slice(0, 8);
     const rests = (c) => (Array.isArray(c.findings) ? c.findings : []).map(String).filter((id) => have.has(id)).slice(0, 12);
@@ -2005,12 +2036,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const keepBoth = async (rec) => { const { map, index } = splitIndex(rec); await ctx.store.put(key, map); await Promise.resolve(ctx.store.put(indexKey(`${e.org}/${e.site}`), index)).catch(() => {}); return map; };
     if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); const map = await keepBoth(rec); return ok({ have: true, pages: map.pages }); }
     // (asked first whether it is needed: { fresh: true } says the browser should read it, the day's record being older or missing)
-    if (body.fresh) { const had = await ctx.store.get(key); return ok(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3 ? { have: true, pages: had.pages } : { need: true }); }
-    if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
-      // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }])
+    // ({ keep: true }, which the new interface's views send: where a query index names the pages, the navigation and the footer are read
+    // too, for their links, so the map is whole only when no page they link to is missing: usage.mjs. Two requests, in the read itself
+    // or once for a map read without them. Without keep the read asks exactly what it always asked)
+    const keep = body.keep === true; const sure = async () => { if (keep) await closeIndex(ctx, `${e.org}/${e.site}`, new URL(url).origin).catch(() => {}); };
+    if (body.fresh) { const had = await ctx.store.get(key); const have = !!(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3); if (have) await sure(); return ok(have ? { have: true, pages: had.pages } : { need: true }); }
+    if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/(?![/\\])[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
+      // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }]. They are listed as the site's pages;
+      // they never make the map whole, which only the server's own read can say: usage.mjs sitePages)
       if (!pages.length) return err('No pages to read.'); const index = indexRows(body.index); const rec = await keepBoth({ ...usageRecordOf(pages), ...(index.length ? { index, indexFrom: 'index' } : {}) }); return ok({ have: true, pages: rec.pages }); }
-    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
-    const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
+    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) { await sure(); return ok({ have: true, pages: had.pages }); }
+    const fresh = await siteRecord(ctx.store, url, globalThis.fetch, { nav: keep }).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
   // The site's pages for the navigator (the new interface, NEXT.md step 9): { q?, from? } → { pages: [{ path, title, read }], total, known }.
   // From the map and the index as kept: no page is read for it, nothing is stored. Without q: 50 rows of the index from `from`, in its order
   // (the map's own paths where no index or sitemap named any). With q: the pages read that match, best first, then the index's rows whose
