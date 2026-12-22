@@ -1525,7 +1525,8 @@ boards are the next piece).
 - An answer of the usage data in a card: one line in `nxNeed` (the card's section) calls `nxSgVoice(e)`, which draws the entry's
   `figure` large, once, as given (with `%` the value is the percentage), its `shares` as a bar, a pie or a ruler, and “Show me”.
   “Show me” goes through `nxMove` where just ask has built it, else it turns the signals on.
-- A request for a change turns the signals off (a part on `reply:sent`); so do a board, the sign-in gate and a wall's frame.
+- A request for a change turns the signals off (a part on `reply:sent`), and so does an answer of just ask's that comes in a
+  card of its own while they show (the face would hide it); so do a board, the sign-in gate and a wall's frame.
   Stardust hidden: nothing stays on the page.
 - Seams through the list, new: `usageOpen`, `pvActs`, `pvActsDraw`, each
   `if (NEXT) { const r = nxSeam('<name>', …); if (r !== undefined) return r; }` as the first statement. At full size the part
@@ -1548,7 +1549,7 @@ boards are the next piece).
   is made all the same and the face says “This page has no usage data yet.” with “Connect usage data”. “Show me” under an
   answer's figure runs that move and awaits it. On a board, the design system's too, the move is refused in words, D does
   nothing and the place is drawn off with its reason.
-- Tests: `test/smoke/next.d/07b-signals.mjs`, thirteen steps. The smoke's server has no usage data key, so a made-up view is sent to
+- Tests: `test/smoke/next.d/07b-signals.mjs`, fourteen steps. The smoke's server has no usage data key, so a made-up view is sent to
   the server's own `variants/data/keep` and what the server answers is what the page's read is given (the kept view is the sent
   one, checked and trimmed: the steps hold that what is drawn is what was kept, not that the server's numbers are right). D and
   the toolbar where one stands: the large figure, the three wholes, the ruler, the rows of “What they click” and the chips on

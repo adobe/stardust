@@ -860,6 +860,27 @@ export default async function signals({ browser, page, $, step, problems, before
       await off('D did not turn the signals off');
     });
 
+    await step('a question asked while the signals show is answered in its card, on screen: the signals give way to it', async () => {
+      await fresh(`${API}/used-s`);
+      await blur();
+      await page.keyboard.press('d');
+      await read('the signals did not come');
+      // a question about Stardust itself, typed in the panel's ask (just ask answers it in a card of its own, with no part)
+      await $('.nx-panel .nx-ask textarea').fill('Where are my changes saved?');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => window.__stardustLive.state.threads.some((x) => x.kind === 'answer'), null, { timeout: T(15) }).catch(async () => { throw new Error(`the question made no answer's card: ${j(await page.evaluate(() => window.__stardustLive.state.threads.map((x) => x.kind || 'comment')))}`); });
+      await page.waitForFunction(() => !Object.keys(window.__stardustLive.state.working || {}).length, null, { timeout: T(60) });
+      await page.waitForTimeout(400);
+      const seen = await page.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const c = r.querySelector('.nx-card.open');
+        const s = window.__slNext.signals();
+        return { on: s.on, face: s.face, card: !!c && c.getClientRects().length > 0, words: c ? c.textContent.replace(/\s+/g, ' ').trim().slice(0, 80) : '', marks: document.querySelectorAll('[data-nx-sg]').length };
+      });
+      if (seen.on || seen.face !== 'changes' || !seen.card || seen.marks) throw new Error(`the answer to a question asked while the signals show: ${j(seen)}`);
+      await shut();
+    });
+
     await step('on the design system\'s board (the site as found) D and "as it is used" do nothing, and the place says why', async () => {
       const n0 = problems.length;
       await fresh(`${API}/used-r?sl-system`);

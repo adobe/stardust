@@ -18672,6 +18672,16 @@ ${FD_CSS}
       G.card = null;
       if (NX.ask.ph === NX_SG_ASK) NX.ask.ph = '';
     }
+    // An answer of just ask's (a question about Stardust or the site, asked while the signals show) comes in a card of its
+    // own, which the face would hide: the signals give way to it, as to a request for a change, and the card shows. (Asked
+    // for after this draw: a draw is under way)
+    if (G.on && !G.giving && nxOpenT()?.kind === 'answer') {
+      G.giving = true;
+      setTimeout(() => {
+        G.giving = false;
+        if (NX.sig.on && nxOpenT()?.kind === 'answer') nxSigClose('request');
+      }, 0);
+    }
     const on = G.on;
     if (on) {
       nxSgBody();
