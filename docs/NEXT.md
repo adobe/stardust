@@ -1879,6 +1879,7 @@ What a person sees, with the switch on:
   The field narrows every list at once and searches the pages on the server (`site/pages`, 250 ms after the last key). The row of
   what is on the canvas is lit. A read that fails says so in its group, with "Try again". On a host that is not Edge Delivery the
   navigator says so and lists what the page has.
+- **On the site with a draft open** the state's tooltip in the top bar names the draft: the head that names it may be shut.
 - **Opened by the person only.** The navigator opens and shuts by its button at the left of the top bar and by Command-\ (Ctrl
   off a Mac), and by nothing else. It comes back as it was left, on every board (`localStorage['sl:nx-nav']`). What it lists is
   read when it is first open on a board, not before.
@@ -1907,6 +1908,13 @@ What a person sees, with the switch on:
 - **An address never starts work.** A request in a block's address (`sl-ask`) is put in the ask, unsent, on a block's board and on
   a new block's board. With the switch off it is sent, as today.
 
+The site is opened and the request sent only for a press of the person's on that answer (`nxOwnPress`, read in the question's
+pick from the event that reached it): the browser's own event (`isTrusted`), still being handed around (its phase), and either
+a click whose path holds the answer's own control or the key of its number. No flag is kept and nothing is timed. A script's
+click, a script's key, or a call that reaches the pick makes nothing: the words are in the ask again, unsent, and the ask says
+so. Typed, that answer does not open the site either: the ask says to press it. On a host no design route reads the question
+does not offer the site: it says why, and offers "Change this page only".
+
 How the press on "Open the site" is carried (`nxToSiteGo`): one object, made by the press, held in memory only. It is used once,
 and only if all of this holds once the site has been read: it is still that object; the board up is the one that press mounted;
 the site shows the draft the answer named, or is as found when it named none; the site was read; less than 30 seconds went by.
@@ -1927,6 +1935,7 @@ The lines added to old functions (`packages/overlay/src/overlay.js`; none is in 
 | `bdTools`, the Open tool's words | `: NEXT && n.sys && (n.kind === 'sblock' \|\| n.kind === 'ptype') ? nxOpenTip(n) : 'Open in a tab'` |
 | `nxBarBoard` (the toolbar's board place) | `if (nxBlockLeave()) return;` after the site's line |
 | `nxBoardDown` (out and in), a board that is no page's | `if (!CV.system && nxBlockLeave()) return true;` before today's link back |
+| the card and the panel: the card's click listener, `nxCardAct`, `nxPick`, the question's `XR.qPick` (in `nxQuestion`), the key of an answer's number | the event of the press goes down to the question's pick as one more argument, last and optional (`nxCardAct(t, what, b, e)`, `nxPick(t, id, e)`, `XR.qPick(o, e)`, `pick(o, e)`): a question whose answer starts work reads it. No other caller changes |
 | `nxChipPlace` (where you are) | `if (CV.on) return;` after its first test: a board entered in place finds the chip made at full size, and the toolbar moving under an open panel must not bring it back |
 
 Shared code changed in place: `shotOf`'s list of what a frame's picture hides gains `.nx-nav, .nx-site-menu` (with the switch off
@@ -1944,19 +1953,21 @@ found, in place; it starts no draft and sends nothing).
 
 Seams of this piece's own, for the pieces after it. Each is a call: the first part that answers gives it.
 
-- `nav:progress`, given nothing: `{ unsaved: a number, partial }` from what a piece has read already. With no part the navigator
-  asks `site/progress` itself.
-- `nav:progress:open`, given nothing: the press on "In progress" (turn the switch). With no part the row is words, not a button.
+- `nav:progress`, given nothing: `{ unsaved: a number, partial }` from what a piece has read already. With no part, or when the
+  part answers nothing, the navigator asks `site/progress` itself. This piece adds the part for the boards' conversation: what
+  its switch has read (`NX.prog.got`), while it is not stale.
+- `nav:progress:open`, given nothing: the press on "In progress" (turn the switch). This piece adds the part: `nxProgSet(true)`.
+  The row is a button where something is not saved; else words.
 - `nav:signals`, given nothing: the sources, `[{ label, word }]`. With no part there is no "Signals" list.
 - `nav:signals:open`, given the row's place in that list: the press on a source.
 
 The section "next: the navigator and a block in place" holds: `NX.nav` (through `nxNv`); `nxNav`, `nxNavSet`, `nxNavKey`,
 `nxNavBar`; `nxNavSiteRead`, `nxNavSiteUp`, `nxNavLoad`, `nxNavReload`, `nxNavFd`, `nxNavPages`, `nxNavMore`, `nxNavProgress`, `nxNavFind`;
 `nxNavBlocks`, `nxNavGroups`, `nxNavHead`, `nxNavHeadHtml`, `nxNavListHtml`, `nxNavPageRow`, `nxNavDraw`; `nxNavClick`,
-`nxNavSite`, `nxNavWhenSite`, `nxNavGroup`, `nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
+`nxNavSite`, `nxNavWhenSite`, `nxNavGroup`, `nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockWhenUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
 `nxBlockMount`, `nxBlockOpen`, `nxBlockSend`, `nxBlockHanded`, `nxBlockLink`, `nxOpenTip`; `nxBlockReach`, `nxBlockLives`,
 `nxBlockSay`, `nxBlockAgain`, `nxBlockCardDraw`; `nxBlockDetails` (the page's `nxDetails`: that name is saving's), `nxDetailsHtml`, `nxDetailsSync`, `nxDetailsClick`; `nxToSite`,
-`nxToSiteAsk`, `nxToSiteGo`; `nxNavWords`. Its rules: the block's card and Details in `NX_CSS`; the navigator in `NX_PAGE_CSS`,
+`nxToSiteAsk`, `nxOwnPress`, `nxToSiteGo`; `nxNavWords`. Its rules: the block's card and Details in `NX_CSS`; the navigator in `NX_PAGE_CSS`,
 with step 0's properties, so the light theme follows.
 
 For tests: `window.__slNext.nav()` answers null where no board with a navigator is up, else `{ open, board, head: { name, state,
@@ -1964,11 +1975,14 @@ menu, way }, groups: [{ key, title, count, said, again }], rows: [{ group, kind,
 q, finding, loaded, loading, whole }`. `window.__slNext.block()` answers null off a block's board, else `{ id, up, fresh, from,
 pushed, reach, card, details, carry }`. `where()` answers the site's name, Blocks and the block on a block's board.
 
-Tests: `test/smoke/next.d/09c-navigator-block.mjs`, thirteen steps on the made-up Edge Delivery site of the smoke's server, with a
+Tests: `test/smoke/next.d/09c-navigator-block.mjs`, sixteen steps on the made-up Edge Delivery site of the smoke's server, with a
 server of its own: the navigator on the site; the field, the server's words as text, a read that fails; a block in place with
 Back, Forward and B; Open on a block's frame; another block, Command-click, the card, Details (the twins of the first smoke's
 steps on a block's board); the light theme; the navigator on a page's board; a design-system request and the press that carries
-it; what does not send it (a late answer after Back, a second press, a draft that is gone); a block named for every page and a
+it (the answer pressed with the page's own mouse and key); what does not send it (a late answer after Back, Back then Forward,
+a second press, a draft that is gone); a press nobody made (a script's click, a script's key, a request nobody typed then a
+script's click: none of thirty each sends; a typed answer does not open the site); where the site is not what the answer said
+(the drafts not read, the site not read, more than thirty seconds, a host that is not Edge Delivery); a block named for every page and a
 request in a block's address; "Open the … block" under a card's "more"; a map that is not whole and a reach that could not be
 read; a host that is not Edge Delivery; the switch off and a phone. Four files of other pieces follow: `09b-site.mjs` opens the
 site's menu behind the navigator's head; `05a-where.mjs` holds the new address of a block's board; `06b-board-cards.mjs` holds
