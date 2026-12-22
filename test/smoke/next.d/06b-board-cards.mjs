@@ -345,6 +345,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await p.waitForFunction(() => { const x = window.__slNext.run('t_b').told; return !!x && x.kind !== 'work'; }, null, { timeout: T(8) }).catch(async () => {
         throw new Error(`a save that was not confirmed left its card working: ${j(await told())}`);
       });
+      await p.waitForFunction(() => !document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-run.open .nx-run-told .nx-spin'), null, { timeout: T(5) }).catch(() => {});
       let r = await nx(p, 'run', 't_b');
       let drawn = await told();
       if (r.told.kind !== 'declined' || r.told.words !== 'The save was not confirmed: nothing was written.' || drawn.length !== 1 || drawn[0].spin || drawn[0].text !== r.told.words || r.action.words !== 'Save to DA' || await host(p)('.toast').count()) throw new Error(`after a save that was not confirmed: ${j({ told: r.told, drawn, action: r.action })}`);
@@ -354,6 +355,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await p.waitForFunction(() => window.__slNext.run('t_b').told?.kind === 'failed', null, { timeout: T(8) }).catch(async () => {
         throw new Error(`a save that failed: ${j(await told())}`);
       });
+      await p.waitForFunction(() => !document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-run.open .nx-run-told .nx-spin'), null, { timeout: T(5) }).catch(() => {});
       r = await nx(p, 'run', 't_b');
       drawn = await told();
       if (r.told.words !== 'Not saved: the site said no' || drawn.some((x) => x.spin) || !drawn.some((x) => x.cls === 'failed' && x.text === 'Not saved: the site said no') || await host(p)('.toast').count()) throw new Error(`after a save that failed: ${j({ told: r.told, drawn })}`);
@@ -617,10 +619,12 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await until(p, () => typeof window.__slShown === 'function' && window.__slShown().length > 0, null, 'the page did not draw its changes');
       await p.waitForTimeout(600);
       await panelOn(p);
-      // the switch in the chip
-      const sw = await host(p)('.nx-where .nx-seg button').evaluateAll((bs) => bs.map((x) => `${x.textContent}${x.classList.contains('on') ? '*' : ''}`));
-      if (j(sw) !== j(['Everything*', 'In progress'])) throw new Error(`the switch in the chip: ${j(sw)}`);
-      await host(p)('.nx-where .nx-seg [data-nx-prog="1"]').click();
+      // at full size the switch stands in the panel's head, in the subtitle's place; the chip holds no switch (it keeps its
+      // room for the address and the state)
+      const sw = await host(p)('.nx-panel-head .nx-seg button').evaluateAll((bs) => bs.map((x) => `${x.textContent}${x.classList.contains('on') ? '*' : ''}`));
+      const head = await host(p)('.nx-panel-head').evaluate((el) => ({ sub: el.querySelector('.nx-panel-sub').getClientRects().length, chip: el.getRootNode().querySelectorAll('.nx-where .nx-seg').length }));
+      if (j(sw) !== j(['Everything*', 'In progress']) || head.sub || head.chip) throw new Error(`the switch at full size: ${j({ sw, head })}`);
+      await host(p)('.nx-panel-head .nx-seg [data-nx-prog="1"]').click();
       await until(p, () => { const g = window.__slNext.progress(); return g.on && g.asked === 1 && g.unsaved.length === 5; }, null, 'In progress did not list five things');
       await p.waitForTimeout(700);
       let g = await nx(p, 'progress');

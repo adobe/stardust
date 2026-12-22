@@ -1332,10 +1332,11 @@ was ticked is suggested any more) stays in the list, held, with the reason: it i
 never dropped without a word. The list is kept for the tab, by page (not what was attached); after a reload the requests are
 back, held, each with Send and its cross: nothing starts by itself.
 
-**Everything | In progress** (`nxProgSet`; kept for the tab). The switch stands after the state: in a board's top bar (5a's slot)
-and in the chip at full size. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
+**Everything | In progress** (`nxProgSet`; kept for the tab). On a board the switch stands after the state, in the top bar (5a's slot).
+At full size it stands in the panel's head, in the subtitle's place, where its list is: beside the toolbar the chip has
+no room for the address, the state and the switch (338 px at 1,440), and the address is the chip's first matter. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
 ground around it (Draft; Needs review when its review says so), and what was saved lately the Saved pair with its age (“saved
-today”, “saved 12 Dec”); at full size a part wears the same band and a chip, while the switch is in sight or the panel is open (in a narrow window the chip stands above the toolbar's line and, beside the ask, has no room for the switch: nothing stands on the page that cannot be turned off there). A status stays a filled form: never an outline, and
+today”, “saved 12 Dec”); at full size a part wears the same band and a chip while the panel is open (the switch is in its head: nothing stands on the page that cannot be turned off there). A status stays a filled form: never an outline, and
 the amber ring stays the selection's alone. Nothing is hidden and nothing is faded; Fit frames what is highlighted. The panel's
 subtitle reads “In progress” and its list is two groups of rows, “Not saved yet” and “Recent” (the last ten); a press on a row
 selects its thing. `nxProgress()` works out both lists. For a page (at full size and on its board) from what the overlay holds:
@@ -1378,7 +1379,7 @@ function, and the part answers that call's promise. `pvSaveCode` with nothing to
 the site said of a look's code is stale); `bdMenu` (the row “Why
 this variant” is taken out of a More menu and “Set these variants aside” is off while a run goes: the menu is opened again, once,
 with the markup changed); `keydown` (Escape folds an open run's card, after everything today's handler closes first);
-`saveVersion:saved`; `where:switch` and `where:wire` (the switch).
+`saveVersion:saved`; `where:switch` and `where:wire` (the switch, in a board's top bar only).
 
 Seams of the new interface's own, added to the panel's section as lines of their own (no line of that section is changed):
 

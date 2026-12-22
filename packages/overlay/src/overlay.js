@@ -8187,15 +8187,13 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-prog-row.far .nx-fold-line{white-space:normal;color:var(--nx-ink-3);font-size:12px;line-height:18px}
     :host([data-ui="next"]) :is(.nx-prog-none,.nx-prog-note){color:var(--nx-ink-3);font-size:12px;line-height:18px}
     :host([data-ui="next"]) .nx-prog-note{margin-top:10px}
-    /* the switch in the chip at full size: one control of two, the one in use the fill pair */
-    :host([data-ui="next"]) .nx-where .nx-seg{display:inline-flex;align-items:center;gap:2px;height:28px;box-sizing:border-box;padding:2px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--nx-line-2)}
-    :host([data-ui="next"]) .nx-where .nx-seg button{all:unset;box-sizing:border-box;height:24px;padding:0 9px;border-radius:7px;color:var(--nx-ink-2);font:600 12px/24px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;cursor:pointer}
-    :host([data-ui="next"]) .nx-where .nx-seg button:hover{color:var(--nx-ink)}
-    :host([data-ui="next"]) .nx-where .nx-seg button.on{background:var(--nx-fill);color:var(--nx-fill-ink)}
-    :host([data-ui="next"]) .nx-where .nx-seg button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:1px}
-    :host([data-ui="next"]) .nx-where.nx-above.nx-lead .nx-where-slot{display:none}
-    :host([data-ui="next"]) .nx-where.nx-above .nx-seg{height:26px}
-    :host([data-ui="next"]) .nx-where.nx-above .nx-seg button{height:22px;line-height:22px}
+    /* the switch in the panel's head at full size, in the subtitle's place: one control of two, the one in use the fill pair */
+    :host([data-ui="next"]) .nx-panel.nx-prog-sw .nx-panel-sub{display:none}
+    :host([data-ui="next"]) .nx-prog-head{flex:none;display:inline-flex}
+    :host([data-ui="next"]) .nx-prog-head .nx-seg{display:inline-flex;align-items:center;gap:2px;height:24px;box-sizing:border-box;padding:2px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--nx-line-2)}
+    :host([data-ui="next"]) .nx-prog-head .nx-seg button{all:unset;box-sizing:border-box;height:20px;padding:0 7px;border-radius:6px;color:var(--nx-ink-2);font:600 11px/20px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;cursor:pointer}
+    :host([data-ui="next"]) .nx-prog-head .nx-seg button:hover{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-prog-head .nx-seg button.on{background:var(--nx-fill);color:var(--nx-fill-ink)}
     /* "In progress" at full size: a soft band around a part and its name on a chip, in its state's own pair (Draft; Saved), the
        same in both themes. A status is a filled form: never an outline, never amber */
     :host([data-ui="next"]) .nx-prog-marks{position:fixed;inset:0;pointer-events:none}
@@ -13831,8 +13829,6 @@ ${FD_CSS}
     // (the room beside the toolbar: where there is about 220 px of it, the stops are cut to it, with "…", and nothing folds)
     const room = r.left - 26;
     if (under() && room >= 220 && !el.classList.contains('nx-tight')) el.style.maxWidth = `${room / UZ}px`;
-    /* (what does not shrink, the state and a switch in the slot, must fit in that room too: else the address gives way, as below) */
-    if (el.style.maxWidth && el.scrollWidth > el.clientWidth + 1) el.style.maxWidth = '';
     if (under()) {
       el.style.maxWidth = '';
       el.classList.add('nx-tight');
@@ -15497,7 +15493,7 @@ ${FD_CSS}
   const NX_GOING = 'Still being made. It was started before this page was loaded: load the page again to see what it made.';
   const NX_COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   // the words of a line of markup, as a person reads them
-  const nxRunWords = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const nxMarkupWords = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const nxPath = (p) => (String(p || '').replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/').toLowerCase();
   // "today", else the day and the month
   function nxAge(iso) {
@@ -15717,15 +15713,15 @@ ${FD_CSS}
     const out = [];
     const seen = new Set();
     const add = (html) => {
-      const words = nxRunWords(html);
+      const words = nxMarkupWords(html);
       if (!words || seen.has(words)) return;
       seen.add(words);
       out.push({ html, words });
     };
     const short = M.live || M.going ? null : nxRunShort(M.c);
     if (short && short[0] > 0) add(`Made ${short[0]} of the ${short[1]} planned.`);
-    const said = nxRunSaid(M.c, true).filter((l) => l.cls !== 'np-lists' && (l.cls === 'stopped' || NX_FAULT.test(nxRunWords(l.html))));
-    const stop = (l) => l.cls === 'stopped' || /^(It stopped|Stopped:)/.test(nxRunWords(l.html));
+    const said = nxRunSaid(M.c, true).filter((l) => l.cls !== 'np-lists' && (l.cls === 'stopped' || NX_FAULT.test(nxMarkupWords(l.html))));
+    const stop = (l) => l.cls === 'stopped' || /^(It stopped|Stopped:)/.test(nxMarkupWords(l.html));
     for (const l of said.filter(stop)) add(l.html);
     for (const l of said.filter((x) => !stop(x))) add(l.html);
     return out;
@@ -15830,7 +15826,7 @@ ${FD_CSS}
     const cited = (v.cites || []).map((id) => byId.get(id)?.says).filter(Boolean);
     const rests = cited.length ? cited : String(v.signals || '').split(/\n+/).map((x) => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
     const changes = (v.changes || []).map((ch) => ({ kind: NX_KIND[ch.kind] || ch.kind, what: String(ch.what || ''), choice: !!ch.choice }));
-    const measured = pvProbes(set, v).map((p) => `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}: ${p.now == null ? 'no number yet' : `${pctOf1(p.now)} today`}${p.outcome?.after != null ? `; ${nxRunWords(pvOutcomeWords(p.outcome))}` : ''}`);
+    const measured = pvProbes(set, v).map((p) => `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}: ${p.now == null ? 'no number yet' : `${pctOf1(p.now)} today`}${p.outcome?.after != null ? `; ${nxMarkupWords(pvOutcomeWords(p.outcome))}` : ''}`);
     return { name: v.name || v.title || v.slug, answers: String(v.answers || ''), intent: String(v.intent || ''), for: String(v.audience || ''), rests, changes, measured, bends: String(v.bends || ''), looks: [...new Set((v.looks || []).map((x) => `${x.class} (${x.block})`))], blocks: [...(v.blocks || [])] };
   }
   // the variant a card says the grounds of: the frame it speaks for; with several frames and none selected, none
@@ -16026,7 +16022,7 @@ ${FD_CSS}
     const count = M.live || M.going ? '' : short && short[0] > 0 ? `${short[0]} of ${short[1]} made` : M.kind === 'newpage' ? T.word : M.kind === 'changed' && k === 1 ? (M.frames[0].saved ? 'a version' : 'a draft') : k ? `${k} made` : '';
     let line = esc(nxRunBold(M));
     if (M.frames.length === 1 && M.frames[0].what) line = esc(topLine(M.frames[0].what));
-    if (!k && !M.live) line = esc(nxRunWords(nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1)?.html || ''));
+    if (!k && !M.live) line = esc(nxMarkupWords(nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1)?.html || ''));
     /* (folded too, a card never reads better than what happened: its line is the first thing that could not be done) */
     const fault = faults.find((x) => !/^Made \d+ of the \d+ planned\.$/.test(x.words)) || faults[0];
     if (fault) line = `${bdSvg('alert')}<span>${esc(fault.words)}</span>`;
@@ -16141,7 +16137,7 @@ ${FD_CSS}
       if (NX.bd.open === `run:${rec.key}` && !rec.group) NX.bd.open = `run:${rec.tid}`;
     }
     rec.lines.push({ html: String(h ?? ''), cls: cls || '' });
-    if (cls !== 'np-lists') rec.now = nxRunWords(h);
+    if (cls !== 'np-lists') rec.now = nxMarkupWords(h);
     nxRunCount(rec);
     nxRunTick();
   }
@@ -16201,10 +16197,10 @@ ${FD_CSS}
   // own; all of them join the run's sentences. With no card to take them: a toast, as today
   function nxSayTo(threadId) {
     const c = nxRunCardOf(threadId);
-    if (!c) return (h) => toast(nxRunWords(h), 6000);
+    if (!c) return (h) => toast(nxMarkupWords(h), 6000);
     const rec = NX.run[threadId] || (NX.run[threadId] = { lines: [], after: [], live: false, t0: 0, t1: 0, tid: threadId, text: '', group: null, np: false, now: '', told: null });
     return (h, cls = '') => {
-      const words = nxRunWords(h);
+      const words = nxMarkupWords(h);
       const kind = /…$/.test(words) ? 'work' : NX_FAULT.test(words) ? 'failed' : 'done';
       /* (a save that starts: what an earlier save could not do leaves the card's first lines, and stays in the work) */
       if (kind === 'work') rec.since = rec.after.length;
@@ -16923,11 +16919,48 @@ ${FD_CSS}
     }
     if (r.kind === 'variant' || r.kind === 'page') nxStepOut({ select: node });
   }
+  // the switch itself: one control of two, the one in use the fill pair
+  function nxProgSwitch() {
+    const on = NX.prog.on;
+    return `<span class="nx-seg" role="group" aria-label="What is shown"><button type="button" data-nx-prog="0" aria-pressed="${!on}"${on ? '' : ' class="on"'}>Everything</button><button type="button" data-nx-prog="1" aria-pressed="${on}"${on ? ' class="on"' : ''}>In progress</button></span>`;
+  }
+  // at full size the switch stands in the panel's head, where its list is, in the subtitle's place (the one in use says what
+  // the list shows); on a board it is in the top bar, and the head keeps its subtitle
+  function nxProgHead() {
+    const G = NX.prog;
+    const Q = NX.panel;
+    const sub = Q.el.querySelector('.nx-panel-sub');
+    const want = !CV.on && !!sub;
+    if (!want) {
+      G.sw?.remove();
+      G.sw = null;
+      Q.el.classList.remove('nx-prog-sw');
+      return;
+    }
+    if (!G.sw) {
+      G.sw = document.createElement('span');
+      G.sw.className = 'nx-prog-head';
+      G.sw.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-nx-prog]');
+        if (!b) return;
+        e.stopPropagation();
+        nxProgSet(b.dataset.nxProg === '1');
+      });
+    }
+    if (G.sw.previousElementSibling !== sub) sub.after(G.sw);
+    const html = nxProgSwitch();
+    if (G.sw._html !== html) {
+      G.sw.innerHTML = html;
+      G.sw._html = html;
+    }
+    Q.el.classList.add('nx-prog-sw');
+  }
   // the list in the panel: with the switch on, the cards give way to two groups of rows, and the subtitle says "In progress"
   function nxProgList() {
     const G = NX.prog;
     const Q = NX.panel;
     if (!Q.el) return;
+    nxProgHead();
     if (Q.el.classList.contains('nx-prog-on') !== G.on) Q.el.classList.toggle('nx-prog-on', G.on);
     const sub = Q.el.querySelector('.nx-panel-sub');
     if (G.on && sub && sub.textContent !== 'In progress') {
@@ -16960,14 +16993,12 @@ ${FD_CSS}
   }
   // At full size the parts wear it: a part with a change not saved yet, or one a version saved lately holds, has a soft band
   // around it and its name on a chip, in its state's own pair. A status is a filled form: never an outline, never amber.
-  // They stand only while the switch is in sight or the panel is open (in a narrow window the chip has no room for the
-  // switch): what is on the page can be turned off where one is
+  // They stand only while the panel is open: the switch is in its head at full size, and what is on the page can be turned
+  // off where one is
   function nxProgMarks() {
     const G = NX.prog;
     const want = [];
-    const sw = nxW().el && !nxW().el.hidden ? nxW().el.querySelector('.nx-seg') : null;
-    const reach = NX.panel.open || !!sw?.getClientRects().length;
-    if (G.on && reach && !CV.on && S.visible && !forwardedOut && !TILE && !S.save) {
+    if (G.on && NX.panel.open && !CV.on && S.visible && !forwardedOut && !TILE && !S.save) {
       const N = nxProgress();
       const seen = new Set();
       for (const r of N.unsaved) {
@@ -17219,12 +17250,12 @@ ${FD_CSS}
       clearTimeout(G.later);
       G.later = setTimeout(nxProgAsk, 1500);
     });
-    // the switch, after the state: in a board's top bar and in the chip at full size (not on the design system's board, nor
-    // on a board with no block)
+    // the switch on a board, after the state, in the top bar's slot (not on the design system's board, nor on a board with no
+    // block). At full size it stands in the panel's head (nxProgList): beside the toolbar the chip has no room for the address,
+    // the state and the switch, and the address is the chip's first matter
     nxOn('where:switch', (m, at) => {
-      if (CV.system || (at === 'chip' && CV.on) || (CV.on && !CV.page && !CV.b)) return undefined;
-      const on = NX.prog.on;
-      return `<span class="nx-seg" role="group" aria-label="What is shown"><button type="button" data-nx-prog="0" aria-pressed="${!on}"${on ? '' : ' class="on"'}>Everything</button><button type="button" data-nx-prog="1" aria-pressed="${on}"${on ? ' class="on"' : ''}>In progress</button></span>`;
+      if (at !== 'bar' || CV.system || (CV.on && !CV.page && !CV.b)) return undefined;
+      return nxProgSwitch();
     });
     nxOn('where:wire', (slot) => {
       for (const b of slot.querySelectorAll('[data-nx-prog]')) {
@@ -17234,15 +17265,6 @@ ${FD_CSS}
         };
       }
     });
-    // the chip is placed again when the ask above the toolbar comes or goes (it comes a moment after a draw): with the switch
-    // in its slot the chip is wide enough to meet the ask, and gives way to it
-    new MutationObserver(() => {
-      const W = nxW();
-      if (!W.el || CV.on) return;
-      W.key = '';
-      nxChipPlace();
-      nxProgMarks();
-    }).observe(xl, { childList: true });
     // a note leaves at the next press and at the next key (not at the key or the press that raised it: that one began
     // before the note was there)
     for (const ty of ['pointerdown', 'keydown']) {
@@ -17270,14 +17292,14 @@ ${FD_CSS}
       const L = M.live ? nxRunLive(M) : null;
       const el = cardNodes.get(c.id)?.el || null;
       const said = nxRunSaid(c);
-      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, going: !!M.going, open: nxRunIsOpen(c), tag: nxRunWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxRunWords(l.html)), lists: nxRunLists(c), faults: nxRunFaults(M).map((x) => x.words), requests: nxRunAsked(M).map(nxRunWords), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxRunWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
+      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, going: !!M.going, open: nxRunIsOpen(c), tag: nxMarkupWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxMarkupWords(l.html)), lists: nxRunLists(c), faults: nxRunFaults(M).map((x) => x.words), requests: nxRunAsked(M).map(nxMarkupWords), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxMarkupWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
     };
     window.__slNext.waiting = () => NX.bd.wait.map((w) => ({ kind: w.kind, text: w.text }));
     window.__slNext.progress = (on) => {
       if (on === true || on === false) nxProgSet(on);
       const N = nxProgress();
       const R = nxProgRows();
-      const row = (x) => ({ name: x.name, count: x.count, line: nxRunWords(x.line), n: x.n, go: x.go });
+      const row = (x) => ({ name: x.name, count: x.count, line: nxMarkupWords(x.line), n: x.n, go: x.go });
       return { on: NX.prog.on, unsaved: N.unsaved.map((r) => ({ kind: r.kind, on: nxProgNode(r), title: r.title, id: r.id || null, thread: r.thread || null })), saved: N.saved.map((r) => ({ kind: r.kind, on: nxProgNode(r), title: r.title, at: r.at, where: r.where, version: r.version || null })), partial: N.partial, asked: NX.prog.asked, rows: { unsaved: R.unsaved.map(row), saved: R.saved.map(row) } };
     };
     {

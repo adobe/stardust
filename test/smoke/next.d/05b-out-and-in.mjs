@@ -453,9 +453,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await q.locator('.nx-q-opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
       // (the smoke's fake model makes no page variants: the run is asked of the server from the board, and ends in words there)
-      // (the run is told in its card since the boards' conversation: a run told in this tab, which only a run started here is.
-      // The board's seeded runs are told from their threads. Before that piece: a line in the run panel's log)
-      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0 || window.__slNext.run?.()?.from === 'told', null, { timeout: T(15) }).catch(() => {
+      // (the run is told in its card since the boards' conversation, which makes no run panel: a run told in this tab, which
+      // only a run started here is. The board's seeded runs are told from their threads)
+      await p.waitForFunction(() => window.__slNext.run?.()?.from === 'told', null, { timeout: T(15) }).catch(() => {
         throw new Error('the run did not start on the board');
       });
       const run = sent.find((x) => x.body.includes('Two variants of this page for people in a hurry'));
@@ -832,7 +832,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       let w = await where(p);
       if (w.view !== 'board' || sent.length) throw new Error(`B within a moment of the mount of a board that was handed a request: ${JSON.stringify({ view: w.view, sent })}`);
       // the request starts (the fake model ends it in words), on the board; then the step that waited is taken
-      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0, null, { timeout: T(15) }).catch(() => {
+      await p.waitForFunction(() => window.__slNext.run?.()?.from === 'told', null, { timeout: T(15) }).catch(() => {
         throw new Error('the handed request did not start on the board');
       });
       if (sent.length !== 1 || !/sl-variants/.test(sent[0].search)) throw new Error(`the handed request was asked ${sent.length} times, from ${JSON.stringify(sent)}`);
@@ -910,7 +910,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await r.p.waitForFunction(() => window.__slNext.step().mounted, null, { timeout: T(20) });
       await blur(r.p);
       await r.p.keyboard.press('b');
-      await r.p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0 || window.__slNext.where().view === 'full', null, { timeout: T(15) });
+      await r.p.waitForFunction(() => window.__slNext.run?.()?.from === 'told' || window.__slNext.where().view === 'full', null, { timeout: T(15) });
       await r.p.waitForTimeout(1500);
       if (runs !== 1) throw new Error(`a B pressed while the request waited: the run was asked ${runs} times`);
       r.problems.length = 0;
@@ -946,7 +946,8 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         document.activeElement?.blur();
       });
       await p.keyboard.press('c');
-      await p.locator('#stardust-host .nx-panel .nx-card').first().click();
+      // (the comment's card: the runs of the page have cards in the list too, which mark nothing on the page)
+      await p.locator('#stardust-host .nx-panel .nx-card:not(.nx-run)').first().click();
       await p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open').length === 1, null, { timeout: T(5) });
       await p.locator('#stardust-host .nx-panel .nx-card.open').hover();
       await p.waitForTimeout(300);
