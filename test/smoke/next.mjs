@@ -337,15 +337,44 @@ async function demo(browser, { off, out }) {
           const again = await page.evaluate(() => window.__slToolGot[1]); if (again.id !== got.opened[0].id || again.from !== 'comment' || (await threads()) - n0 !== 1 || posts.some((u) => /\/api\/reply$/.test(u))) throw new Error(`pressed in the card: ${JSON.stringify(again)}`);
           await settled('panel', "an add-on's tool pressed in a card"); await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
 
+      // (for the steps below: a part of the page chosen, the ask at it; a request under way answered, its card open; the requests the
+      // overlay posts, each with its words and its comment)
+      // (the pointer moves once more inside the part: where pointing at it scrolled the page, the first move is not read as pointing)
+      const choose = async (part, what) => { await part.scrollIntoViewIfNeeded(); await part.hover(); const r = await part.boundingBox(); await page.mouse.move(r.x + r.width / 2 + 4, r.y + r.height / 2 + 2, { steps: 3 }); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); return settled('part', what); };
+      const answered = async (what) => { await askAt('panel'); await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !Object.keys(window.__stardustLive.state.working || {}).length && !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) }).catch(() => { throw new Error(`${what}: the request was not answered`); }); return settled('panel', what); };
+      const posted = () => { const posts = []; const onRq = (rq) => { if (rq.method() !== 'POST') return; let b = null; try { b = rq.postDataJSON(); } catch {} posts.push({ route: new URL(rq.url()).pathname.replace(/^\/api\//, ''), text: b?.text || '', threadId: b?.threadId || '', answer: b?.answer || null }); }; page.on('request', onRq); return { posts, off: () => page.off('request', onRq) }; };
+
+      // A question of Stardust's belongs to the place it was asked in. Asked above the toolbar: the ask there has its grey words and
+      // takes a typed answer. A part clicked meanwhile has its own grey words, and what is typed there is that part's request; so is
+      // what is typed in its card. (act or ask's answers are stood in for: the smoke's server asks no question of its own)
+      await step('a question is answered only where it was asked', async () => {
+        const QUESTION = { ask: { key: 'explore', says: 'Variants of this page to compare, or one change to the page itself?', options: [{ id: 'o1', title: 'Three variants', sub: 'To compare them', likely: true }, { id: 'o2', title: 'Change this page', sub: 'One draft' }] } };
+        await page.route(`${API}/api/ask/route`, async (r) => { const b = r.request().postDataJSON(); if (b.where !== 'page') return r.continue(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.answer ? { act: { output: 'answer', text: b.text } } : QUESTION) }); });
+        const { posts, off } = posted(); const up = () => $('.xq').count();
+        try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await $('.nx-ask textarea').fill('Make this page better somehow'); await $('.nx-ask textarea').press('Enter'); await $('.xq').waitFor({ timeout: T(10) });
+          let a = await settled('bar', 'a question asked above the toolbar'); if (a.words !== 'Say it in your own words…' || a.text !== '') throw new Error(`with the question over it the ask says ${JSON.stringify({ words: a.words, text: a.text })}`);
+          // a part clicked while the question waits: the ask at the part says what it always says
+          a = await choose(page.locator('.features article:nth-of-type(2) p'), 'a part clicked while a question waits'); if (a.words !== 'Describe a change…' || (await up()) !== 1) throw new Error(`at a part, with a question waiting above the toolbar: ${JSON.stringify({ words: a.words, questions: await up() })}`);
+          // "1" sent there is the part's request: the question is not answered and stays
+          let from = posts.length; await $('.nx-ask textarea').fill('1'); await $('.nx-ask textarea').press('Enter'); a = await answered('"1" sent at a part while a question waits');
+          if (posts.slice(from).some((x) => x.answer) || !posts.slice(from).some((x) => x.route === 'reply' && x.text === '1') || (await up()) !== 1 || /own words/.test(a.words)) throw new Error(`"1" sent at the part: ${JSON.stringify({ posts: posts.slice(from).filter((x) => /^(ask\/route|reply)$/.test(x.route)), questions: await up(), words: a.words })}`);
+          // so is "2" in that part's card
+          from = posts.length; const card = await page.evaluate(() => window.__stardustLive.state.open); await $('.card:not(.min) .nx-ask textarea').fill('2'); await $('.card:not(.min) .nx-ask textarea').press('Enter');
+          await page.waitForFunction(() => document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.card:not(.min) .entries > .en').length >= 4, null, { timeout: T(60) }); a = await answered('"2" sent in a card while a question waits');
+          if (posts.slice(from).some((x) => x.answer) || !posts.slice(from).some((x) => x.route === 'reply' && x.text === '2' && x.threadId === card) || (await up()) !== 1) throw new Error(`"2" sent in the card: ${JSON.stringify({ posts: posts.slice(from).filter((x) => /^(ask\/route|reply)$/.test(x.route)), questions: await up() })}`);
+          // back above the toolbar, where it was asked: the grey words are the question's, and "1" answers it
+          await page.keyboard.press('Escape'); a = await settled('bar', 'the card closed'); if (a.words !== 'Say it in your own words…') throw new Error(`back above the toolbar the ask says ${JSON.stringify(a.words)}`);
+          from = posts.length; await $('.nx-ask textarea').fill('1'); await $('.nx-ask textarea').press('Enter'); await page.waitForFunction(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.xq'), null, { timeout: T(10) }).catch(() => { throw new Error('"1" typed where the question was asked did not answer it'); });
+          await answered('the question answered'); const ans = posts.slice(from).find((x) => x.route === 'ask/route'); if (ans?.answer?.key !== 'explore' || ans.answer.id !== 'o1' || ans.text !== 'Make this page better somehow') throw new Error(`the answer sent: ${JSON.stringify(ans)}`);
+          await page.keyboard.press('Escape'); a = await settled('bar', 'that card closed'); if (a.words !== 'Ask Stardust, or point at a part') throw new Error(`with no question the ask says ${JSON.stringify(a.words)}`); }
+        finally { off(); await page.unroute(`${API}/api/ask/route`); } });
+
       // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
       // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent
       // from it is a new request on that frame, never one more request on the comment whose card was open
       await step("on a board, a frame's Ask tool and the Ask menu are about the frame, whatever card is open", async () => {
         await page.goto(`${API}/blocks?sl-component=teaser`); await tags(page); await page.locator('.sl-cv-nav').waitFor({ timeout: T(15) }); await page.evaluate(() => window.__slTour?.end()); await page.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(15) }); await watchAsks();
-        const posts = []; const onRq = (rq) => { if (rq.method() !== 'POST') return; let b = null; try { b = rq.postDataJSON(); } catch {} posts.push({ route: new URL(rq.url()).pathname.replace(/^\/api\//, ''), text: b?.text || '', threadId: b?.threadId || '' }); }; page.on('request', onRq);
-        const openCard = () => page.evaluate(() => window.__stardustLive.state.open || null);
-        // (a request sent and answered: its card is open with the ask in it, and nothing is being worked on)
-        const answered = async (what) => { await askAt('panel'); await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !Object.keys(window.__stardustLive.state.working || {}).length && !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) }).catch(() => { throw new Error(`${what}: the request was not answered`); }); return settled('panel', what); };
+        const { posts, off } = posted(); const openCard = () => page.evaluate(() => window.__stardustLive.state.open || null);
         const sent = (from, words, cards, n0, n1) => { const mine = posts.slice(from); const reply = mine.filter((x) => x.route === 'reply');
           if (!mine.some((x) => x.route === 'ask/route' && x.text === words) || reply.length !== 1 || reply[0].text !== words || cards.includes(reply[0].threadId) || n1 - n0 !== 1) throw new Error(`"${words}" sent from above the toolbar: ${n1 - n0} more comments, ${JSON.stringify(mine.filter((x) => /^(ask\/route|threads|reply)$/.test(x.route)))}; the cards open before: ${cards.join(', ')}`); };
         try {
@@ -362,7 +391,7 @@ async function demo(browser, { off, out }) {
           const second = await openCard(); await page.evaluate((id) => window.__slBoard.select(id), ns[0].id); await page.locator('.sl-bd-tools [data-t="ask:menu"]').first().click(); await page.locator('.sl-bd-menu [data-m="direction"]').click(); a = await settled('bar', "the Ask menu's choice with a card open");
           if (a.text !== 'A new direction for Teaser: ' || a.label.length || !(await focused()) || await openCard()) throw new Error(`the Ask menu's "A new direction": ${JSON.stringify({ text: a.text, label: a.label, cursor: await focused(), open: await openCard() })}`);
           from = posts.length; n0 = await threads(); await page.keyboard.type('bolder'); await page.keyboard.press('Enter'); await answered("a request sent after the Ask menu's choice"); sent(from, 'A new direction for Teaser: bolder', [first, second], n0, await threads());
-          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
+          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { off(); } });
     } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
   }
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });

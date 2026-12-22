@@ -162,6 +162,7 @@ three counts: `ticks` (the syncs asked for: every draw asks for one), `syncs` (t
 | `xrDismiss`, first statement | `if (NEXT) nxAskTick();` (the ask comes back above the toolbar when a part is let go) | step 1 |
 | `xrHover`, last statement | `if (NEXT) nxPathPlace(n); else xrAt(XR.ghost, XR.mx + 14, XR.my + 18);` (the path's place) | step 1 |
 | `onClick`, before the shift-click line | `if (NEXT && e.shiftKey && nxAskAdd(el)) { hover = null; return; }` (a second part before any comment exists) | step 1 |
+| `xrQuestion`, first statement | `if (NEXT) nxAskAsked(anchor);` (where a question was asked: over a comment's card, that card; else above the toolbar) | step 1 |
 | `askHere`, first statement | `if (NEXT) return nxAskHere(v, refs, { reach, assumed });` (a failure stays in the ask) | step 1 |
 | `fsugLoad`, first statement | `if (NEXT) return;` (no call to `suggest`) | step 1 |
 | `inTuner`, in its condition | `\|\| (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask'))` (⌘Z in an empty ask is the sliders') | step 1 |

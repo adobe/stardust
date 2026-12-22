@@ -2431,7 +2431,7 @@
   const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
-  function xrQuestion(q, pick, anchor = null) { xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
+  function xrQuestion(q, pick, anchor = null) { if (NEXT) nxAskAsked(anchor); xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
     c.innerHTML = `<div class="who">${bdSvg('mark')}Stardust</div><p>${esc(q.says)}</p><div class="opts">${q.options.map((o, i) => `<button type="button" class="opt${i === 0 ? ' likely' : ''}" data-o="${esc(o.id)}">${esc(o.title)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</button>`).join('')}</div>`;
     c.querySelectorAll('.opt').forEach((x) => { x.onclick = () => { const o = q.options.find((y) => y.id === x.dataset.o); xrQuestionClose(); track('ask', { answered: q.key }); pick(o); }; });
     XR.q = c; XR.qPick = (o) => { xrQuestionClose(); pick(o); }; XR.qOpts = q.options; xl.append(c); track('ask', { asked: q.key });
@@ -7506,8 +7506,9 @@ ${FD_CSS}
   // The state: el the piece on screen, at its place ('part' | 'panel' | 'bar' | null), key the place with its comment, typed the words
   // kept for the two places that have no card to keep them, parts the parts added with shift (each { el, label, box }), reach the
   // reach chosen at a part before a comment exists, form the form the ask is in (the new page's: { path, edited, bad }), note the one
-  // sentence under the words, refused the files that could not be taken, by what they were attached to (each { name, text })
-  NX.ask = { el: null, at: null, key: '', typed: { bar: '', part: '' }, parts: [], reach: null, form: null, note: null, refused: {}, counting: false, ph: '', it: null, over: null, gone: null, queued: false, focus: '', busy: false, shown: false, ticks: 0, syncs: 0, draws: 0 };
+  // sentence under the words, refused the files that could not be taken, by what they were attached to (each { name, text }), asked
+  // where a question of Stardust's was asked ('bar', or the comment whose card it is shown over)
+  NX.ask = { el: null, at: null, key: '', typed: { bar: '', part: '' }, parts: [], reach: null, form: null, note: null, refused: {}, asked: null, counting: false, ph: '', it: null, over: null, gone: null, queued: false, focus: '', busy: false, shown: false, ticks: 0, syncs: 0, draws: 0 };
   const NX_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.markdown,.csv,.json,.css,.html,.htm,.svg,.xml,.yaml,.yml';
   const nxCalm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
   // the comment whose card is open in the column (cards are drawn only while Select or Comments is on; a docked card keeps its own composer)
@@ -7518,9 +7519,14 @@ ${FD_CSS}
   // what is attached to a holder (a comment, XC, XB): files and references, in the order they were attached
   const nxAskHolder = (at, t) => (at === 'part' ? XC : at === 'panel' ? t : XB);
   const nxAskRefs = (h) => (S.attach[h?.id] || []).map((id) => S.board.find((r) => r.id === id) || S.incoming[id] || S.files?.[id]).filter(Boolean);
+  // A question of Stardust's belongs to the place it was asked in (the seam in xrQuestion says which: over a comment's card, that
+  // card; else above the toolbar). Only the ask of that place has its grey words and takes a typed answer (the option's number or
+  // first words); the ask at a part never does, and an ask elsewhere keeps its own words and sends what is typed as its own request
+  function nxAskAsked(anchor) { const id = anchor?.classList?.contains('card') ? [...cardNodes].find(([, n]) => n.el === anchor)?.[0] : null; NX.ask.asked = (id && S.threads.find((t) => t.id === id)) || 'bar'; }
+  const nxAskQ = (at, t) => !!XR.q && (at === 'panel' ? NX.ask.asked === t : at === 'bar' && NX.ask.asked === 'bar');
   // the grey words, by the place and what the ask is about
   function nxAskWords(at, t) { const ids = S.attach[nxAskHolder(at, t)?.id] || [];
-    if (XR.q) return 'Say it in your own words…';
+    if (nxAskQ(at, t)) return 'Say it in your own words…';
     if (ids.some((id) => !S.files?.[id])) return 'What to infuse? Or just send'; if (ids.length) return 'What to do with it? Or just send';
     if (at === 'part') return 'Describe a change…';
     if (at === 'panel') { let el = null; try { el = targetOf(t); } catch {} const more = t.entries.some((e) => e.proposal) ? 'another change' : 'a change'; const n = t.selectors?.length || 1;
@@ -7710,7 +7716,7 @@ ${FD_CSS}
     if (A.busy) return;
     if (at === 'part') return nxAskGo();
     if (at === 'panel') { const t = x.t; if (S.working[t.id]) return; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; } const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
-      const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (XR.q && v && askTyped(v)) { empty(); x.draw(); return; }
+      const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (v && nxAskQ(at, t) && askTyped(v)) { empty(); x.draw(); return; }
       nxAskNote(''); empty(); delete S.attach[t.id]; delete S.strip[t.id]; delete A.refused[t.id]; track('nx-ask', { at, sent: true, files: refs.length, form: null }); x.draw(); reply(t, v, refs); return; }
     const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])];
     // the new page's form: the path checked (what is wrong with it is said beside its field), no file still being read, then the new
@@ -7720,7 +7726,7 @@ ${FD_CSS}
       if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
       const req = { intent: v, path, refs, refsAs: refsAsOf(refs, 'newpage') }; A.form = null; delete A.refused[XB.id]; nxAskNote(''); nxAskClear(); delete S.attach[XB.id]; track('nx-ask', { at, sent: true, files: refs.length, form: 'new-page' }); nxAskTick(); npStart(req); return; }
     if (!v && !refs.length) return;
-    if (XR.q && v && askTyped(v)) { nxAskClear(); return; }
+    if (v && nxAskQ(at) && askTyped(v)) { nxAskClear(); return; }
     if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
     // on a page's board: the files under "What you know" still being read are said here, in place of the run's toast
     if (CV.page && PV.know?.()?.pending) { nxAskNote('The files are still being read.'); return; }
