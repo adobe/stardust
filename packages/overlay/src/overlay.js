@@ -713,7 +713,7 @@
   // ↑ / ↓ walk the pick wherever the keyboard focus sits (a toolbar button just clicked, the page), except while typing in a field
   const typing = (e) => e.composedPath().some((n) => n.nodeType === 1 && (/^(input|textarea|select)$/.test(n.localName) || n.isContentEditable));
   const inTuner = (e) => { const n = e.composedPath()[0]; return !!n?.closest?.('.tnf:not(.words)') || (n?.localName === 'textarea' && !n.value && !!n.closest?.('.reply')) || (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask')); }; /* also an empty reply box: there is no typing to undo there, so ⌘Z is the tuners' */ // a tuner's number, slider or swatch: ⌘Z there is the tuner's undo, not the field's
-  document.addEventListener('keydown', (e) => { if (forwardedOut || TNW) return; if (!S.edit && S.open && (!typing(e) || inTuner(e)) && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { const t = S.threads.find((x) => x.id === S.open); if (t && TN[t.id]) { const f = inTuner(e) && e.composedPath()[0].localName !== 'textarea' ? e.composedPath()[0] : null; tnScrubOff(t); if (e.shiftKey ? tnRedo(t) : tnUndo(t)) { if (f?.isConnected) { f.blur(); tnRefresh(t); f.focus({ preventScroll: true }); } e.preventDefault(); e.stopPropagation(); return; } if (f) { e.preventDefault(); return; } } }
+  document.addEventListener('keydown', (e) => { if (forwardedOut || TNW) return; if (NEXT) { const r = nxSeam('keydown', e); if (r !== undefined) return r; } if (!S.edit && S.open && (!typing(e) || inTuner(e)) && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { const t = S.threads.find((x) => x.id === S.open); if (t && TN[t.id]) { const f = inTuner(e) && e.composedPath()[0].localName !== 'textarea' ? e.composedPath()[0] : null; tnScrubOff(t); if (e.shiftKey ? tnRedo(t) : tnUndo(t)) { if (f?.isConnected) { f.blur(); tnRefresh(t); f.focus({ preventScroll: true }); } e.preventDefault(); e.stopPropagation(); return; } if (f) { e.preventDefault(); return; } } }
     if (S.edit && !typing(e)) { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) edRedo(); else edUndo(); return; } if (e.key === 'Escape') { e.preventDefault(); if ($('.epop')) $('.epop').remove(); else edClose(); return; } if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && S.pick) { e.preventDefault(); e.stopPropagation(); stepPick(e.key === 'ArrowUp' ? 'up' : 'down'); return; } }
     if ((S.save || (S.select && S.pick)) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !typing(e)) { e.preventDefault(); e.stopPropagation(); stepPick(e.key === 'ArrowUp' ? 'up' : 'down'); return; } if (e.key === 'Escape') { if (XR?.card || S.gal || ($('.runwrap .runcard') && RD.run?.done) || RD.keyCancel || ($('.startwrap [data-kind]') && !RD.busy) || S.save || S.menu || S.open) e.__slTook = true; if (XR?.card) { xrDismiss(); return; } if (S.gal) { galleryClose(); return; } const rc = $('.runwrap .runcard'); if (rc && RD.run?.done) { $('.runwrap').replaceChildren(); return; } if (RD.keyCancel) { RD.keyCancel(); return; } if ($('.startwrap [data-kind]') && !RD.busy) { startCard(''); return; } if (S.save) { setSave(false); hl.style.display = 'none'; render(); } else if (S.menu) { closeMenu(); } else if (S.open) { S.exp.delete(S.open); S.open = null; dropDrafts(); render(); } } }, true);
 
@@ -3265,9 +3265,9 @@
     for (const x of v?.patches || []) if (!proposals().some((pr) => pr.id === x.id)) applyPatch({ id: x.id, ops: x.ops });
     // the site's changes made on other pages follow the version too (Original shows none of them)
     for (const c of S.site) { if (proposals().some((pr) => pr.id === c.proposalId)) continue; if (ids.has(c.proposalId)) applyPatch({ id: c.proposalId, ops: c.ops }); else removePatch(c.proposalId); }
-    await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)]))); if (forwardedOut) return; if (swap) reapplyEdits(); render(); }
+    await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)]))); if (forwardedOut) return; if (swap) reapplyEdits(); if (NEXT) nxSeam('applyView:opened', prev?.id || null, v ? v.id : null); render(); }
   async function saveVersion(over) { if (NEXT) { const r = nxSeam('saveVersion', over); if (r !== undefined) return r; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return toast(r.error, 4000);
-    S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); render();
+    S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); if (NEXT) nxSeam('saveVersion:saved', r.view); render();
     // an add-on may take the saved version further (Save to EDS makes it a page): then it says so itself; else the save is said here
     const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) toast(said, 3500); return r.view; }
   /* ---------- the plan: a version's changes sorted into the site's code ----------
@@ -4104,7 +4104,7 @@
   // a continuous gesture (a drag on a label or a handle, a value typed, ↑ ↓ held) is one edit and one undo step: the page follows every frame,
   // the thread and the API hear of it when it ends
   const tnScrubOn = (t, src) => { const T = tnOf(t); if (!T.scrub) T.scrub = { keys: new Set(), items: [], src }; };
-  function tnScrubOff(t) { const T = tnOf(t); const sc = T.scrub; if (!sc) return; T.scrub = null; if (!sc.items.length) return; T.undo.push(sc.items); T.redo = [];
+  function tnScrubOff(t) { const T = tnOf(t); const sc = T.scrub; if (!sc) return; T.scrub = null; if (!sc.items.length) return; T.undo.push(sc.items); T.redo = []; if (NEXT) nxHandStep(t, sc);
     for (const it of sc.items) { const e = tnOwner(t, it.key); const tn = e?.tuners.find((x) => tnKey(x) === it.key); if (tn) track('tune', { what: 'used', property: tn.property, from: it.prev.value, to: tn.token || tn.value, src: sc.src }, { thread: t.id, proposal: tnProposal(t, e)?.id }); if (e) tnSched(t, e); }
     render(); tnRefresh(t); }
   const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur }; });
@@ -7472,6 +7472,11 @@ ${FD_CSS}
     /* next: the first-time card */
 
     /* next: the undo line */
+    /* the part a step was taken back on, or put back on, pulses once: a ring that widens and fades, under the cards and the bars (it
+       stands where the outline of a pointed part does). Under reduced motion it stands, then goes */
+    :host([data-ui="next"]) .nx-line-pulse{position:fixed;pointer-events:none;border-radius:4px;box-shadow:0 0 0 2px var(--nx-signal);animation:nx-line-pulse .7s ease-out both}
+    @keyframes nx-line-pulse{from{opacity:1;box-shadow:0 0 0 2px var(--nx-signal)}to{opacity:0;box-shadow:0 0 0 10px var(--nx-signal)}}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-line-pulse{animation:none}}
 
     /* next: by hand */
 
@@ -8059,39 +8064,20 @@ ${FD_CSS}
   function nxNote(el, text) {
     if (text) toast(String(text), 5000);
   }
-  // owner: next-04c-undo-line (the one line of undo). Meanwhile: what Command-Z does today: Edit's own undo while a change is edited,
-  // else the sliders of the open card; true when something was taken back
+  // next-04c-undo-line: the last step of the page's one line of undo is taken back, whatever card it belongs to, and the toolbar's
+  // line says what and where (the section "next: the undo line"). One at a time, in the order asked. A promise of true when the page
+  // followed, of false when there was nothing to take back
   function nxUndo() {
-    if (forwardedOut || TNW) return false;
-    if (S.edit) {
-      edUndo();
-      return true;
-    }
-    const t = S.threads.find((x) => x.id === S.open);
-    if (!t || !TN[t.id]) return false;
-    tnScrubOff(t);
-    return tnUndo(t);
+    return nxLineQueue(() => nxLineBack(null));
   }
-  // owner: next-04c-undo-line. Meanwhile: what Shift-Command-Z does today; true when something was done again
+  // next-04c-undo-line: the step taken back last is put back. A promise of true when the page followed, of false when there was none
   function nxRedo() {
-    if (forwardedOut || TNW) return false;
-    if (S.edit) {
-      edRedo();
-      return true;
-    }
-    const t = S.threads.find((x) => x.id === S.open);
-    if (!t || !TN[t.id]) return false;
-    tnScrubOff(t);
-    return tnRedo(t);
+    return nxLineQueue(() => nxLineForth());
   }
-  // owner: next-04c-undo-line (a card's Undo hands over to the line). Meanwhile: the last change of the card's part that is on is
-  // switched off, as its Show switch does; true when there was one
+  // next-04c-undo-line: a card's Undo takes back that part's last step, the last one on the line with the card's thread; the steps
+  // of other parts made after it stay. A promise of true when the page followed, of false when the part has no step
   function nxUndoCard(t) {
-    const on = (t?.entries || []).map((e) => e.proposal).filter((pr) => pr && shownOf(pr));
-    const pr = on[on.length - 1];
-    if (!pr) return false;
-    setShown({ [pr.id]: false });
-    return true;
+    return nxLineQueue(() => nxLineBack(t || false));
   }
   // owner: next-03b-width (the page at another width; nxWidth(null) leaves it). Meanwhile: it says that this is not here yet; false
   function nxWidth(w) {
@@ -8199,6 +8185,486 @@ ${FD_CSS}
   /* ---------- next: the first-time card ---------- */
 
   /* ---------- next: the undo line ---------- */
+  // One line of undo for the page (docs/NEXT.md, "the undo line"). NX.line holds the steps in time order, NX.redo the ones taken back.
+  // A step is { id, at, kind, tid, tag, say, undo, redo }: tid is the card's thread, tag the part's name, say what the step did in a
+  // few words. kind is change (a change Stardust or an add-on made), hand (a gesture: a slider, a handle, words typed in place, a
+  // dropped picture), shown (the person switched a change off or on) or version (a version was opened). The line orders, and what
+  // exists keeps doing the work: a gesture is taken back by its comment's own stack (tnUndo), a change by its switch (setShown), a
+  // version by opening the one that was open before. Nothing of it is stored: after a reload the line is built again from the
+  // changes that are on
+  NX.line = [];
+  NX.redo = [];
+  // a saved version is a mark on the line: { at, view, say, after: the id of the last step when it was saved }. Undo never takes a
+  // mark back: it changes the page, never a saved version
+  NX.lineMarks = [];
+  // the changes the line has seen, each on (true) or off (false): what differs at the next draw is what happened since
+  NX.lineKnown = new Map();
+  // above 0 while the line itself moves the page (a gesture taken back may switch its change on): nothing is adopted meanwhile
+  NX.lineBusy = 0;
+  // set while a version opens (many changes switch at once, and the one step is the version): { from, work, at, own }
+  NX.lineView = null;
+  // true for the moment the line itself opens a version (a version step taken back or put back): that opening is no new step
+  NX.lineOwn = false;
+  NX.lineN = 0;
+  NX.lineSaid = '';
+  NX.lineChain = Promise.resolve(false);
+  // one step at a time, in the order asked: a step that waits for the server (a switch, a version) ends before the next is chosen
+  function nxLineQueue(fn) {
+    const run = NX.lineChain.then(fn).catch((err) => {
+      console.warn('[stardust live] the undo line', err?.message || err);
+      return false;
+    });
+    NX.lineChain = run;
+    return run;
+  }
+  function nxLineThread(tid) {
+    return S.threads.find((x) => x.id === tid) || null;
+  }
+  // a change of this page's comments, by its id: { t, e, pr }
+  function nxLineChange(pid) {
+    for (const t of S.threads) {
+      for (const e of t.entries || []) {
+        if (e.proposal?.id === pid) return { t, e, pr: e.proposal };
+      }
+    }
+    return null;
+  }
+  // which changes the line takes: every change of this page's comments but what a board holds (a block made there, a look): taking
+  // one of those off removes it from its board, which keeps its own confirmation
+  function nxLineTakes(pr) {
+    if (!pr || !pr.id) return false;
+    if (pr.block || pr.reach?.look) return false;
+    return true;
+  }
+  // the part's name, said first in the toolbar's line: the card's own name once the card's piece is here (nxName), else the part's
+  // role as its outline names it, else the comment's label
+  function nxLineTag(t) {
+    if (!t) return 'The page';
+    if (typeof nxName === 'function') return String(nxName(t) || 'A part');
+    const el = targetOf(t);
+    const role = el ? partName(el).role : '';
+    return String(role || t.label || 'A part');
+  }
+  function nxLineLow(s) {
+    const w = String(s || '').trim();
+    return w ? w[0].toLowerCase() + w.slice(1) : '';
+  }
+  // "Heading size": the part, then what of it; a slider's label that already starts with the part's name is not said twice
+  function nxLineWhat(tag, label) {
+    const l = String(label || '').trim();
+    if (!l || l.toLowerCase() === tag.toLowerCase()) return tag;
+    const rest = l.toLowerCase().startsWith(`${tag.toLowerCase()} `) ? l.slice(tag.length + 1) : l;
+    return `${tag} ${nxLineLow(rest)}`;
+  }
+  function nxLineTuner(t, key) {
+    const e = tnOwner(t, key);
+    return e?.tuners.find((x) => tnKey(x) === key) || null;
+  }
+  // a slider's value in words: "36 px", a token's name, the first words typed
+  function nxLineVal(tn, value, token) {
+    if (token) return String(token).replace(/^--/, '');
+    if (tn.kind === 'text') {
+      const w = tnPlainText(value);
+      return `“${w.slice(0, 40)}${w.length > 40 ? '…' : ''}”`;
+    }
+    return `${tnFmt(value)}${tn.unit ? ` ${tn.unit}` : ''}`;
+  }
+  // what a gesture did, from its first slider: "heading size 58 → 64 px", "words → “…”", "picture replaced"
+  function nxHandMade(t, items) {
+    const it = items[0];
+    const tn = it ? nxLineTuner(t, it.key) : null;
+    if (!tn) return 'a change by hand';
+    const more = items.length > 1 ? ` and ${items.length - 1} more` : '';
+    if (tn.kind === 'image') return `picture replaced${more}`;
+    const name = nxLineLow(tn.label || tn.property);
+    if (tn.kind === 'text') return `${name} → ${nxLineVal(tn, tn.value, null)}${more}`;
+    const from = it.prev.token ? String(it.prev.token).replace(/^--/, '') : tnFmt(it.prev.value);
+    return `${name} ${from} → ${nxLineVal(tn, tn.value, tn.token)}${more}`;
+  }
+  // what a change did, in its own words: what was done (did), else its note
+  function nxChangeMade(c) {
+    const raw = String(c?.e?.did || c?.pr?.note || c?.e?.text || '').replace(/\s+/g, ' ').trim().replace(/\.$/, '');
+    if (!raw) return 'A change';
+    return raw.length > 60 ? `${raw.slice(0, 57).replace(/\s+\S*$/, '')}…` : raw;
+  }
+  function nxViewName(id) {
+    const v = id ? S.views.find((x) => x.id === id) : null;
+    return `“${v ? v.name : 'Original'}”`;
+  }
+  // a new step joins the line. It empties the redo side of the line and of every comment's stack
+  function nxStep(step) {
+    NX.lineN += 1;
+    step.id = `s${NX.lineN}`;
+    if (!step.at) step.at = new Date().toISOString();
+    step.undo = (after) => nxStepRun(step, true, after);
+    step.redo = (after) => nxStepRun(step, false, after);
+    NX.line.push(step);
+    NX.redo = [];
+    for (const id of Object.keys(TN)) TN[id].redo = [];
+    return step;
+  }
+  // a gesture ended (tnScrubOff, the one place every change by hand passes): its group is on its comment's stack, and it is a step.
+  // Its sliders keep where the hand was (by): the page for a handle, words typed in place and a dropped picture, the card otherwise.
+  // The change the gesture edits, or made, is the gesture's: the line knows it from here
+  function nxHandStep(t, sc) {
+    const T = TN[t.id];
+    const g = T.undo[T.undo.length - 1];
+    const by = /^(handle|words$|drop$)/.test(String(sc.src || '')) ? 'page' : 'card';
+    const pids = [];
+    for (const it of sc.items) {
+      const e = tnOwner(t, it.key);
+      const tn = e?.tuners.find((x) => tnKey(x) === it.key);
+      if (tn) tn.by = by;
+      const pr = e ? tnProposal(t, e) : null;
+      if (pr && !pids.includes(pr.id)) pids.push(pr.id);
+    }
+    for (const id of pids) NX.lineKnown.set(id, !!P[id]);
+    nxStep({ kind: 'hand', tid: t.id, tag: nxLineTag(t), say: nxHandMade(t, sc.items), g, pids, by });
+  }
+  // the gestures made on changes that a new change took the place of are no longer steps of their own: they leave the line and their
+  // comment's stack (taking the new change back brings the earlier one back as it was, tuning included)
+  function nxLineRetire(ids) {
+    const gone = (s) => s.kind === 'hand' && s.pids.some((id) => ids.includes(id));
+    for (const s of [...NX.line, ...NX.redo]) {
+      const T = gone(s) ? TN[s.tid] : null;
+      if (!T) continue;
+      T.undo = T.undo.filter((g) => g !== s.g);
+      T.redo = T.redo.filter((g) => g !== s.g);
+    }
+    NX.line = NX.line.filter((s) => !gone(s));
+    NX.redo = NX.redo.filter((s) => !gone(s));
+  }
+  // a step that can no longer run leaves the line. A gesture's step takes its comment's other gestures and its stack with it: the
+  // line and the stack must not fall out of step
+  function nxLineDrop(step) {
+    const same = (s) => s === step || (step.kind === 'hand' && s.kind === 'hand' && s.tid === step.tid);
+    NX.line = NX.line.filter((s) => !same(s));
+    NX.redo = NX.redo.filter((s) => !same(s));
+    const T = step.kind === 'hand' ? TN[step.tid] : null;
+    if (!T) return;
+    T.undo = [];
+    T.redo = [];
+  }
+  // a comment that got another id (a draft saved) keeps its steps and its stack: for the piece that saves a draft with a set on it
+  function nxLineRekey(old, id) {
+    for (const s of [...NX.line, ...NX.redo]) {
+      if (s.tid === old) s.tid = id;
+    }
+    if (!TN[old] || TN[id]) return;
+    TN[id] = TN[old];
+    delete TN[old];
+  }
+  // a change made by the hand whose sliders are all back at their start changes nothing on the page: it is no step (after a reload
+  // a tuning that was taken back whole is still stored, and on)
+  function nxLineIdle(t, pr) {
+    if (pr.kind !== 'tuned') return false;
+    const sets = tnTuners(t, pr);
+    return sets.length > 0 && sets.every((tn) => tn.value == null || (tn.value === tn.from && !tn.token));
+  }
+  // Every change but a gesture is adopted, not announced: at each draw the changes of this page's comments are read. One that is on
+  // and that the line does not know becomes a step, at its entry's time (a reply's answer, a repair after a check, a change an add-on
+  // brings, and each change that is on after a reload, in the order they were made). One the line knows that went off or on by the
+  // person's own switch becomes a step too. Not a step: what a request that is still running, a running gesture or an opening
+  // version switches, a change that a new one took the place of, and a change that is off the page for a moment (a check at work)
+  function nxLineAdopt() {
+    if (!NEXT || forwardedOut || NX.lineBusy) return;
+    if (NX.lineView) {
+      if (Date.now() - NX.lineView.at < 30000) return;
+      NX.lineView = null;
+    }
+    const known = NX.lineKnown;
+    const seen = new Set();
+    const fresh = [];
+    const turned = [];
+    for (const t of S.threads) {
+      const hand = !!TN[t.id]?.scrub;
+      const quiet = hand || !!S.working[t.id];
+      for (const e of t.entries || []) {
+        const pr = e.proposal;
+        if (!nxLineTakes(pr)) continue;
+        seen.add(pr.id);
+        const on = !!P[pr.id];
+        const said = !!shownOf(pr);
+        const was = known.get(pr.id);
+        if (was === undefined && on && !hand && !nxLineIdle(t, pr)) {
+          known.set(pr.id, true);
+          fresh.push({ t, e, pr });
+        }
+        if (was === undefined && !on && !said) known.set(pr.id, false);
+        if (was === undefined || on === was || on !== said) continue;
+        known.set(pr.id, on);
+        if (!quiet) turned.push({ t, e, pr, on });
+      }
+    }
+    const gone = (s) => (s.kind === 'hand' ? !nxLineThread(s.tid) : s.kind !== 'version' && !seen.has(s.pid));
+    if (NX.line.some(gone)) NX.line = NX.line.filter((s) => !gone(s));
+    if (NX.redo.some(gone)) NX.redo = NX.redo.filter((s) => !gone(s));
+    for (const id of [...known.keys()]) {
+      if (!seen.has(id)) known.delete(id);
+    }
+    fresh.sort((a, b) => (Date.parse(a.e.at) || 0) - (Date.parse(b.e.at) || 0));
+    const took = new Set();
+    for (const f of fresh) {
+      const replaced = (f.pr.replaces || []).filter((id) => seen.has(id));
+      for (const id of replaced) took.add(id);
+      if (replaced.length) nxLineRetire(replaced);
+      nxStep({ kind: 'change', at: f.e.at, tid: f.t.id, tag: nxLineTag(f.t), say: nxChangeMade(f), pid: f.pr.id, replaced });
+    }
+    for (const x of turned) {
+      if (took.has(x.pr.id)) continue;
+      nxStep({ kind: 'shown', tid: x.t.id, tag: nxLineTag(x.t), say: `Switched ${x.on ? 'on' : 'off'}: ${nxLineLow(nxChangeMade(x))}`, pid: x.pr.id, on: x.on });
+    }
+  }
+  // the line's own memory of which changes are on follows the page, with no step (after a version opened, after the line moved the page)
+  function nxLineSync(ids) {
+    for (const t of S.threads) {
+      for (const e of t.entries || []) {
+        const pr = e.proposal;
+        if (!nxLineTakes(pr) || (ids && !ids.includes(pr.id))) continue;
+        const on = !!P[pr.id];
+        if (on === !!shownOf(pr)) NX.lineKnown.set(pr.id, on);
+      }
+    }
+  }
+  // a step is checked before it runs (back: to be taken back; else to be put back): the line never runs one it has not checked
+  function nxStepOk(step, back) {
+    if (step.kind === 'hand') {
+      const t = nxLineThread(step.tid);
+      const T = t ? TN[t.id] : null;
+      if (!T) return false;
+      const stack = back ? T.undo : T.redo;
+      if (stack[stack.length - 1] !== step.g) return false;
+      return step.g.every((it) => !!tnOwner(t, it.key));
+    }
+    if (step.kind === 'change' || step.kind === 'shown') {
+      const c = nxLineChange(step.pid);
+      if (!c) return false;
+      const on = !!P[c.pr.id];
+      const after = step.kind === 'change' ? true : step.on;
+      return back ? on === after : on !== after;
+    }
+    if (step.kind === 'version') {
+      const at = back ? step.to : step.from;
+      const go = back ? step.from : step.to;
+      if ((S.viewId || null) !== (at || null)) return false;
+      return !go || S.views.some((v) => v.id === go);
+    }
+    return false;
+  }
+  // a step taken back (back) or put back, by what its kind rests on. `after` is called the moment the page has followed; the
+  // promise ends when the server has heard (a switch is posted), with true when the page followed
+  async function nxStepRun(step, back, after) {
+    if (step.kind === 'hand') {
+      const t = nxLineThread(step.tid);
+      const T = TN[t.id];
+      NX.lineBusy += 1;
+      let done = false;
+      try {
+        done = back ? tnUndo(t) : tnRedo(t);
+      } finally {
+        NX.lineBusy -= 1;
+      }
+      if (!done) return false;
+      const stack = back ? T.redo : T.undo;
+      step.g = stack[stack.length - 1];
+      nxLineSync(step.pids);
+      after?.();
+      return true;
+    }
+    if (step.kind === 'change' || step.kind === 'shown') {
+      const on = step.kind === 'change' ? !back : back !== step.on;
+      const map = { [step.pid]: on };
+      // a change that took the place of earlier ones: taken back, those come back on in the same call; put back, they go off again
+      for (const id of step.replaced || []) {
+        if (nxLineChange(id)) map[id] = !on;
+      }
+      for (const [id, v] of Object.entries(map)) NX.lineKnown.set(id, v);
+      const sent = setShown(map);
+      after?.();
+      await sent;
+      return true;
+    }
+    if (step.kind === 'version') {
+      const go = back ? step.from : step.to;
+      NX.lineOwn = true;
+      try {
+        await applyView(go, false);
+      } finally {
+        NX.lineOwn = false;
+      }
+      if ((S.viewId || null) !== (go || null)) return false;
+      after?.();
+      return true;
+    }
+    return false;
+  }
+  // the gestures still running end first (each becomes a step), and what the last draw has not seen is adopted
+  function nxLineSettle() {
+    for (const t of S.threads) {
+      if (TN[t.id]?.scrub) tnScrubOff(t);
+    }
+    nxLineAdopt();
+  }
+  // the last step is taken back: of the page (t is null), or of one card's part (t is its thread). A step that can no longer run
+  // leaves the line and the one before it is tried
+  async function nxLineBack(t) {
+    if (forwardedOut || TNW || t === false) return false;
+    nxLineSettle();
+    let step = null;
+    for (;;) {
+      step = t ? [...NX.line].reverse().find((s) => s.tid === t.id) : NX.line[NX.line.length - 1];
+      if (!step || nxStepOk(step, true)) break;
+      nxLineDrop(step);
+    }
+    if (!step) {
+      if (!t) nxLineSays('Nothing to take back on this page');
+      return false;
+    }
+    NX.line = NX.line.filter((s) => s !== step);
+    return step.undo(() => {
+      NX.redo.push(step);
+      nxLineSay(step, true);
+      track('undo', { kind: step.kind, back: true, card: !!t }, step.tid ? { thread: step.tid } : {});
+    });
+  }
+  // the step taken back last is put back
+  async function nxLineForth() {
+    if (forwardedOut || TNW) return false;
+    nxLineSettle();
+    let step = null;
+    for (;;) {
+      step = NX.redo[NX.redo.length - 1];
+      if (!step || nxStepOk(step, false)) break;
+      nxLineDrop(step);
+    }
+    if (!step) {
+      nxLineSays('Nothing to put back on this page');
+      return false;
+    }
+    NX.redo = NX.redo.filter((s) => s !== step);
+    return step.redo(() => {
+      NX.line.push(step);
+      nxLineSay(step, false);
+      track('undo', { kind: step.kind, back: false, card: false }, step.tid ? { thread: step.tid } : {});
+    });
+  }
+  // a version was opened (applyView, once it is shown): one step, whatever it switched. Taking it back opens what was open before:
+  // the version that held the work in progress, which is the Unsaved entry when that work was kept as one
+  function nxLineView(from, to) {
+    const open = NX.lineView;
+    NX.lineView = null;
+    nxLineSync(null);
+    if (!open || open.own) return;
+    const ids = (v) => (v?.patches || []).map((x) => x.id);
+    const cur = from ? S.views.find((v) => v.id === from) : null;
+    let was = from;
+    if (!sameSet(open.work, ids(cur))) {
+      const kept = S.views.find((v) => v.kind === 'unsaved' && sameSet(open.work, ids(v))) || S.views.find((v) => sameSet(open.work, ids(v)));
+      if (kept) was = kept.id;
+    }
+    if ((was || null) === (to || null)) return;
+    nxStep({ kind: 'version', tid: null, tag: 'The page', say: `Opened ${nxViewName(to)}`, from: was || null, to: to || null });
+  }
+  // a version was saved: a mark on the line, after its last step
+  function nxLineMark(view) {
+    if (!view?.id) return;
+    const last = NX.line[NX.line.length - 1];
+    NX.lineMarks.push({ at: new Date().toISOString(), view: view.id, say: `Saved “${view.name}”`, after: last ? last.id : null });
+  }
+  // what a step is now, the part named first (the step may be out of sight): "Heading size, to 32 px"
+  function nxLineNow(step, back) {
+    const tag = step.tag || 'The page';
+    if (step.kind === 'version') return back ? `${tag}, back to ${nxViewName(step.from)}` : `${tag}, to ${nxViewName(step.to)}`;
+    const t = nxLineThread(step.tid);
+    if (step.kind === 'hand') {
+      const tn = t && step.g[0] ? nxLineTuner(t, step.g[0].key) : null;
+      const more = step.g.length > 1 ? ` and ${step.g.length - 1} more` : '';
+      if (!tn) return `${tag}, a change by hand`;
+      if (tn.kind === 'image') return `${nxLineWhat(tag, 'picture')}, ${back ? 'as it was before' : 'the new one'}${more}`;
+      return `${nxLineWhat(tag, tn.label || tn.property)}, to ${nxLineVal(tn, tn.value, tn.token)}${more}`;
+    }
+    const c = nxLineChange(step.pid);
+    const made = nxLineLow(nxChangeMade(c));
+    if (step.kind === 'shown') return `${tag}, ${made}: ${back !== step.on ? 'on' : 'off'} again`;
+    const earlier = (step.replaced || []).some((id) => P[id]);
+    return `${tag}, ${made}${back && earlier ? '; the change before it is back' : ''}`;
+  }
+  // the toolbar's passing line (nxBarSay: the toolbar's piece draws it; a toast until then), and what was said last, for tests
+  function nxLineSays(html) {
+    NX.lineSaid = String(html).replace(/<[^>]+>/g, '');
+    nxBarSay(html, 3500);
+  }
+  // after a step: the toolbar's line says what and where, the part pulses once, and its card opens if the panel is open
+  function nxLineSay(step, back) {
+    const what = esc(nxLineNow(step, back));
+    nxLineSays(back ? `↶ <b>Taken back:</b> ${what} · <b>⇧⌘Z</b> redoes` : `↷ <b>Put back:</b> ${what} · <b>⌘Z</b> takes it back`);
+    const t = step.tid ? nxLineThread(step.tid) : null;
+    if (!t) return;
+    nxLinePulse(t);
+    if (NX.panel?.open && S.open !== t.id) openThread(t);
+  }
+  // one ring around the part, fading (NX_CSS, "the undo line"); nothing when the part is not there or not in view
+  function nxLinePulse(t) {
+    const el = targetOf(t);
+    const r = el && !ours(el) ? el.getBoundingClientRect() : null;
+    if (!r || (r.width < 1 && r.height < 1) || r.bottom < 0 || r.top > innerHeight) return;
+    const ring = edH('div', { class: 'nx-line-pulse' });
+    Object.assign(ring.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    hl.after(ring);
+    setTimeout(() => ring.remove(), 750);
+  }
+  // Command-Z and Shift-Command-Z, anywhere but in a field where words are typed: there the keys are the field's, and the browser's
+  // own undo stays. A slider's value field and an empty ask are the line's, as today (inTuner). True when the key was the line's
+  function nxUndoKey(e) {
+    if (!S.visible || S.edit) return false;
+    if (typing(e) && !inTuner(e)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = e.composedPath()[0];
+    const field = inTuner(e) && at.localName !== 'textarea' ? at : null;
+    const done = e.shiftKey ? nxRedo() : nxUndo();
+    // a slider's own field shows the value that came back (a field with the cursor in it is not written to while it has it)
+    done.then(() => {
+      const t = field?.isConnected ? nxLineThread(S.open) : null;
+      if (!t) return;
+      field.blur();
+      tnRefresh(t);
+      field.focus({ preventScroll: true });
+    });
+    return true;
+  }
+  // the keys (the capture listener that holds today's two undo branches): with the switch on Command-Z is the line's or nobody's, so
+  // the part takes every such key and today's branches run only with the switch off
+  if (NEXT) nxOn('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || String(e.key).toLowerCase() !== 'z') return undefined;
+    nxUndoKey(e);
+    return null;
+  });
+  // every draw: what changed on the page since the last one
+  if (NEXT) nxOn('drawn', () => {
+    nxLineAdopt();
+  });
+  // a version opens: from here to "applyView:opened" the line adopts nothing. What is on the page now is what taking the step back
+  // must bring back. The part passes the call on
+  if (NEXT) nxOn('applyView', () => {
+    NX.lineView = { from: S.viewId || null, work: working(), at: Date.now(), own: NX.lineOwn };
+    return undefined;
+  });
+  if (NEXT) nxOn('applyView:opened', (from, to) => {
+    nxLineView(from, to);
+  });
+  if (NEXT) nxOn('saveVersion:saved', (view) => {
+    nxLineMark(view);
+  });
+  // for tests: the line as it is, the count of steps that can be put back, the marks, and what the toolbar's line said last
+  if (NEXT) window.__slNext.line = () => ({
+    steps: NX.line.map((s) => ({ id: s.id, kind: s.kind, tid: s.tid, tag: s.tag, say: s.say })),
+    redo: NX.redo.length,
+    marks: NX.lineMarks.map((m) => ({ view: m.view, say: m.say, after: m.after })),
+    said: NX.lineSaid,
+  });
+  // for tests: a card's Undo, as the card's piece calls it with the card's thread
+  if (NEXT) window.__slNext.undoCard = (tid) => nxUndoCard(nxLineThread(tid) || false);
 
   /* ---------- next: by hand ---------- */
 
