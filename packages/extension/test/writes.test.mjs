@@ -66,6 +66,20 @@ describe('the background\'s write operations', () => {
     const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/drafts/stardust/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/drafts/stardust/products/variants/set-a1/bold' });
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/drafts/stardust/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
 
+  test('what is in a save (the plan\'s says) reaches the card clipped, as text; a plan without it is shown as before, and what is written is the same', async () => {
+    const plain = await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.ok(plain.grant); const before = said[0].plan; assert.ok(!('says' in before), 'a plan without the list has no such key');
+    said.length = 0; const long = 'x'.repeat(300);
+    const says = [{ name: 'Heading', what: 'weight 300 → 500, size 32 → 36 px' }, { name: long, what: long }, { name: 'Hero\u202e image\n', what: '  new\u0000 image ' }, { name: 7, what: { a: 1 } }, 'not a line', { name: '', what: 'and 3 more' },
+      { name: 'a seventh', what: 'never shown' }];
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, says } }); assert.ok(c.grant, JSON.stringify(c));
+    assert.deepEqual(said[0].plan.says, [{ name: 'Heading', what: 'weight 300 → 500, size 32 → 36 px' }, { name: 'x'.repeat(60), what: 'x'.repeat(140) }, { name: 'Hero image', what: 'new image' }, { name: '', what: 'and 3 more' }]);
+    const { says: _s, ...rest } = said[0].plan; assert.deepEqual(rest, before, 'everything else the card is shown is the same');
+    for (const bad of [null, 'words', {}, [], [{}], [{ name: 1 }]]) { said.length = 0; assert.ok((await run(writes(), 'confirmWrites', { plan: { ...draftsPlan, says: bad } })).grant); assert.ok(!('says' in said[0].plan), JSON.stringify(bad)); }
+    // the grant, and what it lets through, do not read the list
+    const d = await run(w, 'writeDocument', { grant: c.grant, path: draftsPlan.docs[0], html: draft }); assert.deepEqual(d, { path: draftsPlan.docs[0], written: true });
+    const g = Object.entries(session.data).find(([k]) => k.includes(c.grant))?.[1]; assert.ok(g && !('says' in g), 'the grant keeps no line of it');
+    const put = net.calls.find((x) => x.m === 'PUT'); assert.equal(await put.body.get('data').text(), draft); });
+
   test('rules agreed for the site: the card shows them and the file, GitHub only (no Adobe token needed), the rules pinned', async () => {
     const md = "# Web\n\n## Do's and Don'ts\n\n- Do keep it plain.\n"; const base = net.f;
     net.f = async (url, init = {}) => { const u = new URL(url); if (u.hostname === 'api.github.com' && u.pathname.endsWith('/contents/design/DESIGN.md')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET', auth: init.headers?.authorization || null }); return json({ content: Buffer.from(md).toString('base64') }); }

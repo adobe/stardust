@@ -48,6 +48,11 @@ const refuse = (code, error) => ({ error, code });
 const NO_TOKEN = 'To save, sign in again: Stardust keeps your Adobe sign-in only while the browser is open.';
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 const list = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
+// what is in a save, as the page describes it (a plan's `says`: "Heading · weight 300 → 500"): six lines at most, each a name of 60
+// characters and 140 of words, strings only, without control or direction characters. A card draws them as text. Nothing the background
+// checks, pins or writes reads them: a plan without the list, or with an empty one, is shown exactly as before
+const sayOf = (x, n) => (typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const saysOf = (x) => list(x, 6).map((l) => ({ name: sayOf(l?.name, 60), what: sayOf(l?.what, 140) })).filter((l) => l.name || l.what);
 // the page a set or its code is of: its path, '' for the site's home page; null when it is not a page's path
 const baseOf = (p) => { const s = typeof p === 'string' ? p : ''; if (/^\/?$/.test(s)) return ''; return W.pathOk(s) ? s : null; };
 const shaOf = async (x) => W.sha1(new TextEncoder().encode(JSON.stringify(x)));
@@ -113,11 +118,11 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const pages = kind === 'code' ? list(p.pages, 6).filter((x) => W.pathOk(x) && W.variantOfPage(x, path || '/')) : kind === 'block' ? list(p.pages, 3).filter((x) => x === '/' || W.pathOk(x)) : [];
     // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
     const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', NO_TOKEN);
-    const gh = code ? await ghToken() : null;
+    const gh = code ? await ghToken() : null; const says = saysOf(p.says);
     const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}),
         // (what each file gets and which are scripts, for the card to flag and show: made from the very pieces the grant's digest pins)
-        parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null };
+        parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null, ...(says.length ? { says } : {}) };
     const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
     if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the save was not confirmed.');
     const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, fresh: shown.fresh, images: shown.images, preview, pages,
