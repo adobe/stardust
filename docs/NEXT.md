@@ -1051,8 +1051,10 @@ Two faults of step 4, each in a section of its own in `overlay.js`.
 on changes come off and go back on in any order, so the page on screen can hold a later change, and an op read there was written
 with a later change's class in its selector: it found nothing on the site.
 
-With the switch on the plan is read from a copy of the page that is not shown. The page a person is looking at is never touched by
-a plan: no change comes off, no script runs again, no element is made again, no field, focus, scroll or frame moves.
+With the switch on the plan is read from a copy of the page that is not shown. On the page a person is looking at no change
+comes off, no script runs again, no element is made again, no field, focus, scroll or frame moves. One thing is still written on
+the page itself, as today: where two like blocks have no class to tell them apart, the plan puts a class of its own on them
+(`sl-mark-…`) while it reads the rules, and takes it off in the same task. A page's own observer sees those two changes.
 
 - The copy is a clone of the document in a document of its own. No script runs there and nothing loads.
 - In the copy the changes that are on are undone from their records, last first, from the first one of the plan with an op read by
@@ -1063,13 +1065,37 @@ a plan: no change comes off, no script runs again, no element is made again, no 
   at odds are written as the screen shows them, and a change whose selector no longer finds its part is still written.
 - What a script made and a placed block are in the copy as they are on screen.
 - An op the plan leaves out stays undone in the copy: the ops after it are read without it, as the site will be.
-- The rules are read first, from the page itself, in the order of their sheets. Reading them changes nothing on the page. Where two
-  like blocks have no class to tell them apart, the plan puts a class of its own on them for the time it is made, as today.
+- The rules are read first, from the page itself, in the order of their sheets.
 - The plan's ops are in the order the changes came on, whatever order they are handed over in.
+- Which block an op is for is read on the copy as it ends, which is the page the site will have. An op read when the page had
+  one block of its name does not run on a like block that a later change placed: it carries `only` (a class of the block's own,
+  else the plan's mark) or `nth` (its place), as today's plan gives an op on one of several like blocks.
 
-What a plan leaves out it says. `left` holds a line for each thing, as today. `leftBy` holds, for each of those lines, the change
-it is of, its comment and its card's name: `[{ id, thread, card, line }]`. It is there only when something is left out. Where a
-save asks for its plan (the add-ons' kit, `plan`), the toolbar's line says it: "A save would leave one thing out: …".
+**What a plan says of a change, for the save's card.** Three fields:
+
+- `left`: a line for each thing the plan does not write, as today (strings). Nothing that is written is in it.
+- `leftBy`: one item for each line of `left`, in the same order. There only when something is left out.
+- `notes`: one item for each thing that is written with a caution. There only when there is one. Today the one caution is an op
+  on a part that a behaviour of a change made: it shows on the site only where the behaviour has made that part by the time the
+  block is drawn. Nothing reads `notes` as left out: the check of a change for every page and a block's code read `left` only.
+
+An item of `leftBy` or `notes` is `{ id, thread, card, says, what, why, line }`:
+
+| Field | What it holds |
+|---|---|
+| `id` | the change's id |
+| `thread` | its comment's id, or `null` where it has none |
+| `card` | the name of the comment's part, as the card's tag shows it ("Heading"); `''` where it has none |
+| `says` | the change's own words on its card (its note); `''` where it has none |
+| `what` | what of the change the item is about: "a class or an attribute", "words", "a part put in", "a part moved", "parts wrapped", "a press", "a rule", "a behaviour"; `''` where the line names none |
+| `why` | the reason, in words a person can act on ("It is on a part that stands in no block, and a save writes the code of blocks. Change that part in the document itself.") |
+| `line` | the plan's own line, the same words as in `left` |
+
+Where a save asks for its plan (the add-ons' kit, `plan`) and the plan leaves something out, the toolbar's line says "A save would
+leave 1 thing out." It is whole (it fits the line), and it stands. Its tooltip says "Open the card to see which." and each `why`.
+It goes when the card says it is closed (`kit.planDone()`, new with the switch on), when a plan is asked for that leaves nothing
+out, or at the first draw after a change came on or went off. Until the card calls `planDone` the line stays up after a save or
+a cancel until one of the other two happens.
 
 | Where | The line | What it keeps off with the switch off |
 |---|---|---|
@@ -1082,29 +1108,35 @@ save asks for its plan (the add-ons' kit, `plan`), the toolbar's line says it: "
 | `planOf`, a picture | `if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; }` and `if (NEXT) nxp.pics.set(pic, plan.images.length);` | the later picture in the earlier one's place |
 | `planOf`, an op's elements | `if (NEXT) sets = nxPlanSets(nxp, o, sets);` and `if (!NEXT && o.op === 'attr' && !sets[0].length)` | the elements the record holds |
 | `planOf`, an op on the block | `if (NEXT && sets.some((els) => els.includes(b))) { plan.left.push(…); continue; }` | the op left out, and said |
+| `planOf`, which block an op is for | `&& !(NEXT && nxPlanLater(nxp, op, b, name))` in the test before today's lines | the block told apart on the copy as it ends |
 | `planOf`, after each op | `finally { if (NEXT) nxPlanDid(nxp, o); <today's> }` | the op done again in the copy |
 | `planOf`, after its loop | `} finally { if (NEXT) nxPlanEnd(nxp); }` | the copy let go, `leftBy` |
-| the add-ons' kit | `plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v))` | the toolbar's line |
+| the add-ons' kit | `plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v))` and `...(NEXT ? { planDone: () => nxPlanUnsaid() } : {})` | the toolbar's line, and the way to take it off |
+| the event `drawn` | `nxOn('drawn', …)` in the section | the line taken off once the page's changes are others |
 
 New names: `nxPlanDoc`, `nxPlanSlice`, `nxPlanSort`, `nxPlanStart`, `nxPlanList`, `nxPlanLeft`, `nxPlanPair`, `nxPlanTwin`,
 `nxPlanCopy`, `nxPlanUndo`, `nxPlanRedo`, `nxPlanBefore`, `nxPlanSets`, `nxPlanDid`, `nxPlanAfter`, `nxPlanPic`, `nxPlanEnd`,
-`nxPlanSaid`; `NX.planDoc`.
+`nxPlanSaid`, `nxPlanUnsaid`, `nxPlanItem`, `nxPlanLater`, `nxPlanWhich`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`; `NX.planDoc`,
+`NX.planSaid`.
 
 What the plan leaves out, and says:
 
 - An op on the block itself (its class, an element put into it at its top): the block's code cannot reach its own element.
 - An op that found nothing when its change came on.
 - A change outside every block, and what today's plan leaves out.
-- An op on a part that a behaviour of a change made is written, with a line that says it shows only where that part is there
-  when the block is drawn.
+
+For a change made for every block of a name these lines are findings of the check after the answer, as every line of `left` is:
+an op on the block itself, which was written `:scope >` and passed unseen before, now has the check find the change broken.
 
 Known, and not mended:
 
 - An element where one is put in or moved to, a click's element, and a picture's element are still found by the op's selector, in
   the copy. Only attributes, words, markup, moves and wraps are read from the record.
 - A part a script makes later than a second and a half after it ran is in no record. A change on it is written and nothing is
-  said.
-- A change that is off and still handed to a plan is written if its selector finds something.
+  said. A part it makes within that time gets the caution, and the site still lacks the change where the part comes after the
+  block is drawn.
+- A change that is off and still handed to a plan is written if its selector finds something; its picture takes the place of
+  the one on screen. A change handed over twice is written twice. No save hands a plan either.
 - A plan of one change among others (the check of a change for every page) is read with the changes before it on.
 - A record made by an overlay from before this piece does not tell its ops apart: its change is planned on the copy that holds it.
 - Two changes that rest on each other in a circle: the plan says what it leaves out. The pass that brings a lost change back
@@ -1116,6 +1148,9 @@ Known, and not mended:
 **By hand, one at a time** (section `next: by hand, one at a time`). The server keeps a page's comments as one record. A request
 reads it, changes its comment and writes all of it back. A slider's keep and the comment that words typed in place make, under way
 at once, took each other's work away. With the switch on what the hand writes takes turns for the whole page (`nxHandTurn`).
+A turn waits for the answer or the failure of the one before it, never for a clock. After 8 seconds of waiting the toolbar's line
+says "A change by hand is waiting." until its turn comes. Words typed in place stay on the page while their comment waits; the
+old words go back only for the moment the change is applied, in the same task.
 
 | Where | The line | What it keeps off with the switch off |
 |---|---|---|
@@ -1123,11 +1158,14 @@ at once, took each other's work away. With the switch on what the hand writes ta
 | `tnThreadFor` | `return NEXT ? nxHandTurn(make) : make();` | the comment made by words or a picture waits for its turn |
 | `nxHandSetFor` (by hand's) | `await nxHandTurn(() => api('thread/add', …))` | an entry by hand waits for its turn |
 | `nxChoiceRetire` (more to tune's) | `nxHandTurn(run);` | a choice put back waits for its turn |
+| `tnTextCommit` | `if (NEXT) nxHandWords(el, before, after, …); else tnWordsTuner(…);` | the typed words in sight while their comment waits |
+| `tnWordsTuner` | `if (NEXT) nxHandPut(el);` before the change is applied | the old words back for the moment the change is applied |
 
-Known, and not mended: the server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's
+Known, and not mended: a request that never answers holds every later write by hand, with the line saying so. A second edit of
+the same words while the first waits starts from the words in sight. And the server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's
 interface can still lose a write in the same way. The mend is on the server: one page's writes one at a time.
 
-The tests: `test/smoke/next.d/04g-save-plan.mjs` (19 steps) and `04h-words-beside-a-keep.mjs` (3 steps). The smoke's server can make
+The tests: `test/smoke/next.d/04g-save-plan.mjs` (21 steps) and `04h-words-beside-a-keep.mjs` (4 steps). The smoke's server can make
 one request's store writes slow: `/smoke/hold?route=…&key=…&ms=…&n=…`.
 
 ### where you are (`next-05a-where`)
