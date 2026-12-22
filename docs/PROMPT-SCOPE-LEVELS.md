@@ -36,8 +36,8 @@ shared classes; CSS only, global selectors), which the card no longer offers.
 
 On a block's canvas the designer can ask for a new look of the block: with the switch's **New variant**, or in so many words ("build a new
 variant…", "another look"), in a comment or in the toolbar's Ask (which on a canvas is about the block in view, not the page). In the new
-interface: in a part's ask, or in the ask above the toolbar (which on a board is about the frame selected, else the block in view, not
-the page).
+interface: in a part's ask, or in the ask above the toolbar (which on a board is about the frame selected, else the board's root, not
+the page). A frame's Ask tool and the Ask menu's choices put the request there: the card that is open closes first.
 
 - **The request** goes at the `new` reach, `{ level: 'new', block, classes, looks }`: the classes of the instance it starts from and the looks
   the canvas knows, so the new one is none of them. The block's whole CSS goes with it, as at block level.
