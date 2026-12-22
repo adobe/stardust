@@ -7,7 +7,9 @@
 - The file exports one function as its default. It is given one object and calls `step(label, fn)` for each of its steps:
   `export default async function card({ page, $, step, open, API, T }) { await step('the panel opens', async () => { … }); }`
 - What it is given: `page`, `ctx`, `browser`, `$` (a selector inside the overlay), `step`, `problems`, `API`, `API_OFF`, `API_OUT`, `OUT`, `T`;
-  `open`, `tags`, `up`, `said`, `on`, `now`, `must`, `tokens`, `drawn`, `hue`, `sweep`, the four colours, `before`, `watch`; and the ask's
+  `open`, `tags`, `up`, `said`, `on`, `now`, `must`, `tokens`, `drawn`, `hue`, `sweep`, the four colours, `before`, `watch`; `shut` (the
+  panel closed by its cross) and `away` (Escape, then the panel closed: the ask is above the toolbar again); `PAGES_SPACE` and `SEEDED`
+  (the pages `run.mjs` seeds, in their own space: `/blocks` with two runs of variants and a comment); and the ask's
   helpers `ask`, `askAt`, `settled`, `rect`, `box`, `near`, `focused`, `threads`, `watchAsks`, `click`, `choose`, `answered`, `posted`.
 - The page, the context and the three servers are shared, and so is what the steps before left there. Open the page you need first
   (`await open(page, `${API}/demo`)`), and write a step that holds on a page that already has comments.

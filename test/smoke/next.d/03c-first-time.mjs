@@ -258,20 +258,31 @@ export default async function firstTime({ browser, step, problems, before, watch
       await again(p);
       // (a question the start itself asked is answered first: this step asks its own)
       await p.waitForTimeout(2800);
-      if (await $('.xq').count()) await $('.xq .opt').last().click();
+      // (the card and the panel: a question of Stardust is a card of the panel. The taste question never opens the panel: it is
+      // kept until the panel is open. So the panel is opened first, by its button, and the mark that press left is taken off)
+      const asked = () => p.evaluate(() => window.__slNext.panel().cards.filter((c) => c.kind === 'question').length);
+      const answer = async () => {
+        await $('.nx-card.folded[data-kind="question"]').first().click();
+        await $('.nx-card.open .nx-q-opt').last().click();
+        await p.waitForFunction(() => !window.__slNext.panel().cards.some((c) => c.kind === 'question'), null, { timeout: T(5) });
+      };
+      await $('.bar .cmt').click();
+      await $('.nx-panel.open').waitFor({ timeout: T(5) });
+      await p.waitForTimeout(300);
+      if (await asked()) await answer();
+      await p.evaluate(() => localStorage.removeItem('sl:first'));
       await p.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:tq:')) sessionStorage.removeItem(k); });
       await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
       await came(p, 'before a question');
       await p.evaluate(() => { window.__slMemory.ask(); });
-      await $('.xq').waitFor({ timeout: T(10) }).catch(() => { throw new Error('the question did not come'); });
+      await p.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.kind === 'question'), null, { timeout: T(10) }).catch(() => { throw new Error('the question did not come'); });
       await gone(p, 'a question coming');
       if (await mark(p)) throw new Error('a question coming marked the first-time card seen');
       // (asked for with the cursor nowhere in Stardust, so that the question alone is what keeps it away)
       await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
       if (await show(p)) throw new Error('the card came while a question was shown');
       // answered: the card can come again
-      await $('.xq .opt').last().click();
-      await $('.xq').waitFor({ state: 'detached', timeout: T(5) });
+      await answer();
       await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
       await came(p, 'once the question is answered');
       await p.evaluate(() => window.__slNext.first.away());

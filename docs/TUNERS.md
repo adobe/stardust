@@ -11,9 +11,11 @@ each tunable by hand (drag, typed number, ↑ ↓), applied live, refining the s
    properties make the most sense to tune *that* change on *that* part: not merely what changed, possibly fewer, possibly related ones
    (line-height with font-size, gap with padding). Each tuner carries its own selector, which may differ from the pinned element (a card
    pinned, "make the title bigger" → font-size on the title inside it). Relevance comes from the request, not from element-kind rules.
-3. **In place.** Tuning rewrites Stardust's proposal: the same ops (Stardust's kept as `base`), the same Show switch, the entry marked
-   "Tuned by you". One change in the thread.
-4. **Inline.** Tuners render inside the entry, under the answer, not in a panel. The Show switch stays the before/after.
+3. **In place.** Tuning rewrites Stardust's proposal: the same ops (Stardust's kept as `base`). In the new interface the card says it as
+   value lines ("font-size 56 → 84px") and the card's Undo takes the change off; in the interface of today the entry is marked "Tuned by
+   you" and keeps its Show switch. One change in the thread.
+4. **Inline.** Tuners render inside the card, under the answer, not in a panel of their own. Compare is the before and after (the Show
+   switch, in the interface of today).
 5. **More tuners on request.** "Let me also tune the spacing" adds tuners at their current values and changes nothing. They join the
    thread's latest set, which moves to the new answer (where the designer looks) and keeps editing the earlier proposal (`tunes`). A request
    for a change starts a new proposal with its own tuners.
@@ -34,7 +36,8 @@ each tunable by hand (drag, typed number, ↑ ↓), applied live, refining the s
 4. The entry renders the tuners: label (a grip: drag to scrub, ⇧ ×10), number, unit, ◇ token (the site's custom properties; the value
    becomes `var(--x)`). Typing, ↑ ↓ (⇧ ×10) and drags apply live through the proposal's ops: the style op is rewritten from `base`, every
    tuner that left its start value written into every rule for its selector that sets the property (the breakpoints follow the hand) or into
-   the top-level rule, as specific as the site's own. The entry says "Tuned by you: font-size 56 → 84px". A rule that sets a shorthand
+   the top-level rule, as specific as the site's own. The card says "font-size 56 → 84px" as a value line; the interface of today says
+   "Tuned by you: font-size 56 → 84px". A rule that sets a shorthand
    (`padding: 40px 24px`) gets the tuner's longhand too, after the shorthand, so a breakpoint's shorthand cannot undo it. A typed value widens
    the tuner's range instead of being capped (drags and ↑ ↓ stay within it). A gesture survives the card being rebuilt.
 5. Debounced (700 ms) and at the end of each gesture, `POST /api/proposal/tune` keeps the proposal's ops and base, the tuners with values,
