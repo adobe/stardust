@@ -992,7 +992,7 @@ Lines added to old functions (none is in a `see-frame` part):
 |---|---|
 | `pvPanels`, before the run panel is made | `if (NEXT) return;` |
 | `pvRunPanel`, first statement | `if (NEXT) return nxRunSay(text);` |
-| `pvRun`, `npRun`, `pvDoThese`, where a second request is turned away | `if (PV.running) { if (NEXT) return nxWaitAdd('variants', arguments[0]); toast(…); return; }` (`'newpage'`; `'these'` with no argument) |
+| `pvRun`, `npRun`, `pvDoThese`, where a second request is turned away | `if (PV.running) { if (NEXT) return nxRunWait('variants', arguments[0]); toast(…); return; }` (`'newpage'`; `'these'` with no argument) |
 | `pvRun`, `npRun`, `pvDoThese`, where the run panel was opened | `if (NEXT) nxPanelOpen('sent'); else cvPropsSet(true);` |
 | `pvRun`, the body sent to `variants/make` | `...(NEXT ? nxRunBody() : {})` (the group) |
 | `pvRun`, `npRun`, the end of their `finally` | `if (NEXT) nxRunEnded();` |

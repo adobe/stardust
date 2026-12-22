@@ -1829,7 +1829,7 @@
   // nodes come at once (one while Stardust plans, then one per variant it names, each drawn on the page as its plan comes); The run panel tells
   // what is done; then Stardust looks at them as written (pictures with the extension, else measures) and fixes; then the gate takes back what
   // is still broken, measured on a desktop and a phone against what they were made from.
-  async function pvRun({ text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null, intents = null, only = null, audience = '' }) { if (PV.running) { if (NEXT) return nxWaitAdd('variants', arguments[0]); toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
+  async function pvRun({ text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null, intents = null, only = null, audience = '' }) { if (PV.running) { if (NEXT) return nxRunWait('variants', arguments[0]); toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     const kn = PV.know?.() || { context: '', refs: [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
     const n = told || pvCountOf(text); const base = from && from.startsWith('variant:') && bdNode(from) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = told_out === 'changed-page' && !base ? 'changed-page' : 'variants';
     PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = { n: output === 'changed-page' ? 1 : told || pvCountSaid(text) ? n : 1, output }; const say = pvRunPanel(text); if (NEXT) nxPanelOpen('sent'); else cvPropsSet(true); bdRender(); xrAskBarScope();
@@ -2492,7 +2492,7 @@
   window.__slNpTry = async (step, html = '') => { if (step === 'start') { PV.np = { path: '/try', key: 'newpage:/try', bands: 3, images: [], threadId: null }; PV.running = true; PV.planned = [{ key: 'newpage', slug: 'newpage', title: '/try', state: 'making', newPage: true }]; window.__slNpGrow = null; pvFrames(); return true; }
     if (step === 'end') { PV.np = null; PV.running = false; PV.planned = []; pvFrames(); return true; } const el = npFrame(); if (!el) return null; await npBuild(el, html, step === 'final'); return window.__slNpGrow; };
   // the run, on the page's board
-  async function npRun({ intent, path = '', refs = [], refsAs = null }) { if (PV.running) { if (NEXT) return nxWaitAdd('newpage', arguments[0]); toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return;
+  async function npRun({ intent, path = '', refs = [], refsAs = null }) { if (PV.running) { if (NEXT) return nxRunWait('newpage', arguments[0]); toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return;
     let p = String(path || '').trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) p = `${npBase()}/${npSlug(intent.split(/\n/)[0])}`;
     PV.np = { path: p, key: `newpage:${p}`, bands: 3, images: [], threadId: null }; pvTodoAdd({ key: PV.np.key, run: -1, name: p, what: 'A new page' });
     PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = intent; PV.runFrom = null; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = null; PV.made = { looks: new Map(), blocks: new Map() }; const say = pvRunPanel(intent);
@@ -2704,7 +2704,7 @@
   // "Do these": the ticked actions kept as chosen intents and turned into runs by the server (define/do): one changed page for what goes into
   // the page itself, the variants in one run, a block fix on its own board. Their nodes are set on the board at once, each named by the
   // action's own words, and fill as the runs make them, one run after the other
-  async function pvDoThese() { if (NEXT) { const r = nxSeam('pvDoThese'); if (r !== undefined) return r; } const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { if (NEXT) return nxWaitAdd('these'); toast('Something is being made: wait for it, or stop it.', 3500); return; }
+  async function pvDoThese() { if (NEXT) { const r = nxSeam('pvDoThese'); if (r !== undefined) return r; } const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { if (NEXT) return nxRunWait('these'); toast('Something is being made: wait for it, or stop it.', 3500); return; }
     AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.error || !r?.runs?.length) { AC.busy = false; toast(`Nothing was started: ${r?.error || 'no run came back'}`, 5000); pvActsDraw(); return; }
     track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') });
@@ -13720,7 +13720,7 @@ ${FD_CSS}
       if (!rec.tid) NX.bd.orphan = rec;
     }
     nxRunTick();
-    setTimeout(nxWaitNext, 0);
+    setTimeout(nxRunWaitNext, 0);
   }
   // what "Do these" sends with each of its runs, so that their threads are one card
   function nxRunBody() {
@@ -14060,33 +14060,33 @@ ${FD_CSS}
   /* ---- requests that wait for the run under way ---- */
   // a request sent while something is being made on the board waits (the seams in pvRun, npRun and pvDoThese); it starts when
   // the run ends; a cross drops it. The panel opens, as for any request sent
-  function nxWaitAdd(kind, args) {
+  function nxRunWait(kind, args) {
     const text = kind === 'these' ? 'What you ticked' : String(args?.text || args?.intent || '').split('\n')[0];
     NX.bd.wait.push({ kind, args: args || null, text });
     track('nx-run', { wait: kind });
     nxPanelOpen('sent');
-    nxWaitDraw();
+    nxRunWaitDraw();
   }
-  function nxWaitNext() {
+  function nxRunWaitNext() {
     const B = NX.bd;
     if (!B.wait.length || forwardedOut) return;
     if (PV.running) return;
     if (AC.busy || !CV.on || !CV.page) {
-      if (CV.on && CV.page) setTimeout(nxWaitNext, 400);
+      if (CV.on && CV.page) setTimeout(nxRunWaitNext, 400);
       else {
         B.wait = [];
-        nxWaitDraw();
+        nxRunWaitDraw();
       }
       return;
     }
     const w = B.wait.shift();
-    nxWaitDraw();
+    nxRunWaitDraw();
     if (w.kind === 'variants') pvRun(w.args);
     else if (w.kind === 'newpage') npRun(w.args);
     else pvDoThese();
   }
   // "Waiting: n" over the ask, each request in its box with a cross
-  function nxWaitDraw() {
+  function nxRunWaitDraw() {
     const B = NX.bd;
     const foot = NX.panel.foot;
     if (!foot) return;
@@ -14103,7 +14103,7 @@ ${FD_CSS}
         if (!x) return;
         e.stopPropagation();
         B.wait.splice(Number(x.dataset.drop), 1);
-        nxWaitDraw();
+        nxRunWaitDraw();
       });
     }
     if (B.waitEl.parentNode !== foot) foot.prepend(B.waitEl);
@@ -14560,7 +14560,7 @@ ${FD_CSS}
     // every draw: the requests that wait, the way forward on a comment's card of a block's board, the rows above the frames
     // (a card's number can have changed), and what "In progress" shows
     nxOn('drawn', () => {
-      nxWaitDraw();
+      nxRunWaitDraw();
       nxWaySync();
       nxProgDraw(false);
     });
