@@ -213,6 +213,17 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await at(2, 0, 'Shift-Command-Z twice');
     await shows({ size: '40px', weight: '300' }, 'the second change put back');
     if (!same(await on(), [false, true])) throw new Error(`after both were put back: ${j(await on())}`);
+    // the earlier change, back on, is stored so (the server keeps it marked as the one that was replaced, and that is no hindrance):
+    // after a reload it is the one on the page, as tuned, and the line's one step
+    await back();
+    await at(1, 1, 'the second change taken back again');
+    // (the line takes one turn at a time: this one ends when the switch before it was posted)
+    await page.evaluate(() => window.__slNext.undoCard('no-such-comment'));
+    await page.reload();
+    await tags(page);
+    const l2 = await at(1, 0, 'after a reload');
+    await shows({ size: '59px', weight: '600' }, 'the earlier change after a reload');
+    if (!same(await on(), [true, false]) || l2.steps[0].kind !== 'change' || l2.steps[0].tid !== tid) throw new Error(`after a reload: ${j(await on())}, ${j(l2.steps)}`);
   });
 
   await step("the person's own switch is a step; a version saved is a mark, a version opened a step, and undo never removes a saved version", async () => {
