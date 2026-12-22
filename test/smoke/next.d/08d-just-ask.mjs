@@ -418,11 +418,46 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     sent.off();
     // back at full size: what a move needs that is not here yet is refused in words
     await open(page, `${API}/ask-g`);
-    for (const view of ['site', 'used']) {
-      r = await run({ move: 'view', view });
-      must(r.ok === false && /cannot show .* by itself yet\.$/.test(r.says), `the view "${view}" was not refused in words`, r);
-      said(r, view);
+    r = await run({ move: 'view', view: 'site' });
+    must(r.ok === false && /cannot show .* by itself yet\.$/.test(r.says), 'the view "site" was not refused in words', r);
+    said(r, 'site');
+    // "as it is used" is the signals' (next.d/07b-signals.mjs): the move turns them on where one stands, says so, and writes
+    // nothing. The page's usage data is made up the way the signals' own steps make it: the smoke's server has no usage data
+    // key, so a view is sent to the server's own variants/data/keep and what the server answers is what the page's read is given
+    const USED = { facts: { views: 4100, days: 30, sampled: 260, bounce: 0.55, devices: [{ device: 'mobile', share: 0.65 }, { device: 'desktop', share: 0.35 }], does: [{ key: 'left', share: 0.55 }, { key: 'went', share: 0.45 }], channels: [{ name: 'direct visits', share: 1 }] },
+      flow: { links: [], paths: [{ from: 'from direct visits', did: 'left without a click', to: null, by: 'direct visits', value: 0.55 }, { from: 'from direct visits', did: 'clicked in hero', to: 'to other pages', by: 'direct visits', value: 0.45 }] },
+      sections: [{ block: 'hero', at: 0, text: 'An opening', saw: 1, clicked: 0.45, devices: {} }, { block: 'teaser', at: 1, text: 'A teaser title', saw: 0.6, clicked: 0, devices: {} }], groups: [] };
+    await page.route(`${API}/api/variants/data`, async (rt) => {
+      const body = JSON.parse(rt.request().postData() || '{}');
+      const kept = await (await page.request.post(`${API}/api/variants/data/keep`, { data: { url: body.url, space: body.space, sess: body.sess, data: USED } })).json();
+      await rt.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'data', data: kept.data })}\n\n` });
+    });
+    const errors = [];
+    const onError = (e) => errors.push(e.message);
+    page.on('pageerror', onError);
+    const used = posts();
+    try {
+      r = await run({ move: 'view', view: 'used' });
+      must(r.ok === true && r.says === 'Turned on: the page as it is used' && await page.evaluate(() => location.pathname + location.search) === path, 'the view "used" was not made, in place', r);
+      said(r, 'used');
+      await page.waitForFunction(() => { const x = window.__slNext.signals(); return x.on && x.face === 'signals' && !x.reading && !x.work; }, null, { timeout: T(15) }).catch(() => { throw new Error('the move "used" did not turn the signals on'); });
+      const face = await page.evaluate(() => { const x = window.__slNext.signals(); return { figure: x.figure?.value, bars: x.marks.bars, failed: x.failed, none: x.none }; });
+      must(face.figure === '4,100 views in 30 days' && face.bars === 2 && !face.failed && !face.none, 'the signals the move turned on do not show the page\'s usage data', face);
+      await page.waitForTimeout(600);
+      // (what turning them on posts: the read of the usage data and the suggested actions; nothing that writes)
+      const asked = [...new Set(used.list.map((x) => x.route))];
+      must(!asked.some((x) => WRITES.test(x)) && !asked.some((x) => CHANGES.test(x)), 'turning on "as it is used" called a route that writes or changes something kept', asked);
+      must(asked.includes('variants/data') && asked.includes('define/actions'), 'turning on "as it is used" did not read the usage data and the suggested actions', asked);
+      must(!errors.length, 'turning on "as it is used" left an error on the page', errors);
+    } finally {
+      used.off();
+      page.off('pageerror', onError);
+      await page.unroute(`${API}/api/variants/data`);
     }
+    // off again (D), which puts back what was there: the rest of the step is on the page as it was
+    await page.evaluate(() => { document.activeElement?.blur(); document.getElementById('stardust-host').shadowRoot.activeElement?.blur(); });
+    await page.keyboard.press('d');
+    await page.waitForFunction(() => !window.__slNext.signals().on && !document.querySelector('[data-nx-sg]'), null, { timeout: T(5) }).catch(() => { throw new Error('D did not turn the signals off after the move'); });
     // what is no move, or is not well formed, is refused and nothing runs
     const count0 = (await page.evaluate(() => window.__slNext.moves())).length;
     const bad = [{ move: 'save' }, { move: 'publish' }, { move: 'delete' }, { move: 'sign-in' }, 'write', { move: 'page', path: `${path}?sl-variants` }, { move: 'page', path: `${path}#x` }, { move: 'page', path: '//elsewhere.example/a' }, { move: 'page', path: 'https://elsewhere.example/a' },
