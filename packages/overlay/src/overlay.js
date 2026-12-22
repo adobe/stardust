@@ -2284,7 +2284,9 @@
     box.replaceChildren(); for (let i = 0; i < n; i += 1) { const bd = doc.createElement('div'); bd.className = 'sl-np-band'; bd.style.minHeight = `${[240, 170, 200][i % 3]}px`; bd.innerHTML = '<i></i><i></i><i></i>'; box.append(bd); } }
   // the page as written so far, drawn in its node's frame by the site's own code: every closed section, then a band for each one to come
   // (one at least until the page is made); drawn again when a section more is closed
-  async function npBuild(el, html = null, final = false) { if (!el) return; if (html != null) el._npHtml = html; if (final) el._npFinal = true; if (el._npBusy) { el._npAgain = true; return; } const doc = pvDoc(el); if (!doc) return; el._npBusy = true;
+  // (a frame whose document has no main yet is left alone: it is the empty document every frame starts with, and waiting on it kept the
+  // node deaf to its drafts for 15 s; what came is kept, and the frame's load and the node's own tick call again when the page is there)
+  async function npBuild(el, html = null, final = false) { if (!el) return; if (html != null) el._npHtml = html; if (final) el._npFinal = true; if (el._npBusy) { el._npAgain = true; return; } const doc = pvDoc(el); if (!doc?.querySelector('main')) return; el._npBusy = true;
     try { // at once, before the site has finished drawing the page the frame loads: the bands alone, the places of the sections to come
       if (!el._npDrawn && doc.querySelector('main')) { npBands(doc, Math.max(1, PV.np?.bands || 3), true); el._measure?.(); window.__slNpGrow = { sections: 0, bands: doc.querySelectorAll('#sl-np-bandbox > .sl-np-band').length, final: false }; }
       // (the site's first pass over the page the frame loads is waited for once: after it, the frame's main is the new page's alone)
