@@ -52,7 +52,10 @@ async function demo(browser, { off, out }) {
   const tokens = (p, names, inPage = false) => p.evaluate(([ns, pg]) => { const at = pg ? document.body : document.getElementById('stardust-host').shadowRoot; const i = document.createElement('i'); at.appendChild(i); const out = {};
     for (const n of ns) { i.style.color = ''; i.style.color = `var(${n}, rgba(1, 2, 3, 0.5))`; out[n] = getComputedStyle(i).color; } i.remove(); return out; }, [names, inPage]);
   // what a part of the overlay is drawn with
-  const drawn = (q, props, pseudo = null) => $(q).first().evaluate((el, [ps, pse]) => { const cs = getComputedStyle(el, pse); return Object.fromEntries(ps.map((k) => [k, cs[k]])); }, [props, pseudo]);
+  // (found and read in one go, in the page: a card is another element each time it is built again, and one found a moment before it is
+  // replaced would be read detached, with no style at all)
+  const drawn = async (q, props, pseudo = null) => { await $(q).first().waitFor({ state: 'attached', timeout: T(30) });
+    return page.evaluate(([sel, ps, pse]) => { const el = document.getElementById('stardust-host').shadowRoot.querySelector(sel); if (!el) throw new Error(`nothing drawn matches ${sel}`); const cs = getComputedStyle(el, pse); return Object.fromEntries(ps.map((k) => [k, cs[k]])); }, [q, props, pseudo]); };
   // (a colour without its alpha, however the browser writes it: rgb(), rgba(), or color(srgb …) for a mix)
   const hue = (c) => { const m = /^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/.exec(c); const v = m ? m.slice(1, 4).map((x) => Math.round(parseFloat(x) * 255)) : (/^rgba?\(([^)]+)\)/.exec(c)?.[1] || '').split(',').slice(0, 3).map((x) => Math.round(parseFloat(x))); return `rgb(${v.join(', ')})`; };
   const AMBER = 'rgb(242, 169, 59)', NAVY = 'rgb(29, 42, 99)', WHITE = 'rgb(255, 255, 255)', INK = 'rgb(29, 29, 31)';
