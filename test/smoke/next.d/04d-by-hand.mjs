@@ -68,12 +68,12 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   const sets = (tid, p = page) => p.evaluate((id) => window.__stardustLive.state.threads.find((t) => t.id === id).entries.filter((e) => e.tuners?.length).map((e) => ({ entry: e.id, kind: e.kind || null, change: e.proposal?.id || null, tuners: e.tuners.map((x) => `${x.property}:${x.from}>${x.value}:${x.by || ''}`) })), tid);
   const reload = async (address, tid, p = page) => {
     await open(p, address);
-    await inHost(p)('.bar').waitFor({ timeout: T(15) });
+    await inHost(p)('.nx-bar').waitFor({ timeout: T(15) });
     await p.waitForFunction((id) => window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(15) });
   };
   const fresh = async (address, p = page) => {
     await open(p, address);
-    await inHost(p)('.bar').waitFor({ timeout: T(15) });
+    await inHost(p)('.nx-bar').waitFor({ timeout: T(15) });
     const l = await line(p).catch(() => null);
     if (!l || l.steps.length || l.redo) throw new Error(`${address} does not start with an empty line: ${j(l)}`);
   };
@@ -280,7 +280,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
     // kept: after a reload the card says the same (the server kept the entry's kind and where the hand was)
     await page.waitForTimeout(1300);
     await open(page, `${API}/line-x`);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     await page.waitForFunction((id) => window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(15) });
     c = await card(tid, (x) => x.values.length === 1, 'after a reload');
     r = await rows(tid);
