@@ -446,10 +446,57 @@ export default async function saving({ browser, step, problems, before, watch, o
       const a = await line();
       await set('github', 'options');
       const b = await line();
+      await set('github', 'note', 'The design folder could not be read: 404.');
+      const c = await line();
+      await set('github', 'note', 'The design folder could not be read: 403.');
+      const d = await line();
       await set('setupOff', 'github');
       if (a.words !== '⚠ GitHub no longer accepts the token' || b.words !== 'Right-click the Stardust icon, Options, then GitHub' || b.button !== null) throw new Error(`the token's states: ${j([a, b])}`);
+      if (c.words !== '⚠ Not following this site’s design system' || c.tip !== 'The design folder could not be read: 404.' || d.words !== c.words || d.tip !== 'The design folder could not be read: 403.') throw new Error(`the server's note as the tooltip: ${j([c, d])}`);
       const said = await nx(page, 'toasts');
       if (said.some((t) => /sign in again|not given this site|GitHub|usage data/.test(t))) throw new Error(`a state was a toast where the line can be read: ${j(said)}`);
+    });
+
+    await step('where the toolbar\'s line is folded away (700 px): a state is a toast with its button and a note at the mark with the same button, which stays; said again, it is a toast again; it goes when the state ends', async () => {
+      const narrow = await tab();
+      await narrow.setViewportSize({ width: 700, height: 800 });
+      await open(narrow, `${API}/demo`);
+      if (!(await bar(narrow)).folded) throw new Error('at 700 px the toolbar\'s line is not folded away');
+      const refuse1 = () => narrow.evaluate(() => {
+        window.__s11.signed = window.__s11.signed || 0;
+        return window.__slNext.saving.setup('signin', { html: '⚠ To save, sign in again', tip: 'To save, sign in again: Stardust keeps your sign-in only while the browser is open.', button: 'Sign in', run: () => { window.__s11.signed += 1; } });
+      });
+      const toasts = async () => (await nx(narrow, 'toasts')).filter((t) => t === '⚠ To save, sign in again').length;
+      const reach = async () => (await nx(narrow, 'notes')).find((x) => x.at === 'bar:setup');
+      await refuse1();
+      if ((await toasts()) !== 1) throw new Error(`the first refusal: ${j(await nx(narrow, 'toasts'))}`);
+      let n = await reach();
+      if (!n || n.words !== 'To save, sign in again' || apart(n.box, n.by) > 24) throw new Error(`the note at the mark: ${j(await nx(narrow, 'notes'))}`);
+      await shot(narrow, 'setup-folded-dark');
+      // the toast is gone; the state is still reachable
+      await narrow.waitForTimeout(6500);
+      if (await $in(narrow)('.toast').count()) throw new Error('the toast stayed');
+      n = await reach();
+      if (!n) throw new Error('with the toast gone nothing on screen says the state');
+      // refused again: said again
+      await refuse1();
+      if ((await toasts()) !== 2) throw new Error(`a refusal that happens again is not said again: ${j(await nx(narrow, 'toasts'))}`);
+      if (!(await $in(narrow)('.toast button').count())) throw new Error('the toast said again has no button');
+      // the note's button does the fix; a press on the mark does not take the note away
+      await $in(narrow)('.nx-note-at .nx-note-btn').click();
+      if ((await narrow.evaluate(() => window.__s11.signed)) !== 1) throw new Error('the note\'s button did not run the fix');
+      await $in(narrow)('.nx-bar [data-n="mark"]').click();
+      await narrow.keyboard.press('Escape');
+      if (!(await reach())) throw new Error('the note went at a press on the mark');
+      // wide again: the line can be read, the note goes and the line has the state
+      await narrow.setViewportSize({ width: 1440, height: 800 });
+      await narrow.waitForFunction(() => !window.__slNext.bar().folded && !window.__slNext.notes().length && window.__slNext.bar().words === '⚠ To save, sign in again' && window.__slNext.bar().button === 'Sign in', null, { timeout: T(5) })
+        .catch(async () => { throw new Error(`wide again: ${j(await bar(narrow))} ${j(await nx(narrow, 'notes'))}`); });
+      await narrow.setViewportSize({ width: 700, height: 800 });
+      await narrow.waitForFunction(() => window.__slNext.notes().some((x) => x.at === 'bar:setup'), null, { timeout: T(5) }).catch(() => { throw new Error('narrow again: the note did not come back'); });
+      // the state ends: the note goes
+      await narrow.evaluate(() => window.__slNext.saving.setupOff('signin'));
+      if (await reach()) throw new Error('the note stayed after the state ended');
     });
 
     await step('a note beside a control: one for each place, within 24 px of it, there until that control is used again or what it speaks of changes; it follows its control', async () => {

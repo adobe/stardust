@@ -8251,6 +8251,12 @@ ${FD_CSS}
     :host([data-ui="next"]) .start .slcf{min-width:0}
     /* a note that stays with words to copy: it can be pressed and selected */
     :host([data-ui="next"]) .nx-note-at.nx-note-sel{pointer-events:auto;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
+    /* a note with its one button (a state that stands, said at the mark where the toolbar's line cannot be read) */
+    :host([data-ui="next"]) .nx-note-at.nx-note-act{pointer-events:auto;align-items:center}
+    :host([data-ui="next"]) .nx-note-at.nx-note-act svg{margin-top:0}
+    :host([data-ui="next"]) .nx-note-btn{all:unset;box-sizing:border-box;flex:none;height:24px;padding:0 9px;margin-left:4px;border-radius:7px;background:var(--nx-fill);color:var(--nx-fill-ink);font-size:12px;font-weight:600;line-height:24px;cursor:pointer;white-space:nowrap}
+    :host([data-ui="next"]) .nx-note-btn:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    :host([data-ui="next"]) .nx-note-btn:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
     /* what the extension read of a reference, on its tile */
     :host([data-ui="next"]) .gal .gt .nx-ref-said{color:var(--nx-ink-2);font-size:11px;margin-top:-4px}
     /* "Details" under a save's result: the quiet word, and what it unfolds */
@@ -17449,26 +17455,49 @@ ${FD_CSS}
   // be checked), 'access' (the site was not given to the extension), 'github' (no GitHub token, or one that does not work),
   // 'usage' (no usage data, or no key: only while its lens is lit). o: { html (the short words), tip (the whole sentence),
   // button (its word; none: no button), run (what it does) }. True when it holds
+  // (o.again: false for a caller that sets its state at every draw: it is then said once, not at each draw)
   const NX_SETUP_ORDER = ['server', 'signin', 'who', 'access', 'github', 'usage'];
-  function nxSetupShow() {
+  // The first state that holds is put on the line. A state that changed (its words, its button, its whole sentence) is put
+  // there anew, and so is one that was set again as it stood (`again`: what it speaks of happened again): the toolbar then
+  // draws it again where its line can be read, and says it again in a toast with its button where it cannot
+  function nxSetupShow(again) {
     const U = NX.setup;
     const key = NX_SETUP_ORDER.find((k) => U.held[k]) || null;
     const s = key ? U.held[key] : null;
-    const said = s ? `${key}|${s.html}|${s.button || ''}` : '';
-    if (said === U.said) return;
-    if (U.shown) nxBarStandOff(U.shown);
-    U.shown = key;
-    U.said = said;
-    if (s) nxBarStand(key, { html: s.html, button: s.button, run: s.run, tip: s.tip });
+    const said = s ? `${key}|${s.html}|${s.button || ''}|${s.tip}` : '';
+    if (said !== U.said || again) {
+      if (U.shown) nxBarStandOff(U.shown);
+      U.shown = key;
+      U.said = said;
+      if (s) nxBarStand(key, { html: s.html, button: s.button, run: s.run, tip: s.tip });
+    }
+    nxSetupReach();
+  }
+  // Where the toolbar's line cannot be read (folded away in a narrow window, the toolbar tucked to its mark) the state that
+  // stands is still within reach: a note at the mark with the same words and the same button, there until the state ends or
+  // the line can be read again. A press on the mark does not take it away
+  function nxSetupReach() {
+    const U = NX.setup;
+    const s = U.shown ? U.held[U.shown] : null;
+    const has = NX.notes.get('bar:setup');
+    if (!s || nxBarReads() || !S.visible || S.barOff || forwardedOut) {
+      if (has) nxNoteDrop('bar:setup');
+      return;
+    }
+    const words = s.html.replace(/<[^>]+>/g, '').replace(/^⚠\s*/, '');
+    if (has && has.words === words && has.button === (s.button || '')) return;
+    nxNoteAt('bar:setup', words, { keep: true, button: s.button, run: s.run, tip: s.tip });
   }
   function nxSetup(key, o) {
     if (!NEXT || forwardedOut || !NX_SETUP_ORDER.includes(key) || !o?.html) return false;
     const U = NX.setup;
     const was = U.held[key];
     const run = typeof o.run === 'function' ? o.run : null;
-    U.held[key] = { html: String(o.html), tip: String(o.tip || ''), button: o.button && run ? String(o.button) : null, run, why: o.why || '' };
-    if (was?.html !== U.held[key].html) track('said', { where: 'line', text: String(o.tip || o.html).slice(0, 300), key });
-    nxSetupShow();
+    const now = { html: String(o.html), tip: String(o.tip || ''), button: o.button && run ? String(o.button) : null, run, why: o.why || '' };
+    U.held[key] = now;
+    const same = !!was && was.html === now.html && was.tip === now.tip && was.button === now.button;
+    if (!same) track('said', { where: 'line', text: String(o.tip || o.html).slice(0, 300), key });
+    nxSetupShow(same && o.again !== false && U.shown === key);
     return true;
   }
   function nxSetupOff(key) {
@@ -17481,7 +17510,7 @@ ${FD_CSS}
   // signed out for a save (a write answered no_token; on a viewer, something to save and nobody signed in): the way to sign in
   function nxSetupSignin(words, why) {
     if (!imsOn || gated) return false;
-    return nxSetup('signin', { html: '⚠ To save, sign in again', tip: String(words || 'To save, sign in again.'), button: AUTH.label, run: () => imsSignIn(), why: why || 'write' });
+    return nxSetup('signin', { html: '⚠ To save, sign in again', tip: String(words || 'To save, sign in again.'), button: AUTH.label, run: () => imsSignIn(), why: why || 'write', again: why !== 'viewer' });
   }
   // the forwarded sign-in could not be checked: the server's own sentence is the tooltip; the button checks again. It ends when
   // the check answers (authUi's seam)
@@ -17523,15 +17552,17 @@ ${FD_CSS}
   // for one place, and a note that stays until its control is used again or until what it speaks of changes. `at`:
   //   an element (the control that was pressed; a row of the versions card is that row's place);
   //   'versions:save' | 'versions:name' | 'versions:row' (o.version) | 'versions:head': a place of the versions card;
-  //   'bar:mark' | 'bar:versions': a control of the toolbar; 'ref:<id>': a reference's tile in the gallery; a frame's id on a board;
+  //   'bar:mark' | 'bar:versions': a control of the toolbar ('bar:setup': the mark, for the state that stands while the line cannot
+  //   be read); 'ref:<id>': a reference's tile in the gallery; a frame's id on a board;
   //   { x, y, w, h }: a place on the page (a part that was clicked): nxNote's own rule, a few seconds or the next press.
   // o.until(): true when what it speaks of changed; o.select: the words selected, to copy (it goes at the next press outside
-  // it); no words: the note of that place goes. True when it is shown
+  // it); o.button and o.run: one small button in it; o.keep: a press on its control does not take it away; o.tip: its tooltip;
+  // no words: the note of that place goes. True when it is shown
   const nxNoteName = (at) => (typeof at === 'string' ? at : at instanceof Element ? `${at.localName}${at.classList.length ? `.${[...at.classList].join('.')}` : ''}` : 'point');
   function nxNoteCtl(at) {
     if (at instanceof Element) return at;
     if (typeof at !== 'string' || !at) return null;
-    if (at === 'bar:mark') return (typeof nxBarItem === 'function' && nxBarItem('mark')) || $('.spm');
+    if (at === 'bar:mark' || at === 'bar:setup') return (typeof nxBarItem === 'function' && nxBarItem('mark')) || $('.spm');
     if (at === 'bar:versions') return nxVersFrom();
     if (at.startsWith('ref:')) return $(`.gal .gt[data-gm="${CSS.escape(at.slice(4))}"]`);
     return BD.els.get(at) || null;
@@ -17578,7 +17609,18 @@ ${FD_CSS}
         getSelection().selectAllChildren(node.querySelector('span'));
       } catch {}
     }
-    NX.notes.set(key, { at: nxNoteName(at), words: text, node, ctl, by: ctl ? ctl.getBoundingClientRect() : null, until: typeof o.until === 'function' ? o.until : null, select: !!o.select });
+    /* (its one button, where what it says can be put right from here: the note can then be pressed) */
+    if (o.button && typeof o.run === 'function') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nx-note-btn';
+      b.textContent = String(o.button);
+      b.onclick = () => o.run();
+      node.classList.add('nx-note-act');
+      node.append(b);
+    }
+    if (o.tip) node.title = String(o.tip);
+    NX.notes.set(key, { at: nxNoteName(at), words: text, node, ctl, by: ctl ? ctl.getBoundingClientRect() : null, until: typeof o.until === 'function' ? o.until : null, select: !!o.select, keep: !!o.keep, button: o.button ? String(o.button) : '' });
     return true;
   }
   // a press: the note of the control pressed goes (it was used again); one whose words are selected goes at a press outside it
@@ -17586,7 +17628,7 @@ ${FD_CSS}
     const path = e.composedPath();
     for (const [key, n] of [...NX.notes]) {
       if (path.includes(n.node)) continue;
-      if (n.select || (n.ctl && path.includes(n.ctl))) nxNoteDrop(key);
+      if (n.select || (n.ctl && !n.keep && path.includes(n.ctl))) nxNoteDrop(key);
     }
   }
   // after every draw: a note whose control is gone, or whose subject changed, goes; one whose control moved goes with it (a
@@ -17645,6 +17687,8 @@ ${FD_CSS}
     });
     nxOn('drawn', () => {
       nxNoteSync();
+      /* (the toolbar's line folds away and comes back with the window's width and the panel) */
+      if (NX.setup.shown || NX.notes.has('bar:setup')) nxSetupReach();
     });
     window.addEventListener('pointerdown', nxNotePress, true);
     root.addEventListener('click', nxDetailsPress);
