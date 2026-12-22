@@ -652,8 +652,8 @@ export default async function patchChecks({ page, $, step, tags, ask, API, T }) 
     said(found);
   });
 
-  // ---- 11. what is not touched: changes elsewhere, a change that was never on ----
-  await run('taking a change off leaves the changes elsewhere alone; a change that was never on stays off', async () => {
+  // ---- 11. what is not touched: changes elsewhere, a change that was never on, one change with an attribute set twice ----
+  await run('taking a change off leaves the changes elsewhere alone; a change never on, and one that sets an attribute twice', async () => {
     await load();
     const found = [];
     const a = `pc_a${rand()}`;
@@ -705,6 +705,13 @@ export default async function patchChecks({ page, $, step, tags, ask, API, T }) 
     if (threw) found.push(`a change never on, taken off: ${threw}`);
     const e = await diff('s0');
     if (e.length) found.push(`all taken off, the page is not as it was: ${e[0]}`);
+    // one change that sets the same attribute of one element twice (two ops that find the same element)
+    const c = `pc_c${rand()}`;
+    await apply({ id: c, ops: [{ op: 'attr', target: '.hero h1', set: { title: 'First' } }, { op: 'attr', target: 'main h1', set: { title: 'Second' }, remove: ['data-none'] }] });
+    await changed('s0', 'an attribute set twice by one change');
+    await remove(c);
+    const t = await diff('s0');
+    if (t.length) found.push(`one change that sets an attribute twice, taken off: ${t[0]}`);
     said(found);
   });
 }
