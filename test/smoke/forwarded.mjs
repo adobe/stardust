@@ -973,9 +973,14 @@ try {
       const t = { id: 't_edit', kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries: [{ id: 'e_edit', author: 'stardust', text: 'Editable', at, proposal,
         tuners: [{ label: 'Size', selector: 'h1', property: 'font-size', unit: 'px', min: 10, max: 80, step: 1, value: 20, from: 20 }] }] };
       s.threads.push(t); s.comments = true; s.open = t.id; s.exp.add(t.id); window.__forwardedKit?.applyPatch?.(proposal); window.__stardustLive.applyPatch(proposal); window.__forwardedKit?.render?.(); });
+    // (E2E_UI=next: the slider is a row of the part's card, in the panel, which the toolbar's Changes opens; the gesture is a step of
+    // the page's one line of undo, read where the comment's own count is read today)
+    if (NEXT) { await x.$('.nx-bar [data-n="changes"]').click(); await x.$('.nx-panel.open .nx-card.open').waitFor(); }
     const tuner = x.$('.tnf input.ein').first(); await tuner.waitFor(); await tuner.fill('24'); await tuner.press('Enter');
-    if ((await x.page.evaluate(() => window.__slTuners('t_edit').undo)) < 1) fail('the tuner has no undo state before the gate');
-    await openEdit(x); await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
+    if ((await x.page.evaluate((next) => (next ? window.__slNext.line().steps.filter((s) => s.kind === 'hand' && s.tid === 't_edit').length : window.__slTuners('t_edit').undo), NEXT)) < 1) fail('the tuner has no undo state before the gate');
+    // (Edit is today's interface's: with E2E_UI=next it is never opened, and the double click types the words in place on the page)
+    if (!NEXT) await openEdit(x);
+    await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
     await focusFail(x); await gate(x); const before = await x.page.evaluate(() => document.querySelector('main').outerHTML);
     for (const key of ['x', 'Enter', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp']) await x.page.keyboard.press(key);
     const after = await x.page.evaluate(() => ({ html: document.querySelector('main').outerHTML, editable: document.querySelectorAll('[contenteditable]').length, edit: !!window.__stardustLive.state.edit, undo: window.__slTuners('t_edit').undo }));

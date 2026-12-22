@@ -817,7 +817,75 @@ off, the keys as they are today. The loader takes a file named with its piece's 
 
 ### by hand (`next-04d-by-hand`)
 
-Not built yet.
+What is faster done than said is in the same card as what was asked. The sliders of a part are rows in its card; a slider, a
+handle on the part, words typed in place and a dropped picture are each a line of that card. The tuners' own model (`TN`, `tnSet`,
+`tnScrubOn`, `tnScrubOff`, `tnApply`, `tnKeep`) is shared and does the work, as today (`TUNERS.md`, "By hand").
+
+**The section** `next: by hand` holds:
+
+- The rows: `nxTunersHtml(t)`, `nxTunersWire(c, t)`, `nxTunersRefresh(t)`, `nxTunerHot(tk, on)`. A row is the label (it drags, ⇧
+  ten times faster; the part's name is left out of it), a thin track with its knob, the value (a field when clicked; ↑ ↓ step it)
+  with its start value in grey before it once moved, and ◇ for a token of the site. A colour is a disc and its value; words are a
+  field; a dropped picture has no row. The rows carry today's class names where something reads them by name (`.tnf`, `.tns`,
+  `.tnc`, `.ein`, `.etok`): ⌘Z in a slider's field (`inTuner`), the handles' lit row, the tests. A card that is built again gives the
+  cursor back to the control that had it.
+- Which sliders a card shows, and the hand moves. `nxTunerLive(t)`: the card's live sets, every set but one whose change is off the
+  page (a set with no change yet is live). A card may hold several: a set made by hand and a request's, two requests'. Where two
+  hold a slider on one property of one part the later one is the page's: the earlier is shadowed (`nxTunerShadowed`) and has no
+  row and no handle. `nxTunerSets(t)` is what the card shows (none while it shows its part as it was); `nxTunerSet(t)` the set the
+  handles are for; `nxTunerSetFor(t, prop)` the set a drag on the selection's box moves. `nxTunerOwner(t, key, eid)` is the set
+  that owns a slider: the one the gesture was made on (a gesture's items keep its entry, `eid`), else the last live set that
+  holds it. `nxHandSetFor(t, el, kind)` is the set that takes words or a picture: the live set that already holds that part's,
+  else the last live set, else a holder entry of its own; never a set whose change is off the page.
+- The card's lines: `nxCardValues(t, e, out)` joins the hand's values into the change's measured lines, one line for each property
+  from its first value to its last; `nxByHand(t)` says what the hand moved, in every live set of the card (numbers and colours, words,
+  pictures, how many, whether every gesture was on the page) and `nxHandSays` makes the one sentence of the grey line; `nxHandAnswer(t, A)` puts them in the
+  card's answer (a holder entry's own words are not drawn; "Picture replaced" with the two pictures); `nxHandCount(t, reqs)` is the
+  folded card's count; `nxHandWord(t)` the tag's words ("words changed"); `nxHandCard(t)` gives a card made by hand its number.
+- The weight's handle: `nxWeightHandle` ("B" after "Aa"; a drag sideways steps the weight by 100 for every 14 px) and
+  `nxWeightShift` (the tracking's chip steps aside for it).
+- What the toasts of words and pictures become: `nxHandSay(kind, el, words)`. `part` and `drop` are notes (`nxNote`); `placing` is
+  the card's work line while the picture's part has a card (`nxTell`'s line of work), else a working tag on the picture; `failed`
+  is one small line of the card ("Not placed: …", through `nxTell`, until the next try), else a note on the picture; `placed`
+  says nothing.
+- `window.__slNext.tuners(tid)`: the rows as the card draws them, `[{ key, label, kind, value, from, by, off, token, drawn }]`.
+
+**Lines added to old functions** (each behind `NEXT`, none in a marked part):
+
+| Function | The line |
+|---|---|
+| `tnWire` | `if (NEXT && c.classList.contains('nx-card')) return nxTunersWire(c, t);` first |
+| `tnRefresh` | `if (NEXT && nxTunersRefresh(t)) return;` first (it answers false for a card that is today's, the docked one) |
+| `tnhRowHot` | `if (NEXT) return nxTunerHot(tk, on);` first |
+| `tnhKind` | `if (p === 'font-weight') return NEXT ? 'weight' : null;` |
+| `tnhMake` | `if (kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);` and, where the tracking's chip is put, `+ (NEXT && kind === 'track' ? nxWeightShift(t, e, el) : 0)` |
+| `tnhEntry`, `tnBox`, `tnHandle` | the set is `NEXT ? nxTunerSet(t) : …` (`nxTunerSetFor(t, prop)` in `tnHandle`; today's choice after the colon, unchanged) |
+| `tnOwner` | `(NEXT && nxTunerOwner(t, key, eid)) \|\| <today's answer>`; its callers `tnScrubOff`, `tnSwap` and the undo line's `nxHandStep` pass the item's `eid` |
+| `tnSet`, `tnSwap` | a gesture's item keeps its entry: `...(NEXT ? { eid: e.id } : {})`, carried through an undo |
+| `tnhSync` | a shadowed slider has no handle: `if (tn.off \|\| (NEXT && nxTunerShadowed(t, e, tn))) continue;` |
+| `tnWordsTuner` | the set that takes the words or the picture: `NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t)` |
+| `tnTextStart`, `tnImageDrop` | `if (NEXT && nxHandOff(true)) return;`: on a draft shown at full size nothing is changed by hand, and the toolbar's line says "A draft is changed by asking." (`nxHandOff` reads `nxDraftOn`, the piece "a draft at full size", only where that function is in the file; `nxTunerSets` answers none there too, so no rows, no handles, no box) |
+| `tnThreadFor` | the entry it adds: `{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }` |
+| `tnWordsTuner`, `tnImageDrop` | each of the eight toasts: `NEXT ? nxHandSay('<kind>', <element>, '<words>') : toast(…)` |
+| `tnKeep` | `...(NEXT ? { learn: true } : {})` in the body of `proposal/tune` |
+
+**Lines of the card's section** (`next: the card and the panel`) that call this one: `nxNumber` (a card made by hand counts),
+`nxWord` (the tag's words), `nxLines` (the hand's lines, in place of today's "Tuned by you" wording), `nxAnswerOf` and `nxAnswer`
+(the sentence, the pictures), `nxSliders` (the rows), `nxFoldHtml` (the count), `nxWorkOf` (a holder entry is no answer).
+
+**Stored and sent:** a tuner's `by`; an entry's `kind: 'hand'` (through `thread/add`, which keeps it); `learn: true` in
+`proposal/tune`. Nothing else. Rules under `/* next: by hand */` in `NX_CSS`; none in `NX_PAGE_CSS`.
+
+**Tests:** `test/smoke/next.d/04d-by-hand.mjs`, nine steps on pages of their own (`/line-h` to `/line-l`, `/line-v` to `/line-z`; the fake gives a second
+slider, the weight, for a request that names it): the rows (a label dragged, a value typed, one line for each property, ⌘Z in the
+field, no rows and no handles while Compare is lit, `learn` and `by` as posted); the handles with "B" (its place, its drag, the
+row it lights, the sentence, the folded count); words typed in place (a card with its number, the line, the sentence, the tag,
+the entry of kind `hand`, kept across a reload); a dropped picture (the working tag, the card, the two pictures, the card's work
+line for a second one, one that does not arrive); two requests on one card, then its slider (kept on the set the row is of, taken
+back, there after a reload); a change by hand that a request follows (it stays in the card); words typed twice with a request
+between (one slider, from the page's own words), and words on a part whose change is off (it stays off); two pictures on their way
+at once; and, with the switch off, today's rows, no handle for the weight, a
+tuning kept without `learn`, today's entry and today's toasts.
 
 ### the quick edit (`next-04e-quick-edit`)
 

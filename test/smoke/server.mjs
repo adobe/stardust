@@ -56,6 +56,13 @@ export const ASK_NOWHERE = 'not on this page';
 const located = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   const hero = /^(\d+)\. block hero:/m.exec(t); const said = (/^The request: (.*)$/m.exec(t) || [])[1] || '';
   return hero && !said.toLowerCase().includes(ASK_NOWHERE) ? `{"index": ${hero[1]}, "others": [], "page": false, "why": "the hero is the part named"}` : '{"index": null, "others": [], "page": false, "why": "no part fits"}'; };
+// The sliders of an answer: the heading's size; and its weight too for a request that holds the words ASK_WEIGHT ("Make it bolder, and
+// its weight too", say), for the handle of the weight (next.d/04d-by-hand.mjs)
+export const ASK_WEIGHT = 'its weight too';
+const TUNER_SIZE = '{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}';
+const TUNER_WEIGHT = '{"label":"Heading weight","selector":".hero h1","property":"font-weight","unit":"","min":100,"max":900,"step":100,"why":"the request was about its weight"}';
+const tunersTo = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const said = (/^Designer's request: (.*)$/m.exec(t) || [])[1] || ''; return `{"tuners":[${TUNER_SIZE}${said.toLowerCase().includes(ASK_WEIGHT) ? `,${TUNER_WEIGHT}` : ''}]}`; };
 // A request on the design system (draft.mjs SYSTEM_ASK: the draft in, its changes out as JSON): the draft's first colour token gets a new
 // value, SYSTEM_VALUE; a draft with no colour token, or a request that holds the words ASK_WHICH ("which red do you mean?", say), gets a
 // question and no change. Asked only by design/draft/ask, which no step of today's interface reaches with the fake.
@@ -71,7 +78,7 @@ const short = (system, req) => { const s = JSON.stringify(system || '');
   if (s.includes('answering a question from the person using it')) return ANSWER;
   // (the quick edit: tuners for a part with no request, told by its own instructions: the same slider, chosen from what the part is)
   if (s.includes('they have just selected')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"a heading is tuned by its size first"}]}';
-  if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
+  if (s.includes('hand controls (tuners)')) return tunersTo(req);
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
   return 'Bolder hero'; };

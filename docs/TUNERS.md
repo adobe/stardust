@@ -21,7 +21,9 @@ each tunable by hand (drag, typed number, ↑ ↓), applied live, refining the s
    for a change starts a new proposal with its own tuners.
 6. **Handles on the page too.** While a thread with tuners is open its part keeps handles (mid-side and corner squares for width and height,
    the padding zones inside the edges). A drag adds the matching tuner to the latest set, at the thread's selector, and applies it live.
-7. **Undo:** one gesture, one step (⌘Z / ⇧⌘Z while the thread is open).
+7. **Undo:** one gesture, one step. In today's interface ⌘Z / ⇧⌘Z work while the thread is open. In the new interface every gesture is a
+   step on the page's one line of time, with Stardust's changes and the versions opened: ⌘Z takes back the last step wherever it was and
+   says what and where; a card's Undo takes back that part's last step (see "One line of undo").
 
 ## The flow
 1. The designer selects a part and asks. Stardust answers as usual. The reply prompt knows a tuners-only request ("let me tune…"): no
@@ -75,6 +77,9 @@ itself) is measured with transitions on.
   corners; type names for font-size…), the rest under "Other lengths", or says the site has none for this. A bound token lights the ◇ and
   is named in its title and in the line.
 - **A set that moves** to a later answer keeps the values its tuners have; only new tuners are read from the page.
+- **Words and a picture:** made on the page (a double click on a text; an image file dropped on a picture), never by the model. Kinds
+  `text` and `image`; a content op and attribute ops after the style.
+- **Weight on the page** (the new interface): a "B" chip after "Aa"; a drag sideways steps the weight by 100 for every 14 px.
 
 ## When no tuner can be made
 The reply prompt says what a tuner can be (a number or a colour on a CSS property; never easing, words, images, order or a script's
@@ -92,6 +97,27 @@ One pending save per entry, sent in order per thread, flushed before a request a
 take the passcode like `reply` and keep only ops the server already holds for that change or ones that pass allow-lists (`cleanOps`,
 `cleanHtml`, `cleanCss` in `handlers.mjs`): a style with plain layout at-rules, words as inline tags with known attributes, an image's
 `src`/`srcset` as web addresses. The tuner step has 12 s and writes "The tuners could not be worked out this time" when it fails.
+
+## By hand (the new interface)
+Behind the switch (`NEXT.md`), a tuner moved by hand, words typed in place and a picture dropped on a picture are the same thing: a tuner
+that left its start value. The part's card holds the tuners as rows under its answer (a label that drags, a thin track, the value, which is
+a field when clicked, with its start value in grey before it once moved) and shows one value line for each property, from its first value
+to its last, however many requests and gestures moved it ("Size 40px → 61px"). One grey sentence says what was by hand ("Size: moved by
+hand, on the page", "By hand.", "The words: typed on the page, by hand.", "Dropped on the page, by hand. Its size and its words are as
+they were."); a dropped picture is said as "Picture replaced" with the two pictures, small; the folded card counts the hand ("2 requests,
+1 change by hand"). The comment made for words or a picture on a part with no card holds an entry of kind `hand`, whose own words
+("Edited on the page.") are not drawn. Each tuner keeps where the hand last moved it (`by`: `page` for a handle, words or a drop; `card`
+for the card's rows). `proposal/tune`, sent with `learn: true`, keeps the taste signals of the tuners that moved, as `edit/keep` does for
+an edit; a value put back takes its signal back. Today's interface sends no `learn` and has no handle for the weight. An entry keeps 24
+tuners at most.
+
+## One line of undo (the new interface)
+The overlay keeps one list of steps for the page, in time order. A gesture's step is pushed where every gesture ends (`tnScrubOff`) and is
+taken back by the thread's own stack (`tnUndo`). A change of Stardust's, or one an add-on brings, becomes a step when it appears on the page
+and is taken back by switching it off; where it took the place of earlier changes, those come back on. Opening a version is a step; saving
+one is a mark. When a change takes the place of an earlier one, the gestures made on the earlier one stop being steps: taking the new change
+back brings the earlier one back as tuned. After a reload the line holds one step for each change that is on. The server keeps no history:
+`proposal/tune` overwrites, as before.
 
 ## Not yet
 Breakpoint-specific tuning (a tuned value goes to every breakpoint Stardust set), keywords and easing curves, a tuner on a different element
