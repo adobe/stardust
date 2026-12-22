@@ -294,10 +294,22 @@ export const draftBrief = (d) => { const p = draftParts(d); return [p.head, p.de
 // What the site's CSS writes, in short (design-inventory.mjs), changes only when the site's stylesheets do: it goes first, in the first
 // marked part with DESIGN.md, so every request reads it from cache. After the last mark it was paid in full by each request, and a request
 // after one that changed nothing read half of its input from cache instead of nearly all of it.
-export const askContent = (d, text, index = '') => { const p = draftParts(d); const css = index ? `What the site's CSS writes (its design declarations, per property: each value and how many declarations have it):\n${index}\n\n` : '';
-  return [stable(`${css}${p.design}`), stable(p.tokens), stable(p.rest), { type: 'text', text: `${p.head}\n\nThe designer asks:\n${text}` }]; };
+// (more: a paragraph for this request alone, after the designer's words, in the part that changes with every request: the instructions
+// and the marked parts are the same bytes with it and without)
+export const askContent = (d, text, index = '', more = '') => { const p = draftParts(d); const css = index ? `What the site's CSS writes (its design declarations, per property: each value and how many declarations have it):\n${index}\n\n` : '';
+  return [stable(`${css}${p.design}`), stable(p.tokens), stable(p.rest), { type: 'text', text: `${p.head}\n\nThe designer asks:\n${text}${more ? `\n\n${more}` : ''}` }]; };
+// Several designs from one request (REDESIGN.md, "The draft"; the new interface): said only when the request was made with nothing selected
+// (open: true). The answer may then be two to four directions in place of changes; each becomes a design of its own, made by the overlay
+// with the calls that exist (a new draft from this one, then the direction's brief as its request).
+export const ASK_DIRECTIONS = `The designer asked this with nothing selected. Only if it asks for a new character of the whole design (a new direction for the site: "a warmer, more editorial site", "make it feel premium", "redesign it"), and not for a change you can make now, do not answer changes. Answer instead {"say":"one sentence on what you propose, for the designer","directions":[{"name":"2 to 4 words that name the direction","line":"what it looks like, in one line","brief":"what to change in the design system to get there, written as a request you could be given: its colours, type, shapes and space, in plain words"}]}: two to four directions that differ in character, each one a whole design. For anything else, answer as always.`;
+const plainLine = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/<[a-z!/?][^<>]{0,300}>/gi, ' ').replace(/<(?=[a-z!/?])/gi, '').replace(/\s+/g, ' ').trim().slice(0, n);
+// the directions of an answer, checked: each a name (40 characters), a line (80) and a brief (600), plain; two to four, named apart; else none
+export function directionsOf(raw) { const out = []; const seen = new Set();
+  for (const x of Array.isArray(raw) ? raw : []) { if (!x || typeof x !== 'object') continue; const name = plainLine(x.name, 40); const says = plainLine(x.line, 80); const brief = plainLine(x.brief, 600);
+    if (!name || !brief || seen.has(name.toLowerCase())) continue; seen.add(name.toLowerCase()); out.push({ name, line: says, brief }); if (out.length >= 4) break; }
+  return out.length >= 2 ? out : []; }
 // the model's answer read: { say, changes } (changes as applyChange takes them), else { error }
 export function askAnswerOf(text) { let j; try { j = JSON.parse(String(text || '').trim().replace(/^```(json)?\s*|```$/g, '')); } catch { return { error: 'Stardust answered in a shape it cannot read.' }; }
-  return { say: line(j?.say, 600), changes: (Array.isArray(j?.changes) ? j.changes : []).filter((c) => c && typeof c === 'object').slice(0, 40),
+  return { say: line(j?.say, 600), directions: directionsOf(j?.directions), changes: (Array.isArray(j?.changes) ? j.changes : []).filter((c) => c && typeof c === 'object').slice(0, 40),
     needs: (Array.isArray(j?.needs) ? j.needs : []).filter((c) => c && typeof c === 'object').slice(0, 12), overrides: (Array.isArray(j?.overrides) ? j.overrides : []).filter((c) => c && typeof c === 'object').slice(0, 400),
     left: (Array.isArray(j?.left) ? j.left : []).slice(0, 400).map((x) => Number(typeof x === 'object' ? x?.at : x)).filter((n) => Number.isInteger(n)) }; }

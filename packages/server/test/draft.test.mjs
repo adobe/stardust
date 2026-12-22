@@ -15,7 +15,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
-import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS } from '../src/draft.mjs';
+import { newDraft, applyChange, changeDraft, restoreDraft, draftCss, draftCounts, EMPTY, sweepDrafts, dropDraftsLike, draftStore, SAYS, SYSTEM_ASK, ASK_DIRECTIONS, directionsOf, askContent } from '../src/draft.mjs';
 import { inventoryOf } from '../src/design-inventory.mjs';
 import { sayOn, sayText } from '../src/handlers.mjs';
 import { makeCtx, post, quiet } from './helpers.mjs';
@@ -178,5 +178,34 @@ describe('the answer kept with its version (design/draft/says)', () => {
       assert.deepEqual((await st.says('acme/web', 'ds_abcdef12')).at(-1), { at: '2026-12-22T10:00:00.000Z', text: 'request 40', drawn: { frames: 2 }, n: 40 }); assert.deepEqual(await st.says('acme/web', 'ds_other000'), []); }
     assert.deepEqual(sayOn({ group: 'colours', name: 'Red', path: 'color.brand', css: '--color-brand', html: '<p>' }), { group: 'colours', name: 'Red', path: 'color.brand', css: '--color-brand' }); assert.deepEqual(sayOn({ design: true, name: 'x' }), { design: true });
     assert.deepEqual([sayOn(null), sayOn('Red'), sayOn({}), sayOn({ path: 'color.brand' })], [null, null, null, null]); assert.deepEqual(sayOn({ name: `<script>x</script>${'n'.repeat(200)}` }).name.length, 80); assert.equal(sayText(`a\n\u202eb ${'x'.repeat(400)}`).length, 300); });
+});
+
+// Several designs from one request (the new interface, step 10's last task): only for a request made with nothing selected
+describe('directions', () => {
+  const URL = 'https://main--dirs--acme.aem.page/'; const DIRS = [{ name: 'The Tailfin Cut', line: 'A diagonal cut, the tail as the picture', brief: 'Make the brand red deeper, set headings in a condensed face, cut the hero on a diagonal.' },
+    { name: 'Quiet Paper', line: 'Warm paper, ink, a serif', brief: 'Warm the background to paper, set text in a serif, soften every corner.' }];
+  const setup = async (answer) => { const calls = []; const llm = { messages: { async create(o) { calls.push(o); return { content: [{ type: 'text', text: JSON.stringify(answer) }] }; } } }; const ctx = makeCtx({ llm });
+    const real = globalThis.fetch; globalThis.fetch = async () => new Response('', { status: 404 }); const done = () => { globalThis.fetch = real; };
+    await quiet(async () => { await post(ctx, 'design/upload', { url: URL, files: FILES }); }); const id = (await quiet(() => post(ctx, 'design/draft/new', { url: URL, name: 'Warmer' }))).body.draft.id; return { ctx, calls, id, done }; };
+  const last = (o) => o.messages[0].content.at(-1).text; const sys = (o) => JSON.stringify(o.system);
+  test('with open: true the model is told it may answer directions, in the request\'s own part; the answer is { changed: false, directions }, no version made, nothing kept', async () => {
+    const { ctx, calls, id, done } = await setup({ say: 'Two ways to a warmer site.', directions: DIRS });
+    try { const r = (await quiet(() => post(ctx, 'design/draft/ask', { url: URL, id, text: 'a warmer, more editorial site', open: true }))).body;
+      assert.deepEqual([r.changed, r.say, r.directions, r.draft.version, 'n' in r, 'values' in r], [false, 'Two ways to a warmer site.', DIRS, 1, false, false]); assert.deepEqual((await post(ctx, 'design/draft/says', { url: URL, id })).body.says, []);
+      assert.equal(calls.length, 1); assert.equal(last(calls[0]).endsWith(`The designer asks:\na warmer, more editorial site\n\n${ASK_DIRECTIONS}`), true); assert.equal(sys(calls[0]).includes('directions'), false, 'the instructions are the same bytes: the paragraph rides in the message');
+    } finally { done(); } });
+  test('without open the paragraph is not sent and the same answer is a change with nothing in it: no directions, nothing written', async () => {
+    for (const open of [undefined, false, 'true', 1]) { const { ctx, calls, id, done } = await setup({ say: 'Two ways to a warmer site.', directions: DIRS });
+      try { const r = (await quiet(() => post(ctx, 'design/draft/ask', { url: URL, id, text: 'a warmer, more editorial site', ...(open === undefined ? {} : { open }) }))).body; assert.deepEqual([r.changed, 'directions' in r, r.draft.version], [false, false, 1], JSON.stringify(open));
+        assert.equal(last(calls[0]), 'The draft "Warmer", version 1.\n\nThe designer asks:\na warmer, more editorial site'); assert.equal(sys(calls[0]).includes(SYSTEM_ASK.slice(0, 80)), true); } finally { done(); } }
+    assert.deepEqual(askContent({ name: 'x', version: 1, files: {} }, 'hello').at(-1), askContent({ name: 'x', version: 1, files: {} }, 'hello', '', '').at(-1)); });
+  test('with open a request that is one change is still a change: written as a version, with its say', async () => {
+    const { ctx, id, done } = await setup({ say: 'A deeper red.', changes: [{ token: 'color.brand', value: '#a30000' }], directions: DIRS });
+    try { const r = (await quiet(() => post(ctx, 'design/draft/ask', { url: URL, id, text: 'a deeper red', open: true }))).body; assert.deepEqual([r.changed, r.n, 'directions' in r], [true, 2, false]); } finally { done(); } });
+  test('the directions are checked and clipped: two to four, a name of 40 characters, a line of 80, a brief of 600, plain, named apart; fewer than two are none', () => {
+    const long = directionsOf([{ name: `<b>Bold</b> ${'n'.repeat(60)}`, line: 'l'.repeat(100), brief: `b\u202e${'r'.repeat(700)}` }, { name: 'Two', line: '', brief: 'x' }]);
+    assert.deepEqual([long.length, long[0].name.length, long[0].line.length, long[0].brief.length, /[<>\u202e]/.test(JSON.stringify(long)), long[1].line], [2, 40, 80, 600, false, '']);
+    assert.equal(directionsOf(Array.from({ length: 6 }, (_, i) => ({ name: `D${i}`, brief: 'x' }))).length, 4); assert.deepEqual(directionsOf([DIRS[0]]), [], 'one direction is no choice');
+    assert.deepEqual(directionsOf([DIRS[0], { ...DIRS[1], name: 'the tailfin cut' }]), [], 'the same name twice is one'); assert.deepEqual(directionsOf([DIRS[0], { name: 'No brief' }, 'x', null, { brief: 'no name' }]), []); assert.deepEqual([directionsOf(null), directionsOf('x'), directionsOf({})], [[], [], []]); });
 });
 
