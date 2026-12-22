@@ -394,9 +394,35 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await host(p)('.nx-note-at').waitFor({ timeout: T(5) });
       const note = await host(p)('.nx-note-at').textContent();
       if (note !== 'It could not be stopped: the engine is away' || await host(p)('.toast').count()) throw new Error(`Stop refused: ${note}`);
+      // two requests wait; the run ends: they start, one after the other, each once, and each keeps its card with what it
+      // said (the smoke's server has no engine: each ends at once, in words)
+      const made = [];
+      p.on('request', (rq) => {
+        if (rq.method() === 'POST' && /\/api\/variants\/make$/.test(rq.url())) made.push(JSON.parse(rq.postData() || '{}').followUp);
+      });
+      await p.evaluate(async () => {
+        await window.__slActOrAsk.act({ output: 'variants', text: 'And two bolder ones' });
+        await window.__slActOrAsk.act({ output: 'variants', text: 'And a calmer one' });
+      });
+      if (j((await nx(p, 'waiting')).map((w) => w.text)) !== j(['And two bolder ones', 'And a calmer one']) || made.length) throw new Error(`two requests waiting: ${j(await nx(p, 'waiting'))}, sent ${j(made)}`);
       await nx(p, 'runTry', 'end');
-      await p.waitForTimeout(300);
-      clean(problems, 'problems');
+      const runs = () => p.evaluate(() => window.__slNext.panel().cards.filter((c) => c.kind === 'run').map((c) => {
+        const r = window.__slNext.run(c.id);
+        return { id: c.id, live: r.live, requests: r.requests, last: r.lines.at(-1) || '' };
+      }));
+      await p.waitForFunction(() => !window.__slNext.waiting().length && !window.__slBoard.pages.state.running && !window.__slNext.panel().cards.some((c) => c.kind === 'run' && window.__slNext.run(c.id).live), null, { timeout: T(30) }).catch(async () => {
+        throw new Error(`the waiting requests did not run: ${j({ waiting: await nx(p, 'waiting'), made, cards: await runs() })}`);
+      });
+      await p.waitForTimeout(600);
+      const after = await runs();
+      const of = (words) => after.filter((c) => c.requests.includes(words));
+      if (j(made) !== j(['And two bolder ones', 'And a calmer one']) || of('And two bolder ones').length !== 1 || of('And a calmer one').length !== 1 || of('And two bolder ones')[0].id === of('And a calmer one')[0].id) throw new Error(`the requests that waited, as cards: ${j({ made, cards: after })}`);
+      for (const words of ['And two bolder ones', 'And a calmer one']) {
+        if (!/^It stopped: /.test(of(words)[0].last)) throw new Error(`the card of "${words}" does not say how it ended: ${j(of(words)[0])}`);
+      }
+      const real = problems.filter((x) => !/Page variants need|no usage data key/.test(x));
+      problems.length = 0;
+      if (real.length) throw new Error(`problems: ${real.join('; ')}`);
     });
 
     await step('one run in one place: at full size a run has one card, nothing of it is drawn on the page, and its card opens the drafts', async () => {

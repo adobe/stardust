@@ -13107,9 +13107,9 @@ ${FD_CSS}
   // lists both in the panel; nothing is hidden and nothing is faded.
   // The state: run the runs as told in this tab (live: the one under way); bd.open the open run card, bd.wait the requests that
   // wait for the run under way, bd.group what "Do these" started, bd.note one line a card was told (a frame not deleted, not
-  // duplicated), bd.sets the page's sets at full size, bd.orphan a run that ended with no thread; prog the switch and its lists
+  // duplicated), bd.sets the page's sets at full size, bd.orphans the runs that ended with no thread; prog the switch and its lists
   NX.run = { live: null };
-  NX.bd = { open: null, cards: null, sets: null, setsAsked: false, wait: [], waitEl: null, group: null, note: {}, orphan: null, rests: new Set(), raf: 0, sel: null, wasOpen: false, byFrame: null, menu: false, saving: false };
+  NX.bd = { open: null, cards: null, sets: null, setsAsked: false, wait: [], waitEl: null, group: null, note: {}, orphans: [], seq: 0, rests: new Set(), raf: 0, sel: null, wasOpen: false, byFrame: null, menu: false, saving: false };
   NX.prog = { on: false, now: null, got: null, asking: false, asked: 0, el: null, layer: null, items: [], raf: 0, queued: false };
   const NX_KIND = { content: 'Content', structure: 'Structure', design: 'Design', behaviour: 'Behaviour', block: 'A new block' };
   const NX_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -13151,8 +13151,14 @@ ${FD_CSS}
     }).catch(() => {});
   }
   const nxSetOf = (t) => (t?.variants?.setId ? nxSets().find((s) => s.id === t.variants.setId) || null : null);
-  // the run under way, or the one that ended with no thread to keep it: what a card with no thread stands for
-  const nxRunLoose = () => (NX.run.live && !NX.run.live.tid ? NX.run.live : NX.bd.orphan);
+  // the runs that have no thread to keep them: the one under way until the stream names its thread, and the ones that ended
+  // with none (they stopped before the server made one). Each has a card of its own, by its record's key, until the page is
+  // loaded again (the last six)
+  function nxRunLoose() {
+    const out = [...NX.bd.orphans];
+    if (NX.run.live && !NX.run.live.tid) out.push(NX.run.live);
+    return out;
+  }
   // The cards of the runs: one for each run's thread; the threads "Do these" started together are one card (their group). On a
   // block's board and on the design system's none: the runs are the page's. A run all of whose drafts were taken off the board
   // is not listed. Built once a draw (the list's part clears it)
@@ -13179,8 +13185,7 @@ ${FD_CSS}
         if (gone) continue;
         card(g ? `g:${g.id}` : t.id, t.createdAt, g).threads.push(t);
       }
-      const loose = nxRunLoose();
-      if (loose) card(loose.group ? `g:${loose.group.id}` : 'live', new Date(loose.t0).toISOString(), loose.group);
+      for (const loose of nxRunLoose()) card(loose.key, new Date(loose.t0).toISOString(), loose.group);
       /* (a written variant on its own page: its run lives with the page it was made from, so what it rests on has a card
          of its own here, where the menu's "Why this variant" was) */
       const v = !CV.on ? PV.explain : null;
@@ -13234,9 +13239,7 @@ ${FD_CSS}
   }
   // the records of a card's runs as told in this tab: the one under way first
   function nxRunRecs(c) {
-    const out = [];
-    const loose = nxRunLoose();
-    if (loose && (loose.group ? c.key === `g:${loose.group.id}` : c.key === 'live')) out.push(loose);
+    const out = nxRunLoose().filter((r) => r.key === c.key);
     for (const t of c.threads) {
       if (NX.run[t.id]) out.push(NX.run[t.id]);
     }
@@ -13288,8 +13291,7 @@ ${FD_CSS}
   // since (a save)
   function nxRunSaid(c, now = false) {
     const out = [];
-    const loose = nxRunLoose();
-    if (loose && nxRunRecs(c).includes(loose)) out.push(...loose.lines, ...loose.after);
+    for (const loose of nxRunLoose().filter((r) => r.key === c.key)) out.push(...loose.lines, ...loose.after);
     for (const t of c.threads) {
       const rec = NX.run[t.id];
       if (rec?.lines.length) out.push(...rec.lines);
@@ -13541,8 +13543,7 @@ ${FD_CSS}
         for (const r of e.refs || []) out.push(`<span class="nx-req-file">${I.clip}<b>${esc(r.file ? r.label : r.host || r.label)}</b></span>`);
       }
     }
-    const loose = M.recs.find((r) => !r.tid);
-    if (!out.length && loose?.text) out.push(`<div class="nx-req">${esc(loose.text)}</div>`);
+    for (const loose of M.recs.filter((r) => !r.tid && r.text)) out.push(`<div class="nx-req">${esc(loose.text)}</div>`);
     return out;
   }
   // the work folded to one line ("Worked for 38s · 9 steps"); opened, the run's sentences, each ticked, and the lists whole
@@ -13739,7 +13740,7 @@ ${FD_CSS}
     if (!rec.tid && rec === NX.run.live && PV.tid) {
       rec.tid = PV.tid;
       NX.run[rec.tid] = rec;
-      if (NX.bd.open === 'run:live') NX.bd.open = `run:${rec.tid}`;
+      if (NX.bd.open === `run:${rec.key}` && !rec.group) NX.bd.open = `run:${rec.tid}`;
     }
     rec.lines.push({ html: String(h ?? ''), cls: cls || '' });
     if (cls !== 'np-lists') rec.now = nxWords(h);
@@ -13758,9 +13759,10 @@ ${FD_CSS}
   // so every line said through them reaches the card
   function nxRunSay(text) {
     const B = NX.bd;
-    const rec = { lines: [], after: [], live: true, t0: Date.now(), t1: 0, tid: null, text: String(text || ''), group: AC.busy && B.group ? B.group : null, np: !!PV.np, now: '', told: null };
+    const rec = { lines: [], after: [], live: true, t0: Date.now(), t1: 0, tid: null, text: String(text || ''), group: AC.busy && B.group ? B.group : null, np: !!PV.np, now: '', told: null, key: '' };
+    B.seq += 1;
+    rec.key = rec.group ? `g:${rec.group.id}` : `live:${B.seq}`;
     NX.run.live = rec;
-    B.orphan = null;
     PV.measured = null;
     PV.shownRun = null;
     const say = (h, cls = '') => nxRunLine(rec, h, cls);
@@ -13775,7 +13777,7 @@ ${FD_CSS}
       S.open = null;
     }
     NX.ownOpen = null;
-    B.open = `run:${rec.group ? `g:${rec.group.id}` : 'live'}`;
+    B.open = `run:${rec.key}`;
     nxRunTick();
     return say;
   }
@@ -13787,7 +13789,7 @@ ${FD_CSS}
       rec.live = false;
       rec.t1 = Date.now();
       NX.run.live = null;
-      if (!rec.tid) NX.bd.orphan = rec;
+      if (!rec.tid) NX.bd.orphans = [...NX.bd.orphans, rec].slice(-6);
     }
     nxRunTick();
     setTimeout(nxRunWaitNext, 0);
