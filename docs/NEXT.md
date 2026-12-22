@@ -1443,7 +1443,123 @@ board 0.1 s and 0.7 s. All 12 page types at 2.7 s to 3.3 s. 36 frames at 40% at 
 
 ### the navigator and a block in place (`next-09c-navigator-block`)
 
-Not built yet.
+The navigator is the same panel at the left of every board: the site, a page's board, a block's board. A block opens where one
+is, with no new tab and no load. On a block's board "Details" is a face of the panel. A request for the design system typed on a
+page asks first, and is made on the site.
+
+What a person sees, with the switch on:
+
+- **The navigator.** 290 px, at the left of the board, over it. Its head is the site's name and, under it, what is on screen of
+  the site: "As found: read from the site" or the open draft's name on the site; elsewhere how much of the site was read ("37
+  pages" where the map is whole, "100 pages read" where it is not). On the site the head opens the site's menu (As found, and
+  the drafts); elsewhere it is the step out to the site. Then one field, "Find a page, a block, a colour…", and the lists:
+  - "On this page", on a page's and a block's board: the blocks of the page Stardust was opened on.
+  - "Colours and type": one row for each group that was read, with its count. A press shows the site with that group open on the
+    root's card.
+  - "Blocks", with a "+" for a new block: each block with the pages it is on. A block that is on no page is greyed. A press opens
+    the block's board, in place. With Command (Ctrl off a Mac) on a block's board the block goes under the ones shown, as today.
+  - "Page types": a press shows the site with that type's frame selected.
+  - "All pages": the pages the site's index names, the page one came from first ("you came from here"), 50 at a time; a page not
+    read is said so. With no index the title is "Pages read". A press goes into the page: its board (this page in place, another
+    page by a load).
+  - "In progress": how many things are not saved yet (`site/progress`). Without the memory's database the count is of this board,
+    and the list says so.
+  - "Signals": only where a piece gives the sources (the seam `nav:signals`); none does yet.
+  The field narrows every list at once and searches the pages on the server (`site/pages`, 250 ms after the last key). The row of
+  what is on the canvas is lit. A read that fails says so in its group, with "Try again". On a host that is not Edge Delivery the
+  navigator says so and lists what the page has.
+- **Opened by the person only.** The navigator opens and shuts by its button at the left of the top bar and by Command-\ (Ctrl
+  off a Mac), and by nothing else. It comes back as it was left, on every board (`localStorage['sl:nx-nav']`). What it lists is
+  read when it is first open on a board, not before.
+- **Counts say what they count.** A number of pages is said only where the server calls the map whole (`pages.whole`): "Hero ·
+  3 pages", "30 pages or more" at the cap. Otherwise "3 of the pages read", and a page type carries no count.
+- **A block, in place.** From the navigator, from Open on a block's frame of the site (and a double click on its name), from
+  "Open the … block" under a card's "more" at full size, from a block's link in the ask, and when act or ask names a block for
+  every page. The board that is up is taken down, the address gains `sl-component` (and `sl-at`) as a history entry, and the
+  block's board is drawn in this document. Back and Forward leave and come back. B and the toolbar's board place go back to
+  where one came from. The site's name in the address steps out to the site, in place. A modified click is the browser's: a
+  new tab. From a draft at full size, and on a prepared component page, it is a load.
+- **How far a block reaches is said before anything is asked.** In the top bar's state ("Reaches 3 pages"; "Reaches 2 of 4 page
+  types" where the map is not whole; "Not seen on a page yet"), and on a card that stands above the panel's list on a block's
+  board: the block's name, the same line, "A change made here changes this block on every page that has it. Nothing is written
+  to the site until you save, and saving asks first.", and "Details". Where it could not be read the card says so, with "Try
+  again".
+- **Details**, a face of the panel on a block's board (its button at the right of the top bar, Command-., the card's button): the
+  panel's title is the block, its subtitle "Details". Where it reaches. Where it lives: the block's code (its files as this page
+  loaded them, else Edge Delivery's convention, said as a convention; "kept in Stardust" for a block made here), its contract in
+  the design folder, the pages whose documents hold its content. Then what the Properties panel holds, a variant's row picking
+  it on the board. The Properties aside is not made. A card that opens takes the panel back.
+- **A request for the design system typed on a page** does not move the view. Its card asks: "This changes the design system,
+  for every page. Open the site to make it there?", with "Open the site" (and where it will go: "It goes into the draft …", or
+  "It starts a draft of the design system, named from your words.") and "Change this page only" (today's way: a comment of the
+  page). "Open the site" opens the site in place and sends the request there.
+- **An address never starts work.** A request in a block's address (`sl-ask`) is put in the ask, unsent, on a block's board and on
+  a new block's board. With the switch off it is sent, as today.
+
+How the press on "Open the site" is carried (`nxToSiteGo`): one object, made by the press, held in memory only. It is used once,
+and only if all of this holds once the site has been read: it is still that object; the board up is the one that press mounted;
+the site shows the draft the answer named, or is as found when it named none; the site was read; less than 30 seconds went by.
+Otherwise nothing is sent and the words are put in the ask. No address holds the words and nothing is stored, so a reload, a
+link, Back or a late answer finds nothing to send. Two presses make one request.
+
+The lines added to old functions (`packages/overlay/src/overlay.js`; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `canvasMount`, where the panels are made | `if (NEXT && nxNav(page)) { … } else` before today's three branches. `nxNav` makes the navigator on every board and answers true only on a block's board drawn in this document, where it stands in for `cvNav()` and `cvProps()` |
+| `canvasMount`, a new block's board handed a request by its address | `if (NEXT) { nxBlockHanded(ask); return; }` before the request is sent |
+| `canvasMount`, a block's board handed a request by its address | `if (NEXT) { nxBlockHanded(ask); return; }` before the request is sent |
+| `bdBar`, last statement | `if (NEXT) { const r = nxSeam('bdBar', bar); if (r !== undefined) return r; }` (a new seam name: the bar was drawn and wired; a part answers nothing, so every part runs) |
+| the listener of Command-\ | `if (NEXT && nxNavKey(e)) return;` as its first statement |
+| the root's listener for a link to a block's board (`[data-cmpl]`) | `if (NEXT && nxBlockLink(a, e)) return;` before `cvOpenTab` |
+| where the ask's chip of a block gets its link | its title, `NEXT ?` “Open the … block: every variant of it on the site” `:` today's words (a new tab) |
+| `bdTools`, the Open tool's words | `: NEXT && n.sys && (n.kind === 'sblock' \|\| n.kind === 'ptype') ? nxOpenTip(n) : 'Open in a tab'` |
+| `nxBarBoard` (the toolbar's board place) | `if (nxBlockLeave()) return;` after the site's line |
+| `nxBoardDown` (out and in), a board that is no page's | `if (!CV.system && nxBlockLeave()) return true;` before today's link back |
+
+Shared code changed in place: `shotOf`'s list of what a frame's picture hides gains `.nx-nav, .nx-site-menu` (with the switch off
+no such piece exists).
+
+Changed in "next: the site as found", as its notes asked: `nxSiteMount` takes a block's board down in place (`nxBlockAway`) where
+it loaded the site's address; its part on `pop` passes on an address that names a block; the site's menu's button is the
+navigator's head, so its parts on `where:switch` and `where:wire` and the five rules of the button in the top bar are gone.
+
+Added with `nxOn`: `bdBar` (the two panel buttons), `drawn` (three parts: the navigator, the block's card and Details, the row
+under a card's "more"), `bdAct` (Open on a block's frame of the site), `slKeys` (B on a block's board), `pop`, `where` (the
+address and the state on a block's board), `xrAct` (a request for the design system at full size; a block named for every page
+and a new block, in place), `askSend` (while the question waits), `move:view` (just ask's move "show the site": the site as
+found, in place; it starts no draft and sends nothing).
+
+Seams of this piece's own, for the pieces after it. Each is a call: the first part that answers gives it.
+
+- `nav:progress`, given nothing: `{ unsaved: a number, partial }` from what a piece has read already. With no part the navigator
+  asks `site/progress` itself.
+- `nav:progress:open`, given nothing: the press on "In progress" (turn the switch). With no part the row is words, not a button.
+- `nav:signals`, given nothing: the sources, `[{ label, word }]`. With no part there is no "Signals" list.
+- `nav:signals:open`, given the row's place in that list: the press on a source.
+
+The section "next: the navigator and a block in place" holds: `NX.nav` (through `nxNv`); `nxNav`, `nxNavSet`, `nxNavKey`,
+`nxNavBar`; `nxNavSiteRead`, `nxNavLoad`, `nxNavReload`, `nxNavFd`, `nxNavPages`, `nxNavProgress`, `nxNavFind`; `nxNavBlocks`,
+`nxNavGroups`, `nxNavHeadHtml`, `nxNavListHtml`, `nxNavPageRow`, `nxNavDraw`; `nxNavClick`, `nxNavSite`, `nxNavGroup`,
+`nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
+`nxBlockMount`, `nxBlockOpen`, `nxBlockSend`, `nxBlockHanded`, `nxBlockLink`, `nxOpenTip`; `nxBlockReach`, `nxBlockLives`,
+`nxBlockSay`, `nxBlockAgain`, `nxBlockCardDraw`; `nxDetails`, `nxDetailsHtml`, `nxDetailsSync`, `nxDetailsClick`; `nxToSite`,
+`nxToSiteAsk`, `nxToSiteGo`; `nxNavWords`. Its rules: the block's card and Details in `NX_CSS`; the navigator in `NX_PAGE_CSS`,
+with step 0's properties, so the light theme follows.
+
+For tests: `window.__slNext.nav()` answers null where no board with a navigator is up, else `{ open, board, head: { name, state,
+menu, way }, groups: [{ key, title, count, said, again }], rows: [{ group, kind, v, label, count, lit, dim, href }], lit, said,
+q, finding, loaded, loading, whole }`. `window.__slNext.block()` answers null off a block's board, else `{ id, up, fresh, from,
+pushed, reach, card, details, carry }`. `where()` answers the site's name, Blocks and the block on a block's board.
+
+Tests: `test/smoke/next.d/09c-navigator-block.mjs`, twelve steps on the made-up Edge Delivery site of the smoke's server, with a
+server of its own: the navigator on the site; the field, the server's words as text, a read that fails; a block in place with
+Back, Forward and B; Open on a block's frame; another block, Command-click, the card, Details (the twins of the first smoke's
+steps on a block's board); the light theme; the navigator on a page's board; a design-system request and the press that carries
+it; what does not send it (a late answer after Back, a second press, a draft that is gone); a block named for every page and a
+request in a block's address; a map that is not whole and a reach that could not be read; a host that is not Edge Delivery; the
+switch off and a phone. Two files of other pieces follow: `09b-site.mjs` opens the site's menu behind the navigator's head, and
+`05a-where.mjs` holds the new address of a block's board.
 
 ### the site's signals (`next-09d-site-signals`)
 
