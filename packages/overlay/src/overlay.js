@@ -7537,7 +7537,8 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-fold-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     :host([data-ui="next"]) .nx-card.folded:hover .nx-fold-name{color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-fold-count{flex:none;color:var(--nx-ink-3)}
-    :host([data-ui="next"]) .nx-fold-line{display:flex;align-items:center;gap:7px;min-height:21px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-fold-line{min-height:21px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-fold-line .nx-spin{margin-right:7px;vertical-align:-1px}
     :host([data-ui="next"]) .nx-fold-line:empty{display:none}
     :host([data-ui="next"]) .nx-fold-line b{font-weight:600}
     :host([data-ui="next"]) .nx-card.open{padding:9px 8px 11px 12px;border-radius:12px;border:1px solid var(--nx-signal-edge)}
