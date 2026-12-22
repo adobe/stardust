@@ -7556,8 +7556,9 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-fold-line b{font-weight:600}
     :host([data-ui="next"]) .nx-card.open{padding:9px 8px 11px 12px;border-radius:12px;border:1px solid var(--nx-signal-edge)}
     /* its head, 26 px: the twin, then Show, Compare, Undo */
-    :host([data-ui="next"]) .nx-card-head{display:flex;align-items:center;gap:2px;min-height:26px;margin-bottom:4px}
+    :host([data-ui="next"]) .nx-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-height:26px;margin-bottom:4px}
     :host([data-ui="next"]) .nx-twins{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+    :host([data-ui="next"]) .nx-card-acts{position:relative;display:flex;align-items:center;gap:2px;margin-left:auto}
     :host([data-ui="next"]) .nx-card-more{display:contents}
     /* a button: 28 px high, 8 px rounded, quiet (words only) unless it is the one filled button of its card; in a head 24 px */
     :host([data-ui="next"]) .nx-btn{all:unset;box-sizing:border-box;flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 12px;border-radius:8px;color:var(--nx-ink-2);font:600 12px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;cursor:pointer}
@@ -7667,15 +7668,19 @@ ${FD_CSS}
     /* a folded card says what waits for the person after its name */
     :host([data-ui="next"]) .nx-fold-word{color:var(--nx-ink-2);white-space:pre}
     /* the card's head: "more" and its two rows; a card of the overlay's own has a cross there */
-    :host([data-ui="next"]) .nx-card-head{position:relative}
     :host([data-ui="next"]) .nx-panel .nx-ic:is(.nx-more,.nx-card-x){width:24px;height:24px;border-radius:7px}
     :host([data-ui="next"]) .nx-panel .nx-ic:is(.nx-more,.nx-card-x) svg{width:14px;height:14px}
-    :host([data-ui="next"]) .nx-menu{position:absolute;top:27px;right:0;z-index:1;display:flex;flex-direction:column;min-width:150px;box-sizing:border-box;padding:4px;border-radius:9px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow)}
+    :host([data-ui="next"]) .nx-menu{position:absolute;top:calc(100% + 3px);right:0;z-index:1;display:flex;flex-direction:column;min-width:150px;box-sizing:border-box;padding:4px;border-radius:9px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow)}
     :host([data-ui="next"]) .nx-menu>button{all:unset;box-sizing:border-box;height:28px;padding:0 9px;border-radius:6px;font-size:13px;line-height:28px;white-space:nowrap;cursor:pointer}
     :host([data-ui="next"]) .nx-menu>button:hover{background:var(--nx-hover)}
     :host([data-ui="next"]) .nx-menu>button[disabled]{opacity:.45;cursor:default;background:none}
     /* Delete asks first, in the card: a row under the head; its Delete is outlined, never the filled button */
-    :host([data-ui="next"]) .nx-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:4px 2px;margin:0 4px 8px 0;padding:4px 0 8px;border-bottom:1px solid var(--nx-line);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-confirm{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 4px;margin:0 4px 8px 0;padding:4px 0 9px;border-bottom:1px solid var(--nx-line);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-confirm>span{flex:1 1 100%}
+    /* the first thing under the head needs no hairline over it */
+    :host([data-ui="next"]) .nx-card-head+.nx-need,:host([data-ui="next"]) .nx-confirm+.nx-need{margin-top:4px;padding-top:0;border-top:0}
+    :host([data-ui="next"]) .nx-day-row .nx-fold-name{flex:0 1 auto}
+    :host([data-ui="next"]) .nx-day-row .nx-fold-count{flex:0 4 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     :host([data-ui="next"]) .nx-btn.line{box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
     /* a result the card was told, and the small line it was told under the sliders or under a finding */
     :host([data-ui="next"]) .nx-told{margin-top:2px}
@@ -8876,7 +8881,7 @@ ${FD_CSS}
   function nxQuestionHtml(t, Q, filled) {
     const opt = (o, i) => `<button type="button" class="nx-q-opt${i === 0 ? ' likely' : ''}" data-nx="opt" data-o="${esc(o.id)}"><i class="nx-q-key">${i + 1}</i><span class="nx-q-t"><b>${esc(o.title)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span></button>`;
     const words = Q.words ? `<div class="nx-q-req"><div class="nx-req">${esc(Q.words)}</div></div>` : '';
-    const foot = `<div class="nx-need-acts"><span class="nx-q-or">Or say it below</span><span class="nx-sp"></span><button type="button" class="nx-btn" data-nx="skip">Skip</button><button type="button" class="nx-btn${filled ? ' fill' : ''}" data-nx="goon">Go on</button></div>`;
+    const foot = `<div class="nx-need-acts"><span class="nx-q-or">${t.own === 'taste' ? '' : 'Or say it below'}</span><span class="nx-sp"></span><button type="button" class="nx-btn" data-nx="skip">Skip</button><button type="button" class="nx-btn${filled ? ' fill' : ''}" data-nx="goon">Go on</button></div>`;
     return `<div class="nx-q" role="group" aria-label="Stardust asks">${words}<p class="nx-q-says">${esc(Q.q.says)}</p><div class="nx-q-opts">${(Q.q.options || []).map(opt).join('')}</div>${foot}</div>`;
   }
   // A failure in its card: what happened, why, what it means for the page; "Change the words" and "Send again" where there are
@@ -9061,9 +9066,10 @@ ${FD_CSS}
     const more = t.own
       ? `<button type="button" class="nx-ic nx-card-x" data-nx="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>`
       : `<button type="button" class="nx-ic nx-more${opened ? ' on' : ''}" data-nx="more" aria-label="More" aria-haspopup="menu" aria-expanded="${opened}">${bdSvg('more')}</button>${menu}`;
-    const head = `<div class="nx-card-head"><span class="nx-twins">${twins}</span><span class="nx-sp"></span><button type="button" class="nx-btn sm nx-show" data-nx="show" hidden>Show</button>${cmpB}${undoB}<span class="nx-card-more">${more}</span></div>`;
+    // (the buttons are one group: it goes under the twin, to the right, when the two do not fit in one line; a tag is never cut for them)
+    const head = `<div class="nx-card-head"><span class="nx-twins">${twins}</span><span class="nx-card-acts"><button type="button" class="nx-btn sm nx-show" data-nx="show" hidden>Show</button>${cmpB}${undoB}<span class="nx-card-more">${more}</span></span></div>`;
     // Delete asks first, in the card
-    const sure = NX.confirm === t.id ? `<div class="nx-confirm" role="group" aria-label="Delete"><span>${t.entries.some((e) => e.proposal) ? 'Delete these requests and their changes?' : 'Delete this card?'}</span><span class="nx-sp"></span><button type="button" class="nx-btn sm" data-nx="cancel">Cancel</button><button type="button" class="nx-btn sm line" data-nx="yes">Delete</button></div>` : '';
+    const sure = NX.confirm === t.id ? `<div class="nx-confirm" role="group" aria-label="Delete"><span>${t.entries.some((e) => e.proposal) ? 'Delete these requests and their changes?' : 'Delete this card?'}</span><button type="button" class="nx-btn sm" data-nx="cancel">Cancel</button><button type="button" class="nx-btn sm line" data-nx="yes">Delete</button></div>` : '';
     const row = w || live ? `<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(w ? nxLiveWords(t) : live)}</span></div>` : '';
     const sliders = nxSliders(t, A);
     const at = nxSaidAt(t, !!sliders);
@@ -9466,7 +9472,7 @@ ${FD_CSS}
       const mark = r.n ? `<i class="nx-n quiet">${r.n}</i>` : `<span class="nx-tag-ic">${nxPart(r.t).icon}</span>`;
       const back = r.done ? '<button type="button" class="nx-btn sm" data-nx="back">Bring back</button>' : '';
       const role = r.done ? '' : ' role="button" tabindex="0"';
-      return `<div class="nx-day-row${r.done ? ' done' : ''}" data-t="${esc(r.t.id)}"${role}><div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(r.name)}</span><span class="nx-fold-count">${esc(r.done ? `Done with · ${r.count}` : r.count)}</span><span class="nx-sp"></span>${back}</div><p class="nx-fold-line">${r.line}</p></div>`;
+      return `<div class="nx-day-row${r.done ? ' done' : ''}" data-t="${esc(r.t.id)}"${role}><div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(r.name)}</span><span class="nx-fold-count">${esc(r.count)}</span><span class="nx-sp"></span>${back}</div><p class="nx-fold-line">${r.line}</p></div>`;
     };
     return groups.map((g) => `<p class="nx-day-h">${esc(g.day)}</p>${g.rows.map(row).join('')}`).join('');
   }
