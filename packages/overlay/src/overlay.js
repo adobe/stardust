@@ -11667,6 +11667,8 @@ ${FD_CSS}
     } else if (name === 'board') nxBarBoard();
     else if (name === 'point') setCm('select', true);
     else if (name === 'use') setCm('select', false);
+    /* (next-07c-signals-boards: on a page's board and on a block's the place turns the signals on and off, where one stands) */
+    else if (name === 'used' && nxSgbReach()) nxSigToggle('toolbar');
     else if (name === 'used') nxBarUsed('toolbar');
     else if (name === 'width') {
       if (mine) closeMenu();
@@ -11701,11 +11703,15 @@ ${FD_CSS}
     }
     nxStepOut();
   }
-  // "As it is used": the signals, where one stands (next-07b-signals, the section "next: the signals"; on a board
-  // next-07c-signals-boards, "next: the signals on boards"). They turn on and off in place: at full size, on a page's board and
-  // on a block's. Nothing on a board that has none (the design system's, the list of blocks): the place says why
+  // "As it is used": the signals, where one stands (next-07b-signals, the section "next: the signals"). At full size they turn
+  // on and off in place. On a page's board today's Usage data tool still answers (the signals on boards are a later piece);
+  // nothing on a block's or the design system's board
   function nxBarUsed(from) {
-    if (nxBarUsedWhy()) return;
+    if (CV.on && !CV.page) return;
+    if (CV.on) {
+      usageBtn(from);
+      return;
+    }
     nxSigToggle(from);
   }
   // Width: next-03b-width's menu. (That menu, asked for while any menu is open, closes it and stops there: another place's menu
@@ -11728,11 +11734,14 @@ ${FD_CSS}
     return undefined;
   }
   if (NEXT) nxOn('slKeys', (k) => nxKey(k));
-  // why "as it is used" cannot work here ('' when it can): the design system's board and the list of blocks have no view of it
-  // yet. At full size, on a page's board and on a block's it always can: the signals have four sources, and usage data is one
-  // of them (a page with none says so in the panel)
+  // why "as it is used" cannot work here ('' when it can): a block's or the design system's board has no view of it yet. At
+  // full size it always can: the signals have four sources, and usage data is one of them (a page with none says so in the panel)
   function nxBarUsedWhy() {
-    return nxSgbReach() === null ? 'This board has no view of its use yet' : '';
+    if (CV.page) return '';
+    /* (next-07c-signals-boards: a block's board has its signals) */
+    if (nxSgbReach() === 'block') return '';
+    if (CV.on) return 'This board has no view of its use yet';
+    return '';
   }
   // why the board cannot be opened from here ('' when it can): the page's board is switched off on this server (today's menu
   // leaves its row out there). On a board the place is the way back, whatever is switched off
@@ -11784,7 +11793,7 @@ ${FD_CSS}
     lit('point', S.select);
     lit('use', !S.select);
     off('used', nxBarUsedWhy());
-    lit('used', !!NX.sig?.on);
+    lit('used', !!NX.sig?.on || (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')));
     off('width', nxBarWidthWhy());
     lit('width', !!NX.width?.w);
     lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
