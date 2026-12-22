@@ -590,10 +590,13 @@ try {
   });
 
   await step('the gate closes Ask, toast and tour, disables shortcuts and hides the person', { kind: 'addon' }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); await x.$(ASK).waitFor({ timeout: 3000 });
-    await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$('.tour').waitFor({ timeout: 3000 });
+    // (E2E_UI=next: the tour never starts there. The first-time card stands in its place, started as a start would once its wait is over,
+    // before the cursor goes to the ask: it does not come while the cursor is in a field of Stardust's)
+    await settle(x); if (NEXT) { await x.page.evaluate(() => window.__slNext.first.show()); await x.$('.nx-first').waitFor({ timeout: 3000 }); }
+    await x.page.keyboard.press('Meta+K'); await x.$(ASK).waitFor({ timeout: 3000 });
+    await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$(NEXT ? '.nx-first' : '.tour').waitFor({ timeout: 3000 });
     await focusFail(x); await gate(x);
-    if (await x.$(`${ASK}, ${ASK_AT_PART}, .xchip, .toastwrap .toast, .tour`).filter({ visible: true }).count()) fail('an outside layer stayed visible');
+    if (await x.$(`${ASK}, ${ASK_AT_PART}, .xchip, .toastwrap .toast, .tour, .nx-first`).filter({ visible: true }).count()) fail('an outside layer stayed visible');
     if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person stayed visible');
     for (const key of ['Meta+K', 'Control+K']) await x.page.keyboard.press(key);
     if (await x.$(ASK).count()) fail('a shortcut opened Ask behind the gate');

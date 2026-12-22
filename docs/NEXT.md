@@ -331,11 +331,149 @@ Not built yet.
 
 ### the first-time card (`next-03c-first-time`)
 
-Not built yet.
+One card in place of the first-run tour and of the first-use line: the first time Stardust opens for a person, once. It comes by
+itself 1.4 s after a start, as the tour did, and is the only thing that does. It never comes in an automated browser, on a phone, on
+a board, in a wall's tile, in Save mode, behind the sign-in gate, while a menu, the references or a card is docked on the toolbar,
+while a question of Stardust's or a run's card is shown, or once the person is at work (a part chosen, the cursor in a field of
+Stardust's). It stands above the ask when the ask is above the
+toolbar, else above the toolbar, 12 px above and centred. It goes at the first thing the person does (Start, Escape, a press outside
+it, a single key of Stardust's, a key in the ask, Enter or Space on a button of Stardust's) and is marked seen then. Tab is not such
+a key: it is how Start is reached from the keyboard. The mark: `localStorage['sl:first']` on the site, and with the
+extension its flag `firstSeen` for every site. Taken away by what is not the person's doing (the gate, a card coming to the toolbar,
+a question of Stardust's or a run's card coming, the toolbar switched off by a redesign run's split) it is not marked and comes at
+the next start. Where there is no extension and no name yet it has one field, “Your first name”; a
+name given is kept as today's form keeps it, with its toast; left empty, the person is “You”. The field takes the cursor only
+when nothing of the page has it.
+
+The lines added to old functions (plain form: only this piece enters them):
+
+| Where | The line |
+|---|---|
+| `tourStart`, first statement | `if (NEXT) return;` (the tour never starts with the switch on, from anywhere) |
+| `maybeTour`, first statement | `if (NEXT) return nxFirst();` (each start, once the sign-in is done) |
+| `askName`, first statement | `if (NEXT) return Promise.resolve('');` (boot does not wait for a name: the card asks it) |
+| `firstUse`, after `setCm('select', true);` | `if (NEXT) return;` (pointing is turned on as today, and the first-use line is not drawn). The toolbar's piece moves this to the first statement with its own rule for pointing at a start |
+
+The parts, all three passing the call on:
+
+| Seam | The part |
+|---|---|
+| `slKeys` | `nxFirstKeys`: the card goes, marked, and the key does what it does. **This one part stands first in the list, on purpose**, against rule 1 above: it is put there with `NXS.slKeys.unshift(…)`, not with `nxOn`. The key cannot be heard by a listener (today's stops the event at once), and a part in file order would stand behind every piece whose part takes these keys. It always passes the call on, so standing first changes nothing for the others, and no piece has to remember the card |
+| `startCard` | with `nxOn`: a card coming to the toolbar takes the first-time card away, not marked (the sign-in gate's card comes this way too) |
+| `drawn` | with `nxOn`: the card never stays over the gate or a toolbar that was switched off (not marked), nor while Stardust is hidden, Save mode is on or a board is up (marked) |
+
+The section “next: the first-time card” holds `NX.first`; `nxFirst`, `nxFirstCome`, `nxFirstMay`; `nxFirstSeen`, `nxFirstMark`;
+`nxFirstShow`, `nxFirstPlace`, `nxFirstName`, `nxFirstAway(done, by)`; `nxFirstKey`, `nxFirstPress` (the window's two listeners,
+there only while the card is shown); `nxFirstKeys` and the two other parts; `window.__slNext.first`. Its rules are under “next: the first-time card” in
+`NX_CSS`, with one rule that takes “Take the tour” out of today's menu while the switch is on. No stub is replaced. Tracked: `first`
+with `step` (`shown`, `start` or `away`) and `by` (how it went).
+
+The extension: the background answers one more message of the bridge, `{ first: 'get' | 'done' }` with `{ seen }` (`'done'` sets
+`firstSeen` in `chrome.storage.local`), beside the tour's. No new permission. An extension that does not know the message answers an
+error, and the overlay goes by the site's own mark.
+
+For tests, `window.__slNext.first`: `on` (the card is shown); `show()` (what a start does once its wait is over, without the check
+for an automated browser: a promise of whether the card came, so `false` once it was seen, on a board, or while Stardust is hidden);
+`away()` (taken away, not marked); `keysFirst` (its part is the first of the parts on the single keys).
+`test/smoke/next.d/03c-first-time.mjs` holds its rules: its words and its place, once, what takes it away and what marks it, Tab
+reaching Start, Enter on a button taking the card away before a menu opens, a single key taking it away when another part takes
+the key, a question taking its place, Escape closing it alone, the name's field, the tour and the first-use line kept away with the switch on,
+and both of them and the toolbar's name form as today with the switch off. In `test/smoke/forwarded.mjs` the step “the gate closes
+Ask, toast and tour …” starts the first-time card where it started the tour when it runs with `E2E_UI=next`, and reads that the
+gate takes it away.
+
+Until the pieces around it land: the first row reads “Say what you want in your own words, above the toolbar” (just ask gives it its
+full words: “in your own words: Stardust finds the place, shows it, and does it”); the card stands over today's toolbar, and follows
+`bar` to the new one.
 
 ### the undo line (`next-04c-undo-line`)
 
-Not built yet.
+One line of undo for the page. Every step is on it, whatever made it: a change by request, a slider, a handle, words typed in place,
+a dropped picture, the person's own switch on a change, a version opened. ⌘Z takes the last step back, on whichever part, and says
+what and where; ⇧⌘Z puts it back; a card's Undo takes back its own part's last step and leaves the other parts as they are. The
+line orders. What existed keeps doing the work: a gesture is taken back by its comment's own stack (`tnUndo`), a change by its
+switch (`setShown`), a version by opening the one that was open before (`applyView`). Nothing of the line is stored.
+
+**The section** `next: the undo line` holds:
+
+- The state: `NX.line` (the steps, in time order), `NX.redo` (the steps taken back), `NX.lineMarks` (the saved versions),
+  `NX.lineKnown` (the changes the line has seen, each on or off).
+- A step: `{ id, at, kind, tid, tag, say, undo, redo }`. `kind` is `change`, `hand`, `shown` or `version`; `tid` the card's thread
+  (none for a version); `tag` the part's name; `say` what the step did in a few words.
+- `nxStep(step)`: a new step joins the line. It empties the redo side of the line and of every comment's stack.
+- `nxHandStep(t, sc)`: a gesture ended. Its step holds the group that `tnScrubOff` just put on the comment's stack. It writes `by`
+  on the gesture's sliders: `page` for a handle, words typed in place and a dropped picture, `card` otherwise.
+- `nxLineAdopt()`: every other change is adopted, not announced. At each draw the changes of this page's comments are read. One
+  that is on and that the line does not know becomes a `change` step, at its entry's time: a reply's answer, a repair after a
+  check, a change an add-on brings, and each change that is on after a reload, in the order they were made. One the line knows
+  that the person switched off or on becomes a `shown` step. Not a step: what a running request, a running gesture or an opening
+  version switches; a change that a new one took the place of; a change that is off the page for a moment while it is checked; a
+  change by hand whose sliders are all back at their start; a block or a look made on a board.
+- A change that took the place of earlier ones (`proposal.replaces`): its step keeps their ids. Taken back, it goes off and they
+  come back on in one call, tuning included; put back, they go off again. The gestures made on the earlier ones leave the line
+  and their comment's stack when the new change lands (`nxLineRetire`).
+- `nxStepOk(step, back)`: a step is checked before it runs. A gesture's group must be on top of its comment's stack and its sliders
+  still there; a change must exist and stand as the step left it; a version's step must stand on the version it opened. A step that
+  fails leaves the line (`nxLineDrop`; a gesture's step takes its comment's other gestures and its stack with it) and the one before
+  it is tried.
+- `nxUndo()`, `nxRedo()`, `nxUndoCard(t)`: declared among the stubs, where they stood. Each answers a promise of `true` when the
+  page followed, whatever the server then answered, and of `false` when there was nothing to move or the page did not follow.
+  They run one at a time, in the order asked (`nxLineQueue`): a step that waits for the server ends before the next is chosen.
+  The server is given 4 seconds to hear a step (`nxLineHeard`): a post that stalls does not hold the steps after it, and one that
+  fails does not undo what the page did (as with today's Show switch, a reload then shows what the server holds).
+- A step that passed its check and still did not move the page (`nxLineStays`): a version that could not be opened stays where
+  it was, on the line or on the redo side, and the line says “Could not open “…”: nothing was taken back”; the same key tries
+  again. Any other step leaves the line.
+- `nxLineView(from, to)`: a version was opened. One `version` step, whatever it switched. `from` is what taking it back opens: the
+  Unsaved entry when the work in progress was kept as one. `nxLineMark(view)`: a version was saved; a mark after the last step.
+  Undo never takes a mark back.
+- `nxLineSay(step, back)`: the words for the toolbar's line through `nxBarSay`, the part named first: “↶ Taken back: Heading size, to
+  32 px · ⇧⌘Z redoes”, “↷ Put back: Heading size, to 36 px · ⌘Z takes it back”; with nothing to move, “Nothing to take back on this
+  page” and “Nothing to put back on this page”. The part pulses once (`.nx-line-pulse`, under `next: the undo line` in `NX_CSS`), and
+  its card opens when the panel is open (`NX.panel.open`, the card's piece).
+- `nxUndoKey(e)`: which keys are the line's. Not in a field where words are typed (the browser's own undo stays there); a slider's
+  own field and an empty ask are the line's, as today (`inTuner`). Not while the overlay is hidden. The key is taken from the page
+  (`preventDefault`, `stopPropagation`) only when the line has a step to move or a gesture is running; with nothing to move it
+  stays the page's, as today, and the line only says that there is nothing.
+- `nxHandStep` keeps what fails in it to itself: it stands before the gesture's saves are scheduled, so the gesture is kept
+  whatever happens to its step.
+- `nxLineRekey(old, id)`: a comment that got another id keeps its steps and its stack (for the piece that saves a draft that
+  already holds a set).
+- `nxLineTag(t)` names the part with the card's own name (`nxName`) once the card's piece is here, and with the part's role until then.
+
+**Parts added to the seam list** (`nxOn`):
+
+| Seam | What the part does |
+|---|---|
+| `drawn` | `nxLineAdopt()`; returns nothing |
+| `applyView` | notes what is on the page and which version is open, so that nothing is adopted while the version opens; passes the call on |
+| `keydown` (new, below) | answers only for a ⌘Z or ⇧⌘Z it took (`nxUndoKey`); every other key, and one it left alone, goes on to the parts after it and to today's code |
+| `applyView:opened` (new, below; an event) | `nxLineView(from, to)` |
+| `saveVersion:saved` (new, below; an event) | `nxLineMark(view)` |
+
+**Lines added to old functions:**
+
+| Function | The line | Where |
+|---|---|---|
+| the capture `keydown` listener that holds today's two undo branches | `if (NEXT) { const r = nxSeam('keydown', e); if (r !== undefined) return r; }` | after its guard for a signed-out page and for words being typed in place, before both branches. Named, since other pieces enter this listener for other keys. The first part that answers ends it. With the switch on the two branches see only a ⌘Z the line left alone, and find nothing to take back: the comments' stacks hold what the line holds |
+| `tnScrubOff` | `if (NEXT) nxHandStep(t, sc);` | right after the gesture joins the comment's stack, before the saves are scheduled and before `render()` |
+| `applyView` | `if (NEXT) nxEach('applyView:opened', prev?.id \|\| null, v ? v.id : null);` | at its end, once the version is shown, before the last `render()`. An event: every part runs. A part that takes the `applyView` call at its start must call it too |
+| `saveVersion` | `if (NEXT) nxEach('saveVersion:saved', r.view);` | after the save is kept in `S.views`, before `render()`. An event: every part runs |
+
+**The stubs replaced:** `nxUndo()`, `nxRedo()`, `nxUndoCard(t)`. They answer a promise where the stubs answered `true` or `false`.
+
+**`window.__slNext`:** `line()` answers `{ steps: [{ id, kind, tid, tag, say }], redo, marks: [{ view, say, after }], said }`:
+the steps, the count of steps that can be put back, the marks, and the words the line said last. `undoCard(tid)` is a card's Undo,
+for tests.
+
+**Tracked:** `undo`, with `{ kind, back, card }`, each time a step is taken back or put back.
+
+**Tests:** `test/smoke/next.d/04c-undo-line.mjs`, eight steps on pages of its own (`/line`, `/line-b` … in `test/smoke/server.mjs`;
+the fake model gains a change that names another as the one it takes the place of): one undo across four kinds; a card's Undo;
+a change that took the place of another, taken back; the switch, a version saved and a version opened (the two events heard by
+every part, a version that cannot be opened); after a reload; words said as typed, a server that stalls or fails, a step that
+fails as it is made; which keys the line takes, and that a key with nothing to take back stays the page's; and, with the switch
+off, the keys as they are today. The loader takes a file named with its piece's letter.
 
 ### by hand (`next-04d-by-hand`)
 
