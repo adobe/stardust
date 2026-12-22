@@ -18,7 +18,7 @@
 import { pageFor, profilesOf } from './registry.mjs';
 import { buildComments, audienceLine } from './analyse.mjs';
 import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, tunerList, suggestFor } from './llm.mjs';
-import { id as mkId, words, pct, suggestions } from './text.mjs';
+import { id as mkId, words, pct, suggestions, sentences } from './text.mjs';
 import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
 import { stable, stableSystem } from './cache.mjs';
@@ -42,6 +42,8 @@ import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, inten
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
 import { pageIndexOf, partsOf, partOf } from './place.mjs';
 import { locatePart } from './part.mjs';
+import { answerPacks, answerFor } from './answer.mjs';
+import { guideSections, guideSection } from './guide.mjs';
 import { BLOCK_PAGES, livePaths, blockRead, pathOfView, readHours, windowOf, windowDays } from './block-evidence.mjs';
 import * as optelClient from './vendor/optel-client.js';
 import { replaySnippet } from './site-write.mjs';
@@ -1770,6 +1772,12 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     try { const got = await Promise.race([suggestFor(ctx, { part: clip(body.part, 200), html: typeof body.html === 'string' ? body.html : '', page: page.name }), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the suggestions took too long')), Number(ctx.env?.SL_SUGGEST_MS) || 8000); })]);
       noteLlm(ctx, got.done, modelFor(ctx, 'stardust.suggest').effort); console.log(`[suggest] ${pid} ${got.done.model || ''} ${Math.round(performance.now() - t0)} ms · ${got.suggest.join(' · ')}`); return ok({ suggest: got.suggest }); }
     catch (er) { console.error('[suggest]', pid, er?.message || er); return ok({ suggest: [] }); } finally { clearTimeout(timer); } }
+  // Answers (answer.mjs, docs/AGENT.md "Answers"): a question asked of Stardust, answered in a thread of its own kind with what the answer
+  // rests on. A stream, as a reply is: the thread at once, a line for each thing read, the answer's entry. Nothing on the page changes.
+  if (route === 'answer') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return busy(ctx, pid, null, 'stardust', await answer(ctx, page, { ...body, board }, url)); }
+  // the guide (guide.mjs): its sections' ids and headings, or one section's text for "Show me" on an answer that rests on it. No model.
+  if (route === 'guide') { const id = String(body.id || query.id || '').replace(/^g:/, ''); if (!id) return ok({ sections: guideSections().map((x) => ({ id: `g:${x.id}`, title: x.title })) });
+    const sec = /^[a-z][a-z0-9-]{0,39}$/.test(id) ? guideSection(id) : null; return sec ? ok({ section: { id: `g:${sec.id}`, title: sec.title, text: sec.text } }) : err('The guide has no such section.', 404); }
   if (route === 'reply') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return remembered(ctx, page, url, body.threadId, await busy(ctx, pid, body.threadId, body.refs?.length ? 'stardust' : body.agent, await reply(ctx, page, { ...body, board })), { canvas: canvasOf(body) }); }
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
@@ -2079,7 +2087,7 @@ function withScreen(text, screen) {
 // A designer's reply in a thread → streamed events, then a {type:'result'} with the stored entries.
 // an answer still being written is marked on its thread (the servers write it to the end even if the page goes away), so a page
 // reloaded meanwhile shows it coming and picks it up when it lands
-async function busy(ctx, pid, threadId, agent, r) { if (!r?.stream) return r;
+async function busy(ctx, pid, threadId, agent, r) { if (!r?.stream) return r; threadId = threadId || r.threadId; // (a route that makes its thread says which)
   const mark = async (on) => { const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === threadId); if (!t || (!on && !t.busy)) return;
     if (on) t.busy = { at: now(), agent: ['optel', 'stardust'].includes(agent) ? agent : null }; else delete t.busy; await saveThreads(ctx, pid, threads); };
   await mark(true); return { stream: (async function* () { try { yield* r.stream; } finally { await mark(false).catch(() => {}); } })() }; }
@@ -2103,6 +2111,51 @@ function remembered(ctx, page, url, threadId, r, { canvas = null } = {}) { if (!
       const made = canvasMade(fresh).map((c) => { const pl = planOfC(c); return { ...c, what: said(c.on)?.what || c.what, why: said(c.on)?.intent || '', status: 'made', ...(t.intent?.id ? { intent: t.intent.id } : {}), ...(pl?.kind ? { kind: pl.kind } : {}), ...(pl?.cites ? { cites: pl.cites } : {}), ...(pl?.choice ? { choice: true } : {}) }; });
       if (made.length) await keepRecord(ctx, page, url, { action: 'block', step: 'run', ...(t.intent?.id ? { intent: t.intent.id } : {}), scope: { block: canvas.block || made.find((c) => c.block)?.block }, ref: { thread: threadId }, changes: made }); } };
   return { ...r, job, stream: (async function* () { try { yield* r.stream; } finally { done(write().catch((e) => console.error('[memory]', threadId, e?.message || e))); } })() }; }
+
+// A question, answered (answer.mjs): in a thread of kind answer, kept with the page's threads (so it is in the list after a reload; it
+// has no change, so nothing counts or saves it). A follow-up goes on in the same thread (threadId). The answer's entry carries answer:
+// { about, first, facts, sources, show, shown?, general? }; its text is the whole answer in plain words, so an interface that knows
+// nothing of answers reads it as a comment on the page. A question that needs visitors' numbers goes where it goes in a comment: the
+// router picks the usage data, whose answer keeps its rule (the number first) and names the usage data as its source.
+const ANSWER_READ_MS = 4000;
+async function answer(ctx, page, body, url) { const pid = page.id; const text = clip(body.text, 2000).trim(); if (!text) return err('Ask a question: there are no words.');
+  if (!ctx.llm) return err('Answers are not enabled on this server (no model key).', 503);
+  const threads = await loadThreads(ctx, pid); let t = null;
+  if (body.threadId != null) { t = threads.find((x) => x.id === body.threadId && x.kind === 'answer'); if (!t) return err('no such answer', 404); }
+  const refs = Array.isArray(body.refs) ? body.refs.slice(0, 3).map(String) : []; const pk = refs.length ? await boardPack(ctx, body.board, refs) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  const listed = refs.length ? await boardList(ctx, body.board) : [];
+  const shown = (pk?.refs || []).map((r) => { const e = listed.find((x) => x.id === r.id) || r; return r.kind === 'file' ? { id: r.id, label: r.label, host: '', thumb: r.thumb || '', file: r.mime || 'file' } : { id: r.id, label: e.label, host: e.live?.host && !e.live.miss ? e.live.host : e.source.host, thumb: e.thumb }; });
+  if (!t) { t = { id: mkId('t'), sourceId: null, kind: 'answer', regionId: null, tensionId: null, selector: 'main', offset: null, label: 'A question', quiet: false, createdAt: now(), resolved: false, entries: [] }; threads.push(t); }
+  const before = [...t.entries]; t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}) }); await saveThreads(ctx, pid, threads);
+  return { threadId: t.id, stream: (async function* () { const t0 = performance.now();
+    yield { type: 'thread', thread: t };
+    try {
+      // visitors' numbers: the usage data answers, where the page has a key for it and the router says so
+      const src = pk ? null : await sourceOf(ctx, url, body.dataFrom).catch(() => null);
+      if (src && (await hasKey(ctx, url, src)) && (await whoAnswers(ctx, { text, thread: { entries: before } })) === 'optel') { yield { type: 'tool', label: 'Reading the usage data' }; t.about = 'site';
+        const more = (ev) => ({ answer: { about: 'site', first: '', facts: [], sources: [{ id: 'usage', title: ev.figure?.days ? `Usage data · ${ev.figure.days} days` : 'Usage data', kind: 'usage' }], show: null } });
+        let said = ''; for await (const ev of optelReply(ctx, page, { ...body, url }, t, threads, text, src, more)) { if (ev.type === 'result') said = ev.entry.text; yield ev; }
+        if (said) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: 'answer', says: clip(text, 600), answer: { id: 'site', title: clip(said, 160), output: 'answer' }, ref: { thread: t.id }, changes: [] });
+        return; }
+      // the two packs: the guide, and what is known of the site (each read once, none longer than a few seconds; what cannot be read is left out)
+      yield { type: 'tool', label: 'Reading the guide' }; yield { type: 'tool', label: 'Reading what is known about this site' };
+      const soon = (p, d) => { let timer; return Promise.race([Promise.resolve(p).catch(() => d), new Promise((res) => { timer = setTimeout(() => res(d), ANSWER_READ_MS); })]).finally(() => clearTimeout(timer)); };
+      const em = edsOf(url);
+      const [records, sm, map, ds, css] = await Promise.all([soon(siteRecords(ctx, page, url), []), soon(siteMemoryOf(ctx, url), { items: [], records: [] }), soon(em ? ctx.store.get(`blockusage2:${em.org}/${em.site}`) : null, null),
+        soon(em ? designOf(ctx, sourceFor(ctx, url, ctx.ghToken)) : null, null), soon(em ? siteCssFor(url, ctx.fetch || globalThis.fetch) : null, null)]);
+      const foundation = ds?.pack || css ? foundationOf({ pack: ds?.pack || null, texts: {}, site: css, inv: [] }) : null;
+      const packs = answerPacks({ text, records, shared: sm?.records || [], items: sm?.items || [], content: map?.content || [], pages: Number(map?.pages) || 0, foundation, threads, page: page.name });
+      const got = await answerFor(ctx, { text, thread: { entries: before }, packs, attached: pk?.content || [], cards: threads.map((x) => x.id) }); const { done, text: said, ...ans } = got;
+      noteLlm(ctx, done, modelFor(ctx, 'stardust.answer').effort); console.log(`[answer] ${pid} ${done.model || ''} ${Math.round(performance.now() - t0)} ms · about ${ans.about} · ${ans.sources.map((x) => x.id).join(', ') || 'no source'}${ans.show ? ` · shows ${ans.show.move}` : ''}`);
+      // the thread as it is now (a card opened or closed meanwhile is kept), then the answer's entry
+      const list = await loadThreads(ctx, pid); const ft = list.find((x) => x.id === t.id); if (!ft) { yield { type: 'error', message: 'The question was removed before its answer came.' }; return; }
+      const e = { id: mkId('e'), author: 'stardust', text: said, at: now(), answer: ans }; ft.entries.push(e); ft.about = ans.about; if (!ft.title && ans.first) ft.title = clip(ans.first.replace(/[.!?]+$/, ''), 60);
+      await saveThreads(ctx, pid, list); const { busy: _busy, ...asKept } = ft; // (the mark that an answer is being written is this request's own)
+      yield { type: 'result', entry: e, thread: asKept };
+      // a record of the question, as any question answered is one (records.mjs): the memory's view and a later answer read the same row
+      await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: 'answer', says: clip(text, 600), answer: { id: ans.about, title: clip(ans.first || said, 160), output: 'answer' }, ref: { thread: t.id }, changes: [] });
+    } catch (er) { console.error('[answer]', t.id, er?.message || er); yield { type: 'error', message: clip(er?.message || er, 300) }; } })() };
+}
 
 async function reply(ctx, page, body) {
   if (body.repair) return repairReply(ctx, page, body);
@@ -2133,9 +2186,6 @@ async function reply(ctx, page, body) {
   })() };
 }
 
-// at most n words, cut at the end of a sentence (a cut mid-sentence reads as broken); one long sentence is cut by words
-const sentences = (t, n) => { const parts = String(t).trim().split(/(?<=[.!?])\s+/); let out = '';
-  for (const p of parts) { const next = out ? `${out} ${p}` : p; if (next.trim().split(/\s+/).length > n) break; out = next; } return out.trim() || words(t, n); };
 // The reply in parts (the card's answer: a few bold words, the measured values, the note). The note of a page's change with no references is
 // held to the prompt's own 20 words, in whole sentences (one long sentence is cut by words); `over` is the count the model wrote, only when
 // the note was cut. Every other note keeps its cap: 45 words with references, 45 for what the engine makes besides (kind 'made': a look, a
@@ -2167,7 +2217,8 @@ export const chosenOf = (raw) => { if (!raw || typeof raw !== 'object' || raw.by
   const others = (Array.isArray(raw.others) ? raw.others : []).filter((o) => o && typeof o === 'object').map((o) => ({ label: say(o.label, 80), selectors: (Array.isArray(o.selectors) ? o.selectors : []).filter(sel).slice(0, 12).map((x) => x.trim()) })).filter((o) => o.label && o.selectors.length).slice(0, 3);
   return { by: 'words', words: say(raw.words, 120), others }; };
 // OpTel answers in the thread: its tools reach this page's read and the whole site's last 30 days.
-async function* optelReply(ctx, page, body, t, threads, text, src) {
+// (more: what the entry carries besides, for an answer asked through the route answer: its sources)
+async function* optelReply(ctx, page, body, t, threads, text, src, more = null) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
   const here = r ? { device, summary: r.summary, facts: { views: r.facts.estViews, deviceShare: r.facts.deviceShare, sampled: r.facts.bundles, days: r.facts.days, channels: r.facts.channels, bounce: r.facts.bounce, cookieBannerShown: r.facts.consentShown },
     sections: (r.sections || []).map((x) => ({ n: x.n, heading: x.heading, block: x.block, reach: x.reach, clicks: x.clicks, form: x.form })),
@@ -2177,7 +2228,7 @@ async function* optelReply(ctx, page, body, t, threads, text, src) {
   try {
     for await (const ev of optelAgent(ctx, { url: body.url, given: !!src.given, domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
       if (ev.type !== 'answer') { yield ev; continue; }
-      const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, ...(ev.figure ? { figure: ev.figure } : {}), ...(ev.shares ? { shares: ev.shares } : {}), at: now() }; // (figure, shares: the answer's pictures, agents.mjs)
+      const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, ...(ev.figure ? { figure: ev.figure } : {}), ...(ev.shares ? { shares: ev.shares } : {}), ...(more ? more(ev) : {}), at: now() }; // (figure, shares: the answer's pictures, agents.mjs)
       t.entries.push(e); await saveThreads(ctx, page.id, threads); yield { type: 'result', entry: e, thread: t };
     }
   } catch (e) { console.error('[optel]', t.id, e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; }

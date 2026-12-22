@@ -101,6 +101,13 @@ describe('requests an hour, per person', () => {
     assert.deepEqual((await locate('ana')).body, { point: { says: 'Point at the part, or say where it is.' }, rule: 'part' }, 'over the helpers\' limit: asked to point, no call'); assert.equal(llm.seen.length, 5);
     assert.equal((await locate('ana', 'make the hero calmer')).body.rule, 'part', 'what code finds is never refused'); assert.equal((await locate('ben')).body.act.selector, 'main .hero');
     assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429, 'it did not use up the person\'s own requests'); });
+  test('an answer to a question is counted as a helper call, under its own kind', async () => {
+    const llm = stub('{"about":"docs","first":"In Versions.","text":"","sources":["g:saving"],"show":null}'); const ctx = ctxOf({ env: { SL_RATE_HOUR: '1' }, llm }); ctx.fetch = async () => new Response('', { status: 404 });
+    const answer = async (who) => { const r = await as(ctx, who, 'answer', { text: 'how do I save this?' }); const events = []; if (r.stream) await quiet(async () => { for await (const ev of r.stream) events.push(ev); }); await ctx.usage?.settled?.(); return { r, events }; };
+    for (let i = 0; i < 5; i += 1) assert.equal((await answer('ana')).events.at(-1).type, 'result'); assert.equal(llm.seen.length, 5);
+    const rows = await calls(ctx); assert.deepEqual([...new Set(rows.map((r) => [r.route, r.task, r.kind].join(' · ')))], ['answer · stardust.answer · answer']);
+    const over = await answer('ana'); assert.deepEqual(over.events.map((e) => e.type), ['thread', 'tool', 'tool', 'error']); assert.match(over.events.at(-1).message, /in an hour/); assert.equal(llm.seen.length, 5, 'over the helpers\' limit the model is not called');
+    assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429, 'it did not use up the person\'s own requests'); });
   test('nobody signed in (a server for its own computer) is not limited; the limit can be turned off', async () => {
     const ctx = ctxOf({ env: { SL_RATE_HOUR: '1' }, llm: stub() }); for (let i = 0; i < 3; i += 1) assert.notEqual((await quiet(() => post(ctx, 'reply', { threadId: 't_none', text: 'x' }))).status, 429);
     const off = ctxOf({ env: { SL_RATE_HOUR: 'off' }, llm: stub() }); for (let i = 0; i < 70; i += 1) assert.notEqual((await as(off, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429); });
