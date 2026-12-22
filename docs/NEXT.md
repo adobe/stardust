@@ -1128,6 +1128,17 @@ version of the draft. The card's Undo is that step ("Redo" once the change is of
 off the draft."). Whether the draft holds a change is read from the versions' notes (`nxSysHolds`). After a reload each change the
 draft holds is a step again.
 
+A version brought back is the draft as it stood then, whatever was made since, and the draft is shared. So, in `nxSysRestore`:
+the draft is read first (`design/draft`), and when its version is not the one this tab drew, nothing is brought back: the draft
+is drawn as it is, with what was said since, and the card says "The draft changed since. Look, then press again.". What else a
+press takes off the draft, or puts back, is named before it: Undo on a card that is not the newest reads "Undo this and 1 after
+it", with a line in the card ("Undo also takes off what was made after it: other #123456 → #abcdef (by Sam)."); Redo on a card
+whose change is off names what was made since ("Redo takes off what was made since: …") (`nxSysMoves`). It is named after it on
+the toolbar's line ("Taken back: brand #ffffff → #eeeeee, and 1 made after it: other #123456 → #abcdef"). A press that would
+take other changes with it runs only from the card that named them, as it stands: Command-Z, and a card drawn before the draft
+moved, stop and say so. The server takes no base with `design/draft/restore`: between the read and the restore another
+person's change can still slip in, and is then off the draft with its card saying so.
+
 **The state after the address** (`nxSysState`, a part on `where`): "Draft of the system · 2 changes · 1 to look at" (the changes
 the draft holds; what the coverage found, in today's words). `nxCovLines(c)` gives the coverage as one line and a list, for the
 design's card of the next piece.

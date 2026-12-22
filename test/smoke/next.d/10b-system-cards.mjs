@@ -370,6 +370,45 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       clean(light.problems, 'problems in the light theme');
     });
 
+    await step('Undo and Redo never write over a draft that moved on; a press that takes other changes with it names them before and after', async () => {
+      const two = await draft('Two people', [{ token: 'color.other', value: '#123456', type: 'color' }]);
+      await board(p, two);
+      await pickAt(p, 'color.brand');
+      await say(p, '#eeeeee');
+      await done(p, 2, 'the change by hand is no card');
+      await until(p, () => !!window.__slNext.system().cards.at(-1).reach, null, 'the change by hand was not measured');
+      // another person changes the draft meanwhile: this tab still holds version 3
+      await post('design/draft/change', { id: two, note: 'color.other: #123456 becomes #abcdef', changes: [{ token: 'color.other', value: '#abcdef' }], on: { group: 'colours', name: 'other', path: 'color.other' } });
+      await openCard(p, 3);
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="undo"]').click();
+      await until(p, () => window.__slNext.system().version === 4 && !window.__slNext.system().busy && window.__slNext.system().cards.length === 3, null, 'the draft as it is was not drawn after a press on a draft that moved on');
+      let k = await kept(two);
+      let c = await openCard(p, 3);
+      if (k.version !== 4 || k.css('color-other') !== '#abcdef' || !/The draft changed since\. Look, then press again\./.test((await sys(p)).cards[1].text)) throw new Error(`a press on a draft that moved on: ${j({ version: k.version, notes: k.notes, other: k.css('color-other'), card: (await sys(p)).cards[1].text })}`);
+      // the press now takes the other person's change with it: the button and a line say so first
+      const undo = c.buttons.map((b) => b.words).join('|');
+      if (undo !== 'Undo this and 1 after it' || !/Undo also takes off what was made after it: other #123456 → #abcdef/.test((await sys(p)).cards[1].text)) throw new Error(`what goes with the press is not named first: ${j({ undo, text: (await sys(p)).cards[1].text })}`);
+      await shot(p, '8-names-what-goes');
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="undo"]').click();
+      await until(p, () => window.__slNext.system().version === 5 && !window.__slNext.system().busy, null, 'the second press made no version');
+      k = await kept(two);
+      if (k.notes[0] !== 'version 2 brought back' || !/Taken back: brand #ffffff → #eeeeee, and 1 made after it: other #123456 → #abcdef/.test(await said(p)) || (await sys(p)).cards.map((x) => x.held).join() !== 'true,false,false') throw new Error(`the second press: ${j({ notes: k.notes, said: await said(p), held: (await sys(p)).cards.map((x) => x.held) })}`);
+      // (another change by hand, made after the first was taken back)
+      await pickAt(p, 'color.other');
+      await say(p, '#abcdef');
+      await done(p, 4, 'the next change by hand is no card');
+      await until(p, () => !!window.__slNext.system().cards.at(-1).reach, null, 'the next change by hand was not measured');
+      // "Redo" on the card that is off would take the change made since off: named first, and said after
+      c = await openCard(p, 3);
+      if (c.buttons.map((b) => b.words).join('|') !== 'Redo' || !/Redo takes off what was made since: other #123456 → #abcdef/.test((await sys(p)).cards[1].text)) throw new Error(`what "Redo" takes off is not named first: ${j({ buttons: c.buttons, text: (await sys(p)).cards[1].text })}`);
+      const was = await said(p);
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="undo"]').click();
+      await until(p, () => window.__slNext.system().version === 7 && !window.__slNext.system().busy, null, '"Redo" made no version');
+      k = await kept(two);
+      if (k.notes[0] !== 'version 3 brought back' || (await said(p)) === was || !/Put back: brand #ffffff → #eeeeee.*taken off: other #123456 → #abcdef/.test(await said(p)) || (await sys(p)).cards.map((x) => x.held).join() !== 'true,true,false,false') throw new Error(`"Redo" by a version brought back: ${j({ notes: k.notes, said: await said(p), held: (await sys(p)).cards.map((x) => x.held) })}`);
+      clean(problems, 'problems');
+    });
+
     await step('with the switch off the design system\'s board is today\'s: the field under an item, the toast, "The last change"; and a phone keeps today\'s interface', async () => {
       const id2 = await draft('Today');
       const off = await tab({ ui: null });

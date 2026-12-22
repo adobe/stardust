@@ -150,7 +150,8 @@ and reaches too far. So a request works from what the site's CSS writes (`packag
   every page of the site; it never says a page was updated, since a draft changes no page. "Need a look" counts what the
   coverage finds after the change that it did not find before, in the places measured before it. The counts of declarations
   and of elements stay, word for word, under the card's folded work. Undo brings back the version before the request, as a
-  new version.
+  new version: the changes made after that request go off the draft with it, so the card names them before the press, and
+  nothing is brought back on a draft that changed since the board drew it.
 
 ## Coverage
 

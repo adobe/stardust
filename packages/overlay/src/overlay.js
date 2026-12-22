@@ -14771,8 +14771,10 @@ ${FD_CSS}
   // nothing, one that did not go); live the request under way; look what the frames found before the newest change (the
   // findings after it that were not there are what needs a look); fix the requests "Fix the two" sent, by the card they were
   // sent from (for the tab); secs how long each took; note one line a card was told; pick the item selected; mark the outline
-  // of the open card's item; roll and prompt are the next piece's
-  NX.sys = { draft: null, says: new Map(), versions: [], cards: null, asked: [], live: null, look: null, fix: {}, secs: {}, note: {}, pick: null, mark: null, markT: 0, busy: false, seq: 0, seen: null, ph: '', inFd: false, watch: 0, soon: 0, roll: null, prompt: null };
+  // of the open card's item; shown what each open card
+  // says its Undo takes with it, pressed the card whose Undo was pressed with that in sight, took what a step took with it;
+  // roll and prompt are the next piece's
+  NX.sys = { draft: null, says: new Map(), versions: [], cards: null, asked: [], live: null, look: null, fix: {}, secs: {}, note: {}, pick: null, mark: null, markT: 0, busy: false, seq: 0, seen: null, ph: '', inFd: false, watch: 0, soon: 0, shown: {}, pressed: null, took: {}, fresh: 0, roll: null, prompt: null };
   const NX_SYS_BACK = /^version (\d+) brought back$/;
   // when this tab came to the page: a comment older than that is the page's own, made before this board
   const NX_SYS_T0 = Date.now();
@@ -14815,6 +14817,9 @@ ${FD_CSS}
     Y.fix = {};
     Y.secs = {};
     Y.seen = null;
+    Y.shown = {};
+    Y.pressed = null;
+    Y.took = {};
     const read = (k) => {
       try {
         return JSON.parse(sessionStorage.getItem(nxSysKey(k, id)) || 'null');
@@ -14850,12 +14855,14 @@ ${FD_CSS}
   }
   // Whether the draft as it stands holds the change of version n. A version brought back holds what that version held and
   // nothing made after it; any other version holds itself and what the one before it held. A version older than the ones
-  // kept is taken as held by everything after it
-  function nxSysHolds(n) {
-    const vs = NX.sys.versions;
+  // kept is taken as held by everything after it. `from`: as the draft would stand at that version (what a version brought
+  // back would hold); left out: as it stands
+  function nxSysHolds(n, from) {
+    const Y = NX.sys;
+    const vs = Y.versions;
     if (!vs.length) return true;
     const by = new Map(vs.map((v) => [v.n, v]));
-    let at = RP.d?.version || vs[vs.length - 1].n;
+    let at = from || RP.d?.version || vs[vs.length - 1].n;
     for (let i = 0; i < 400; i += 1) {
       if (n > at) return false;
       const v = by.get(at);
@@ -15265,7 +15272,13 @@ ${FD_CSS}
     const Y = NX.sys;
     const failed = M.asked?.failed || '';
     const tag = nxSysTagHtml(M, { twin: true, n: nxNumber(c), working: !!M.L, word: failed ? 'did not go' : '' });
-    const undo = c.n && !M.L ? `<button type="button" class="nx-btn sm nx-undo" data-nx-sys="undo">${NX_UNDO}${M.held ? 'Undo' : 'Redo'}</button>` : '';
+    // (Undo brings back the version before the request, Redo the request's last: what else the press takes off the draft,
+    // or puts back, is said on the button and in a line before it is pressed)
+    const W = c.n && !M.L ? nxSysMoves(c) : null;
+    Y.shown[c.id] = W ? W.sig : '';
+    const k = W ? W.off.length : 0;
+    const label = M.held ? (k ? `Undo this and ${k} after it` : 'Undo') : 'Redo';
+    const undo = W ? `<button type="button" class="nx-btn sm nx-undo" data-nx-sys="undo">${NX_UNDO}${label}</button>` : '';
     const drop = M.asked ? `<button type="button" class="nx-ic nx-card-x" data-nx-sys="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>` : '';
     const head = `<div class="nx-card-head"><span class="nx-twins">${tag}</span><span class="nx-card-acts">${undo}${drop}</span></div>`;
     const rows = [];
@@ -15281,6 +15294,7 @@ ${FD_CSS}
     }
     const grey = c.n ? nxSysGrey(M) : '';
     if (grey) ans.push(`<p class="nx-grey">${esc(grey)}</p>`);
+    if (W && W.words) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(W.words)}</span></p>`);
     const told = Y.note[c.id];
     if (told) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(told)}</span></p>`);
     if (ans.length) rows.push(`<div class="nx-answer${M.held ? '' : ' off'}">${ans.join('')}</div>`);
@@ -15512,6 +15526,7 @@ ${FD_CSS}
     const say = [...all, numbers].filter(Boolean).join(' ');
     Y.secs[n] = Math.max(1, Math.round((Date.now() - L.t0) / 1000));
     Y.look.t = Date.now();
+    Y.fresh = L.parent ? 0 : n;
     nxSysKeep();
     nxSysRead(2);
     nxSysLookWatch();
@@ -15574,6 +15589,7 @@ ${FD_CSS}
     nxSysMeasured(n, seq, c && !c.error ? c : null, reach);
     Y.secs[n] = Math.max(1, Math.round((Date.now() - L.t0) / 1000));
     Y.look.t = Date.now();
+    Y.fresh = n;
     nxSysKeep();
     nxSysRead(2);
     nxSysLookWatch();
@@ -15589,11 +15605,50 @@ ${FD_CSS}
   /* ---- undo ---- */
   // A system's change is a step on the page's one line of undo (the section "next: the undo line"), of kind version: taking
   // it back brings back the version before the request, putting it back the request's last version, each as a new version
-  // of the draft (nothing is ever deleted from a draft). The card's Undo is that step
-  function nxSysStep(c) {
+  // of the draft (nothing is ever deleted from a draft). The card's Undo is that step.
+  // A version brought back is the draft as it stood then, whatever was made since. So: it is never sent on a draft this tab
+  // has not seen (the draft is read first; when it moved on it is drawn as it is and the card says so); what else the press
+  // takes off the draft, or puts back, is named before it (on the button and in a line of the card) and after it (on the
+  // toolbar's line); and a press that would take other changes with it runs only from the card that named them
+  // a card in a few words, for a line that names it: its first value line, and who made it when it was not this tab
+  function nxSysNamed(c) {
+    const M = nxSysModel(c);
+    const what = M.first ? nxSysLineText(M.first) : topLine(c.say?.text || '') || 'a change to the design';
+    const who = String(c.say?.by || '');
+    return !c.say?.tab && who && who !== 'someone' ? `${what} (by ${who})` : what;
+  }
+  function nxSysNames(cards) {
+    const out = cards.slice(0, 3).map(nxSysNamed);
+    if (cards.length > 3) out.push(`and ${cards.length - 3} more`);
+    return out.join('; ');
+  }
+  // What the card's Undo (Redo once its change is off the draft) would do besides the card's own change: off, the other
+  // changes the draft holds now and would not hold; on, the other ones it would hold again. to: the version brought back;
+  // sig: what was named, for the press; words: the line of the card
+  function nxSysMoves(c) {
+    const back = nxSysHolds(c.n);
+    const to = back ? c.n - 1 : c.last;
+    const others = nxSysCardList().filter((x) => x.n && x !== c);
+    const off = others.filter((x) => nxSysHolds(x.n) && !nxSysHolds(x.n, to));
+    const on = others.filter((x) => !nxSysHolds(x.n) && nxSysHolds(x.n, to));
+    const lines = [];
+    if (off.length) lines.push(back ? `Undo also takes off what was made after it: ${nxSysNames(off)}.` : `Redo takes off what was made since: ${nxSysNames(off)}.`);
+    if (on.length) lines.push(`${back ? 'Undo' : 'Redo'} also puts back: ${nxSysNames(on)}.`);
+    return { back, to, off, on, words: lines.join(' '), sig: `${back ? 'b' : 'f'}${to}|${RP.d?.version}|${off.map((x) => x.n).join()}|${on.map((x) => x.n).join()}` };
+  }
+  // `quiet`: a change that was there already (after a reload, another person's): it joins the line and leaves what can
+  // be put back as it was. A change made now is a new step, which empties the redo side as any new step does
+  function nxSysStep(c, quiet = false) {
     const M = nxSysModel(c);
     const say = M.first ? nxSysLineText(M.first) : topLine(c.say?.text || '') || 'a change to the design';
+    const kept = quiet ? { line: NX.redo, tn: Object.keys(TN).map((id) => [id, TN[id].redo]) } : null;
     const step = nxStep({ kind: 'version', sys: true, at: c.createdAt, tid: c.id, tag: M.name, say, draft: CV.system, n: c.n, from: null, to: null });
+    if (kept) {
+      NX.redo = kept.line;
+      for (const [id, list] of kept.tn) {
+        if (TN[id]) TN[id].redo = list;
+      }
+    }
     step.undo = (after) => nxSysRestore(c.id, true, after);
     step.redo = (after) => nxSysRestore(c.id, false, after);
     return step;
@@ -15602,22 +15657,50 @@ ${FD_CSS}
     const Y = NX.sys;
     const c = nxSysCardOf(cid);
     const id = CV.system;
-    if (!c || !c.n || !id || Y.busy || forwardedOut) return false;
+    if (!c || !c.n || !id || forwardedOut) return false;
+    const not = `Not ${back ? 'taken back' : 'put back'}`;
+    const stop = (why) => {
+      Y.note[cid] = why;
+      Y.pressed = null;
+      nxSysDraw();
+      return false;
+    };
+    if (Y.busy) return stop(`${not}: a change is being made. Try again when it is done.`);
+    const pressed = Y.pressed && Y.pressed.cid === cid ? Y.pressed.sig : '';
+    Y.pressed = null;
     Y.busy = true;
     let r = null;
+    let W = null;
     try {
-      r = await api('design/draft/restore', { id, version: back ? c.n - 1 : c.last }).catch((e) => ({ error: String(e?.message || e) }));
+      // the draft as the server holds it now
+      const now = await api('design/draft', { id }).catch((e) => ({ error: String(e?.message || e) }));
+      if (forwardedOut || CV.system !== id) return false;
+      if (!now || now.error || !now.draft) return stop(`${not}: ${now?.error || 'no answer'}`);
+      if (now.draft.version !== RP.d?.version) {
+        /* (it moved on: drawn as it is, with what was said since; nothing is brought back on what this tab had not seen) */
+        Y.busy = false;
+        Y.look = null;
+        sysApply(now);
+        await nxSysRead(0);
+        if (NX.panel.open) nxSysShow(cid);
+        return stop('The draft changed since. Look, then press again.');
+      }
+      W = nxSysMoves(nxSysCardOf(cid) || c);
+      if (W.back !== back) return stop(`${not}: the draft does not stand that way any more.`);
+      if ((W.off.length || W.on.length) && pressed !== W.sig) {
+        /* (other changes go with it and no card named them for this press: Command-Z, or a card drawn before the draft moved) */
+        if (NX.panel.open) nxSysShow(cid);
+        return stop(`${not}: ${W.words} Press ${back ? 'Undo' : 'Redo'} on its card to do that.`);
+      }
+      r = await api('design/draft/restore', { id, version: W.to }).catch((e) => ({ error: String(e?.message || e) }));
     } finally {
       Y.busy = false;
     }
     if (forwardedOut || CV.system !== id) return false;
-    if (!r || r.error || !r.draft) {
-      Y.note[cid] = `Not ${back ? 'taken back' : 'put back'}: ${r?.error || 'no answer'}`;
-      nxSysDraw();
-      return false;
-    }
+    if (!r || r.error || !r.draft) return stop(`${not}: ${r?.error || 'no answer'}`);
     delete Y.note[cid];
     Y.look = null;
+    Y.took[cid] = { off: W.off.length ? nxSysNames(W.off) : '', on: W.on.length ? nxSysNames(W.on) : '', k: W.off.length };
     sysApply(r);
     nxSysKeep();
     after?.();
@@ -15625,25 +15708,26 @@ ${FD_CSS}
     else nxSysDraw();
     return true;
   }
-  // the card's Undo (Redo once its change is off the draft)
+  // the card's Undo (Redo once its change is off the draft): the press of a card that says what goes with it
   async function nxSysUndo(c) {
     const Y = NX.sys;
-    if (Y.busy || forwardedOut || !c.n) return false;
+    if (forwardedOut || !c.n) return false;
     const mine = (s) => s.sys && s.tid === c.id;
+    Y.pressed = { cid: c.id, sig: Y.shown[c.id] || '' };
     if (nxSysHolds(c.n)) {
-      if (!NX.line.some(mine)) nxSysStep(c);
+      if (!NX.line.some(mine)) nxSysStep(c, true);
       return nxUndoCard(c);
     }
     const top = NX.redo[NX.redo.length - 1];
     if (top && mine(top)) return nxRedo();
+    /* (its step is not the next to put back: the version is brought back from here, and the line says it as it says a step) */
     NX.redo = NX.redo.filter((s) => !mine(s));
     NX.line = NX.line.filter((s) => !mine(s));
     const ok = await nxSysRestore(c.id, false);
-    if (ok) {
-      const now = nxSysCardOf(c.id);
-      if (now) nxSysStep(now);
-    }
-    return ok;
+    if (!ok) return false;
+    const now = nxSysCardOf(c.id);
+    if (now) nxLineSay(nxSysStep(now), false);
+    return true;
   }
   // each change the draft holds is a step, in the order they were made (after a reload too, as the page's changes are)
   function nxSysAdopt() {
@@ -15652,8 +15736,9 @@ ${FD_CSS}
     for (const c of nxSysCardList()) {
       if (!c.n || !nxSysHolds(c.n)) continue;
       if (NX.line.some((s) => s.sys && s.tid === c.id) || NX.redo.some((s) => s.sys && s.tid === c.id)) continue;
-      nxSysStep(c);
+      nxSysStep(c, !(c.say?.tab && c.n === Y.fresh));
     }
+    Y.fresh = 0;
   }
   /* ---- an item of the foundations, selected ---- */
   // an outline with its tag over an element of the board, kept on it as the board moves (the loop that follows elements)
@@ -15930,9 +16015,12 @@ ${FD_CSS}
       if (!c || CV.system !== step.draft) return false;
       return back ? nxSysHolds(c.n) : !nxSysHolds(c.n);
     });
-    nxOn('step:now', (step) => {
+    nxOn('step:now', (step, back) => {
       if (!step.sys) return undefined;
-      return String(step.say).startsWith(step.tag) ? step.say : `${step.tag}, ${step.say}`;
+      const what = String(step.say).startsWith(step.tag) ? step.say : `${step.tag}, ${step.say}`;
+      const T = NX.sys.took[step.tid] || { off: '', on: '', k: 0 };
+      if (back) return `${what}${T.off ? `, and ${T.k} made after it: ${T.off}` : ''}${T.on ? `; put back: ${T.on}` : ''}`;
+      return `${what}${T.on ? `, with ${T.on}` : ''}${T.off ? `; taken off: ${T.off}` : ''}`;
     });
     nxOn('step:stays', (step) => (step.sys ? null : undefined));
     // for tests: the hook of today's board reads the newest say; the system as the new interface says it
