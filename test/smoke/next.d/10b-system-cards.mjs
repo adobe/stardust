@@ -126,7 +126,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
   };
   const said = (p) => p.evaluate(() => window.__slNext.line().said);
   const openCard = async (p, n) => {
-    if (!(await panel(p)).open) await p.keyboard.press('c');
+    if (!(await panel(p)).open) await host(p)('.nx-bar [data-n="changes"]').click();
     await host(p)('.nx-panel.open').waitFor({ timeout: T(5) });
     const cid = await p.evaluate((k) => window.__slNext.system().cards.find((c) => c.n === k)?.id, n);
     if (!cid) throw new Error(`no card for version ${n}`);
@@ -353,7 +353,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       const there = await sys(light.p);
       // (the request "Fix it" sent is a card of its own there: what folds it into its card is this tab's; the question is not there)
       if (there.cards.map((x) => x.kind).join() !== 'hand,request,hand,hand,request,request' || j(there.cards[1].values) !== j(['brand #ffffff → #c8102e']) || there.cards[1].line !== 'Reaches 1 of 2 page types') throw new Error(`another window: ${j(there.cards.map((x) => [x.kind, x.values, x.line]))}`);
-      await light.p.keyboard.press('c');
+      await light.p.locator('#stardust-host .nx-bar [data-n="changes"]').click();
       await light.p.locator('#stardust-host .nx-panel.open').waitFor({ timeout: T(5) });
       await light.p.locator('#stardust-host .nx-card.nx-sys').nth(1).click();
       await light.p.waitForFunction(() => window.__slNext.system().mark === '2brand', null, { timeout: T(10) }).catch(async () => {
@@ -470,7 +470,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       let drawn = await card(p);
       if (c.look.n !== 1 || c.line !== 'Reaches 1 of 2 page types · 1 needs a look' || !drawn.buttons.some((b) => b.words === 'Fix it' && b.filled)) throw new Error(`a fix that did not fix: ${j({ line: c.line, look: c.look, buttons: drawn.buttons })}`);
       // a restore that the server refuses, the panel closed: Command-Z says it on the toolbar's line
-      await p.keyboard.press('c');
+      await host(p)('.nx-bar [data-n="changes"]').click();
       await p.waitForFunction(() => !window.__slNext.panel().open, null, { timeout: T(5) });
       await p.route(`${MINE}/api/design/draft/restore`, (rt) => rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'No such version.' }) }));
       const v1 = (await sys(p)).version;
