@@ -875,4 +875,52 @@ export default async function card({ page, browser, problems, before, watch, $, 
     }
     await shut();
   });
+  // the list by day is left when a card needs the screen: a request sent, a card opened, the panel closed
+  await step('the list by day gives way to the cards: a request sent, the panel closed and opened, a changed part clicked', async () => {
+    await line('/line-t');
+    const seen = () => page.evaluate(() => {
+      const r = document.getElementById('stardust-host').shadowRoot;
+      const vis = (q) => { const el = r.querySelector(q); return !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0; };
+      return { day: window.__slNext.panel().day, days: vis('.nx-panel-days'), card: vis('.nx-card.open'), list: vis('.nx-panel-list') };
+    });
+    const clock = async (what) => {
+      await $('.nx-panel .nx-panel-day').click();
+      const s = await seen();
+      if (!s.day || !s.days || s.card) throw new Error(`${what}, the clock pressed: ${JSON.stringify(s)}`);
+    };
+    await choose(page.locator('.hero h1'));
+    await send('Make it bolder');
+    await idle('the first request');
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(15) });
+    // a request sent from another part while the list by day is shown: the card that works is on screen
+    await clock('one card');
+    await page.route(`${API}/api/reply`, async (r) => { await new Promise((ok) => { setTimeout(ok, 1200); }); await r.continue().catch(() => {}); });
+    try {
+      await choose(page.locator('.second p'));
+      await send('Make this one larger');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'working'), null, { timeout: T(10) });
+      const s = await seen();
+      if (s.day || s.days || !s.card) throw new Error(`a request sent while the list by day is shown: ${JSON.stringify(s)}`);
+      await idle('the second request');
+    } finally {
+      await page.unroute(`${API}/api/reply`);
+    }
+    // the panel closed by its cross and opened by C: the cards, not the list by day
+    await clock('two cards');
+    await shut();
+    await page.mouse.move(720, 40);
+    await nowhere();
+    await page.keyboard.press('c');
+    await $('.nx-panel.open').waitFor({ timeout: T(5) });
+    let s = await seen();
+    if (s.day || s.days || !s.list) throw new Error(`the panel closed and opened again: ${JSON.stringify(s)}`);
+    // a changed part clicked on the page: its card is the open one, and on screen
+    await clock('the panel opened again');
+    await page.locator('.hero h1').click();
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open), null, { timeout: T(5) }).catch(() => { throw new Error('a click on a changed part did not open its card'); });
+    s = await seen();
+    if (s.day || s.days || !s.card) throw new Error(`a changed part clicked while the list by day is shown: ${JSON.stringify(s)}`);
+    await page.keyboard.press('Escape');
+    await shut();
+  });
 }

@@ -8501,6 +8501,8 @@ ${FD_CSS}
     NX.more = null;
     NX.confirm = null;
     Q.menu = false;
+    /* (the list by day is left: opened again, the panel shows its cards) */
+    Q.day = false;
     dropDrafts();
     render();
     nxPanelFit();
@@ -9272,6 +9274,8 @@ ${FD_CSS}
     if (!t || isDock(t)) return false;
     NX.more = null;
     NX.confirm = null;
+    /* (the list by day gives way to the card that opens) */
+    NX.panel.day = false;
     if (t.own) {
       /* (a card of the overlay's own: no comment is open then, and no part is selected) */
       S.exp.clear();
@@ -10537,6 +10541,8 @@ ${FD_CSS}
       NX.work[t.id] = { steps: [], t0: Date.now() };
       /* (the docked conversation is never in the panel: its request does not open it; nor does a request that waited, sent now
          by itself: the person sent it earlier, and may have closed the panel since) */
+      /* (the list by day gives way to the card that works; not for a request that waited, sent by itself) */
+      if (!opts?.review && !opts?.waited && !isDock(t)) NX.panel.day = false;
       if (!opts?.review && !opts?.waited && !isDock(t)) nxPanelOpen('sent');
     });
     // reply, a question about to be asked for a comment's first request: the question is drawn in that comment's card, with the
