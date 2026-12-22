@@ -1233,7 +1233,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     // entry's and are replaced at every keep, so a value put back takes its signal back. A set that moved here from an earlier answer
     // (tunes) brought its values with it: what that answer had kept goes. Without learn nothing of this runs.
     if (body.learn === true) { const pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null;
-      const traits = tuners.filter((x) => !x.off && x.kind !== 'text' && x.kind !== 'image' && x.value != null && x.from != null && x.value !== x.from).flatMap((x) => traitsOfChange(x.property, x.from, x.value));
+      const traits = tuners.filter((x) => !x.off && x.kind !== 'text' && x.kind !== 'image' && x.value != null && x.from != null && x.value !== x.from && x.property !== 'outline-offset').flatMap((x) => traitsOfChange(x.property, x.from, x.value)); // (how far an outline stands off is no border)
       if (e.tunes) for (const x of t.entries) if (x !== e && !x.tuners && (x.proposal?.id === e.tunes || x.tunes === e.tunes)) await keepSignals(ctx, `edit:${x.id}:`, []);
       await keepSignals(ctx, `edit:${e.id}:`, signalsOf({ traits, source: 'edit', ref: e.id, block: t.block || pr?.reach?.block || null, site: siteOf(url, ctx.profiles), page: pid })); }
     return ok({ thread: t, entry: e }); }

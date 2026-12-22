@@ -214,6 +214,10 @@ describe('a tuning kept with learn feeds taste, as an edit does', () => {
     const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend');
     await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700, { off: true }), tn('font-size', null, 24), tn('border-width', null, 0, { selector: '.hero a' }), tn('gap', 8, null), { kind: 'text', selector: '.hero h2', from: 'font size 16px', value: 'font size 24px' }, { kind: 'image', selector: '.hero img', from: './a.jpg', value: './b.jpg' }, tn('color', '#000', '#fff'), tn('opacity', 1, 0.5), tn('width', 200, 400)]);
     assert.deepEqual(await signalsOfPerson(ctx, 'ana'), []); });
+  test('how far an outline stands off its part is no border: 4 to 0 does not say borders off, 0 to 4 not borders on', async () => {
+    for (const [from, value] of [[4, 0], [0, 4]]) { const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('outline-offset', from, value)]); assert.deepEqual(await signalsOfPerson(ctx, 'ana'), [], `${from} to ${value}`); }
+    // (an outline's width still says it, as a border's does)
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('outline-offset', 4, 0), tn('outline-width', 2, 0)]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['borders:off']); });
   test('three pages make a tendency, as three edits do; another person has none', async () => {
     // (each answer has an id of its own, as the server gives them: the signal's id is built on it)
     const ctx = withDb(); for (const p of ['/b1', '/b2', '/b3']) { const t = seedThread({ id: `t_${p.slice(1)}`, tuners: false }); t.block = 'hero'; t.entries[1].id = `e_${p.slice(1)}`; await ctx.store.put(`threads:${pidOf(p)}:sp_ana1`, [t]);
