@@ -20,6 +20,7 @@ import { chromium } from 'playwright';
 import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { mkdir, rm } from 'node:fs/promises';
 import { startApi, before, watch, inHost, stepper, pieces } from './harness.mjs';
+import { seedPages, SEEDED } from './seed-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out/next');
 const HEADED = process.argv.includes('--headed');
@@ -28,6 +29,8 @@ const HEADED = process.argv.includes('--headed');
 const PORT = (Number(process.env.SMOKE_PORT) || 4394) + 1; const API = `http://127.0.0.1:${PORT}`; const API_OFF = `http://127.0.0.1:${PORT + 1}`; const API_OUT = `http://127.0.0.1:${PORT + 2}`;
 const T = (s) => s * 1000;
 const ONLY = process.env.NEXT_ONLY || '';
+// (run.mjs's seeded pages, for the pieces' twins of its steps: /blocks with two runs of variants and a comment, in a space of its own)
+const PAGES_SPACE = 'sp_smokepages';
 
 const steps = [];
 async function demo(browser, { off, out }) {
@@ -81,7 +84,7 @@ async function demo(browser, { off, out }) {
   // the toolbar again)
   const shut = async () => { if (await $('.nx-panel.open').count()) { await $('.nx-panel .nx-panel-x').click(); await $('.nx-panel.open').waitFor({ state: 'detached', timeout: T(5) }); } };
   const away = async () => { await page.keyboard.press('Escape'); await shut(); };
-  const given = { browser, ctx, page, problems, $, API, API_OFF: off, API_OUT: out, OUT, T, before, watch, up, tags, open, said, on, now, must, tokens, drawn, hue, AMBER, NAVY, WHITE, INK, shut, away };
+  const given = { browser, ctx, page, problems, $, API, API_OFF: off, API_OUT: out, OUT, T, before, watch, up, tags, open, said, on, now, must, tokens, drawn, hue, AMBER, NAVY, WHITE, INK, shut, away, PAGES_SPACE, SEEDED };
   const sweep = async (p, where) => { const got = await p.evaluate(SWEEP); if (got.read < 3) throw new Error(`(d) the sweep read ${got.read} parts with words ${where}`); if (got.bad.length) throw new Error(`(d) words in the colour of their own ground ${where}: ${got.bad.join(' | ')}`); };
   given.sweep = sweep;
   try {
@@ -315,7 +318,8 @@ async function demo(browser, { off, out }) {
         // a request is sent (the fake answers): its card opens in the panel, and the ask is the panel's foot
         await $('.nx-ask textarea').fill('Shorter, please.'); await $('.nx-ask textarea').press('Enter');
         await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return !Object.keys(s.working || {}).length && !!t && t.entries.length >= 2 && !!r.querySelector('.nx-card.open'); }, null, { timeout: T(60) });
-        const c = await settled('panel', 'a request sent'); if (!/^Ask for (a|another) change to Text…$/.test(c.words)) throw new Error(`in the card the ask says ${JSON.stringify(c)}`);
+        const c = await settled('panel', 'a request sent'); // (step 2: the ask names the part as its card's tag does: Paragraph, where step 1 said Text)
+        if (!/^Ask for (a|another) change to Paragraph…$/.test(c.words)) throw new Error(`in the card the ask says ${JSON.stringify(c)}`);
         // (the card's own field, which is not drawn, is kept in step with the ask)
         await $('.nx-panel .nx-ask textarea').fill('And bolder.'); const own = await $('.nx-card.open .reply textarea').evaluate((el) => el.value); if (own !== 'And bolder.') throw new Error(`the card's own field holds ${JSON.stringify(own)}`); await $('.nx-panel .nx-ask textarea').fill('');
         // the card closed, and the panel: the ask comes back above the toolbar
@@ -492,7 +496,7 @@ async function demo(browser, { off, out }) {
 
 // three servers: one that allows the new interface (SL_ON names next, with whatever the caller's SL_ON holds), one that says nothing of
 // it, and one that says nothing of it and knows nobody (every start there is signed out)
-const api = await startApi({ port: PORT, env: { SL_ON: [process.env.SL_ON, 'next'].filter(Boolean).join(',') } });
+const api = await startApi({ port: PORT, env: { SL_ON: [process.env.SL_ON, 'next'].filter(Boolean).join(',') }, seed: (state) => seedPages(state, { port: PORT, space: PAGES_SPACE }) });
 const apiOff = await startApi({ port: PORT + 1, env: { SL_ON: '' } }).catch(async (e) => { await api.stop(); throw e; });
 const apiOut = await startApi({ port: PORT + 2, env: { SL_ON: '', SMOKE_SIGNED_OUT: '1' } }).catch(async (e) => { await api.stop(); await apiOff.stop(); throw e; });
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });

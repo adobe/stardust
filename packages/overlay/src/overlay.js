@@ -7477,7 +7477,7 @@ ${FD_CSS}
     @keyframes nx-panel-in{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
     :host([data-ui="next"]) .nx-panel.nx-in{animation:nx-panel-in .26s cubic-bezier(.2,.7,.2,1) both}
     @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-panel.nx-in{animation:none}}
-    :host([data-ui="next"]) .nx-panel :is(p,ul){margin:0;padding:0;list-style:none}
+    :host([data-ui="next"]) :where(.nx-panel,.nx-report) :where(p,ul){margin:0;padding:0;list-style:none}
     :host([data-ui="next"]) .nx-panel :focus-visible,:host([data-ui="next"]) :is(.nx-pin,.nx-edge,.nx-report .nx-btn):focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
     :host([data-ui="next"]) .nx-sp{flex:1;min-width:0}
     /* its head, 44 px: the page's name, the word "Changes", the cross */
@@ -7606,8 +7606,8 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-work{all:unset;align-self:flex-start;display:inline-flex;align-items:center;gap:5px;min-height:20px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
     :host([data-ui="next"]) button.nx-work{cursor:pointer;border-radius:6px}
     :host([data-ui="next"]) button.nx-work:hover{color:var(--nx-ink)}
-    :host([data-ui="next"]) .nx-work svg{flex:none;width:12px;height:12px;transform:rotate(-90deg)}
-    :host([data-ui="next"]) .nx-work[aria-expanded="true"] svg{transform:none}
+    :host([data-ui="next"]) .nx-work svg{flex:none;width:12px;height:12px}
+    :host([data-ui="next"]) .nx-work[aria-expanded="true"] svg{transform:rotate(90deg)}
     :host([data-ui="next"]) .nx-work-steps{align-self:stretch;display:flex;flex-direction:column;gap:2px;padding-left:17px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
     :host([data-ui="next"]) .nx-work-steps li{overflow-wrap:anywhere}
     /* the report of a card over the words of the ask at its part (the panel closed): one value, a muted rest, Compare, Undo; the
@@ -7796,7 +7796,7 @@ ${FD_CSS}
       if (n === 2) return `Ask for ${more} to both…`; if (n > 2) return `Ask for ${more} to these parts…`;
       if (el && (el === document.body || el === document.documentElement || el.localName === 'main')) return `Ask for ${more} to this page…`;
       if (el && (/^(img|picture)$/.test(el.localName) || (!el.textContent.trim() && el.querySelectorAll('img').length === 1))) return `Ask for ${more} to the picture…`;
-      return `Ask for ${more} to ${el && !ours(el) ? xrName(el, blockOf(el)) : String(crumbsOf(t).at(-1)).split(/\s+[“"]/)[0]}…`; }
+      return `Ask for ${more} to ${nxName(t)}…`; }
     if (NX.ask.ph) return NX.ask.ph; if (NX.panel?.open && !CV.on) return 'Ask for a change to this page…';
     if (CV.on) { if (CV.fresh && !CV.b) return 'Say what the new block is for, what it shows, how it behaves…'; const n = BD.sel ? bdNode(BD.sel) : null;
       if (!n) return 'Ask Stardust, or pick a frame'; if (n.kind === 'variant' || n.kind === 'newpage') return 'Ask for a change to the draft…'; if (n.kind === 'look') return 'Ask for a change to this look…';
@@ -8178,8 +8178,9 @@ ${FD_CSS}
       const box = cardNodes.get(has.id)?.el.querySelector('.reply textarea');
       if (box && typed && !box.value) box.value = typed;
     }
-    if (!nxCalm()) nxPanel().classList.add('nx-in');
     render();
+    nxPanelFit();
+    if (!nxCalm()) nxPanel().classList.add('nx-in');
     return true;
   }
   // next-02b-card: the panel closes, at once ('x': its cross; 'key': the Comments button or C). No card is open then and a comparison
@@ -8194,6 +8195,7 @@ ${FD_CSS}
     S.open = null;
     dropDrafts();
     render();
+    nxPanelFit();
     return true;
   }
   // next-02b-card: the Comments button and the key C
@@ -8511,7 +8513,8 @@ ${FD_CSS}
     return Array.isArray(e.values) ? e.values : [];
   }
   // The lines of the card's answer: the change's own, each running from the first value an earlier change of the card gave its
-  // label (one that is on, or that a later one took the place of) to its own last value; then what the hand tuned on it
+  // label (one that is on, or that a later one took the place of) to its own last value; then the lines of the earlier changes
+  // that are still on, for what this one did not touch (the card says how its part stands); then what the hand tuned on it
   function nxLines(t, e) {
     const at = t.entries.indexOf(e);
     const takes = e.proposal.replaces || [];
@@ -8530,6 +8533,16 @@ ${FD_CSS}
         }
       }
       out.push(p.label ? `${p.label}\u00a0${from} → ${p.to}` : line);
+    }
+    const mine = new Set(out.map((l) => nxLineParts(l).label || l));
+    for (const x of earlier) {
+      if (!nxLit(x.proposal)) continue;
+      for (const line of nxOwnLines(x)) {
+        const k = nxLineParts(line).label || line;
+        if (mine.has(k)) continue;
+        mine.add(k);
+        out.push(line);
+      }
     }
     for (const x of t.entries) {
       if (x.tuners?.length && tnProposal(t, x) === e.proposal) out.push(...(x.tuned?.length ? x.tuned : tnLines(x)));
@@ -8731,9 +8744,18 @@ ${FD_CSS}
     S.open = t.id;
     dropDrafts();
     render();
-    const c = cardNodes.get(t.id)?.el;
-    if (c?.isConnected && NX.panel.open) c.scrollIntoView({ block: 'nearest' });
+    nxReveal(t);
     return true;
+  }
+  // the list scrolls to show a card (never the page behind)
+  function nxReveal(t) {
+    const c = cardNodes.get(t.id)?.el;
+    const L = NX.panel.list;
+    if (!c?.isConnected || !L || !NX.panel.open) return;
+    const r = c.getBoundingClientRect();
+    const pr = L.getBoundingClientRect();
+    if (r.bottom > pr.bottom) L.scrollTop += (r.bottom - pr.bottom) / UZ;
+    else if (r.top < pr.top) L.scrollTop -= (pr.top - r.top) / UZ;
   }
   // a card folded (the open one when none is named): no part is selected
   function nxFold(t) {
@@ -8931,6 +8953,12 @@ ${FD_CSS}
     const title = nxPanelTitle();
     if (Q.title.textContent !== title) Q.title.textContent = title;
     $('.cmt').classList.toggle('on', Q.open);
+  }
+  // a board that is fitted is fitted again when the panel opens or closes, as when one of its own panels does
+  function nxPanelFit() {
+    if (!CV.on || !BD.fit || !CV.stage) return;
+    bdFitTo();
+    bdApply();
   }
   // what is kept across a reload, and brought back: the panel as it was; with the panel closed no card is open
   /* (next-02b, the second half: the requests that wait join both, as nxWait) */
@@ -9368,18 +9396,25 @@ ${FD_CSS}
       if (id !== dk && !n.el.classList.contains('nx-card')) cardNodes.delete(id);
     }
     ui.classList.remove('focus');
-    if (!S.visible && S.edit) edClose();
     // Compare ends when another card opens, and when its card is gone
     if (NX.cmp && S.open !== NX.cmp) nxCompareEnd();
     nxList();
     nxPanelSync();
     nxMarks();
     nxReportSync();
+    // (Stardust hidden: nothing on the page, as today's render leaves it)
+    if (!S.visible) {
+      if (S.edit) edClose();
+      pinsL.innerHTML = '';
+      pinNodes.clear();
+      nxSeam('drawn', dk);
+      return null;
+    }
     placeEdit();
     tnBox();
     tnhSync();
     const seen = new Set();
-    if (S.visible) scopeMarks(seen);
+    scopeMarks(seen);
     for (const [id, node] of pinNodes) {
       if (seen.has(id)) continue;
       node.remove();
