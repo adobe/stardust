@@ -2178,8 +2178,8 @@ What a person sees, with the switch on:
 - **“Do these”, once.** A second press while the first is kept does nothing. The press keeps what was ticked (`define/do`,
   `site: true`, no model call) and starts one thing: everything of the design system's, as one request through `nxSiteAsk`
   (the first change starts a draft). What is about one block or one page is **not started**: the face's first lines say how
-  many, and each such row carries its way (“Go to /contact”; “Open the Hero block” once a block opens in place, “Copy the
-  request” until then). What could not be done is said in the face's first lines, before everything else.
+  many, and each such row carries its way (“Go to /contact”; “Open the Hero block”). A block that is on no page of the
+  site as Stardust read it has no board to open: its row says so and has no way. What could not be done is said in the face's first lines, before everything else.
 - **A row says only what is true.** The server keeps what was ticked when “Do these” was pressed (`chosen`). Such a row
   reads “ticked before”; a block's or a page's reads “ticked before, not started” and carries its way for as long as it is
   chosen, after a load too (the way is made from the row, which the server gives). “asked for” is said only of the design
@@ -2192,7 +2192,8 @@ What a person sees, with the switch on:
   written before this document began and within the ten minutes before now (a time ahead is refused), for the very page or
   block they name; put as one run of words (no empty lines), only when they are 700 characters at most and the field shows
   them whole; the cursor is not put in the ask (Enter sends nothing); and the line says “Words carried from the site's page:
-  read them before you send”. A block's board that did not come is said in the first lines, and nothing is put anywhere.
+  read them before you send”. A block's board that did not come, or came with no block on it, is said in the first lines,
+  and nothing is put anywhere. Back from where a way led brings the site with the face as it was.
 - **Nothing starts later.** An answer that comes after the site or the signals were left starts nothing, also when they
   were turned on again meanwhile, and the face says so. After a load nothing is sent.
 - **“Not this” declines an action on the server** (`define/decide`, `site: true`, `dropped`): it is not suggested again, after
@@ -2205,8 +2206,12 @@ What a person sees, with the switch on:
   while a request on the design system is being made here or the answer is read again (the list is read again when the
   draft on the board changes and when a request ended); a read
   that failed says “What is in progress could not be read: …” with “Try again”, and nothing of an earlier answer stays. The
-  switch stands in the panel's head on the site while the top bar's slot holds the site's menu; once that slot is free it
-  stands in the top bar (the part on `where:switch`).
+  switch stands in the top bar, after the state (the part on `where:switch`), whole with the navigator open and shut.
+- **In the navigator, on the site.** “Signals” lists the sources by name with what each gave (“audit.pdf · 5 findings”); a
+  press shows the site's signals. They are read when the navigator first asks (`define/actions` with `site: true`, no model
+  call). “In progress”: pressed, it turns the switch and the list comes; while the switch is on and the site answered, its
+  count is the list's rows, so the navigator and the panel say the same number (a request being made here counts as one).
+  With the switch off the count is the navigator's own.
 
 With the switch off none of this exists: no face, no hook, no request with `site: true`, no read of `site/progress`.
 
@@ -2218,24 +2223,26 @@ With the switch off none of this exists: no face, no hook, no request with `site
 | `nxBarUsed` (the toolbar), first statement | `if (CV.on && CV.system) { nxSsToggle(from); return; }` |
 | `nxBarUsedWhy` (the toolbar), first statement | `if (CV.on && CV.system) return '';` |
 | `nxBarSync` (the toolbar) | `lit('used', !!NX.sig?.on \|\| nxSsShown() \|\| …)` |
+| `nxNavProgress` (the navigator), after its own read of `site/progress` | `const late = nxSeam('nav:progress');` and, when it answers a number, that count (seven lines): the seam is asked again when the read ends, so the count is the list's whichever read ended last |
 
-No line of today's interface is touched: the four are in sections of the new interface.
+No line of today's interface is touched: the five are in sections of the new interface.
 
 **Parts added with `nxOn`:** `slKeys` (D on the site), `progress:mark` (new: a frame's mark on the site, `{ kind, at }` or
-`null`), `where:switch` (the switch in the top bar's slot on the site, where no part before answers), `where:wire`, `drawn`.
+`null`), `where:switch` (the switch in the top bar's slot on the site), `where:wire`, `drawn`, `nav:signals`, `nav:signals:open`; and,
+put first in their lists so that they answer on the site before the parts that answer for a page and a block,
+`nav:progress` and `nav:progress:open`.
 
 **The section** “next: the site's signals” holds `NX.ss`; `nxSsUp`, `nxSsOwn`, `nxSsShown`, `nxSsPath`, `nxSsTypeNode`, `nxSsItem`, `nxSsPlaceOf`,
 `nxSsPlace`, `nxSsSelect`; `nxSsRead`, `nxSsSplit`; `nxSsReach`, `nxSsCost`, `nxSsOff`; the face (`nxSsBodyEl`, `nxSsRow`,
 `nxSsWayOf`, `nxSsSaidHtml`, `nxSsHeadHtml`, `nxSsHtml`, `nxSsFootHtml`, `nxSsDraw`, `nxSsClick`, `nxSsChange`); the files (`nxSsAttach`,
 `nxSsFilesRead`); `nxSsDrop`; `nxSsDo`, `nxSsDoRun`, `nxSsWay`, `nxSsGo`, `nxSsPut`, `nxSsHand`, `nxSsHandDrop`; `nxSsOpen`, `nxSsClose`, `nxSsToggle`,
 `nxSsSources`; in progress (`nxSsProgRead`, `nxSsProgNode`, `nxSsProgMarks`, `nxSsProgRows`, `nxSsProgHtml`, `nxSsProgCount`,
-`nxSsProgSync`, `nxSsBusy`); `nxSsSync`. Its rules stand under its comment in `NX_CSS` (the face reuses the signals' rows, sources and
+`nxSsProgSync`, `nxSsBusy`, `nxSsNavTell`); `nxSsSync`. Its rules stand under its comment in `NX_CSS` (the face reuses the signals' rows, sources and
 foot: `.nx-sg-act`, `.nx-sg-srcs`, `.nx-sg-foot`) and in `NX_PAGE_CSS` (the one mark, `.nx-ss-place`).
 
-**For the pieces beside it.** `nxSsOpen(from)` shows the site's signals (the navigator's “Signals” row); `nxSsSources()`
-answers `[{ kind, label, n }]` as last read, or `null` before a read; `nxSsProgCount()` the number of things not saved yet
-across the site, or `null` until the server answered. A block's way calls `nxBlockOpen(block)` when a function of that name
-exists, then puts the request in the ask, unsent.
+**For the pieces beside it.** `nxSsOpen(from)` shows the site's signals; `nxSsSources()` answers `[{ kind, label, n }]` as
+last read, or `null` before a read; `nxSsProgCount()` the number of rows not saved yet across the site, or `null` until the
+server answered. After each of its reads this piece calls the navigator's `nxNavProgress`, which asks `nav:progress` again.
 
 **Kept in the browser:** `sessionStorage['sl:nx-ss-hand']`, only between a press on a way that is a load and the arrival
 there: `{ path | block, text, at }`, read on that page or block's board of this tab and removed; a page that is not the one
@@ -2247,7 +2254,7 @@ It never sends.
 `cost`, `note`, `go`, `doing`, `sent`, `place`, `lit`, `declined`, and `progress` (`on`, `answered`, `failed`, `where`,
 `listed`, `text`, `unsaved`, `saved`, `count`, `marks`). It starts nothing.
 
-**Tests:** `test/smoke/next.d/09d-site-signals.mjs`, twelve steps on the smoke's made-up site, with a server of its own. The
+**Tests:** `test/smoke/next.d/09d-site-signals.mjs`, fourteen steps on the smoke's made-up site, with a server of its own. The
 files are read by the smoke's fake model (`SITE_FINDINGS` in `test/smoke/server.mjs`). It holds: D and the toolbar's place;
 a file read only on the press, with `site: true`, and never by a click a script makes; markup, a script, an address and a
 climbing path drawn as text and as no way; the three kinds of mark, none at rest and none with the panel closed; the reach
@@ -2259,7 +2266,10 @@ a refused request said first and on its row; the request in the ask of the page 
 line not vouching for it; nothing started after a load; a declined action gone after a load; an answer that comes after
 the signals were left, and turned on again, starting nothing; a failed read of the work in progress, then the frames' pairs
 and the rows, then the server's “nothing”, and not “nothing” while a request is under way; words the page itself leaves
-(a time ahead refused, empty lines taken out, too long refused, Enter sending nothing); the light theme; the switch off and
+(a time ahead refused, empty lines taken out, too long refused, Enter sending nothing); a block's way in place (its board
+with no load, the request in its ask, unsent and whole, Back to the site with the face as it was; a block on no page with
+no way); the navigator's Signals and In progress on the site, the same count in both, the switch in the top bar at 1,440
+and 860 px with the navigator open and shut; the light theme; the switch off and
 a phone, on a page and on the site's address. One step of `07b-signals.mjs` reads
 the site's board anew: D and the place show the site's signals there, and the page's own stay off.
 
