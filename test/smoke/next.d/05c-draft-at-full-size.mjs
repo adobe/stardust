@@ -193,7 +193,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
     return { x: r.left + r.width / 2, y: r.top + Math.min(60, r.height / 2) };
   }, [id, part]);
   const selectOn = async (p, on) => {
-    if ((await p.locator('#stardust-host .bar .sel.on').count() > 0) !== on) await p.locator('#stardust-host .bar .sel').click();
+    if ((await p.locator('#stardust-host .nx-bar [data-n="point"].on').count() > 0) !== on) await p.locator(`#stardust-host .nx-bar [data-n="${on ? 'point' : 'use'}"]`).click();
   };
   const threadsOf = async (p) => (await p.evaluate(async (a) => (await (await fetch(`${a}/api/threads?space=${encodeURIComponent(localStorage.getItem('sl:space'))}&url=${encodeURIComponent(`${a}/blocks`)}`)).json()).threads?.map((t) => `${t.id}:${t.entries.length}`).sort().join(), MINE));
 
@@ -447,7 +447,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       clean(problems, 'a request at a draft', /Page variants need|variants\/run|variants\/make/);
     });
 
-    await step('a request above the toolbar at a draft asks the same and keeps its words; with Comments on a press makes no comment; a new page\'s draft says it cannot be changed by asking yet', async () => {
+    await step('a request above the toolbar at a draft asks the same and keeps its words; with no pointing a press makes no comment; a new page\'s draft says it cannot be changed by asking yet', async () => {
       const { p, problems } = await tab();
       await open(p, '/blocks?sl-draft=vs_aaaaa1:quote-first');
       await atDraft(p, 'the draft named by the address did not come');
@@ -467,13 +467,12 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       await p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="bar"] textarea')?.value === 'A calmer version of this draft', null, { timeout: T(5) }).catch(() => {
         throw new Error('Not now did not keep the words in the ask above the toolbar');
       });
-      // Comments on, Select off: a press on a part of the draft makes no comment (on a page it makes one at once)
+      // with "use" on (no pointing) a press on a part of the draft is the page's own: no comment, no card
       await selectOn(p, false);
-      await p.locator('#stardust-host .bar .cmt').click();
       await p.locator('main:not([data-sl-nx-kept]) .teaser h2').first().click();
       await p.waitForTimeout(400);
       const c = await p.evaluate(() => ({ threads: window.__stardustLive.state.threads.length, cards: document.getElementById('stardust-host').shadowRoot.querySelectorAll('.card').length, draft: !!window.__slNext.draft() }));
-      if (c.threads || c.cards || !c.draft) throw new Error(`a press with Comments on at a draft: ${JSON.stringify(c)}`);
+      if (c.threads || c.cards || !c.draft) throw new Error(`a press with no pointing at a draft: ${JSON.stringify(c)}`);
       const talk = sent.filter((x) => !/^variants\/(data|doc)$/.test(x));
       if (talk.length || (await threadsOf(p)) !== t0) throw new Error(`the server was asked: ${JSON.stringify(talk)}`);
       clean(problems, 'above the toolbar at a draft');
@@ -675,7 +674,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       p.on('request', (rq) => {
         if (rq.method() === 'POST' && /\/api\/views\/save$/.test(rq.url())) saves.push(JSON.parse(rq.postData() || '{}'));
       });
-      await p.locator('#stardust-host .bar .views').click();
+      await p.locator('#stardust-host .nx-bar [data-n="versions"]').click();
       await p.locator('#stardust-host .menu [data-vs="new"]').click();
       await p.waitForFunction(() => window.__stardustLive.state.views.length === 1 && !!window.__stardustLive.state.viewId, null, { timeout: T(15) }).catch(() => {
         throw new Error('the page\'s version was not saved');
@@ -685,7 +684,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       const version = () => p.evaluate(() => {
         const S = window.__stardustLive.state;
         const v = S.views.find((x) => x.id === S.viewId);
-        return { id: v?.id || null, changes: (v?.patches || []).map((x) => x.id).join(), views: S.views.length, dot: document.getElementById('stardust-host').shadowRoot.querySelector('.bar .views').classList.contains('dirty'), line: JSON.stringify(window.__slNext.line?.() || null) };
+        return { id: v?.id || null, changes: (v?.patches || []).map((x) => x.id).join(), views: S.views.length, dot: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar [data-n="versions"]').classList.contains('dirty'), line: JSON.stringify(window.__slNext.line?.() || null) };
       });
       const v0 = await version();
       if (v0.changes !== 'p_comment1' || v0.dot || saves.length !== 1 || saves[0].patches.length !== 1) throw new Error(`the saved version before the draft: ${JSON.stringify({ v0, saves })}`);
@@ -699,10 +698,12 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       // the Versions button wears no dot, its menu does not open, and it says why
       const at = await version();
       if (at.dot) throw new Error('at a draft the Versions button wears the dot of work not saved');
-      await p.locator('#stardust-host .bar .views').click();
-      await p.waitForFunction(() => /Versions are the page's\. Step out of the draft to open or save one\./.test(document.getElementById('stardust-host').shadowRoot.querySelector('.toast')?.textContent || ''), null, { timeout: T(5) }).catch(() => {
-        throw new Error('the Versions button at a draft did not say why');
+      await p.locator('#stardust-host .nx-bar [data-n="versions"]').click();
+      // (the words are on the toolbar's line, and the place is not lit as with its menu open)
+      await p.waitForFunction(() => window.__slNext.bar().words === 'Versions are the page\'s. Step out of the draft to open or save one.', null, { timeout: T(5) }).catch(async () => {
+        throw new Error(`the Versions place at a draft did not say why on the toolbar's line: ${JSON.stringify(await p.evaluate(() => window.__slNext.bar().words))}`);
       });
+      if ((await p.evaluate(() => window.__slNext.bar().lit)).includes('versions')) throw new Error('the Versions place is lit at a draft');
       if (await p.locator('#stardust-host .menu [data-vs], #stardust-host .menu [data-v]').count()) throw new Error('the Versions menu opened at a draft');
       // Command-Z takes nothing of the page back
       await blur(p);

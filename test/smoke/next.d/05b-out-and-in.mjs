@@ -169,7 +169,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         window.__nxSame = 'kept';
         scrollTo(0, 700);
       });
-      if (!(await p.locator('#stardust-host .bar .sel.on').count())) await p.locator('#stardust-host .bar .sel').click();
+      if (!(await p.locator('#stardust-host .nx-bar [data-n="point"].on').count())) await p.locator('#stardust-host .nx-bar [data-n="point"]').click();
       await p.locator('main .teaser.wide h2').click();
       await p.locator('#stardust-host .nx-ask[data-at="part"] textarea').waitFor({ timeout: T(10) });
       await p.locator('#stardust-host .nx-ask[data-at="part"] textarea').fill('Bolder, please');
@@ -256,7 +256,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       clean(problems, 'three rounds');
     });
 
-    await step('the ways in: the page\'s name in the top bar, Back and Forward, a press on the frame that wears the selection, Enter; a first press only selects', async () => {
+    await step('the ways in: the page\'s name in the top bar, Back and Forward, a press on the frame that wears the selection, Enter, the toolbar\'s board place; a first press only selects', async () => {
       const { p, problems, loads } = await tab();
       await open(p, '/blocks');
       await p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
@@ -300,7 +300,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       if ((await p.evaluate(() => history.length)) !== h1) throw new Error('B after Forward added a history entry');
       // a press on a frame: the first selects (Select is off, so the frame's card takes the press), the second steps in
       await out('out, for a press on the frame');
-      if (await p.locator('#stardust-host .bar .sel.on').count()) await p.locator('#stardust-host .bar .sel').click();
+      if (await p.locator('#stardust-host .nx-bar [data-n="point"].on').count()) await p.locator('#stardust-host .nx-bar [data-n="use"]').click();
       const at = await p.evaluate(() => {
         const r = document.querySelector('.sl-pv-frame[data-key="original"] .box').getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + Math.min(120, r.height / 2) };
@@ -329,6 +329,14 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await p.evaluate(() => window.__slBoard.select('page:/blocks'));
       await p.keyboard.press('Enter');
       await back('Enter with the page\'s frame selected');
+      // the toolbar's board place: out and in, in place, as the key
+      await p.locator('#stardust-host .nx-bar [data-n="board"]').click();
+      await settled(p, 'board', 'the toolbar\'s board place did not step out');
+      await rootHeld(p, T(5));
+      const tb = await p.evaluate(() => ({ mark: window.__nxSame, search: location.search, pushed: window.__slNext.step().pushed }));
+      if (tb.mark !== 'kept' || tb.search !== '?sl-variants' || !tb.pushed || loads.n !== n0) throw new Error(`the toolbar's board place, out: ${JSON.stringify({ ...tb, loads: loads.n - n0 })}`);
+      await p.locator('#stardust-host .nx-bar [data-n="board"]').click();
+      await back('the toolbar\'s board place on the board');
       await p.waitForTimeout(600);
       clean(problems, 'the ways in');
     });
@@ -566,7 +574,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await blur(p);
       const n0 = loads.n;
       const view = async () => (await where(p)).view;
-      // in a field of the site: the letter is typed, nothing moves
+      // in a field of the site: the letter is typed, nothing moves (with no pointing: pointing would take the press on the
+      // field for a part of the page, and the cursor would go to the ask)
+      if (await p.locator('#stardust-host .nx-bar [data-n="point"].on').count()) await p.locator('#stardust-host .nx-bar [data-n="use"]').click();
       await p.locator('#site-field').click();
       await p.keyboard.press('b');
       await p.waitForTimeout(300);
