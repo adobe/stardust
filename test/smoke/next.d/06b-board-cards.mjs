@@ -553,13 +553,17 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await select(p, 'block:teaser');
       pn = await nx(p, 'panel');
       if (pn.cards.some((x) => x.open)) throw new Error(`the block's frame selected: ${j(pn.cards.map((x) => [x.id, x.open]))}`);
-      // Properties and the conversation, both open: the conversation left of Properties, the frames clear of both, not under 18%
-      await p.locator('.sl-cv-bar .sl-cv-proptg').click();
+      // (next-09c-navigator-block: Properties is no aside of its own any more: it is "Details", a face of the panel. The board's
+      // other panel is the navigator, on the left.) The navigator and the conversation, both open: the frames clear of both,
+      // not under 18%
+      const navWas = await p.locator('.nx-nav:not(.shut)').count();
+      if (!navWas) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+      await p.locator('.nx-nav:not(.shut)').waitFor({ timeout: T(8) });
       await p.waitForTimeout(500);
       await p.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click();
       await p.waitForTimeout(500);
       const g = await seen(p);
-      if (!g.panel || g.props == null || g.panel.right > g.props || g.under.length || !g.fit || g.pct < 18) throw new Error(`Fit with Properties and the conversation open: ${j(g)}`);
+      if (!g.panel || g.props != null || g.under.length || !g.fit || g.pct < 18) throw new Error(`Fit with the navigator and the conversation open: ${j(g)}`);
       // a frame too tall to fit stops Fit at 18%, the tops in view
       await p.evaluate(() => {
         document.querySelector('.sl-bd-node[data-id="block:teaser"] .teaser').style.minHeight = '9000px';
@@ -568,6 +572,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await p.waitForTimeout(800);
       const tall = await seen(p);
       if (tall.tops.length || !tall.fit || tall.pct !== 18 || tall.under.length) throw new Error(`a frame too tall to fit: ${j(tall)}`);
+      if (!navWas) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
       clean(problems, 'problems');
     });
 

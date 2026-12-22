@@ -416,11 +416,26 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     const stepped = sent.list.slice(mid).map((x) => x.route);
     must(!stepped.some((x) => WRITES.test(x)) && j(stepped.filter((x) => CHANGES.test(x))) === '["show"]', 'stepping out and in wrote or changed something kept', [...new Set(stepped)]);
     sent.off();
-    // back at full size: what a move needs that is not here yet is refused in words
+    // back at full size: the site is shown, in place, as found (next-09c-navigator-block answers the seam 'move:view' for it):
+    // made and said, no draft started, nothing sent, nothing written. Back brings the page again
     await open(page, `${API}/ask-g`);
-    r = await run({ move: 'view', view: 'site' });
-    must(r.ok === false && /cannot show .* by itself yet\.$/.test(r.says), 'the view "site" was not refused in words', r);
-    said(r, 'site');
+    {
+      const seen = posts();
+      r = await run({ move: 'view', view: 'site' });
+      await page.waitForFunction(() => window.__slNext.site?.()?.up === true, null, { timeout: T(20) }).catch(() => { throw new Error('the move view did not show the site'); });
+      const st = await page.evaluate(() => ({ state: window.__slNext.site().state, draft: window.__slNext.site().draft, at: location.pathname, word: /[?&]sl-system(&|$)/.test(location.search) }));
+      must(r.ok === true && r.says === 'Showed the site' && st.state === 'found' && st.draft === null && st.at === path && st.word, 'the site was not shown as found, in place', { r, st });
+      // (said on the toolbar's line; where the site says something of itself that stands on that line, as a toast: the toolbar's rule)
+      const toast = await page.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.toastwrap')?.textContent || '');
+      must(r.line.endsWith(r.says) || toast.includes(r.says), 'site: the move was not said', { r, toast });
+      await page.waitForTimeout(800);
+      const routes = seen.list.map((x) => x.route);
+      seen.off();
+      must(!routes.some((x) => WRITES.test(x) || /^design\/draft\//.test(x) || CHANGES.test(x)), 'showing the site wrote, sent or started something', [...new Set(routes)]);
+      await page.goBack();
+      await page.waitForFunction(() => !window.__slNext.site?.() && !document.getElementById('sl-cv-css'), null, { timeout: T(20) }).catch(() => { throw new Error('Back did not bring the page after the site'); });
+      for (let i = problems.length - 1; i >= 0; i -= 1) if (/usage data key/.test(problems[i])) problems.splice(i, 1);
+    }
     // "as it is used" is the signals' (next.d/07b-signals.mjs): the move turns them on where one stands, says so, and writes
     // nothing. The page's usage data is made up the way the signals' own steps make it: the smoke's server has no usage data
     // key, so a view is sent to the server's own variants/data/keep and what the server answers is what the page's read is given
