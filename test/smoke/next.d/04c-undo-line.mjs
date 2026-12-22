@@ -66,6 +66,12 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
   };
   // words typed in place: a double click on the words, typed over, Enter
   const typeInPlace = async (sel, words, p = page) => {
+    // (words are edited in place while parts can be pointed at: V turns that on where no request has yet)
+    if (!(await p.evaluate(() => { const st = window.__stardustLive.state; return st.select || st.comments; }))) {
+      await p.mouse.move(720, 40);
+      await p.keyboard.press('v');
+      await p.waitForFunction(() => window.__stardustLive.state.select, null, { timeout: T(5) });
+    }
     await p.locator(sel).dblclick();
     await p.waitForFunction((s) => document.querySelector(s).isContentEditable, sel, { timeout: T(5) }).catch(() => { throw new Error(`a double click on ${sel} did not make its words editable in place`); });
     await p.keyboard.type(words);
@@ -243,6 +249,15 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await shows({ size: '58px', weight: '600' }, 'the change on again');
     if (!/on again/.test(l.said)) throw new Error(`the switch taken back said "${l.said}"`);
 
+    // (a version saved and a version opened are events every part hears: of two more parts on each, the first answers, and the
+    // second is called all the same)
+    await page.evaluate(() => {
+      window.__nxHeard = [];
+      for (const name of ['saveVersion:saved', 'applyView:opened']) {
+        window.__slNext.seam(name, () => { window.__nxHeard.push(`${name} 1`); return true; });
+        window.__slNext.seam(name, () => { window.__nxHeard.push(`${name} 2`); });
+      }
+    });
     // a version saved: a mark after the last step; no step
     await $('.bar .views').click();
     await $('.menu [data-vs="new"]').click();
@@ -264,10 +279,21 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     l = await at(3, 0, 'Original opened');
     if (l.steps[2].kind !== 'version' || !/^Opened “Original”$/.test(l.steps[2].say)) throw new Error(`the version's step: ${j(l.steps[2])}`);
     await shows(start, 'Original');
+    const heard = await page.evaluate(() => window.__nxHeard);
+    if (j(heard) !== j(['saveVersion:saved 1', 'saveVersion:saved 2', 'applyView:opened 1', 'applyView:opened 2'])) throw new Error(`the parts that heard the two events: ${j(heard)}`);
     await page.keyboard.press('Escape');
     await $('.menu [data-v=""]').waitFor({ state: 'detached', timeout: T(5) });
-    // Command-Z goes back to what was open before, with its unsaved work: the Unsaved entry
+    // a version that cannot be opened (here a part that takes applyView's call and opens nothing, as a call that ends early does):
+    // its step stays where it was, the page too, and the line says so
+    await page.evaluate(() => { window.__slNext.seam('applyView', () => (window.__nxHold ? Promise.resolve() : undefined)); window.__nxHold = true; });
     await nowhere();
+    await back();
+    await page.waitForFunction(() => /^Could not open “.+”: nothing was taken back$/.test(window.__slNext.line().said), null, { timeout: T(5) }).catch(async () => { throw new Error(`a version that could not be opened: "${(await line()).said}"`); });
+    l = await at(3, 0, 'a version that could not be opened');
+    await shows(start, 'a version that could not be opened');
+    if (l.steps[2].kind !== 'version' || (await open2()) !== null) throw new Error(`a version that could not be opened: ${j(l.steps)}, open ${await open2()}`);
+    await page.evaluate(() => { window.__nxHold = false; });
+    // Command-Z goes back to what was open before, with its unsaved work: the Unsaved entry
     await back();
     l = await at(2, 1, 'the version taken back');
     await shows({ size: '58px', weight: '600', words: 'Other words.' }, 'what was open before, with its unsaved work');
@@ -328,21 +354,100 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await shows({ size: '40px', weight: '400', words: 'Its words.' }, 'both off');
   });
 
+  await step('the words are said as typed; a server that stalls or fails does not hold the line; a step that fails keeps its gesture', async () => {
+    await fresh(`${API}/line-g`);
+    // words with what a markup escapes, typed in place: the line says them as typed, on screen too
+    const typed = 'Black & white <b>x</b> "q"';
+    await typeInPlace('.second p', typed);
+    let l = await at(1, 0, 'the words');
+    const second = () => page.evaluate(() => document.querySelector('.second p').textContent);
+    if ((await second()) !== typed || !l.steps[0].say.includes(`“${typed}”`)) throw new Error(`the words typed: "${await second()}", ${j(l.steps[0])}`);
+    await nowhere();
+    await back();
+    await at(0, 1, 'the words taken back');
+    await forth();
+    l = await at(1, 0, 'the words put back');
+    const onScreen = await page.evaluate(() => document.getElementById('stardust-host').shadowRoot.textContent);
+    if (!l.said.includes(`, to “${typed}” · ⌘Z takes it back`) || !onScreen.includes(`, to “${typed}”`)) throw new Error(`the words put back said "${l.said}"`);
+
+    // a change, then the server stops answering the switch: the page follows at once, and the next Command-Z (words typed in place:
+    // it needs no post) is not held for good. It waits its turn, 4 seconds at most
+    const tid = await request('.hero h1', 'Make it bolder');
+    await at(2, 0, 'the words and a change');
+    const held = [];
+    await page.route('**/api/show', (route) => { held.push(route); });
+    await nowhere();
+    await back();
+    await at(1, 1, 'the change taken back, its post held');
+    await shows({ size: '40px', weight: '400' }, 'the change taken back, its post held');
+    await back();
+    await page.waitForTimeout(1500);
+    l = await line();
+    if (l.steps.length !== 1 || l.redo !== 1 || held.length !== 1) throw new Error(`while the post is held the next step waits its turn: ${j(l)}, ${held.length} held`);
+    await at(0, 2, 'the next Command-Z, after the post stalled');
+    if ((await second()) !== 'More words.') throw new Error(`the words after the stalled post: "${await second()}"`);
+    for (const route of held) await route.continue();
+    await page.unroute('**/api/show');
+    await forth();
+    await forth();
+    await at(2, 0, 'both put back');
+    // the server refuses the switch: the page followed, so the answer is true and the step is on the redo side
+    await page.route('**/api/show', (route) => route.abort());
+    const answer = await page.evaluate((id) => window.__slNext.undoCard(id), tid);
+    await page.unroute('**/api/show');
+    l = await at(1, 1, 'a switch the server did not hear');
+    await shows({ size: '40px', weight: '400' }, 'a switch the server did not hear');
+    if (answer !== true) throw new Error(`a switch the server did not hear answered ${answer}`);
+    await forth();
+    await at(2, 0, 'the change put back');
+    await shows({ size: '58px', weight: '600' }, 'the change put back');
+
+    // a step that fails as it is made (here the clock gives no time while the gesture ends): the gesture is on the page and is
+    // kept all the same, and the line holds no step for it
+    const keptPost = page.waitForRequest((rq) => rq.url().endsWith('/api/proposal/tune') && rq.method() === 'POST', { timeout: T(8) });
+    const warned = [];
+    const onConsole = (m) => { if (m.text().includes('a gesture is no step')) warned.push(m.text()); };
+    page.on('console', onConsole);
+    await page.evaluate(() => { window.__iso = Date.prototype.toISOString; Date.prototype.toISOString = function noTime() { throw new Error('no time'); }; });
+    await slide();
+    await shows({ size: '59px' }, 'a gesture whose step failed');
+    await page.evaluate(() => { Date.prototype.toISOString = window.__iso; });
+    await keptPost.catch(() => { throw new Error('a gesture whose step failed was not kept'); });
+    page.off('console', onConsole);
+    l = await line();
+    if (warned.length !== 1 || l.steps.length !== 2 || l.steps.some((x) => /58 → 59/.test(x.say))) throw new Error(`a gesture whose step failed: warned ${warned.length} times, ${j(l.steps)}`);
+  });
+
   // which keys the overlay takes. Each Command-Z is noted once it has been through every listener: "taken" when its default was
   // prevented (the overlay took the key), "kept" when the browser's own undo was left to run
+  // And a listener of the site's own (on its document, as a site's undo would be): `siteHeard` counts the Command-Z it was given
   const watchKeys = (p) => p.evaluate(() => {
     window.__zSeen = [];
+    window.__zSite = 0;
     window.addEventListener('keydown', (e) => {
       if (String(e.key).toLowerCase() !== 'z' || !(e.metaKey || e.ctrlKey)) return;
       setTimeout(() => window.__zSeen.push(e.defaultPrevented ? 'taken' : 'kept'), 0);
     }, true);
+    document.addEventListener('keydown', (e) => {
+      if (String(e.key).toLowerCase() === 'z' && (e.metaKey || e.ctrlKey)) window.__zSite += 1;
+    });
   });
+  const siteHeard = (p) => p.evaluate(() => window.__zSite);
   const keysSeen = async (p) => { await p.waitForTimeout(80); return p.evaluate(() => { const s = window.__zSeen; window.__zSeen = []; return s; }); };
   const stack = (tid, p) => p.evaluate((id) => window.__slTuners(id).undo, tid);
 
   await step("the keys: a field where words are typed keeps its own undo; a slider's field, an empty ask and nowhere are the line's", async () => {
     await fresh(`${API}/line-e`);
     await watchKeys(page);
+    // with nothing to take back the key stays the page's, as today: its default is kept and the site's own listener is called. The
+    // line only says that there is nothing
+    await nowhere();
+    await back();
+    await page.waitForFunction(() => window.__slNext.line().said === 'Nothing to take back on this page', null, { timeout: T(5) }).catch(async () => { throw new Error(`Command-Z on an empty line said "${(await line()).said}"`); });
+    await forth();
+    await page.waitForFunction(() => window.__slNext.line().said === 'Nothing to put back on this page', null, { timeout: T(5) }).catch(async () => { throw new Error(`Shift-Command-Z on an empty line said "${(await line()).said}"`); });
+    let seen = await keysSeen(page);
+    if (!same(seen, ['kept', 'kept']) || (await siteHeard(page)) !== 2) throw new Error(`two keys on an empty line: ${j(seen)}, the site's listener heard ${await siteHeard(page)}`);
     const tid = await request('.hero h1', 'Make it bolder');
     const s = await slide();
     await at(2, 0, 'the change and its slider');
@@ -360,8 +465,9 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await at(1, 1, "Command-Z in the slider's value field");
     if ((await field.inputValue()) !== '58') throw new Error(`the slider's value field shows ${await field.inputValue()}`);
     // in the ask with words in it: the field's own; the line does not move and the browser's undo is left to run
-    let seen = await keysSeen(page);
-    if (!same(seen, ['taken', 'taken', 'taken'])) throw new Error(`three Command-Z on the slider and in its field: ${j(seen)}`);
+    // (a key the line took never reaches the site's listener)
+    seen = await keysSeen(page);
+    if (!same(seen, ['taken', 'taken', 'taken']) || (await siteHeard(page)) !== 2) throw new Error(`three Command-Z on the slider and in its field: ${j(seen)}, the site's listener heard ${await siteHeard(page)}`);
     const askBox = $('.nx-ask textarea').first();
     await askBox.fill('a few words');
     await back();
