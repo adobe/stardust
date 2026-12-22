@@ -448,6 +448,63 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       clean(t2.problems, 'problems');
     });
 
+    await step('a fix that does not fix keeps what needs a look; a step that did not run is said on the toolbar\'s line; an odd place in a say throws nothing; "Send again" sends the whole request', async () => {
+      // the fake's fix changes the draft's first colour, which here draws nothing: the quote still cannot be read
+      const d3 = await draft('Not fixed', [{ token: 'color.aaa', value: '#111111', type: 'color' }]);
+      await board(p, d3);
+      await pickAt(p, 'color.brand');
+      await say(p, '#c8102e');
+      await done(p, 2, 'the change by hand is no card');
+      await until(p, () => {
+        const c = window.__slNext.system().cards.at(-1);
+        return !!c.look && !c.look.waiting && c.look.n === 1;
+      }, null, 'the change by hand found nothing to look at');
+      const v0 = (await sys(p)).version;
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="fix"]').click();
+      await until(p, (n) => {
+        const s = window.__slNext.system();
+        const c = s.cards.at(-1);
+        return !s.busy && s.version > n && c.requests === 2 && !!c.look && !c.look.waiting;
+      }, v0, '"Fix it" did not end');
+      let c = (await sys(p)).cards.at(-1);
+      let drawn = await card(p);
+      if (c.look.n !== 1 || c.line !== 'Reaches 1 of 2 page types · 1 needs a look' || !drawn.buttons.some((b) => b.words === 'Fix it' && b.filled)) throw new Error(`a fix that did not fix: ${j({ line: c.line, look: c.look, buttons: drawn.buttons })}`);
+      // a restore that the server refuses, the panel closed: Command-Z says it on the toolbar's line
+      await p.keyboard.press('c');
+      await p.waitForFunction(() => !window.__slNext.panel().open, null, { timeout: T(5) });
+      await p.route(`${MINE}/api/design/draft/restore`, (rt) => rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'No such version.' }) }));
+      const v1 = (await sys(p)).version;
+      await p.keyboard.press('Meta+z');
+      await p.waitForFunction(() => /Not taken back: No such version\./.test(window.__slNext.line().said), null, { timeout: T(10) }).catch(async () => {
+        throw new Error(`a step that did not run said nothing: ${j(await said(p))}`);
+      });
+      await p.unroute(`${MINE}/api/design/draft/restore`);
+      if ((await sys(p)).version !== v1 || (await sys(p)).steps < 1) throw new Error('a step that did not run left the line, or made a version');
+      // a say kept with a place that is no group of the foundations: its card opens and nothing throws
+      for (const group of ['constructor', '__proto__']) await post('design/draft/change', { id: d3, note: `odd ${group}`, changes: [{ token: 'color.brand', value: '#564425' }], on: { group, name: 'brand', path: 'color.brand' } });
+      await board(p, d3);
+      await until(p, () => window.__slNext.system().read === 'ok' && window.__slNext.system().cards.length >= 4, null, 'the cards with an odd place did not come');
+      for (const x of (await sys(p)).cards.slice(-2)) {
+        await openCard(p, x.n);
+        await p.waitForTimeout(700);
+      }
+      clean(problems, 'problems with an odd place in a say');
+      // "Send again" sends the request whole, not what the card keeps of it
+      const long = `${'make the brand red a little deeper and warmer, '.repeat(10)}with more red in it, and warm it`;
+      await p.route(`${MINE}/api/design/draft/ask`, (rt) => rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'The model is away' }) }));
+      await pickAt(p, 'color.brand');
+      const k = (await sys(p)).cards.length;
+      await say(p, long);
+      await done(p, k + 1, 'the failure is no card');
+      await p.unroute(`${MINE}/api/design/draft/ask`);
+      const from = sent.length;
+      await host(p)('.nx-card.nx-sys.open [data-nx-sys="again"]').click();
+      await until(p, (n) => !window.__slNext.system().busy && window.__slNext.system().cards.some((x) => x.kind === 'request') && window.__slNext.system().cards.length === n, k + 1, '"Send again" did not end');
+      const again = sent.slice(from).find((x) => x.route === 'design/draft/ask' && !x.body.checked);
+      if (!again || again.body.text !== long || long.length < 400) throw new Error(`"Send again" sent ${again?.body.text.length} of ${long.length} characters`);
+      clean(problems, 'problems');
+    });
+
     await step('with the switch off the design system\'s board is today\'s: the field under an item, the toast, "The last change"; and a phone keeps today\'s interface', async () => {
       const id2 = await draft('Today');
       const off = await tab({ ui: null });

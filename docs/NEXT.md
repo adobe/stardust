@@ -1097,7 +1097,9 @@ after drawing, in the order of the versions (`nxSysCardList`); a round folds int
 a card with its request alone and "Made before answers were kept."; version 1 and a version brought back are none. That
 sentence is said only once the read answered (`NX.sys.read`: `'wait'`, `'ok'`, `'failed'`). Until then a card of a version says
 the version's note and "What was said is being read…"; when the read failed, "What was said could not be read." with "Try
-again" (the read is tried again by itself after 2, 6 and 15 s), and no card is a step of the undo line before it came. What the tab
+again" (the read is tried again by itself after 2, 6 and 15 s), and no card is a step of the undo line before it came. A
+version with no say after one that has a say reads "Its answer was not kept." (a say can be lost on a server with no
+database). A version is read as brought back only when it has no say: a request typed in those words is a request. What the tab
 was answered is used as it came: the store's read only fills what the tab does not hold, and says how many pages a reach is
 and whether the site's map is whole. A request sent from a card ("Fix it") folds into that card in this tab
 (`sessionStorage['sl:nx-sys-tab:<draft>']`, with what the frames found before the newest change, the offer put away and how long
@@ -1116,14 +1118,17 @@ a page yet". Then "· 1 needs a look", or "· looking at how it reads…" while 
 **What needs a look** (`nxSysLookOf`): the findings of the coverage's own measure (`RP.cov`) after the change that were not there
 before it, in the places measured before it; a finding is told from another by its words with the numbers taken out. Only for the
 newest change, while the draft stands at it. "Fix it" sends "Put right what this change made worse: …", each finding with its
-place, as the card's next request (`nxSysFix`).
+place, as the card's next request (`nxSysFix`). The fix is then counted against what the frames held before the card's first
+change, so a fix that does not fix leaves it said, with the offer; and the card's reach is its requests' together.
 
 **An item of the foundations, selected** (`nxSysPick`, fdEditOpen's seam): its outline (square, 2 px, outside), its tag, and the
 one ask at it, in its place at a part (step 1's piece, held in `XR.card`: Escape and a press elsewhere let it go). Its reach is
 lit and fixed ("The change reaches the whole site"). Attach and the add-ons' tools are not drawn there: a request on the system
 takes words alone. A value alone typed there is set at once (a token: `nxSysSet`; a value read from the CSS goes as a request
 that makes its token, in today's words). The open card's item wears the card's tag ("2 brand"), and the ask in the panel's foot
-then reads "Ask for another change to brand…"; a request sent from there is about that item.
+then reads "Ask for another change to brand…"; a request sent from there is about that item. A request from elsewhere (the
+tests' hook, one handed from a page) is about no item. "Send again" on a request that did not go sends it whole (the card draws
+and keeps its first 300 characters).
 
 **Undo.** A system's change is a step on the one line of undo, of kind `version` with `sys: true` (`nxSysStep`): taking it back
 posts `design/draft/restore` with the version before the request, putting it back with the request's last version, each a new
@@ -1170,7 +1175,7 @@ Seams of the new interface's own, added to the undo line's section as lines of t
 |---|---|---|---|---|
 | `step:ok` | `nxStepOk`, first statements | a call | `step, back` | answers whether a step of its own can run |
 | `step:now` | `nxLineNow`, first statements | a call | `step, back` | answers its step's words |
-| `step:stays` | `nxLineStays`, first statement | a call | `step, back` | answers anything to keep its step where it was when it did not run |
+| `step:stays` | `nxLineStays`, first statement | a call | `step, back` | answers anything to keep its step where it was when it did not run (this section's part says why on the toolbar's line, with the panel closed too) |
 
 For the pieces after this one, two seams of this section, each a call: `sys:body` (text, on) answers fields to add to a
 request's first call; `sys:answer` (r, text, on, live) takes an answer that changed nothing and is that piece's to tell (what
