@@ -8193,7 +8193,9 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-where .nx-seg button:hover{color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-where .nx-seg button.on{background:var(--nx-fill);color:var(--nx-fill-ink)}
     :host([data-ui="next"]) .nx-where .nx-seg button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:1px}
-    :host([data-ui="next"]) .nx-where:is(.nx-tight,.nx-lead) .nx-where-slot{display:none}
+    :host([data-ui="next"]) .nx-where.nx-above.nx-lead .nx-where-slot{display:none}
+    :host([data-ui="next"]) .nx-where.nx-above .nx-seg{height:26px}
+    :host([data-ui="next"]) .nx-where.nx-above .nx-seg button{height:22px;line-height:22px}
     /* "In progress" at full size: a soft band around a part and its name on a chip, in its state's own pair (Draft; Saved), the
        same in both themes. A status is a filled form: never an outline, never amber */
     :host([data-ui="next"]) .nx-prog-marks{position:fixed;inset:0;pointer-events:none}
@@ -13829,6 +13831,8 @@ ${FD_CSS}
     // (the room beside the toolbar: where there is about 220 px of it, the stops are cut to it, with "…", and nothing folds)
     const room = r.left - 26;
     if (under() && room >= 220 && !el.classList.contains('nx-tight')) el.style.maxWidth = `${room / UZ}px`;
+    /* (what does not shrink, the state and a switch in the slot, must fit in that room too: else the address gives way, as below) */
+    if (el.style.maxWidth && el.scrollWidth > el.clientWidth + 1) el.style.maxWidth = '';
     if (under()) {
       el.style.maxWidth = '';
       el.classList.add('nx-tight');
@@ -16951,11 +16955,15 @@ ${FD_CSS}
     G.el._html = html;
   }
   // At full size the parts wear it: a part with a change not saved yet, or one a version saved lately holds, has a soft band
-  // around it and its name on a chip, in its state's own pair. A status is a filled form: never an outline, never amber
+  // around it and its name on a chip, in its state's own pair. A status is a filled form: never an outline, never amber.
+  // They stand only while the switch is in sight or the panel is open (in a narrow window the chip has no room for the
+  // switch): what is on the page can be turned off where one is
   function nxProgMarks() {
     const G = NX.prog;
     const want = [];
-    if (G.on && !CV.on && S.visible && !forwardedOut && !TILE && !S.save) {
+    const sw = nxW().el && !nxW().el.hidden ? nxW().el.querySelector('.nx-seg') : null;
+    const reach = NX.panel.open || !!sw?.getClientRects().length;
+    if (G.on && reach && !CV.on && S.visible && !forwardedOut && !TILE && !S.save) {
       const N = nxProgress();
       const seen = new Set();
       for (const r of N.unsaved) {
@@ -17222,6 +17230,15 @@ ${FD_CSS}
         };
       }
     });
+    // the chip is placed again when the ask above the toolbar comes or goes (it comes a moment after a draw): with the switch
+    // in its slot the chip is wide enough to meet the ask, and gives way to it
+    new MutationObserver(() => {
+      const W = nxW();
+      if (!W.el || CV.on) return;
+      W.key = '';
+      nxChipPlace();
+      nxProgMarks();
+    }).observe(xl, { childList: true });
     // a note leaves at the next press and at the next key (not at the key or the press that raised it: that one began
     // before the note was there)
     for (const ty of ['pointerdown', 'keydown']) {

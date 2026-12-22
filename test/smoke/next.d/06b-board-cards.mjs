@@ -178,7 +178,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       let f = b.frames.find((x) => x.id === qf);
       const a0 = await nx(p, 'ask');
       if ((await nx(p, 'panel')).open || f.tag !== '1Quote first' || f.what !== 'variant' || j(a0.label) !== j(['Quote first']) || a0.words !== 'Ask for a change to the draft…') throw new Error(`a frame selected with the panel closed: ${j({ f, ask: a0 })}`);
-      if (j(await tools(p)) !== j(['Ask', 'Desktop view', 'Compare with what it came from', 'Open in a tab', 'Review', 'Save to DA', 'Delete', 'More'])) throw new Error(`a variant's tools: ${j(await tools(p))}`);
+      if (j(await tools(p)) !== j(['Ask', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Review', 'Save to DA', 'Delete', 'More'])) throw new Error(`a variant's tools: ${j(await tools(p))}`);
       // the panel opened with the frame selected: its card is the open one
       await panelOn(p);
       let pn = await nx(p, 'panel');
@@ -486,7 +486,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       const lists = await host(p)('.nx-card.nx-run.open .nx-run-lists .np-ck').evaluateAll((els) => els.map((d) => `${d.querySelector('.np-ck-t').textContent}: ${[...d.querySelectorAll('li')].map((x) => x.textContent).join('; ')}`));
       if (j(lists) !== j(r.lists)) throw new Error(`the lists as drawn: ${j(lists)}`);
       const t = await tools(p);
-      if (j(t) !== j(['Save it first: variants of a new page are asked for on its own board, once it is a page', 'Desktop view', 'Compare with what it came from', 'Open in a tab', 'Save to DA', 'Delete', 'More'])) throw new Error(`its tools: ${j(t)}`);
+      if (j(t) !== j(['Save it first: variants of a new page are asked for on its own board, once it is a page', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Save to DA', 'Delete', 'More'])) throw new Error(`its tools: ${j(t)}`);
       await shot(p, 'a-new-page');
       clean(problems, 'problems');
     });
