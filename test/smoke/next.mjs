@@ -378,6 +378,22 @@ async function demo(browser, { off, out }) {
         if (a.text !== 'hello world' || picked !== 'hello') throw new Error(`after the double-click the ask holds ${JSON.stringify(a.text)}, selected ${JSON.stringify(picked)}`);
         const m = await page.locator('main').boundingBox(); await page.mouse.dblclick(m.x + m.width - 6, m.y + 6); await settled('bar', 'a double-click on the page'); });
 
+      // A comment that cannot be saved keeps the words. Sent from a part, the part becomes a comment and its card opens; the server
+      // refuses the comment (stood in for), and the words are in that card's ask again, with the cursor. Sent again there, the same.
+      // Once the server takes it, the request goes and the words leave
+      await step('a comment that cannot be saved keeps the words', async () => {
+        await page.route(`${API}/api/threads`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The comment could not be kept.' }) }));
+        const { posts, off } = posted(); const tried = () => posts.filter((x) => x.route === 'threads').length; const open = () => page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return t ? { draft: !!t.draft, entries: t.entries.length } : null; });
+        const back = async (n, what) => { await page.waitForFunction(() => { const a = window.__slNext.ask(); return a.at === 'panel' && a.text === 'Shorter, please.'; }, null, { timeout: T(30) }).catch(() => { throw new Error(`${what}: the words were lost when the comment could not be saved`); });
+          const a = await settled('panel', what); const o = await open(); if (tried() !== n || !(await focused()) || a.send !== 'send' || !o?.draft || o.entries || !(await $('.toastwrap .toast').count())) throw new Error(`${what}: ${JSON.stringify({ tried: tried(), cursor: await focused(), send: a.send, comment: o, toasts: await $('.toastwrap .toast').count() })}`); };
+        try { await page.mouse.move(720, 40); await settled('bar', 'at rest'); await choose(page.locator('.features article:nth-of-type(3) p'), 'a part chosen');
+          await $('.nx-ask textarea').fill('Shorter, please.'); await $('.nx-ask textarea').press('Enter'); await back(1, 'sent from a part');
+          await $('.card:not(.min) .nx-ask textarea').press('Enter'); await back(2, 'sent again in the card');
+          await page.unroute(`${API}/api/threads`); await $('.card:not(.min) .nx-ask textarea').press('Enter'); const a = await answered('sent once the server takes the comment'); const o = await open();
+          if (a.text !== '' || o?.draft || o?.entries < 2) throw new Error(`once the comment was saved: ${JSON.stringify({ text: a.text, comment: o })}`);
+          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); }
+        finally { off(); await page.unroute(`${API}/api/threads`).catch(() => {}); } });
+
       // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
       // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent
       // from it is a new request on that frame, never one more request on the comment whose card was open

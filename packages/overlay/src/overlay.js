@@ -7717,7 +7717,7 @@ ${FD_CSS}
     if (at === 'part') return nxAskGo();
     if (at === 'panel') { const t = x.t; if (S.working[t.id]) return; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; } const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
       const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (v && nxAskQ(at, t) && askTyped(v)) { empty(); x.draw(); return; }
-      nxAskNote(''); empty(); delete S.attach[t.id]; delete S.strip[t.id]; delete A.refused[t.id]; track('nx-ask', { at, sent: true, files: refs.length, form: null }); x.draw(); reply(t, v, refs); return; }
+      nxAskNote(''); empty(); delete S.attach[t.id]; delete S.strip[t.id]; delete A.refused[t.id]; track('nx-ask', { at, sent: true, files: refs.length, form: null }); x.draw(); try { await reply(t, v, refs); } finally { nxAskBack(t, v, refs); } return; }
     const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])];
     // the new page's form: the path checked (what is wrong with it is said beside its field), no file still being read, then the new
     // page starts, with the words, the path and the files' roles
@@ -7802,9 +7802,17 @@ ${FD_CSS}
     await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (!t) return null;
     if (more.length) { const sels = [...new Set([t.selector, ...more.map((e) => selectorFor(e))])]; if (sels.length > 1) { t.selectors = sels; t.label = `${sels.length} parts`; } }
     if (reach) S.reach[t.id] = reach; if (refs.length) S.attach[t.id] = refs; if (more.length) render(); return t; }
-  // sent from a part: the part becomes a comment and the words its first request. It waits while a file is still being read
+  // sent from a part: the part becomes a comment and the words its first request. It waits while a file is still being read. A
+  // comment that could not be saved keeps the words: nxAskBack
   async function nxAskGo() { const v = XR.card?._nx?.ta.value.trim(); const refs = [...(S.attach[XC.id] || [])]; if ((!v && !refs.length) || !XR.level?.el) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
-    const t = await nxAskThread(); if (!t) return; track('nx-ask', { at: 'part', sent: true, files: refs.length, form: null }); await reply(t, v, refs); }
+    const t = await nxAskThread(); if (!t) return; track('nx-ask', { at: 'part', sent: true, files: refs.length, form: null }); try { await reply(t, v, refs); } finally { nxAskBack(t, v, refs); } }
+  // A comment that could not be saved keeps the words (the toast says why). Sent from a part or in a card they leave the ask at once;
+  // when the comment is still a draft with no request of the person's once reply is back, they are in the ask of its card again, with
+  // what was attached and the cursor. Not while a question about them waits there, and not when they named one of Stardust's own
+  // tools (it opened in their place)
+  function nxAskBack(t, v, refs = []) { if (forwardedOut || !t?.draft || !S.threads.includes(t) || t.entries?.some((e) => e.author !== 'stardust') || nxAskQ('panel', t) || (v && toolNamed(v))) return;
+    const c = cardNodes.get(t.id)?.el; const box = c?.querySelector('.reply textarea'); if (box && !box.value && v) { box.value = v; c._upd?.(); } if (refs.length && !(S.attach[t.id] || []).length) S.attach[t.id] = [...refs];
+    nxAskSync(); const x = NX.ask.el?._nx; if (NX.ask.at === 'panel' && x?.t === t && !x.ta.disabled) { x.ta.focus({ preventScroll: true }); try { x.ta.setSelectionRange(x.ta.value.length, x.ta.value.length); } catch {} } }
   // An add-on's tool pressed at a part (F57): the part becomes a comment at once, no words and no model call, and the tool opens on
   // it. That is xrTool, as it is; with parts added or a reach chosen the comment is made here first, so that it holds them
   async function nxAskTool(id) { const A = NX.ask; if (!A.parts.length && !A.reach) return xrTool(id); const h = handoffs().find((x) => x.id === id); if (!h || !XR.level?.el) return; const t = await nxAskThread(); if (t) await toolAct({ tool: id, name: h.name }, { thread: t, from: 'part' }); }
