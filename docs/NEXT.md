@@ -329,7 +329,54 @@ Not built yet.
 
 ### the first-time card (`next-03c-first-time`)
 
-Not built yet.
+One card in place of the first-run tour and of the first-use line: the first time Stardust opens for a person, once. It comes by
+itself 1.4 s after a start, as the tour did, and is the only thing that does. It never comes in an automated browser, on a phone, on
+a board, in a wall's tile, in Save mode, behind the sign-in gate, while a menu, the references or a card is docked on the toolbar, or
+once the person is at work (a part chosen, the cursor in a field of Stardust's). It stands above the ask when the ask is above the
+toolbar, else above the toolbar, 12 px above and centred. It goes at the first thing the person does (Start, Escape, a press outside
+it, a single key of Stardust's, a key in the ask) and is marked seen then: `localStorage['sl:first']` on the site, and with the
+extension its flag `firstSeen` for every site. Taken away by what is not the person's doing (the gate, a card coming to the toolbar)
+it is not marked and comes at the next start. Where there is no extension and no name yet it has one field, “Your first name”; a
+name given is kept as today's form keeps it, with its toast; left empty, the person is “You”.
+
+The lines added to old functions (plain form: only this piece enters them):
+
+| Where | The line |
+|---|---|
+| `tourStart`, first statement | `if (NEXT) return;` (the tour never starts with the switch on, from anywhere) |
+| `maybeTour`, first statement | `if (NEXT) return nxFirst();` (each start, once the sign-in is done) |
+| `askName`, first statement | `if (NEXT) return Promise.resolve('');` (boot does not wait for a name: the card asks it) |
+| `firstUse`, after `setCm('select', true);` | `if (NEXT) return;` (pointing is turned on as today, and the first-use line is not drawn). The toolbar's piece moves this to the first statement with its own rule for pointing at a start |
+
+The parts added with `nxOn`, all three passing the call on:
+
+| Seam | The part |
+|---|---|
+| `slKeys` | the card goes, marked, and the key does what it does. A piece whose part takes these keys before this one is reached calls `nxFirstAway(true, 'key')` itself |
+| `startCard` | a card coming to the toolbar takes the first-time card away, not marked (the sign-in gate's card comes this way too) |
+| `drawn` | the card never stays over the gate (not marked), nor while Stardust is hidden, its toolbar is off, Save mode is on or a board is up (marked) |
+
+The section “next: the first-time card” holds `NX.first`; `nxFirst`, `nxFirstCome`, `nxFirstMay`; `nxFirstSeen`, `nxFirstMark`;
+`nxFirstShow`, `nxFirstPlace`, `nxFirstName`, `nxFirstAway(done, by)`; `nxFirstKey`, `nxFirstPress` (the window's two listeners,
+there only while the card is shown); the three parts; `window.__slNext.first`. Its rules are under “next: the first-time card” in
+`NX_CSS`, with one rule that takes “Take the tour” out of today's menu while the switch is on. No stub is replaced. Tracked: `first`
+with `step` (`shown`, `start` or `away`) and `by` (how it went).
+
+The extension: the background answers one more message of the bridge, `{ first: 'get' | 'done' }` with `{ seen }` (`'done'` sets
+`firstSeen` in `chrome.storage.local`), beside the tour's. No new permission. An extension that does not know the message answers an
+error, and the overlay goes by the site's own mark.
+
+For tests, `window.__slNext.first`: `on` (the card is shown); `show()` (what a start does once its wait is over, without the check
+for an automated browser: a promise of whether the card came, so `false` once it was seen, on a board, or while Stardust is hidden);
+`away()` (taken away, not marked). `test/smoke/next.d/03c-first-time.mjs` holds its rules: its words and its place, once, what takes
+it away and what marks it, Escape closing it alone, the name's field, the tour and the first-use line kept away with the switch on,
+and both of them and the toolbar's name form as today with the switch off. In `test/smoke/forwarded.mjs` the step “the gate closes
+Ask, toast and tour …” starts the first-time card where it started the tour when it runs with `E2E_UI=next`, and reads that the
+gate takes it away.
+
+Until the pieces around it land: the first row reads “Say what you want in your own words, above the toolbar” (just ask gives it its
+full words: “in your own words: Stardust finds the place, shows it, and does it”); the card stands over today's toolbar, and follows
+`bar` to the new one.
 
 ### the undo line (`next-04c-undo-line`)
 
