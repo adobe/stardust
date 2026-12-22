@@ -100,6 +100,22 @@ Ask bar, or a comment's first request), and is read by the server before anythin
   `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
 
+## The moves
+
+Stardust may work its own interface in view, through a closed list (`moves.mjs`): `point` (a part), `view`, `width`, `card`, `page`,
+`versions`, `undo`. A move is sent three ways and checked each time by `moveOf`: by act or ask, in code (`act.moves`); by an answer
+(`show`); by the agent, with the tool `move` on the engine or the tag `<move>` in the one call, as an entry of the thread (`move: {…}`,
+with one line of plain words) that the overlay runs and that stays as the record of what Stardust did in view. Three moves a request at
+most; each is a turn of the run.
+
+The agent is offered moves only when the overlay says it can run them (`moves: true` in the body of `reply`, which the new interface
+sends): the paragraph about them then joins the instructions after everything that does not change, and a move is taken. Without it
+the instructions are as they were, the tool answers "Moves are not available here." and a `<move>` tag is dropped. A move that is not
+on the list is refused to the model and never reaches the overlay. No move is offered on a block's board or in the repair of a change.
+
+A move only shows. There is no move that saves, writes, sends, approves, removes or signs in, and the overlay's table of moves has no
+such row: Stardust brings the person to the place and the person presses. Every move is said in one line.
+
 ## Who a request is for
 
 Who a run is for, and what a changed page is called, are read from the request in code (`designer.mjs` `whoOf`, `requestName`), as the
