@@ -313,6 +313,30 @@ export default async function designs({ browser, step, before, watch, up, API, O
       });
       await node(p, A).click();
       await chosen(p, A);
+      // Save for the developers, on a design's frame: the save's own call (the piece after this one's; today's push until
+      // then), for that design, on the person's press. The call is answered here: this server has no repository to write
+      const plans = [];
+      await p.route(`${MINE}/api/design/draft/push/plan`, (rt) => {
+        plans.push(JSON.parse(rt.request().postData() || '{}'));
+        return rt.fulfill({ status: 403, contentType: 'application/json', body: j({ error: 'Saving needs GitHub access to this site.' }) });
+      });
+      // (a press made by code saves nothing: the call would be on its way at once, the board holds the design already)
+      await p.evaluate(() => document.querySelector('.sl-bd-tools button[data-t="push"]').click());
+      await tool(p, 'push').click();
+      for (let i = 0; i < 100 && !plans.length; i += 1) await p.waitForTimeout(100);
+      await p.unroute(`${MINE}/api/design/draft/push/plan`);
+      if (plans.length !== 1 || plans[0].id !== A) throw new Error(`Save on a design's frame: ${j(plans.map((x) => x.id))}`);
+      problems.splice(0, problems.length, ...problems.filter((x) => !/API 403 on design\/draft\/push\/plan/.test(x)));
+      // The prompt for the whole site: until the next piece shows it on the design's card, the design's own board with the
+      // root's card open at it
+      await tool(p, 'prompt').click();
+      await until(p, (a) => !window.__slNext.designs().on && window.__slNext.site()?.draft === a && !!window.__slNext.site().card?.folds.find((f) => f.key === 'dev')?.open && window.__slNext.panel().open, A, 'the prompt did not open on the design’s own board');
+      // back on the view, then Open
+      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await p.locator('.nx-site-menu [data-m="redesign"]').click();
+      await ready(p, 3);
+      await node(p, A).click();
+      await chosen(p, A);
       await tool(p, 'open').click();
       await until(p, (a) => !window.__slNext.designs().on && window.__slNext.site()?.draft === a && window.__slSystem.state.nodes.filter((n) => n.kind === 'ptype').length === 2, A, 'the design’s own board did not open');
       let u = new URL(p.url());
