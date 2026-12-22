@@ -31,7 +31,7 @@ export default async function card({ page, $, step, open, tags, shut, API, T, PA
   };
   // a part of the page pointed at and clicked: the ask is at it
   const choose = async (part) => {
-    if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
+    if (!(await $('.nx-bar [data-n="point"].on').count())) await $('.nx-bar [data-n="point"]').click();
     await part.scrollIntoViewIfNeeded();
     await part.hover();
     const r = await part.boundingBox();
@@ -51,7 +51,7 @@ export default async function card({ page, $, step, open, tags, shut, API, T, PA
     await page.goto(`${API}/demo`);
     space0 = await page.evaluate((sp) => { const was = localStorage.getItem('sl:space'); localStorage.setItem('sl:space', sp); return was; }, SPACE);
     await open(page, `${API}/demo`);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     await rest();
   };
   const back = async () => {
@@ -260,7 +260,7 @@ export default async function card({ page, $, step, open, tags, shut, API, T, PA
         await page.waitForTimeout(300);
       }
     }
-    if (!(await panel()).open) await $('.bar .cmt').click();
+    if (!(await panel()).open) await $('.nx-bar [data-n="changes"]').click();
     await $('.nx-panel.open').waitFor({ timeout: T(5) });
     await page.waitForTimeout(400);
     await page.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click();
