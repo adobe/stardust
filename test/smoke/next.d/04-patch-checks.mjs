@@ -456,4 +456,255 @@ export default async function patchChecks({ page, $, step, tags, ask, API, T }) 
     }
     if (found.length) throw new Error(found.join(' || '));
   });
+
+  // ---- 8. three changes on the same part, taken off in each of the six orders ----
+  // In the page, in one go: each change alone and each two (in the order they come on) are the references; then all three on, taken off
+  // in an order: after each, the page is what the ones still on make alone, and at the end as it was. It stops at the first order that
+  // fails (what it leaves on the page would spoil the next)
+  const THREE = [
+    ['an attribute', ['A', 'B', 'C'].map((x) => [{ op: 'attr', target: '.hero h1', set: { title: x } }])],
+    ["an element's markup", ['A', 'B', 'C'].map((x) => [{ op: 'content', target: '.hero .card .tag', html: `<b>${x}</b>` }])],
+    ['the words of a text node', ['A', 'B', 'C'].map((x) => [{ op: 'content', target: '.hero h1', index: 0, text: x }])],
+    ['a move', ['.pricing', 'header', '.plans'].map((parent) => [{ op: 'move', target: '[data-pc="a1"]', parent }])],
+    ['a wrap', ['a', 'b', 'c'].map((x) => [{ op: 'wrap', target: '.features article', html: `<div class="pc-${x}"></div>` }])],
+    ['an attribute, then a wrap, then words and an attribute', [
+      [{ op: 'attr', target: '.hero h1', set: { title: 'A', 'data-pc-a': '1' } }],
+      [{ op: 'wrap', target: '.hero h1', html: '<div class="pc-b" style="padding: 8px"></div>' }],
+      [{ op: 'content', target: '.hero h1', index: 0, text: 'C' }, { op: 'attr', target: '.hero h1', set: { title: 'C' } }],
+    ]],
+    // B meets A, C does not: but C came on after B where B put something (a rule, an element, words), and stays after it
+    ['an attribute (A), the attribute and a style (B), a style that wins over it (C)', [
+      [{ op: 'attr', target: '.hero h1', set: { title: 'A' } }],
+      [{ op: 'attr', target: '.hero h1', set: { title: 'B' } }, { op: 'style', css: '.hero h1 { color: rgb(150, 30, 30); letter-spacing: 1px; }' }],
+      [{ op: 'style', css: '.hero h1 { color: rgb(30, 30, 150); }' }],
+    ]],
+    ['an attribute (A), the attribute and an element put in (B), an element put in at the same place (C)', [
+      [{ op: 'attr', target: '.hero h1', set: { title: 'A' } }],
+      [{ op: 'attr', target: '.hero h1', set: { title: 'B' } }, { op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p class="pc-in">B</p>' }],
+      [{ op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p class="pc-in">C</p>' }],
+    ]],
+    ['words (A), the same words (B), an element put in before them (C)', [
+      [{ op: 'content', target: '.hero h1', index: 0, text: 'A' }],
+      [{ op: 'content', target: '.hero h1', index: 0, text: 'B' }],
+      [{ op: 'insert', parent: '.hero h1', position: 'afterbegin', html: '<em class="pc-in">C </em>' }],
+    ]],
+  ];
+  const SEVERAL = ([ops, orders, tag]) => {
+    const L = window.__stardustLive;
+    const pc = window.__pc;
+    const names = ['A', 'B', 'C'].slice(0, ops.length);
+    const ids = names.map((x) => `pc_${x.toLowerCase()}${tag}`);
+    const said = (list) => list.map((i) => names[i]).join(' then ');
+    // (a change whose element is not there, or in a header or footer still empty, waits: it would prove nothing here)
+    const on = (list) => list.forEach((i) => {
+      L.applyPatch({ id: ids[i], ops: ops[i] });
+      if (!window.__slPatches[ids[i]]) throw new Error(`${names[i]} did not come on at once`);
+    });
+    const all = names.map((x, i) => i);
+    pc.snap('t');
+    // the references: every set smaller than all of them, on in the order they come, then off last first
+    const sets = [];
+    for (let m = 1; m < (1 << ops.length) - 1; m += 1) sets.push(all.filter((i) => m & (1 << i)));
+    for (const set of sets) {
+      on(set);
+      if (!pc.diff('t').length) return [`${said(set)} on: the page did not change`];
+      pc.snap(`t${set.join('')}`);
+      [...set].reverse().forEach((i) => L.removePatch(ids[i]));
+      const d = pc.diff('t');
+      if (d.length) return [`${said(set)} on, taken off last first, the page is not as it was: ${d[0]}`];
+    }
+    const found = [];
+    for (const order of orders) {
+      on(all);
+      const left = [...all];
+      for (const i of order) {
+        L.removePatch(ids[i]);
+        left.splice(left.indexOf(i), 1);
+        const d = pc.diff(left.length ? `t${left.join('')}` : 't');
+        if (d.length) found.push(`${said(all)} on, taken off ${said(order)}: after ${names[i]}, the page is not ${left.length ? `what ${said(left)} alone make${left.length > 1 ? '' : 's'}` : 'as it was'}: ${d[0]}`);
+      }
+      if (found.length) break;
+    }
+    return found;
+  };
+  const several = async (kind, ops, orders, found) => {
+    const got = await page.evaluate(SEVERAL, [ops, orders, rand()]);
+    for (const g of got) found.push(`${kind}: ${g}`);
+    // whatever a failure left is gone with the page: the next kind starts from the start
+    if (got.length) await load();
+  };
+  await run('three changes on the same part, taken off in each order, leave the page as it was', async () => {
+    await load();
+    const found = [];
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for (const [kind, ops] of THREE) await several(kind, ops, orders, found);
+    said(found);
+  });
+
+  // ---- 9. the markup of an element and a change inside it, in both orders of coming on and of going off ----
+  const INSIDE = '.features article:nth-of-type(2)';
+  const PARENT = [{ op: 'content', target: INSIDE, html: '<h2>Another heading</h2><p>Other words, <em>newly made</em>.</p>' }];
+  const CHILD = [
+    { op: 'attr', target: `${INSIDE} h2`, set: { title: 'Of the child', 'data-pc-c': '1' } },
+    { op: 'content', target: `${INSIDE} h2`, index: 0, text: 'The child says' },
+    { op: 'insert', parent: `${INSIDE} h2`, position: 'afterend', html: '<p class="pc-in">Put in by the child</p>' },
+  ];
+  await run("an element's markup and a change inside it, taken off in either order, leave the page as it was", async () => {
+    await load();
+    const found = [];
+    const orders = [[0, 1], [1, 0]];
+    await several('the change inside (A) came first, then the markup (B)', [CHILD, PARENT], orders, found);
+    await several('the markup (A) came first, then the change inside (B)', [PARENT, CHILD], orders, found);
+    // and three, one inside the other: the markup of the article (A), the markup of its heading (B), an attribute and words of the
+    // heading (C)
+    await several('the markup (A), the markup of an element inside it (B), a change of that element (C)', [
+      PARENT,
+      [{ op: 'content', target: `${INSIDE} h2`, html: 'A heading <i>of the second</i>' }],
+      [{ op: 'attr', target: `${INSIDE} h2`, set: { title: 'Of the third' } }, { op: 'content', target: `${INSIDE} h2`, index: 0, text: 'The third says ' }],
+    ], [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]], found);
+    said(found);
+  });
+
+  // ---- 10. a change that rests on another: off with it, quietly, and back with it ----
+  // B changes what A put on the page. With A off, B has nothing to change: it stays on (its record is there) and shows nothing. When A
+  // comes on again, B is on it again. Taken off while A is off, it does not come back
+  const RESTS = [
+    ['an element another change put in', [{ op: 'insert', parent: '.features', html: '<article class="pc-new"><h2>Put in</h2><p>By the first change.</p></article>' }],
+      [{ op: 'attr', target: '.features .pc-new h2', set: { title: 'On it' } }, { op: 'content', target: '.features .pc-new h2', index: 0, text: 'Changed by the second' }, { op: 'insert', parent: '.features .pc-new', html: '<p class="pc-in">And more</p>' }]],
+    ['the markup another change made', [{ op: 'content', target: '.hero .card .tag', html: '<b class="pc-b">Newer</b> still' }],
+      [{ op: 'attr', target: '.hero .card .tag .pc-b', set: { style: 'letter-spacing: 3px' } }, { op: 'move', target: '.hero .button', parent: '.hero .card .tag .pc-b' }]],
+  ];
+  await run('a change that rests on another goes off with it and comes back with it', async () => {
+    await load();
+    const found = [];
+    const on = (id) => page.evaluate((x) => !!window.__slPatches[x], id);
+    for (const [kind, opsA, opsB] of RESTS) {
+      const a = `pc_a${rand()}`;
+      const b = `pc_b${rand()}`;
+      const note = async (name, what) => {
+        const d = await diff(name);
+        if (d.length) found.push(`${kind}: ${what}: ${d[0]}`);
+      };
+      await snap('s0');
+      await apply({ id: a, ops: opsA });
+      await changed('s0', `${kind}: the first change, applied`);
+      await snap('a');
+      await apply({ id: b, ops: opsB });
+      await changed('a', `${kind}: the second change, applied`);
+      await snap('ab');
+      await remove(a);
+      await note('s0', 'the first taken off, the page is not as it was');
+      if (!(await on(b))) found.push(`${kind}: the first taken off, the second is no longer on`);
+      await apply({ id: a, ops: opsA });
+      await note('ab', 'the first on again, the second is not back on it');
+      await remove(b);
+      await note('a', 'the second taken off, the page is not the first alone');
+      // and the second taken off while the first is off: it stays off when the first comes back
+      await apply({ id: b, ops: opsB });
+      await note('ab', 'the second on again');
+      await remove(a);
+      await remove(b);
+      await note('s0', 'both taken off, the first first, the page is not as it was');
+      await apply({ id: a, ops: opsA });
+      await note('a', 'the first on again after both were off, the page is not the first alone');
+      await remove(a);
+      const end = await diff('s0');
+      if (end.length) {
+        found.push(`${kind}: all taken off, the page is not as it was: ${end[0]}`);
+        await load();
+      }
+    }
+    // a chain: C rests on what B put in, and B, which puts in an element of its own, on what A put in. With A off, B's own element
+    // stays and C on it; with A on again, all three are as they were
+    {
+      const [a, b, c] = ['a', 'b', 'c'].map((k) => `pc_${k}${rand()}`);
+      const opsA = [{ op: 'insert', parent: '.features', html: '<article class="pc-new"><h2>Put in by the first</h2></article>' }];
+      const own = { op: 'insert', parent: '.features', html: '<article class="pc-own"><h2>Put in by the second</h2></article>' };
+      const opsB = [{ op: 'attr', target: '.features .pc-new', set: { title: 'Of the second' } }, own];
+      const opsC = [{ op: 'attr', target: '.features .pc-own h2', set: { title: 'Of the third' } }, { op: 'content', target: '.features .pc-own h2', index: 0, text: 'Changed by the third' }];
+      const note = async (name, what) => {
+        const df = await diff(name);
+        if (df.length) found.push(`a chain of three: ${what}: ${df[0]}`);
+      };
+      await snap('s0');
+      // the reference for "A off": the second's own element alone (under the second's id), and the third on it
+      await apply({ id: b, ops: [own] });
+      await apply({ id: c, ops: opsC });
+      await changed('s0', 'a chain of three: the reference, applied');
+      await snap('bc');
+      await remove(c);
+      await remove(b);
+      await same('s0', 'a chain of three: the reference, taken off');
+      await apply({ id: a, ops: opsA });
+      await apply({ id: b, ops: opsB });
+      await apply({ id: c, ops: opsC });
+      await snap('abc');
+      await remove(a);
+      await note('bc', 'the first taken off, the page is not what the other two make without it');
+      await apply({ id: a, ops: opsA });
+      await note('abc', 'the first on again, the page is not the three as they were');
+      await remove(b);
+      await remove(c);
+      await remove(a);
+      await note('s0', 'all taken off, the second first, the page is not as it was');
+      if ((await diff('s0')).length) await load();
+    }
+    said(found);
+  });
+
+  // ---- 11. what is not touched: changes elsewhere, a change that was never on ----
+  await run('taking a change off leaves the changes elsewhere alone; a change that was never on stays off', async () => {
+    await load();
+    const found = [];
+    const a = `pc_a${rand()}`;
+    const b = `pc_b${rand()}`;
+    await snap('s0');
+    // B, the later one, is elsewhere: taking A off does not take B off and on again (the element it put in is the same element,
+    // its wrapper the same wrapper, and nothing was added to or taken from the page under them meanwhile). Elsewhere is also another
+    // attribute of the same element (.plans: A's data-pc-a, B's title) and an element around B's (main)
+    const opsB = [
+      { op: 'insert', parent: '.pricing h2', position: 'afterend', html: '<p class="pc-keep">Kept</p>' },
+      { op: 'wrap', target: '.plans .plan', html: '<div class="pc-b" style="display: flex"></div>' },
+      { op: 'attr', target: '.plans', set: { title: 'B' } },
+      { op: 'content', target: '.hero .card .tag', html: 'B' },
+    ];
+    await apply({ id: b, ops: opsB });
+    if ((await page.evaluate((q) => document.querySelectorAll(q).length, '.pc-keep, .pc-b, .plans[title="B"]')) !== 3) throw new Error('B did not come on at once');
+    await snap('b');
+    await remove(b);
+    await same('s0', 'B alone, taken off');
+    await apply({ id: a, ops: [{ op: 'attr', target: '.hero h1', set: { title: 'A' } }, { op: 'content', target: '.hero h1', index: 0, text: 'A' }, { op: 'move', target: '.hero .button', parent: 'header' }, { op: 'attr', target: 'main, .plans', set: { 'data-pc-a': '1' } }] });
+    await apply({ id: b, ops: opsB });
+    const seen = await page.evaluate(async (id) => {
+      const parts = ['.pc-keep', '.pc-b', '.hero .card .tag'];
+      const marks = parts.map((q) => document.querySelector(q));
+      const kid = document.querySelector('.hero .card .tag').firstChild;
+      let n = 0;
+      const mo = new MutationObserver((list) => { n += list.filter((m) => m.attributeName !== 'data-pc-a' && (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('.pricing, footer, .hero .card')).length; });
+      mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      window.__stardustLive.removePatch(id);
+      await new Promise((ok) => { setTimeout(ok, 50); });
+      mo.disconnect();
+      const other = parts.filter((q, i) => !marks[i] || marks[i] !== document.querySelector(q));
+      if (kid !== document.querySelector('.hero .card .tag').firstChild) other.push('the words B put in .tag');
+      return { other, n };
+    }, a);
+    if (seen.other.length || seen.n) found.push(`A taken off, B elsewhere was touched: ${seen.n} of its nodes changed, no longer the same: ${seen.other.join(', ') || 'none'}`);
+    const d = await diff('b');
+    if (d.length) found.push(`A taken off, the page is not B alone: ${d[0]}`);
+    await remove(b);
+    // a change that was never on, and one taken off twice: nothing happens, nothing is thrown
+    const threw = await page.evaluate(([x, y]) => {
+      try {
+        window.__stardustLive.removePatch(x);
+        window.__stardustLive.removePatch(y);
+        window.__stardustLive.removePatch(y);
+        return '';
+      } catch (e) { return String(e); }
+    }, [`pc_never${rand()}`, b]);
+    if (threw) found.push(`a change never on, taken off: ${threw}`);
+    const e = await diff('s0');
+    if (e.length) found.push(`all taken off, the page is not as it was: ${e[0]}`);
+    said(found);
+  });
 }

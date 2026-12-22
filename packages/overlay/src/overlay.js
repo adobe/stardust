@@ -114,7 +114,7 @@
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
   function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
-      waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level };
+      waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, n: (patchN += 1), mut: [], added: [], patch, level };
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
     // click changes the DOM indirectly: for the other ops nothing is recorded, else a patch applied while the page still decorates its blocks
     // would count the page's own work as its (and take it away when switched off; seen with a style patch applied at load)
@@ -133,10 +133,11 @@
           for (const el of pos === 'afterbegin' || pos === 'afterend' ? [...els].reverse() : els) { take(el); if (pos === 'afterbegin') ref.insertBefore(el, ref.firstChild); else if (pos === 'beforebegin') ref.parentNode.insertBefore(el, ref); else if (pos === 'afterend') ref.parentNode.insertBefore(el, ref.nextSibling); else ref.appendChild(el); } }
         else { const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '<div></div>').trim(); const w = tpl.content.firstElementChild; if (!w) continue; w.setAttribute('data-sl-patch', patch.id);
           els[0].parentNode.insertBefore(w, els[0]); rec.nodes.push(w); const inner = (o.into && w.querySelector(o.into)) || w; for (const el of els) { take(el); inner.appendChild(el); } } }
-      // a text node's words or styled spans, or an element's markup (an icon redrawn elsewhere); put back on removal
+      // a text node's words or styled spans, or an element's markup (an icon redrawn elsewhere); put back on removal. The markup that was
+      // there is kept as its nodes, not as text: what an earlier change holds of them stays true, and so does what the page hung on them
       else if (o.op === 'content') { const el = document.querySelector(o.target); if (!el) continue; rec.content = rec.content || [];
         if (o.index != null) { const tn = el.childNodes[o.index]; if (!tn || tn.nodeType !== 3) continue; const c = { tn, text: tn.nodeValue }; if (o.html != null) { const tpl = document.createElement('template'); tpl.innerHTML = o.html; c.added = [...tpl.content.childNodes]; tn.after(...c.added); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; rec.content.push(c); }
-        else { rec.content.push({ el, html: el.innerHTML, viewBox: el.getAttribute('viewBox') }); if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? ''; } }
+        else { rec.content.push({ el, html: el.innerHTML, kids: el.localName === 'template' ? null : [...el.childNodes], viewBox: el.getAttribute('viewBox') }); if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? ''; } }
       // a component the page's script drives (a tab, a carousel dot): its own control clicked; undone by clicking back what was active
       else if (o.op === 'click') { const el = document.querySelector(o.target); if (!el) continue; const was = [...(el.parentElement?.children || [])].find((x) => x !== el && (x.classList.contains('active') || x.getAttribute('aria-selected') === 'true' || x.getAttribute('aria-pressed') === 'true'));
         rec.clicks = rec.clicks || []; rec.clicks.push(was || null); el.click(); }
@@ -148,12 +149,95 @@
         if (o.position === 'beforebegin') sec.before(wrap); else sec.after(wrap); rec.nodes.push(sc, wrap); placeLoad(wrap, sc, blk.classList[0]); }
       else if (o.op === 'script') { const s = document.createElement('script'); s.setAttribute('data-sl-patch', patch.id); s.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(patch.id)})`; document.body.appendChild(s); rec.nodes.push(s); }
     } catch (e) { console.warn('[stardust live] patch op failed', o.op, e); } }
-    P[patch.id] = rec; if ((patch.ops || []).some((o) => o.op !== 'script')) remeasure(); }
-  function removePatch(id, quiet) { if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now(); try { window.__slStop[id]?.(); window.__smPatches?.[id]?.stop?.(); } catch {} delete window.__slStop[id]; if (window.__smPatches) delete window.__smPatches[id];
+    P[patch.id] = rec; if ((patch.ops || []).some((o) => o.op !== 'script')) remeasure(); patchLost(); }
+  // Changes are taken off in any order (a Show switch, an undo, a version, a reply that replaces). A record holds what was there when
+  // its change came on, so a later change on the same elements comes off first and goes back on after: every record is then true again,
+  // and the page is what the changes still on make of it. The order is the one they came on in (n).
+  let patchN = Math.max(0, ...Object.values(P).map((r) => r.n || 0));
+  // what a record holds: each node its change touched or rests on, as [node, whole, names]. Whole: the node and all that is inside
+  // it (an element put in, moved or wrapped, an element whose markup was replaced and the nodes that were in it). Not whole: the
+  // node's attributes of those names only, or a text's words; with no name, the place a moved element was taken from and the node
+  // it stood before, which count only when another change holds them whole
+  const patchHolds = (rec) => {
+    const out = [];
+    const hold = (node, whole, names) => { if (node) out.push([node, whole, names || []]); };
+    for (const n of rec.nodes || []) hold(n, true);
+    for (const a of rec.attrs || []) hold(a.el, false, Object.keys(a.snap));
+    for (const m of rec.moves || []) { hold(m.el, true); hold(m.parent, false); hold(m.next, false); }
+    for (const c of rec.content || []) {
+      if (c.tn) { hold(c.tn, false, ['#words']); for (const n of c.added || []) hold(n, true); }
+      else { hold(c.el, true); for (const n of c.kids || []) hold(n, true); }
+    }
+    for (const n of rec.added || []) hold(n, true);
+    for (const m of rec.mut || []) hold(m.el, false, [m.name]);
+    return out;
+  };
+  // two records meet: one holds whole a node the other holds, or one around it; or both hold the same attribute of one element, the
+  // words of one text
+  const patchMeet = (a, b) => a.some(([x, wx, kx]) => b.some(([y, wy, ky]) => (wx && x.contains(y)) || (wy && y.contains(x)) || (x === y && kx.some((k) => ky.includes(k)))));
+  // where a record's change put something among an element's children (an element put in, moved or wrapped, words found by their
+  // place): the elements whose list of children it read or changed. A change that goes back on reads them again
+  const patchSpots = (rec) => {
+    const out = [];
+    for (const n of rec.nodes || []) if (n.parentNode && !/^(script|style)$/.test(n.localName)) out.push(n.parentNode);
+    for (const m of rec.moves || []) { out.push(m.parent); if (m.el.parentNode) out.push(m.el.parentNode); }
+    for (const c of rec.content || []) if (c.tn?.parentNode) out.push(c.tn.parentNode);
+    return out;
+  };
+  // the changes that came on after this one and have to come off with it, in the order they came on: those that meet it, those that
+  // meet one of those, and those that put something where one of those did (going back on, it must come before them again)
+  const patchLater = (rec) => {
+    const later = Object.values(P).filter((r) => r.n > rec.n && r.patch).sort((a, b) => a.n - b.n);
+    if (!later.length) return later;
+    const met = [patchHolds(rec)];
+    const spots = new Set();
+    return later.filter((r) => {
+      const h = patchHolds(r);
+      const s = patchSpots(r);
+      if (!met.some((x) => patchMeet(x, h)) && !s.some((n) => spots.has(n))) return false;
+      met.push(h);
+      for (const n of s) spots.add(n);
+      return true;
+    });
+  };
+  // the sheets of the changes that went back on take the places their old ones had among the document's: which rule wins is a
+  // matter of that order, and a change that did not come off (it only wrote rules) is still after or before them as it was
+  const patchSheets = (before, later) => {
+    const now = new Map();
+    for (const r of later) (r.sheets || []).forEach((sh, i) => { const to = P[r.id]?.sheets?.[i]; if (to) now.set(sh, to); });
+    if (!now.size) return;
+    const cur = document.adoptedStyleSheets;
+    const out = before.filter((sh) => now.has(sh) || cur.includes(sh)).map((sh) => now.get(sh) || sh);
+    for (const sh of cur) if (!out.includes(sh)) out.push(sh);
+    document.adoptedStyleSheets = out;
+  };
+  // a change taken off for another's sake goes back on, under its own id, as the page is now, without a word to the wall (each frame
+  // takes the other change off itself and does the same). Where what it changes went with the other change, its ops find nothing and
+  // are skipped, as for any change whose element is missing: it stays on, with nothing to show, and is marked (lost)
+  const patchBack = (r) => { const whole = patchReady(r.patch); applyPatch(r.patch, true); if (!whole && P[r.id]) P[r.id].lost = true; };
+  // … and when a change that comes on brings back what a marked change needs, that one is taken off and applied again, and after it
+  // the ones that were waiting for it in turn: each once, the earliest first
+  let patchBusy = false;
+  const patchLost = () => {
+    if (patchBusy) return;
+    patchBusy = true;
+    try {
+      const done = new Set();
+      const next = () => Object.values(P).filter((r) => r.lost && !done.has(r.id) && patchReady(r.patch)).sort((a, b) => a.n - b.n)[0];
+      for (let r = next(); r; r = next()) { done.add(r.id); removePatch(r.id, true); applyPatch(r.patch, true); }
+    } finally { patchBusy = false; }
+  };
+  function removePatch(id, quiet) { if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
+    // the later changes that meet this one come off first, last first, and go back on after it, in their order (none, in the usual
+    // case: the change taken off is the last that came on, or the others are elsewhere, and nothing but this change is touched)
+    const later = patchLater(rec); const busy = patchBusy; patchBusy = true; const sheets = later.length ? [...document.adoptedStyleSheets] : null;
+    try { [...later].reverse().forEach((r) => patchOff(r)); patchOff(rec); later.forEach((r) => patchBack(r)); if (sheets) patchSheets(sheets, later); } finally { patchBusy = busy; } remeasure(); }
+  // what one change did, undone from its record
+  function patchOff(rec) { const id = rec.id; try { window.__slStop[id]?.(); window.__smPatches?.[id]?.stop?.(); } catch {} delete window.__slStop[id]; if (window.__smPatches) delete window.__smPatches[id];
     [...(rec.moves || [])].reverse().forEach(({ el, parent, next }) => { try { parent.insertBefore(el, next && next.parentNode === parent ? next : null); } catch {} }); rec.nodes.forEach((n) => n.remove()); if (rec.sheets) document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => !rec.sheets.includes(x)); rec.attrs.forEach(({ el, snap }) => { for (const [k, v] of Object.entries(snap)) v == null ? el.removeAttribute(k) : el.setAttribute(k, v); });
     (rec.added || []).forEach((n) => n.remove()); [...(rec.mut || [])].reverse().forEach(({ el, name, old }) => { try { old == null ? el.removeAttribute(name) : el.setAttribute(name, old); } catch {} });
     [...(rec.clicks || [])].reverse().forEach((w) => { try { w?.click(); } catch {} });
-    [...(rec.content || [])].reverse().forEach((c) => { try { if (c.tn) { (c.added || []).forEach((x) => x.remove()); c.tn.nodeValue = c.text; } else { c.el.innerHTML = c.html; if (c.viewBox == null) c.el.removeAttribute('viewBox'); else c.el.setAttribute('viewBox', c.viewBox); } } catch {} }); delete P[id]; remeasure(); }
+    [...(rec.content || [])].reverse().forEach((c) => { try { if (c.tn) { (c.added || []).forEach((x) => x.remove()); c.tn.nodeValue = c.text; } else { if (c.kids) c.el.replaceChildren(...c.kids); else c.el.innerHTML = c.html; if (c.viewBox == null) c.el.removeAttribute('viewBox'); else c.el.setAttribute('viewBox', c.viewBox); } } catch {} }); delete P[id]; }
   const removeAllPatches = () => Object.keys(P).forEach(removePatch);
 
   /* ---------- state ---------- */
