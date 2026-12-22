@@ -8421,6 +8421,10 @@ ${FD_CSS}
     /* a block's board: on how many pages, under the figure; what its read covered, the server's sentence */
     :host([data-ui="next"]) .nx-sgb-on{margin:-6px 0 8px}
     :host([data-ui="next"]) .nx-sgb-says{margin:0 0 8px}
+    /* above "Do these": the one line for what a run is sent that nobody typed, and the words it opens (as text, as written) */
+    :host([data-ui="next"]) .nx-sgb-sent{margin-top:0;padding:0 0 6px;border-top:0;font-weight:400;font-size:12px;line-height:18px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-sgb-sentw{max-height:132px;overflow:auto;margin:0 0 8px;padding:8px 10px;border-radius:8px;background:var(--nx-box)}
+    :host([data-ui="next"]) .nx-sgb-sentw .nx-sg-grey{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--nx-ink)}
 
     /* next: just ask */
     /* ---- step 8: just ask (the section "next: just ask") ---- */
@@ -18694,7 +18698,9 @@ ${FD_CSS}
   // audiences skill that sized the visits; sources from define/actions; work the one work line; screen a source's home (null |
   // 'skills' | 'know' | 'usage'); reading, read, seq the read under way; note the words beside "Do these"; look the read section by
   // section ('busy', { says } or { error }); el, main, scr, foot the face's nodes; html, scrKey, footHtml what is drawn; layer, mk,
-  // rects, counts, tip the marks on the page; knowEl the box "What you know", kept for the page's life; adding the menu "Add a source"
+  // rects, counts, tip the marks on the page; knowEl the box "What you know", kept for the page's life; adding the menu "Add a source";
+  // and, of the signals on boards (their section says each): at, bk, folds, wideAuto, selWas, bdSeq, bdLate, bdW, sentOpen
+  // (none is set here: each is made when first needed)
   NX.sig = { on: false, was: null, card: null, from: '', wide: false, partEl: null, data: null, failed: null, sized: '', sources: [], work: '', screen: null, reading: false, read: false, seq: 0, note: '', look: null, el: null, main: null, scr: null, foot: null, html: '', scrKey: '', footHtml: '', layer: null, mk: '', rects: [], counts: { bars: 0, circles: 0, rings: 0, place: 0 }, tip: null, knowEl: null, adding: false, skills: null, skillsCan: true, skillsWhy: '', skForm: null, skMsg: null, skChanged: false };
   const NX_SG_ASK = 'Ask about how this page is used…';
   // (on a block's board the ask is about the block)
@@ -18708,7 +18714,41 @@ ${FD_CSS}
   // the toolbar folded to its places, about 456 px: 1,120 px in all). In a narrower window the flow is drawn in the panel as
   // wide as it is, at its own size, and scrolled sideways: the toolbar is never pushed off the window
   const nxSgRoomy = () => ui.getBoundingClientRect().width / UZ >= 640 + 24 + 456;
-  const nxSgWide = () => NX.sig.on && NX.sig.wide && !NX.sig.screen && nxSgRoomy();
+  // (wide only while the flow shows: with no flow to show, or none drawn, the panel is 360 px, whatever was pressed before)
+  const nxSgWide = () => NX.sig.on && NX.sig.wide && !NX.sig.screen && nxSgRoomy() && nxSgFlows();
+  // the flow's line is drawn: the view has a flow, and its pictures are drawn at all (not too few views, not none; never on a
+  // block's board, which has no flow)
+  function nxSgFlows() {
+    const d = NX.sig.data;
+    if (!d || nxSgbReach() === 'block') return false;
+    if (d.audiences) return !!d.flow?.links?.length;
+    if (nxSgEmpty(d) || nxSgThin(d)) return false;
+    return !!(d.flow?.paths?.length || d.flow?.links?.length);
+  }
+  // The person's own press on a control of the face (after the reviews of the signals on boards and of the site's signals,
+  // which holds the same rule in nxSsOwn: the two are written alike so that they can become one function). The browser's own
+  // event, read while it is dispatched, begun on the control itself or inside it, the control in Stardust's own shadow root.
+  // A click a script makes is none; a click that reaches the control through a label (a label names it, or holds it) is
+  // none; a pointer's click outside the control's own box is none. Nothing is kept of the event. (The root is open: a script
+  // that moves the real control under the pointer is not held)
+  function nxSgOwn(e, b) {
+    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !b || !b.isConnected) return false;
+    const path = e.composedPath();
+    if (!path.includes(b) || !b.contains(path[0]) || b.getRootNode() !== root) return false;
+    if (b.labels && b.labels.length) return false;
+    if (e.type === 'click' && e.detail > 0) {
+      const r = b.getBoundingClientRect();
+      if (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1) return false;
+    }
+    return true;
+  }
+  // a press, a tick or words that are not the person's own: nothing is taken, and the face is drawn again as Stardust holds
+  // it (a tick or words a script put on screen leave)
+  function nxSgNotOwn() {
+    NX.sig.html = '';
+    NX.sig.footHtml = '';
+    nxSigDraw();
+  }
 
   /* ---- the numbers, as the server gave them ---- */
   // a number with its thousands apart, no digit taken away
@@ -19110,7 +19150,9 @@ ${FD_CSS}
       PV.data = data;
       PV.failed = failed;
       PV.asking = true;
-      say('Reading what could be better…');
+      /* (what a run of variants is sent of who visits, as today's box starts: in "What you know", and said above "Do these") */
+      nxSgbKnowStart(data);
+      if (part !== 'data' || (G.bdSeq === seq && !G.bdLate)) say('Reading what could be better…');
       /* (part 'data': a page's board as it opens. Its own start reads the friction next, then the actions, in today's order:
          nxSgbActs, in the section "next: the signals on boards", ends this read) */
       if (part === 'data') return;
@@ -19140,14 +19182,17 @@ ${FD_CSS}
     const r = await api('define/actions', nxSgbAsk()).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut || at !== nxSgbAt()) return;
     const was = new Map(AC.list.map((a) => [a.id, a]));
-    AC.error = r?.error || null;
+    /* (on a block's board: an answer that does not say it is about this block is not the block's, and nothing of it is
+       taken: nxSgbNot) */
+    const not = nxSgbNot(r);
+    AC.error = not || r?.error || null;
     AC.read = true;
-    AC.list = (r?.actions || []).map((a) => {
+    AC.list = (not ? [] : r?.actions || []).map((a) => {
       const w = was.get(a.id);
       return { ...a, tick: !!w?.tick, text: w?.text ?? a.does, forced: w?.forced || null, edit: false, open: !!w?.open };
     });
     if (AC.sel && !AC.list.some((a) => a.id === AC.sel)) AC.sel = null;
-    G.sources = Array.isArray(r?.sources) ? r.sources.slice(0, 24) : [];
+    G.sources = !not && Array.isArray(r?.sources) ? r.sources.slice(0, 24) : [];
     nxSgbGot(r);
     track('define', { open: true, n: AC.list.length });
     if (AC.list.some((a) => a.tick)) await nxSgbSplit();
@@ -19456,13 +19501,15 @@ ${FD_CSS}
     el.addEventListener('input', (e) => {
       const ta = e.target.closest?.('textarea.nx-sg-say');
       const a = ta ? AC.list.find((x) => x.id === ta.closest('[data-id]')?.dataset.id) : null;
-      if (a) a.text = ta.value;
+      /* (the person's own typing only: words a script writes into the field are not taken) */
+      if (a && nxSgOwn(e, ta)) a.text = ta.value;
     });
     el.addEventListener('focusout', (e) => {
       const ta = e.target.closest?.('textarea.nx-sg-say');
       const a = ta ? AC.list.find((x) => x.id === ta.closest('[data-id]')?.dataset.id) : null;
       if (!a) return;
-      a.text = ta.value.replace(/\s+/g, ' ').trim() || a.does;
+      /* (what was typed, as it was taken: not what the field holds by then) */
+      a.text = String(a.text ?? '').replace(/\s+/g, ' ').trim() || a.does;
       a.edit = false;
       if (a.text !== a.does) track('define', { reworded: true });
       nxSigDraw();
@@ -19496,6 +19543,8 @@ ${FD_CSS}
     }
     if (G.data && !seen.has('optel')) rows.unshift('<button type="button" class="nx-sg-src" data-sg="src" data-k="usage">Usage data</button>');
     if (G.sized) rows.push(`<button type="button" class="nx-sg-src" data-sg="src" data-k="skills">${esc(G.sized)}, a skill</button>`);
+    /* ("Your notes" whenever its box holds words, typed or put there from the usage data: a run is sent them) */
+    if (!seen.has('words') && nxSgbKnowHolds()) rows.push('<button type="button" class="nx-sg-src" data-sg="src" data-k="know">Your notes</button>');
     rows.push(`<button type="button" class="nx-sg-src add" data-sg="add" aria-expanded="${G.adding ? 'true' : 'false'}">Add a source</button>`);
     const menu = G.adding ? '<div class="nx-sg-add" role="menu"><button type="button" role="menuitem" data-sg="src" data-k="know" data-file="1">A file</button><button type="button" role="menuitem" data-sg="src" data-k="skills">A skill</button><button type="button" role="menuitem" data-sg="src" data-k="usage">Usage data</button></div>' : '';
     return `<div class="nx-sg-srcs">${rows.join('')}</div>${menu}`;
@@ -19668,7 +19717,8 @@ ${FD_CSS}
     const draft = nxSgDraft();
     const off = !ticked.length || making || draft;
     const note = making ? 'Something is being made: wait for it, or stop it.' : draft && ticked.length ? 'These are about the page. Step out of the draft to make them.' : G.note;
-    return `<p class="nx-sg-split">${esc(split)}</p>${note ? `<p class="nx-sg-note" role="status">${esc(note)}</p>` : ''}<div class="nx-sg-go"><span class="nx-sg-count">${ticked.length ? `${ticked.length} ticked` : ''}</span><span class="nx-sp"></span><button type="button" class="nx-btn fill" data-sg="go" aria-disabled="${off ? 'true' : 'false'}">Do these</button></div>`;
+    /* (what a run is sent with these that nobody typed, in sight before the press: nxSgbSentHtml) */
+    return `${nxSgbSentHtml()}<p class="nx-sg-split">${esc(split)}</p>${note ? `<p class="nx-sg-note" role="status">${esc(note)}</p>` : ''}<div class="nx-sg-go"><span class="nx-sg-count">${ticked.length ? `${ticked.length} ticked` : ''}</span><span class="nx-sp"></span><button type="button" class="nx-btn fill" data-sg="go" aria-disabled="${off ? 'true' : 'false'}">Do these</button></div>`;
   }
   // the face is drawn: only what changed is written (a field being typed in keeps its cursor)
   function nxSigDraw() {
@@ -19791,6 +19841,19 @@ ${FD_CSS}
     const b = e.target.closest('[data-sg]');
     const row = e.target.closest('.nx-sg-act');
     const a = row ? AC.list.find((x) => x.id === row.dataset.id) : null;
+    // A tick changes what is sent, so it is taken from the press itself, the person's own (nxSgOwn), never from the change
+    // that follows: the browser's change after a script's click() on the box is the browser's own event, and would pass
+    const box = a && e.target.matches?.('input[type="checkbox"]') ? e.target : null;
+    if (box) {
+      e.stopPropagation();
+      if (!nxSgOwn(e, box)) return nxSgNotOwn();
+      a.tick = box.checked;
+      AC.sel = a.id;
+      G.note = '';
+      track('define', { tick: a.tick });
+      nxSgbSplit();
+      return undefined;
+    }
     if (!b) {
       // a row is selected by a press on it: its place is marked on the page
       if (a && !e.target.closest('input, select, textarea, button') && AC.sel !== a.id) {
@@ -19824,22 +19887,30 @@ ${FD_CSS}
     else if (what === 'go') nxSgDoThese(e);
     else if (what === 'bd') nxSgbPress(b.dataset.k);
     else if (a && what === 'reword') {
+      /* (rewording changes what is sent: the person's own press) */
+      if (!nxSgOwn(e, b)) return nxSgNotOwn();
       a.edit = true;
       AC.sel = a.id;
     } else if (a && what === 'why') a.open = !a.open;
     nxSigDraw();
+    return undefined;
   }
   function nxSgChange(e) {
     const row = e.target.closest('.nx-sg-act');
     const a = row ? AC.list.find((x) => x.id === row.dataset.id) : null;
     if (!a) return;
+    /* (a tick is taken from its press: nxSgClick. A box that says otherwise than what was taken was set by a script: the
+       face is drawn again as Stardust holds it) */
     if (e.target.matches('input[type="checkbox"]')) {
-      a.tick = e.target.checked;
-      AC.sel = a.id;
-      NX.sig.note = '';
-      track('define', { tick: a.tick });
-      nxSgbSplit();
-    } else if (e.target.matches('select.nx-sg-chip')) {
+      if (e.target.checked !== !!a.tick) nxSgNotOwn();
+      return;
+    }
+    /* (a side changes what is sent: the person's own choice only) */
+    if (!nxSgOwn(e, e.target)) {
+      nxSgNotOwn();
+      return;
+    }
+    if (e.target.matches('select.nx-sg-chip')) {
       a.forced = e.target.value;
       AC.sel = a.id;
       track('define', { moved: a.forced });
@@ -20140,10 +20211,11 @@ ${FD_CSS}
   // stops it is said beside the button, never in a toast
   async function nxSgDoThese(e) {
     const G = NX.sig;
+    /* (it starts runs that cost: given the press, it counts only as the person's own, on the button itself: nxSgOwn. With no
+       event it is today's pvDoThese handing over at full size, which nothing on a page can call) */
+    if (e !== undefined && !(e?.type === 'click' && nxSgOwn(e, e.target?.closest?.('[data-sg="go"]')))) return null;
     /* (on a board the board makes them where one stands: nxSgbDoThese, given the press itself) */
     if (CV.on) return nxSgbDoThese(e);
-    /* (the press steps out and starts runs that cost: given its event, it counts only as the person's own click) */
-    if (e && (!e.isTrusted || e.type !== 'click')) return null;
     const ticked = AC.list.filter((a) => a.tick);
     if (!ticked.length || AC.busy || forwardedOut || G.doing || nxSgDraft()) return null;
     const stop = (why) => {
@@ -20447,7 +20519,8 @@ ${FD_CSS}
   // The state, in NX.sig: at where the signals were turned on ('full', 'board', 'block:<name>'); bk a block's board's face
   // ({ id, evidence, reading }); folds what is open on a page's board; wideAuto the flow is still to show from the start;
   // selWas the action that was selected when the signals left a board; bdSeq the read a page's board started as it opened;
-  // bdW what keeps the mark on its place (an observer and a tick)
+  // bdLate that read, once the board stopped waiting for its data; bdW what keeps the mark on its place (an observer and a
+  // tick); sentOpen the line above "Do these" that says what a run is also sent is open
 
   // where one stands, for the signals: '' at full size, 'board' on a page's board, 'block' on a block's board, null on a board
   // that has no signals (the design system's and the site's, the list of blocks, a new block with nothing yet)
@@ -20465,10 +20538,18 @@ ${FD_CSS}
     return `block:${CV.id || ''}`;
   }
   const nxSgbRoomy = () => ui.getBoundingClientRect().width / UZ >= 1240;
-  const nxSgbHasFlow = (data) => !!(data?.flow?.paths?.length || data?.flow?.links?.length);
   // what define/actions is asked for: on a block's board the block's own list
   function nxSgbAsk() {
     return nxSgbReach() === 'block' ? { block: CV.id } : {};
+  }
+  // On a block's board the list is the block's only when the answer says so: it names the block and carries what the block's
+  // read covered. A server on older code (an engine or a Worker can run it for some minutes after a deploy) does not know the
+  // block in the request and answers for the page: its actions are the page's, and "Do these" would send one as a request
+  // on the block. '' when the answer is the block's (or an error of its own, or not on a block's board); else why not
+  function nxSgbNot(r) {
+    if (nxSgbReach() !== 'block' || !r || r.error) return '';
+    const own = r.block === CV.id && !!r.evidence && typeof r.evidence === 'object' && Array.isArray(r.actions) && r.actions.every((a) => a && a.output === 'block' && a.where?.block === CV.id);
+    return own ? '' : 'the server did not answer for this block (it may be running older code for a few minutes)';
   }
   // its answer on a block's board: what the block's read covered, in the server's numbers and words
   function nxSgbGot(r) {
@@ -20488,7 +20569,10 @@ ${FD_CSS}
     }
     return api('define/split', { block: id, ticked: ticked.map((a) => ({ id: a.id })) }).catch(() => null).then((r) => {
       if (forwardedOut || nxSgbAt() !== `block:${id}`) return;
-      AC.split = r?.split || null;
+      /* (the block's own split: every ticked one on the block's side) */
+      const sides = r?.split?.sides || {};
+      const own = !!r?.split && ticked.every((a) => sides[a.id]?.side === 'block');
+      AC.split = own ? r.split : null;
       nxSigDraw();
     });
   }
@@ -20550,28 +20634,61 @@ ${FD_CSS}
     G.bdSeq = G.seq;
     const seq = G.seq;
     await p;
-    if (seq === G.seq && CV.page && !forwardedOut) nxSgbKnowStart(G.data);
+    // (the board's start gave up waiting for this read, after today's 30 s, and said so: the read is ended here, once the
+    // friction has had its turn, with the suggested actions read again on the data that came)
+    if (G.bdLate !== seq || G.bdSeq !== seq || seq !== G.seq) return;
+    G.bdLate = 0;
+    G.work = 'Reading what could be better…';
+    nxSigDraw();
+    Promise.resolve().then(async () => {
+      try {
+        if (PV.friction) await Promise.race([PV.friction, pause(8000)]).catch(() => {});
+        if (seq === G.seq && CV.page && !forwardedOut) await nxSgActs();
+      } finally {
+        nxSgbReadEnd(seq);
+      }
+    });
+  }
+  // the read a page's board started as it opened has ended
+  function nxSgbReadEnd(seq) {
+    const G = NX.sig;
+    if (!seq || seq !== G.bdSeq || seq !== G.seq) return;
+    G.bdSeq = 0;
+    G.bdLate = 0;
+    G.reading = false;
+    G.read = true;
+    G.work = '';
+    nxSigDraw();
+    // asked what to improve (a request handed to the board, or typed there), and nothing stands out: the ask is ready
+    if (G.on && CV.page && /^(ask|improve|handed)/.test(G.from) && !AC.list.length && !AC.error) NX.panel.foot?.querySelector('.nx-ask textarea')?.focus({ preventScroll: true });
   }
   // pvActs's part on a page's board: once the data and the friction are in (today's waits), the suggested actions; it ends the
   // read the board started
   async function nxSgbActs() {
     const G = NX.sig;
     const seq = G.bdSeq;
+    let late = false;
     try {
       if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(30000)]);
       else if (PV.friction) await Promise.race([PV.friction, pause(8000)]);
       if (forwardedOut || !CV.page) return;
+      // (the data has not answered in today's 30 s: what is suggested without it is read, the work line says that the data
+      // is still being read, and the read ends when it answers: nxSgbData)
+      late = !!seq && seq === G.bdSeq && seq === G.seq && !!PV.dataP && !PV.dataDone;
       await nxSgActs();
     } finally {
-      if (seq && seq === G.bdSeq && seq === G.seq) {
-        G.bdSeq = 0;
-        G.reading = false;
-        G.read = true;
-        G.work = '';
+      if (late && seq === G.bdSeq && seq === G.seq && CV.page && !forwardedOut && !PV.dataDone) {
+        G.bdLate = seq;
+        G.work = 'The usage data is slow to answer. Still reading it…';
         nxSigDraw();
-        // asked what to improve (a request handed to the board, or typed there), and nothing stands out: the ask is ready
-        if (G.on && CV.page && /^(ask|improve|handed)/.test(G.from) && !AC.list.length && !AC.error) NX.panel.foot?.querySelector('.nx-ask textarea')?.focus({ preventScroll: true });
-      }
+      } else if (late && seq === G.bdSeq && seq === G.seq && CV.page && !forwardedOut) {
+        /* (it answered while the actions were read: they are read once more, on the data, and the read ends) */
+        try {
+          await nxSgActs();
+        } finally {
+          nxSgbReadEnd(seq);
+        }
+      } else nxSgbReadEnd(seq);
     }
   }
   // What a run on the board reads with its request (PV.know): today's box starts from what the usage data says of who visits
@@ -20594,12 +20711,31 @@ ${FD_CSS}
   }
   function nxSgbKnowStart(data) {
     const G = NX.sig;
+    /* (at a draft shown at full size nothing is read, and a block's board reads no page) */
+    if (nxSgDraft() || (CV.on && !CV.page)) return;
     const start = nxSgbFromData(data);
     if (!start && !G.knowEl) return;
     if (!G.knowEl) nxSgKnow(document.createElement('div'));
     const know = G.knowEl.querySelector('.know');
     if (know.dataset.edited === '1') return;
     know.value = start;
+  }
+  // the box "What you know" holds words (typed, or put there from the usage data): "Your notes" is then among the sources
+  function nxSgbKnowHolds() {
+    const know = NX.sig.knowEl?.querySelector('.know');
+    return !!know && !!know.value.trim();
+  }
+  // What a run of variants is sent with its request that nobody typed: the start the usage data gave "What you know". One
+  // line above "Do these", in sight before the press, that opens the words themselves (as text) and the way to change them.
+  // Not drawn once the person wrote their own there (they are theirs), nor on a block's board (its request carries none)
+  function nxSgbSentHtml() {
+    const G = NX.sig;
+    const know = G.knowEl?.querySelector('.know');
+    if (!know || know.dataset.edited === '1' || !know.value.trim() || nxSgbReach() === 'block') return '';
+    const open = !!G.sentOpen;
+    const line = `<button type="button" class="nx-sg-fold nx-sgb-sent" data-sg="bd" data-k="sent" aria-expanded="${open ? 'true' : 'false'}">${bdSvg('chev')}<span>Also sent with a variant: who visits, from the usage data</span></button>`;
+    if (!open) return line;
+    return `${line}<div class="nx-sgb-sentw"><p class="nx-sg-grey">${esc(know.value.trim())}</p><p><button type="button" class="nx-btn sm nx-sg-link" data-sg="src" data-k="know">Change it in Your notes</button></p></div>`;
   }
 
   /* ---- the face on a board ---- */
@@ -20623,6 +20759,10 @@ ${FD_CSS}
       nxSgbBlockRead(true);
       return;
     }
+    if (k === 'sent') {
+      G.sentOpen = !G.sentOpen;
+      return;
+    }
     if (!G.folds || !(k in G.folds)) return;
     G.folds[k] = !G.folds[k];
     track('usage', { fold: k, open: G.folds[k] });
@@ -20637,7 +20777,7 @@ ${FD_CSS}
     if (bd === 'board') {
       if (G.wideAuto && G.data) {
         G.wideAuto = false;
-        if (nxSgbRoomy() && nxSgbHasFlow(G.data)) G.wide = true;
+        if (nxSgbRoomy() && nxSgFlows()) G.wide = true;
       }
       return null;
     }
@@ -20667,9 +20807,14 @@ ${FD_CSS}
       if (label) labels.push(`<span class="nx-sg-src">${esc(label)}</span>`);
     }
     if (labels.length) out.push(`<div class="nx-sg-srcs">${labels.join('')}</div>`);
+    // (the block's list could not be read at all, or the answer was not the block's: nothing is known of its read either,
+    // and nothing is listed. Said in one line, with "Read again")
+    if (!ev && B && !B.reading && AC.error) {
+      const why = String(AC.error).trim().slice(0, 200);
+      out.push(`<p class="nx-sg-failed" role="status">${esc(`This block’s signals could not be read: ${why}${/[.!?…]$/.test(why) ? '' : '.'}`)}</p>${again}`);
+      return out.join('');
+    }
     out.push(nxSgActsHtml(null));
-    // (the block's list could not be read at all: nothing is known of its read either. Said by the list's own line; read again)
-    if (!ev && B && !B.reading && AC.error) out.push(again);
     return out.join('');
   }
   // a block's board: its evidence across the site (read once for each block and tab as its board opens: cvEvidence; again on
@@ -20772,7 +20917,7 @@ ${FD_CSS}
   // is off. On a page's board today's pvDoThese makes them where one stands; on a block's board it is one request there
   function nxSgbDoThese(e) {
     const G = NX.sig;
-    if (!e || !e.isTrusted || e.type !== 'click' || !e.target?.closest?.('[data-sg="go"]')) return null;
+    if (!e || e.type !== 'click' || !nxSgOwn(e, e.target?.closest?.('[data-sg="go"]'))) return null;
     const ticked = AC.list.filter((a) => a.tick);
     if (!G.on || !ticked.length || AC.busy || G.doing || forwardedOut) return null;
     G.note = '';
@@ -20808,9 +20953,11 @@ ${FD_CSS}
       const r = await api('define/do', { block: id, ticked: ticked.map((a) => ({ id: a.id, says: String(a.text || '').trim() })) }).catch((er) => ({ error: String(er?.message || er) }));
       if (forwardedOut || nxSgbAt() !== `block:${id}`) return null;
       const run = r?.runs?.[0];
-      if (r?.error || !run?.text) {
+      /* (one request, on this block: an answer that is not that, as a server on older code would give, starts nothing) */
+      const own = !!run && r.runs.length === 1 && run.output === 'block' && run.block === id && typeof run.text === 'string' && !!run.text.trim();
+      if (r?.error || !own) {
         AC.busy = false;
-        nxSgbSaid(`Nothing was started: ${r?.error || 'no run came back'}`);
+        nxSgbSaid(`Nothing was started: ${r?.error || (run ? 'the server did not answer for this block' : 'no run came back')}`);
         return null;
       }
       track('define', { chosen: ticked.length, runs: 'block', board: 'block' });
