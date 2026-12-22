@@ -56,6 +56,8 @@ export const TASKS = {
   'stardust.suggest': { model: OPUS, effort: 'low', maxTokens: 400, thinking: false, does: 'when a comment opens on a part: three short requests that fit that part, as JSON' },
   // act or ask, when code found no part for the words of a request (part.mjs): the page's parts in, one number out; no thinking, no pick
   'stardust.locate': { model: OPUS, effort: 'low', maxTokens: 1000, thinking: false, does: 'finds the part of the page a request typed with nothing selected is about: its number in the page\'s list of parts, as JSON' },
+  // a question asked of Stardust (answer.mjs): the guide and what is known of the site in, a short answer with its sources out
+  'stardust.answer': { model: OPUS, effort: 'low', maxTokens: 2000, thinking: false, does: 'answers a question about Stardust or about the site from the guide and what is known of the site, naming what it rests on, as JSON' },
   'stardust.tuners': { model: OPUS, effort: 'low', maxTokens: 3000, thinking: false, does: 'after an answer: the handful of properties worth tuning by hand for that request, as JSON (TUNERS.md)' },
   'stardust.fix': { model: OPUS, effort: 'medium', maxTokens: 32000, thinking: true, pick: true, does: '"Fix the page": redesigns the page in its own design, streamed EDS sections' },
   'stardust.fixes': { model: OPUS, effort: 'low', maxTokens: 4000, thinking: false, does: '"Fix the page" list: the fix each issue\'s comment thread settled on' },
