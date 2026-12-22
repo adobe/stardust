@@ -17,7 +17,7 @@
 //            the modules whose features are on, and the overlay loads them
 import { pageFor, profilesOf } from './registry.mjs';
 import { buildComments, audienceLine } from './analyse.mjs';
-import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, tunerList, suggestFor } from './llm.mjs';
+import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, quickTuners, quickDefaults, QUICK_NONE, tunerList, suggestFor } from './llm.mjs';
 import { id as mkId, words, pct, suggestions, sentences } from './text.mjs';
 import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
@@ -1844,6 +1844,19 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     try { const got = await Promise.race([suggestFor(ctx, { part: clip(body.part, 200), html: typeof body.html === 'string' ? body.html : '', page: page.name }), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the suggestions took too long')), Number(ctx.env?.SL_SUGGEST_MS) || 8000); })]);
       noteLlm(ctx, got.done, modelFor(ctx, 'stardust.suggest').effort); console.log(`[suggest] ${pid} ${got.done.model || ''} ${Math.round(performance.now() - t0)} ms · ${got.suggest.join(' · ')}`); return ok({ suggest: got.suggest }); }
     catch (er) { console.error('[suggest]', pid, er?.message || er); return ok({ suggest: [] }); } finally { clearTimeout(timer); } }
+  // The quick edit (TUNERS.md, the new interface): tuners for a part with no request, chosen from what the part is. One short call (the
+  // tuners' task, its own instructions), 8 s at most (SL_QUICK_MS); with no model, a call that fails or runs out of time, or
+  // SL_QUICK=code, the list comes from code, so the quick edit never ends empty-handed. Nothing is stored: the page fills the values, and
+  // the first gesture keeps the set (proposal/tune). { tuners, tunote, from: 'model' | 'code' }
+  if (route === 'tune/offer') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401);
+    const selector = String(body.selector || '').trim(); if (!selector || selector.length > 600 || /[{};]/.test(selector)) return err('The quick edit needs the part: its selector.');
+    const target = { selector, html: typeof body.html === 'string' ? body.html.slice(0, 8000) : '', css: typeof body.css === 'string' ? body.css.slice(0, 4000) : '' };
+    const byCode = () => { const tuners = quickDefaults(target); return ok({ tuners, tunote: tuners.length ? '' : QUICK_NONE, from: 'code' }); };
+    if (!ctx.llm || ctx.env?.SL_QUICK === 'code') return byCode(); const t0 = performance.now(); let timer;
+    try { const got = await Promise.race([quickTuners(ctx, { part: clip(body.part, 200), page: page.name, target, reach: reachOf(body.reach) }), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the quick edit took too long')), Number(ctx.env?.SL_QUICK_MS) || 8000); })]);
+      noteLlm(ctx, got.done, modelFor(ctx, 'stardust.tuners').effort); console.log(`[quick] ${pid} ${got.done.model || ''} ${Math.round(performance.now() - t0)} ms · ${got.tuners.length} tuner${got.tuners.length === 1 ? '' : 's'}: ${got.tuners.map((x) => `${x.property} @ ${x.selector}`).join(', ')}`);
+      return ok({ tuners: got.tuners, tunote: got.tunote, from: 'model' }); }
+    catch (er) { console.error('[quick]', pid, er?.message || er); return byCode(); } finally { clearTimeout(timer); } }
   // Answers (answer.mjs, docs/AGENT.md "Answers"): a question asked of Stardust, answered in a thread of its own kind with what the answer
   // rests on. A stream, as a reply is: the thread at once, a line for each thing read, the answer's entry. Nothing on the page changes.
   if (route === 'answer') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return busy(ctx, pid, null, 'stardust', await answer(ctx, page, { ...body, board }, url)); }

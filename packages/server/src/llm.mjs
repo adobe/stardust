@@ -279,6 +279,46 @@ export function tunerList(raw, n = 6, dropped = [], okHtml = null) { if (!Array.
     out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, unit, min, max, step, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : num(x.value, null), from: x.from == null ? null : num(x.from, null), ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}), ...tnBy(x) });
     if (out.length >= n) break; }
   return out; }
+// The quick edit (TUNERS.md, "The quick edit": the new interface): tuners for a part the designer has just selected, with no request. The
+// opposite case of TUNERS_SYSTEM, which chooses from the request, so it has instructions of its own, QUICK_SYSTEM: its own first paragraph
+// and its own last word on a part with nothing to tune, around the rule paragraphs of TUNERS_SYSTEM as they are (selectors; colour,
+// framing, units and ranges; the JSON answer). TUNERS_SYSTEM itself is not touched: it is read here, in its paragraphs.
+const TN_PARTS = TUNERS_SYSTEM.split('\n\n');
+export const QUICK_SYSTEM = [`You pick the hand controls (tuners) a designer gets on one part of a web page they have just selected. They have asked for nothing yet: they want to adjust the part by hand. A tuner is one CSS property on one selector, dragged or typed live. Choose from what the part is and what it holds, the properties a designer most often adjusts by hand on a part like this:
+- words (a heading, a paragraph, a link, a label): font-size, font-weight, line-height, then color;
+- a button: its padding (top and left are enough), border-radius, font-size, background-color;
+- a box that holds other things (a card, a band, a row): padding, gap when it is a grid or a flex row, border-radius, background-color;
+- a picture: scale (label Zoom) and its position, as the rules below say, then border-radius;
+- a list or a grid of items: gap, then the items' padding.
+At most 6, the most likely first; three good ones are better than six. Only properties the part's own CSS shows it has or could take (no gap on a part that is not a grid or a flex row). Never a property that would change nothing visible on this part.`,
+  TN_PARTS[1], TN_PARTS[2], 'When nothing on this part can be tuned by hand, answer {"tuners":[],"none":"one short sentence saying why, for the designer"}.', TN_PARTS[5]].join('\n\n');
+const reachWords = (reach) => (reach?.level === 'block' && reach.block ? `Reach: every ${reach.block} block on the site. Selectors start at .${reach.block} (no section, position or id).` : reach?.level === 'variant' && reach.block ? `Reach: the ${reach.block} blocks with ${(reach.classes || []).map((c) => `.${c}`).join('')} only. Selectors start at .${reach.block}${(reach.classes || []).map((c) => `.${c}`).join('')}.` : reach?.level === 'style' ? 'Reach: the site\'s shared styles on every page. Global selectors only (root variables, default content, shared classes).' : '');
+// the call: the page's name, the part's name as the designer sees it, the reach, the part's HTML and the CSS that applies to it. No
+// request, no note, no ops. The answer goes through tunerList, as the tuner step's does
+export async function quickTuners(ctx, { part, page, target, reach }) {
+  const user = [`The page: ${String(page || '').slice(0, 200)}`, `The part the designer selected: ${String(part || '').slice(0, 200) || '(no name)'}`, reachWords(reach),
+    `The part (${target?.selector || ''}):\n\`\`\`html\n${String(target?.html || '').slice(0, 8000)}\n\`\`\``, target?.css ? `CSS that applies to it now:\n\`\`\`css\n${String(target.css).slice(0, 4000)}\n\`\`\`` : ''].filter(Boolean).join('\n\n');
+  const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.tuners'), system: stableSystem(QUICK_SYSTEM), messages: [{ role: 'user', content: user }] });
+  const out = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim(); const i = out.indexOf('{'), k = out.lastIndexOf('}'); let j = null; try { j = JSON.parse(out.slice(i, k + 1)); } catch { j = parseJson(i >= 0 ? out.slice(i).replace(/```$/, '') : out); }
+  if (!j || typeof j !== 'object' || (!Array.isArray(j.tuners) && typeof j.none !== 'string')) throw new Error('the quick edit\'s answer could not be read');
+  const tuners = tunerList(j.tuners, 6); const none = typeof j.none === 'string' ? plainLine(j.none, 160) : '';
+  return { tuners, tunote: tuners.length ? '' : none || QUICK_NONE, done: { model: r.model, usage: r.usage, stop: r.stop_reason } }; }
+export const QUICK_NONE = 'Nothing here can be tuned by hand: ask for a change in words.';
+const plainLine = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/<[a-z!/?][^<>]{0,300}>/gi, ' ').replace(/<(?=[a-z!/?])/gi, '').replace(/\s+/g, ' ').trim().slice(0, n);
+// The answer from code, when there is no model, it fails or it takes too long: read from the part's first tag and its CSS. Words: size,
+// weight, line height, colour. A picture: zoom and its two positions (on the img itself). Anything else: its padding (the four sides
+// when it is no grid or flex row; top and left, then the gap, when it is one), its corners, its ground. Through tunerList, which gives
+// the ranges; six at most. target: { selector, html, css }
+const WORDS_TAG = /^(h[1-6]|p|a|span|li|label|strong|em|b|i|small|blockquote|button|figcaption|dt|dd|td|th|caption|summary|cite|q|time)$/;
+export function quickDefaults(target) { const selector = String(target?.selector || '').trim(); if (!selector || selector.length > 600 || /[{};]/.test(selector)) return [];
+  const html = String(target?.html || ''); const css = String(target?.css || ''); const tag = (/^\s*<([a-z][a-z0-9-]*)/i.exec(html) || [])[1]?.toLowerCase() || '';
+  const t = (label, property, sel = selector) => ({ label, selector: sel, property, why: '' });
+  if (/^(img|picture|video|svg|canvas)$/.test(tag)) { const img = tag === 'picture' ? `${selector} img` : selector; const cover = /object-fit\s*:\s*cover/i.test(css);
+    return tunerList([t('Zoom', 'scale', img), ...(cover ? [t('Position across', 'object-position-x', img), t('Position down', 'object-position-y', img)] : [t('Move across', 'translate-x', img), t('Move down', 'translate-y', img)])], 6); }
+  if (WORDS_TAG.test(tag)) return tunerList([t('Size', 'font-size'), t('Weight', 'font-weight'), t('Line height', 'line-height'), t('Colour', 'color')], 6);
+  const padded = /(^|[;{\s])padding(-[a-z]+)?\s*:/i.test(css); const row = /display\s*:\s*(inline-)?(grid|flex)/i.test(css);
+  const pads = !padded ? [] : row ? [t('Padding top', 'padding-top'), t('Padding left', 'padding-left')] : [t('Padding top', 'padding-top'), t('Padding right', 'padding-right'), t('Padding bottom', 'padding-bottom'), t('Padding left', 'padding-left')];
+  return tunerList([...pads, ...(row ? [t('Gap', 'gap')] : []), t('Corners', 'border-radius'), t('Background', 'background-color')], 6); }
 export async function tunersFor(ctx, { text, note, ops, target, reach, only }) {
   const user = [`Designer's request: ${text}`, `Stardust's note: ${note || ''}`,
     only ? 'No change was made: the designer asked for tuners only (or the answer needed no change). Offer the properties their words name.' : `The change, as patch ops:\n${JSON.stringify(ops || []).slice(0, 6000)}`,

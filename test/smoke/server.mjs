@@ -12,8 +12,8 @@
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
 // billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
 // with a note that runs long: REPLY_LONG); the short calls around it
-// (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question, a request on the design
-// system) get answers of the right shape. /demo?direct is the demo page as a page whose
+// (suggestions, tuners, the quick edit's tuners, the thread's memory, a version's name, the part a request names, an answer to a question,
+// a request on the design system) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
@@ -69,6 +69,8 @@ const short = (system, req) => { const s = JSON.stringify(system || '');
   if (s.includes("working on a redesign of a website's design system")) return systemAsk(req);
   if (s.includes('typed a request about one part of a web page')) return located(req);
   if (s.includes('answering a question from the person using it')) return ANSWER;
+  // (the quick edit: tuners for a part with no request, told by its own instructions: the same slider, chosen from what the part is)
+  if (s.includes('they have just selected')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"a heading is tuned by its size first"}]}';
   if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
