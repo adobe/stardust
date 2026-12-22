@@ -16027,8 +16027,37 @@ ${FD_CSS}
     .ring{border-radius:50%;border:2px dashed #9887ef}
     .place{border:2px dashed #f2a93b;border-radius:6px}
     .tip{max-width:260px;padding:5px 9px;border-radius:8px;background:#1d2a63;color:#fff;font-weight:400;font-size:12px;line-height:17px;box-shadow:0 4px 14px rgba(8,12,40,.35)}`;
+  // The page's layout can move with no scroll and no press (a banner or a picture that comes late, an accordion): the document,
+  // its body, its main and every marked block are watched for a change of size, and the marks are measured again at the next
+  // frame. At rest this costs nothing: nothing is measured until a size changes. (A part that moves with no size changing
+  // anywhere, by a transform say, is followed at the next scroll or draw.) Where the browser has no ResizeObserver the marks
+  // are measured twice a second
+  function nxSgWatch(els) {
+    const G = NX.sig;
+    if (typeof ResizeObserver !== 'function') return;
+    if (!G.ro) {
+      G.seen = new Set();
+      G.ro = new ResizeObserver(() => {
+        if (G.roQ) return;
+        G.roQ = requestAnimationFrame(() => {
+          G.roQ = 0;
+          if (G.on) nxSgMarks();
+        });
+      });
+    }
+    for (const el of els) {
+      if (!el || G.seen.has(el)) continue;
+      G.seen.add(el);
+      G.ro.observe(el, { box: 'border-box' });
+    }
+  }
   function nxSgMarksOff() {
     const G = NX.sig;
+    G.ro?.disconnect();
+    G.ro = null;
+    G.seen = null;
+    if (G.roQ) cancelAnimationFrame(G.roQ);
+    G.roQ = 0;
     G.layer?.remove();
     G.layer = null;
     G.mk = '';
@@ -16066,10 +16095,12 @@ ${FD_CSS}
     const items = [];
     const rects = [];
     const counts = { bars: 0, circles: 0, rings: 0, place: 0 };
+    const watch = [document.documentElement, document.body, document.querySelector('main')];
     if (data && !data.audiences && !nxSgThin(data)) {
       items.push(`<div class="strip" style="height:${px(document.documentElement.scrollHeight)}"></div>`);
       for (const { s, el } of nxSgPlaces(data)) {
         if (!el) continue;
+        watch.push(el);
         const b = box(el);
         if (b.h <= 0) continue;
         const words = nxSgSaw(s);
@@ -16132,6 +16163,7 @@ ${FD_CSS}
       G.mk = '';
       G.tip = null;
     }
+    nxSgWatch(watch);
     const html = items.join('');
     if (html === G.mk) return;
     G.mk = html;
@@ -16466,7 +16498,9 @@ ${FD_CSS}
   // the selected part changed (or was let go): the face is drawn again, its block first
   function nxSgPartCheck() {
     const G = NX.sig;
-    if (!G.on || G.screen || !G.main) return;
+    if (!G.on) return;
+    if (typeof ResizeObserver !== 'function') nxSgMarks();
+    if (G.screen || !G.main) return;
     if ((nxSgPart()?.el || null) !== G.partEl) nxSigDraw();
   }
 
