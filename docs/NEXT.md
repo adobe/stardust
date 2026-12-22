@@ -968,7 +968,7 @@ are today's until step 11.
 At full size a run's card says “Open the draft” (“Open the drafts”): `nxStepOut({ select })`, the board in place with the draft
 selected; and “Discard” for one draft. At the left of the way forward, in grey: “To review”, “n to review”, or the review's state.
 
-**Requests wait.** A request sent while something is being made on the board joins `NX.bd.wait` and is listed over the ask
+**Requests wait.** A request sent while something is being made on the board joins `NX.bd.wait` (`nxRunWait`; `nxWaitAdd` is the card's, for a request typed while its card works) and is listed over the ask
 (“Waiting: 1”, the request in its box, a cross to drop it). It starts when the run ends.
 
 **Everything | In progress** (`nxProgSet`; kept for the tab). The switch stands after the state: in a board's top bar (5a's slot)
@@ -1019,7 +1019,7 @@ Seams of the new interface's own, added to the panel's section as lines of their
 |---|---|---|---|---|
 | `threads` | `nxThreads` | a call (`nxSeam`), asked for each comment | `t` | answers `false` to take a comment out of the parts' cards (it is another piece's kind of card) |
 | `number` | `nxNumber` | a call | `t, counts` | answers the number, for a piece whose cards are numbered among the parts' |
-| `list` | `nxList` | an event (`nxEach`) | `list` | adds its own cards to the list (each `{ id, createdAt, … }`) and sorts it by time |
+| `list` | `nxList` | an event (`nxEach`) | `list` | adds its own cards to the list (each `{ id, createdAt, … }`), among the comments by time; the overlay's own cards (`own`) stay last |
 | `card` | `nxCard` | a call | `t` | draws a card of its own kind and answers its node, registered in `cardNodes` under the card's `id`, with the class `nx-card` |
 
 For the boards that come later (the site, the design system's), four seams of this section, each a call asked first:
@@ -1028,7 +1028,7 @@ For the boards that come later (the site, the design system's), four seams of th
 
 A run's card is open by `NX.bd.open`, never by `S.open`: `dropDrafts` clears an open id that is no comment's, and nothing that reads
 the open comment (the ask, the handles, the marks on the parts) may take a run for one. One card is open at most: a run's card
-folds when a comment's opens and when the panel closes.
+folds when a comment's opens, when one of the overlay's own opens (`NX.ownOpen`) and when the panel closes; opening a run's card folds those.
 
 Not drawn with the switch on, by a rule and not by a change of its markup: the menu's row “Why this variant” (`NX_CSS`), the top
 bar's button for the run panel on a page's board (`NX_PAGE_CSS`; the bar's own wiring still finds the button). `pvRunOf` and
