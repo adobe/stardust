@@ -224,7 +224,9 @@ What a person tends to want, learned from what they do: private to them, on ever
   opposite done, or a "not my taste") **weakens** it, a second **fades** it out of the brief ("Still me" confirms it again); 180 days without a
   signal **retires** it.
 - **Contradictions become one question**: a tendency and its opposite in one context, held or proposed, are never mixed silently. The
-  question card asks once the page has settled (once a session until answered; also at the top of the memory view): the one done most lately,
+  question card asks once the page has settled (once a session until answered; also at the top of the memory view; in the new
+  interface, behind its switch, it is a card at the end of the panel's list, tagged "Your taste", which waits until the panel is open
+  and never opens it): the one done most lately,
   the other, or "it depends on the page". The answer keeps one (or neither) and is not asked again (a decision `q:<key>`, and a question record).
 - **In the brief**: "Their confirmed taste, on every site (defaults, never rules)", confirmed and weakened tendencies that bear on the action
   (anywhere, or a block it touches), with their counts; none while a question about it waits. `BRIEF_RULES` say taste orders what is

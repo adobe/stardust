@@ -7633,7 +7633,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-report-v b{font-weight:600}
     :host([data-ui="next"]) .nx-report-r{flex:none;color:var(--nx-ink-2);font-size:12px;line-height:18px}
 
-    /* ---- step 2, the second half: what needs the person, what waits, "more", the list by day, the menu behind the title ---- */
+    /* ---- what needs the person, what waits, "more", the list by day, the menu behind the title ---- */
     /* the clock is lit while the list by day is shown; the list by day takes the list's place */
     :host([data-ui="next"]) .nx-panel .nx-ic[aria-pressed="true"],:host([data-ui="next"]) .nx-panel .nx-ic.on{background:var(--nx-box);color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-panel.day :is(.nx-panel-list,.nx-panel-none){display:none}
@@ -8541,13 +8541,12 @@ ${FD_CSS}
   // when no card is open. With the panel closed a part that has a card is chosen with the ask at it and the card's report over the
   // words (nxReport). A card is a persistent node registered in cardNodes, as today's card is, and keeps today's field (.reply
   // textarea, not drawn) for the words typed for it, so what reads a card's words finds them.
-  // The state: panel (open, day and menu are the second half's; el, list, foot, wait, none its nodes), cmp the card being compared
-  // (S.cmp mirrors it for the handles) with cmpOff the changes taken off meanwhile, fail, wait and q (the second half fills them: a
-  // failure, the requests waiting, a question; the card reads them for its kind and its tag's word), work the latest work of a card
-  // (the steps seen in this tab), workOpen the cards whose work is unfolded, vals the value lines measured in this tab (by change),
-  // snaps what was read before a change went on, cardRedo what a card's Undo did (so the button can do it again; the name redo is
-  // the undo line's, for its own list), said one grey line a
-  // card was told (the second half's nxTell), mk the marks on the parts
+  // The state: panel (open; day: the list by day is shown; menu: the menu behind the title is open; the rest its nodes), cmp the
+  // card being compared (S.cmp mirrors it for the handles) with cmpOff the changes taken off meanwhile, fail, wait and q (a failure,
+  // the requests waiting, a question: the card reads them for its kind and its tag's word), work the latest work of a card (the
+  // steps seen in this tab), workOpen the cards whose work is unfolded, vals the value lines measured in this tab (by change),
+  // snaps what was read before a change went on, cardRedo what a card's Undo did where the page has no line of undo (the name redo
+  // is the undo line's, for its own list), said one small line a card was told (nxTell), mk the marks on the parts
   NX.panel = { open: false, day: false, menu: false, el: null, list: null, days: null, foot: null, wait: null, none: null, title: null, titleB: null, dayB: null, menuEl: null };
   NX.cmp = null;
   NX.cmpOff = [];
@@ -8561,7 +8560,7 @@ ${FD_CSS}
   NX.cardRedo = {};
   NX.said = {};
   NX.mk = { layer: null, key: '', items: [], edge: null, away: null, raf: 0 };
-  // (the second half) own: the cards kept in the overlay only (nxOwn), ownOpen the one of them that is open; asking: the request a
+  // own: the cards kept in the overlay only (nxOwn), ownOpen the one of them that is open; asking: the request a
   // question is about to be asked for (reply's "reply:asked", the ask above the toolbar); held: the words of a request whose
   // question was answered, until the request is under way; taste: the taste question, kept until the panel is open; live: a line
   // of work an add-on said, told: a result it said (nxTell); more: the card whose "more" is open, confirm: the card asked whether
@@ -10257,7 +10256,7 @@ ${FD_CSS}
     });
     // reply's named points. One is a call a part takes over, through nxSeam: 'reply:failed' (the part that answers says the
     // failure, and today's toast is not raised). The others are events every part hears, whatever a part returns: 'reply:sent',
-    // 'reply:line', 'reply:before', 'reply:after', 'reply:end' (reply runs each part registered for the name)
+    // 'reply:asked', 'reply:line', 'reply:before', 'reply:after', 'reply:end' (reply calls each through nxEach)
     // reply, a request sent: the panel opens, a comparison ends, the card's work starts again
     nxOn('reply:sent', (t, mine, opts) => {
       nxCompareEnd();
@@ -10287,7 +10286,7 @@ ${FD_CSS}
       if (!W || !/…\s*$/.test(String(s || '')) || !label || label.length > 90 || W.steps.includes(label)) return;
       W.steps.push(label);
     });
-    // reply, the stream's error: said in the card (nxTell: a toast until the second half builds it)
+    // reply, the stream's error: a failure in the card (nxTell)
     nxOn('reply:failed', (t, ev) => {
       nxTell(t, { failed: ev.message }, 6000);
       return null;
