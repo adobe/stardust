@@ -23062,7 +23062,12 @@ ${FD_CSS}
   const nxRdNode = (id) => `design:${id}`;
   const nxRdIdOf = (nid) => (typeof nid === 'string' && nid.startsWith('design:') && NX_DRAFT_ID.test(nid.slice(7)) ? nid.slice(7) : null);
   // a design's name as it is written (one line, 40 characters) and as it is drawn (a longer one from before is cut)
-  const nxRdName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
+  // A name is plain words, as the server keeps one (draft.mjs designName): what could end a comment, start a rule or a tag,
+  // or load something is left out (* / { } @ ; < > \), with control and direction characters
+  const NX_RD_NOT = /[*/{}@;<>\\]/g;
+  const NX_RD_CTL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g;
+  const nxRdPlain = (s) => String(s ?? '').replace(NX_RD_CTL, ' ').replace(NX_RD_NOT, '');
+  const nxRdName = (s) => nxRdPlain(s).replace(/\s+/g, ' ').trim().slice(0, 40).trim();
   const nxRdShown = (s) => {
     const all = String(s ?? '').replace(/\s+/g, ' ').trim();
     return all.length > 40 ? `${all.slice(0, 39).trim()}…` : all;
@@ -23162,14 +23167,17 @@ ${FD_CSS}
   }
   // The CSS a frame is given (sysCssIn's third argument, by default). On the Redesign view a design's frame gets that
   // design's own, the site as it is none; everywhere else the draft the board holds, as today
+  // A draft's CSS without its first line, a comment: older servers wrote the design's name there, and a name is never given
+  // to a frame as CSS
+  const nxRdBare = (css) => String(css || '').replace(/^\/\*.*\n?/, '');
   function nxDesignCss(doc) {
-    if (!nxRdOn()) return RP.css;
+    if (!nxRdOn()) return nxRdBare(RP.css);
     let el = null;
     try {
       el = doc.defaultView?.frameElement?.closest?.('.sl-bd-node') || null;
     } catch {}
     const id = nxRdIdOf(el?.dataset.node || '');
-    return id ? NX.rd.css.get(id)?.css || '' : '';
+    return id ? nxRdBare(NX.rd.css.get(id)?.css) : '';
   }
   // a design's CSS put into its frames, live and pictured
   function nxRdCssApply(id) {
@@ -23392,9 +23400,24 @@ ${FD_CSS}
   // Whether the click the browser is handing around now is the person's own press on that control: the event itself, while
   // it is being dispatched, with the control on its path. Nothing is kept of it once it has been handed around
   function nxRdPressed(control) {
-    const e = NX.rd.press;
-    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !control) return false;
-    return e.composedPath().includes(control);
+    return nxRdPress(NX.rd.press, control);
+  }
+  // A press is the person's own on a control when the event is the browser's, is being dispatched, was aimed at the control
+  // itself (the control or what is in it, never a label for it: a control that has a label takes no press) and, for a
+  // pointer, landed inside the control's box; a key's press is the focused control's. A control of Stardust's own tree takes
+  // no event aimed outside it
+  function nxRdPress(e, b) {
+    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !b || !b.isConnected) return false;
+    if (b.labels && b.labels.length) return false;
+    const path = e.composedPath();
+    const t = path[0];
+    if (!t || !path.includes(b) || !(t === b || b.contains(t))) return false;
+    const own = b.getRootNode();
+    if (own === root && t.getRootNode() !== root) return false;
+    const r = b.getBoundingClientRect();
+    const at = typeof e.clientX === 'number' && (e.detail > 0 || e.clientX !== 0 || e.clientY !== 0 || /^pointer|^mouse/.test(e.type));
+    if (at) return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return own.activeElement === b;
   }
   // Before an act writes a design: the designs are read, and the act goes on only when the design is still what the screen
   // shows (its name, its version). Else the list is drawn as it is now and `say` is told why nothing was done
@@ -23612,6 +23635,7 @@ ${FD_CSS}
       ? `<div class="nx-card-head nx-rd-edit"><input type="text" class="nx-rd-in" maxlength="40" spellcheck="false" aria-label="The design’s name" value="${esc(ed.value)}"><button type="button" class="nx-btn sm fill" data-nx-rd="name">Save</button><button type="button" class="nx-btn sm" data-nx-rd="cancel">Cancel</button></div>`
       : `<div class="nx-card-head"><span class="nx-twins">${tag}</span><span class="nx-card-acts"><button type="button" class="nx-btn sm" data-nx-rd="rename">Rename</button></span></div>`;
     const ans = [];
+    if (ed) ans.push(`<p class="nx-grey">${ed.left ? 'A name is plain words: * / { } @ ; < > \\ are left out. ' : ''}The name is the design’s, for everyone on the site.</p>`);
     const going = R.want === x.id && !x.chosen && !!R.choosing;
     ans.push(`<p class="nx-plain">${x.chosen ? 'Chosen. A request about the design system goes to this design, from any page of the site, in this browser.' : going ? 'Choosing it…' : 'Not chosen. A press on its frame chooses it.'}</p>`);
     const from = x.fromName ? `Made from “${nxRdShown(x.fromName)}”. ` : '';
@@ -23659,14 +23683,16 @@ ${FD_CSS}
       R.edit = null;
       render();
     } else if (what === 'name') {
-      if (e.isTrusted !== true) return;
+      /* (the button's own press, or Enter in the field: the key itself, on the field) */
+      const key = e.type === 'keydown' && e.isTrusted === true && e.composedPath()[0]?.classList?.contains('nx-rd-in');
+      if (!key && !nxRdPress(e, b)) return;
       const to = R.edit?.id === x.id ? R.edit.value : x.name;
       nxDesignRename(x.id, to, say).then((ok) => {
         if (ok && R.edit?.id === x.id) R.edit = null;
         if (!forwardedOut) nxRdDraw();
       });
     } else if (what === 'another') {
-      if (e.isTrusted !== true) return;
+      if (!nxRdPress(e, b)) return;
       nxDesignAnother(x.id, say);
     } else if (what === 'way') {
       nxDesignWay(x).run(e, b);
@@ -23697,7 +23723,7 @@ ${FD_CSS}
         if (!el.classList.contains('folded') || e.target.closest('button, a, input')) return;
         /* (a press on a folded card is a press on its design: selected, chosen when the press is the person's own) */
         if (CV.on && bdNode(nxRdNode(now.id))) bdSelect(nxRdNode(now.id));
-        if (e.isTrusted === true) nxChoose(now.id);
+        if (nxRdPress(e, el)) nxChoose(now.id);
         nxDesignShow(now.id);
       });
       el.addEventListener('keydown', (e) => {
@@ -23719,12 +23745,24 @@ ${FD_CSS}
         e.preventDefault();
         e.stopPropagation();
         if (CV.on && bdNode(nxRdNode(c.draftId))) bdSelect(nxRdNode(c.draftId));
-        if (e.isTrusted === true) nxChoose(c.draftId);
+        if (nxRdPress(e, el)) nxChoose(c.draftId);
         nxDesignShow(c.draftId);
       });
       el.addEventListener('input', (e) => {
         const inp = e.target.closest?.('.nx-rd-in');
-        if (inp && NX.rd.edit) NX.rd.edit.value = inp.value;
+        const ed = NX.rd.edit;
+        if (!inp || !ed) return;
+        /* (the field holds the name that will be kept: what a name cannot hold is left out as it is typed, and said) */
+        const kept = nxRdPlain(inp.value).slice(0, 40);
+        if (kept !== inp.value) {
+          inp.value = kept;
+          ed.left = true;
+        }
+        ed.value = kept;
+        if (ed.left && !ed.told) {
+          ed.told = true;
+          render();
+        }
       });
       for (const ty of ['keyup', 'keypress']) el.addEventListener(ty, (e) => {
         if (e.target.closest?.('.nx-rd-in')) e.stopPropagation();
@@ -23788,8 +23826,9 @@ ${FD_CSS}
       nxDesignsView(!nxRdOn());
       return true;
     }
+    const row = (m) => [...(K.menu?.querySelectorAll(`button[data-m="${m}"]`) || [])].find((b) => (b.dataset.id || '') === (id || '')) || null;
     if (what === 'alt') {
-      if (nxRdPressed(K.menu)) nxDesignAnother(id, say);
+      if (nxRdPressed(row('alt'))) nxDesignAnother(id, say);
       return true;
     }
     if (what === 'rm') {
@@ -23800,7 +23839,7 @@ ${FD_CSS}
         return undefined;
       }
       const s = R.sure;
-      if (!nxRdPressed(K.menu) || !s || s.id !== id || !s.menu || Date.now() - s.at < 500) return true;
+      if (!nxRdPressed(row('rm')) || !s || s.id !== id || !s.menu || Date.now() - s.at < 500) return true;
       if (s.v !== x.version) {
         K.menuSure = null;
         R.sure = null;
@@ -23813,6 +23852,8 @@ ${FD_CSS}
       return true;
     }
     if (!nxRdOn() || (what !== 'found' && what !== 'draft')) return undefined;
+    /* (on the view a row chooses: only the person's own press on it) */
+    if (!nxRdPressed(row(what))) return true;
     nxSiteMenuClose();
     const to = what === 'draft' ? id : null;
     if (to && bdNode(nxRdNode(to))) bdSelect(nxRdNode(to));
@@ -23821,6 +23862,16 @@ ${FD_CSS}
   }
 
   if (NEXT) {
+    // An address never chooses a design. On the view the chosen design is this browser's own (sl:project): an address that
+    // names another, or none while one is remembered, is written again with this browser's before the site is mounted
+    try {
+      const u = new URL(location.href);
+      const mine = nxSiteRemembered() || '';
+      if (u.searchParams.get('sl-root') === NX_RD && u.searchParams.has('sl-system') && (u.searchParams.get('sl-system') || '') !== mine) {
+        u.searchParams.set('sl-system', mine);
+        history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`);
+      }
+    } catch {}
     // the frames' tools: a design's, and the site as it is (the kinds are this view's)
     BD_TOOLS.design = ['ask', 'open', '|', 'push', 'prompt', '|', 'del'];
     BD_TOOLS.asis = ['ask', 'open'];
@@ -23874,7 +23925,7 @@ ${FD_CSS}
       if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
       const id = nxRdIdOf(BD.sel);
       const el = id ? BD.els.get(BD.sel) : null;
-      if (!el || !e.composedPath().includes(el)) return;
+      if (!el || !nxRdPress(e, el)) return;
       nxChoose(id);
       if (NX.panel.open) nxDesignShow(id);
     });
@@ -23891,9 +23942,10 @@ ${FD_CSS}
         return null;
       }
       const id = n.draftId;
+      /* (each of these chooses the design, or writes it: the person's own press on the tool) */
+      if (!nxRdPressed(b)) return null;
       if (k === 'open') nxDesignOpen(id);
       else if (k === 'prompt') nxDesignPrompt(id);
-      else if (!nxRdPressed(b)) return null;
       else if (k === 'del') nxDesignDelete(id, b);
       else if (k === 'push') nxDesignSave(id);
       return null;
@@ -23990,6 +24042,13 @@ ${FD_CSS}
     (NXS.pop || (NXS.pop = [])).unshift((q) => {
       if (!CV.on || !CV.system || forwardedOut) return undefined;
       const want = q.has('sl-system') && q.get('sl-root') === NX_RD;
+      /* (an address never chooses: an entry of the view is written again with the design chosen now, before the site's
+         part reads which draft it names) */
+      if (want) {
+        try {
+          history.replaceState(history.state, '', nxRdHref(true));
+        } catch {}
+      }
       if (want === (BD.rootCls === NX_RD)) return undefined;
       BD.rootCls = want ? NX_RD : null;
       BD.touched = false;
@@ -24046,7 +24105,6 @@ ${FD_CSS}
         }),
       };
     };
-    window.__slNext.choose = (id) => nxChoose(id);
     {
       const base = window.__slNext.system;
       window.__slNext.system = () => {
