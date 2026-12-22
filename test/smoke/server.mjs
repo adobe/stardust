@@ -39,7 +39,7 @@ export const THINKING = 'The heading should carry more weight. A semibold weight
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
 // A part found from words (part.mjs: the page's parts in, numbered, one number out): the block named hero when the list has one, else
-// none; a request that holds the words ASK_NOWHERE ("the thing that is not on this page", say) finds none either. Asked only when a
+// none; a request that holds the words ASK_NOWHERE ("make the price table that is not on this page bigger", say: the words must name a thing, or no call is made) finds none either. Asked only when a
 // request comes with the page and code found no part, which no step of today's interface does.
 export const ASK_NOWHERE = 'not on this page';
 const located = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
