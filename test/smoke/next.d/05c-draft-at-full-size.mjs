@@ -432,7 +432,8 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       await q.waitFor({ timeout: T(10) });
       await q.locator('.nx-q-opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
-      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0, null, { timeout: T(15) }).catch(() => {
+      // (the run is told in its card: one told in this tab, which only a run started here is)
+      await p.waitForFunction(() => window.__slNext.run?.()?.from === 'told', null, { timeout: T(15) }).catch(() => {
         throw new Error('the run did not start on the board');
       });
       const run = sent.find((x) => /^variants\//.test(x.route) && x.body.includes('Make this heading say more'));

@@ -60,3 +60,8 @@ finding bears on it: no probe, and nothing else changes.
 The run's card says, under what was planned, what each variant is measured by and its number today ("Measured by the cards block's
 clicks that go nowhere: 25% today"); "Why this variant" says the same, and the outcome once it is read. Nothing is drawn on the board's
 nodes.
+
+In the new interface ([NEXT.md](NEXT.md)) there is no window "Why this variant". The run's card says what each variant is measured
+by and its number today ("Measured by the cards block's clicks that go nowhere: 25% today") as its grey line, and, under the open
+line of what the selected draft rests on, that draft's own measure and its outcome once it is read. Nothing is drawn on the
+board's nodes.
