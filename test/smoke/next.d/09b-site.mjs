@@ -581,6 +581,33 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     }).catch(() => {});
 
+    await step('two requests before the first draft is back: one draft, and both go to it, in the order sent', async () => {
+      const B = await tab();
+      await B.p.route('**/api/design/draft/new', async (route) => {
+        await new Promise((ok) => {
+          setTimeout(ok, 1500);
+        });
+        await route.continue().catch(() => {});
+      });
+      await open(B.p, '/acme/home?sl-system');
+      await drawn(B.p);
+      const n0 = (await drafts(B.p)).length;
+      await B.p.evaluate(() => {
+        window.__slSystem.ask('first, warmer reds');
+        setTimeout(() => window.__slSystem.ask('second, cooler blues'), 300);
+      });
+      await B.p.waitForFunction(() => !!window.__slNext.site().draft, null, { timeout: T(20) });
+      for (let i = 0; i < 100 && B.asks.length < 2; i += 1) await B.p.waitForTimeout(100);
+      const now = await drafts(B.p);
+      const id = (await said(B.p)).draft;
+      must(now.length === n0 + 1, `${now.length - n0} drafts were started by two requests`);
+      must(B.asks.length === 2 && B.asks.every((x) => x.id === id) && B.asks.map((x) => x.text).join('|') === 'first, warmer reds|second, cooler blues', `the two requests: ${JSON.stringify(B.asks.map((x) => [x.id === id, x.text]))}`);
+      must(B.asked.filter((r) => r === 'design/draft/new').length === 1, 'the draft was asked for more than once');
+      await B.p.unrouteAll({ behavior: 'ignoreErrors' });
+      clean(B.problems, 'two requests');
+      await B.ctx.close();
+    }).catch(() => {});
+
     await step('with the switch off, and on a phone: today’s window from the menu’s row, today’s board rooted on a draft by its address, nothing as found', async () => {
       for (const o of [{ ui: null }, { ui: 'next', width: 480 }]) {
         const B = await tab(o);

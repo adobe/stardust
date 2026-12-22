@@ -15492,6 +15492,8 @@ ${FD_CSS}
     asks: [],
     sel: null,
     asking: false,
+    starting: null,
+    line: null,
     refused: null,
     nothing: false,
     stand: null,
@@ -15718,6 +15720,8 @@ ${FD_CSS}
     K.asks = [];
     K.sel = null;
     K.asking = false;
+    K.starting = null;
+    K.line = null;
     K.refused = null;
     K.nothing = false;
     K.stand = null;
@@ -16501,10 +16505,21 @@ ${FD_CSS}
   // design system starts from nothing, decided for the person, and the standing line says so. Where a design system exists and
   // could not be read, nothing starts: the standing line says why, with "Use another token" and "Start from nothing" (o.empty).
   // Then the board is drawn with the draft, in place: the address, the project, the root kept under its new id, the arrangement
-  // people made carried to the draft's board with one save, every frame given the draft's CSS. True when a draft is open
-  async function nxSiteDraft(text, o = {}) {
+  // people made carried to the draft's board with one save, every frame given the draft's CSS. True when a draft is open.
+  // One draft is started at a time: while it is on its way every request waits for the same one (K.starting)
+  function nxSiteDraft(text, o = {}) {
     const K = nxSt();
-    if (sysDraft()) return true;
+    if (sysDraft()) return Promise.resolve(true);
+    // (one draft: a request sent while the first draft is on its way waits for that one, and goes to it)
+    if (K.starting) return K.starting;
+    const p = nxSiteDraftRun(text, o).finally(() => {
+      if (K.starting === p) K.starting = null;
+    });
+    K.starting = p;
+    return p;
+  }
+  async function nxSiteDraftRun(text, o) {
+    const K = nxSt();
     if (!CV.on || !CV.system || !K.up || forwardedOut) return false;
     const gen = K.gen;
     const name = String(text || '').trim().split(/\s+/).slice(0, 6).join(' ').slice(0, 80) || 'A new direction';
@@ -16557,12 +16572,18 @@ ${FD_CSS}
       if (!ok) return { error: 'no draft' };
     }
     const about = item ? `\n\nAbout the ${item.what} ${item.name}${item.name === item.value ? '' : ` (${item.value})`}${item.path ? `, the token ${item.path}` : item.css ? `, ${item.css}` : ''}${item.from === 'css' ? ', read from the site’s CSS' : ''}.` : '';
-    K.asking = true;
-    try {
-      return await sysAsk(`${words}${about}`);
-    } finally {
-      K.asking = false;
-    }
+    const gen = K.gen;
+    const turn = (K.line || Promise.resolve()).catch(() => {}).then(async () => {
+      if (forwardedOut || gen !== K.gen || !sysDraft()) return { error: 'the site was left' };
+      K.asking = true;
+      try {
+        return await sysAsk(`${words}${about}`);
+      } finally {
+        K.asking = false;
+      }
+    });
+    K.line = turn;
+    return turn;
   }
   // sysAsk's seam: a request on the site as found starts a draft first. With a draft open, and for the call nxSiteAsk makes
   // itself, today's sysAsk goes on (and the parts of the pieces after this one)
