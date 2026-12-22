@@ -9868,12 +9868,21 @@ ${FD_CSS}
     if (typeof nxWidthWhyNot === 'function') return nxWidthWhyNot();
     return CV.on ? 'On a board, a frame\'s own tool shows it on a phone' : '';
   }
+  // whether the page was edited since the version it came from. The toolbar is brought up to date between draws too (a card
+  // coming to the toolbar, a menu closing), when the page's state may be half set: that must never stop it
+  function nxBarEdited() {
+    try {
+      return !!S.page && edited();
+    } catch {
+      return false;
+    }
+  }
   // the version that shows, for the tooltip of Versions
   function nxBarVersion() {
     const v = curView();
     const base = v?.kind === 'unsaved' ? S.views.find((x) => x.id === v.base && x.kind !== 'unsaved') : v;
     const name = base ? base.name : 'Original';
-    return S.page && edited() ? `${name}, edited` : name;
+    return nxBarEdited() ? `${name}, edited` : name;
   }
   // After every draw (and after a press): what is lit, what is off, the room the open panel takes, then the line
   function nxBarSync() {
@@ -9905,7 +9914,7 @@ ${FD_CSS}
     const vs = B.items.versions;
     const none = !!S.off?.has('versions');
     if (vs.hidden !== none) vs.hidden = none;
-    const dirty = !!S.page && edited();
+    const dirty = nxBarEdited();
     if (vs.classList.contains('dirty') !== dirty) vs.classList.toggle('dirty', dirty);
     const vt = `Versions · ${nxBarVersion()}`;
     if (vs.dataset.tip !== vt) vs.dataset.tip = vt;
@@ -10020,12 +10029,13 @@ ${FD_CSS}
   // host carries the sign-in), none (no sign-in here: no row). The same state today's person button is written from
   function nxPerson() {
     if (!imsOn || (FORWARDED && forwardedPersonMissing && !imsSigned)) return { state: 'none', name: '', email: '' };
+    if (FORWARDED && forwardedOut) return { state: 'out', name: '', email: '' };
     if (imsSigned) {
       const name = imsProfile?.displayName || imsProfile?.email || 'you';
       const email = imsProfile?.email || '';
       return { state: 'signed', name, email: email !== name ? email : '' };
     }
-    if (FORWARDED && !forwardedOut) return { state: forwardedProblemText ? 'unknown' : 'checking', name: '', email: '' };
+    if (FORWARDED) return { state: forwardedProblemText ? 'unknown' : 'checking', name: '', email: '' };
     return { state: 'out', name: '', email: '' };
   }
   // Behind the mark: what is left of today's menu, each row calling what today's row calls, with today's conditions and today's

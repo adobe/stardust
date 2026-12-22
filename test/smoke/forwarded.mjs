@@ -212,7 +212,7 @@ async function open(kind = 'tag', options = {}) {
     return { ctx, page, $, problems, away, requests };
   } catch (e) { await ctx.close(); throw e; }
 }
-const settle = async (x) => { await x.$('.bar').waitFor({ timeout: 8000 }); await waitFor(x.page, () => Promise.resolve(!!request('site/changes')), 'site/changes'); };
+const settle = async (x) => { await x.$(':is(.bar, .nx-bar)').filter({ visible: true }).first().waitFor({ timeout: 8000 }); await waitFor(x.page, () => Promise.resolve(!!request('site/changes')), 'site/changes'); };
 const turn = (x) => x.page.evaluate(() => fetch('/test-sync').then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
 const resumeHash = () => `#sl-reveal=x&sl-direct=${encodeURIComponent(JSON.stringify({ ask: 'x', ms: 0, at: Date.now(), blocks: 1, from: 0 }))}`;
 const designsRun = (n = 1, base = '/api/direct') => ({ name: 'Direction', draftUrl: `${hostBase}/page`, steps: [{ kind: 'designs', done: 'Done', skel: 10, hold: 0, scroll: 0, base,
@@ -234,6 +234,21 @@ const focusFail = async (x, status = 401, failure = { body: { error: 'ended' } }
 const NEXT = process.env.E2E_UI === 'next';
 const ASK = NEXT ? '.nx-ask' : '.xaskbar'; const ASK_AT_PART = NEXT ? '.nx-ask[data-at="part"]' : '.xchip';
 const askInput = async (x) => { await x.page.keyboard.press('Meta+K'); return x.$(`${ASK} textarea`); };
+// The toolbar, in both interfaces. Today: .bar, with the person on it (.ims: shown where someone is known or being checked, its title
+// says who) and the menu behind .more. With E2E_UI=next (docs/NEXT.md, "the toolbar"): .nx-bar, the person behind the Stardust mark
+// (window.__slNext.bar().person, and the first rows of the mark's menu), the menu from the mark. A phone keeps today's toolbar whatever
+// the switch says, so each helper asks the page which one it draws. What the steps check is the same in both
+const nxBar = (x) => x.page.evaluate(() => typeof window.__slNext?.bar === 'function').catch(() => false);
+const barOf = async (x) => ((await nxBar(x)) ? '.nx-bar' : '.bar');
+const who = async (x) => { if (await nxBar(x)) { const p = await x.page.evaluate(() => window.__slNext.bar().person); const title = { signed: `Signed in as ${p.name}`, checking: 'Checking who is signed in', unknown: 'Who is signed in could not be checked' }[p.state] || ''; return { shown: !!title, on: p.state === 'signed', title }; }
+  const b = x.$('.bar .ims'); return { shown: (await b.filter({ visible: true }).count()) > 0, on: (await x.$('.bar .ims.on').count()) > 0, title: (await b.getAttribute('title')) || '' }; };
+const whoShown = (x) => who(x).then((p) => p.shown); const whoOn = (x) => who(x).then((p) => p.on);
+// (a press on the person: today the button itself; with E2E_UI=next the mark's menu, and its "Try again" where the check failed)
+const whoPress = async (x) => { if (!(await nxBar(x))) { await x.$('.bar .ims').click(); return; } await x.$('.nx-bar [data-n="mark"]').click(); await x.$('.menu').waitFor({ timeout: 3000 }); const again = x.$('.menu [data-a="who"]'); if (await again.count()) await again.click(); };
+const menuOpen = async (x) => { await x.$((await nxBar(x)) ? '.nx-bar [data-n="mark"]' : '.bar .more').click(); };
+const pointOn = async (x) => { const [on, btn] = (await nxBar(x)) ? ['.nx-bar [data-n="point"].on', '.nx-bar [data-n="point"]'] : ['.bar .sel.on', '.bar .sel']; if (!(await x.$(on).count())) await x.$(btn).click(); };
+// (every tool a person could press: today's buttons, or the new toolbar's places but Close)
+const tools = async (x, today) => ((await nxBar(x)) ? ['mark', 'board', 'point', 'use', 'used', 'width', 'changes', 'versions'].map((n) => `.nx-bar [data-n="${n}"]`) : today);
 // the references: today from the toolbar's Save tool; with E2E_UI=next from the ask's attach, "A reference"
 const openReferences = async (x) => { if (NEXT) { await x.$('.nx-ask .nx-at').click(); await x.$('.nx-ask-menu [data-a="ref"]').click(); } else await x.$('.bar .sv').click(); await x.$('.galwrap .gal').waitFor(); };
 // Edit has no door of its own in either interface: this smoke's add-on puts a button in a card's composer. With E2E_UI=next the composer is
@@ -274,8 +289,8 @@ try {
     const sent = state.hostReqs.filter((r) => r.headers['x-sl-session']); if (sent.length) fail(`x-sl-session was sent on ${sent.map((r) => r.route).join(', ')}`);
     const io = await x.page.evaluate(() => window.__authIo); if (io.length) fail(`sl:auth was used: ${io.join(', ')}`);
     if (await x.page.evaluate(() => localStorage.getItem('sl:auth')) !== SESSION) fail('sl:auth changed');
-    const person = x.$('.bar .ims'); await person.waitFor({ state: 'visible' }); if (await person.getAttribute('title') !== 'Signed in as Signed-in person') fail(`the person says ${JSON.stringify(await person.getAttribute('title'))}`);
-    await person.click(); const menu = await x.$('.menu').innerText(); if (/Sign out/i.test(menu)) fail(`the menu offers Sign out: ${menu}`);
+    await waitFor(x.page, () => whoShown(x), 'the person'); const person = await who(x); if (person.title !== 'Signed in as Signed-in person') fail(`the person says ${JSON.stringify(person.title)}`);
+    await whoPress(x); const menu = await x.$('.menu').innerText(); if (/Sign out/i.test(menu)) fail(`the menu offers Sign out: ${menu}`);
     const signIn = await x.$('button').evaluateAll((buttons) => buttons.map((b) => `${b.textContent} ${b.title}`).filter((t) => /\bSign in\b/i.test(t))); if (signIn.length) fail(`the overlay offers its own sign-in: ${signIn.join(' | ')}`);
     if (x.away.length) fail(`the page requested another origin: ${x.away.join(', ')}`);
   });
@@ -284,7 +299,7 @@ try {
     await settle(x); if (!request('auth/me')) fail('mount did not ask auth/me');
     if (state.hostReqs.some((r) => r.headers['x-sl-session'])) fail('mount sent x-sl-session');
     if ((await x.page.evaluate(() => window.__authIo)).length) fail('mount used sl:auth');
-    if (!(await x.$('.bar .ims.on').count())) fail('mount did not show the person');
+    if (!(await whoOn(x))) fail('mount did not show the person');
   });
 
   await step('forwarded mode strips a session header from mount and call headers', { kind: 'mount-headers' }, async (x) => {
@@ -363,7 +378,7 @@ try {
     const stopped = state.hostReqs.length, refused = await x.page.evaluate(() => window.__localRefusals); await x.page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); });
     await turn(x); if (state.hostReqs.length !== stopped) fail(`${state.hostReqs.length - stopped} request(s) reached the host behind the gate`);
     if (await x.page.evaluate(() => window.__localRefusals) !== refused) fail('a page event asked the gated fetch');
-    if (await x.$('.bar').evaluate((b) => !b.closest('[inert]'))) fail('the toolbar is usable behind the gate');
+    if (await x.$(await barOf(x)).evaluate((b) => !b.closest('[inert]'))) fail('the toolbar is usable behind the gate');
   });
 
   await step('a resumed-reply timer 401 raises the gate and stops polling', { kind: 'tag', busy: true, fast: true, fail: { threads: { status: 401, body: { error: 'ended' } } } }, async (x) => {
@@ -392,7 +407,7 @@ try {
     await waitFor(x.page, () => Promise.resolve(state.hostReqs.length > before), 'the passcode answer'); state.fail.board = undefined; const after = state.hostReqs.length;
     await x.page.evaluate(() => window.dispatchEvent(new Event('focus'))); await waitFor(x.page, () => Promise.resolve(state.hostReqs.length > after), 'the board call after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode answer raised the forwarded gate');
-    if (!(await x.$('.bar .ims.on').count())) fail('the person disappeared after the passcode answer');
+    if (!(await whoOn(x))) fail('the person disappeared after the passcode answer');
     if (state.hostReqs.some((r) => r.headers['x-sl-session'])) fail('the passcode case sent x-sl-session');
     if ((await x.page.evaluate(() => window.__authIo)).length) fail('the passcode case used sl:auth');
     state.fail.board = { status: 401, body: { error: 'passcode' } }; const control = await open('plain'); try {
@@ -407,7 +422,7 @@ try {
     const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 8000 }); const text = await gateText(x);
     if (!/The overlay could not start\./.test(text) || !/API maintenance/.test(text) || text.length > 260 || await x.$('.startwrap .sub b').count()) fail(`the start card says ${JSON.stringify(text)}`);
     state.identify = 'ok'; state.me = 'person'; const before = state.hostReqs.length; await again.click(); await waitFor(x.page, () => Promise.resolve(!!request('site/changes', before)), 'startup after Try again');
-    await waitFor(x.page, () => x.$('.bar .ims.on').count().then(Boolean), 'the person after Try again');
+    await waitFor(x.page, () => whoOn(x), 'the person after Try again');
     if (await x.$('.startwrap .start, .toastwrap .toast').filter({ visible: true }).count()) fail('the successful retry still shows the old failure');
   });
 
@@ -433,7 +448,7 @@ try {
 
   await step('Try again after a failed Reset does not repeat the direction card', { kind: 'tag', directFlow: true }, async (x) => {
     await settle(x); await x.$('.startwrap [data-kind="stardust"]').waitFor({ timeout: 5000 }); state.identify = 503;
-    await x.$('.bar .more').click(); await x.$('.menu [data-a="reset"]').click(); const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 5000 });
+    await menuOpen(x); await x.$('.menu [data-a="reset"]').click(); const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 5000 });
     state.identify = 'ok'; const before = state.hostReqs.length; await x.page.evaluate(() => { window.__stardustLive.state.site = null; }); await again.click();
     await waitFor(x.page, () => x.page.evaluate(() => Array.isArray(window.__stardustLive.state.site)), 'the retried Reset start in the page');
     if (await x.$('.startwrap [data-kind="stardust"]').count()) fail('Try again repeated the direction card after Reset');
@@ -444,47 +459,47 @@ try {
   await step('a stale auth me answer after Try again cannot replace the retry answer', { kind: 'tag', identify: 503, me: [404, 'person'], hold: retryStale }, async (x) => {
     await retryStale.here; const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 8000 }); state.identify = 'ok'; const before = state.hostReqs.length; await again.click();
     await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).filter((r) => r.route === 'auth/me').length === 1), 'the retry auth/me');
-    await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then((n) => !n), 'the retry 404 to hide the person');
+    await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the retry 404 to hide the person');
     retryStale.release(); await retryStale.done; await waitFor(x.page, () => Promise.resolve(!!request('site/changes', before)), 'the retried start'); await turn(x);
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the stale auth/me answer restored the person');
+    if (await whoShown(x)) fail('the stale auth/me answer restored the person');
   });
 
   await step('auth me 503 alone lets startup run and leaves the person unknown', { kind: 'tag', me: 503 }, async (x) => {
     await settle(x); if (!request('identify')) fail('identify was not asked independently');
     if (await x.$('.startwrap [data-again]').count()) fail('auth/me alone showed the start card');
-    const person = x.$('.bar .ims'); const title = await person.getAttribute('title'); if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
+    const title = (await who(x)).title; if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
     if (!/identity unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 4000 }).catch(() => ''))) fail('the auth/me failure toast was not shown');
-    state.me = 'person'; const before = state.hostReqs.length; await person.click(); await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).some((r) => r.route === 'auth/me')), 'the person retry');
-    await waitFor(x.page, () => x.$('.bar .ims.on').count().then(Boolean), 'the signed-in person');
+    state.me = 'person'; const before = state.hostReqs.length; await whoPress(x); await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).some((r) => r.route === 'auth/me')), 'the person retry');
+    await waitFor(x.page, () => whoOn(x), 'the signed-in person');
   });
 
   await step('auth me network failure lets startup run and leaves the person unknown', { kind: 'tag', me: 'network' }, async (x) => {
     await settle(x); if (!request('identify')) fail('identify was not asked beside the failed auth/me');
     if (await x.$('.startwrap [data-again]').count() || /Your sign-in has ended/i.test(await gateText(x))) fail('auth/me network failure stopped the overlay');
-    const person = x.$('.bar .ims'); const title = await person.getAttribute('title'); if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
+    const title = (await who(x)).title; if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
   });
 
   const knownCheck = holding('auth/me', 2);
   await step('a known person stays shown while a later auth check is pending', { kind: 'addon', me: ['person', 'person'], hold: knownCheck, assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
     await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_known_check', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_known_check', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    await knownCheck.here; const person = x.$('.bar .ims'); if (!(await person.count()) || !(await person.evaluate((b) => b.classList.contains('on'))) || !/Signed in as/.test(await person.getAttribute('title') || '')) fail(`the pending check changed the known person to ${JSON.stringify(await person.getAttribute('title'))}`);
+    await knownCheck.here; const person = await who(x); if (!person.on || !/Signed in as/.test(person.title)) fail(`the pending check changed the known person to ${JSON.stringify(person.title)}`);
     knownCheck.release(); await knownCheck.done; await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'the later person answer');
   });
 
   const hiddenCheck = holding('auth/me', 2);
   await step('a person hidden by auth me 404 stays hidden through a later failed check', { kind: 'addon', me: [404, 503], hold: hiddenCheck, assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
-    await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the first 404 did not hide the person');
+    await settle(x); if (await whoShown(x)) fail('the first 404 did not hide the person');
     await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_hidden_check', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_hidden_check', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    await hiddenCheck.here; if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the pending check showed the hidden person');
-    hiddenCheck.release(); await hiddenCheck.done; await turn(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the failed check showed the hidden person');
+    await hiddenCheck.here; if (await whoShown(x)) fail('the pending check showed the hidden person');
+    hiddenCheck.release(); await hiddenCheck.done; await turn(x); if (await whoShown(x)) fail('the failed check showed the hidden person');
   });
 
   const identifyHold = holding('identify');
   await step('auth me 404 clears an earlier check failure before identify finishes', { kind: 'tag', me: [503, 404], hold: identifyHold }, async (x) => {
-    await identifyHold.here; await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then(Boolean), 'the failed person check');
-    await x.$('.bar .ims').click(); await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then((n) => !n), 'the later 404');
+    await identifyHold.here; await waitFor(x.page, () => whoShown(x), 'the failed person check');
+    await whoPress(x); await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the later 404');
     identifyHold.release(); await identifyHold.done; await settle(x); if (await x.$('.toastwrap .toast').count()) fail('the earlier auth/me failure was shown after the 404');
   });
 
@@ -557,7 +572,7 @@ try {
   await step('later 503s toast each time and keep the shown person', { kind: 'tag' }, async (x) => {
     await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill(`Try ${word}`); await input.press('Enter');
       await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
-      if (!(await x.$('.bar .ims.on').count())) fail(`the ${word} later 503 hid the person`); }
+      if (!(await whoOn(x))) fail(`the ${word} later 503 hid the person`); }
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('a later 503 raised the gate');
   });
 
@@ -597,10 +612,10 @@ try {
     await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$(NEXT ? '.nx-first' : '.tour').waitFor({ timeout: 3000 });
     await focusFail(x); await gate(x);
     if (await x.$(`${ASK}, ${ASK_AT_PART}, .xchip, .toastwrap .toast, .tour, .nx-first`).filter({ visible: true }).count()) fail('an outside layer stayed visible');
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person stayed visible');
+    if (await whoShown(x)) fail('the person stayed visible');
     for (const key of ['Meta+K', 'Control+K']) await x.page.keyboard.press(key);
     if (await x.$(ASK).count()) fail('a shortcut opened Ask behind the gate');
-    for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
+    for (const tool of await tools(x, ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .views', '.bar .more', '.bar .ims'])) await press(x, tool);
     await gate(x);
   });
 
@@ -614,7 +629,7 @@ try {
   });
 
   await step('an open Ask card closes when the gate comes', { kind: 'tag' }, async (x) => {
-    await settle(x); if (!(await x.$('.bar .sel.on').count())) await x.$('.bar .sel').click(); await x.page.click('h1'); await x.$(ASK_AT_PART).waitFor({ timeout: 3000 });
+    await settle(x); await pointOn(x); await x.page.click('h1'); await x.$(ASK_AT_PART).waitFor({ timeout: 3000 });
     await focusFail(x); await gate(x); if (await x.$(`${ASK_AT_PART}, .xchip`).filter({ visible: true }).count()) fail('the Ask card stayed open');
   });
 
@@ -703,7 +718,7 @@ try {
   const staleMe = holding('auth/me');
   await step('an auth me response completing after the gate cannot restore the person', { kind: 'tag', hold: staleMe }, async (x) => {
     await staleMe.here; await settle(x); await focusFail(x); await gate(x); staleMe.release(); await staleMe.done; await turn(x);
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the stale auth/me response restored the person');
+    if (await whoShown(x)) fail('the stale auth/me response restored the person');
     await gate(x);
   });
 
@@ -787,7 +802,7 @@ try {
   });
 
   await step('auth me 404 hides the person without a toast', { kind: 'tag', me: 404 }, async (x) => {
-    await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible for auth/me 404');
+    await settle(x); if (await whoShown(x)) fail('the person is visible for auth/me 404');
     if (await x.$('.toastwrap .toast').count()) fail('auth/me 404 showed a toast');
   });
 
@@ -797,22 +812,22 @@ try {
   });
 
   await step('while auth me is pending the person says the sign-in is being checked', { kind: 'tag', hold: holding('auth/me') }, async (x) => {
-    const h = state.hold; await h.here; await settle(x); const person = x.$('.bar .ims'); await person.waitFor({ state: 'visible' });
-    const title = await person.getAttribute('title'); if (!/checking/i.test(title || '') || /could not/i.test(title || '')) fail(`the pending person says ${JSON.stringify(title)}`);
-    h.release(); await h.done; await waitFor(x.page, () => x.$('.bar .ims.on').count().then(Boolean), 'the person after auth/me');
+    const h = state.hold; await h.here; await settle(x); await waitFor(x.page, () => whoShown(x), 'the person while auth/me is pending');
+    const title = (await who(x)).title; if (!/checking/i.test(title || '') || /could not/i.test(title || '')) fail(`the pending person says ${JSON.stringify(title)}`);
+    h.release(); await h.done; await waitFor(x.page, () => whoOn(x), 'the person after auth/me');
   });
 
   await step('auth me 404 keeps the person hidden after a later 503', { kind: 'tag', me: 404 }, async (x) => {
-    await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible after auth/me 404');
+    await settle(x); if (await whoShown(x)) fail('the person is visible after auth/me 404');
     state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill('Try'); await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503'); if (!/later unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the later 503 showed the person hidden by auth/me 404');
+    if (await whoShown(x)) fail('the later 503 showed the person hidden by auth/me 404');
   });
 
   await step('an API image auth probe 404 hides the person', { kind: 'addon', me: ['person', 404], assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
     await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image404', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_image404', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the failed image'); await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then((n) => !n), 'the person to hide after auth/me 404');
+    await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the failed image'); await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the person to hide after auth/me 404');
   });
 
   await step('kit bridge answers at once that forwarded mode has no bridge', { kind: 'addon' }, async (x) => {
@@ -848,7 +863,7 @@ try {
   });
 
   await step('a gate raised while hidden is shown and toggle hides and shows it', { kind: 'tag' }, async (x) => {
-    await settle(x); await x.$('.bar .x').click(); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== false) fail('the overlay did not close');
+    await settle(x); await x.$((await nxBar(x)) ? '.nx-bar [data-n="close"]' : '.bar .x').click(); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== false) fail('the overlay did not close');
     await focusFail(x); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== true) fail('the gate did not show the hidden overlay'); await gate(x);
     await x.page.evaluate(() => window.__stardustLive.toggle()); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== false) fail('toggle did not hide the gate');
     await x.page.evaluate(() => window.__stardustLive.toggle()); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== true) fail('toggle did not show the gate'); await gate(x);
@@ -864,9 +879,12 @@ try {
   });
 
   await step('the gate closes tools and menus', { kind: 'tag' }, async (x) => {
-    await settle(x); await x.$('.bar .sel').click(); await x.$('.bar .cmt').click(); await x.$('.bar .more').click(); await x.$('.menu').waitFor();
+    await settle(x); const nx = await nxBar(x);
+    // (today: Select, Comments and the menu; with E2E_UI=next: pointing, the panel behind "Changes", and the mark's menu)
+    if (nx) { await pointOn(x); await x.$('.nx-bar [data-n="changes"]').click(); await x.$('.nx-panel.open').waitFor(); await menuOpen(x); } else { await x.$('.bar .sel').click(); await x.$('.bar .cmt').click(); await x.$('.bar .more').click(); } await x.$('.menu').waitFor();
     await focusFail(x); await gate(x); const stateAfter = await x.page.evaluate(() => ({ select: window.__stardustLive.state.select, comments: window.__stardustLive.state.comments, menu: window.__stardustLive.state.menu }));
     if (stateAfter.select || stateAfter.comments || stateAfter.menu || await x.$('.menu').count()) fail(`tools stayed open: ${JSON.stringify(stateAfter)}`);
+    if (nx && !(await x.$('.nx-bar').evaluate((b) => b.inert))) fail('the new toolbar is not inert behind the gate');
   });
 
   await step('the gate closes the gallery and Save state', { kind: 'tag' }, async (x) => {
@@ -974,7 +992,7 @@ try {
 
   await step('Reset this page stops after its call raises the gate', { kind: 'addon', fail: { reset: { status: 401, body: { error: 'ended' } } } }, async (x) => {
     await settle(x); await x.page.evaluate(() => { window.__addonReset = 0; const patch = { id: 'p_reset', ops: [{ op: 'attr', target: 'h1', set: { 'data-reset-proof': 'kept' } }] }; window.__forwardedKit.applyPatch(patch); window.__resetChoice = `sl:view:forwarded-smoke:${window.__forwardedKit.space}`; localStorage.setItem(window.__resetChoice, 'v_kept'); });
-    await x.$('.bar .more').click(); await x.$('.menu [data-a="reset"]').click(); await gate(x); await turn(x);
+    await menuOpen(x); await x.$('.menu [data-a="reset"]').click(); await gate(x); await turn(x);
     const after = await x.page.evaluate(() => ({ attr: document.querySelector('h1').getAttribute('data-reset-proof'), hook: window.__addonReset, choice: localStorage.getItem(window.__resetChoice) }));
     if (after.attr !== 'kept' || after.hook || after.choice !== 'v_kept') fail(`reset continued behind the gate: ${JSON.stringify(after)}`);
   });
@@ -989,7 +1007,7 @@ try {
 
   await step('after the gate every person action sends no request to any address', { kind: 'addon' }, async (x) => {
     await settle(x); await focusFail(x); await gate(x); const before = x.requests.length;
-    for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .svm', '.bar .op', '.bar .opm', '.bar .rdz', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
+    for (const tool of await tools(x, ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .svm', '.bar .op', '.bar .opm', '.bar .rdz', '.bar .views', '.bar .more', '.bar .ims'])) await press(x, tool);
     // (the one ask of the new interface is not on screen behind the gate: there is nothing of it to press, and ⌘K below finds no ask)
     if (await x.$('.nx-ask').count()) fail('the ask is on screen behind the gate');
     for (const key of ['Meta+K', 'Control+K', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp', 'ArrowDown']) await x.page.keyboard.press(key);
