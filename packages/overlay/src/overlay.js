@@ -7463,6 +7463,52 @@ ${FD_CSS}
     :host([data-ui="next"]) .xchip.ghost .xopen{display:none}
     /* a part added with shift keeps a solid outline with its name; the tooltip under the pointer while shift is held over another part */
     :host([data-ui="next"]) .nx-tip{position:fixed;z-index:3;padding:5px 9px;border-radius:6px;background:var(--sl-tip);color:var(--sl-tip-fg);box-shadow:0 0 0 1px var(--sl-tip-edge);font:500 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;pointer-events:none;zoom:var(--uz,1)}
+    /* next: the card and the panel */
+
+    /* next: the toolbar */
+
+    /* next: width */
+
+    /* next: the first-time card */
+
+    /* next: the undo line */
+
+    /* next: by hand */
+
+    /* next: the quick edit */
+
+    /* next: more to tune */
+
+    /* next: where you are */
+
+    /* next: out and in */
+
+    /* next: a draft at full size */
+
+    /* next: the boards' conversation */
+
+    /* next: the signals */
+
+    /* next: the signals on boards */
+
+    /* next: just ask */
+
+    /* next: the site as found */
+
+    /* next: the navigator and a block in place */
+
+    /* next: the site's signals */
+
+    /* next: a system request is a card */
+
+    /* next: roll-out and save */
+
+    /* next: designs */
+
+    /* next: saving */
+
+    /* next: a board's saves */
+
   `;
   if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
   // A board's own bars are drawn in the page's document, where the shadow root's properties do not reach: NX_PAGE_CSS goes into the page's
@@ -7507,6 +7553,52 @@ ${FD_CSS}
     /* 9: Stardust on a board: the top bar's mark, Ask in the selection's toolbar, the carets of the board's fields */
     html.sl-nx .sl-cv-bar .mark,html.sl-nx .sl-bd-tools button.ask svg{color:#fff}
     html.sl-nx .sl-pg-panel textarea,html.sl-nx .sl-pg-panel label.sk-f input,html.sl-nx .sl-bd-menu input,html.sl-nx .sl-cv-nav input{caret-color:#fff}
+    /* next: the card and the panel */
+
+    /* next: the toolbar */
+
+    /* next: width */
+
+    /* next: the first-time card */
+
+    /* next: the undo line */
+
+    /* next: by hand */
+
+    /* next: the quick edit */
+
+    /* next: more to tune */
+
+    /* next: where you are */
+
+    /* next: out and in */
+
+    /* next: a draft at full size */
+
+    /* next: the boards' conversation */
+
+    /* next: the signals */
+
+    /* next: the signals on boards */
+
+    /* next: just ask */
+
+    /* next: the site as found */
+
+    /* next: the navigator and a block in place */
+
+    /* next: the site's signals */
+
+    /* next: a system request is a card */
+
+    /* next: roll-out and save */
+
+    /* next: designs */
+
+    /* next: saving */
+
+    /* next: a board's saves */
+
   `;
 
   /* ---------- next: the one ask ---------- */
@@ -7904,6 +7996,246 @@ ${FD_CSS}
     document.addEventListener('mousemove', (e) => { if (XR.card || NX.ask.over) nxAskOver(e.shiftKey); }, true);
     for (const ty of ['keydown', 'keyup']) window.addEventListener(ty, (e) => { if (e.key === 'Shift' && (XR.card || NX.ask.over)) nxAskOver(ty === 'keydown'); }, true);
   }
+  /* ---------- next: the stubs ---------- */
+  // What the pieces of the new interface call of each other, so that each can be built apart (docs/NEXT.md, "The stubs"). Each function
+  // here has the name and the arguments its real builder gives it, and does today's thing meanwhile. Its owner replaces it in place:
+  // same name, same arguments, in this section, never a second copy. They are declarations, so they are there before anything runs.
+  // They run only when called
+
+  // for tests (the smoke's own step on the seam list): a part added from the page, as nxOn adds one
+  if (NEXT) window.__slNext.seam = nxOn;
+
+  // owner: next-02b-card. Its own draw takes render's call and ends with nxSeam('drawn', dk); then this goes. Meanwhile: today's
+  // render draws, and what a piece adds to every draw (nxOn('drawn', fn): a part there returns nothing) runs from here
+  if (NEXT) nxOn('render', nxDrawnStub);
+  function nxDrawnStub(dk) {
+    nxSeam('drawn', dk);
+  }
+
+  // owner: next-02b-card (the panel). Meanwhile: nothing, there is no panel yet; false
+  function nxPanelOpen(why) {
+    return false;
+  }
+  // owner: next-02b-card (the panel). Meanwhile: nothing; false
+  function nxPanelClose() {
+    return false;
+  }
+  // owner: next-02b-card (the panel). Meanwhile: nothing; false
+  function nxPanelToggle() {
+    return false;
+  }
+  // owner: next-02b-card (a card's work line, result or failure: o is { work }, { did, lines, note } or { failed }). Meanwhile: today's toast
+  function nxTell(t, o, ms) {
+    const f = o?.failed;
+    let words = '';
+    if (typeof o === 'string') words = o;
+    else if (typeof f === 'string') words = f;
+    else if (f) words = [f.what, f.why, f.now].filter(Boolean).join(' ');
+    else words = o?.note || o?.did || o?.work || '';
+    if (words) toast(String(words), ms);
+  }
+  // owner: next-02b-card (a failure in a card: o is its words, or { what, why, now, again }). Meanwhile: today's toast, through nxTell
+  function nxFail(t, o) {
+    nxTell(t, { failed: o?.failed ?? o }, 6000);
+  }
+  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup
+  function nxBarSay(html, ms) {
+    const words = String(html ?? '').replace(/<[^>]+>/g, '');
+    if (words) toast(words, ms);
+  }
+  // owner: next-03a-toolbar (a standing state on the toolbar's line: o is { html, button }; next-11a-saving gives it the real states).
+  // Meanwhile: a toast, once for each key; its button is not drawn
+  function nxBarStand(key, o) {
+    const stood = NX.stood || (NX.stood = new Set());
+    if (stood.has(key)) return;
+    stood.add(key);
+    nxBarSay(o?.html, 6000);
+  }
+  // owner: next-03a-toolbar. Meanwhile: the key is forgotten, so its state is said again the next time it stands
+  function nxBarStandOff(key) {
+    NX.stood?.delete(key);
+  }
+  // owner: the first of next-06b-board-cards and next-11a-saving to land (the note beside a control). Meanwhile: today's toast
+  function nxNote(el, text) {
+    if (text) toast(String(text), 5000);
+  }
+  // owner: next-04c-undo-line (the one line of undo). Meanwhile: what Command-Z does today: Edit's own undo while a change is edited,
+  // else the sliders of the open card; true when something was taken back
+  function nxUndo() {
+    if (forwardedOut || TNW) return false;
+    if (S.edit) {
+      edUndo();
+      return true;
+    }
+    const t = S.threads.find((x) => x.id === S.open);
+    if (!t || !TN[t.id]) return false;
+    tnScrubOff(t);
+    return tnUndo(t);
+  }
+  // owner: next-04c-undo-line. Meanwhile: what Shift-Command-Z does today; true when something was done again
+  function nxRedo() {
+    if (forwardedOut || TNW) return false;
+    if (S.edit) {
+      edRedo();
+      return true;
+    }
+    const t = S.threads.find((x) => x.id === S.open);
+    if (!t || !TN[t.id]) return false;
+    tnScrubOff(t);
+    return tnRedo(t);
+  }
+  // owner: next-04c-undo-line (a card's Undo hands over to the line). Meanwhile: the last change of the card's part that is on is
+  // switched off, as its Show switch does; true when there was one
+  function nxUndoCard(t) {
+    const on = (t?.entries || []).map((e) => e.proposal).filter((pr) => pr && shownOf(pr));
+    const pr = on[on.length - 1];
+    if (!pr) return false;
+    setShown({ [pr.id]: false });
+    return true;
+  }
+  // owner: next-03b-width (the page at another width; nxWidth(null) leaves it). Meanwhile: it says that this is not here yet; false
+  function nxWidth(w) {
+    if (w != null) toast('The page at another width is not here yet.', 3500);
+    return false;
+  }
+  // owner: next-05a-where (where one is: the view, the crumbs, the state's words). Meanwhile: today's top bar and crumbs, read as
+  // they are drawn; no state
+  function nxWhere() {
+    const view = CV.on ? 'board' : 'full';
+    const drawn = CV.on && CV.bar ? [...CV.bar.querySelectorAll('.crumbs > :not(.sep)')] : [];
+    const crumbs = drawn.map((x) => x.textContent.trim());
+    return { view, crumbs, state: null };
+  }
+  // owner: next-05b-out-and-in (from a page to its board, in place). Meanwhile: today's pvMount; true when the board is coming
+  function nxStepOut() {
+    if (CV.on || forwardedOut || S.off?.has('variants')) return false;
+    pvMount();
+    return true;
+  }
+  // owner: next-05b-out-and-in (from a board into a page, in place). Meanwhile: today's link back, a load; true when there is one
+  function nxStepIn() {
+    const back = CV.on ? document.querySelector('.sl-cv-back') : null;
+    if (!back) return false;
+    back.click();
+    return true;
+  }
+  // owner: next-05b-out-and-in (a board taken down in place). Meanwhile: today's link back, a load; true when there is one
+  function nxBoardLeave() {
+    return nxStepIn();
+  }
+  // owner: next-06b-board-cards (what is not saved yet). Meanwhile: the open page's changes that are on and in no saved version,
+  // each as { id, threadId }; nothing for the site
+  function nxUnsaved() {
+    const kept = new Set();
+    for (const v of S.views || []) {
+      if (v.kind === 'unsaved') continue;
+      for (const x of v.patches || []) kept.add(x.id);
+    }
+    const out = [];
+    for (const t of S.threads) {
+      for (const e of t.entries) {
+        const pr = e.proposal;
+        if (pr && P[pr.id] && !kept.has(pr.id)) out.push({ id: pr.id, threadId: t.id });
+      }
+    }
+    return out;
+  }
+  // owner: next-06b-board-cards (a save's lines in a frame's card: it returns the function that says one). Meanwhile: the run
+  // panel's line, else today's toast
+  function nxSayFor(threadId) {
+    return PV.say || ((h) => toast(String(h).replace(/<[^>]+>/g, ''), 6000));
+  }
+  // owner: next-06b-board-cards (a frame's one action, in words). Meanwhile: null: the frame keeps its own tools, as today
+  function nxFrameAct(n) {
+    return null;
+  }
+  // owner: next-06b-board-cards (the row above a frame). Meanwhile: today's label, drawn again
+  function nxLabel(n) {
+    const el = n ? BD.els.get(n.id) : null;
+    if (el) bdLabel(el, n);
+  }
+  // owner: the first of next-08d-just-ask and next-09b-site to land (going to a page). Meanwhile: on a board the page's frame is
+  // selected, at full size the page is loaded; false when the board has no frame for it
+  function nxGoPage(path) {
+    let to = null;
+    try {
+      to = new URL(path, location.href);
+    } catch {
+      return false;
+    }
+    if (!CV.on) {
+      if (to.href !== location.href) location.href = to.href;
+      return true;
+    }
+    const at = (n) => n.url || n.mig?.path || n.type?.example || (n.kind === 'page' ? location.pathname : '');
+    const same = (n) => {
+      try {
+        return !!at(n) && new URL(at(n), location.href).pathname === to.pathname;
+      } catch {
+        return false;
+      }
+    };
+    const n = BD.model.find(same);
+    if (!n) return false;
+    bdSelect(n.id);
+    return true;
+  }
+  // owner: next-08d-just-ask (a move Stardust makes in the interface). Meanwhile: it refuses in words; false
+  function nxMove(m) {
+    toast('Stardust cannot make that move here yet.', 3500);
+    return false;
+  }
+  // owner: next-10c-rollout-save (the design saved for the developers). Meanwhile: today's push
+  function nxSysSave(id) {
+    return dsPushFrom(id || CV.system, RP.d?.name);
+  }
+
+  /* ---------- next: the card and the panel ---------- */
+
+  /* ---------- next: the toolbar ---------- */
+
+  /* ---------- next: width ---------- */
+
+  /* ---------- next: the first-time card ---------- */
+
+  /* ---------- next: the undo line ---------- */
+
+  /* ---------- next: by hand ---------- */
+
+  /* ---------- next: the quick edit ---------- */
+
+  /* ---------- next: more to tune ---------- */
+
+  /* ---------- next: where you are ---------- */
+
+  /* ---------- next: out and in ---------- */
+
+  /* ---------- next: a draft at full size ---------- */
+
+  /* ---------- next: the boards' conversation ---------- */
+
+  /* ---------- next: the signals ---------- */
+
+  /* ---------- next: the signals on boards ---------- */
+
+  /* ---------- next: just ask ---------- */
+
+  /* ---------- next: the site as found ---------- */
+
+  /* ---------- next: the navigator and a block in place ---------- */
+
+  /* ---------- next: the site's signals ---------- */
+
+  /* ---------- next: a system request is a card ---------- */
+
+  /* ---------- next: roll-out and save ---------- */
+
+  /* ---------- next: designs ---------- */
+
+  /* ---------- next: saving ---------- */
+
+  /* ---------- next: a board's saves ---------- */
+
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
      registers itself with Stardust.use(addon). Set up once the server says which features are on: an add-on whose feature is off stays
@@ -7936,6 +8268,11 @@ ${FD_CSS}
   // what an add-on may use of the overlay: deliberately the parts the features need, not the whole of it
   function addonKit() { return {
     version: VERSION, api: (route, body, method, headers) => api(route, body, method, headers), apiBase: API, assets: ASSETS, bridged: BR, space: SPACE, mode: MODE, next: NEXT,
+    // three ways to say something where it belongs in the new interface: in a comment's card, beside a control, on the toolbar's line.
+    // With the switch off each is today's toast
+    say: (threadId, o, ms) => nxTell(S.threads.find((x) => x.id === threadId) || null, o, ms),
+    note: (el, words) => (NEXT ? nxNote(el, words) : words ? toast(String(words), 5000) : undefined),
+    line: (html, ms) => (NEXT ? nxBarSay(html, ms) : toast(String(html ?? '').replace(/<[^>]+>/g, ''), ms)),
     load: loadScript, bridge: FORWARDED ? () => Promise.resolve({ error: forwardedOut ? FORWARDED_ENDED : 'Forwarded mode has no bridge.' }) : (msg) => bridgeReq(msg), touch: () => TOUCH(),
     // a network for add-on scripts: through the extension's background when there is one (its calls skip the page's CSP)
     net: BR ? { json: async (url, init = {}) => { const r = await viaBridge(url, init, false); if (r.error) throw new Error(r.error); return JSON.parse(r.text); }, stream: (url, onEvent) => viaBridge(url, {}, true, onEvent) }
