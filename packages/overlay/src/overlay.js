@@ -15613,7 +15613,7 @@ ${FD_CSS}
   // links, buttons, pictures that have words). Only what a person can see (nxSeen): a heading, a link or a block that is not
   // drawn is not sent, so it can be neither read by the model nor chosen; nor are a title or a label for screen readers, which
   // nobody sees. `boxes`: where each block is, for the outline
-  function nxPageRead() {
+  function nxAskPageRead() {
     const base = uxIndex();
     if (!base) return null;
     const blocks = [];
@@ -15671,7 +15671,7 @@ ${FD_CSS}
     return blocks.length ? { blocks, parts, boxes } : null;
   }
   function nxPageIndex() {
-    const read = nxPageRead();
+    const read = nxAskPageRead();
     return read ? { blocks: read.blocks, parts: read.parts } : null;
   }
   // what act or ask is sent of the page (askRoute, with the switch on, at full size, nothing selected): its index, and an outline
@@ -15681,7 +15681,7 @@ ${FD_CSS}
     if (!NEXT || CV.on || forwardedOut) return {};
     let read = null;
     try {
-      read = nxPageRead();
+      read = nxAskPageRead();
     } catch (e) {
       console.warn('[stardust live] the page for act or ask', e?.message || e);
       return {};

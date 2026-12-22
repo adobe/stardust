@@ -1319,7 +1319,7 @@ closed table of seven moves. On a board and with the switch off none of this run
 - The checks: `nxSelOk`, `nxPathOk`, `nxPartEl` (a selector is only ever given to `querySelector`; never one of Stardust's own
   pieces, never the page as a whole, never a piece a person cannot see), `nxSeen` and `nxSeenText` (what is drawn: a box of 2 px
   each way, nothing hiding it or what holds it, no clip, not off the page), `nxMoveOf` (the overlay's twin of the server's `moveOf`).
-- The page: `nxPageRead()`, `nxPageIndex()`, `nxPageSent()`, `nxLinkPath`, `NX_PAGE`. What is sent is what `partOf` reads and no
+- The page: `nxAskPageRead()`, `nxPageIndex()`, `nxPageSent()`, `nxLinkPath`, `NX_PAGE`. What is sent is what `partOf` reads and no
   more: 80 blocks, each its name, selector, first words, 12 headings and 12 links (the words, and the link's path on this site:
   never a query, a fragment or another site's address); 200 named pieces (headings, links, buttons, pictures with words); an
   outline made from the same blocks; no picture's address, no id, no form field, nothing that is not drawn. The whole is held to
