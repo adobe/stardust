@@ -1951,9 +1951,9 @@ Seams of this piece's own, for the pieces after it. Each is a call: the first pa
 - `nav:signals:open`, given the row's place in that list: the press on a source.
 
 The section "next: the navigator and a block in place" holds: `NX.nav` (through `nxNv`); `nxNav`, `nxNavSet`, `nxNavKey`,
-`nxNavBar`; `nxNavSiteRead`, `nxNavLoad`, `nxNavReload`, `nxNavFd`, `nxNavPages`, `nxNavProgress`, `nxNavFind`; `nxNavBlocks`,
-`nxNavGroups`, `nxNavHeadHtml`, `nxNavListHtml`, `nxNavPageRow`, `nxNavDraw`; `nxNavClick`, `nxNavSite`, `nxNavGroup`,
-`nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
+`nxNavBar`; `nxNavSiteRead`, `nxNavSiteUp`, `nxNavLoad`, `nxNavReload`, `nxNavFd`, `nxNavPages`, `nxNavMore`, `nxNavProgress`, `nxNavFind`;
+`nxNavBlocks`, `nxNavGroups`, `nxNavHead`, `nxNavHeadHtml`, `nxNavListHtml`, `nxNavPageRow`, `nxNavDraw`; `nxNavClick`,
+`nxNavSite`, `nxNavWhenSite`, `nxNavGroup`, `nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
 `nxBlockMount`, `nxBlockOpen`, `nxBlockSend`, `nxBlockHanded`, `nxBlockLink`, `nxOpenTip`; `nxBlockReach`, `nxBlockLives`,
 `nxBlockSay`, `nxBlockAgain`, `nxBlockCardDraw`; `nxBlockDetails` (the page's `nxDetails`: that name is saving's), `nxDetailsHtml`, `nxDetailsSync`, `nxDetailsClick`; `nxToSite`,
 `nxToSiteAsk`, `nxToSiteGo`; `nxNavWords`. Its rules: the block's card and Details in `NX_CSS`; the navigator in `NX_PAGE_CSS`,
