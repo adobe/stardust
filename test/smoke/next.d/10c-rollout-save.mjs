@@ -763,7 +763,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       clean(c3.problems, 'problems');
     });
 
-    await step('on the site as found the design\'s card says there is nothing to roll out or save, offers nothing, and no press of it starts a draft; the first change starts the draft, and the card is then that draft\'s', async () => {
+    await step('on the site as found the design\'s card says there is nothing to roll out or save, offers nothing, and no press of it starts a draft; the first change starts the draft, and the card is then that draft\'s; on a block\'s board the card is not drawn', async () => {
       const f = await tab();
       const before = (await post('design/drafts', {})).drafts.length;
       await f.p.goto(`${MINE}/line-b?sl-system`);
@@ -795,6 +795,16 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       });
       s = await sys(f.p);
       if (s.design.id !== `design:${s.draft}` || (await post('design/drafts', {})).drafts.length !== before + 1) throw new Error(`the card of the draft the first change started: ${j({ id: s.design.id, draft: s.draft })}`);
+      // a block's board is a board of its own, with no page types to roll out to: the design's card is not drawn there
+      await f.p.goto(`${MINE}/blocks?sl-component=teaser`);
+      await f.p.addScriptTag({ url: `${MINE}/capture.js` });
+      await f.p.addScriptTag({ url: `${MINE}/overlay.js` });
+      await up(f.p);
+      await f.p.waitForFunction(() => window.__slNext.block()?.up === true, null, { timeout: T(30) });
+      if (!(await f.p.evaluate(() => window.__slNext.panel().open))) await host(f.p)('.nx-bar [data-n="changes"]').click();
+      await f.p.locator('#stardust-host .nx-panel.open').waitFor({ timeout: T(5) });
+      const onBlock = await f.p.evaluate(() => ({ design: window.__slNext.system().design, roll: window.__slNext.system().roll, cards: document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.nx-design').length }));
+      if (onBlock.design || onBlock.roll.length || onBlock.cards) throw new Error(`on a block's board: ${j(onBlock)}`);
       clean(f.problems, 'problems');
     });
 

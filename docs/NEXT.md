@@ -2287,6 +2287,12 @@ developers") stays at the foot of the list.
 with one grey paragraph and no control: nothing of it starts a draft. The first change starts the draft (the site's piece), and
 the card is then that draft's.
 
+**On a block's board** (a block in place, or opened by its address) there are no page types to roll out to: the card is not
+drawn, its parts answer nothing there (`nxSysId()` is null), and a run under way when the board changes ends for this tab.
+"Show it in this design" for a page of the navigator is not wired: a page's row there is one link that goes into the page, so
+a second control needs a place in the navigator's row; `nxMigrate(path, { press, el })` is the call, and wants the person's
+own press on that control.
+
 **The card.** Its tag (the design's name); while it works, the live line (a roll-out's has "Stop"); its first words ("Rolled out
 to the three page types", "Rolled out to 2 of the 4 page types") and, right under them, what could not be done; one row for each
 page type (its name, its example's path, its state), then "Also this page" when the page Stardust was opened on is no type's
