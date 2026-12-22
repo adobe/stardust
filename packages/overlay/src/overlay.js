@@ -274,7 +274,7 @@
     if (img && !root.querySelector('.card') && Math.round(scrollY) === at.scrollY) bg = { img, ...at, at: Date.now() }; }
   async function captureScreen(target) { if (!BR) return null; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const vis = (b) => b.width && b.height && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && b.width * b.height < innerWidth * innerHeight * 0.9;
-    const ui = [...root.querySelectorAll('.card, .bar, .toast, .runwrap > *, .startwrap > *')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
+    const ui = [...root.querySelectorAll('.card, .bar, .toast, .runwrap > *, .startwrap > *, .nx-ask, .nx-where, .nx-gone')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
     const img = await grab(); if (!img) return null;
     const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); const sx = c.width / innerWidth, sy = c.height / innerHeight;
     const clean = bg && bg.scrollY === Math.round(scrollY) && bg.w === innerWidth && bg.h === innerHeight && Date.now() - bg.at < 10 * 60e3 ? bg : null;
@@ -8284,7 +8284,7 @@ ${FD_CSS}
   // and nxWhereDraw(), after anything that changes the address or the state.
   // NX.where: at is what a tab opened by its address shows in place of the live page (nxAt), gone what it could not show
   // (nxGone), m the model as last drawn, el the chip, card the standing card, page the page's name as first read
-  const nxW = () => NX.where || (NX.where = { at: null, gone: null, m: null, el: null, card: null, html: '', key: '', page: '', asked: '', going: false });
+  const nxW = () => NX.where || (NX.where = { at: null, gone: null, m: null, el: null, card: null, html: '', key: '', page: '', asked: '', named: '' });
   const nxS = (n) => (n === 1 ? '' : 's');
   // the site's name, as today's top bar says it: the site's own name for itself, else the words of its address
   function nxSiteName() {
@@ -8298,7 +8298,7 @@ ${FD_CSS}
   function nxPageName() {
     const W = nxW();
     if (PV.name) return PV.name;
-    if (W.at && W.page) return W.page;
+    if ((W.at || /[?&]sl-(draft|np|mig)=/.test(location.search)) && W.page) return W.page;
     const path = location.pathname.replace(/\.html$/, '').replace(/\/$/, '');
     const name = /^\/?(index)?$/.test(path) ? 'Home' : (document.querySelector('main h1')?.textContent || '').trim().slice(0, 60) || location.pathname;
     if (!W.at) W.page = name;
@@ -8370,7 +8370,7 @@ ${FD_CSS}
     const root = BD.model[0];
     const onPage = !root || root.kind === 'page';
     m.crumbs.push({ name: nxSiteName() });
-    for (const p of BD.up || []) m.crumbs.push({ name: p.name, way: true, go: 'root', key: p.kind === 'variant' ? p.key : '', href: bdHref(p.id), back: p.kind === 'page' });
+    for (const p of BD.up || []) m.crumbs.push({ name: p.name, way: true, go: 'root', key: p.kind === 'variant' ? p.key : '', href: bdHref(p.id) });
     const name = root?.name || PV.name || 'This page';
     if (onPage) m.crumbs.push({ name, here: true, way: true, go: 'in', href: pvPageUrl(), title: 'Open at full size' });
     else m.crumbs.push({ name, here: true });
@@ -8454,7 +8454,7 @@ ${FD_CSS}
     else if (CV.system) nxWhereSystem(m);
     else if (CV.page) nxWherePage(m);
     else nxWhereBlock(m);
-    nxSeam('where', m);
+    for (const fn of NXS.where || []) fn(m);
     m.state = [m.lead, ...m.rest].filter(Boolean).join(' · ');
     return m;
   }
@@ -8466,14 +8466,15 @@ ${FD_CSS}
     const after = rest ? `<span class="nx-rest">${lead ? ' · ' : ''}${rest}</span>` : '';
     return `<span class="nx-state">${lead}${after}</span>`;
   }
-  // a stop of the address in a board's top bar. Today's way back keeps its class (sl-cv-back: the key B and a tab that closes
-  // find it by that); the page's name carries it too, so that B steps in from a page's board, and one level up from a variant's
+  // a stop of the address in a board's top bar. Today's way back keeps its class on a block's and the design system's board
+  // (sl-cv-back: the key B and a tab that closes find it by that). On a page's board nothing rides on the class: the page's
+  // name steps in and an ancestor opens the board one level up, each by its own press, and B by the key's own part
   function nxCrumbHtml(c) {
     const name = esc(c.name);
     const tip = c.title ? ` title="${esc(c.title)}"` : '';
-    if (c.go === 'in') return `<a class="sl-cv-back nx-here" href="${esc(c.href)}" data-nx-way="in" aria-current="page"${tip}>${name}</a>`;
+    if (c.go === 'in') return `<a class="nx-here" href="${esc(c.href)}" data-nx-way="in" aria-current="page"${tip}>${name}</a>`;
     if (c.here) return `<b aria-current="page">${name}</b>`;
-    if (c.go === 'root') return `<a${c.back ? ' class="sl-cv-back"' : ''} href="${esc(c.href)}" data-nx-way="root" data-nx-key="${esc(c.key || '')}"${tip}>${name}</a>`;
+    if (c.go === 'root') return `<a href="${esc(c.href)}" data-nx-way="root" data-nx-key="${esc(c.key || '')}"${tip}>${name}</a>`;
     if (c.go === 'back') return `<a class="sl-cv-back" href="${esc(c.href)}"${tip}>${name}</a>`;
     if (c.way && c.href) return `<a href="${esc(c.href)}"${tip}>${name}</a>`;
     return `<span class="nx-stop">${name}</span>`;
@@ -8490,30 +8491,27 @@ ${FD_CSS}
   }
   // a press on a stop that is a way: an ancestor opens the board one level up, in place; the page's name steps in
   function nxCrumbGo(a, e) {
-    const W = nxW();
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (a.dataset.nxWay === 'root') {
       e.preventDefault();
       bdRoot(a.dataset.nxKey || null);
       return;
     }
-    // (while stepping in is still a load, nxStepIn presses this very link: that press goes through, to the page)
-    if (W.going) return;
+    // (the page's name: in, in place. A press made by code steps in as a person's does)
     e.preventDefault();
     e.stopPropagation();
-    W.going = true;
-    try {
-      nxStepIn();
-    } finally {
-      W.going = false;
-    }
+    nxStepIn(null, { el: a });
+  }
+  // the switch's slot handed to every part that wires it (an event, as 'where' is: a part's answer silences no other part)
+  function nxWhereWire(slot, m, at) {
+    for (const fn of NXS['where:wire'] || []) fn(slot, m, at);
   }
   // bdBar's second seam, once its markup is in the document
   function nxCrumbsWire(bar) {
     const W = nxW();
     for (const a of bar.querySelectorAll('.crumbs [data-nx-way]')) a.onclick = (e) => nxCrumbGo(a, e);
     const slot = bar.querySelector('.nx-where-slot');
-    if (slot) nxSeam('where:wire', slot, W.m, 'bar');
+    if (slot) nxWhereWire(slot, W.m, 'bar');
   }
   // a stop of the address in the chip: the ancestor of a draft is the way out, to its page's board
   function nxChipStop(c) {
@@ -8526,7 +8524,7 @@ ${FD_CSS}
   // on a phone, or before the page is known; while Stardust is closed its host is not shown at all
   function nxChip() {
     const W = nxW();
-    const show = !!S.page && S.visible && !CV.on && !PH() && !forwardedOut;
+    const show = !!S.page && S.visible && !CV.on && !PH() && !forwardedOut && !S.barOff && !TILE;
     if (!show) {
       if (W.el) W.el.hidden = true;
       W.key = '';
@@ -8552,7 +8550,7 @@ ${FD_CSS}
       const out = el.querySelector('[data-nx-way="out"]');
       if (out) out.onclick = () => nxStepOut({ select: nxW().m?.on || null });
       const at = el.querySelector('.nx-where-slot');
-      if (at) nxSeam('where:wire', at, m, 'chip');
+      if (at) nxWhereWire(at, m, 'chip');
     }
     nxChipPlace();
   }
@@ -8581,7 +8579,14 @@ ${FD_CSS}
       return r.width > 0 && r.left < c.right + 12 && r.right > c.left - 12 && r.top < c.bottom && r.bottom > c.top;
     };
     el.classList.remove('nx-lead');
-    if (under()) el.classList.add('nx-tight');
+    el.style.maxWidth = '';
+    // (the room beside the toolbar: where there is about 220 px of it, the stops are cut to it, with "…", and nothing folds)
+    const room = r.left - 26;
+    if (under() && room >= 220 && !el.classList.contains('nx-tight')) el.style.maxWidth = `${room / UZ}px`;
+    if (under()) {
+      el.style.maxWidth = '';
+      el.classList.add('nx-tight');
+    }
     if (under() && W.m?.lead) el.classList.add('nx-lead');
     if (under()) el.hidden = true;
   }
@@ -8590,14 +8595,37 @@ ${FD_CSS}
   function nxAt(kind, o = {}) {
     const W = nxW();
     const v = o.variant || {};
-    nxPageName();
+    if (!W.page) nxPageName();
     W.at = null;
     if (kind === 'draft') W.at = { kind, name: v.name || v.title || v.slug || 'A draft', saved: !!v.url, node: v.path ? `variant:${v.path}` : null, set: o.set || null, slug: o.slug || v.slug || null };
     if (kind === 'newpage') W.at = { kind, name: String(o.path || '').split('/').filter(Boolean).pop() || o.title || 'A new page', saved: !!o.written, node: o.thread ? `newpage:${o.thread}` : null, thread: o.thread || null };
     if (kind === 'migrated') W.at = { kind, name: o.name || 'A redesign', approved: !!o.approved, node: null };
     W.gone = null;
     track('nx-where', { at: W.at ? kind : '' });
+    nxAtNamed();
     nxWhereDraw();
+  }
+  // the name the person gave it on the board comes first, as on its frame there (what the site keeps of its boards: read from
+  // the board when one was up, else asked for once)
+  function nxAtNamed() {
+    const W = nxW();
+    const node = W.at?.node;
+    if (!node) return;
+    const put = (names) => {
+      const own = String(names?.[node] || '').trim();
+      if (!own || nxW().at?.node !== node || nxW().at.name === own) return false;
+      nxW().at.name = own;
+      return true;
+    };
+    if (BD.store?.names) {
+      put(BD.store.names);
+      return;
+    }
+    if (W.named === node) return;
+    W.named = node;
+    api('elements', {}).then((x) => {
+      if (put(x?.board?.names) && !forwardedOut) nxWhereDraw();
+    }).catch(() => {});
   }
   // a link to a draft or a new page that is not there any more (today: a toast): a card that stands in the view until its one
   // button is pressed. kind is 'draft', 'newpage' or 'migrated'; anything else is taken as the card's words
@@ -8610,15 +8638,22 @@ ${FD_CSS}
   }
   // its button: the address loses the word that named what is gone, the card goes, and the page's board is stepped out to
   function nxGoneOut() {
+    nxGoneOff();
+    nxWhereDraw();
+    nxStepOut();
+  }
+  // what is gone is let go: its word leaves the address and the card will not stand again (the card's button, and any step out
+  // beside the card). True when there was something
+  function nxGoneOff() {
     const W = nxW();
+    if (!W.gone) return false;
     try {
       const u = new URL(location.href);
       for (const k of ['sl-draft', 'sl-df', 'sl-np', 'sl-mig']) u.searchParams.delete(k);
       history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`);
     } catch {}
     W.gone = null;
-    nxWhereDraw();
-    nxStepOut();
+    return true;
   }
   function nxGoneDraw() {
     const W = nxW();
@@ -8648,6 +8683,13 @@ ${FD_CSS}
     nxWhereDraw();
   });
   if (NEXT) window.__slNext.where = () => nxWhere();
+  // the chip follows the toolbar while it is dragged (a drag draws nothing by itself): placed in the frame after the toolbar's
+  // own handler has moved it
+  if (NEXT) {
+    for (const k of ['pointermove', 'pointerup', 'dblclick']) $('.bar .lg').addEventListener(k, () => requestAnimationFrame(nxChipPlace));
+  }
+  // the page's own name, read before anything is drawn over the document (this runs before the start does)
+  if (NEXT) nxPageName();
 
   /* ---------- next: out and in ---------- */
   // A page's board entered and left in place (step 5, the second piece). Stepping out mounts the board in the same document, as
@@ -8794,6 +8836,7 @@ ${FD_CSS}
     try {
       const part = !!(XR.card?._nx && XR.level?.el) || nxOpenPart();
       W.back = { x: scrollX, y: scrollY, sel: nxPartKeep() };
+      nxGoneOff();
       if (o.push !== false) nxPush();
       // (before the mount: the page is at no moment hidden with display none)
       document.documentElement.classList.add('sl-nx-pg');
