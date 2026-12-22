@@ -243,7 +243,7 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxFrameAct(n)` | the boards' conversation | built: `{ words, k, quiet: [{ words, k }] }` for a node of the board (`k`: the tool of the frame's own toolbar the button presses; `'full'`: it steps into the frame), or `null` when the frame has no action in words |
 | `nxLabel(n, el)` | the boards' conversation | built: the row above a frame, drawn (the seam in `bdLabel`); `el` is the frame's node, its own when left out |
 | `nxSysSave(id)` | roll-out and save | built: “Save for the developers”: today's push (`dsPush`), said in the design's card; a promise of `{ saved, branch, pr }`, `{ cancelled }` when the save card said no, or `{ error }`; `null` when it did not start (a save, a roll-out or a change under way; a design that moved on). With the switch off: today's push through the window |
-| `nxPressed(b, e)` | roll-out and save (for any control of the new interface whose press costs, writes, approves or deletes) | built: whether the person pressed the control `b`: the press started on it and ended on it (“roll-out and save”, “A person's own press”). `e` is the click; with none, the newest click the window saw that is still being handed around |
+| `nxPressed(b, e, o)` | roll-out and save (for any control of the new interface whose press costs, writes, approves or deletes) | built: whether the person pressed the control `b`: the press started on it and ended on it (“roll-out and save”, “A person's own press”). `e` is the click; with none, the newest click the window saw that is still being handed around. `o.own`, `o.event`, `o.past`: the other pieces' conditions |
 
 The add-ons' kit has three calls that go through them: `kit.say(threadId, o, ms)` (`nxTell`), `kit.note(el, words)` (`nxNote`) and
 `kit.line(html, ms)` (`nxBarSay`). With the switch off each is today's toast.
@@ -2741,7 +2741,7 @@ held off. A run belongs to the board that started it (`epoch`): a board loaded a
 gone and a board left start nothing and draw nothing. `nxMigrate` (sysMigrate's part: a page type's tool; a page shown in this
 design) redraws one page and joins the run under way; it answers a promise of `{ page }`, `{ error }` or `{ stopped }`.
 
-**A person's own press** (`nxPressed(b, e)`, in the stubs' section: one function for any control of the new interface). A
+**A person's own press** (`nxPressed(b, e, o)`, in the stubs' section: one function for any control of the new interface). A
 press counts only when it started on the control and ended on it. It ended on it: the click is the browser's own (`isTrusted`,
 of type `click`), still being handed around (`eventPhase` is not 0), with the control in its `composedPath()`. It started on it:
 the last pointer down or key down of the browser's own before it (`NX.press.start`, kept by capture listeners on the window
@@ -2754,8 +2754,9 @@ click; `nxRollOut` and `nxMigrate` of `o.press` and `o.el`. It is the one test o
 (`nxRdPress`), the signals' (`nxSgOwn`), the site's signals' (`nxSsOwn`) and the navigator's click on an answer (`nxOwnPress`)
 call it. Their extra conditions are its options or their own lines: `o.own` (the control is in Stardust's own shadow root),
 `o.event` (another event of the browser's own than a click: the pointer down that chooses a design, a tick's change, typed
-words' input: held to the rest of the rule, with no start to match); the navigator's key of an answer's number stays its own
-line. From them it gained: the control is in the document, the event is aimed at it or at what is in it, and a control of
+words' input: held to the rest of the rule, with no start to match), `o.past` (the test is asked after the control may have
+been drawn again, as the navigator's answer is: the control need not be in the document any more, and the paths the start
+and the click kept are the proof); the navigator's key of an answer's number stays its own line. From them it gained: the control is in the document, the event is aimed at it or at what is in it, and a control of
 Stardust's own tree takes no event aimed outside that tree.
 
 The tools of a frame's toolbar hand no event to `bdAct`, and their toolbar is in the page's own document. When a press starts
@@ -2833,8 +2834,9 @@ on its way: it may yet land. This card says what it wrote when its answer comes.
 earlier save has not answered yet: it may yet land."), and when its answer comes the card says what it wrote.
 
 **On the Redesign view** (the designs piece's, `nxRdOn()`) one card speaks for a design: the designs piece's own. This card is
-not drawn there. Its "Roll out to the page types" (the seam `design:way`) is the person's press on that button and goes to
-the design's own board with this card open, where the count is said and the press that starts a roll-out is made. A save
+not drawn there. This piece answers the seam `design:way` with the words the designs piece gave its button, "See it on the
+page types": the person's press on it goes to the design's own board with this card open, where the count is said and the
+press that starts a roll-out is made. Nothing is redrawn by the press on the Redesign view. A save
 asked for there (the frame's tool) is made the same way (the hold, the base) and says what came of it on the toolbar's line
 or beside it. The prompt asked for there opens on the site's card (the designs piece's own way: no part on `design:prompt`).
 
@@ -2893,7 +2895,8 @@ markup in its words, Stop, folded, a reload; "Also this page", a page type's too
 refused, not confirmed, failed, written with its record not kept, and saved, with what it sent; a design that moved on, the
 prompt opened on the site's card, the coverage's line, a page that comes back for a later version; a read that fails and "Try again", the light
 theme; clicks made by code right after a person's press and inside a held key, 50 each, against every guarded tool; a change
-that lands while a design is saved; pages redrawn and approved elsewhere, a reload while pages are being redrawn, a roll-out
+that lands while a design is saved (the plan is asked with the card's version and refused, nothing is written, then the new
+version is saved; then a save let go with "Stop waiting", which offers no second save until its answer comes); pages redrawn and approved elsewhere, a reload while pages are being redrawn, a roll-out
 from a design that moved on; a label the page adds for a control and the focus moved onto it inside Enter, 30 presses each over
 the seven guarded controls, then a tool renamed, a selection changed and the toolbar clicked by code inside a real press;
 today's hook called by a script; the site as found (nothing to roll out, no press starts a draft, the first change gives the card
