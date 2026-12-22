@@ -85,10 +85,15 @@ export default async function saving({ browser, step, problems, before, watch, o
       });
     }, theme);
     const p = await ctx.newPage();
+    mode.set(p, !!ui);
     watch(p, api, problems);
     return p;
   };
   const $in = (p) => (q) => p.locator(`#stardust-host ${q}`);
+  // the Versions place: on the new toolbar, or today's button where the switch is off
+  const mode = new WeakMap();
+  const VERSIONS = (p) => (mode.get(p) ? '.nx-bar [data-n="versions"]' : '.bar .views');
+  const bar = (p) => p.evaluate(() => window.__slNext.bar());
   const nx = (p, name) => p.evaluate((n) => window.__slNext[n](), name);
   const until = (p, fn, arg, what, s = 15) => p.waitForFunction(fn, arg, { timeout: T(s) }).catch(async () => {
     throw new Error(`${what}: ${j(await nx(p, 'versions').catch(() => null))}`);
@@ -122,7 +127,7 @@ export default async function saving({ browser, step, problems, before, watch, o
   };
   // Versions open (the card, or today's menu), whatever was open before
   const menu = async (p) => {
-    if (!(await $in(p)('.menu .vm').count())) await $in(p)('.bar .views').click();
+    if (!(await $in(p)('.menu .vm').count())) await $in(p)(VERSIONS(p)).click();
     await $in(p)('.menu .vm').waitFor({ state: 'attached', timeout: T(5) });
   };
   const versions = async (p) => {
@@ -172,10 +177,14 @@ export default async function saving({ browser, step, problems, before, watch, o
       const v = await versions(page);
       if (!v.open || v.head || v.acts.length) throw new Error(`the card with nothing to save: ${j(v)}`);
       if (v.rows.length !== 1 || v.rows[0].id !== '' || v.rows[0].name !== 'Original' || v.rows[0].sub !== 'as designed' || !v.rows[0].on || v.rows[0].acts.length) throw new Error(`its rows: ${j(v.rows)}`);
-      const bar = await boxOf(page, '.bar');
+      const tb = await boxOf(page, '.nx-bar');
+      // (the ask stands above the toolbar: what is docked stands above the ask)
+      const ask = await $in(page)('.nx-ask[data-at="bar"]').count() ? await boxOf(page, '.nx-ask[data-at="bar"]') : tb;
+      const under = Math.min(ask.y, tb.y);
       if (Math.abs(v.box.w - 460) > 1) throw new Error(`the card is ${v.box.w} px wide`);
-      if (v.box.y + v.box.h > bar.y || bar.y - (v.box.y + v.box.h) > 16) throw new Error(`the card is not just above the toolbar: ${j(v.box)} over ${j(bar)}`);
-      if (Math.abs(v.box.x + v.box.w / 2 - (bar.x + bar.w / 2)) > 1.5) throw new Error(`the card is not centred over the toolbar: ${j(v.box)} over ${j(bar)}`);
+      if (v.box.y + v.box.h > under || under - (v.box.y + v.box.h) > 16) throw new Error(`the card is not just above the toolbar and its ask: ${j(v.box)} over ${j(ask)} and ${j(tb)}`);
+      if (Math.abs(v.box.x + v.box.w / 2 - (tb.x + tb.w / 2)) > 1.5) throw new Error(`the card is not centred over the toolbar: ${j(v.box)} over ${j(tb)}`);
+      if (!(await bar(page)).lit.includes('versions')) throw new Error('the Versions place is not lit while its card is open');
       const ground = await drawn(page, '.menu', ['backgroundColor']);
       if (ground.backgroundColor !== NAVY) throw new Error(`the card's ground: ${j(ground)}`);
       const ring = await drawn(page, '.menu .vr.nx-on', ['boxShadow']);
@@ -355,48 +364,62 @@ export default async function saving({ browser, step, problems, before, watch, o
       await shut(page);
     });
 
-    await step('the standing line: one set-up state at a time, the most blocking first, each until it ends, never a timer', async () => {
+    await step('the standing line: one set-up state at a time on the toolbar\'s line, the most blocking first, with its button, each until it ends, never a timer', async () => {
       const set = (fn, ...a) => page.evaluate(([f, args]) => window.__slNext.saving[f](...args), [fn, a]);
-      const now = () => nx(page, 'setup');
-      if (await now()) throw new Error(`a state stands at rest: ${j(await now())}`);
+      // what the toolbar's line shows: its words, its tooltip, its one button
+      const line = () => page.evaluate(() => {
+        const root = document.getElementById('stardust-host').shadowRoot;
+        const w = root.querySelector('.nx-bar .nx-say-w');
+        const b = root.querySelector('.nx-bar .nx-say-b');
+        const shown = w.getBoundingClientRect().width > 0;
+        return { words: shown ? w.textContent.replace(/\s+/g, ' ').trim() : null, tip: w.title || '', button: b.hidden ? null : b.textContent, held: window.__slNext.setup()?.held || [] };
+      });
+      const rest = await line();
+      if (rest.held.length || /⚠/.test(rest.words || '') || rest.button) throw new Error(`a state stands at rest: ${j(rest)}`);
       await set('github', 'no-source');
-      let s = await now();
-      if (s.key !== 'github' || s.words !== '⚠ Not following this site’s design system: no GitHub token' || !/no GitHub token was given/.test(s.tip) || s.button !== null) throw new Error(`no GitHub token: ${j(s)}`);
+      let s = await line();
+      if (s.words !== '⚠ Not following this site’s design system: no GitHub token' || !/no GitHub token was given/.test(s.tip) || s.button !== null) throw new Error(`no GitHub token: ${j(s)}`);
       await set('access', 'Stardust was not given this site: it works on this page until you leave it. The extension’s options give it (Site access).');
-      s = await now();
-      if (s.key !== 'access' || s.words !== '⚠ Stardust was not given this site' || s.button !== null || !/Site access/.test(s.tip) || j(s.held) !== j(['access', 'github'])) throw new Error(`the site not given: ${j(s)}`);
+      s = await line();
+      if (s.words !== '⚠ Stardust was not given this site' || s.button !== null || !/Site access/.test(s.tip) || j(s.held) !== j(['access', 'github'])) throw new Error(`the site not given: ${j(s)}`);
       await page.evaluate(() => {
         window.__s11.signed = 0;
         window.__slNext.saving.setup('signin', { html: '⚠ To save, sign in again', tip: 'To save, sign in again.', button: 'Sign in', run: () => { window.__s11.signed += 1; } });
         window.__slNext.saving.setup('usage', { html: 'This page collects no usage data' });
       });
-      s = await now();
-      if (s.key !== 'signin' || s.words !== '⚠ To save, sign in again' || s.button !== 'Sign in' || j(s.held) !== j(['signin', 'access', 'github', 'usage'])) throw new Error(`signed out for a save: ${j(s)}`);
-      // the same key again, in other words: still one state of that key
+      s = await line();
+      if (s.words !== '⚠ To save, sign in again' || s.button !== 'Sign in' || j(s.held) !== j(['signin', 'access', 'github', 'usage'])) throw new Error(`signed out for a save: ${j(s)}`);
+      // its button does the fix, once for a press
+      await $in(page)('.nx-bar .nx-say-b').click();
+      if ((await page.evaluate(() => window.__s11.signed)) !== 1) throw new Error('the line\'s button did not run the state\'s fix once');
+      // a state under it said again in other words: the line keeps the most blocking one
       await set('github', 'token');
-      s = await now();
-      if (s.key !== 'signin' || j(s.held) !== j(['signin', 'access', 'github', 'usage'])) throw new Error(`a state said again: ${j(s)}`);
+      s = await line();
+      if (s.words !== '⚠ To save, sign in again' || j(s.held) !== j(['signin', 'access', 'github', 'usage'])) throw new Error(`a state under it said again: ${j(s)}`);
       // a key the line does not know, a state with no words: refused
       if (await set('setup', 'other', { html: 'x' }) || await set('setup', 'server', {})) throw new Error('a state the line does not know was kept');
-      // longer than a toast lasts
+      // longer than a toast or a passing line lasts; and what passes meanwhile does not take its place
+      await page.evaluate(() => window.__slNext.bar.say('Opened “Original”', 1500));
       await page.waitForTimeout(6500);
-      if ((await now())?.key !== 'signin') throw new Error('the state went by itself');
-      // each ends, and the next in the order stands
+      s = await line();
+      if (s.words !== '⚠ To save, sign in again' || s.button !== 'Sign in') throw new Error(`the state went by itself: ${j(s)}`);
+      // each ends, and the next in the order stands on the line
       const order = [];
       for (const k of ['signin', 'access', 'github', 'usage']) {
         await set('setupOff', k);
-        order.push((await now())?.key || null);
+        order.push((await line()).words);
       }
-      if (j(order) !== j(['access', 'github', 'usage', null])) throw new Error(`the order as the states end: ${j(order)}`);
-      s = await page.evaluate(() => {
-        window.__slNext.saving.github('token');
-        const a = window.__slNext.setup();
-        window.__slNext.saving.github('options');
-        const b = window.__slNext.setup();
-        window.__slNext.saving.setupOff('github');
-        return [a, b];
-      });
-      if (s[0].words !== '⚠ GitHub no longer accepts the token' || s[1].words !== 'Right-click the Stardust icon, Options, then GitHub' || s[1].button !== null) throw new Error(`the token's states: ${j(s)}`);
+      if (j(order.slice(0, 3)) !== j(['⚠ Stardust was not given this site', '⚠ GitHub no longer accepts the token', 'This page collects no usage data']) || /⚠|usage data/.test(order[3] || '')) throw new Error(`the line as the states end: ${j(order)}`);
+      if ((await line()).button !== null) throw new Error('a button stayed on the line after the last state ended');
+      // the same key in other words, then with another whole sentence: the line and its tooltip follow
+      await set('github', 'token');
+      const a = await line();
+      await set('github', 'options');
+      const b = await line();
+      await set('setupOff', 'github');
+      if (a.words !== '⚠ GitHub no longer accepts the token' || b.words !== 'Right-click the Stardust icon, Options, then GitHub' || b.button !== null) throw new Error(`the token's states: ${j([a, b])}`);
+      const said = await nx(page, 'toasts');
+      if (said.some((t) => /sign in again|not given this site|GitHub|usage data/.test(t))) throw new Error(`a state was a toast where the line can be read: ${j(said)}`);
     });
 
     await step('a note beside a control: one for each place, within 24 px of it, there until that control is used again or what it speaks of changes; it follows its control', async () => {
@@ -430,7 +453,7 @@ export default async function saving({ browser, step, problems, before, watch, o
       all = await notes();
       if (all.length !== 2 || !all.some((n) => n.words === 'No wall: the window is too narrow.')) throw new Error(`a place said again: ${j(all)}`);
       // its control used again: that note goes, the other stays
-      await $in(page)('.bar .views').click();
+      await $in(page)(VERSIONS(page)).click();
       await shut(page);
       all = await notes();
       if (all.length !== 1 || !all[0].at.startsWith('h1')) throw new Error(`after the control was used again: ${j(all)}`);
@@ -478,10 +501,15 @@ export default async function saving({ browser, step, problems, before, watch, o
       await shot(page, 'references-dark');
       // the tiles drawn again: the note finds its tile again; the tile gone: the note goes
       await tiles();
+      // (what is docked is placed again over the toolbar: the note goes with its tile at the next draw)
+      await page.waitForTimeout(400);
       await scroll(page, 10);
-      await page.waitForTimeout(300);
-      n = (await nx(page, 'notes')).find((x) => x.at === 'ref:ref_smoke2');
-      if (!n || !n.by || apart(n.box, n.by) > 24) throw new Error(`the note after the tiles were drawn again: ${j(await nx(page, 'notes'))}`);
+      await page.waitForFunction(() => {
+        const x = window.__slNext.notes().find((y) => y.at === 'ref:ref_smoke2');
+        if (!x || !x.by) return false;
+        const d = Math.max(0, Math.max(x.box.x - (x.by.x + x.by.w), x.by.x - (x.box.x + x.box.w)), Math.max(x.box.y - (x.by.y + x.by.h), x.by.y - (x.box.y + x.box.h)));
+        return d <= 24;
+      }, null, { timeout: T(5) }).catch(async () => { throw new Error(`the note after the tiles were drawn again: ${j(await nx(page, 'notes'))}`); });
       await page.evaluate(() => {
         document.getElementById('stardust-host').shadowRoot.querySelector('.galwrap').innerHTML = '';
       });
@@ -497,9 +525,9 @@ export default async function saving({ browser, step, problems, before, watch, o
       await $in(page)('.startwrap .start .slcf').waitFor({ timeout: T(5) });
       const card = await boxOf(page, '.startwrap .start');
       const frame = await boxOf(page, '.startwrap .start .slcf');
-      const bar = await boxOf(page, '.bar');
+      const tb = await boxOf(page, '.nx-bar');
       if (Math.abs(card.w - 460) > 1) throw new Error(`the framing card is ${card.w} px wide`);
-      if (Math.abs(card.x + card.w / 2 - (bar.x + bar.w / 2)) > 1.5) throw new Error(`it is not centred over the toolbar: ${j(card)} over ${j(bar)}`);
+      if (Math.abs(card.x + card.w / 2 - (tb.x + tb.w / 2)) > 1.5) throw new Error(`it is not centred over the toolbar: ${j(card)} over ${j(tb)}`);
       if (frame.x < card.x || frame.x + frame.w > card.x + card.w + 0.5) throw new Error(`the frame stands out of its card: ${j(frame)} in ${j(card)}`);
       const ground = await drawn(page, '.startwrap .start', ['backgroundColor']);
       if (ground.backgroundColor !== NAVY) throw new Error(`its ground: ${j(ground)}`);
@@ -532,7 +560,7 @@ export default async function saving({ browser, step, problems, before, watch, o
       const light = await tab({ theme: 'light' });
       await open(light, `${API}/demo`);
       await request(light, '.hero h1', 'Make the heading bolder');
-      await $in(light)('.bar .views').click();
+      await $in(light)(VERSIONS(light)).click();
       await $in(light)('.menu [data-vs="new"]').click();
       await until(light, (w) => window.__slNext.versions().head === w, SAVED, 'the head after a save, in light');
       const ground = await drawn(light, '.menu', ['backgroundColor']);

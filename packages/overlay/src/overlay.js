@@ -8246,8 +8246,8 @@ ${FD_CSS}
     /* a sentence at a place of the card: the alert icon and the words in the second ink, 12/18 */
     :host([data-ui="next"]) .menu .nx-vers-note{flex-basis:100%;display:flex;align-items:flex-start;gap:7px;margin:0;padding:1px 10px 7px;color:var(--nx-ink-2);font-size:12px;line-height:18px;white-space:normal}
     :host([data-ui="next"]) .menu .nx-vers-note svg{flex:none;width:14px;height:14px;margin-top:2px}
-    /* the card that frames the save card: 460 px wide, centred over the toolbar, on the ground; its frame as wide as the card lets it */
-    :host([data-ui="next"]) .start:has(.slcf){width:min(460px,calc(100vw - 16px))!important;margin-left:calc((var(--nx-bar-w,460px) - min(460px,calc(100vw - 16px))) / 2);background:var(--nx-ground)}
+    /* the card that frames the save card: on the ground (what is docked is 460 px wide over the toolbar: nxDockBox); its frame as wide as the card lets it */
+    :host([data-ui="next"]) .start:has(.slcf){background:var(--nx-ground)}
     :host([data-ui="next"]) .start .slcf{min-width:0}
     /* a note that stays with words to copy: it can be pressed and selected */
     :host([data-ui="next"]) .nx-note-at.nx-note-sel{pointer-events:auto;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
@@ -17647,13 +17647,6 @@ ${FD_CSS}
     if (BR) window.addEventListener('message', (e) => {
       if (e.source === window && e.data?.__sl === 'auth' && e.data.me) nxSetupOff('signin');
     });
-    /* the save card's frame is centred over the toolbar at its own width: the toolbar's width, for the rule that places it */
-    const barWidth = () => {
-      const w = bar.getBoundingClientRect().width;
-      if (w) ui.style.setProperty('--nx-bar-w', `${w / UZ}px`);
-    };
-    new ResizeObserver(barWidth).observe(bar);
-    barWidth();
     /* the gallery's tiles as they are drawn; every toast as it is raised (for tests: toast itself is not changed) */
     new MutationObserver(nxRefDraw).observe($('.galwrap'), { childList: true, subtree: true });
     new MutationObserver(() => {
