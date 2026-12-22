@@ -3831,7 +3831,7 @@
     if (r.status === 404) return { missing: true }; if (j?.email) return { me: j }; return { error: j?.error || `HTTP ${r.status}` }; }
   async function authUi(b) { const wasSigned = imsSigned; let me = null, forwardedResult = null;
     if (BR) me = (await extReq({ auth: 'state' }))?.me || null;
-    else if (FORWARDED) { if (!imsSigned && !forwardedPersonMissing) { b.classList.remove('on', 'hidden'); b.title = 'Checking who is signed in'; b.innerHTML = I.user; } const gen = ++forwardedAuthGen, r = forwardedResult = await forwardedMe(); if (forwardedOut || gen !== forwardedAuthGen) return r; if (r.me) { me = r.me; forwardedProblemText = ''; forwardedPersonMissing = false; }
+    else if (FORWARDED) { if (!imsSigned && !forwardedPersonMissing) { b.classList.remove('on', 'hidden'); b.title = 'Checking who is signed in'; b.innerHTML = I.user; } const gen = ++forwardedAuthGen, r = forwardedResult = await forwardedMe(); if (forwardedOut || gen !== forwardedAuthGen) return r; if (NEXT && !r.error) nxSetupOff('who'); if (r.me) { me = r.me; forwardedProblemText = ''; forwardedPersonMissing = false; }
       else if (r.missing) { forwardedProblemText = ''; forwardedPersonMissing = true; imsSigned = false; imsProfile = null; b.classList.remove('on'); b.classList.add('hidden'); b.title = 'Who is signed in is not available'; b.innerHTML = I.user; return r; } else if (!r.ended) { forwardedProblem(r.error); return r; } else return r; }
     else if (AUTH_SESS) { const r = await api('auth/me', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); if (r?.email) me = r; else if (r?.error) { AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } }
     imsSigned = !!me; imsProfile = me ? { displayName: me.name, first_name: me.first, email: me.email } : null;
@@ -15102,12 +15102,10 @@ ${FD_CSS}
     if (!imsOn || gated) return false;
     return nxSetup('signin', { html: '⚠ To save, sign in again', tip: String(words || 'To save, sign in again.'), button: AUTH.label, run: () => imsSignIn(), why: why || 'write' });
   }
-  // the forwarded sign-in could not be checked: the server's own sentence is the tooltip; the button checks again
+  // the forwarded sign-in could not be checked: the server's own sentence is the tooltip; the button checks again. It ends when
+  // the check answers (authUi's seam)
   function nxSetupWho() {
-    const again = () => Promise.resolve(forwardedCheckAuth()).then(() => {
-      if (!forwardedProblemText) nxSetupOff('who');
-    }, () => {});
-    return nxSetup('who', { html: '⚠ Could not check who is signed in', tip: forwardedProblemText, button: 'Try again', run: again });
+    return nxSetup('who', { html: '⚠ Could not check who is signed in', tip: forwardedProblemText, button: 'Try again', run: () => forwardedCheckAuth() });
   }
   // the extension was not given this site: its own sentence (which says where to give it) is the tooltip. No button: no message
   // of the bridge opens the options at Site access. It ends when the tab is left or loaded again
@@ -15266,7 +15264,6 @@ ${FD_CSS}
     });
     nxOn('drawn', () => {
       nxNoteSync();
-      if (NX.setup.held.who && !forwardedProblemText) nxSetupOff('who');
     });
     window.addEventListener('pointerdown', nxNotePress, true);
     root.addEventListener('click', nxDetailsPress);

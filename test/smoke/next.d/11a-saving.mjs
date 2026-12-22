@@ -461,6 +461,35 @@ export default async function saving({ browser, step, problems, before, watch, o
       if (none.some((t) => /Could not keep|No split view|No wall|No image/.test(t))) throw new Error(`a note was a toast: ${j(none)}`);
     });
 
+    await step('a reference\'s tile: what was read of it is one line under its name, put back each time the tiles are drawn; a note by the tile\'s name stands beside it', async () => {
+      // (the smoke's server keeps the references off: the tiles are put where the gallery draws them)
+      const tiles = () => page.evaluate(() => {
+        const w = document.getElementById('stardust-host').shadowRoot.querySelector('.galwrap');
+        w.innerHTML = '<div class="gal" style="left:400px;top:300px;bottom:auto;transform:none"><div class="gr"><div class="gt" data-gm="ref_smoke1"><i class="gi"></i><span>A quiet header</span><i class="gx">×</i></div><div class="gt" data-gm="ref_smoke2"><i class="gi"></i><span>A loud footer</span><i class="gx">×</i></div></div></div>';
+        return new Promise((ok) => setTimeout(() => ok([...w.querySelectorAll('.gt')].map((t) => [...t.querySelectorAll('span')].map((x) => `${x.className}:${x.textContent}`))), 60));
+      });
+      await page.evaluate(() => window.__slNext.saving.refSaid('ref_smoke1', 'Picture only: the site no longer shows it'));
+      const want = [[':A quiet header', 'nx-ref-said:Picture only: the site no longer shows it'], [':A loud footer']];
+      if (j(await tiles()) !== j(want)) throw new Error(`the tile's line: ${j(await tiles())}`);
+      if (j(await tiles()) !== j(want)) throw new Error('the line was not put back when the tiles were drawn again');
+      await page.evaluate(() => window.__slNext.saving.note('ref:ref_smoke2', 'This reference has no page to open.'));
+      let n = (await nx(page, 'notes')).find((x) => x.at === 'ref:ref_smoke2');
+      if (!n || apart(n.box, n.by) > 24) throw new Error(`the note beside the tile: ${j(await nx(page, 'notes'))}`);
+      await shot(page, 'references-dark');
+      // the tiles drawn again: the note finds its tile again; the tile gone: the note goes
+      await tiles();
+      await scroll(page, 10);
+      await page.waitForTimeout(300);
+      n = (await nx(page, 'notes')).find((x) => x.at === 'ref:ref_smoke2');
+      if (!n || !n.by || apart(n.box, n.by) > 24) throw new Error(`the note after the tiles were drawn again: ${j(await nx(page, 'notes'))}`);
+      await page.evaluate(() => {
+        document.getElementById('stardust-host').shadowRoot.querySelector('.galwrap').innerHTML = '';
+      });
+      await scroll(page, -10);
+      await page.waitForFunction(() => !window.__slNext.notes().length, null, { timeout: T(5) }).catch(() => { throw new Error('the note stayed after its tile was gone'); });
+      if ((await nx(page, 'toasts')).some((t) => /Picture only|no page to open/.test(t))) throw new Error('a toast was raised');
+    });
+
     await step('the card that frames a save card: 460 px wide on the ground, centred over the toolbar, its frame inside it; "Details" folds a result\'s paths away', async () => {
       await page.evaluate(() => {
         window.__s11.kit.startCard('<iframe class="slcf" title="Confirm the save" srcdoc="<p>Save this version to the site?</p>"></iframe>');

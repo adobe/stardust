@@ -1136,7 +1136,7 @@ phone, every menu, word and toast is today's.
   |---|---|---|---|---|
   | `server` | ⚠ Stardust cannot reach its server | Try again | `boot`, when `identify` fails | the button is pressed (a start that fails sets it again) |
   | `signin` | ⚠ To save, sign in again | the sign-in's own label | `signInAgain` (a write answered `no_token`); the versions card, signed out on a viewer with something to save | the bridge says someone is signed in; `extWrites` gets an answer that is not `no_token`; on a viewer, the card is drawn signed in |
-  | `who` | ⚠ Could not check who is signed in | Try again | `forwardedProblem`, `forwardedProblemShow` | the check answers (seen at the next draw) |
+  | `who` | ⚠ Could not check who is signed in | Try again | `forwardedProblem`, `forwardedProblemShow` | the check answers (`authUi`) |
   | `access` | ⚠ Stardust was not given this site | none | the extension's notice | the tab is left or loaded again |
   | `github` | ⚠ Not following this site's design system: no GitHub token · ⚠ GitHub no longer accepts the token · ⚠ The GitHub token cannot read this site · Right-click the Stardust icon, Options, then GitHub | Give a token · Use another token · none | `dsSay`, `tokenFix` | `dsSay` hears the state `read` |
   | `usage` | given by its caller | none | not set by this piece: the signals' lens sets it while it is lit | the lens is put out |
@@ -1172,6 +1172,7 @@ phone, every menu, word and toast is today's.
 | `dsSay`, four toasts | `NEXT ? nxSetupGithub(…) : toast(…)`: the server's note, `no-source`, `token`, `repo` |
 | the bridge's notice | `NEXT ? nxSetupAccess(…) : toast(…)` |
 | `forwardedProblem`, `forwardedProblemShow` | `NEXT ? nxSetupWho() : toast(forwardedProblemText, 6000);`, twice |
+| `authUi`, once the forwarded check answered | `if (NEXT && !r.error) nxSetupOff('who');` |
 | `boot`, `identify` not reached | `if (NEXT) nxSetupServer(); if (!NEXT \|\| API_LOCAL) startCard(…)`: the card stays for a local server, where it says how to start it |
 | `boot`, the hint of a reference's pane | `if (!NEXT) toast('Drag anything from here…')`: the toolbar's line says it while Save mode is on |
 | `saveRef`, `keep` | `NEXT ? nxNoteAt(el \| rect, 'Could not keep this part: …') : toast('Could not save: …')`, twice |
