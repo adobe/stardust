@@ -74,7 +74,7 @@ Ask bar, or a comment's first request), and is read by the server before anythin
 | Rule | When | Then |
 |---|---|---|
 | tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too). With no part pointed at, the part is found from the words as the rule `part` finds it in code, and the tool opens there; when none is found the person is asked to point (in today's interface: told where the tool is). Never left to the model, which has no such tool and would say it cannot |
-| question | a question, not a request | act: answer it where it was asked |
+| question | a question, not a request | act: `answer`. The new interface asks the route `answer`, and the answer is a card in the conversation, tagged "Docs" or with the site's name, with what it rests on (below, "Answers"); today's interface answers it where it was asked, as a comment |
 | unread | a page of the site named that it cannot read (404) | ask which page (the closest first), or go on without it |
 | new-page | a new page asked for | act at its path; with none, ask where (under this page first) |
 | new-block | a new block asked for | act: on a new block's board |
@@ -136,6 +136,22 @@ on the list is refused to the model and never reaches the overlay. No move is of
 
 A move only shows. There is no move that saves, writes, sends, approves, removes or signs in, and the overlay's table of moves has no
 such row: Stardust brings the person to the place and the person presses. Every move is said in one line.
+
+## Answers
+
+A question is answered by the route `answer` (`answer.mjs`, task `stardust.answer`), in a thread of its own kind (`kind: 'answer'`),
+kept with the page's threads. The model gets two packs, each item with an id: the guide written for users (`guide.mjs`, whole while it
+is short), and what is known of the site (the person's records, what is agreed for the site, its content by words, its styles as
+read, its map, this page's cards). The answer names the ids it used; an id that was not given is dropped in code, and an answer that
+names none says it speaks in general (`general`). Its words are plain text, 60 at most; its first sentence is kept apart for the
+card (`answer.first`). A question for visitors' numbers is answered by the usage agent, as before, and names the usage data as its
+source. An answer may carry one move (`show`, through `moveOf`); asked where a thing is, the place is opened at once (`show.now`).
+It changes nothing and is in no version. The question is kept as a record of the person's (action `question`, key `answer`), which
+the memory's view and a later answer read.
+
+`POST /api/answer { url, text, threadId?, refs? }` streams `{ type: 'thread', thread }`, `{ type: 'tool', label }`,
+`{ type: 'result', entry, thread }` or `{ type: 'error', message }`. `GET /api/guide` lists the guide's sections; with `id` it
+gives one section's text, for a source that is opened.
 
 ## Who a request is for
 

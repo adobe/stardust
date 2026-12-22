@@ -40,6 +40,24 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   block's and is left out; one that cannot be placed is not guessed; a page whose blocks are not known is read by its selector's names,
   its other parts as "nearby".
 
+## What an answer may name as its source
+
+An answer in the conversation rests on things Stardust was given, and names them. Each has an id the server checks
+(`packages/server/src/answer.mjs`).
+
+| Source | Its id | What the card says |
+|---|---|---|
+| A section of the guide | `g:<section>` | the section's heading |
+| A record of the person's work on the site | `r_…` | what was done, and when |
+| Something agreed for the site | `sm_…` | its words |
+| A page of the site, from its map | `p:<path>` | the page's title |
+| The site's styles as read | `css` | "The site's styles" |
+| The site's map | `map` | how many pages were read |
+| The changes on this page | `mine` | "Your changes here" |
+| The page's usage data | `usage` | "Usage data", with the days it covers when the answer gives them |
+
+A finding keeps its own source as before; when an answer rests on a finding, the card names the finding's source.
+
 ## Where things run
 
 - **Skills** run in a sandbox the extension opens (an offscreen document framing `sandbox.html`, one Worker per job), with no network of
