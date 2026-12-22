@@ -620,6 +620,7 @@
     if (S.comments && !S.save) { const t = hitThread(document.elementFromPoint(e.clientX, e.clientY)); if (t) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); return openThread(t); } }
     if (S.save) { const el = hover || document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el)) return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); hover = null; saveRef(el); return; }
     if (!S.select) { if (dropDrafts()) render(); return; } const el = hover || document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el)) return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (NEXT && e.shiftKey && nxAskAdd(el)) { hover = null; return; }
     const open = e.shiftKey && S.threads.find((x) => x.id === S.open && S.exp.has(x.id) && x.kind === 'designer'); if (open) { hover = null; return toggleSel(open, el); } // shift-click: one comment, several parts
     const r = el.getBoundingClientRect(); const offset = { x: r.width ? (e.clientX - r.left) / r.width : 0, y: r.height ? (e.clientY - r.top) / r.height : 0 }; hl.style.display = 'none'; hover = null; if (e.detail > 1) return;
     // the comment is made at once (it waited 240 ms for a possible double-click on anything inside a link or a list item: the page looked dead);
@@ -696,7 +697,7 @@
   hl.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; e.stopPropagation(); const el = S.pick?.chain[S.pick.idx] || hover; if (b.dataset.k === 'go') { if (el) { const r = el.getBoundingClientRect(); act(el, r.left + r.width / 2, r.top + Math.min(r.height / 2, 40)); } return; } if (S.pick) stepPick(b.dataset.k); });
   // ↑ / ↓ walk the pick wherever the keyboard focus sits (a toolbar button just clicked, the page), except while typing in a field
   const typing = (e) => e.composedPath().some((n) => n.nodeType === 1 && (/^(input|textarea|select)$/.test(n.localName) || n.isContentEditable));
-  const inTuner = (e) => { const n = e.composedPath()[0]; return !!n?.closest?.('.tnf:not(.words)') || (n?.localName === 'textarea' && !n.value && !!n.closest?.('.reply')); }; /* also an empty reply box: there is no typing to undo there, so ⌘Z is the tuners' */ // a tuner's number, slider or swatch: ⌘Z there is the tuner's undo, not the field's
+  const inTuner = (e) => { const n = e.composedPath()[0]; return !!n?.closest?.('.tnf:not(.words)') || (n?.localName === 'textarea' && !n.value && !!n.closest?.('.reply')) || (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask')); }; /* also an empty reply box: there is no typing to undo there, so ⌘Z is the tuners' */ // a tuner's number, slider or swatch: ⌘Z there is the tuner's undo, not the field's
   document.addEventListener('keydown', (e) => { if (forwardedOut || TNW) return; if (!S.edit && S.open && (!typing(e) || inTuner(e)) && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { const t = S.threads.find((x) => x.id === S.open); if (t && TN[t.id]) { const f = inTuner(e) && e.composedPath()[0].localName !== 'textarea' ? e.composedPath()[0] : null; tnScrubOff(t); if (e.shiftKey ? tnRedo(t) : tnUndo(t)) { if (f?.isConnected) { f.blur(); tnRefresh(t); f.focus({ preventScroll: true }); } e.preventDefault(); e.stopPropagation(); return; } if (f) { e.preventDefault(); return; } } }
     if (S.edit && !typing(e)) { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) edRedo(); else edUndo(); return; } if (e.key === 'Escape') { e.preventDefault(); if ($('.epop')) $('.epop').remove(); else edClose(); return; } if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && S.pick) { e.preventDefault(); e.stopPropagation(); stepPick(e.key === 'ArrowUp' ? 'up' : 'down'); return; } }
     if ((S.save || (S.select && S.pick)) && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !typing(e)) { e.preventDefault(); e.stopPropagation(); stepPick(e.key === 'ArrowUp' ? 'up' : 'down'); return; } if (e.key === 'Escape') { if (XR?.card || S.gal || ($('.runwrap .runcard') && RD.run?.done) || RD.keyCancel || ($('.startwrap [data-kind]') && !RD.busy) || S.save || S.menu || S.open) e.__slTook = true; if (XR?.card) { xrDismiss(); return; } if (S.gal) { galleryClose(); return; } const rc = $('.runwrap .runcard'); if (rc && RD.run?.done) { $('.runwrap').replaceChildren(); return; } if (RD.keyCancel) { RD.keyCancel(); return; } if ($('.startwrap [data-kind]') && !RD.busy) { startCard(''); return; } if (S.save) { setSave(false); hl.style.display = 'none'; render(); } else if (S.menu) { closeMenu(); } else if (S.open) { S.exp.delete(S.open); S.open = null; dropDrafts(); render(); } } }, true);
@@ -912,7 +913,7 @@
     if (n !== XR.ghostFor) { xrHoverOff(); XR.ghostFor = n; const lv = xrLevels(n); const b = lv.findLast((x) => x.kind === 'block');
       XR.hover = [b ? xrBox(b.el, 'dashed', b.label) : null, n !== b?.el ? xrBox(n, 'soft') : null].filter(Boolean);
       const g = document.createElement('div'); g.className = 'xchip ghost'; g.append(xrCrumbs(lv, false)); xl.append(g); XR.ghost = g; }
-    xrAt(XR.ghost, XR.mx + 14, XR.my + 18); }
+    if (NEXT) nxPathPlace(n); else xrAt(XR.ghost, XR.mx + 14, XR.my + 18); }
   // the selection: an outline on the level asked about, and a chip to walk it: ↑ to the section, ↓ into the block, its items
   function xrItems(block) { const q = [block]; while (q.length) { const n = q.shift(); const kids = [...n.children].filter((k) => k.getClientRects().length && !ours(k)); if (kids.length >= 2 && kids.every((k) => k.className === kids[0].className && k.localName === kids[0].localName)) return kids; q.push(...kids); } return []; }
   function xrSelect() { XR.sel?.remove(); XR.sel = null; const lv = XR.level; if (!lv?.el) return; const sec = XR.levels.find((x) => x.kind === 'section'); const blk = XR.levels.findLast((x) => x.kind === 'block');
@@ -931,12 +932,12 @@
     const it = { node: lv.el, b: box, after: (r) => { const inside = r.top < 28 && r.bottom > innerHeight - 28; box.classList.toggle('below', r.top < 28 && !inside); chip.style.top = inside ? `${Math.max(4, 4 - r.top) / UZ}px` : ''; } };
     XR.track.add(it); xrPlace(it); xrLoop(); XR.sel = { box, remove() { box.remove(); XR.track.delete(it); } }; }
   // the level asked about: the field says it, the selection moves to it (a walk into an item makes the item the part)
-  function xrLevel(x) { if (!XR.card) return; if (!XR.levels.includes(x)) { XR.levels = [...XR.levels.filter((l) => l.kind !== 'element'), x]; const cr = XR.card.querySelector('.xcrumbs'); const nc = xrCrumbs(XR.levels, true); nc.prepend(cr.querySelector('.xgrip')); cr.replaceWith(nc); }
+  function xrLevel(x) { if (NEXT) return nxAskLevel(x); if (!XR.card) return; if (!XR.levels.includes(x)) { XR.levels = [...XR.levels.filter((l) => l.kind !== 'element'), x]; const cr = XR.card.querySelector('.xcrumbs'); const nc = xrCrumbs(XR.levels, true); nc.prepend(cr.querySelector('.xgrip')); cr.replaceWith(nc); }
     XR.level = x; XR.card.querySelectorAll('.xseg').forEach((s) => s._lv && s.setAttribute('aria-pressed', String(s._lv === x))); const ta = XR.card.querySelector('textarea'); ta.placeholder = `Ask for a change to the ${x.label.toLowerCase()}, or leave a note…`; ta.setAttribute('aria-label', `Ask about ${x.label}`); xrSelect(); ta.focus({ preventScroll: true }); }
-  function xrDismiss() { XR.card?.remove(); XR.card = null; XR.sel?.remove(); XR.sel = null; XR.hi?.remove(); XR.hi = null; XR.blockBox?.remove(); XR.blockBox = null; XR.levels = []; XR.level = null; xrHoverOff(); }
+  function xrDismiss() { if (NEXT) nxAskTick(); XR.card?.remove(); XR.card = null; XR.sel?.remove(); XR.sel = null; XR.hi?.remove(); XR.hi = null; XR.blockBox?.remove(); XR.blockBox = null; XR.levels = []; XR.level = null; xrHoverOff(); }
   function xrClear() { xrDismiss(); }
   // a click: the breadcrumb pinned at the pointer as the ask card, on the part the pick chose
-  function xrPin(n, x, y) { xrDismiss(); XR.click = { x, y }; XR.levels = xrLevels(n); const b = XR.levels.findLast((l) => l.kind === 'block'); if (b) XR.blockBox = xrBox(b.el, 'dashed');
+  function xrPin(n, x, y) { if (NEXT) return nxAskAt(n, x, y); xrDismiss(); XR.click = { x, y }; XR.levels = xrLevels(n); const b = XR.levels.findLast((l) => l.kind === 'block'); if (b) XR.blockBox = xrBox(b.el, 'dashed');
     const c = document.createElement('div'); c.className = 'xchip'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Ask about this part');
     const cr = xrCrumbs(XR.levels, true); const grip = document.createElement('span'); grip.className = 'xgrip'; grip.title = 'Drag to move · double-click to move it to the other side'; grip.innerHTML = XI.svg(XI.grip); cr.prepend(grip); c.append(cr);
     // one surface (DESIGN.md, Starting a comment): the part named above a hairline, the prompt under it, its tools inside
@@ -2356,7 +2357,7 @@
   // runs along its foot; once made it is an empty prompt again. What stops a request before it is under way is said in it, the words kept.
   const XB = { id: '__askbar' };
   const xrAskRun = () => { if (!CV.on) return null; if (CV.page) return PV.running ? { tid: PV.tid, text: PV.runText, from: PV.runFrom || pvRootId() } : null; for (const [tid, a] of BD.asked) if (S.working[tid]) return { tid, ...a }; return null; };
-  function xrAskBarScope() { const b = XR.bar; if (!b) return; const ta = b.querySelector('textarea'), sc = b.querySelector('.scope'), send = b.querySelector('.send'); if (!ta || !sc || !send) return;
+  function xrAskBarScope() { if (NEXT) return nxAskTick(); const b = XR.bar; if (!b) return; const ta = b.querySelector('textarea'), sc = b.querySelector('.scope'), send = b.querySelector('.send'); if (!ta || !sc || !send) return;
     const run = xrAskRun(); b.classList.toggle('making', !!run);
     if (run) { const made = CV.page ? (PV.planned || []).length : BD.model.filter((n) => n.state === 'making' && (n.tid === run.tid || CV.drafts?.get(n.cls)?.thread === run.tid) && !n.pending).length; const from = bdNode(run.from)?.name || BD.model[0]?.name || 'it';
       const kind = CV.page ? 'variant' : CV.b?.made && !bdNode(run.from)?.parent ? 'direction' : 'variant';
@@ -2372,7 +2373,7 @@
     if (XB.np) { at.classList.add('chips'); at.innerHTML = files.map((f) => `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}${f.parts > 1 ? ` · ${f.parts} parts` : ''}${fileAsChip(f.id, 'newpage')}</span>`).join('') + (npTallSay(files) ? `<span class="tall">${esc(npTallSay(files))}</span>` : ''); fileAsBind(at, 'newpage', () => xrAskBarScope()); }
     else at.textContent = files.map((f) => f.label).join(', '); }
   function xrAskBarClose() { XR.bar?.remove(); XR.bar = null; XB.np = null; $('.ask')?.classList.remove('on'); }
-  function xrAskBar(o = {}) { if (forwardedOut) return; if (XR.bar && o.newPage) xrAskBarClose(); /* (asked for a new page: the composer opens for it) */ if (XR.bar) { if (o.placeholder) { XR.bar.querySelector('textarea')?.setAttribute('placeholder', o.placeholder); XR.bar.querySelector('textarea')?.focus(); return; } return xrAskBarClose(); } xrDismiss();
+  function xrAskBar(o = {}) { if (NEXT) return nxAskFocus(o); if (forwardedOut) return; if (XR.bar && o.newPage) xrAskBarClose(); /* (asked for a new page: the composer opens for it) */ if (XR.bar) { if (o.placeholder) { XR.bar.querySelector('textarea')?.setAttribute('placeholder', o.placeholder); XR.bar.querySelector('textarea')?.focus(); return; } return xrAskBarClose(); } xrDismiss();
     const b = document.createElement('div'); b.className = 'xaskbar'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Ask');
     // (a new page: its words, its files, each content or evidence, and its path, here in the composer; made on the page's board)
     if (o.newPage) XB.np = { path: o.newPage.path || `${npBase()}/new-page`, edited: !!o.newPage.path };
@@ -2400,7 +2401,7 @@
     ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') return xrAskBarClose(); if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; e.preventDefault(); if (XR.q && askTyped(ta.value)) { ta.value = ''; grow(); return; } go(); });
     xl.append(b); XR.bar = b; $('.ask')?.classList.add('on'); grow(); track('ask-bar', {}); if (!xrAskRun()) ta.focus({ preventScroll: true }); }
   // the request as today: a comment on the page (the block in view on its board), its first message the words
-  async function askHere(v, refs, { reach = null, assumed = '' } = {}) { const b = XR.bar; const ta = b?.querySelector('textarea'); const grow = () => { if (ta) { ta.style.height = 'auto'; xrAskBarScope(); xrAskBarPlace(); } };
+  async function askHere(v, refs, { reach = null, assumed = '' } = {}) { if (NEXT) return nxAskHere(v, refs, { reach, assumed }); const b = XR.bar; const ta = b?.querySelector('textarea'); const grow = () => { if (ta) { ta.style.height = 'auto'; xrAskBarScope(); xrAskBarPlace(); } };
       track('ask-bar', { sent: true }); const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null;
       // whatever stops the request before it is under way, the words are never lost: in the bar, with what went wrong, or in the card's box
       try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1]; if (t) { if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach; await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
@@ -2579,7 +2580,7 @@
   // first line and its Show switches, or expanded (any number at once). Cards are persistent nodes, so typing, scrolling and transitions
   // survive re-renders. The marks layer (pinNodes) holds the highlight of the elements commented on.
   const pinNodes = new Map(); const cardNodes = new Map(); const nowMs = () => performance.now();
-  function render() { if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
+  function render() { if (NEXT) nxAskTick(); if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
     paintDock(); const dk = dockId();
     if (!show || !(S.comments || S.select)) { if (S.edit) edClose(); pinsL.innerHTML = ''; pinNodes.clear(); cardsL.innerHTML = ''; for (const id of [...cardNodes.keys()]) if (id !== dk) cardNodes.delete(id); ui.classList.remove('focus'); return; }
     const seen = new Set(); const shown = new Set(); let due = 0; const order = [];
@@ -2736,7 +2737,7 @@
   const fsugInner = (g) => (g.state === 'wait' ? '<span class="dots"><i></i><i></i><i></i></span>' : g.list.map((x) => `<button type="button">${esc(x)}</button>`).join(''));
   const fsugHtml = (t) => (fsugOn(t) && t._sug && t._sug.state !== 'none' ? `<div class="fsug${t._sug.state === 'wait' ? ' wait' : ''}">${fsugInner(t._sug)}</div>` : '');
   function fsugPaint(t) { const c = cardNodes.get(t.id)?.el; const box = c?.querySelector('.fsug'); if (!box) return; const g = t._sug; if (!g || g.state !== 'ok' || !fsugOn(t) || c.querySelector('.reply textarea')?.value.trim()) { box.remove(); return; } box.classList.remove('wait'); box.innerHTML = fsugInner(g); }
-  function fsugLoad(t) { if (t._sug || !fsugOn(t) || !S.page) return; const el = targetOf(t); if (!el || ours(el)) return; const g = t._sug = { state: 'wait', list: [] }; const html = (el.outerHTML.length > 6000 ? compactHtml(el) : el.outerHTML).slice(0, 6000);
+  function fsugLoad(t) { if (NEXT) return; if (t._sug || !fsugOn(t) || !S.page) return; const el = targetOf(t); if (!el || ours(el)) return; const g = t._sug = { state: 'wait', list: [] }; const html = (el.outerHTML.length > 6000 ? compactHtml(el) : el.outerHTML).slice(0, 6000);
     const end = () => { if (forwardedOut) return; if (g.state === 'wait') g.state = 'none'; fsugPaint(t); }; setTimeout(end, 9000);
     api('suggest', { part: partName(el).text, html }).then((r) => { if (forwardedOut || g.state !== 'wait') return; g.list = (Array.isArray(r?.suggest) ? r.suggest : []).filter((x) => typeof x === 'string').slice(0, 3); g.state = g.list.length ? 'ok' : 'none'; fsugPaint(t); }, end); }
   const showTgl = (attr, on, label = 'Show') => `<button class="sh" ${attr} title="${on ? 'On the page: switch off to hide it' : 'Off the page: switch on to show it'}"><span class="lb">${esc(label)}</span><span class="tgl${on ? ' on' : ''}"><i></i></span></button>`;
@@ -6422,7 +6423,7 @@ ${FD_CSS}
     if (!CV.page && !CV.system && !BD.styled) { BD.styled = true; pvUnstyled(document, 1500).then(async (miss) => { window.__slStyled?.('board', miss, pvUnstyledWhy(miss)); if (!miss.length || forwardedOut) return;
       console.warn(`[stardust live] this page: ${pvUnstyledWhy(miss)}, asked for again`); await pause(1500); await pvRestyle(document, miss); if (CV.on) cvLayout(); }).catch(() => {}); } }
   // ---------- the pointer: a node selects and drags (by its card, or by its label while Select picks parts); the board pans; ⌘/pinch zooms ----------
-  function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar) xrAskBarScope(); if (CV.page && BD.sel) pvRunOf(bdNode(BD.sel)); }
+  function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar || NEXT) xrAskBarScope(); if (CV.page && BD.sel) pvRunOf(bdNode(BD.sel)); }
   function bdWire() { const st = CV.stage; if (!st || st.dataset.wired) return; st.dataset.wired = '1';
     st.addEventListener('pointerdown', (e) => { if (e.button !== 0 || forwardedOut) return; const el = e.target.closest?.('.sl-bd-node'); const onLabel = !!e.target.closest?.('.sl-bd-lbl');
       if (e.target.closest?.('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
@@ -6594,7 +6595,7 @@ ${FD_CSS}
     if (k === 'stop') { bdStop(bdRunOf(n)); return; }
     if (CV.page && n.page) { const done = pgAct(k, b, n); if (done !== undefined) return done; }
     if (k === 'ask') { if (!XR.bar) xrAskBar(); else { xrAskBarScope(); XR.bar.querySelector('textarea:not([readonly])')?.focus(); } return; }
-    if (k === 'ask:menu') return bdMenu(b, `<button type="button" data-m="change">${bdSvg('ask')}Change it</button>${CV.page || CV.system ? `<button type="button" data-m="variants">${bdSvg('look')}Make variants of it</button>` : `<button type="button" data-m="variant">${bdSvg('look')}A new variant<small>a look layered on the block</small></button><button type="button" data-m="direction">${bdSvg('direction')}A new direction<small>the block itself rewritten</small></button><button type="button" data-m="spin">${bdSvg('block')}Spin off a new block<small>a copy under a new name</small></button>`}<button type="button" data-m="block">${bdSvg('plus')}A new block</button>`, (m) => { bdMenuClose();
+    if (k === 'ask:menu') return bdMenu(b, `<button type="button" data-m="change">${bdSvg('ask')}Change it</button>${CV.page || CV.system ? `<button type="button" data-m="variants">${bdSvg('look')}Make variants of it</button>` : `<button type="button" data-m="variant">${bdSvg('look')}A new variant<small>a look layered on the block</small></button><button type="button" data-m="direction">${bdSvg('direction')}A new direction<small>the block itself rewritten</small></button><button type="button" data-m="spin">${bdSvg('block')}Spin off a new block<small>a copy under a new name</small></button>`}<button type="button" data-m="block">${bdSvg('plus')}A new block</button>`, (m) => { bdMenuClose(); if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });
       if (m === 'block') { location.href = cvNavNew(); return; } if (!XR.bar) xrAskBar(); const inp = XR.bar?.querySelector('textarea'); const say = { variants: `Make 3 variants of ${n.name}: `, variant: `A new variant of ${n.name}: `, direction: `A new direction for ${n.name}: `, spin: `Spin ${n.name} off into a new block called ` }[m]; if (inp && !inp.readOnly && say) { inp.value = say; inp.dispatchEvent(new Event('input')); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } });
     if (k === 'view' || k === 'view:menu') { const cur = bdDev(n.id); const w = n.page ? pvW('desktop') : cvW();
       return bdMenu(b, `<button type="button" data-m="desktop"${cur === 'desktop' ? ' class="on"' : ''}>${bdSvg('desktop')}Desktop<small>${w} px wide</small></button><button type="button" data-m="phone"${cur === 'phone' ? ' class="on"' : ''}>${bdSvg('phone')}Phone<small>${BD_PHONE} px wide</small></button>`, (m) => { bdMenuClose(); bdView(n, m); }); }
@@ -7318,6 +7319,78 @@ ${FD_CSS}
     :host([data-ui="next"]) .gal .gt:focus-visible img,:host([data-ui="next"]) .gal .gt:focus-visible .gi{box-shadow:0 0 0 2px var(--nx-focus)}
     :host([data-ui="next"]) .bar button:focus-visible,:host([data-ui="next"]) .menu button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
     :host([data-ui="next"]) .bar .x:focus-visible{outline-offset:-3px}
+    /* ---- step 1: the one ask (the section "next: the one ask") ---- */
+    /* no longer drawn: the toolbar's Ask tool, the menu's New page, the composer of a card in the column, the first-use sentence */
+    :host([data-ui="next"]) .bar .ask{display:none}
+    :host([data-ui="next"]) .menu [data-a="newpage"]{display:none}
+    :host([data-ui="next"]) .cards>.card .reply{display:none}
+    :host([data-ui="next"]) .first .coach{display:none}
+    /* (the tool names of the first-use line stand where the ask is: not drawn either; step 3's first-time card takes the line's place) */
+    :host([data-ui="next"]) .first b{display:none}
+    /* the piece: at a part and above the toolbar a surface of its own; in a card the card's last section, with no ground of its own.
+       (.nx-ask-gone is the piece fading out above the toolbar: drawn the same, and no longer an ask) */
+    :host([data-ui="next"]) :is(.nx-ask,.nx-ask-gone){position:relative;box-sizing:border-box;display:flex;flex-direction:column;color:var(--nx-ink);font:400 14px/21px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left;pointer-events:auto}
+    :host([data-ui="next"]) .xr>:is(.nx-ask,.nx-ask-gone){position:fixed;z-index:1;width:min(380px,calc(100vw - 16px));padding:5px;border-radius:15px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);zoom:var(--uz,1)}
+    :host([data-ui="next"]) .xr>:is(.nx-ask,.nx-ask-gone)[data-at="bar"]{width:min(460px,calc(100vw - 16px))}
+    :host([data-ui="next"]) .xr>:is(.nx-ask,.nx-ask-gone)[data-at="bar"].nx-wide{width:min(620px,calc(100vw - 16px))}
+    :host([data-ui="next"]) .card>.nx-ask{flex:none;padding:5px 6px;border-top:1px solid var(--nx-line)}
+    :host([data-ui="next"]) .card.min>.nx-ask{display:none}
+    /* one row of 34 px that grows with the words: attach, the add-ons' tools, the words, the reach, send */
+    :host([data-ui="next"]) .nx-ask-row{display:flex;align-items:flex-end;gap:2px;min-height:34px}
+    :host([data-ui="next"]) .nx-ask-in{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;padding:0 4px}
+    :host([data-ui="next"]) .nx-ask-tools,:host([data-ui="next"]) .nx-ask-reach,:host([data-ui="next"]) .nx-ask-files{display:contents}
+    :host([data-ui="next"]) .nx-ask-in textarea{all:unset;display:block;box-sizing:border-box;flex:1 1 120px;width:auto;min-width:0;min-height:34px;max-height:160px;overflow-y:auto;padding:6px 2px 7px;font:inherit;color:var(--nx-ink);caret-color:var(--nx-ink);white-space:pre-wrap;overflow-wrap:break-word;cursor:text}
+    :host([data-ui="next"]) .nx-ask-in textarea::placeholder{color:var(--nx-ink-3);opacity:1}
+    :host([data-ui="next"]) .nx-ask-in textarea:disabled{opacity:.6}
+    :host([data-ui="next"]) .nx-ask-in textarea[readonly]{color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-ask-row .nx-ic{all:unset;box-sizing:border-box;position:relative;flex:none;width:30px;height:30px;margin:2px 0;border-radius:9px;display:grid;place-items:center;cursor:pointer;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-ask-row .nx-ic:hover,:host([data-ui="next"]) .nx-ask-row .nx-ic.on{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-ask-row .nx-ic svg{width:18px;height:18px}
+    :host([data-ui="next"]) .nx-ask-row .nx-send{all:unset;box-sizing:border-box;position:relative;flex:none;width:28px;height:28px;margin:3px 1px 3px 4px;border-radius:50%;display:grid;place-items:center;cursor:pointer;background:var(--nx-fill);color:var(--nx-fill-ink)}
+    :host([data-ui="next"]) .nx-ask-row .nx-send svg{width:16px;height:16px}
+    :host([data-ui="next"]) .nx-ask-row .nx-send:not(:disabled):hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    :host([data-ui="next"]) .nx-ask-row .nx-send:disabled{background:var(--nx-box);color:var(--nx-ink-3);cursor:default}
+    :host([data-ui="next"]) .nx-ask :focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    :host([data-ui="next"]) .nx-ask-in textarea:focus-visible{outline:none}
+    /* the row above: what the words are about, when the place does not say it (a second part): soft amber ground, amber text, × */
+    :host([data-ui="next"]) .nx-ask-labs{display:flex;flex-wrap:wrap;gap:4px 6px;padding:4px 5px 5px}
+    :host([data-ui="next"]) .nx-ask-lab{display:inline-flex;align-items:center;gap:3px;max-width:100%;height:20px;box-sizing:border-box;padding:0 2px 0 7px;border-radius:6px;background:var(--nx-signal-soft);color:var(--nx-signal-edge);font:600 12px/20px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap}
+    :host([data-ui="next"]) .nx-ask-lab b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+    /* what is attached: a plain label each, a clip and the file's name, × to take it off */
+    :host([data-ui="next"]) .nx-ask-file{display:inline-flex;align-items:center;gap:4px;max-width:190px;height:21px;margin:6px 0 7px;color:var(--nx-ink-2);font-size:13px;white-space:nowrap}
+    :host([data-ui="next"]) .nx-ask-file>svg{flex:none;width:13px;height:13px}
+    :host([data-ui="next"]) .nx-ask-file b{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-ask-file.pending{opacity:.6}
+    :host([data-ui="next"]) :is(.nx-ask-lab,.nx-ask-file) button{all:unset;flex:none;width:16px;height:16px;border-radius:4px;display:grid;place-items:center;cursor:pointer;color:inherit;opacity:.75}
+    :host([data-ui="next"]) :is(.nx-ask-lab,.nx-ask-file) button:hover{background:var(--nx-hover);opacity:1}
+    /* one sentence under the words (a request that did not go, a file that cannot be taken) */
+    :host([data-ui="next"]) .nx-ask-note{display:flex;align-items:flex-start;gap:6px;margin:0;padding:2px 9px 6px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-ask-note svg{flex:none;width:14px;height:14px;margin-top:2px}
+    /* a list of the ask (under attach, the reach): drawn inside the piece, over the row (under it at a part) */
+    :host([data-ui="next"]) .nx-ask-menu{position:absolute;z-index:2;left:0;bottom:calc(100% + 8px);width:240px;box-sizing:border-box;padding:6px;border-radius:11px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-ask[data-at="part"] .nx-ask-menu{bottom:auto;top:calc(100% + 8px)}
+    :host([data-ui="next"]) :is(.nx-ask-labs,.nx-ask-note,.nx-ask-menu)[hidden]{display:none}
+    /* the names of its icon buttons: the white label of today's tooltips, above the control */
+    :host([data-ui="next"]) .nx-ask [data-tip]::after{content:attr(data-tip);position:absolute;z-index:30;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:6px;background:var(--sl-tip);color:var(--sl-tip-fg);box-shadow:0 0 0 1px var(--sl-tip-edge);font:500 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .08s linear}
+    :host([data-ui="next"]) .nx-ask [data-tip]::before{content:none}
+    :host([data-ui="next"]) .nx-ask [data-key]::after{content:attr(data-tip) "\\2003" attr(data-key)}
+    :host([data-ui="next"]) .nx-ask :is([data-tip]:hover,[data-tip]:focus-visible)::after{opacity:1;transition-delay:.35s}
+    :host([data-ui="next"]) .nx-ask .nx-send[data-tip]::after{left:auto;right:-4px;transform:none}
+    :host([data-ui="next"]) .nx-ask .nx-at[data-tip]::after{left:-4px;transform:none}
+    /* above the toolbar it leaves in 220 ms and comes in 240 ms (12 px down, to 98%); never under reduced motion; nothing travels */
+    @keyframes nx-ask-in{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+    @keyframes nx-ask-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(12px) scale(.98)}}
+    :host([data-ui="next"]) .nx-ask.nx-in{animation:nx-ask-in .24s cubic-bezier(.2,.7,.2,1) both}
+    :host([data-ui="next"]) .nx-ask-gone{animation:nx-ask-out .22s ease-in both;pointer-events:none}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-ask.nx-in,:host([data-ui="next"]) .nx-ask-gone{animation:none}}
+    /* the pointed path (nxPathPlace puts it over the outline's top left): 26 px high, the step that would be chosen filled, ↑ ↓ after it */
+    :host([data-ui="next"]) .xchip.ghost{min-height:26px;padding:0 8px 0 3px;gap:0;justify-content:center;border:0;border-radius:8px;background:var(--nx-ground);box-shadow:var(--nx-shadow);backdrop-filter:none;-webkit-backdrop-filter:none;font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .xchip.ghost .xseg:is(.k-site,.k-block,.k-section,.k-element):last-of-type{height:20px;padding:0 7px;border-radius:5px;background:var(--nx-signal);color:var(--nx-signal-ink);font-weight:600}
+    :host([data-ui="next"]) .xchip.ghost .xcrumbs::after{content:"\\2191\\00a0\\2193";margin-left:7px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .xchip.ghost .xseg{height:20px;padding:0 5px}
+    :host([data-ui="next"]) .xchip.ghost .xopen{display:none}
+    /* a part added with shift keeps a solid outline with its name; the tooltip under the pointer while shift is held over another part */
+    :host([data-ui="next"]) .nx-tip{position:fixed;z-index:3;padding:5px 9px;border-radius:6px;background:var(--sl-tip);color:var(--sl-tip-fg);box-shadow:0 0 0 1px var(--sl-tip-edge);font:500 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;pointer-events:none;zoom:var(--uz,1)}
   `;
   if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
   // A board's own bars are drawn in the page's document, where the shadow root's properties do not reach: NX_PAGE_CSS goes into the page's
@@ -7364,6 +7437,221 @@ ${FD_CSS}
     html.sl-nx .sl-pg-panel textarea,html.sl-nx .sl-pg-panel label.sk-f input,html.sl-nx .sl-bd-menu input,html.sl-nx .sl-cv-nav input{caret-color:#fff}
   `;
 
+  /* ---------- next: the one ask ---------- */
+  // Step 1 (docs/NEXT.md). One line to type in, and one at a time. It is one piece in three places: at the part that was clicked (held in
+  // XR.card, where today's ask card is held, so that what closes that card closes it: Escape, a press elsewhere in Stardust, Select going
+  // off), in the open card of today's column (in place of its composer, which stays in the card, not drawn, and is kept in step: what is
+  // typed in the ask is written through to it, and read from it), and above the toolbar when neither is there. Where the line is says
+  // what the words are about: this part, this card's part, or nothing yet. nxAskWhere says the place; nxAskSync makes the screen agree
+  // and never calls render; nxAskTick queues one sync after the work in hand (render, xrDismiss and xrAskBarScope each ask for one).
+  // What is attached before a comment exists stays keyed as today: XC at a part, XB above the toolbar. Above the toolbar the piece
+  // leaves and comes back with a short fade; nothing travels between the three places. Today's functions hand over by the seams that
+  // name NEXT: xrAskBar, xrAskBarScope, xrPin, xrLevel, xrDismiss, xrHover, onClick, askHere, fsugLoad, inTuner, the board's Ask menu,
+  // bdSelect, render.
+  // The state: el the piece on screen, at its place ('part' | 'panel' | 'bar' | null), key the place with its comment, typed the words
+  // kept for the two places that have no card to keep them, parts the parts added with shift (each { el, label, box }), reach the
+  // reach chosen at a part before a comment exists, form the form the ask is in (the new page's), note the one sentence under the words
+  NX.ask = { el: null, at: null, key: '', typed: { bar: '', part: '' }, parts: [], reach: null, form: null, note: null, ph: '', it: null, over: null, gone: null, queued: false, focus: '', busy: false, shown: false, ticks: 0, syncs: 0, draws: 0 };
+  const NX_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.markdown,.csv,.json,.css,.html,.htm,.svg,.xml,.yaml,.yml';
+  const nxCalm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  // the comment whose card is open in the column (cards are drawn only while Select or Comments is on; a docked card keeps its own composer)
+  const nxAskOpen = () => { if (!(S.comments || S.select) || !S.open || !S.exp.has(S.open)) return null; const t = S.threads.find((x) => x.id === S.open); const c = t && !isDock(t) ? cardNodes.get(t.id)?.el : null; return c && c.isConnected && c.parentNode === cardsL && !c.classList.contains('min') ? t : null; };
+  // where the ask is: nowhere when Stardust is hidden, its toolbar is off or the window is a wall's tile; at the part when a part is
+  // chosen; in the open card; nowhere while a menu, the references or a start card is docked on the toolbar; else above the toolbar
+  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if (S.menu || S.gal || $('.startwrap > *')) return null; return 'bar'; }
+  // what is attached to a holder (a comment, XC, XB): files and references, in the order they were attached
+  const nxAskHolder = (at, t) => (at === 'part' ? XC : at === 'panel' ? t : XB);
+  const nxAskRefs = (h) => (S.attach[h?.id] || []).map((id) => S.board.find((r) => r.id === id) || S.incoming[id] || S.files?.[id]).filter(Boolean);
+  // the grey words, by the place and what the ask is about
+  function nxAskWords(at, t) { const ids = S.attach[nxAskHolder(at, t)?.id] || [];
+    if (XR.q) return 'Say it in your own words…';
+    if (ids.some((id) => !S.files?.[id])) return 'What to infuse? Or just send'; if (ids.length) return 'What to do with it? Or just send';
+    if (at === 'part') return 'Describe a change…';
+    if (at === 'panel') { let el = null; try { el = targetOf(t); } catch {} const more = t.entries.some((e) => e.proposal) ? 'another change' : 'a change'; const n = t.selectors?.length || 1;
+      if (n === 2) return `Ask for ${more} to both…`; if (n > 2) return `Ask for ${more} to these parts…`;
+      if (el && (el === document.body || el === document.documentElement || el.localName === 'main')) return `Ask for ${more} to this page…`;
+      if (el && (/^(img|picture)$/.test(el.localName) || (!el.textContent.trim() && el.querySelectorAll('img').length === 1))) return `Ask for ${more} to the picture…`;
+      return `Ask for ${more} to ${el && !ours(el) ? xrName(el, blockOf(el)) : String(crumbsOf(t).at(-1)).split(/\s+[“"]/)[0]}…`; }
+    if (NX.ask.ph) return NX.ask.ph;
+    if (CV.on) { if (CV.fresh && !CV.b) return 'Say what the new block is for, what it shows, how it behaves…'; const n = BD.sel ? bdNode(BD.sel) : null;
+      if (!n) return 'Ask Stardust, or pick a frame'; if (n.kind === 'variant' || n.kind === 'newpage') return 'Ask for a change to the draft…'; if (n.kind === 'look') return 'Ask for a change to this look…';
+      return CV.system ? 'Ask for a change to this design…' : `Ask for a change to ${n.name}…`; }
+    return S.select ? 'Ask Stardust, or point at a part' : 'Ask Stardust'; }
+  // The piece for one place: a row above (the labels of what the words are about), the words, and on the same row attach, the add-ons'
+  // tools, the reach and send. Its lists (under attach, the reach) are drawn inside it, so a press on them is a press on the ask.
+  // ctx.t is the comment of a card. It is drawn again by its own draw(), which writes only what changed
+  function nxAskEl(at, ctx = {}) { const el = document.createElement('div'); el.className = 'nx-ask'; el.dataset.at = at; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Ask Stardust');
+    el.innerHTML = `<div class="nx-ask-labs" hidden></div><div class="nx-ask-row"><button type="button" class="nx-ic nx-at" aria-label="Attach files" data-tip="Attach files">${bdSvg('plus')}</button><span class="nx-ask-tools"></span><div class="nx-ask-in"><span class="nx-ask-files"></span><textarea rows="1" spellcheck="true"></textarea></div><span class="nx-ask-reach"></span><button type="button" class="nx-send" aria-label="Send" disabled>${bdSvg('send')}</button></div><p class="nx-ask-note" hidden></p><div class="nx-ask-menu" hidden></div><input type="file" class="nx-file" multiple accept="${NX_ACCEPT}" hidden>`;
+    const ta = el.querySelector('textarea'), send = el.querySelector('.nx-send'), file = el.querySelector('.nx-file'), labs = el.querySelector('.nx-ask-labs'), files = el.querySelector('.nx-ask-files'), note = el.querySelector('.nx-ask-note');
+    const t = ctx.t || null; const holder = nxAskHolder(at, t); const was = { labs: '', files: '', note: '' };
+    // the card's own field (the composer that is not drawn): the ask is kept in step with it, both ways
+    const own = () => (t ? cardNodes.get(t.id)?.el.querySelector('.reply textarea') : null);
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, Math.max(34, ta.scrollHeight))}px`; };
+    const draw = () => { const A = NX.ask; const ph = nxAskWords(at, t); if (ta.placeholder !== ph) { ta.placeholder = ph; ta.setAttribute('aria-label', ph.replace(/…$/, '')); }
+      if (at === 'panel') { const o = own(); if (o && o.value !== ta.value) { ta.value = o.value; grow(); } const off = !!S.working[t.id]; if (ta.disabled !== off) ta.disabled = off; }
+      else if (ta.readOnly !== !!A.busy) ta.readOnly = !!A.busy;
+      // the row above: the parts of the request, once a second one was added
+      const ls = at === 'part' && A.parts.length && XR.level ? [{ k: 'main', label: XR.level.label }, ...A.parts.map((p, i) => ({ k: String(i), label: p.label }))] : []; const lsig = ls.map((l) => `${l.k}:${l.label}`).join('|');
+      if (was.labs !== lsig) { was.labs = lsig; labs.hidden = !ls.length; labs.innerHTML = ls.map((l) => `<span class="nx-ask-lab" data-label="${esc(l.label)}"><b>${esc(l.label)}</b><button type="button" data-k="${l.k}" aria-label="Take ${esc(l.label)} off the request">${XI.x}</button></span>`).join('');
+        labs.querySelectorAll('button').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); nxAskDrop(b.dataset.k); }; }); }
+      // what is attached: a plain label each, a clip and the name, × to take it off
+      const refs = nxAskRefs(holder); const fsig = refs.map((r) => `${r.id}${r.pending ? ':p' : ''}`).join('|');
+      if (was.files !== fsig) { was.files = fsig; files.innerHTML = refs.map((r) => `<span class="nx-ask-file${r.pending ? ' pending' : ''}" data-id="${esc(r.id)}" data-name="${esc(r.label)}">${I.clip}<b>${esc(r.label)}</b><button type="button" aria-label="Take ${esc(r.label)} off">${XI.x}</button></span>`).join(''); el.classList.toggle('nx-wide', refs.length > 0);
+        files.querySelectorAll('.nx-ask-file').forEach((f) => { f.querySelector('button').onclick = (e) => { e.stopPropagation(); S.attach[holder.id] = (S.attach[holder.id] || []).filter((x) => x !== f.dataset.id); if (at === 'panel') render(); else nxAskTick(); ta.focus({ preventScroll: true }); }; }); grow(); }
+      // send: the fill pair when there is something to send, grey when there is none
+      const has = !!(ta.value.trim() || refs.length); const off = !has || !!A.busy || (at === 'panel' && !!S.working[t.id]); if (send.disabled !== off) send.disabled = off;
+      const tip = has ? 'Send' : 'Write a request first'; if (send.dataset.tip !== tip) { send.dataset.tip = tip; if (has) send.dataset.key = '↵'; else delete send.dataset.key; }
+      // one sentence under the words
+      const n = A.note && A.note.key === A.key ? A.note : null; const nsig = n ? `${n.alert ? '!' : ''}${n.text}` : ''; if (was.note !== nsig) { was.note = nsig; note.hidden = !n; note.innerHTML = n ? `${n.alert ? bdSvg('alert') : ''}<span>${esc(n.text)}</span>` : ''; } };
+    const attach = (fs) => attachFiles(holder, fs, 3, () => nxAskTick());
+    ta.addEventListener('input', () => { if (at === 'panel') { const o = own(); if (o && o.value !== ta.value) { o.value = ta.value; cardNodes.get(t.id)?.el._upd?.(); } } else NX.ask.typed[at] = ta.value; grow(); draw(); });
+    // keys do not reach the page; Enter sends, Shift+Enter breaks a line; Escape is the key handler's at a part and in a card (the part
+    // is let go, the card closes), and above the toolbar it takes the cursor out, the words kept
+    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (at === 'bar') { e.preventDefault(); ta.blur(); } return; } if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; e.preventDefault(); nxAskSend(); });
+    ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); attach(fs); } });
+    // (attach: the file chooser at once, as the card's attach does; the list under it, where there is more to offer, is drawn in .nx-ask-menu)
+    el.querySelector('.nx-at').onclick = () => file.click(); file.onchange = () => { attach([...file.files]); file.value = ''; }; send.onclick = () => nxAskSend();
+    // a file dropped on the ask is attached; so is a reference dragged onto the ask of a card, as on its composer
+    el.addEventListener('dragover', (e) => { const ty = [...(e.dataTransfer?.types || [])]; if (ty.includes('Files') || (t && ty.includes('text/x-sl-ref'))) e.preventDefault(); });
+    el.addEventListener('drop', (e) => { const raw = t ? e.dataTransfer.getData('text/x-sl-ref') : ''; let id = raw; try { id = JSON.parse(raw).id; } catch {} const fs = [...(e.dataTransfer?.files || [])]; if (id) { e.preventDefault(); attachToggle(t.id, id, true); } else if (fs.length) { e.preventDefault(); attach(fs); } });
+    el._nx = { at, t, ta, draw, grow, holder }; return el; }
+  // a sync after the work in hand: one, however many ask for it. The cursor is remembered when the ask has it now (render's first
+  // statement asks before a card is built again, and a card built again takes the ask out of the page for a moment)
+  function nxAskTick() { const A = NX.ask; A.ticks += 1; if (A.el?.isConnected && root.activeElement && A.el.contains(root.activeElement)) A.focus = A.key; if (A.queued) return; A.queued = true; queueMicrotask(nxAskSync); }
+  // the piece leaves: above the toolbar with its fade (it is no longer an ask then: its class is nx-ask-gone, it takes no key and no press), else at once
+  function nxAskLeave(el, was) { if (!el) return; nxAskRO.unobserve(el); if (el === XR.card) return xrDismiss();
+    if (was === 'bar' && el.isConnected && S.visible && !forwardedOut && !nxCalm()) { NX.ask.gone?.remove(); NX.ask.gone = el; el.classList.remove('nx-in'); el.classList.replace('nx-ask', 'nx-ask-gone'); el.inert = true; el.setAttribute('aria-hidden', 'true'); setTimeout(() => { el.remove(); if (NX.ask.gone === el) NX.ask.gone = null; }, 220); return; }
+    el.remove(); }
+  // The screen made to agree: one piece, in the place nxAskWhere names, with that place's grey words, labels and send. It never calls render
+  function nxAskSync() { const A = NX.ask; A.queued = false; A.syncs += 1; const at = nxAskWhere(); const t = at === 'panel' ? nxAskOpen() : null; const key = t ? `panel:${t.id}` : at || ''; let el = A.el, fresh = false, moved = false;
+    if (at === 'part') { if (el !== XR.card) { nxAskLeave(el, A.at); el = XR.card; fresh = true; } }
+    else { if (el && (A.key !== key || (at !== 'panel' && !el.isConnected))) { nxAskLeave(el, A.at); el = null; }
+      if (at && !el) { el = nxAskEl(at, { t }); fresh = true; if (at === 'bar') { el._nx.ta.value = A.typed.bar; if (A.shown && !nxCalm()) el.classList.add('nx-in'); xl.append(el); nxAskRO.observe(el); } }
+      // in today's card: its last child, put back after every draw that built the card again
+      if (at === 'panel') { const c = cardNodes.get(t.id).el; if (el.parentNode !== c || c.lastElementChild !== el) { c.append(el); moved = true; } }
+      // what belongs to the ask at a part goes with it: the item that kept it under its part, the parts added, the part under the pointer
+      if (A.it) { XR.track.delete(A.it); A.it = null; } if (A.parts.length) { A.parts.forEach((p) => p.box?.remove()); A.parts = []; } A.reach = null; A.typed.part = ''; nxAskOverOff(); }
+    if (A.note && A.note.key !== key) A.note = null;
+    if (fresh || moved || A.at !== at) A.draws += 1; A.el = el; A.at = at; A.key = key;
+    if (el) { el._nx.draw(); if (fresh || moved) el._nx.grow(); } if (at === 'bar') nxAskPlace();
+    // the cursor: kept across a card that was built again; taken when a card opens for a new request
+    if (el && at === 'panel') { const ta = el._nx.ta; if (!ta.disabled && root.activeElement !== ta && ((A.focus && A.focus === key) || (fresh && t.draft && !t.entries.length))) ta.focus({ preventScroll: true }); }
+    A.focus = ''; A.shown = true; if (!at && (!S.visible || forwardedOut)) A.shown = false; }
+  // above the toolbar: centred over it wherever it was dragged, 12 px above, under it when there is no room (the rule of xrAskBarPlace)
+  function nxAskPlace() { const A = NX.ask; const el = A.el; if (!el || A.at !== 'bar' || !el.isConnected) return; const r = bar.getBoundingClientRect(); if (!r.width) return; const w = el.offsetWidth * UZ, h = el.offsetHeight * UZ;
+    const l = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) / UZ}px`, tp = `${(r.top - h - 12 > 8 ? r.top - h - 12 : Math.min(r.bottom + 12, innerHeight - h - 8)) / UZ}px`; if (el.style.left !== l) el.style.left = l; if (el.style.top !== tp) el.style.top = tp; }
+  // it follows the toolbar when the toolbar is dragged or resized, and its own size as the words grow
+  const nxAskRO = new ResizeObserver(() => nxAskPlace());
+  // one sentence under the words (a request that did not go, files still being read); with no text, none
+  function nxAskNote(text, { alert = false } = {}) { const A = NX.ask; if (!text) { if (A.note) { A.note = null; A.el?._nx?.draw(); } return; } nxAskSync(); A.note = { key: A.key, text: String(text), alert: !!alert }; A.el?._nx?.draw(); }
+  // the words above the toolbar leave the ask (only once the request is under way)
+  function nxAskClear() { const A = NX.ask; A.typed.bar = ''; if (A.at === 'bar' && A.el) { A.el._nx.ta.value = ''; A.el._nx.grow(); A.el._nx.draw(); } }
+  const nxAskDone = () => { if (NX.ask.note?.alert) return; nxAskClear(); delete S.attach[XB.id]; nxAskTick(); };
+  // Sent. At a part: nxAskGo. In a card: what the card's composer sends (the request, what is attached, the strip cleared). Above the
+  // toolbar, in the order of the Ask bar's send: Stop during a board's run; nothing to send; (the new page's form;) else act or ask, then
+  // the question (it sits over the ask, and its number or first words typed in the ask answer it), the act, a run on a page's board, or a
+  // comment on the page. The words leave the ask only when the request is under way
+  async function nxAskSend() { const A = NX.ask; const el = A.el; if (!el?.isConnected || A.busy) return; const at = A.at; const x = el._nx; const ta = x.ta;
+    if (at === 'part') return nxAskGo();
+    if (at === 'panel') { const t = x.t; if (S.working[t.id]) return; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
+      const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (XR.q && v && askTyped(v)) { empty(); x.draw(); return; }
+      nxAskNote(''); empty(); delete S.attach[t.id]; delete S.strip[t.id]; track('nx-ask', { at, sent: true, files: refs.length, form: null }); x.draw(); reply(t, v, refs); return; }
+    const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; }
+    const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])]; if (!v && !refs.length) return;
+    /* (the new page's form is sent from here) */
+    if (XR.q && v && askTyped(v)) { nxAskClear(); return; }
+    // on a page's board: the files under "What you know" still being read are said here, in place of the run's toast
+    if (CV.page && PV.know?.()?.pending) { nxAskNote('The files are still being read.'); return; }
+    nxAskNote(''); A.ph = ''; A.busy = true; x.draw(); track('nx-ask', { at, sent: true, files: refs.length, form: null }); const where = askWhere(), selected = askSelected();
+    try { const decided = v ? await askRoute(v, refs, where, selected) : null; if (forwardedOut) return;
+      if (decided?.ask) { nxAskClear(); xrQuestion(decided.ask, (o) => nxAskAnswer(v, refs, decided.ask, o, where, selected), A.el); return; }
+      if (decided?.act && await xrAct(decided.act, { refs, where, selected })) { nxAskDone(); return; }
+      // on the page's board every request makes variants of what is selected (the page, or a variant): drafts, never the page itself
+      if (CV.page) { const nd = xrAskNode(); nxAskDone(); pvRun({ text: v || 'Make a variant of this page', from: nd?.kind === 'variant' ? nd.id : null, refs }); return; }
+      await nxAskHere(v, refs); }
+    finally { A.busy = false; nxAskTick(); } }
+  // an answer to act or ask's question: askAnswer, with the next question, if there is one, over the ask again
+  async function nxAskAnswer(v, refs, q, o, where, selected) { const r = await askRoute(v, refs, where, selected, { key: q.key, id: o.id }); if (forwardedOut) return;
+    if (r?.ask) { xrQuestion(r.ask, (o2) => nxAskAnswer(v, refs, r.ask, o2, where, selected), NX.ask.el); return; }
+    if (r?.act && await xrAct(r.act, { refs, where, selected })) { nxAskDone(); return; } if (CV.page) { nxAskDone(); pvRun({ text: v, refs }); } else nxAskHere(v, refs); }
+  // askHere with the failure in the ask: the request as a comment on the page (the block in view on its board). Whatever stops it
+  // before it is under way, the words and the files stay in the ask, wherever it is by then (in the comment's card once the comment was
+  // made, else above the toolbar), with what went wrong under them
+  async function nxAskHere(v, refs, { reach = null, assumed = '' } = {}) { const A = NX.ask; const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null, failed = '';
+    try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1];
+      if (t) { if (A.typed.bar.trim() === v) nxAskClear(); if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach; await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
+    catch (er) { console.warn('[stardust live] ask', er); failed = String(er?.message || er).slice(0, 160); track('nx-ask', { at: A.at, failed: failed.slice(0, 120) }); if (!t) { A.typed.bar = v; if (A.at === 'bar' && A.el) A.el._nx.ta.value = v; S.attach[XB.id] = refs; } }
+    if (t && !t.entries?.some((e) => e.author !== 'stardust')) { const box = cardNodes.get(t.id)?.el.querySelector('.reply textarea'); if (box && !box.value) box.value = v; }
+    nxAskSync(); if (failed) nxAskNote(`The request did not go: ${failed}.`, { alert: true }); if (failed || (t && A.at === 'panel' && A.el?._nx.ta.value)) A.el?._nx.ta.focus({ preventScroll: true }); }
+  // The cursor in the ask, wherever it is (⌘K, a frame's Ask tool, the empty new block's board, the usage data's prompt, the menus that
+  // opened the Ask bar): a menu that covers its place closes first, nothing else is closed. o.placeholder: these grey words above the
+  // toolbar until the next send. o.start with a frame's name: the field filled with one of the Ask menu's four starts. o.newPage: the
+  // new page's form
+  function nxAskFocus(o = {}) { if (forwardedOut || !S.visible) return; const A = NX.ask; if (S.menu) closeMenu();
+    /* (o.newPage: the new page's form opens here) */
+    nxAskSync(); const el = A.el; if (!el?.isConnected) return; const ta = el._nx.ta;
+    if (o.placeholder && A.at === 'bar') { A.ph = String(o.placeholder); el._nx.draw(); }
+    const say = o.start && o.name ? { variants: `Make 3 variants of ${o.name}: `, variant: `A new variant of ${o.name}: `, direction: `A new direction for ${o.name}: `, spin: `Spin ${o.name} off into a new block called ` }[o.start] : '';
+    if (say && !ta.readOnly && !ta.disabled) { ta.value = say; ta.dispatchEvent(new Event('input')); }
+    if (ta.disabled) return; ta.focus({ preventScroll: true }); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {} }
+  // The ask at a part, kept 10 px under it with its left edge on the part's, inside the window and clear of the toolbar
+  function nxAskUnder(r) { const el = XR.card; if (!el?._nx || !el.isConnected) return; const w = el.offsetWidth * UZ, h = el.offsetHeight * UZ; const B = bar.getBoundingClientRect();
+    const l = Math.max(8, Math.min(r.left, innerWidth - w - 8)); let tp = Math.max(8, Math.min(r.bottom + 10, innerHeight - h - 8));
+    if (B.width && l < B.right + 8 && l + w > B.left - 8 && tp < B.bottom + 8 && tp + h > B.top - 8) tp = B.top - h - 8 >= 8 ? B.top - h - 8 : Math.min(B.bottom + 8, innerHeight - h - 8);
+    const L = `${l / UZ}px`, T = `${tp / UZ}px`; if (el.style.left !== L) el.style.left = L; if (el.style.top !== T) el.style.top = T; }
+  // A click on a part. A part that is the one part of a comment not resolved: that comment's card opens, and the ask is in it (no second
+  // comment on the same part). Else what xrPin does for the selection (the levels, the click's place, the block dashed), the ask built
+  // for the part and held in XR.card, kept under the part by an item of the loop that follows elements, the deepest level set
+  function nxAskAt(n, x, y) { const has = S.threads.findLast((t) => !isDock(t) && !t.resolved && !(t.selectors?.length > 1) && (() => { try { return targetOf(t) === n; } catch { return false; } })());
+    if (has) { xrDismiss(); S.round.add(has.id); openThread(has); nxAskSync(); if (NX.ask.at === 'panel' && !NX.ask.el._nx.ta.disabled) NX.ask.el._nx.ta.focus({ preventScroll: true }); return; }
+    xrDismiss(); const A = NX.ask; XR.click = { x, y }; XR.levels = xrLevels(n); const b = XR.levels.findLast((l) => l.kind === 'block'); if (b) XR.blockBox = xrBox(b.el, 'dashed');
+    A.parts.forEach((p) => p.box?.remove()); A.parts = []; A.reach = null; A.typed.part = ''; delete S.attach[XC.id];
+    const el = nxAskEl('part'); xl.append(el); XR.card = el; if (A.it) XR.track.delete(A.it); A.it = { node: XR.levels.at(-1).el || n, b: document.createElement('i'), after: (r) => nxAskUnder(r) }; XR.track.add(A.it); xrLoop();
+    track('nx-ask', { at: 'part', level: XR.levels.at(-1)?.kind }); nxAskLevel(XR.levels.at(-1)); setTimeout(() => { if (XR.card === el) el._nx.ta.focus({ preventScroll: true }); }, 0); }
+  // the level asked about: the outline and its chip move to it (xrSelect, whose ↑ ↓ come back here), the ask goes under it, the cursor stays in the ask
+  function nxAskLevel(x) { const A = NX.ask; if (!XR.card?._nx || !x?.el) return; if (!XR.levels.includes(x)) XR.levels = [...XR.levels.filter((l) => l.kind !== 'element'), x]; XR.level = x;
+    const i = A.parts.findIndex((p) => p.el === x.el); if (i >= 0) { A.parts[i].box?.remove(); A.parts.splice(i, 1); } if (A.it) { A.it.node = x.el; xrPlace(A.it); } xrSelect(); nxAskSync(); XR.card?._nx?.ta.focus({ preventScroll: true }); }
+  // sent from a part: a comment on the level's element (as xrGo makes it), and before the reply: the parts added (their selectors, the
+  // label "2 parts"), the reach chosen, what is attached
+  async function nxAskGo() { const A = NX.ask; const ta = XR.card?._nx?.ta; const v = ta?.value.trim(); const refs = [...(S.attach[XC.id] || [])]; const lv = XR.level; if ((!v && !refs.length) || !lv?.el) return; const n = lv.el; const r = n.getBoundingClientRect(); const cl = (k) => Math.max(0, Math.min(1, k));
+    const offset = { x: r.width ? cl((XR.click.x - r.left) / r.width) : 0.5, y: r.height ? cl((XR.click.y - r.top) / r.height) : 0.5 }; const more = A.parts.map((p) => p.el).filter((e) => e.isConnected && e !== n); const reach = A.reach; xrDismiss(); delete S.attach[XC.id];
+    await newThread(n, offset); const t = S.threads[S.threads.length - 1]; if (!t) return;
+    if (more.length) { const sels = [...new Set([t.selector, ...more.map((e) => selectorFor(e))])]; if (sels.length > 1) { t.selectors = sels; t.label = `${sels.length} parts`; } }
+    if (reach) S.reach[t.id] = reach; if (refs.length) S.attach[t.id] = refs; track('nx-ask', { at: 'part', sent: true, files: refs.length, form: null }); if (more.length) render(); await reply(t, v, refs); }
+  // Shift-click while the ask is at a part: the part under the pointer joins the request, or leaves it. False when the ask is not at a
+  // part (the click is then today's: a part added to the open card's comment)
+  const nxAskPart = (el) => (!S.pick?.manual && XR.pointed && el.contains(XR.pointed) && !ours(XR.pointed) ? XR.pointed : el);
+  function nxAskAdd(el) { const A = NX.ask; if (!XR.card?._nx || !XR.level?.el || !el) return false; const n = nxAskPart(el); nxAskOverOff(); if (n === XR.level.el || ours(n)) return true;
+    const i = A.parts.findIndex((p) => p.el === n); if (i >= 0) { A.parts[i].box?.remove(); A.parts.splice(i, 1); } else { const label = xrName(n, blockOf(n)); A.parts.push({ el: n, label, box: xrBox(n, 'nx-added', label) }); }
+    nxAskSync(); XR.card._nx.ta.focus({ preventScroll: true }); return true; }
+  // × on a label of the row above: that part leaves the request; when it is the first, the next one takes its place
+  function nxAskDrop(k) { const A = NX.ask; if (!XR.card?._nx) return; if (k !== 'main') { const p = A.parts[Number(k)]; if (p) { p.box?.remove(); A.parts.splice(Number(k), 1); } nxAskSync(); return; }
+    const p = A.parts.shift(); if (!p) return; p.box?.remove(); XR.levels = xrLevels(p.el); XR.blockBox?.remove(); const b = XR.levels.findLast((l) => l.kind === 'block'); XR.blockBox = b ? xrBox(b.el, 'dashed') : null; nxAskLevel(XR.levels.at(-1)); }
+  // while shift is held over another part, with the ask at a part: that part dashed, and a tooltip that says what the click does
+  function nxAskOverOff() { const o = NX.ask.over; if (!o) return; o.box.remove(); o.tip.remove(); NX.ask.over = null; }
+  function nxAskOver(shift) { const A = NX.ask; const n = shift && XR.card?._nx && hover?.isConnected && !ours(hover) ? nxAskPart(hover) : null; if (!n || n === XR.level?.el) return nxAskOverOff();
+    if (A.over?.el !== n) { nxAskOverOff(); const tip = document.createElement('div'); tip.className = 'nx-tip'; tip.setAttribute('role', 'tooltip'); tip.textContent = A.parts.some((p) => p.el === n) ? 'Shift-click to take it off the request' : 'Shift-click to add it to the request'; xl.append(tip); A.over = { el: n, box: xrBox(n, 'dashed'), tip }; }
+    xrAt(A.over.tip, XR.mx + 12, XR.my + 18, 8); }
+  // The pointed path: over the outline's top left (inside it when there is no room above), in place of following the pointer. Its
+  // content and its keys are today's (xrCrumbs, stepPick)
+  function nxPathPlace(n) { const g = XR.ghost; if (!g) return; const r = n.getBoundingClientRect(); const h = g.getBoundingClientRect().height; xrAt(g, r.left, r.top - h - 4 >= 4 ? r.top - h - 4 : r.top + 4, 8); }
+  if (NEXT) {
+    // for tests: the place, the grey words shown, the labels in the row above, the names of what is attached, the form, and how many
+    // asks are in the shadow root (never more than 1; the piece fading out above the toolbar is none, .nx-ask-gone: fading says it is there). Also
+    // what is typed, send's state, and three counts: the syncs asked for (every draw asks for one), the syncs run, the ones that changed the screen
+    window.__slNext.ask = () => { const A = NX.ask; const live = [...root.querySelectorAll('.nx-ask')]; const el = live.length === 1 ? live[0] : null; const ta = el?.querySelector('textarea');
+      return { at: !el ? null : el.closest('.cards > .card') ? 'panel' : el === XR.card ? 'part' : 'bar', words: ta ? ta.placeholder : '', label: el ? [...el.querySelectorAll('.nx-ask-lab')].map((l) => l.dataset.label) : [], files: el ? [...el.querySelectorAll('.nx-ask-file')].map((f) => f.dataset.name) : [], form: A.form ? 'new-page' : null, n: live.length,
+        text: ta ? ta.value : '', send: !el ? null : el.querySelector('.nx-send').disabled ? 'off' : 'send', fading: !!root.querySelector('.nx-ask-gone'), ticks: A.ticks, syncs: A.syncs, draws: A.draws }; };
+    // what gives the ask its place again without a draw: a menu, the references or a start card coming to the toolbar or leaving it; a
+    // question coming or going (the grey words); the toolbar dragged, resized, hidden; the window resized or zoomed
+    { const mo = new MutationObserver(() => nxAskTick()); for (const q of ['.menuwrap', '.galwrap', '.startwrap']) mo.observe($(q), { childList: true });
+      new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes, ...m.removedNodes].some((x) => x.classList?.contains('xq')))) nxAskTick(); }).observe(xl, { childList: true });
+      new MutationObserver(() => nxAskPlace()).observe(bar, { attributes: true, attributeFilter: ['style', 'class'] }); nxAskRO.observe(bar);
+      addEventListener('resize', () => { nxAskPlace(); nxAskTick(); }); VV?.addEventListener('resize', () => nxAskPlace()); VV?.addEventListener('scroll', () => nxAskPlace()); }
+    // shift held over a second part (after onMove, which names the part under the pointer); the key alone shows and hides it too
+    document.addEventListener('mousemove', (e) => { if (XR.card || NX.ask.over) nxAskOver(e.shiftKey); }, true);
+    for (const ty of ['keydown', 'keyup']) window.addEventListener(ty, (e) => { if (e.key === 'Shift' && (XR.card || NX.ask.over)) nxAskOver(ty === 'keydown'); }, true);
+  }
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
      registers itself with Stardust.use(addon). Set up once the server says which features are on: an add-on whose feature is off stays
