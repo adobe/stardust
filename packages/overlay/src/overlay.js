@@ -4171,7 +4171,7 @@
   const tnOf = (t) => TN[t.id] || (TN[t.id] = { undo: [], redo: [], scrub: null, timers: {}, dirty: new Map(), chain: Promise.resolve() }); // timers: one pending save per entry; dirty: the entries tuned since their last save landed
   const tnKey = (tn) => `${tn.selector}|${tn.property}`;
   const tnEntry = (t) => [...t.entries].reverse().find((e) => e.tuners?.length) || null; // the latest tuner set: where the handles and ⌘Z go
-  const tnOwner = (t, key) => t.entries.find((e) => e.tuners?.some((x) => tnKey(x) === key)) || null;
+  const tnOwner = (t, key, eid) => (NEXT && nxTunerOwner(t, key, eid)) || t.entries.find((e) => e.tuners?.some((x) => tnKey(x) === key)) || null;
   // the proposal a tuner set edits: the entry's own, or the earlier one it was added to (tunes)
   const tnProposal = (t, e) => e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null;
   const tnTuners = (t, pr) => t.entries.filter((e) => e.tuners?.length && tnProposal(t, e) === pr).flatMap((e) => e.tuners); // every set that edits this proposal
@@ -4273,14 +4273,14 @@
   const tnPush = (T, item) => { if (!T.scrub.keys.has(item.key)) { T.scrub.keys.add(item.key); T.scrub.items.push(item); } };
   // a tuner set to a value (clamped to its range, rounded to its step) or bound to a token: part of the running gesture, else a gesture of its own
   function tnSet(t, e, tn, value, token = null) { const T = tnOf(t); const typed = T.scrub?.src === 'type'; const color = tnColor(tn) || tnWords(tn); const v = token || color ? value : typed ? tnRound(value, tn.step) : Math.max(tn.min, Math.min(tn.max, tnRound(value, tn.step))); if (typed && !token && !color) { tn.min = Math.min(tn.min, v); tn.max = Math.max(tn.max, v); } if (v === tn.value && (token || null) === (tn.token || null)) return;
-    const solo = !T.scrub; if (solo) tnScrubOn(t, 'set'); tnPush(T, { key: tnKey(tn), prev: { value: tn.value, token: tn.token || null } }); tn.value = v; if (token) tn.token = token; else delete tn.token; tnApply(t, e); tnRefresh(t); if (solo) tnScrubOff(t); }
+    const solo = !T.scrub; if (solo) tnScrubOn(t, 'set'); tnPush(T, { key: tnKey(tn), prev: { value: tn.value, token: tn.token || null }, ...(NEXT ? { eid: e.id } : {}) }); tn.value = v; if (token) tn.token = token; else delete tn.token; tnApply(t, e); tnRefresh(t); if (solo) tnScrubOff(t); }
   // a continuous gesture (a drag on a label or a handle, a value typed, ↑ ↓ held) is one edit and one undo step: the page follows every frame,
   // the thread and the API hear of it when it ends
   const tnScrubOn = (t, src) => { const T = tnOf(t); if (!T.scrub) T.scrub = { keys: new Set(), items: [], src }; };
   function tnScrubOff(t) { const T = tnOf(t); const sc = T.scrub; if (!sc) return; T.scrub = null; if (!sc.items.length) return; T.undo.push(sc.items); T.redo = []; if (NEXT) nxHandStep(t, sc);
-    for (const it of sc.items) { const e = tnOwner(t, it.key); const tn = e?.tuners.find((x) => tnKey(x) === it.key); if (tn) track('tune', { what: 'used', property: tn.property, from: it.prev.value, to: tn.token || tn.value, src: sc.src }, { thread: t.id, proposal: tnProposal(t, e)?.id }); if (e) tnSched(t, e); }
+    for (const it of sc.items) { const e = tnOwner(t, it.key, it.eid); const tn = e?.tuners.find((x) => tnKey(x) === it.key); if (tn) track('tune', { what: 'used', property: tn.property, from: it.prev.value, to: tn.token || tn.value, src: sc.src }, { thread: t.id, proposal: tnProposal(t, e)?.id }); if (e) tnSched(t, e); }
     render(); tnRefresh(t); }
-  const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur }; });
+  const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key, u.eid); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur, ...(u.eid ? { eid: u.eid } : {}) }; });
   function tnUndo(t) { const T = TN[t.id]; const g = T?.undo.pop(); if (!g) return false; T.redo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
   function tnRedo(t) { const T = TN[t.id]; const g = T?.redo.pop(); if (!g) return false; T.undo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
   const tnSched = (t, e) => { const T = tnOf(t); T.dirty.set(e.id, (T.dirty.get(e.id) || 0) + 1); clearTimeout(T.timers[e.id]); T.timers[e.id] = setTimeout(() => { delete T.timers[e.id]; tnKeep(t, e.id); }, 700); };
@@ -4353,7 +4353,7 @@
   // handles on the thread's part while its latest tuner set is open: a drag adds the matching tuner to that set, at the
   // selection's selector, and applies it as a tuner drag would
   const TN_LABEL = { width: 'Width', height: 'Height', 'padding-top': 'Padding top', 'padding-right': 'Padding right', 'padding-bottom': 'Padding bottom', 'padding-left': 'Padding left' };
-  function tnHandle(t, prop, value) { const e = NEXT ? nxTunerSet(t) : tnEntry(t); if (!e) return; const sel = t.selector; const el = tnEl(sel); let tn = e.tuners.find((x) => x.property === prop && (x.selector === sel || (el && tnEl(x.selector) === el))); // the set's own tuner for this part and property, in whatever selector form
+  function tnHandle(t, prop, value) { const e = NEXT ? nxTunerSetFor(t, prop) : tnEntry(t); if (!e) return; const sel = t.selector; const el = tnEl(sel); let tn = e.tuners.find((x) => x.property === prop && (x.selector === sel || (el && tnEl(x.selector) === el))); // the set's own tuner for this part and property, in whatever selector form
     if (!tn) { tn = { label: TN_LABEL[prop] || prop, selector: sel, property: prop, unit: 'px', min: /padding/.test(prop) ? 0 : 1, max: /padding/.test(prop) ? 400 : 4000, step: 1, why: 'from the handle on the page', value: null, from: null }; if (!tnFill(tn, tnProposal(t, e)?.ops)) return; e.tuners.push(tn); render(); }
     tnSet(t, e, tn, parseFloat(value)); }
   function tnBox() { const t = S.threads.find((x) => x.id === S.open); const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? (NEXT ? nxTunerSet(t) : tnEntry(t)) : null; if (!e) { if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return; } if (S.tnBox?.tid === t.id) return; if (S.tnBox) S.tnBox.on = false;
@@ -4366,7 +4366,7 @@
   function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
   // the set that takes a words or image tuner: the latest set of the thread, or the thread's last Stardust entry made into one
   function tnSetFor(t) { let e = tnEntry(t); if (!e) { e = [...t.entries].reverse().find((x) => x.author === 'stardust'); if (!e) return null; e.tuners = []; } return e; }
-  async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = tnSetFor(t); if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
+  async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t); if (forwardedOut) return; if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
     if (!tn) { tn = { label, selector: sel, property: kind === 'text' ? 'words' : 'image', kind, unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: from, from }; e.tuners.push(tn); }
     tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
   const tnLeafOk = (el) => !!el && el.nodeType === 1 && !ours(el) && [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()) && !el.querySelector('img, picture, video, svg, canvas, iframe, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, section, article, figure');
@@ -4446,7 +4446,7 @@
       return { n: null, lay: () => { const ks = kids(); const bx = ks.map((x) => x.getBoundingClientRect()); let i = 0; const B = R(); if (cols) for (let a = 0; a < bx.length - 1; a += 1) { const L2 = bx[a], Rr = bx[a + 1]; if (Math.abs(L2.top - Rr.top) > 2 || Rr.left < L2.right) continue; const w = Math.max(Rr.left - L2.right, 12); const n = take(i++, 'gx'); tnhPlace(n, L2.right + (Rr.left - L2.right) / 2 - w / 2, Math.min(L2.top, Rr.top), w, Math.max(L2.height, Rr.height)); tnhPill(n, tnhVal(tn)); }
         if (rows) { const tops = [...new Set(bx.map((b) => Math.round(b.top)))].sort((a, b) => a - b); for (let r = 0; r < tops.length - 1; r += 1) { const above = bx.filter((b) => Math.round(b.top) === tops[r]), below = bx.filter((b) => Math.round(b.top) === tops[r + 1]); const ab = Math.max(...above.map((b) => b.bottom)), bt = Math.min(...below.map((b) => b.top)); if (bt < ab) continue; const hh = Math.max(bt - ab, 12); const n = take(i++, 'gy'); tnhPlace(n, B.left, ab + (bt - ab) / 2 - hh / 2, B.width, hh); tnhPill(n, tnhVal(tn)); } }
         for (let j = i; j < pool.length; j += 1) pool[j].style.display = 'none'; for (let j = 0; j < i; j += 1) pool[j].style.display = ''; }, nodes: pool }; }
-    if (kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);
+    if (NEXT && kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);
     if (kind === 'size' || kind === 'track' || kind === 'lead') { const n = add(`chip${kind === 'lead' ? ' ns' : ''}`, `${tn.label} · drag`); n.insertAdjacentText('afterbegin', kind === 'size' ? 'Aa' : kind === 'track' ? 'A↔A' : '↕'); const per = kind === 'lead' ? 0.005 : kind === 'track' ? 0.1 : 1; tnhGrab(n, t, tn, (dx, dy, k, s) => set(s + (kind === 'lead' ? dy : dx) * per * k));
       if (kind === 'track') n.classList.add('wide'); const withSize = () => kind === 'track' && tnhCur(t, e).tuners.some((x) => x.property === 'font-size' && !x.off && tnIs(el, x.selector)); const put = (x, y) => Object.assign(n.style, { left: `${x}px`, top: `${y}px`, height: '24px', width: kind === 'track' ? '' : '24px' });
       return { n, lay: () => { const ls = tnhLines(el); const B = R(); const F = ls[0] || B, last = ls[ls.length - 1] || B; if (kind === 'lead') { put(Math.max(2, F.left - 32), F.top + (F.bottom - F.top) / 2 - 12); tnhPill(n, tnhVal(tn)); return; }
@@ -4471,7 +4471,7 @@
   function tnhSync() { const t = S.threads.find((x) => x.id === S.open); const last = t ? tnEntry(t)?.id || '' : ''; if (last !== TNH.last) { TNH.last = last; TNH.eid = ''; } const e = t && !S.edit && !S.cmp && S.exp.has(t.id) && !TOUCH() && !bdOn(targetOf(t)) ? tnhEntry(t) : null; const key = e ? `${t.id}|${e.id}|${e.tuners.map((x) => `${tnKey(x)}:${x.off ? 'o' : ''}`).join()}` : '';
     if (key === TNH.key) return; TNH.key = key; TNH.layer?.remove(); TNH.layer = null; TNH.items = []; if (!e) return;
     const L = edH('div', { class: 'tnh' }); $('.pins').appendChild(L); TNH.layer = L; L.classList.toggle('show', TNH.show); L.classList.toggle('lit', !!(TNH.hov || TNH.foc));
-    for (const tn of e.tuners) { if (tn.off) continue; for (const el of tnEls(tn.selector)) { const kind = tnhKind(tn, el); if (!kind) continue; const it = tnhMake(t, e, tn, el, kind); if (it) { it.el = el; TNH.items.push(it); } } }
+    for (const tn of e.tuners) { if (tn.off || (NEXT && nxTunerShadowed(t, e, tn))) continue; for (const el of tnEls(tn.selector)) { const kind = tnhKind(tn, el); if (!kind) continue; const it = tnhMake(t, e, tn, el, kind); if (it) { it.el = el; TNH.items.push(it); } } }
     if (!TNH.raf) { const tick = () => { TNH.raf = 0; if (!TNH.layer) return; if (TNH.foc && root.activeElement?.closest?.('.tnf')?.dataset.tk !== TNH.foc) tnhHot(TNH.foc, false, 'foc'); for (const it of TNH.items) { const on = it.el.isConnected && tnhVis(it.el); for (const n of [it.n, ...(it.nodes || [])]) if (n) n.style.visibility = on ? '' : 'hidden'; if (on) it.lay(); } TNH.raf = requestAnimationFrame(tick); }; TNH.raf = requestAnimationFrame(tick); } }
   // the handles show while the pointer is over the page (not over our cards and bars), and while one is being dragged
   document.addEventListener('pointermove', (e) => { const over = !e.composedPath().some(ours) || (TNH.layer && e.composedPath().includes(TNH.layer)); if (over !== TNH.show) { TNH.show = over; TNH.layer?.classList.toggle('show', over); } }, true);
@@ -11375,7 +11375,7 @@ ${FD_CSS}
       const by = /^(handle|words$|drop$)/.test(String(sc.src || '')) ? 'page' : 'card';
       const pids = [];
       for (const it of sc.items) {
-        const e = tnOwner(t, it.key);
+        const e = tnOwner(t, it.key, it.eid);
         const tn = e?.tuners.find((x) => tnKey(x) === it.key);
         if (tn) tn.by = by;
         const pr = e ? tnProposal(t, e) : null;
@@ -11790,9 +11790,9 @@ ${FD_CSS}
   // by hand is a line of the card like any other: one value line for each property, from its first value to its last (nxCardValues),
   // one grey sentence that says what was by hand (nxByHand), a picture's line with its two small pictures, the count of the folded
   // card, the tag's words. The set the card shows is the set the handles on the part move (nxTunerSet). The state: placing, a dropped
-  // picture on its way ({ tid } while its card says so, { el, node } while a tag on the picture does); said, the small line a card
-  // was told about a picture that did not arrive ({ tid, text })
-  NX.hand = { placing: null, timer: 0, said: null };
+  // pictures on their way, by picture ({ tid, node, timer }: tid while its card says so, node while a tag on the picture does);
+  // said, the small line a card was told about a picture that did not arrive, by card
+  NX.hand = { placing: new Map(), said: new Map() };
   // The entry that holds a set made by hand: Stardust's, of kind hand (tnThreadFor gives it the kind); one made before this piece
   // is told by its words and by its change, made with no base (kind tuned). Its words are never drawn
   function nxHandHolder(e) {
@@ -11810,23 +11810,75 @@ ${FD_CSS}
     const on = [...changes].reverse().find((e) => nxLit(e.proposal)) || null;
     return { e: on || changes[changes.length - 1] || null, off: !on && changes.length > 0 };
   }
-  // The sets of sliders a card shows: its latest set while that set has no change yet (sliders with no change: the first gesture
-  // makes it), else every set that edits the change the card's answer is about. None while the card shows its part as it was, and
-  // none when that change is off the page: a card is the twin of its part, so what has no row has no handle either
+  // The sets of sliders of a card that are live, oldest first: every set but one whose change is off the page (a set with no
+  // change yet is live: its first gesture makes its change). A card may hold several: a set made by hand and a request's, two
+  // requests'
+  function nxTunerLive(t) {
+    if (!t) return [];
+    const on = (x) => {
+      const pr = tnProposal(t, x);
+      return !pr || nxLit(pr);
+    };
+    return (t.entries || []).filter((x) => x.tuners?.length && on(x));
+  }
+  // Where two live sets hold a slider on one property of one part, the later set's is the one the page follows: the earlier one is
+  // shadowed. It has no row and no handle, and what the hand moved is read from the later one
+  function nxTunerShadowed(t, e, tn) {
+    const live = nxTunerLive(t);
+    const i = live.indexOf(e);
+    if (i < 0) return false;
+    const key = tnKey(tn);
+    return live.slice(i + 1).some((x) => x.tuners.some((y) => tnKey(y) === key));
+  }
+  // The sets of sliders a card shows: its live ones. None while the card shows its part as it was. A card is the twin of its part,
+  // so what has no row has no handle either
   function nxTunerSets(t) {
     if (!t || NX.cmp === t.id) return [];
-    const last = tnEntry(t);
-    if (!last) return [];
-    if (!tnProposal(t, last)) return [last];
-    const C = nxHandChange(t);
-    if (!C.e || C.off) return [];
-    return t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === C.e.proposal);
+    return nxTunerLive(t);
   }
-  // the one set the hand moves on the page (the handles, the selection's box, a handle's new slider): the set of the row last
-  // pointed at in the card, else the last of the card's sets
+  // the one set the handles on the page are for: the set of the row last pointed at in the card, else the last of the card's sets
   function nxTunerSet(t) {
     const sets = nxTunerSets(t);
     return sets.find((x) => x.id === TNH.eid) || sets[sets.length - 1] || null;
+  }
+  // the set a drag on the selection's box moves (a side, a padding): the last of the card's sets that holds that property of the
+  // card's part, else the handles' set, which gains the slider
+  function nxTunerSetFor(t, prop) {
+    const el = tnEl(t.selector);
+    const mine = (x) => x.property === prop && (x.selector === t.selector || (!!el && tnEl(x.selector) === el));
+    return [...nxTunerSets(t)].reverse().find((e) => e.tuners.some(mine)) || nxTunerSet(t);
+  }
+  // The set that owns a slider (today's tnOwner hands over here, and answers as today when this finds none): the set the gesture was
+  // made on (a gesture's items keep its entry) while it still holds the slider, else the last live set that does. Today's answer
+  // is the first set that holds the key, whichever the hand moved: with two sets on one property the gesture was kept on the wrong
+  // one, undone on the wrong one, and lost
+  function nxTunerOwner(t, key, eid) {
+    const holds = (e) => !!e?.tuners?.some((x) => tnKey(x) === key);
+    const made = eid ? t.entries.find((e) => e.id === eid) : null;
+    if (holds(made)) return made;
+    return [...nxTunerLive(t)].reverse().find(holds) || null;
+  }
+  // The set that takes words typed in place or a dropped picture (today's tnSetFor, for the new interface): the live set that
+  // already holds that part's words or picture (typed twice, they are one slider, from the page's own words); else the last live
+  // set; else Stardust's last entry whose change is on the page, made into a set; else a holder entry of its own, added to the
+  // comment. Never a set whose change is off the page: the hand would switch that change on again
+  async function nxHandSetFor(t, el, kind) {
+    const sel = selectorFor(el);
+    const live = [...nxTunerLive(t)].reverse();
+    const has = live.find((e) => e.tuners.some((x) => x.kind === kind && x.selector === sel));
+    if (has) return has;
+    if (live.length) return live[0];
+    const free = [...t.entries].reverse().find((x) => x.author === 'stardust' && !x.tuners?.length && !x.tunes && (nxHandHolder(x) ? !x.proposal || nxLit(x.proposal) : nxLit(x.proposal)));
+    if (free) {
+      free.tuners = [];
+      return free;
+    }
+    const r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] }).catch(() => null);
+    if (forwardedOut || !r?.thread) return null;
+    tnAdopt(t, r.thread);
+    const e = [...t.entries].reverse().find((x) => nxHandHolder(x) && !x.proposal && !x.tuners?.length) || null;
+    if (e) e.tuners = [];
+    return e;
   }
   // a slider that left its start value (or is tied to a token): what the hand moved
   const nxTunerMoved = (tn) => tn.value != null && (tn.value !== tn.from || !!tn.token);
@@ -11884,7 +11936,7 @@ ${FD_CSS}
     const sets = nxTunerSets(t);
     if (!sets.length) return '';
     const box = (e) => {
-      const rows = e.tuners.map((tn, i) => nxTunerRow(t, tn, i)).join('');
+      const rows = e.tuners.map((tn, i) => (nxTunerShadowed(t, e, tn) ? '' : nxTunerRow(t, tn, i))).join('');
       return rows ? `<div class="nx-tnr" data-tne="${esc(e.id)}">${rows}</div>` : '';
     };
     const boxes = sets.map(box).join('');
@@ -12122,13 +12174,25 @@ ${FD_CSS}
   }
 
   /* ---- by hand: the card's lines ---- */
-  // What the hand moved on a card: the sliders of the sets that edit the card's change (the one its answer is about) that left
-  // their start value and that the page takes (whether that change is on the page or off it: off says so). nums the numbers and colours, words the words typed, pics the pictures dropped; n
-  // how many (the count of the folded card); onPage when the hand was on the page for each (a handle, words in place, a drop)
+  // What the hand moved on a card: the sliders of its live sets (every change of the card that is on the page: one made by hand
+  // stays in the card when a request follows it) that left their start value and that the page takes; where the card's change is
+  // off the page, that change's sets too (off says so). A shadowed slider is left out: one line for each property. nums the numbers
+  // and colours, words the words typed, pics the pictures dropped; n how many (the count of the folded card); onPage when the
+  // hand was on the page for each (a handle, words in place, a drop)
   function nxByHand(t) {
     const C = nxHandChange(t);
-    const pr = C.e ? C.e.proposal : null;
-    const all = pr ? t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === pr).flatMap((x) => x.tuners) : [];
+    const live = nxTunerLive(t);
+    const gone = C.off && C.e ? t.entries.filter((x) => x.tuners?.length && tnProposal(t, x) === C.e.proposal && !live.includes(x)) : [];
+    const seen = new Set();
+    const kept = new Set();
+    for (const e of [...gone, ...live].reverse()) {
+      for (const tn of e.tuners) {
+        if (seen.has(tnKey(tn))) continue;
+        seen.add(tnKey(tn));
+        kept.add(tn);
+      }
+    }
+    const all = [...gone, ...live].flatMap((e) => e.tuners.filter((tn) => kept.has(tn)));
     const moved = all.filter((tn) => nxTunerMoved(tn) && !tn.off);
     const nums = moved.filter((tn) => !tnWords(tn));
     const words = moved.filter((tn) => tn.kind === 'text');
@@ -12163,6 +12227,9 @@ ${FD_CSS}
     };
     for (const tn of H.nums) put(nxHandName(tn, H.nums), `${tnFmt(tn.from)}${tn.unit || ''}`, tn.token ? nxTokenName(tn) : `${tnFmt(tn.value)}${tn.unit || ''}`);
     for (const tn of H.words) put('Words', `“${nxHandCut(tnPlainText(tn.from))}”`, `“${nxHandCut(tnPlainText(tn.value))}”`);
+    // (a dropped picture is said in bold where the card has nothing else to say first: nxHandAnswer; under a request's own words it
+    // is a line)
+    if (H.pics.length && e.did && !out.includes('Picture replaced')) out.push('Picture replaced');
     return out;
   }
   // "Size", "Size and weight", "Size, weight and colour"
@@ -12260,38 +12327,39 @@ ${FD_CSS}
     const tgt = t && !t.draft ? targetOf(t) : null;
     return tgt && el && (tgt === el || tgt.contains(el)) ? t : null;
   }
-  // the dropped picture is no longer on its way: its card's work line ends, the tag on the picture goes
-  function nxHandPlaced() {
-    const H = NX.hand;
-    const p = H.placing;
-    clearTimeout(H.timer);
-    H.placing = null;
+  // a dropped picture is no longer on its way: the tag on it goes, and its card's work line ends unless another picture of that
+  // card is still on its way. Each upload has its own state, by its picture
+  function nxHandPlaced(el) {
+    const M = NX.hand.placing;
+    const p = M.get(el) || null;
     if (!p) return null;
+    M.delete(el);
+    clearTimeout(p.timer);
     p.node?.remove();
     const t = p.tid ? S.threads.find((x) => x.id === p.tid) : null;
-    if (t) nxTell(t, { work: '' });
+    const more = [...M.values()].some((x) => x.tid === p.tid);
+    if (t && !more) nxTell(t, { work: '' });
     return p;
   }
-  // the small line a card was told about a picture that did not arrive goes at the next try
-  function nxHandForget() {
-    const H = NX.hand;
-    const was = H.said;
-    H.said = null;
-    if (!was || NX.said[was.tid]?.text !== was.text) return;
-    delete NX.said[was.tid];
+  // the small line a card was told about a picture that did not arrive goes at the next try on that card
+  function nxHandForget(tid) {
+    const said = NX.hand.said;
+    const text = said.get(tid);
+    said.delete(tid);
+    if (!text || NX.said[tid]?.text !== text) return;
+    delete NX.said[tid];
     render();
   }
   // A dropped picture on its way. Its card says so in its work line while it has one (nxTell's line of work: "Placing the
   // picture…"); a picture with no card yet wears a working tag itself. It ends when the picture is placed or was not taken, and by
   // itself after 25 s
   function nxHandPlacing(el, words) {
-    nxHandPlaced();
-    nxHandForget();
-    const H = NX.hand;
+    nxHandPlaced(el);
     const t = nxHandCardOf(el);
+    const p = { tid: t ? t.id : '', node: null, timer: 0 };
     if (t) {
+      nxHandForget(t.id);
       nxTell(t, { work: words });
-      H.placing = { tid: t.id };
     } else if (el && !ours(el)) {
       const node = edH('div', { class: 'nx-marks nx-hand-at' });
       const mark = edH('div', { class: 'nx-mark dashed', html: `<span class="nx-tag"><i class="nx-spin" role="img" aria-label="Working"></i><b>${esc(words)}</b></span>` });
@@ -12300,9 +12368,10 @@ ${FD_CSS}
       Object.assign(mark.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.width + 6}px`, height: `${r.height + 6}px` });
       mark.classList.toggle('in', r.top < 30);
       pinsL.appendChild(node);
-      H.placing = { el, node };
+      p.node = node;
     }
-    H.timer = setTimeout(nxHandPlaced, 25000);
+    p.timer = setTimeout(() => nxHandPlaced(el), 25000);
+    NX.hand.placing.set(el, p);
   }
   // Where the words of a change by hand go in place of today's toast. part: words or a picture that no comment could take, a note at
   // the part. drop: a file that cannot be dropped there, a note at the place of the drop. placing: the picture is on its way
@@ -12311,18 +12380,18 @@ ${FD_CSS}
   // nxNote the pieces' shared one (a toast until its piece lands)
   function nxHandSay(kind, el, words) {
     if (forwardedOut) {
-      nxHandPlaced();
+      for (const k of [...NX.hand.placing.keys()]) nxHandPlaced(k);
       return undefined;
     }
     const at = el && !ours(el) ? el : null;
-    if (kind === 'placing') return nxHandPlacing(at, words);
-    const was = nxHandPlaced();
+    if (kind === 'placing') return nxHandPlacing(el, words);
+    const was = nxHandPlaced(el);
     if (kind === 'placed') return undefined;
     if (kind === 'failed') {
-      const t = (was?.tid && S.threads.find((x) => x.id === was.tid)) || nxHandCardOf(was?.el || at);
-      if (!t) return nxNote(was?.el || at, words);
+      const t = was ? S.threads.find((x) => x.id === was.tid) || null : nxHandCardOf(at);
+      if (!t) return nxNote(at, words);
       nxTell(t, { note: words, lead: 'Not placed' });
-      NX.hand.said = { tid: t.id, text: NX.said[t.id]?.text || '' };
+      NX.hand.said.set(t.id, NX.said[t.id]?.text || '');
       return undefined;
     }
     return nxNote(at, words);
@@ -12333,7 +12402,7 @@ ${FD_CSS}
     if (!t) return [];
     const c = cardNodes.get(t.id)?.el || null;
     const drawn = c ? [...c.querySelectorAll('.nx-tnf')].map((r) => r.dataset.tk) : [];
-    const rows = nxTunerSets(t).flatMap((e) => e.tuners);
+    const rows = nxTunerSets(t).flatMap((e) => e.tuners.filter((tn) => !nxTunerShadowed(t, e, tn)));
     return rows.map((tn) => ({ key: tnKey(tn), label: nxTunerLabel(tn, t), kind: tn.kind || 'number', value: tn.value, from: tn.from, by: tn.by || null, off: !!tn.off, token: tn.token || null, drawn: drawn.includes(tnKey(tn)) }));
   };
 
