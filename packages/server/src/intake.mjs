@@ -22,6 +22,8 @@
 //              assumed and said. Questions and answers are records (records.mjs, action question).
 // The entry points are shortcuts, not gates: where the input came from (scope.where) is where the rules start, never where they stop.
 
+import { moveOf } from './moves.mjs';
+
 export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'tool'];
 export const WHERE = ['page', 'board-page', 'board-block', 'board-system', 'comment'];
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
@@ -113,7 +115,8 @@ const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(
 // does not have], base: the page's path }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
 export const RULES = [
   { id: 'tool', says: 'One of Stardust\'s own tools asked for by name (go on in Figma): that tool, opened on the part or pointed to; never left to the model, which has no such tool.',
-    when: (i, s, c) => !!toolAsked(i.text, c.tools), then: (i, s, c) => { const t = toolAsked(i.text, c.tools); return act('tool', i, s, { tool: t.id, name: t.name }); } },
+    // (asked with no part pointed at, the page sent: the part its words name, found in code, is where the tool opens)
+    when: (i, s, c) => !!toolAsked(i.text, c.tools), then: (i, s, c) => { const t = toolAsked(i.text, c.tools); return act('tool', i, s, { tool: t.id, name: t.name, ...((!s.selected && c.part?.one && partAct(c.part.one)) || {}) }); } },
   { id: 'define', says: 'Asked what to improve, or data brought with no intent: the opportunities its findings show, for the creator to choose from.',
     when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'board-system' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
   { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',
@@ -148,10 +151,28 @@ export const RULES = [
     then: (i, s) => ask('explore', 'Variants of this page to compare, or one change to the page itself?', [{ title: 'Three variants', sub: 'To compare them', act: { output: 'variants', n: 3 } }, { title: 'Change this page', sub: 'One draft', act: { output: 'changed-page' } }]) },
   { id: 'variant', says: 'A change asked of a variant selected on the page\'s board: a variant of it (a changed page is of the page itself).',
     when: (i, s) => s.selected?.kind === 'variant', then: (i, s) => act('variants', i, s, { n: 1, from: s.selected.id }) },
+  { id: 'part', says: 'At full size, nothing selected, and the words name one part of the page (the page was sent): the change is for that part, pointed at; two to four that fit: asked which.',
+    when: (i, s, c) => s.where === 'page' && !s.selected && !!((c.part?.one && partAct(c.part.one)) || c.part?.many?.length >= 2),
+    then: (i, s, c) => (c.part.one ? act('element', i, s, partAct(c.part.one)) : whichPart(c.part)) },
   { id: 'page', says: 'Otherwise a change to the page: one draft of it (a changed page, on the page\'s board).',
     when: () => true, then: (i, s) => act('changed-page', i, s) },
 ];
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+// A part found from the request's words (place.mjs partOf in code, part.mjs locatePart with a small call), as what an act carries: where
+// it is, what it is called, the words that named it, the others that could be meant (for "Not this part?"), and the one move that points
+// at it. A part that cannot be pointed at (no selector the list of moves takes) is no part: null.
+export function partAct(one) { const sels = (Array.isArray(one?.selectors) ? one.selectors : []).filter((x) => typeof x === 'string' && x).slice(0, 12);
+  // (several like pieces are one part: its place is the first of them, as a comment on several parts has it)
+  const mv = moveOf({ move: 'point', selector: sels.length > 1 ? sels[0] : one?.selector }); if (!mv) return null;
+  return { selector: mv.selector, ...(sels.length > 1 ? { selectors: sels } : {}), part: { label: clip(one.label, 80), by: 'words', words: clip(one.words, 120), others: (Array.isArray(one.others) ? one.others : []).slice(0, 3).map((o) => ({ label: clip(o.label, 80), selectors: (o.selectors || [o.selector]).filter(Boolean).slice(0, 12) })) }, moves: [mv] }; }
+// what act or ask answers for a part a model found (rule: 'part'), and for a request whose words name a thing that is not found
+export const foundPart = (input, one) => { const p = partAct(one); return p ? { act: { output: 'element', text: input.text, parts: input.parts, ...p, assumed: [] }, rule: 'part' } : null; };
+export const POINT_SAYS = 'Point at the part, or say where it is.';
+// Several parts fit the words: one question, the candidates lettered (the overlay letters them on the page too); an option that holds
+// the others ("Every title on the page") comes last and has no outline of its own. The answer is run by the overlay, from the option's act.
+export function whichPart(part) { const list = [...part.many, ...(part.all ? [part.all] : [])].slice(0, 4); const other = (c) => ({ label: c.label, selectors: c.selectors || [c.selector] });
+  return ask('which-part', part.says ? `Which ${part.says}?` : 'Which part?', list.map((c, n) => ({ title: clip(c.title || c.label, 80), sub: clip(c.sub, 140), letter: 'ABCD'[n], ...(c.holds ? { holds: true } : {}),
+    act: { output: 'element', ...partAct({ ...c, words: part.words, others: part.many.filter((x) => x !== c).map(other) }) } })).filter((o) => o.act.selector)); }
 // an existing block of the site named ("the cards block", "the discover more block") with words for its every use ("everywhere", "on every
 // page", "wherever it is used", "all of them"): that block. ctx.blocks: the site's block names (its map). A new block is the rule above's
 const BLOCK_REACH = /\beverywhere\b|\b(?:on|across|in) (?:every|each|all(?: the)?) pages?\b|\ball (?:the )?pages\b|\bwherever (?:it(?:'s| is)|they(?:'re| are)) used\b|\b(?:every|each|all(?: the)?) (?:instances?|ones?|of them)\b|\bsite-?wide\b/i;
@@ -179,5 +200,5 @@ function fromOption(o, input, scope, ctx, { rule, key, remembered, question }) {
     return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
   const a = o.act || { output: 'changed-page' }; const said = remembered ? `as you chose before ("${o.title}")` : '';
   const ins = a.intent ? { ...input, text: `${input.text} (The creator chose: ${a.intent}.)`, parts: { ...input.parts, intent: a.intent } } : input;
-  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
+  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}), ...(a.part ? { selector: a.selector, ...(a.selectors ? { selectors: a.selectors } : {}), part: a.part, moves: a.moves } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
 }

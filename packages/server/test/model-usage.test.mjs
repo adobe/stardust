@@ -90,6 +90,17 @@ describe('requests an hour, per person', () => {
     for (let i = 0; i < 5; i += 1) assert.equal((await suggest(ctx, 'ana')).body.suggest.length, 3); assert.equal(llm.seen.length, 5);
     assert.deepEqual((await suggest(ctx, 'ana')).body.suggest, []); assert.equal(llm.seen.length, 5); assert.equal((await suggest(ctx, 'ben')).body.suggest.length, 3);
     assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429, 'helpers do not use up the person\'s own requests'); });
+  // act or ask's small call (part.mjs: a part found from words, where code found none) is a helper's call of the person's: counted with the
+  // helpers, kept under its own kind; over the helpers' limit the model is not called and the person is asked to point
+  test('finding a part from words is counted as a helper call, never as a request of the person\'s hour', async () => {
+    const llm = stub('{"index": 1, "others": [], "why": "the hero"}'); const ctx = ctxOf({ env: { SL_RATE_HOUR: '1' }, llm });
+    const page = { outline: '', index: { blocks: [{ block: 'hero', text: 'An opening', selector: 'main .hero', links: [], media: [], heads: [], ids: [] }], parts: [] } };
+    const locate = (who, text = 'make the price table easier to scan') => as(ctx, who, 'ask/route', { text, where: 'page', page });
+    for (let i = 0; i < 5; i += 1) assert.equal((await locate('ana')).body.act.selector, 'main .hero'); assert.equal(llm.seen.length, 5);
+    const rows = await calls(ctx); assert.equal(rows.length, 5); assert.deepEqual([...new Set(rows.map((r) => [r.route, r.task, r.kind].join(' · ')))], ['ask/route · stardust.locate · locate']);
+    assert.deepEqual((await locate('ana')).body, { point: { says: 'Point at the part, or say where it is.' }, rule: 'part' }, 'over the helpers\' limit: asked to point, no call'); assert.equal(llm.seen.length, 5);
+    assert.equal((await locate('ana', 'make the hero calmer')).body.rule, 'part', 'what code finds is never refused'); assert.equal((await locate('ben')).body.act.selector, 'main .hero');
+    assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429, 'it did not use up the person\'s own requests'); });
   test('nobody signed in (a server for its own computer) is not limited; the limit can be turned off', async () => {
     const ctx = ctxOf({ env: { SL_RATE_HOUR: '1' }, llm: stub() }); for (let i = 0; i < 3; i += 1) assert.notEqual((await quiet(() => post(ctx, 'reply', { threadId: 't_none', text: 'x' }))).status, 429);
     const off = ctxOf({ env: { SL_RATE_HOUR: 'off' }, llm: stub() }); for (let i = 0; i < 70; i += 1) assert.notEqual((await as(off, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429); });

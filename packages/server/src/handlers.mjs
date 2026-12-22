@@ -34,13 +34,14 @@ import { traitsOfLines, traitsOfChange, traitsOfCss, signalsOf, tendencies, tast
 import { prefScope } from './prefs.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
-import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
+import { readInput, decide, WHERE, toolsOf, foundPart, whichPart, POINT_SAYS } from './intake.mjs';
 import { moveOf, moveSays, MAX_MOVES } from './moves.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
-import { pageIndexOf } from './place.mjs';
+import { pageIndexOf, partsOf, partOf } from './place.mjs';
+import { locatePart } from './part.mjs';
 import { BLOCK_PAGES, livePaths, blockRead, pathOfView, readHours, windowOf, windowDays } from './block-evidence.mjs';
 import * as optelClient from './vendor/optel-client.js';
 import { replaySnippet } from './site-write.mjs';
@@ -1525,6 +1526,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const threads = await loadThreads(ctx, pid); const t = { id: mkId('t'), sourceId: null, kind: 'designer', regionId: body.regionId || null, tensionId: null, selector: clip(body.selector, 600), offset: body.offset || null, label: clip(body.label, 80), quiet: false, createdAt: now(), resolved: false, entries: [] };
     if (Array.isArray(body.selectors) && body.selectors.length > 1) t.selectors = body.selectors.slice(0, 12).map((x) => clip(x, 600)); // several parts, one comment
     if (body.text) t.entries.push({ id: mkId('e'), author: 'designer', text: clip(body.text, 2000), at: now() });
+    { const chosen = chosenOf(body.chosen); if (chosen) t.chosen = chosen; } // (its part was chosen by Stardust from the person's words: the card says so, and offers the way out)
     // the redesign conversation (the toolbar's Stardust): one per page, about the whole page, opened with the prepared design on offer
     if (body.kind === 'redesign') { const rd = page.redesign; if (!rd?.draftUrl) return err('no redesign prepared for this page', 404); const offer = 'Redesign this page, every word and image kept: in a design already made for the site, or a new one I craft?';
       const had = threads.find((x) => x.kind === 'redesign'); if (had) { const e0 = had.entries[0]; if (e0?.redesign && e0.text !== offer) { e0.text = offer; await saveThreads(ctx, pid, threads); } return ok({ thread: had }); }
@@ -1533,6 +1535,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     threads.push(t); await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
   if (route === 'thread/selectors') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
     const sels = (Array.isArray(body.selectors) ? body.selectors : []).slice(0, 12).map((x) => clip(x, 600)); if (sels.length > 1) t.selectors = sels; else delete t.selectors; if (sels[0]) t.selector = sels[0]; if (body.label) t.label = clip(body.label, 80);
+    // (chosen: null takes it away, when the person chooses the part themselves; left out, it stays as it is)
+    if ('chosen' in body) { const chosen = chosenOf(body.chosen); if (chosen) t.chosen = chosen; else delete t.chosen; }
     await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
   if (route === 'thread/resolve') { const bad = needPage(); if (bad) return bad;
     const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404); t.resolved = body.resolved !== false; await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
@@ -1563,8 +1567,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
     // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, tools: toolsOf(body.tools), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
-    if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
+    // A part found from words (place.mjs partOf): only when the page comes with the request (page: { outline, index }, which the new
+    // interface sends at full size with nothing selected). Read in code, before the rules, which stay plain code: the rule `part` reads
+    // what was found. With no page sent every request is answered as before
+    const pg = body.page && typeof body.page === 'object' && scope.where === 'page' && !sel ? pageIndexOf(body.page.index) : null;
+    const index = pg ? { ...pg, parts: partsOf(body.page.index) } : null; const part = index ? partOf(input, index) : null;
+    let out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, tools: toolsOf(body.tools), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null, ...(part ? { part } : {}) });
+    // Code found no part, the words name a thing, and the request would become a changed page: one small call looks for the part in the
+    // page's list (part.mjs: eight seconds at most, nothing stored, counted as a helper's call). One found: the change is for it. Several
+    // that could be meant: asked which. About the whole page: a changed page, as before. Else the person is asked to point. Without a
+    // model, or behind a passcode not given, no call is made and the answer stays as it was
+    if (out?.rule === 'page' && part?.none && part.names && ctx.llm && !gatedNow()) { const got = await locatePart(ctx, { text: input.text, index, outline: clip(body.page.outline, 12000) }); if (got.done) noteLlm(ctx, got.done, modelFor(ctx, 'stardust.locate').effort);
+      const found = got.one ? foundPart(input, { ...got.one, words: clip(input.text, 120), others: got.others }) : null;
+      if (found) out = found; else if (got.none && got.page) { /* the whole page: as decided */ }
+      else if (got.none && got.others.length >= 2) out = { ...whichPart({ many: got.others.map((o) => ({ ...o, title: o.label, sub: '' })), says: '', words: clip(input.text, 120) }), rule: 'part' };
+      else out = { point: { says: POINT_SAYS }, rule: 'part' }; }
+    // (which part was meant is run by the overlay and never sent back; sent back all the same, it is acted on and not kept as a record)
+    if (out?.answered && !out.answered.remembered && out.answered.key !== 'which-part') await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     // a named block this page does not have (the site's map): its board opens on the most viewed page that uses it (its evidence's pages, else the map's)
     if (out?.act?.output === 'block' && out.act.named && em) { const here = (pathOf(url) || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1'); const on = map?.where?.[out.act.block] || [];
       if (on.length && !on.includes(here)) { const kept = await ctx.store.get(blockAt(siteOf(url, ctx.profiles), out.act.block).pages).catch(() => null); out.act.at = (kept?.pages || []).find((p) => on.includes(p)) || on[0]; } }
@@ -2138,6 +2157,15 @@ export const valueLines = (raw) => { if (!Array.isArray(raw)) return { error: 't
   const lines = raw.filter((l) => typeof l === 'string').map((l) => l.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).filter(Boolean);
   if (lines.some((l) => /<[a-z!/?]/i.test(l))) return { error: 'the lines of a change are plain text' };
   return { lines: lines.slice(0, 12).map((l) => clip(l, 120)) }; };
+// a thread's part chosen by Stardust from the person's words (act or ask, the rule part): { by: 'words', words, others: [{ label,
+// selectors }] }, kept on the thread so its card can say so and offer the others ("Not this part?"). The words and the labels are plain
+// text (the card draws them): words with markup in them are left out, an other whose label has markup is left out; null when it is not
+// a choice from words
+export const chosenOf = (raw) => { if (!raw || typeof raw !== 'object' || raw.by !== 'words') return null;
+  const say = (x, n) => (typeof x !== 'string' || /<[a-z!/?]/i.test(x) ? '' : clip(x.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(), n));
+  const sel = (x) => typeof x === 'string' && !!x.trim() && x.length <= 600 && !/[<{};`\u0000-\u001f]/.test(x);
+  const others = (Array.isArray(raw.others) ? raw.others : []).filter((o) => o && typeof o === 'object').map((o) => ({ label: say(o.label, 80), selectors: (Array.isArray(o.selectors) ? o.selectors : []).filter(sel).slice(0, 12).map((x) => x.trim()) })).filter((o) => o.label && o.selectors.length).slice(0, 3);
+  return { by: 'words', words: say(raw.words, 120), others }; };
 // OpTel answers in the thread: its tools reach this page's read and the whole site's last 30 days.
 async function* optelReply(ctx, page, body, t, threads, text, src) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
