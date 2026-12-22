@@ -9339,6 +9339,7 @@ ${FD_CSS}
           NX.live[id] = { text, timer };
         }
       }
+      nxToldUnseen(t, text, ms, 'work');
       render();
       return true;
     }
@@ -9358,6 +9359,8 @@ ${FD_CSS}
     } else {
       NX.said[id] = { text: shaped && o.lead ? `${o.lead}: ${text}` : text, under: shaped ? String(o.under || '') : '' };
     }
+    const kind = shaped && 'failed' in o ? 'failed' : shaped && !o.lead && !o.under ? 'told' : 'said';
+    nxToldUnseen(t, kind === 'said' ? NX.said[id].text : kind === 'told' ? String(o.did || text) : text, ms, kind);
     render();
     return true;
   }
@@ -9388,6 +9391,15 @@ ${FD_CSS}
       nxWords();
     }, stay);
     track('says', { text: nxBarText(words).slice(0, 300), kind: 'passing' });
+    nxWords();
+  }
+  // next-small-overlay: a passing line taken back before its time, when what it said is over (a line of work that ended). Only
+  // the line that still says exactly those words; a toast, where the line could not be read, keeps its own time
+  function nxBarUnsay(html) {
+    const B = NX.bar;
+    if (!B.said || B.said.html !== String(html ?? '').trim()) return;
+    clearTimeout(B.sayT);
+    B.said = null;
     nxWords();
   }
   // next-03a-toolbar: a set-up state stands on the toolbar's line until it is put right: o is { html, button, run, tip } (button:
@@ -9579,6 +9591,47 @@ ${FD_CSS}
   NX.taste = null;
   NX.live = {};
   NX.told = {};
+  // What a card was told (nxTell) while nobody saw it: its card folded, or the panel closed. NX.unseen, by the comment's id:
+  // 'said' or 'told', until the card is drawn open in the open panel. The folded row says it in place of its own line (a line
+  // of work as long as it is live, with the spinner; a failure is the row's line already). With the panel closed the toolbar's
+  // line says it too, 6 s at most (a toast where that line cannot be read), and a line of work leaves it when the work ends
+  NX.unseen = {};
+  NX.unseenBar = {};
+  function nxToldUnseen(t, text, ms, kind) {
+    if (isDock(t)) return;
+    const id = t.id;
+    const panel = !!NX.panel.open && S.visible;
+    /* (a line of work that ended, or another thing said after it: the toolbar's line gives the work's words back) */
+    if (NX.unseenBar[id]) nxBarUnsay(NX.unseenBar[id]);
+    delete NX.unseenBar[id];
+    if (panel && nxIsOpen(t)) {
+      delete NX.unseen[id];
+      return;
+    }
+    if (kind === 'said' || kind === 'told') NX.unseen[id] = kind;
+    else if (kind === 'failed') delete NX.unseen[id];
+    if (panel || !text) return;
+    const html = esc(text);
+    if (kind === 'work') NX.unseenBar[id] = html;
+    nxBarSay(html, Math.min(ms > 0 ? ms : 4000, 6000));
+  }
+  // the folded row's line for what its card was told and nobody saw yet ('' when there is nothing): every word as text
+  function nxFoldTold(t) {
+    const kind = NX.unseen[t.id];
+    const T = NX.told[t.id];
+    if (kind === 'told' && T) {
+      if (T.did) return `<b>${esc(T.did)}</b>`;
+      if (T.lines.length) return nxLineHtml(T.lines[0]);
+      return esc(topLine(T.note));
+    }
+    if (kind === 'said' && NX.said[t.id]) return esc(topLine(NX.said[t.id].text));
+    return '';
+  }
+  // seen: the card drawn open in the open panel
+  if (NEXT) nxOn('drawn', () => {
+    const t = NX.panel.open && S.visible ? nxOpenT() : null;
+    if (t) delete NX.unseen[t.id];
+  });
   NX.more = null;
   NX.confirm = null;
   NX.drain = new Set();
@@ -10041,7 +10094,7 @@ ${FD_CSS}
     const F = nxFailOf(t);
     const said = NX.said[t.id];
     const T = NX.told[t.id];
-    const told = [said ? `${said.under}:${said.text}` : '', Q ? `q${Q.at}` : '', F ? `x${F.at}${F.what}${F.why}` : '', (NX.wait[t.id] || []).length, NX.live[t.id]?.text || '', T ? `${T.did}~${T.lines.join('~')}~${T.note}` : '', NX.held[t.id] || '', NX.more === t.id ? 'm' : '', NX.confirm === t.id ? 'c' : ''].join('^');
+    const told = [said ? `${said.under}:${said.text}` : '', Q ? `q${Q.at}` : '', F ? `x${F.at}${F.what}${F.why}` : '', (NX.wait[t.id] || []).length, NX.live[t.id]?.text || '', nxIsOpen(t) ? '' : NX.unseen[t.id] || '', T ? `${T.did}~${T.lines.join('~')}~${T.note}` : '', NX.held[t.id] || '', NX.more === t.id ? 'm' : '', NX.confirm === t.id ? 'c' : ''].join('^');
     return [t.id, state, told, nxParts(t).map((_, i) => nxPart(t, i).name).join('+'), t.title || '', CV.on ? 'C' : '', S.reachV || 0, t.entries.map(entry).join(';')].join('|');
   }
   // folded: one row with the quiet number and the name, how many requests, then one line of what changed
@@ -10054,12 +10107,16 @@ ${FD_CSS}
     let line = esc(topLine(A.note || A.plain || first?.text || ''));
     if (A.lines.length) line = nxLineHtml(A.lines[0]);
     else if (A.did) line = `<b>${esc(A.did)}</b>`;
+    /* (what the card was told while it was folded, until it is opened) */
+    line = nxFoldTold(t) || line;
     /* (what waits for the person is the row's line: the question's sentence, what did not go) */
     const Q = NX.q[t.id];
     const F = nxFailOf(t);
     if (Q) line = esc(Q.q.says);
     else if (F) line = esc([F.what, F.why].filter(Boolean).join(' '));
     if (S.working[t.id]) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span>`;
+    /* (a line of work the card was told, as long as it is live: the open card's live line, on the folded row) */
+    else if (NX.live[t.id]) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(String(NX.live[t.id].text))}</span>`;
     const tog = t.own ? '' : t.entries.map((e) => (e.proposal ? '' : hookHtml('toggle', t, e))).join('');
     const mark = n ? `<i class="nx-n quiet">${n}</i>` : `<span class="nx-tag-ic">${nxPart(t).icon}</span>`;
     const waits = (NX.wait[t.id] || []).length;
