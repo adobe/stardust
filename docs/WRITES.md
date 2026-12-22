@@ -68,6 +68,19 @@ site has what is added to it, and whether it is a script), made from the very bl
 can so flag every script the save adds or changes, new ones told from changed ones, and let the person read what will be written before
 they say yes: a script runs in the browser of everyone who opens a page that uses it.
 
+What a card says, and in which order. The plan may carry `says`: up to six lines, each a name and a few words, that say what is in the
+save as the person knows it (“Heading · weight 300 → 500”). They come from the page, like the name of a version, and a card draws them
+as text. The background passes them on clipped (six lines, a name of 60 characters, 140 of words, strings only, no control or direction
+characters). A card built for the new interface (`NEXT.md`) asks first who the save reaches, then shows what is in it, then as whom;
+where it goes exactly (each path, the branch, the repository, the files, what each file gets) stands behind one fold, “Details”, word
+for word as before. The scripts a save adds or changes are flagged outside the fold: a script runs in the browser of everyone who opens
+a page that uses it. What the background checks, pins and writes does not depend on `says`: a plan without it is shown, granted and
+written exactly as before.
+
+A plugin's `setup` is handed `ui` beside `apiBase` and `hex`: a function that answers which interface the person has (`'next'`, `''`
+for today's, `'off'` in a build without the switch, as `ui.js` `uiFor` says it), for a card that opens in a window of its own with no
+framed card before it to say so.
+
 ## Nothing merges itself
 
 A write to a site's repository is a commit on a branch of Stardust's own (`sl-…`, made, or moved only when Stardust made it) and, for a
@@ -81,6 +94,10 @@ page off an Edge Delivery site) or `no_confirm` (no card in this build), and whe
 A no in the card ends the save quietly. `no_token` (no Adobe token kept: the browser was restarted since the sign-in, and the token is in
 memory only) is not the server's to help with, since it keeps none: from the background or from the server's own answer, the overlay says
 to sign in again and offers the way. A server asked to write with a session alone (a page without the extension) answers `no_token` too.
+
+In the new interface it says so as a line that stands on the toolbar, with the sign-in's button, until the person is signed in again or
+a save is confirmed without that answer. A refusal of any other kind is said beside the control that was pressed, or in the card of the
+thing that was being saved. The codes are what the overlay acts on; a sentence may be reworded, a code may not.
 
 After a write from the browser the overlay records it on the server, as after the server's own: `variants/written` (the drafts written and
 where they open; a set's branch and pull request) and `page/written` (where the new page opens, its branch), each with `via: 'browser'` or

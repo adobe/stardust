@@ -82,7 +82,9 @@ DESIGN.md. Each part is named as the design system's, so the model can say which
 - **Said before making.** On a new block's board, a design system that was not read is said in the thread before anything is made,
   once: what could not be read and why (no GitHub token, a token refused, no `design/` folder), what the block is made on instead
   (the site's custom properties and its button, or the page's styles alone when its CSS could not be read either), and how to give
-  the design system (the token in the extension's options, or an upload). A toast says it in a line when the run starts.
+  the design system (the token in the extension's options, or an upload). A toast says it in a line when the run starts. In the new
+  interface it is a line that stands on the toolbar while it is true, with the way to give or replace the GitHub token; once the
+  design system is read the line goes.
 
 - **New blocks** (`block.mjs`): named for what they are, never a block or contract the site has; CSS kept to `.<name>`; the module an
   ES module with a default export, importing only the site's own scripts, within the rules for generated scripts; a contract the
