@@ -151,7 +151,7 @@ const hostServer = http.createServer(async (req, res) => {
   }
   if (u.pathname.startsWith(`${PREFIX}/api/`) || u.pathname.startsWith('/api/')) {
     const body = await bodyOf(req); const route = u.pathname.slice(u.pathname.startsWith('/api/') ? '/api/'.length : `${PREFIX}/api/`.length);
-    state.hostReqs.push({ route, method: req.method, url: req.url, headers: { ...req.headers }, body });
+    const rec = { route, method: req.method, url: req.url, headers: { ...req.headers }, body }; state.hostReqs.push(rec); // (rec.answered: the API's answer went back)
     const headers = { ...req.headers, authorization: 'Bearer forwarded-smoke-token', host: new URL(apiBase).host };
     delete headers['x-sl-session']; delete headers['content-length'];
     if (state.identify === 'network' && route === 'identify') return res.destroy();
@@ -160,7 +160,7 @@ const hostServer = http.createServer(async (req, res) => {
       res.writeHead(answer.status, Object.fromEntries(answer.headers)); if (answer.body && answer.headers.get('content-type')?.includes('event-stream')) { res.flushHeaders(); for await (const chunk of answer.body) res.write(chunk); return res.end(); }
       return res.end(Buffer.from(await answer.arrayBuffer())); }
     catch { return res.destroy(); }
-    finally { res.off('close', abort); }
+    finally { rec.answered = true; res.off('close', abort); }
   }
   res.writeHead(404); res.end('not found');
 });
@@ -1005,7 +1005,11 @@ try {
 
   const detectHold = resourceHolding('admin.hlx.page');
   await step('libDetect stops after its held configuration request when the gate comes', { kind: 'library', preview: true, admin: true, resourceHold: detectHold, libraryRows: [{ name: 'Hero', path: '/library' }] }, async (x) => {
-    await detectHold.here; await focusFail(x); await gate(x); const before = state.resources.length; detectHold.release(); await detectHold.done; await turn(x);
+    // (The start asks for the board just before libDetect asks for the configuration. That call has to be answered before the board is
+    // made to fail: caught on its way to the API it is the one refused, the gate comes from it, the focus below then asks for nothing, and
+    // the wait for a board call after it never ends. Which of the two came first was a matter of a few milliseconds.)
+    await detectHold.here; await waitFor(x.page, () => Promise.resolve(state.hostReqs.some((r) => r.route === 'board' && r.answered)), "the start's own board call");
+    await focusFail(x); await gate(x); const before = state.resources.length; detectHold.release(); await detectHold.done; await turn(x);
     if (state.resources.slice(before).some((u) => /sidekick\/library\.json/.test(u))) fail(`libDetect continued to ${state.resources.slice(before).join(', ')}`);
   });
 
