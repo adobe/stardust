@@ -128,6 +128,20 @@ export default async function toolbar({ browser, page, $, step, problems, before
         await until(() => /usage data/i.test(window.__slNext.bar().words), null, 'a press on a place drawn off did not say why');
         if (page.url() !== `${API}/demo?toolbar`) throw new Error(`a press on a place drawn off went to ${page.url()}`);
       }
+      // the board where the page's board is switched off: drawn off, the reason in its tooltip and on the line; back on, it is not
+      const again = () => page.evaluate(() => { window.__stardustLive.toggle(); window.__stardustLive.toggle(); });
+      await page.evaluate(() => { const st = window.__stardustLive.state; window.__off0 = st.off; st.off = new Set([...(st.off || []), 'variants']); });
+      await again();
+      await until(() => window.__slNext.bar().off.includes('board'), null, 'with the page\'s board switched off the board is not drawn off');
+      const off = await bar();
+      if (!/^The board · .+ B$/.test(off.tips.board)) throw new Error(`the board is off and its tooltip says ${j(off.tips.board)}`);
+      await page.waitForFunction(() => !/usage data/i.test(window.__slNext.bar().words), null, { timeout: T(8) });
+      await place('board').click({ force: true });
+      await until(() => /board/i.test(window.__slNext.bar().words), null, 'a press on the board drawn off did not say why');
+      if (page.url() !== `${API}/demo?toolbar` || await page.locator('.sl-cv-bar').count()) throw new Error('the board drawn off opened a board');
+      await page.evaluate(() => { window.__stardustLive.state.off = window.__off0; });
+      await again();
+      await until(() => !window.__slNext.bar().off.includes('board'), null, 'with the page\'s board on again the board is still drawn off');
     });
 
     await step('Point or Use: always one; Use gives the page back to the visitor', async () => {
@@ -375,9 +389,11 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await says('⚠ To save, sign in again', 'the standing line');
       let b = await bar();
       if (b.button !== 'Sign in' || b.width !== w0) throw new Error(`the standing line: ${j(b)} (the width was ${w0})`);
-      await page.evaluate(() => window.__slNext.bar.say('Something passing', 600));
-      await page.waitForTimeout(200);
-      if ((await bar()).words !== '⚠ To save, sign in again') throw new Error(`a passing line took the standing line's place: ${j((await bar()).words)}`);
+      await page.evaluate(() => window.__slNext.bar.say('Something <b>passing</b>', 900));
+      // (what passes while a state stands is not lost: it is a toast, and the state keeps the line)
+      const passed = await $('.toastwrap .toast').textContent({ timeout: T(2) }).catch(() => '');
+      if (passed !== 'Something passing' || (await bar()).words !== '⚠ To save, sign in again') throw new Error(`a passing line while a state stands: the toast ${j(passed)}, the line ${j((await bar()).words)}`);
+      await $('.toastwrap .toast').waitFor({ state: 'detached', timeout: T(5) });
       await $('.nx-bar .nx-say-b').click();
       if ((await page.evaluate(() => window.__stood)) !== 1) throw new Error('the standing line\'s button did not act');
       // a second state waits its turn; the first put right, it shows; both gone, the line is the count again, with no button
@@ -558,14 +574,61 @@ export default async function toolbar({ browser, page, $, step, problems, before
         if (!f || !f.seen || f.ring !== 'solid 2px 2px rgb(107, 140, 255)') throw new Error(`a place reached by Tab: ${j(f)}`);
       }
       if (seen.join() !== NINE.slice(1).join()) throw new Error(`Tab went through ${j(seen)}`);
+      // a menu opened from the keyboard: the focus is on its first row, Tab goes on to the next row, each shows the ring;
+      // Escape closes the menu and gives the focus back to the place
+      const inMenu = () => page.evaluate(() => { const el = document.getElementById('stardust-host').shadowRoot.activeElement; return !!el && !!el.closest('.menu'); });
       await place('mark').focus();
       await page.keyboard.press('Enter');
       await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) });
-      await $('.menu [data-a]').first().focus();
+      const rows = await $('.menu button').evaluateAll((els) => els.map((el) => el.dataset.a));
+      let row = await focus();
+      if (!row || row.n !== rows[0] || !(await inMenu()) || !row.seen || !/^solid 2px/.test(row.ring) || !/107, 140, 255/.test(row.ring)) throw new Error(`the menu opened from the keyboard: the focus is on ${j(row)}, its first row is ${rows[0]}`);
       await page.keyboard.press('Tab');
-      const row = await focus();
-      if (!row || !row.seen || !/^solid 2px/.test(row.ring) || !/107, 140, 255/.test(row.ring)) throw new Error(`a row of the menu reached by Tab: ${j(row)}`);
+      row = await focus();
+      if (!row || row.n !== rows[1] || !row.seen || !/^solid 2px/.test(row.ring) || !/107, 140, 255/.test(row.ring)) throw new Error(`Tab in the menu: the focus is on ${j(row)}, its second row is ${rows[1]}`);
       await page.keyboard.press('Escape');
+      await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
+      row = await focus();
+      if (!row || row.n !== 'mark' || !(await shown())) throw new Error(`Escape in the menu: the focus is on ${j(row)}`);
+      // a row pressed from the keyboard: the key card takes the focus; Escape gives it back to the mark
+      await page.keyboard.press('Enter');
+      await $('.menu [data-a="key"]').focus();
+      await page.keyboard.press('Enter');
+      await $('.menu .nx-key').waitFor({ timeout: T(5) });
+      row = await focus();
+      if (!row || !/nx-key/.test(row.n)) throw new Error(`the key card opened from the keyboard: the focus is on ${j(row)}`);
+      await page.keyboard.press('Escape');
+      await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
+      row = await focus();
+      if (!row || row.n !== 'mark') throw new Error(`Escape on the key card: the focus is on ${j(row)}`);
+      // a row that opens nothing (Dark mode, twice): the focus is back on the mark each time
+      for (let i = 0; i < 2; i += 1) {
+        await page.keyboard.press('Enter');
+        await $('.menu [data-a="theme"]').focus();
+        await page.keyboard.press('Enter');
+        row = await focus();
+        if (await $('.menu').count() || !row || row.n !== 'mark') throw new Error(`Dark mode from the keyboard: menus ${await $('.menu').count()}, the focus on ${j(row)}`);
+      }
+      // Versions and Width from the keyboard, the same
+      for (const n of ['versions', 'width']) {
+        await place(n).focus();
+        await page.keyboard.press('Enter');
+        await $('.menu').waitFor({ timeout: T(5) });
+        if (!(await inMenu())) throw new Error(`${n} opened from the keyboard: the focus is not in its menu (${j(await focus())})`);
+        await page.keyboard.press('Escape');
+        await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
+        row = await focus();
+        if (!row || row.n !== n) throw new Error(`Escape in the menu of ${n}: the focus is on ${j(row)}`);
+      }
+      // opened with the pointer, a menu takes no focus, and Escape leaves the focus where it was
+      await place('mark').click();
+      await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) });
+      if (await focus()) throw new Error(`the menu opened with the pointer: the focus is on ${j(await focus())}`);
+      await page.keyboard.press('Escape');
+      if (await focus()) throw new Error(`Escape after the pointer: the focus is on ${j(await focus())}`);
+      // no place promises a popup of a kind the menu is not
+      const popup = await $('.nx-bar [aria-haspopup]').count();
+      if (popup) throw new Error(`${popup} places say aria-haspopup`);
       await page.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur());
     });
 
@@ -625,6 +688,57 @@ export default async function toolbar({ browser, page, $, step, problems, before
     }
   });
 
+  await step("D and B from a page: the page's board with its Usage data panel, D closes and opens it, B is the way back and the way out again", async () => {
+    // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: at this step both keys do what they do today)
+    const was = await page.evaluate(() => localStorage.getItem('sl:space'));
+    await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
+    const blur = () => page.evaluate(() => { document.activeElement?.blur(); document.getElementById('stardust-host')?.shadowRoot.activeElement?.blur(); });
+    const loaded = async () => { await page.waitForLoadState('load'); await tags(page); await $('.nx-bar').waitFor({ timeout: T(15) }); await blur(); };
+    try {
+      await page.goto(`${API}/blocks`);
+      await loaded();
+      // D from the page: the page's board, with its Usage data panel (a load, as today)
+      await page.keyboard.press('d');
+      await page.waitForURL(/sl-variants/, { timeout: T(15) });
+      await loaded();
+      await page.locator('.sl-cv-nav').waitFor({ timeout: T(20) });
+      await lit('board', true, "on the page's board the board is not lit");
+      const b = await bar();
+      if (!b.off.includes('width') || b.off.includes('used')) throw new Error(`on the page's board the toolbar says ${j(b)}`);
+      // D there closes and opens the panel, and "as it is used" is lit while it is open
+      const open0 = () => page.evaluate(() => !document.querySelector('.sl-cv-nav').classList.contains('shut'));
+      const first = await open0();
+      await lit('used', first, `the Usage data panel is ${first ? 'open' : 'shut'} and "as it is used" does not say so`);
+      await page.keyboard.press('d');
+      await page.waitForTimeout(300);
+      if ((await open0()) === first) throw new Error("D on the page's board did not switch the Usage data panel");
+      await lit('used', !first, 'after D "as it is used" did not follow the panel');
+      await page.keyboard.press('d');
+      await page.waitForTimeout(300);
+      if ((await open0()) !== first) throw new Error("D again on the page's board did not switch the panel back");
+      await lit('used', first, 'after D again "as it is used" did not follow the panel');
+      // its place does the same as the key
+      await place('used').click();
+      await lit('used', !first, 'a press on "as it is used" did not switch the panel');
+      await place('used').click();
+      await lit('used', first, 'a second press on "as it is used" did not switch the panel back');
+      // B: back to the page (a load), and from the page to its board again, in place
+      await page.keyboard.press('b');
+      await page.waitForURL((u) => !/sl-variants/.test(u.href), { timeout: T(15) });
+      await loaded();
+      await lit('board', false, 'back on the page the board is still lit');
+      await page.keyboard.press('b');
+      await page.waitForURL(/sl-variants/, { timeout: T(15) });
+      await page.locator('.sl-cv-bar').waitFor({ timeout: T(20) });
+      await lit('board', true, "B from the page: the board is not lit on the page's board");
+      // (the board reads the page's usage data, and this page has no key: said by the board, not a failure here)
+      await page.waitForTimeout(1500);
+      for (let i = problems.length - 1; i >= 0; i -= 1) if (/^variants\/data: There is no usage data key/.test(problems[i])) problems.splice(i, 1);
+    } finally {
+      await page.evaluate((sp) => { if (sp) localStorage.setItem('sl:space', sp); else localStorage.removeItem('sl:space'); }, was).catch(() => {});
+    }
+  });
+
   try {
     await step('a narrow window: the line folds away and the nine places fit; a wide one with the panel open keeps the line', async () => {
       const p = await context({ width: 700, height: 800 });
@@ -638,6 +752,15 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await p.evaluate(() => window.__slNext.bar.say('Said where the line is folded', 2000));
       const toast = await $p('.toastwrap .toast').textContent({ timeout: T(3) }).catch(() => '');
       if (toast !== 'Said where the line is folded') throw new Error(`with the line folded a passing line is ${j(toast)}`);
+      // a state that stands, said where the line is folded: a toast that carries its button, and the button acts
+      await p.evaluate(() => { window.__stood = 0; window.__slNext.bar.stand('folded', { html: '⚠ <b>To save, sign in again</b>', button: 'Sign in', run: () => { window.__stood += 1; } }); });
+      const act = $p('.toastwrap .toast.act button');
+      const label = await act.textContent({ timeout: T(3) }).catch(() => '');
+      const words = await $p('.toastwrap .toast').evaluate((el) => el.firstChild.textContent).catch(() => '');
+      if (label !== 'Sign in' || words !== '⚠ To save, sign in again') throw new Error(`a standing state with the line folded: ${j({ words, label })}`);
+      await act.click();
+      if ((await p.evaluate(() => window.__stood)) !== 1) throw new Error("the toast's button did not do what the standing line's button does");
+      await p.evaluate(() => window.__slNext.bar.standOff('folded'));
       await p.setViewportSize({ width: 1280, height: 800 });
       await p.waitForFunction(() => !window.__slNext.bar().folded, null, { timeout: T(5) }).catch(() => { throw new Error('at 1280 px the line stayed folded'); });
       await p.keyboard.press('c');

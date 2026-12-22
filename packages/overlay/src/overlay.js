@@ -7943,7 +7943,7 @@ ${FD_CSS}
     :host([data-ui="next"]) :is(.menu,.gal,.start,.card.docked).notched::after{display:none}
     /* the key to the toolbar, drawn as a menu: five questions, each with the places that answer it */
     :host([data-ui="next"]) .menu:has(.nx-key){padding:4px 16px 14px}
-    :host([data-ui="next"]) .nx-key{font-size:13px;line-height:19px;color:var(--nx-ink-2);white-space:normal}
+    :host([data-ui="next"]) .nx-key{font-size:13px;line-height:19px;color:var(--nx-ink-2);white-space:normal;outline:none}
     :host([data-ui="next"]) .nx-key-q{margin:12px 0 5px;font-size:12px;line-height:16px;color:var(--nx-ink-2)}
     :host([data-ui="next"]) .nx-key ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
     :host([data-ui="next"]) .nx-key li{display:grid;grid-template-columns:16px 1fr;column-gap:10px}
@@ -8667,7 +8667,8 @@ ${FD_CSS}
     const B = NX.bar;
     const words = String(html ?? '').trim();
     if (!words) return;
-    if (!nxBarReads()) {
+    /* (where the line cannot be read, and while a state stands on it: the words are not lost) */
+    if (!nxBarReads() || B.stand.size) {
       toast(nxBarText(words), ms);
       return;
     }
@@ -8697,7 +8698,7 @@ ${FD_CSS}
     const was = B.stand.get(key);
     B.stand.set(key, st);
     if (!was || was.html !== st.html) track('says', { text: nxBarText(st.html).slice(0, 300), kind: 'standing', key: String(key) });
-    if (!was && !nxBarReads()) toast(nxBarText(st.html), 6000);
+    if (!was && !nxBarReads()) toast(nxBarText(st.html), 6000, st.button && st.run ? { label: st.button, run: st.run } : null);
     nxWords();
   }
   // next-03a-toolbar: the state under that key no longer stands
@@ -10723,7 +10724,7 @@ ${FD_CSS}
     const place = (n, tip, key, label, icon, more = '') => `<button type="button" data-n="${n}" data-tip="${tip}"${key ? ` data-key="${key}"` : ''} aria-label="${label}"${more}>${icon}</button>`;
     const rule = '<i class="nx-bar-rule" aria-hidden="true"></i>';
     el.innerHTML = [
-      place('mark', 'Stardust', '', 'Stardust: dark mode, what it remembers, reset, close', nxMarkSvg(22), ' aria-haspopup="true" aria-expanded="false"'),
+      place('mark', 'Stardust', '', 'Stardust: dark mode, what it remembers, reset, close', nxMarkSvg(22), ' aria-expanded="false"'),
       place('board', 'The board', 'B', 'The board: step out, the page with what was made from it', NX_BAR_I.board, ' aria-pressed="false"'),
       rule,
       '<span class="nx-bar-two" role="group" aria-label="What a click does">',
@@ -10732,10 +10733,10 @@ ${FD_CSS}
       '</span>',
       rule,
       place('used', 'As it is used', 'D', 'As it is used: the page with what its visitors do', nxBarBars(), ' aria-pressed="false"'),
-      place('width', 'Width', '', 'Width: the page on a phone or a tablet', NX_BAR_I.width, ' aria-haspopup="true" aria-expanded="false"'),
+      place('width', 'Width', '', 'Width: the page on a phone or a tablet', NX_BAR_I.width, ' aria-expanded="false"'),
       rule,
       place('changes', 'Changes', 'C', 'Changes: part by part', NX_BAR_I.changes, ' aria-pressed="false"'),
-      place('versions', 'Versions', '', 'Versions: points to go back to', I.layers, ' aria-haspopup="true" aria-expanded="false"'),
+      place('versions', 'Versions', '', 'Versions: points to go back to', I.layers, ' aria-expanded="false"'),
       '<i class="nx-bar-rule nx-bar-rule-say" aria-hidden="true"></i>',
       '<span class="nx-say"><span class="nx-say-w" role="status" aria-live="polite"></span><button type="button" class="nx-say-b" hidden></button></span>',
       rule,
@@ -10747,7 +10748,7 @@ ${FD_CSS}
     for (const b of el.querySelectorAll('button[data-n]')) {
       B.items[b.dataset.n] = b;
       b.addEventListener('click', (e) => {
-        nxBarPress(b);
+        nxBarPress(b, e.detail === 0);
         /* (pressed with the pointer, a place does not keep the focus: its ring would show at the next key, on a place the
            person is no longer at. Pressed from the keyboard it keeps it) */
         if (e.detail > 0) b.blur();
@@ -10833,7 +10834,7 @@ ${FD_CSS}
     return null;
   }
   // a place is pressed. One that is drawn off says why on the line (its tooltip says it too)
-  function nxBarPress(b) {
+  function nxBarPress(b, byKey) {
     const B = NX.bar;
     const n = b.dataset.n;
     barTipOff();
@@ -10845,6 +10846,25 @@ ${FD_CSS}
     track('bar', { place: n });
     nxBarAct(n);
     nxBarSync();
+    if (byKey) nxMenuFocus();
+  }
+  // The keyboard and the menus. The menu stands before the toolbar in the tree, so Tab from a place would never reach it: a menu
+  // opened from the keyboard takes the focus on its first row (the key card, which has no row, on itself). When it closes by
+  // Escape, or by a row pressed from the keyboard, the focus goes back to the place that opened it. Opened and closed with the
+  // pointer, the focus is left alone
+  function nxMenuFocus() {
+    const m = S.menu ? $('.menu') : null;
+    if (!m) return;
+    const first = m.querySelector('button:not([disabled]), input, [tabindex="-1"]');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function nxMenuBack(place) {
+    if (S.menu) {
+      nxMenuFocus();
+      return;
+    }
+    if (!place || !place.isConnected || !S.visible || root.activeElement) return;
+    place.focus({ preventScroll: true });
   }
   // What each place does. Point and Use set, they do not switch. A menu's place closes its own menu when it is open
   function nxBarAct(name) {
@@ -10924,6 +10944,12 @@ ${FD_CSS}
     if (op.classList.contains('hidden')) return 'This page has no usage data';
     return '';
   }
+  // why the board cannot be opened from here ('' when it can): the page's board is switched off on this server (today's menu
+  // leaves its row out there). On a board the place is the way back, whatever is switched off
+  function nxBarBoardWhy() {
+    if (CV.on) return '';
+    return S.off?.has('variants') ? 'The page\'s board is switched off here' : '';
+  }
   function nxBarWidthWhy() {
     if (typeof nxWidthWhyNot === 'function') return nxWidthWhyNot();
     return CV.on ? 'On a board, a frame\'s own tool shows it on a phone' : '';
@@ -10963,6 +10989,7 @@ ${FD_CSS}
       const v = why ? 'true' : 'false';
       if ((b.getAttribute('aria-disabled') || 'false') !== v) b.setAttribute('aria-disabled', v);
     };
+    off('board', nxBarBoardWhy());
     lit('board', CV.on);
     lit('point', S.select);
     lit('use', !S.select);
@@ -11159,11 +11186,13 @@ ${FD_CSS}
     };
     const wire = (m) => {
       for (const b of m.querySelectorAll('[data-a]')) {
-        b.onclick = () => {
+        b.onclick = (e) => {
+          const byKey = e.detail === 0;
           closeMenu();
           track('bar', { place: 'mark', row: b.dataset.a });
           act[b.dataset.a]?.();
           nxBarSync();
+          if (byKey) nxMenuBack(nxBarItem('mark'));
         };
       }
     };
@@ -11175,7 +11204,7 @@ ${FD_CSS}
     const row = (icon, name, words, key) => `<li><span class="nx-key-ic" aria-hidden="true">${icon}</span><span><b>${name}</b> ${words}${key ? `\u00a0<kbd>${key}</kbd>` : ''}</span></li>`;
     const group = (q, rows) => `<p class="nx-key-q">${q}</p><ul>${rows.join('')}</ul>`;
     const html = [
-      '<div class="nx-key" role="group" aria-label="What the toolbar says">',
+      '<div class="nx-key" role="group" aria-label="What the toolbar says" tabindex="-1">',
       group('What do I want?', [row(NX_BAR_I.ask, 'Ask', 'anything, in your own words. One line: above the toolbar, or at the part, or in the panel', '⌘K')]),
       group('Where am I?', [
         row(nxMarkSvg(16), 'Stardust', 'dark mode, what it remembers, reset, close', ''),
@@ -11269,8 +11298,12 @@ ${FD_CSS}
       if (e.key !== 'Escape' || e.defaultPrevented || !S.menu || !S.visible || forwardedOut || typing(e)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      const from = bar.querySelector('button.open');
+      const had = root.activeElement;
+      const held = !!had && ($('.menuwrap').contains(had) || bar.contains(had));
       closeMenu();
       nxBarSync();
+      if (held) nxMenuBack(from);
       track('key', { key: 'esc' });
     }, true);
     // a press on Stardust outside a menu and outside the toolbar closes the menu (a press on the page does already): the ask
