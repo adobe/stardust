@@ -237,7 +237,7 @@ export default async function patchChecks({ page, $, step, tags, ask, API, T }) 
   const B = [
     { op: 'style', css: '.pricing h2 { font-size: 50px; }' },
     { op: 'attr', target: 'header nav a', remove: ['href'] },
-    { op: 'content', target: 'footer', index: 0, text: 'B' },
+    { op: 'content', target: '.pricing h2', index: 0, text: 'B' },
     { op: 'wrap', target: '.plans .plan', html: '<div class="pc-b" style="display: flex"></div>' },
   ];
   await run('two changes on different parts, taken off out of order, leave the page as it was', async () => {
@@ -245,25 +245,31 @@ export default async function patchChecks({ page, $, step, tags, ask, API, T }) 
     const a = `pc_a${rand()}`;
     const b = `pc_b${rand()}`;
     await snap('s0');
-    // each alone, as a reference
+    // each alone, as a reference (and seen to come on: a change that waits for its element would prove nothing)
     await apply({ id: a, ops: A });
+    await changed('s0', 'A alone, applied');
     await snap('a');
     await remove(a);
     await same('s0', 'A alone, taken off');
     await apply({ id: b, ops: B });
+    await changed('s0', 'B alone, applied');
     await snap('b');
     await remove(b);
     await same('s0', 'B alone, taken off');
     // A, then B; A taken off first: the page is B's alone; then B taken off: the page as it was
     await apply({ id: a, ops: A });
+    await changed('s0', 'A applied, before B');
     await apply({ id: b, ops: B });
+    await changed('a', 'B applied, after A');
     await remove(a);
     await same('b', 'A then B on, A taken off (the page should be B alone)');
     await remove(b);
     await same('s0', 'A then B on, taken off A first, then B');
     // and in the order they came: B taken off first leaves A alone
     await apply({ id: a, ops: A });
+    await changed('s0', 'A applied again, before B');
     await apply({ id: b, ops: B });
+    await changed('a', 'B applied again, after A');
     await remove(b);
     await same('a', 'A then B on, B taken off (the page should be A alone)');
     await remove(a);
