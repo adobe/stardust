@@ -15518,7 +15518,7 @@ ${FD_CSS}
   // "0%", and never "100%" for a share that is not the whole. '' for what is no share
   function nxSgPct(x) {
     const p = Number(x) * 100;
-    if (x == null || x === '' || !Number.isFinite(p) || p <= 0) return '';
+    if (x == null || x === '' || !Number.isFinite(p) || p <= 0 || p > 100) return '';
     if (p < 0.05) return 'under 0.1%';
     if (p < 1) return `${Math.round(p * 10) / 10}%`;
     if (p < 100 && Math.round(p) === 100) return p >= 99.95 ? 'over 99.9%' : `${Math.round(p * 10) / 10}%`;
@@ -15946,13 +15946,26 @@ ${FD_CSS}
 
   /* ---- the page's blocks, and where a thing of the data is on the page ---- */
   // the page's own blocks in its order, as uxIndex lists them (the data view's sections name a block by its place in this list)
+  // (One list, uxIndex's own: each of its blocks carries the selector this browser just made for it, and the element is the
+  // one that selector finds, when it finds one only. A place with no element is no block: nothing is marked there. The list is
+  // kept for two seconds, and dropped when a size changes on the page: the marks are measured at every scroll frame)
   function nxSgBlocks() {
-    const main = document.querySelector('main');
-    if (!main) return [];
-    const ours = (el) => !!el.closest('[data-sl-chrome], [data-sl-frame], #stardust-host');
-    const all = [...main.querySelectorAll('[data-block-name], .default-content-wrapper')];
-    const top = all.filter((el) => !ours(el) && !el.parentElement.closest('[data-block-name]') && (el.dataset.blockName ? BLOCK_RE.test(el.dataset.blockName) : true));
-    return top.slice(0, 80).filter((el) => el.dataset.blockName || el.textContent.trim() || el.querySelector('a[href], img, video'));
+    const G = NX.sig;
+    const now = Date.now();
+    if (G.blocks && now - G.blocksAt < 2000 && G.blocks.every((el) => !el || el.isConnected)) return G.blocks;
+    const out = [];
+    for (const b of uxIndex()?.blocks || []) {
+      let found = [];
+      try {
+        found = b.selector ? document.querySelectorAll(b.selector) : [];
+      } catch {
+        found = [];
+      }
+      out.push(found.length === 1 ? found[0] : null);
+    }
+    G.blocks = out;
+    G.blocksAt = now;
+    return out;
   }
   const nxSgIs = (el, block) => !!el && (el.dataset.blockName === block || (block === 'default-content' && !el.dataset.blockName));
   // each section of the data with its block on the page: by its place when the block there has its name, else the one block of
@@ -16009,7 +16022,10 @@ ${FD_CSS}
     return nxSgPlaces(G.data).find((x) => x.el && (x.el === at || x.el.contains(at))) || null;
   }
   // too few visits were sampled to draw from
-  const nxSgThin = (data) => !!data && !(Number(data.facts?.sampled) >= NX_SG_THIN);
+  // too few visits were sampled to draw from: said only of a count the view gives (a view with none is not called thin)
+  const nxSgThin = (data) => !!data && data.facts?.sampled != null && Number.isFinite(Number(data.facts.sampled)) && Number(data.facts.sampled) < NX_SG_THIN;
+  // a view that counts no view: the answer is that there is no usage data
+  const nxSgEmpty = (data) => !!data && !(Number(data.facts?.views) > 0);
   const nxSgName = (s) => `${pnHuman(s.block) || s.block}`;
 
   /* ---- the marks on the page (full size only) ---- */
@@ -16038,6 +16054,7 @@ ${FD_CSS}
     if (!G.ro) {
       G.seen = new Set();
       G.ro = new ResizeObserver(() => {
+        G.blocks = null;
         if (G.roQ) return;
         G.roQ = requestAnimationFrame(() => {
           G.roQ = 0;
@@ -16080,12 +16097,12 @@ ${FD_CSS}
   function nxSgMarks() {
     const G = NX.sig;
     const data = G.data;
-    const shown = G.on && S.visible && !forwardedOut && !CV.on && !TILE && !nxSgDraft();
+    const shown = G.on && S.visible && !forwardedOut && !CV.on && !TILE && !nxSgDraft() && !NX.width?.w;
     if (!shown) {
       if (G.layer) nxSgMarksOff();
       return;
     }
-    const marked = !!data && !data.audiences && !nxSgThin(data);
+    const marked = !!data && !data.audiences && !nxSgThin(data) && !nxSgEmpty(data);
     const pe = nxSgPlaceEl();
     if (!marked && !pe) {
       if (G.layer) nxSgMarksOff();
@@ -16298,27 +16315,33 @@ ${FD_CSS}
       return nxSgNoData();
     }
     const f = data.facts || {};
-    if (nxSgThin(data)) {
-      const d = Number(f.days) > 0 ? ` in ${nxSgNum(f.days)} day${Number(f.days) === 1 ? '' : 's'}` : '';
-      return `<p class="nx-sg-none">Only ${esc(nxSgNum(Number(f.sampled) || 0))} visits to this page were sampled${esc(d)}. That is too few to draw from, so nothing is drawn.</p>`;
-    }
-    out.push(nxSgFigure({ value: f.views, unit: 'views', days: f.days, sampled: f.sampled }));
-    if (data.source?.mapped) out.push(`<p class="nx-sg-grey">${esc(`Read on ${data.source.domain}${data.source.path}`)}</p>`);
-    out.push(nxSgSources());
+    // (who visits, as an audiences skill sized it: before the test for too few, which is about the page's own view; an
+    // audience with few visits says so on its row)
     if (data.audiences) {
-      const rows = data.audiences.filter((a) => a && a.id !== 'none').map((a) => ({ label: String(a.label || ''), sub: a.lowSample ? 'few visits' : '', saw: a.share }));
+      if (!nxSgEmpty(data)) out.push(nxSgFigure({ value: f.views, unit: 'views', days: f.days, sampled: f.sampled }));
+      out.push(nxSgSources());
+      const rows = (Array.isArray(data.audiences) ? data.audiences : []).filter((a) => a && a.id !== 'none').map((a) => ({ label: String(a.label || ''), sub: a.lowSample ? 'few visits' : '', saw: a.share }));
       out.push(nxSgHead('Who visits'), nxSgRuler(rows));
       if (data.flow?.links?.length) out.push(nxSgFlowLine(data));
       return out.join('');
     }
+    if (nxSgEmpty(data)) return '<p class="nx-sg-none">This page has no usage data yet.</p>';
+    if (nxSgThin(data)) {
+      const d = Number(f.days) > 0 ? ` in ${nxSgNum(f.days)} day${Number(f.days) === 1 ? '' : 's'}` : '';
+      return `<p class="nx-sg-none">Only ${esc(nxSgNum(f.sampled))} views of this page were sampled${esc(d)}. That is too few to draw from, so nothing is drawn.</p>`;
+    }
+    out.push(nxSgFigure({ value: f.views, unit: 'views', days: f.days, sampled: f.sampled }));
+    if (data.source?.mapped) out.push(`<p class="nx-sg-grey">${esc(`Read on ${data.source.domain}${data.source.path}`)}</p>`);
+    if (NX.width?.w) out.push('<p class="nx-sg-grey">The marks are on the page as wide as the window. At another width they are not shown.</p>');
+    out.push(nxSgSources());
     const dv = (k) => (f.devices || []).find((x) => x.device === k)?.share;
     const on = nxSgParts([{ label: 'Phones', share: dv('mobile'), hue: 'd1' }, { label: 'Desktop', share: dv('desktop'), hue: 'd2' }]);
     if (on) out.push(nxSgHead('On what', ' <small>all visits, read together</small>'), on);
     const DOES = { left: ['Leave without a click', 't'], clicked: ['Click here', 'd1'], went: ['Go to another page', 'd2'] };
     const does = nxSgParts((f.does || []).filter((x) => DOES[x.key]).map((x) => ({ label: DOES[x.key][0], share: x.share, hue: DOES[x.key][1] })));
-    if (does) out.push(nxSgHead('What they do'), does);
+    if (does) out.push(nxSgHead('What they do', ' <small>of visits</small>'), does);
     const from = nxSgPie((f.channels || []).map((x) => ({ label: String(x.name || ''), share: x.share, hue: x.name === 'other sources' ? 'o' : '' })));
-    if (from) out.push(nxSgHead('Where they come from'), from);
+    if (from) out.push(nxSgHead('Where they come from', ' <small>of visits</small>'), from);
     const secs = data.sections || [];
     if (secs.length) {
       out.push(nxSgHead('How far they get'), nxSgRuler(secs.map((s) => ({ label: nxSgName(s), sub: s.text || '', saw: s.saw, most: s.most }))));
@@ -16349,7 +16372,7 @@ ${FD_CSS}
     const narrow = nxSgRoomy() ? '' : '<p class="nx-sg-grey">The window is too narrow to show this whole beside the toolbar. Scroll it sideways, or make the window wider.</p>';
     const chart = paths?.length ? nxSgFlow(paths, 608, 214) : '';
     if (chart) return `${line}${narrow}${chart}`;
-    return `${line}${narrow}<div class="nx-sg-chart nx-sg-flow old" data-kind="flow-links">${pvSankey(data.flow, 608, 260)}<p class="nx-sg-grey">Drawn from an earlier read: flows under 0.5% of visits are left out, so a column can fall short of the whole.</p></div>`;
+    return `${line}${narrow}<div class="nx-sg-chart nx-sg-flow old" data-kind="flow-links">${pvSankey(data.flow, 608, 260)}<p class="nx-sg-grey">${data.audiences ? 'Drawn from the links between its steps, not from whole visits: a column can fall short of the whole.' : 'Drawn from an earlier read: flows under 0.5% of visits are left out, so a column can fall short of the whole.'}</p></div>`;
   }
   // a part is selected: its block first (who saw it, who clicked in it, phones against desktop where they differ, its clicks
   // that do nothing), then the suggested actions about that block
@@ -16368,8 +16391,9 @@ ${FD_CSS}
       const rows = [];
       if (Math.abs(Number(m.saw) - Number(d.saw)) >= 0.05) rows.push({ label: 'Saw it', a: m.saw, b: d.saw });
       if (Math.abs(Number(m.clicked) - Number(d.clicked)) >= 0.05) rows.push({ label: 'Clicked in it', a: m.clicked, b: d.clicked });
+      const dots = few ? '' : nxSgDots(rows);
       if (few && rows.length) out.push('<p class="nx-sg-grey">Too few visits on one of the two, phones or desktop, to set them side by side.</p>');
-      else if (rows.length) out.push(nxSgHead('Phones against desktop'), nxSgDots(rows));
+      else if (dots) out.push(nxSgHead('Phones against desktop'), dots);
     }
     const dead = (s.dead || []).filter((x) => nxSgPct(x.share));
     if (dead.length) {
@@ -16406,10 +16430,12 @@ ${FD_CSS}
     else if (AC.error) out.push(`<p class="nx-sg-grey">The suggestions could not be read: ${esc(AC.error)}</p>`);
     else if (!AC.read || G.reading) out.push('<p class="nx-sg-grey">Reading what could be better…</p>');
     else out.push('<p class="nx-sg-grey">Nothing stands out in what the visitors do yet. Say what you would like better.</p>');
-    if (!only && G.data && !G.data.audiences && !nxSgThin(G.data) && !nxSgDraft()) {
+    if (!only && G.data && !G.data.audiences && !nxSgThin(G.data) && !nxSgEmpty(G.data) && !nxSgDraft()) {
       const busy = G.look === 'busy';
       const said = G.look?.error ? `It did not finish: ${G.look.error}` : G.look?.says || 'Stardust reads the page section by section, as most visitors see it. About half a minute.';
-      out.push(`<div class="nx-sg-look"><button type="button" class="nx-sg-fold" data-sg="look"${busy ? ' aria-disabled="true"' : ''}><span>Look closer at each section</span></button><p class="nx-sg-grey">${esc(said)}</p></div>`);
+      const stop = busy && !G.lookAsked ? '<button type="button" class="nx-btn sm nx-sg-link" data-sg="unlook">Stop</button>' : '';
+      const last = busy && G.lookAsked ? ' The page is being read now: this last part cannot be stopped.' : '';
+      out.push(`<div class="nx-sg-look"><button type="button" class="nx-sg-fold" data-sg="look"${busy ? ' aria-disabled="true"' : ''}><span>Look closer at each section</span></button><p class="nx-sg-grey">${esc(said)}${last}</p>${stop}</div>`);
     }
     return out.join('');
   }
@@ -16439,7 +16465,7 @@ ${FD_CSS}
     if (nxSgDraft()) html += `<p class="nx-sg-draft">${G.data ? 'These are the signals of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.' : 'A draft has no visits yet. The page’s own signals are read on the page: step out of the draft, and turn them on there.'}</p>`;
     if (P) html += `${nxSgPartHtml(P)}${nxSgActsHtml(P.s.block)}<hr class="nx-sg-rule">`;
     html += nxSgPage();
-    if (!G.data || nxSgThin(G.data)) html += nxSgSources();
+    if (!G.data || (!G.data.audiences && (nxSgThin(G.data) || nxSgEmpty(G.data)))) html += nxSgSources();
     html += nxSgActsHtml(null);
     if (html !== G.html) {
       const top = G.main.scrollTop;
@@ -16549,6 +16575,7 @@ ${FD_CSS}
     else if (what === 'connect') nxSgConnect();
     else if (what === 'again') nxSigRead(true);
     else if (what === 'look') nxSgLook();
+    else if (what === 'unlook') G.lookStop = true;
     else if (what === 'unpart') xrDismiss();
     else if (what === 'go') nxSgDoThese();
     else if (a && what === 'reword') {
@@ -16637,8 +16664,9 @@ ${FD_CSS}
     if (d) {
       const f = d.facts || {};
       const days = Number(f.days) > 0 ? ` in ${nxSgNum(f.days)} day${Number(f.days) === 1 ? '' : 's'}` : '';
+      const counted = [Number(f.views) > 0 ? `${nxSgNum(f.views)} views${days}` : '', Number(f.sampled) > 0 ? `from ${nxSgNum(f.sampled)} sampled` : ''].filter(Boolean).join(', ');
       rows.push(`<p class="nx-sg-fact"><b>${esc(`${d.source?.domain || location.hostname}${d.source?.path || ''}`)}</b></p>`);
-      rows.push(`<p class="nx-sg-grey">${esc(`${nxSgNum(f.views)} views${days}, from ${nxSgNum(f.sampled)} sampled. All visits are read together, whichever device they came from.`)}</p>`);
+      rows.push(`<p class="nx-sg-grey">${esc(`${counted ? `${nxSgCap(counted)}. ` : ''}All visits are read together, whichever device they came from.`)}</p>`);
       if (d.source?.mapped) rows.push('<p class="nx-sg-grey">This page reads the visits of that address.</p>');
       if (G.sized) rows.push(`<p class="nx-sg-grey">${esc(`The visits were sized by ${G.sized}.`)}</p>`);
       rows.push(`<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="again"${G.reading ? ' aria-disabled="true"' : ''}>Read again</button></p>`);
@@ -16930,15 +16958,24 @@ ${FD_CSS}
     const G = NX.sig;
     if (G.look === 'busy' || RD.busy || forwardedOut || !G.data) return;
     G.look = 'busy';
+    G.lookStop = false;
+    G.lookAsked = false;
     RD.busy = true;
     const say = (w) => {
       G.work = w;
       nxSigDraw();
     };
+    // "Stop": looked at after each wait, until the model is asked (the visits pulled, the page drawn and placed). Nothing has
+    // cost anything until then. Once the model is asked the call cannot be ended from here (a stream has no way to end one,
+    // as today's "Read" has none), so Stop is no longer offered and the panel says so
+    const halt = () => {
+      if (G.lookStop) throw new Error('stopped');
+    };
     try {
       say('Looking closer: reading the visits…');
       const src = await api('optel/source', {});
       if (forwardedOut) return;
+      halt();
       if (src.error) throw new Error(src.error);
       RD.canRedesign = !!src.redesign;
       RD.canCode = !!src.code;
@@ -16961,6 +16998,7 @@ ${FD_CSS}
       else if (viaExt?.error && !EXT_NOOP.test(viaExt.error)) fail = viaExt.error;
       else await stream('optel/read', {}, onRead);
       if (forwardedOut) return;
+      halt();
       if (fail) throw new Error(fail);
       if (!pack?.byDevice?.[dev]) throw new Error('No visits came back.');
       const all = pack;
@@ -16974,14 +17012,18 @@ ${FD_CSS}
         f.remove();
         return;
       }
+      if (G.lookStop) f.remove();
+      halt();
       await settle(f);
-      if (forwardedOut) {
+      if (forwardedOut || G.lookStop) {
         f.remove();
-        return;
+        if (forwardedOut) return;
+        halt();
       }
       const placed = placeVisits(f.contentDocument, pack, dims[1]);
       f.remove();
       RD.placed = placed;
+      G.lookAsked = true;
       say('Looking closer: reading section by section…');
       const source = RD.source?.geometry?.[pack.device] ? { url: RD.source.page, height: RD.source.geometry[pack.device].height, dropped: RD.source.dropped || [] } : undefined;
       const input = { dims, facts: { title: document.title, path: pack.path, domain: pack.domain, days: pack.days, device: pack.device, deviceShare: pack.deviceShare, estViews: pack.estViews, bundles: pack.bundles, channels: pack.channels, bounce: pack.bounce, consentShown: pack.consentShown, cwv: pack.cwv, source }, sections: placed.sections, curve: placed.curve, viewport: dims[1] };
@@ -17001,10 +17043,12 @@ ${FD_CSS}
       await nxSgActs();
       G.look = { says: `Read on ${devName(dev)}, where most visits are: ${found.length} found. They are among the suggested actions.` };
     } catch (e) {
-      G.look = { error: String(e?.message || e) };
+      G.look = G.lookStop && e?.message === 'stopped' ? null : { error: String(e?.message || e) };
     } finally {
       RD.busy = false;
       G.work = '';
+      G.lookStop = false;
+      G.lookAsked = false;
       if (G.look === 'busy') G.look = null;
       render();
       nxSigDraw();
