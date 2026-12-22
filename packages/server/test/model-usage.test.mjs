@@ -90,6 +90,15 @@ describe('requests an hour, per person', () => {
     for (let i = 0; i < 5; i += 1) assert.equal((await suggest(ctx, 'ana')).body.suggest.length, 3); assert.equal(llm.seen.length, 5);
     assert.deepEqual((await suggest(ctx, 'ana')).body.suggest, []); assert.equal(llm.seen.length, 5); assert.equal((await suggest(ctx, 'ben')).body.suggest.length, 3);
     assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429, 'helpers do not use up the person\'s own requests'); });
+  // the quick edit's call (tune/offer: tuners for a part with no request) is a helper's call too, kept under the kind of the tuners; over
+  // the helpers' limit the model is not called and code answers, so the quick edit never ends empty-handed
+  test('the quick edit is counted as a helper call of the kind tuners, never as a request of the person\'s hour', async () => {
+    const llm = stub('{"tuners":[{"label":"Size","selector":".hero h1","property":"font-size"}]}'); const ctx = ctxOf({ env: { SL_RATE_HOUR: '1' }, llm });
+    const quick = (who) => as(ctx, who, 'tune/offer', { part: 'Hero · heading', selector: '.hero h1', html: '<h1>Fly cargo</h1>' });
+    for (let i = 0; i < 5; i += 1) assert.equal((await quick('ana')).body.from, 'model'); assert.equal(llm.seen.length, 5); await ctx.usage.settled();
+    const rows = await calls(ctx); assert.equal(rows.length, 5); assert.deepEqual([...new Set(rows.map((r) => [r.route, r.task, r.kind].join(' · ')))], ['tune/offer · stardust.tuners · tuners']);
+    const over = (await quick('ana')).body; assert.deepEqual([over.from, over.tuners.map((t) => t.property)], ['code', ['font-size', 'font-weight', 'line-height', 'color']], 'over the helpers\' limit: code answers, no call'); assert.equal(llm.seen.length, 5);
+    assert.notEqual((await as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })).status, 429, 'it does not use up the person\'s own requests'); });
   // act or ask's small call (part.mjs: a part found from words, where code found none) is a helper's call of the person's: counted with the
   // helpers, kept under its own kind; over the helpers' limit the model is not called and the person is asked to point
   test('finding a part from words is counted as a helper call, never as a request of the person\'s hour', async () => {

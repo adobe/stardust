@@ -15,7 +15,7 @@
 export default async function seams({ page, $, step, open, ask, API, T }) {
   await step("a part added for an old function is reached, and today's code runs when no part takes the call", async () => {
     await open(page, `${API}/demo`);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     // (a card kept open across the load closes first; Escape with nothing open would close Stardust)
     for (let i = 0; i < 3 && (await ask()).at !== 'bar'; i += 1) {
       await page.keyboard.press('Escape');
@@ -25,13 +25,13 @@ export default async function seams({ page, $, step, open, ask, API, T }) {
     if (hook !== 'function') throw new Error(`window.__slNext.seam is ${hook}`);
     // the versions menu: open after a press on its button, or not; closed again either way
     const versions = async () => {
-      await $('.bar .views').click();
+      await $('.nx-bar [data-n="versions"]').click();
       const opened = await $('.menu [data-v=""]').waitFor({ timeout: T(2) }).then(() => true, () => false);
       if (opened) await page.keyboard.press('Escape');
       await $('.menu [data-v=""]').waitFor({ state: 'detached', timeout: T(5) });
       return opened;
     };
-    const selectOn = async () => (await $('.bar .sel.on').count()) > 0;
+    const selectOn = async () => (await $('.nx-bar [data-n="point"].on').count()) > 0;
     const test = () => page.evaluate(() => window.__nxSeamTest);
     const set = (o) => page.evaluate((x) => { window.__nxSeamTest = x; }, o);
 
@@ -75,11 +75,11 @@ export default async function seams({ page, $, step, open, ask, API, T }) {
     if (t.calls.join() !== 'versionsMenu,slKeys:v:keydown' || (await selectOn()) !== was) throw new Error(`V taken by a part: ${JSON.stringify(t.calls)}, Select ${await selectOn()} (it was ${was})`);
     await set({ calls: [], take: false, drawn: 0 });
     await page.keyboard.press('v');
-    await page.waitForFunction((on) => !!document.getElementById('stardust-host').shadowRoot.querySelector('.bar .sel.on') !== on, was, { timeout: T(5) }).catch(() => { throw new Error('V passed on by a part did not switch Select'); });
+    await page.waitForFunction((on) => !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar [data-n="point"].on') !== on, was, { timeout: T(5) }).catch(() => { throw new Error('V passed on by a part did not switch Select'); });
     t = await test();
     if (t.calls.join() !== 'slKeys:v:keydown' || t.drawn < 1) throw new Error(`V passed on by a part: ${JSON.stringify(t)}`);
     await page.keyboard.press('v');
-    await page.waitForFunction((on) => !!document.getElementById('stardust-host').shadowRoot.querySelector('.bar .sel.on') === on, was, { timeout: T(5) });
+    await page.waitForFunction((on) => !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar [data-n="point"].on') === on, was, { timeout: T(5) });
 
     // the test off: the parts stay and do nothing, and everything is today's again
     await set(null);

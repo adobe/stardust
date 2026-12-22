@@ -91,7 +91,7 @@ async function demo(browser, { off, out }) {
     await step('open: the switch on', async () => {
       // (a) the switch on: the host and <html> say so, window.__slNext is there, the kit says next, boot has drawn, and the shadow root has
       // three adopted sheets (the third is the ground, NX_CSS)
-      await open(page, `${API}/demo`); await $('.bar').waitFor({ timeout: T(15) }); let s = await said(page);
+      await open(page, `${API}/demo`); await $('.nx-bar').waitFor({ timeout: T(15) }); let s = await said(page);
       must('a', on(s) && s.ready === true && s.stopped === null && s.theme === 't-dark' && !s.light, 'the switch on', s);
       await page.screenshot({ path: path.join(OUT, 'a-the-switch-on.png') }).catch(() => {});
       // two themes: a stored Indigo draws as dark and stays stored; Light is light, and <html> follows it
@@ -169,9 +169,9 @@ async function demo(browser, { off, out }) {
         eq('the colours', await tokens(page, ['--nx-ground', '--sl-chrome', '--sl-bg', '--sl-accent', '--sl-accent-fg', '--nx-signal', '--nx-signal-ink', '--sl-gold', '--sl-blue', '--nx-focus', '--sl-fg', '--sl-muted', '--sl-bar']),
           { '--nx-ground': NAVY, '--sl-chrome': NAVY, '--sl-bg': NAVY, '--sl-accent': WHITE, '--sl-accent-fg': NAVY, '--nx-signal': AMBER, '--nx-signal-ink': NAVY, '--sl-gold': WHITE, '--sl-blue': 'rgb(107, 140, 255)', '--nx-focus': 'rgb(107, 140, 255)', '--sl-fg': WHITE, '--sl-muted': 'rgb(169, 179, 224)', '--sl-bar': 'rgb(21, 30, 66)' });
         // Stardust's mark: white on its deep tile
-        eq("the mark's core", await drawn('.bar .mk svg rect.core', ['fill']), { fill: WHITE }); eq("the mark's rays", await drawn('.bar .mk svg g', ['fill']), { fill: WHITE });
+        eq("the mark's core", await drawn('.nx-bar [data-n="mark"] svg rect.core', ['fill']), { fill: WHITE }); eq("the mark's rays", await drawn('.nx-bar [data-n="mark"] svg g', ['fill']), { fill: WHITE });
         // the part under the pointer, then selected: an amber outline, an amber tag with navy words
-        if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) });
+        if (!(await $('.nx-bar [data-n="point"].on').count())) await $('.nx-bar [data-n="point"]').click(); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) });
         { let read = 0; for (const q of ['.hl', '.xbox']) if (await $(q).first().isVisible().catch(() => false)) { read += 1; eq(`${q}, the part under the pointer`, hue((await drawn(q, ['borderTopColor'])).borderTopColor), AMBER); }
           if (!read) throw new Error('(d) the part under the pointer: no outline was there to read'); }
         await heading.click(); await $('.nx-ask[data-at="part"] textarea').waitFor({ timeout: T(10) }); await $('.xsel').waitFor({ timeout: T(5) });
@@ -193,20 +193,20 @@ async function demo(browser, { off, out }) {
         eq("the number in a part's tag", await drawn('.nx-mark .nx-tag .nx-n', ['backgroundColor', 'color']), { backgroundColor: NAVY, color: AMBER });
         await page.keyboard.press('Escape'); await $('.nx-pin').first().waitFor({ state: 'attached', timeout: T(5) }); eq('a quiet number', await drawn('.nx-pin', ['backgroundColor', 'color']), { backgroundColor: NAVY, color: 'rgb(169, 179, 224)' });
         // keyboard focus: a toolbar button reached by Tab shows a blue outline, 2 px wide, 2 px away; so does a row of the menu
-        await $('.bar .sel').focus(); await page.keyboard.press('Tab');
-        { const f = await page.evaluate(() => { const el = document.getElementById('stardust-host').shadowRoot.activeElement; const cs = el && getComputedStyle(el); return el && { bar: !!el.closest('.bar') && el.localName === 'button', seen: el.matches(':focus-visible'), color: cs.outlineColor, style: cs.outlineStyle, width: cs.outlineWidth, away: cs.outlineOffset }; });
+        await $('.nx-bar [data-n="point"]').focus(); await page.keyboard.press('Tab');
+        { const f = await page.evaluate(() => { const el = document.getElementById('stardust-host').shadowRoot.activeElement; const cs = el && getComputedStyle(el); return el && { bar: !!el.closest('.nx-bar') && el.localName === 'button', seen: el.matches(':focus-visible'), color: cs.outlineColor, style: cs.outlineStyle, width: cs.outlineWidth, away: cs.outlineOffset }; });
           eq('a toolbar button reached by Tab', f, { bar: true, seen: true, color: 'rgb(107, 140, 255)', style: 'solid', width: '2px', away: '2px' }); }
         await page.screenshot({ path: path.join(OUT, 'd-focus-on-the-toolbar.png') }).catch(() => {});
         // the menu: on the ground (its own colour is the toolbar's today), its switch's knob navy on the white track
-        await $('.bar .more').click(); await $('.menu').waitFor({ timeout: T(5) }); eq("the menu's ground", await drawn('.menu', ['backgroundColor']), { backgroundColor: NAVY });
+        await $('.nx-bar [data-n="mark"]').click(); await $('.menu').waitFor({ timeout: T(5) }); eq("the menu's ground", await drawn('.menu', ['backgroundColor']), { backgroundColor: NAVY });
         eq("a switch that is on: its track and its knob", [await drawn('.menu .tgl.on', ['backgroundColor']), await drawn('.menu .tgl.on i', ['backgroundColor'])], [{ backgroundColor: WHITE }, { backgroundColor: NAVY }]);
         await $('.menu button').first().focus(); await page.keyboard.press('Tab');
         eq('a row of the menu reached by Tab', await page.evaluate(() => { const el = document.getElementById('stardust-host').shadowRoot.activeElement; const cs = getComputedStyle(el); return { menu: !!el.closest('.menu'), color: cs.outlineColor, style: cs.outlineStyle }; }), { menu: true, color: 'rgb(107, 140, 255)', style: 'solid' });
         await sweep(page, 'with the menu open'); await page.screenshot({ path: path.join(OUT, 'd-the-menu.png') }).catch(() => {}); await page.keyboard.press('Escape');
         // the other pieces that are kept, swept: the versions menu, the memory view; and the ask above the toolbar (the Ask bar until step 1)
-        if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.bar .views').click(); await $('.menu [data-v=""]').waitFor({ timeout: T(5) });
+        if (await $('.menu').count()) await page.keyboard.press('Escape'); await $('.nx-bar [data-n="versions"]').click(); await $('.menu [data-v=""]').waitFor({ timeout: T(5) });
         eq("the versions menu's main button", await drawn('.menu .vh button:last-child', ['backgroundColor', 'color']), { backgroundColor: WHITE, color: NAVY }); await sweep(page, 'with the versions menu open'); await page.keyboard.press('Escape');
-        await $('.bar .more').click(); await $('.menu [data-a="memory"]').click(); await $('.xmem .sec').first().waitFor({ timeout: T(10) }); eq("the memory view's ground", await drawn('.xmem', ['backgroundColor']), { backgroundColor: NAVY });
+        await $('.nx-bar [data-n="mark"]').click(); await $('.menu [data-a="memory"]').click(); await $('.xmem .sec').first().waitFor({ timeout: T(10) }); eq("the memory view's ground", await drawn('.xmem', ['backgroundColor']), { backgroundColor: NAVY });
         await sweep(page, 'with the memory view open'); await $('.xmem [data-m=close]').click();
         // (step 2: the request above opened the panel, and the ask with no card open is its foot: swept there with words in it, the
         // folded card beside it. Then the panel is closed, and the ask above the toolbar is read as before)
@@ -220,14 +220,14 @@ async function demo(browser, { off, out }) {
         await page.evaluate(() => localStorage.setItem('sl:theme', 'light')); await page.reload(); await tags(page); s = await said(page); must('d', on(s) && s.theme === 't-light' && s.light, 'the light theme', s);
         eq('the colours, light', await tokens(page, ['--nx-ground', '--sl-chrome', '--sl-accent', '--sl-accent-fg', '--nx-signal', '--nx-signal-edge', '--nx-focus', '--sl-fg']),
           { '--nx-ground': WHITE, '--sl-chrome': WHITE, '--sl-accent': INK, '--sl-accent-fg': WHITE, '--nx-signal': AMBER, '--nx-signal-edge': 'rgb(166, 109, 0)', '--nx-focus': 'rgb(79, 105, 242)', '--sl-fg': INK });
-        eq("the mark's core, light", await drawn('.bar .mk svg rect.core', ['fill']), { fill: WHITE });
-        if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); const part = page.locator('.hero p').first(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click();
+        eq("the mark's core, light", await drawn('.nx-bar [data-n="mark"] svg rect.core', ['fill']), { fill: WHITE });
+        if (!(await $('.nx-bar [data-n="point"].on').count())) await $('.nx-bar [data-n="point"]').click(); const part = page.locator('.hero p').first(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click();
         await $('.nx-ask[data-at="part"] textarea').waitFor({ timeout: T(10) }); await $('.nx-ask[data-at="part"] textarea').fill('Shorter, please.');
         eq('send, light', await drawn('.nx-ask[data-at="part"] .nx-send', ['backgroundColor', 'color']), { backgroundColor: INK, color: WHITE });
         eq("the selected part's outline and tag, light", [await drawn('.xsel', ['borderTopColor']), await drawn('.xselchip', ['backgroundColor', 'color'])], [{ borderTopColor: AMBER }, { backgroundColor: AMBER, color: NAVY }]);
         eq("the ask's ground, light", await drawn('.nx-ask[data-at="part"]', ['backgroundColor']), { backgroundColor: WHITE });
         await sweep(page, 'in the light theme, with the ask at the part'); await page.screenshot({ path: path.join(OUT, 'd-light.png') }).catch(() => {}); await page.keyboard.press('Escape');
-        await $('.bar .more').click(); await $('.menu').waitFor({ timeout: T(5) }); eq("the menu's ground, light", await drawn('.menu', ['backgroundColor']), { backgroundColor: WHITE }); await sweep(page, 'in the light theme, with the menu open'); await page.keyboard.press('Escape');
+        await $('.nx-bar [data-n="mark"]').click(); await $('.menu').waitFor({ timeout: T(5) }); eq("the menu's ground, light", await drawn('.menu', ['backgroundColor']), { backgroundColor: WHITE }); await sweep(page, 'in the light theme, with the menu open'); await page.keyboard.press('Escape');
 
         // a board: the colours have a home in the page (#sl-nx-css, right after #sl-cv-css; the light values on html.sl-nx-light), and today's
         // board answers them: the selected frame's ring amber, Stardust's mark white
@@ -255,7 +255,7 @@ async function demo(browser, { off, out }) {
     const threads = () => page.evaluate(() => window.__stardustLive.state.threads.length);
     // never two: every change inside the overlay is watched from here on, and the most asks seen at once is kept
     const watchAsks = () => page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; window.__nxMost = 0; const see = () => { window.__nxMost = Math.max(window.__nxMost, r.querySelectorAll('.nx-ask').length); }; see(); new MutationObserver(see).observe(r, { childList: true, subtree: true }); });
-    // one place, one ask: the ask is where it should be, it is the only one (none while a menu is docked on the toolbar), and none of
+    // one place, one ask: the ask is where it should be, it is the only one (a menu docked on the toolbar sits over it), and none of
     // today's three places to type is drawn: no Ask tool on the toolbar, no Ask bar, no ask card at a part, no composer in a card
     const settled = async (place, what) => { await askAt(place); const s = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const seen = (el) => !!el && el.getClientRects().length > 0;
       return { ask: window.__slNext.ask(), pieces: r.querySelectorAll('.nx-ask').length, askBar: r.querySelectorAll('.xaskbar').length, askCard: r.querySelectorAll('.xchip:not(.ghost)').length, composers: [...r.querySelectorAll('.cards > .card .reply, .nx-card .reply')].filter(seen).length, askTool: seen(r.querySelector('.bar .ask')), most: window.__nxMost }; });
@@ -263,13 +263,13 @@ async function demo(browser, { off, out }) {
     Object.assign(given, { ask, askAt, rect, box, near, focused, threads, watchAsks, settled });
     try {
       await step('the ask above the toolbar', async () => {
-        await open(page, `${API}/demo`); await watchAsks(); if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click(); await shut();
+        await open(page, `${API}/demo`); await watchAsks(); if (!(await $('.nx-bar [data-n="point"].on').count())) await $('.nx-bar [data-n="point"]').click(); await shut();
         // (a card kept open across the reload closes first)
         for (let i = 0; i < 3 && (await ask()).at !== 'bar'; i += 1) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
         await page.mouse.move(720, 40); const a = await settled('bar', 'at rest');
         if (a.words !== 'Ask Stardust, or point at a part' || a.send !== 'off' || a.text !== '' || a.form !== null || a.label.length || a.files.length) throw new Error(`at rest the ask says ${JSON.stringify(a)}`);
         // 460 px wide, centred over the toolbar, 12 px above it
-        const b = await box('.nx-ask'), t = await box('.bar'); if (!near(b.w, 460) || !near(b.x + b.w / 2, t.x + t.w / 2) || !near(t.y - b.b, 12)) throw new Error(`the ask is at ${JSON.stringify(b)}, the toolbar at ${JSON.stringify(t)}`);
+        const b = await box('.nx-ask'), t = await box('.nx-bar'); if (!near(b.w, 460) || !near(b.x + b.w / 2, t.x + t.w / 2) || !near(t.y - b.b, 12)) throw new Error(`the ask is at ${JSON.stringify(b)}, the toolbar at ${JSON.stringify(t)}`);
         // it never takes the cursor by itself; ⌘K puts the cursor in it and opens no Ask bar; Escape takes the cursor out, the words
         // kept, and Stardust stays open
         if (await focused()) throw new Error('the ask above the toolbar took the cursor by itself');
@@ -279,7 +279,7 @@ async function demo(browser, { off, out }) {
         await $('.nx-ask textarea').fill('');
         // while the page is being used (Select off) the words say so
         const words = (w) => page.waitForFunction((x) => window.__slNext.ask().words === x, w, { timeout: T(5) }).catch(() => { throw new Error(`the grey words did not become ${JSON.stringify(w)}`); });
-        await $('.bar .sel').click(); await words('Ask Stardust'); await $('.bar .sel').click(); await words('Ask Stardust, or point at a part'); await settled('bar', 'Select on again'); });
+        await $('.nx-bar [data-n="use"]').click(); await words('Ask Stardust'); await $('.nx-bar [data-n="point"]').click(); await words('Ask Stardust, or point at a part'); await settled('bar', 'Select on again'); });
 
       await step('point at a part', async () => { const heading = page.locator('.hero h1'); await heading.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) });
         const says = await $('.xchip.ghost').innerText(); if (!/Section 1/.test(says) || !/Heading/.test(says)) throw new Error(`the path says ${JSON.stringify(says)}`);
@@ -305,7 +305,7 @@ async function demo(browser, { off, out }) {
           // a part that has a comment already: the click opens its card, and the ask is in it (no second comment on the same part)
           // (step 2: its card opens in the panel, which only a request, the Comments button and C open: the button is pressed first. With
           // the panel closed the ask comes to the part with the card's report: the card's own steps hold that)
-          await $('.bar .cmt').click(); await $('.nx-panel.open').waitFor({ timeout: T(5) });
+          await $('.nx-bar [data-n="changes"]').click(); await $('.nx-panel.open').waitFor({ timeout: T(5) });
           await page.locator('.hero h1').hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await page.locator('.hero h1').click(); const c = await settled('panel', "a click on a part that has a comment");
           if ((await threads()) !== n0 || c.words !== 'Ask for another change to Heading…') throw new Error(`a part with a comment: ${(await threads()) - n0} more comments, the ask says ${JSON.stringify(c)}`);
           await away(); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
@@ -325,8 +325,10 @@ async function demo(browser, { off, out }) {
         await $('.nx-panel .nx-ask textarea').fill('And bolder.'); const own = await $('.nx-card.open .reply textarea').evaluate((el) => el.value); if (own !== 'And bolder.') throw new Error(`the card's own field holds ${JSON.stringify(own)}`); await $('.nx-panel .nx-ask textarea').fill('');
         // the card closed, and the panel: the ask comes back above the toolbar
         await away(); await settled('bar', 'the card closed');
-        // a menu opened: the ask gives way, and the menu no longer offers New page; closed: the ask is back
-        await $('.bar .more').click(); await $('.menu').waitFor({ timeout: T(5) }); await settled(null, 'a menu open'); if (await $('.menu [data-a="newpage"]').isVisible()) throw new Error('the menu still offers New page');
+        // a menu opened: it sits over the ask, which stays where it is (from step 3: until then the ask gave way), and the menu no
+        // longer offers New page; closed: the ask is as it was
+        await $('.nx-bar [data-n="mark"]').click(); await $('.menu').waitFor({ timeout: T(5) }); await settled('bar', 'a menu open'); if (await $('.menu [data-a="newpage"]').count()) throw new Error('the menu still offers New page');
+        { const m = await box('.menu'), a = await box('.nx-ask'); if (m.b > a.y || a.y - m.b > 14) throw new Error(`the menu is at ${JSON.stringify(m)}, the ask under it at ${JSON.stringify(a)}`); }
         await page.keyboard.press('Escape'); await settled('bar', 'the menu closed'); });
 
       // attach is first on the ask's row, and the tools an add-on brings for the part come right after it (FEEDBACK F57), at the part and
@@ -451,7 +453,7 @@ async function demo(browser, { off, out }) {
         if (!near(b0.x, b1.x) || !near(b0.y, b1.y)) throw new Error(`with its part hidden the ask went from ${JSON.stringify(b0)} to ${JSON.stringify(b1)}`); await part.evaluate((el) => { el.style.display = ''; }); await page.waitForTimeout(100);
         await part.evaluate((el) => { window.__nxGone = { el, parent: el.parentNode, next: el.nextSibling }; el.remove(); });
         // (its place is read once it has come in: 240 ms)
-        try { const a = await settled('bar', 'the part removed from the page'); await page.waitForTimeout(400); const b = await box('.nx-ask'), t = await box('.bar'); const left = await $('.xsel').count();
+        try { const a = await settled('bar', 'the part removed from the page'); await page.waitForTimeout(400); const b = await box('.nx-ask'), t = await box('.nx-bar'); const left = await $('.xsel').count();
           if (a.text !== 'Words typed at the part' || !(await focused()) || left || !near(b.x + b.w / 2, t.x + t.w / 2) || !near(t.y - b.b, 12)) throw new Error(`the part removed: ${JSON.stringify({ text: a.text, cursor: await focused(), outlines: left, ask: b, toolbar: t })}`); }
         finally { await page.evaluate(() => { const g = window.__nxGone; g.parent.insertBefore(g.el, g.next); }); }
         await $('.nx-ask textarea').fill(''); await page.keyboard.press('Escape'); await settled('bar', 'at rest again'); });

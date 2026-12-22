@@ -123,14 +123,12 @@ export default async function firstTime({ browser, step, problems, before, watch
       const tour = await p.evaluate(() => { window.__slTour.start(); return window.__slTour.state.on; });
       await p.waitForTimeout(300);
       if (tour || (await $('.tour').count())) throw new Error('window.__slTour.start() started the tour');
-      // today's menu, while it is still the one that opens: no row for the tour is drawn
-      if (await $('.bar .more').isVisible()) {
-        await $('.bar .more').click();
-        await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) });
-        if (await $('.menu [data-a="tour"]').filter({ visible: true }).count()) throw new Error('"Take the tour" is drawn in the menu');
-        await p.keyboard.press('Escape');
-        await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
-      }
+      // the menu behind the mark: no row for the tour
+      await $('.nx-bar [data-n="mark"]').click();
+      await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) });
+      if (await $('.menu [data-a="tour"]').count()) throw new Error('"Take the tour" is in the menu');
+      await p.keyboard.press('Escape');
+      await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
     });
 
     await step('it goes at the first thing the person does, and is marked; taken away by a card on the toolbar it is not', async () => {
@@ -224,7 +222,7 @@ export default async function firstTime({ browser, step, problems, before, watch
       await p.keyboard.press('Enter');
       await gone(p, 'Enter on a button of the toolbar');
       if ((await mark(p)) !== '1') throw new Error('Enter on a button of the toolbar: the card went and was not marked seen');
-      if (!nx) await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) }).catch(() => { throw new Error("Enter on the menu's button did not open the menu"); });
+      await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) }).catch(() => { throw new Error("Enter on the menu's button did not open the menu"); });
       // one Escape then closes that menu, and Stardust stays
       if (await $('.menu').count()) {
         await p.keyboard.press('Escape');
@@ -266,7 +264,7 @@ export default async function firstTime({ browser, step, problems, before, watch
         await $('.nx-card.open .nx-q-opt').last().click();
         await p.waitForFunction(() => !window.__slNext.panel().cards.some((c) => c.kind === 'question'), null, { timeout: T(5) });
       };
-      await $('.bar .cmt').click();
+      await $('.nx-bar [data-n="changes"]').click();
       await $('.nx-panel.open').waitFor({ timeout: T(5) });
       await p.waitForTimeout(300);
       if (await asked()) await answer();
