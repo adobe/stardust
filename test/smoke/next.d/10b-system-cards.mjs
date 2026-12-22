@@ -205,9 +205,11 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       await p.keyboard.press('Meta+z');
       await until(p, () => window.__slNext.system().version === 4 && !window.__slNext.system().busy, null, 'Command-Z made no version');
       s = await sys(p);
-      if (s.cards.at(-1).held || (await brand(p)) !== '#ffffff' || s.state !== 'Draft of the system · 1 change' || s.cards.length !== 2 || !/^Taken back: brand #ffffff → #c8102e/.test((await p.evaluate(() => window.__slNext.line().said)).replace(/^↶ /, ''))) throw new Error(`taken back: ${j({ held: s.cards.at(-1).held, brand: await brand(p), state: s.state, said: await p.evaluate(() => window.__slNext.line().said) })}`);
+      if (s.cards.at(-1).held || (await brand(p)) !== '#ffffff' || !/^Draft of the system · 1 change( · \d+ to look at)?$/.test(s.state) || s.cards.length !== 2 || !/^Taken back: brand #ffffff → #c8102e/.test((await p.evaluate(() => window.__slNext.line().said)).replace(/^↶ /, ''))) throw new Error(`taken back: ${j({ held: s.cards.at(-1).held, brand: await brand(p), state: s.state, said: await p.evaluate(() => window.__slNext.line().said) })}`);
       const off = await card(p);
       if (!off.open || !/This change is off the draft\./.test(off.grey) || off.buttons.map((b) => b.words).join('|') !== 'Redo') throw new Error(`the card of a change taken back: ${j(off)}`);
+      // (what there is to look at follows once the frames are measured again: the quote reads again)
+      await until(p, () => window.__slNext.system().state === 'Draft of the system · 1 change', null, 'the state did not follow the measure after the change was taken back');
       await shot(p, '3-taken-back');
       await p.keyboard.press('Shift+Meta+z');
       await until(p, () => window.__slNext.system().version === 5 && !window.__slNext.system().busy, null, 'Shift-Command-Z made no version');
