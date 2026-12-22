@@ -53,10 +53,13 @@ export default async function moreToTune({ browser, page, $, step, open, tags, b
   };
   const fresh = async (address) => {
     await open(page, address);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     await shut();
-    if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
     await page.mouse.move(720, 12);
+    if (!(await page.evaluate(() => window.__stardustLive.state.select))) {
+      await page.keyboard.press('v');
+      await page.waitForFunction(() => window.__stardustLive.state.select === true, null, { timeout: T(5) });
+    }
   };
   const request = async (sel, text, n) => {
     const tid = await page.evaluate(([s, tx]) => window.__slAsk(document.querySelector(s), tx).then((t) => t.id), [sel, text]);
@@ -161,7 +164,7 @@ export default async function moreToTune({ browser, page, $, step, open, tags, b
       const sent = kept.seen.flatMap((b) => (b.tuners || []).filter((x) => x.kind === 'choice').map((x) => ({ p: x.property, v: x.value, f: x.from, learn: b.learn })));
       if (!sent.length || sent.some((x) => x.p !== 'text-transform' || x.f !== 'none' || x.learn !== true) || sent.at(-1).v !== 'lowercase') throw new Error(`the choice as posted: ${j(sent)}`);
       await open(page, `${API}/more`);
-      await $('.bar').waitFor({ timeout: T(15) });
+      await $('.nx-bar').waitFor({ timeout: T(15) });
       await page.waitForFunction((id) => window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(15) });
       await shows('.hero h1', 'text-transform', 'lowercase', 'after a reload');
       r = await rows(tid);

@@ -13912,9 +13912,10 @@ ${FD_CSS}
 
   /* ---- the fold ---- */
   // where a card has the fold: a comment's open card on one part of the page, at full size, with a pointer; not while it works,
-  // asks or failed, not while it shows its part as it was, not when its change is off the page. The part, or null
+  // asks or failed, not while it shows its part as it was, not when its change is off the page, not on a draft shown at full size
+  // (4d's guard: a draft is changed by asking). The part, or null
   function nxMorePart(t) {
-    if (!NEXT || forwardedOut || !t || t.own || isDock(t) || TOUCH() || CV.on || NX.cmp === t.id) return null;
+    if (!NEXT || forwardedOut || !t || t.own || isDock(t) || TOUCH() || CV.on || NX.cmp === t.id || nxHandOff(false)) return null;
     if (t.selectors?.length > 1 || !/^(plain|change)$/.test(nxKind(t))) return null;
     if (t.entries.some((e) => e.proposal) && !t.entries.some((e) => nxLit(e.proposal))) return null;
     const el = targetOf(t);
