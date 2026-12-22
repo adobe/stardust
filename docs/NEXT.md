@@ -63,11 +63,47 @@ On a board the same set is declared on `html.sl-nx`, with the light values on `h
 there). Today's board keeps its navy bars in both themes, so the rules of `NX_PAGE_CSS` that answer it write their colours out. The
 board's pieces of later steps draw with the properties.
 
+## The one ask
+
+From step 1 there is one line to type in, and one at a time. It is one piece, `.nx-ask`, in three places:
+
+- at the part that was clicked (`at: 'part'`): 380 px wide, 10 px under the part, its left edge on the part's. It follows the part as the
+  page scrolls and stays inside the window, clear of the toolbar. It is held in `XR.card`, where today's ask card is held, so what closes
+  that card closes it: Escape, a press elsewhere in Stardust, Select going off;
+- in the open card of today's column (`at: 'panel'`), as the card's last child, in place of its composer. The composer stays in the card
+  and is not drawn. What is typed in the ask is written through to the composer's field and read from it, so what reads that field
+  keeps working (an empty draft is dropped only when really empty, a card that is built again keeps the words, a reload brings them back);
+- above the toolbar (`at: 'bar'`) when neither is there: 460 px wide, centred over the toolbar wherever it was dragged, 12 px above it,
+  under it when there is no room. It gives way while a menu, the references or a start card is docked on the toolbar.
+
+`nxAskWhere()` says the place. `nxAskSync()` makes the screen agree: one piece, in that place, with its grey words, labels and send. It
+never calls `render`. `nxAskTick()` queues one sync after the work in hand; `render`, `xrDismiss` and `xrAskBarScope` each ask for one,
+and so do four observers (the three wraps docked on the toolbar, a question coming or going, the toolbar moving, the window resized).
+
+Above the toolbar the piece leaves in 220 ms and comes back in 240 ms, never under reduced motion. While it fades out it is no longer
+an ask: its class is `nx-ask-gone`, it takes no key and no press. Nothing travels between the three places.
+
+What is not drawn while the switch is on: the toolbar's Ask tool, the Ask bar, the ask card at a part, the composer of a card in the
+column, the three suggested requests of an empty comment, the menu's “New page”, the first-use line.
+
+Sending. At a part: the part becomes a comment and the words its first request (`nxAskGo`); with parts added by shift-click the comment
+holds them all. In a card: a request on that comment. Above the toolbar: read by act or ask, as the Ask bar's send does (`nxAskSend`);
+a question sits over the ask, and its number or first words typed in the ask answer it. The words leave the ask only when the request
+is under way; a request that did not go is said under the words, in the ask.
+
+A click on a part that is the one part of a comment not resolved opens that comment's card. It does not start a second comment.
+
+For tests, `window.__slNext.ask()` answers `{ at, words, label, files, form, n }`: the place (`'part'`, `'panel'`, `'bar'` or `null`), the
+grey words shown, the labels in the row above, the names of what is attached, the form, and how many asks are in the shadow root (never
+more than 1). It also answers `text` (what is typed), `send` (`'off'` or `'send'`), `fading` (a piece is fading out), and three counts:
+`ticks` (the syncs asked for: every draw asks for one), `syncs` (the ones run), `draws` (the ones that changed the screen).
+
 ## The sections
 
 | Section | Holds | Since |
 |---|---|---|
 | next: the ground | `nxRefuse`, `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
+| next: the one ask | `NX.ask`; `nxAskWhere`, `nxAskSync`, `nxAskTick`, `nxAskLeave`; `nxAskEl`, `nxAskWords`; `nxAskPlace`, `nxAskUnder`; `nxAskSend`, `nxAskAnswer`, `nxAskHere`, `nxAskNote`; `nxAskFocus`; `nxAskAt`, `nxAskLevel`, `nxAskGo`; `nxAskAdd`, `nxAskDrop`, `nxAskOver`; `nxPathPlace`; `window.__slNext.ask`; the observers. Its rules are in `NX_CSS`, under “step 1: the one ask” | step 1 |
 
 ## The seams
 
@@ -81,10 +117,25 @@ board's pieces of later steps draw with the properties.
 | `addonKit` | `next: NEXT` | step 0 |
 | `boot`, at `identify`'s refusal of someone signed out and after `off` is read | start again when the server says no (`nxRefuse`, in the section); forget a refusal the server took back | step 0 |
 | `window.__stardustLive` | `ui` | step 0 |
+| `xrAskBar`, first statement | `if (NEXT) return nxAskFocus(o);` (⌘K, a frame's Ask tool, the empty new block's board, the usage data's prompt, the menu's row, the toolbar's button) | step 1 |
+| `xrAskBarScope`, first statement | `if (NEXT) return nxAskTick();` (the runs refresh the ask where they refresh the bar) | step 1 |
+| `bdSelect` | `if (XR?.bar \|\| NEXT) xrAskBarScope();` (a board's selection: with no Ask bar the call would not be made) | step 1 |
+| `xrPin`, first statement | `if (NEXT) return nxAskAt(n, x, y);` (the click on a part) | step 1 |
+| `xrLevel`, first statement | `if (NEXT) return nxAskLevel(x);` (the outline chip's ↑ ↓) | step 1 |
+| `xrDismiss`, first statement | `if (NEXT) nxAskTick();` (the ask comes back above the toolbar when a part is let go) | step 1 |
+| `xrHover`, last statement | `if (NEXT) nxPathPlace(n); else xrAt(XR.ghost, XR.mx + 14, XR.my + 18);` (the path's place) | step 1 |
+| `onClick`, before the shift-click line | `if (NEXT && e.shiftKey && nxAskAdd(el)) { hover = null; return; }` (a second part before any comment exists) | step 1 |
+| `askHere`, first statement | `if (NEXT) return nxAskHere(v, refs, { reach, assumed });` (a failure stays in the ask) | step 1 |
+| `fsugLoad`, first statement | `if (NEXT) return;` (no call to `suggest`) | step 1 |
+| `inTuner`, in its condition | `\|\| (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask'))` (⌘Z in an empty ask is the sliders') | step 1 |
+| `bdAct`, the Ask menu's callback, after the menu closes | `if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });` (the menu's words reach the ask) | step 1 |
+| `render`, first statement | `if (NEXT) nxAskTick();` (the ask follows every change of what is open) | step 1 |
 
 ## The tests
 
 `npm run smoke:next` in `test/smoke` runs the overlay with the switch on, on a server of its own with `SL_ON=next`. It reads the colours
-as they are drawn, in both themes and on a board, and sweeps every piece it opens for words in the colour of their own ground.
+as they are drawn, in both themes and on a board, and sweeps every piece it opens for words in the colour of their own ground. From
+step 1 it also holds the ask's rules: where it is at rest, while pointing, at a part and in a card; that there is exactly one, and none
+of today's three places to type; that a still page asks for next to no sync and draws none.
 `packages/extension/test/ui.test.mjs` holds the build's and the options page's part. `packages/server/test/seams.test.mjs` holds the
 not-ready list.
