@@ -10,7 +10,9 @@ Versions are named snapshots of the page, like tags in Git. The designer opens o
   names a new version from what its changes did ("Warmer hero, tighter tracking"); the designer can rename it (click the open version's
   name, Enter saves, Escape leaves it).
 - **Edited since…:** once the page differs from the version it came from (Original when none), the versions icon gets a dot and the menu
-  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**.
+  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**. With the new interface the dot is on “Versions”
+  on the toolbar, the toolbar’s line of words counts the parts that are changed, and the tooltip of “Versions” names the version that
+  is shown.
 - **Unsaved:** opening another version with edits not saved keeps them, automatically, as one *Unsaved* entry; opening it brings them back,
   and while it is open the menu starts with *Unsaved changes since ‹version›*, **Save** (over that version) and **Save as new**; any save
   clears it.

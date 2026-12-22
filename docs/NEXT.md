@@ -323,7 +323,106 @@ Not built yet.
 
 ### the toolbar (`next-03a-toolbar`)
 
-Not built yet.
+The toolbar says where one is, what a click does and how the page is shown. It holds no input, never acts on a thing and keeps its
+width. It is a second element, `.nx-bar`, beside today's toolbar: today's stays in the tree, not drawn (its buttons are wired at the
+top level, and a phone draws with it), and `bar` names the new one while the switch is on, so what measures or marks the toolbar
+follows it (`dock`, `placeBar`, `closeMenu`, the ask's place, the first-time card's place).
+
+Its places, in order, each a button with its name in `data-n`: `mark` (its menu) and `board` (B) | `point` and `use`, one switch of
+two (V) | `used`, “As it is used” (D), and `width` | `changes` (C) and `versions` | the line of words, with at most one small button |
+`close` (Esc). The pill follows `DESIGN.md`: 16 px rounded, 6 px padding, 40 px places with 19 px icons and 10 px corners, centred
+14 px above the bottom edge, solid navy (white over a blur in the light theme); the mark is white on its deep tile in both themes.
+A place that is lit is a square in the fill pair. A place that cannot work here is drawn at 38%, says why in its tooltip, and says
+it on the line when it is pressed. Tooltips are today's one white label (`barTipOn`): a name, an em space, its key.
+
+- **The mark.** A press opens the menu; a press that moves more than 4 px drags the toolbar, which stays where it was left
+  (`placeBar`, `sl:barpos`, as today); a double press puts it back. In a wall's tile a press tucks the toolbar to its mark, as today.
+  While its menu or the key card is open it wears a ring in the fill colour; while Stardust works, a softer ring, and the mark breathes.
+- **Behind the mark** (`nxMarkMenu`, drawn with `openMenu`): the person first (“Signed in as …” with the address and “Sign out”;
+  the sign-in's own label when signed out; where the host carries the sign-in “Signed in as …”, “Checking who is signed in”, or
+  “Who is signed in could not be checked” with “Try again”; no row where there is no sign-in), then the rows of today's menu that
+  stay, with today's names in `data-a`, today's conditions and today's handlers: `theme`, `memory`, `design`, `improve`, `migrate`,
+  `why`, `split` and `wall` (with the extension, when the feature is on), `key` (“What the toolbar says”, where “Take the tour”
+  stood), `reset`, `close`. Not there: the older redesign's row, “New page”, “The page's board”, the tour.
+- **The key card** (`nxKeyCard`): five questions, each with the places that answer it, drawn as a menu.
+- **Point or Use.** Always one. `point` is `setCm('select', true)`, `use` is `setCm('select', false)`: they set, they do not switch;
+  V switches. Pointing is on at the first open in a tab (`nxPointAtStart`: not in Save mode, on a touch screen, in a wall's tile,
+  with the toolbar switched off, or on a board); across a reload the tab keeps the choice, as today.
+- **The line of words** (`nxWords`), in a slot 268 px wide, so the toolbar never changes width when the words do; words that are
+  cut stand whole in the tooltip. One line at a time, the first that holds: a set-up state that stands, with at most one small
+  button (`nxBarStand`); what just happened, for 4 s (`nxBarSay`); a way of clicking or showing that is on (“Keeping references ·
+  click a part · Esc ends”, the width view's words, “Using the page · V to point at parts again”); what is changed (“2 parts
+  changed”, with “, the last yesterday” when the newest change is from an earlier day); else nothing. The count (`nxChanged`) is the
+  cards the panel numbers that have a change on the page. Where the line cannot be read (the toolbar switched off or tucked to its
+  mark, its line folded away, Stardust hidden) a passing line is today's toast, and a standing state is a toast once.
+- **The room beside the panel.** `nxBarSync` sets `--nx-room` on the host to the room the open panel takes (its width and its
+  distance from the right edge: 372 px), and the toolbar centres in what is left. Where less than 740 px are left, the line folds
+  away (`.nx-tight`) so that the places still fit.
+- **Docked over the ask.** A menu, the references or a start card is docked over the ask when the ask stands above the toolbar, and
+  the ask stays in sight (until this piece it gave way). A menu and a start card are as wide as the ask (460 px, more when they ask
+  for more), the references as wide as the toolbar; none has a notch (the place that opened it is lit). So the sentence under “The
+  one ask” above, “It gives way while a menu, the references or a start card is docked on the toolbar”, holds only for the sign-in
+  gate's card and the older redesign's docked card. A press on Stardust outside a menu and outside the toolbar closes the menu.
+- **Escape.** A menu or the key card closes before anything else, before Save mode ends (a listener of the toolbar's own; a field of
+  the menu keeps its own Escape). `nxEsc()` closes the first-time card, else the width view, when neither closed by its own
+  listener, before Stardust closes.
+
+The lines added to old functions (plain form: only this piece enters them), and the lines changed in place:
+
+| Where | The line |
+|---|---|
+| the markup, after today's toolbar | `${NEXT ? '<div class="nx-bar" role="toolbar" aria-label="Stardust"></div>' : ''}` (empty here; `nxBarMount` fills it) |
+| `bar` | `const bar = $(NEXT ? '.nx-bar' : '.bar');` |
+| `versionsMenu`, its last line | `NEXT ? nxBarItem('versions') : $('.views')` as the button the menu opens from |
+| `dock`, the box it docks on | `const b = NEXT ? nxDockBox(el) : bar.getBoundingClientRect();` |
+| `startFrom`, first statement | `if (NEXT) return nxBarFrom(c);` |
+| `saveToggle`, its toast | `if (!NEXT && !S.board.length) toast(…)` (the line says it while the mode is on) |
+| `forwardedShut`, first statement | `if (NEXT) nxShut();` |
+| the last Escape handler, before `toggle()` | `if (NEXT && nxEsc()) return;` |
+| `firstUse`, first statement | `if (NEXT) return nxPointAtStart();` (the first-time card's line after `setCm` is gone) |
+| `openLinkedVersion` | `NEXT ? nxBarSay(…) : toast(…)`: “Showing ‘name’” on the line |
+| `nxAskWhere` (step 1's) | the ask is nowhere only under the older redesign's docked card and the sign-in gate's card, no longer under every menu, the references or a start card |
+| `captureScreen`, its list | `.nx-bar` joins the pieces of the interface a picture of the screen names (kind “toolbar”) |
+| the menu's handler | the reset is lifted out, word for word, into `resetPage()`; today's row calls it, and so does the new menu |
+| the person's menu | the sign-out is lifted out, word for word, into `imsSignOut()`; today's row calls it, and so does the new menu |
+
+The parts:
+
+| Seam | The part |
+|---|---|
+| `slKeys` | `nxKey`: it takes no key and passes each on. While the switch is on today's table does what the places do: V is `setCm('select', …)`, C is `nxPanelToggle` (the card's seam in today's Comments handler), B the way back from a board or the page's board, D the Usage data tool. So out and in takes B and the signals take D when they are there, and no later part is cut off. The part only brings the toolbar up to date after the key |
+| `drawn` | `nxBarSync`: what is lit, what is off, the room, the line |
+
+The stubs replaced in place: `nxBarSay(html, ms)` (markup; 4 s when no time is given), `nxBarStand(key, o)` (`o` is `{ html, button,
+run, tip }`: the button's label and what it does, or `button: { label, run }`; set again under its key it is drawn again; with
+several keys the first set shows) and `nxBarStandOff(key)`.
+
+The section “next: the toolbar” holds `NX.bar`; the icons (`NX_BAR_I`, `nxBarSvg`, `nxMarkSvg`, `nxBarBars`); `nxBarText`;
+`nxBarMount`, `nxBarDrag`; `nxBarItem(name)`, `nxBarFrom(card)`; `nxBarPress`, `nxBarAct(name)`, `nxBarTuck`, `nxBarBoard`,
+`nxBarUsed(from)`, `nxBarWidth`; `nxKey`; `nxBarUsedWhy`, `nxBarWidthWhy`, `nxBarVersion`, `nxBarSync`; `nxChanged`, `nxBarDay`,
+`nxBarMode`, `nxWords`, `nxBarReads`; `nxPerson`, `nxMarkMenu`, `nxKeyCard`; `nxPointAtStart`, `nxEsc`, `nxShut`; `nxDockBox`,
+`nxDockTick`; two listeners on the window (Escape, a press), two observers (a card coming to the toolbar, a menu closing). Its rules
+are under “next: the toolbar” in `NX_CSS`, every one under `.nx-bar` but four: today's toolbar is not drawn, no notch on what is
+docked, and the key card's inside a menu. Nothing in `NX_PAGE_CSS`. Tracked: `bar` with `place` (and `row` for a row behind the
+mark, `moved` for a drag); `says` with `text` and `kind` (`passing`, `standing`).
+
+What it calls of other pieces: `nxPanelToggle` (Changes); `nxStepOut`, or `nxB` when out and in is there (the board); `nxWidthMenu`,
+`nxWidthWhyNot`, `nxWidthSays` and `NX.width.w` when width is there, else the stub `nxWidth` (Width); `nxFirstAway` (Escape, the
+gate); `usageBtn` (“As it is used”, in `nxBarUsed`: the signals replace that one body, and what lights the place and draws it off
+in `nxBarSync` and `nxBarUsedWhy`).
+
+For tests, `window.__slNext.bar()`: `items` (the places drawn, in order), `lit`, `off`, `words` and `button` (the line's words, and
+its button's label or `null`), `width` (the toolbar's own), `person` (`{ state: 'signed' | 'out' | 'checking' | 'unknown' | 'none',
+name }`), and more than the plan gives: `tips` (each place's tooltip), `busy`, `folded`, `room`. `window.__slNext.bar.say`, `.stand`
+and `.standOff` are the line's three functions. `test/smoke/next.d/03a-toolbar.mjs` holds its rules: the nine places, nothing to
+type in, one width at rest, with a part selected and with the panel open; Point or Use, always one, and Use giving the page back
+to its visitor; the keys, never with a modifier, in a field or while closed; behind the mark, the key card and a menu over the ask;
+the line and its order; Versions and a version opened from a link; the mark dragged and keyboard focus; the reset; a board; a
+narrow window; and today's toolbar, menu and keys with the switch off. The steps of `next.mjs` and of the pieces before this one
+that pressed today's toolbar press the new one.
+
+Until the pieces around it land: Width says that its view is not here yet; the board is today's way out and back (a load on the
+way back); “As it is used” is today's Usage data tool; the standing line has no real state.
 
 ### width (`next-03b-width`)
 
