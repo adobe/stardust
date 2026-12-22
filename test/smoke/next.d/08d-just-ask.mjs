@@ -18,6 +18,8 @@
 // step holds the switch off: no page is sent to act or ask, no move is offered, a question is a comment as today.
 import { MOVES } from '../../../packages/server/src/moves.mjs';
 
+import { cardUndo } from '../harness.mjs';
+
 // the routes that write somewhere a person did not press for (the unit test on the overlay's table reads the same list), and
 // the routes that change what is kept of the page's comments and changes, or ask a model. A move calls none of them, but one:
 // undo switches the card's last change off, which is `show`, once. (What else the moves post is read: the taste, the board's own
@@ -331,7 +333,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await away();
   });
 
-  await step('the seven moves, each really made: the table is the server\'s list, each is said, what is no move is refused, and none writes', async () => {
+  await step('the seven moves: the table is the server\'s list; the five that only show are made by the hook, each said; a step back and another page are never the hook\'s; what is no move is refused, and none writes', async () => {
     await open(page, `${API}/ask-g`);
     const tid = await page.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
     await page.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
@@ -381,15 +383,17 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     r = await run({ move: 'point', selector: '.teaser h2' }, { thread: tid });
     must(r.ok === false && r.says === 'Three moves a request at most.', 'the card\'s fourth move was not refused in words', r);
     said(r, 'the fourth move');
-    // undo: with no card it is refused; in a card it takes back that card's last step, and that is the one thing a move keeps
+    // undo: with no card it is refused in words; and the hook takes no step back in a card's name either (below)
     r = await run({ move: 'undo' });
     must(r.ok === false && /only in the card/.test(r.says), 'an undo with no card was not refused in words', r);
     const before0 = sent.list.length;
     await again(tid, 'Make it bolder');
     must(j(await changesOn(tid)) === '[true,true]', 'the card does not hold two changes that are on', await changesOn(tid));
     const mid = sent.list.length;
+    // (the hook only shows: asked for a step back in the card's name it takes none. The undo that is made is the model's, in a
+    // card's answer: the step after this one; or the person's, ⌘Z and the card's Undo)
     r = await run({ move: 'undo' }, { thread: tid });
-    must(r.ok === true && /^Taken back: /.test(r.says) && j(await changesOn(tid)) === '[true,false]', 'the undo did not take back the card\'s last step', { r, on: await changesOn(tid) });
+    must(r.ok === false && /only in the card/.test(r.says) && j(await changesOn(tid)) === '[true,true]', 'the hook took a step back', { r, on: await changesOn(tid) });
     // view: the board is the page's own board, entered in place
     r = await run({ move: 'view', view: 'board' });
     await page.waitForFunction(() => !!document.getElementById('sl-cv-css'), null, { timeout: T(20) }).catch(() => { throw new Error('the move view did not show the board'); });
@@ -397,12 +401,12 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await page.waitForTimeout(1500);
     // (the smoke's server has no usage data key, which a page's board says once: not this step's matter, as in run.mjs)
     for (let i = problems.length - 1; i >= 0; i -= 1) if (/usage data key/.test(problems[i])) problems.splice(i, 1);
-    // what the moves posted, the request in the card apart: nothing that writes; of what changes anything kept, one `show`, undo's
+    // what the moves posted, the request in the card apart: nothing that writes, and nothing that changes anything kept
     const moved = [...sent.list.slice(0, before0), ...sent.list.slice(mid)].map((x) => x.route);
     must(!moved.some((x) => WRITES.test(x)), 'a move called a route that writes', moved.filter((x) => WRITES.test(x)));
-    must(j(moved.filter((x) => CHANGES.test(x))) === '["show"]', 'the moves changed more than undo\'s one step', [...new Set(moved)]);
+    must(j(moved.filter((x) => CHANGES.test(x))) === '[]', 'a move of the hook changed something that is kept', [...new Set(moved)]);
     must(!(await page.evaluate(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.savecard, .sl-save-frame'))), 'a save card came');
-    must(new Set(ran.filter((x) => x.ok).map((x) => x.move)).size === 6, 'not each of the six that stay on the page was made', ran.filter((x) => x.ok).map((x) => x.move));
+    must(new Set(ran.filter((x) => x.ok).map((x) => x.move)).size === 5, 'not each of the five that only show was made', ran.filter((x) => x.ok).map((x) => x.move));
     // on a board: a point and a width are refused, each in words; full size steps back into the page, in place
     for (const m of [{ move: 'point', selector: '.hero h1' }, { move: 'width', width: 'phone' }]) {
       r = await run(m);
@@ -411,10 +415,10 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     r = await run({ move: 'view', view: 'full' });
     await page.waitForFunction(() => !document.getElementById('sl-cv-css'), null, { timeout: T(20) }).catch(() => { throw new Error('the move view did not show the page at full size again'); });
     must(r.ok === true && r.says === 'Showed the page at full size' && await page.evaluate(() => location.pathname) === path, 'the page was not shown at full size, in place', r);
-    must(new Set(ran.filter((x) => x.ok).map((x) => `${x.move}${x.says === 'Showed the page at full size' ? ':full' : ''}`)).size === 7, 'the step in was not counted', ran.filter((x) => x.ok).map((x) => x.move));
+    must(new Set(ran.filter((x) => x.ok).map((x) => `${x.move}${x.says === 'Showed the page at full size' ? ':full' : ''}`)).size === 6, 'the step in was not counted', ran.filter((x) => x.ok).map((x) => x.move));
     await page.waitForTimeout(800);
     const stepped = sent.list.slice(mid).map((x) => x.route);
-    must(!stepped.some((x) => WRITES.test(x)) && j(stepped.filter((x) => CHANGES.test(x))) === '["show"]', 'stepping out and in wrote or changed something kept', [...new Set(stepped)]);
+    must(!stepped.some((x) => WRITES.test(x)) && j(stepped.filter((x) => CHANGES.test(x))) === '[]', 'stepping out and in wrote or changed something kept', [...new Set(stepped)]);
     sent.off();
     // back at full size: the site is shown, in place, as found (next-09c-navigator-block answers the seam 'move:view' for it):
     // made and said, no draft started, nothing sent, nothing written. Back brings the page again
@@ -491,16 +495,11 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     // another page: never without a press; on the press the page is gone to, and the line is said on arrival
     r = await run({ move: 'page', path: '/ask-k' });
     must(r.ok === false && /only when you press/.test(r.says) && await page.evaluate(() => location.pathname) === path, 'a move to another page was made with no press', r);
-    await page.evaluate(() => { window.__slNext.move({ move: 'page', path: '/ask-k' }, { pressed: true }); });
-    await page.waitForURL(`${API}/ask-k`, { timeout: T(15) }).catch(() => { throw new Error('the pressed move did not go to the page'); });
-    await tags(page);
-    await page.waitForFunction(() => /Went to \/ask-k$/.test(window.__slNext.bar().words), null, { timeout: T(10) })
-      .catch(async () => { throw new Error(`the line was not said on arrival: ${j(await lineSaid())}`); });
-    // a page cannot make Stardust say words of its choice on arrival: what was kept must be this page's own path, letter for letter
-    await page.evaluate(() => sessionStorage.setItem('sl:nx-arrived', '/x/../ask-k'));
-    await open(page, `${API}/ask-k`);
-    await page.waitForTimeout(1800);
-    must(!/Went to/.test(await lineSaid()), 'words a page kept were said on arrival', await lineSaid());
+    // (and the hook cannot say a press was made: the page is gone to only by the person's press on "Go to …", held by the step
+    // "another page named in a card's answer", with what is said on arrival)
+    r = await run({ move: 'page', path: '/ask-k' }, { pressed: true });
+    await page.waitForTimeout(800);
+    must(r.ok === false && /only when you press/.test(r.says) && await page.evaluate(() => location.pathname) === path, 'the hook went to another page by saying it was pressed', r);
   });
 
   await step('undo in a card\'s answer takes back one step, of that card alone; a second undo is refused in words; the work says what was undone, once', async () => {
@@ -655,6 +654,14 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await $('.nx-card.open [data-nxa="go"]').click();
     await page.waitForURL(`${API}/ask-z`, { timeout: T(15) }).catch(() => { throw new Error('the press did not go to the page'); });
     await tags(page);
+    // on arrival the line says where the press went
+    await page.waitForFunction(() => /Went to \/ask-z$/.test(window.__slNext.bar().words), null, { timeout: T(10) })
+      .catch(async () => { throw new Error(`the line was not said on arrival: ${j(await lineSaid())}`); });
+    // a page cannot make Stardust say words of its choice on arrival: what was kept must be this page's own path, letter for letter
+    await page.evaluate(() => sessionStorage.setItem('sl:nx-arrived', '/x/../ask-z'));
+    await open(page, `${API}/ask-z`);
+    await page.waitForTimeout(1800);
+    must(!/Went to/.test(await lineSaid()), 'words a page kept were said on arrival', await lineSaid());
   });
 
   await step('an answer never takes a step back and never leaves the page at once, whatever its entry says', async () => {
@@ -713,6 +720,58 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await send('make the hero heading stand out');
     const plain = await done('the request on the part found from plain words');
     must(plain.card.grey === 'Chosen from your words, “the hero heading”. Not this part?', 'plain words are not quoted once', plain.card.grey);
+    await away();
+  });
+
+  await step('no hook on window takes a step back or leaves the page: called by a script of the page, nothing is written; the card\'s Undo, pressed, still does', async () => {
+    await open(page, `${API}/ask-s`);
+    const tid = await page.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
+    await page.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
+    await page.waitForTimeout(600);
+    await away();
+    must(j(await changesOn(tid)) === '[true]', 'the card does not start with its change on', await changesOn(tid));
+    const path = await page.evaluate(() => location.pathname);
+    const line0 = await page.evaluate(() => window.__slNext.line());
+    const weight0 = await page.evaluate(() => getComputedStyle(document.querySelector('.hero h1')).fontWeight);
+    const sent = posts();
+    // as any script of the page can call them: the hook that was a card's Undo, and a move that takes a step back or goes to
+    // another page, with and without a card, saying a press was made or not
+    const got = await page.evaluate(async (id) => {
+      const N = window.__slNext;
+      const out = { undoCard: typeof N.undoCard, all: Object.keys(N).filter((k) => /undo|redo/i.test(k)) };
+      const call = async (fn) => {
+        try {
+          return await fn();
+        } catch {
+          return 'threw';
+        }
+      };
+      out.card = await call(() => N.undoCard(id));
+      out.undo = await call(() => N.move({ move: 'undo' }, { thread: id }));
+      out.undoPressed = await call(() => N.move({ move: 'undo' }, { thread: id, pressed: true }));
+      out.undoBare = await call(() => N.move('undo'));
+      out.page = await call(() => N.move({ move: 'page', path: '/ask-k' }, { thread: id, pressed: true }));
+      out.pageBare = await call(() => N.move({ move: 'page', path: '/ask-k' }, { pressed: true }));
+      return out;
+    }, tid);
+    await page.waitForTimeout(1500);
+    sent.off();
+    must(got.undoCard === 'undefined' && got.card === 'threw' && !got.all.length, 'window.__slNext still has a hook that takes a step back', got);
+    must(got.undo === false && got.undoPressed === false && got.undoBare === false, 'a move asked of the hook took a step back', got);
+    must(got.page === false && got.pageBare === false && await page.evaluate(() => location.pathname) === path, 'a move asked of the hook left the page', got);
+    const line1 = await page.evaluate(() => window.__slNext.line());
+    must(j(await changesOn(tid)) === '[true]' && j(line1.steps) === j(line0.steps) && line1.redo === line0.redo && await page.evaluate(() => getComputedStyle(document.querySelector('.hero h1')).fontWeight) === weight0,
+      'the page, its change or its line of undo is not as it was', { on: await changesOn(tid), line: line1 });
+    const routes = sent.list.map((x) => x.route);
+    must(!routes.some((x) => WRITES.test(x) || CHANGES.test(x)), 'a hook called a route that writes, or that changes something kept', routes.filter((x) => WRITES.test(x) || CHANGES.test(x)));
+    // the person's own way: the card's Undo, pressed with the mouse, takes the step back, with its one switch on the server
+    const pressed = posts();
+    const word = await cardUndo(page, tid);
+    await page.waitForFunction((id) => { const t = window.__stardustLive.state.threads.find((x) => x.id === id); return t.entries.filter((e) => e.proposal).every((e) => !window.__slPatches[e.proposal.id]); }, tid, { timeout: T(10) })
+      .catch(async () => { throw new Error(`the card's Undo, pressed, did not take the change off the page: ${j(await changesOn(tid))}`); });
+    await page.waitForTimeout(800);
+    pressed.off();
+    must(word === 'Undo' && pressed.list.filter((x) => x.route === 'show').length === 1, 'the card\'s Undo, pressed, did not switch its one change off on the server', { word, routes: pressed.list.map((x) => x.route) });
     await away();
   });
 
