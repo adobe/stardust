@@ -7707,7 +7707,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-key li b{font-weight:600;color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-key-ic{display:grid;place-items:center;width:16px;height:19px;color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-key-ic svg{width:15px;height:15px}
-    :host([data-ui="next"]) .nx-key kbd{display:inline-block;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;margin-left:2px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:11px;font-weight:600;line-height:18px;text-align:center;vertical-align:1px}
+    :host([data-ui="next"]) .nx-key kbd{padding:2px 5px;margin-left:2px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:11px;font-weight:600}
 
     /* next: width */
 
@@ -9696,7 +9696,12 @@ ${FD_CSS}
     B.btn = el.querySelector('.nx-say-b');
     for (const b of el.querySelectorAll('button[data-n]')) {
       B.items[b.dataset.n] = b;
-      b.addEventListener('click', () => nxBarPress(b));
+      b.addEventListener('click', (e) => {
+        nxBarPress(b);
+        /* (pressed with the pointer, a place does not keep the focus: its ring would show at the next key, on a place the
+           person is no longer at. Pressed from the keyboard it keeps it) */
+        if (e.detail > 0) b.blur();
+      });
       b.addEventListener('pointerenter', () => barTipOn(b, 350));
       b.addEventListener('pointerleave', barTipOff);
       b.addEventListener('pointerdown', barTipOff);
