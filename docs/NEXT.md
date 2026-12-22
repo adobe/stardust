@@ -2012,7 +2012,10 @@ page is `/` where a page type holds it, else the first page type's example, else
 CSS is not read yet is not shown as the site: its frame is covered (“Reading this design…”); one that could not be read says
 so, with “Try again”. The view is entered from the site's menu (“Redesign · 3 designs, side by side on the home page”; the
 navigator's row calls `nxDesignsView(true)`), left by “Back to the site” there, by the address's first stop and by B; Back and
-Forward follow. The address re-roots the view and does nothing else: arriving makes, chooses and writes nothing.
+Forward follow. The address re-roots the view and does nothing else: arriving makes, chooses and writes nothing. **An address
+never chooses a design**: on the view the chosen design is this browser's own (below), so an address or a history entry of
+the view that names another draft, or none while one is remembered, is written again with this browser's before the site
+reads it.
 
 **Chosen** is what the site's piece keeps already: the draft the site's board holds, remembered for the site in this browser
 (`localStorage['sl:project:<org/site>']`). So the site's menu and the view are one list with one tick, and nothing new is kept
@@ -2034,10 +2037,14 @@ developers (`nxSysSave(id)`: the next piece's, today's push until then, whose wo
 site (the seam `design:prompt`; until a part answers, the design's own board is opened with the root's card at the prompt),
 Delete. The site as it is: Ask, Open (its page). The Ask's choices open no list there.
 
-**What writes a design** (a new name, a copy, a removal, the save) runs only on the person's own press on its control: in a
-card the click itself (`isTrusted`); on the frame's toolbar and in the site's menu, whose code is handed no event, the click
-the browser is handing around while it is dispatched (`nxRdPressed`: the event kept, `isTrusted`, `eventPhase`,
-`composedPath().includes(control)`; no flag, no timer). Each reads `design/drafts` first (`nxDesignGate`): a design whose name
+**What writes or chooses a design** (a new name, a copy, a removal, the save; a choice, Open, the prompt) runs only on the
+person's own press on its control (`nxRdPress(e, control)`): the browser's own event, while it is dispatched, aimed at the
+control itself (the control or what is in it; a control of Stardust's own tree takes no event aimed outside that tree), for
+a pointer inside the control's box, for a key on the focused control, **and never when the control has a label**
+(`control.labels`): a label the page adds for a button, in the page or inside Stardust's tree, forwards a person's click to
+it, and that is no press. In a card it is the click itself; on the frame's toolbar and in the site's menu, whose code is
+handed no event, it is the click the browser is handing around (`nxRdPressed`: the event kept by a capture listener, no flag,
+no timer). What is left: a label laid exactly over the control and taken away by an earlier listener of the same click. Each reads `design/drafts` first (`nxDesignGate`): a design whose name
 or version is no longer what the screen shows is not written, the list is drawn as it is, and the card (the note beside the
 toolbar, the menu's line) says “It changed since: it is at version 3. Look, then press again.”; a read that fails says “The
 designs could not be read: … Nothing was done.”. One act at a time: a second press while one goes makes nothing. Delete is
@@ -2048,8 +2055,13 @@ is selected. The menu's Remove asks the same way (“Remove it”, four seconds)
 **The site's menu** is drawn by this piece (the seam `site:menu`) from the same list: “As found”, the designs newest first
 with the tick on the chosen one, behind “more” the same “Make another from this” and “Remove”, and the row to the view.
 
-**Every name is drawn as text** (`esc(`), cut at 40 characters where it is longer (a draft started by a first request is named
-by its first words, up to 80).
+**A name is plain words, and never CSS.** Where a name is made (Rename, a copy's “name 2”) it keeps no `* / { } @ ; < > \`
+and no control or direction character, as the server keeps one (`draft.mjs` `designName`; 40 characters): the field leaves
+them out as they are typed, shows the name that will be kept and says so (“A name is plain words: … are left out. The name is
+the design's, for everyone on the site.”). The server's CSS for a draft names no design; the first line of a draft's CSS,
+where older servers wrote the name, is given to no frame with the switch on (`nxDesignCss`, `nxRdBare`), on the view, on a
+design's board and on a migrated page. Every name is drawn as text (`esc(`), cut at 40 characters where a stored one is
+longer.
 
 Lines added to old functions (none is in a `see-frame` part; each is behind `NEXT`):
 
