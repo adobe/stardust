@@ -4379,7 +4379,7 @@
   function tnSetFor(t) { let e = tnEntry(t); if (!e) { e = [...t.entries].reverse().find((x) => x.author === 'stardust'); if (!e) return null; e.tuners = []; } return e; }
   async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t); if (forwardedOut) return; if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
     if (!tn) { tn = { label, selector: sel, property: kind === 'text' ? 'words' : 'image', kind, unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: from, from }; e.tuners.push(tn); }
-    tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
+    if (NEXT) nxHandPut(el); tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
   const tnLeafOk = (el) => !!el && el.nodeType === 1 && !ours(el) && [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()) && !el.querySelector('img, picture, video, svg, canvas, iframe, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, section, article, figure');
   const tnTextLeaf = (n) => (tnLeafOk(n) ? n : (() => { const el = n?.closest?.(ED_TEXT); return tnLeafOk(el) ? el : null; })()); /* the element under the pointer when it holds words itself (a div title counts), else its nearest text element; never a container of blocks or pictures */
   // the first click of this double-click made a comment on the text; when the comment that was open has that text inside its part, the words
@@ -4391,7 +4391,7 @@
     const onKey = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); tnTextCommit(true); } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tnTextCommit(); } }; const t0 = Date.now(); const onBlur = () => { setTimeout(() => { if (TNW?.el !== el) return; if (Date.now() - t0 < 1000 && document.activeElement && ours(document.activeElement)) { el.focus(); return; } if (document.activeElement !== el) tnTextCommit(); }, 0); }; /* a card redrawn as the edit starts takes the focus for a moment: the edit keeps it */ const onPaste = (e) => { e.preventDefault(); const tx = e.clipboardData?.getData('text/plain') || ''; if (tx) document.execCommand('insertText', false, tx.replace(/\s*\n\s*/g, ' ')); }; el.addEventListener('keydown', onKey); el.addEventListener('blur', onBlur); el.addEventListener('paste', onPaste); TNW.off = () => { el.removeEventListener('keydown', onKey); el.removeEventListener('blur', onBlur); el.removeEventListener('paste', onPaste); }; }
   function tnTextCommit(cancel) { const w = TNW; if (!w) return; TNW = null; w.off(); const { el, before } = w; el.removeAttribute('contenteditable'); el.removeAttribute('spellcheck'); el.classList.remove('sl-words'); if (w.bare && !el.getAttribute('class')) el.removeAttribute('class'); const after = el.innerHTML; el.innerHTML = before; if (cancel || after === before) return;
     // the words the page had before any edit of this set are the start value: a patch's content op is already on the element when it shows
-    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
+    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); if (NEXT) nxHandWords(el, before, after, have ? have.from : before); else tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
   async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (NEXT && nxHandOff(true)) return; if (!/^image\//.test(file.type)) return NEXT ? nxHandSay('drop', target, 'Only an image can be dropped on the page.') : toast('Only an image can be dropped on the page.', 3000); if (!img) return NEXT ? nxHandSay('drop', target, 'Drop the image on a picture.') : toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return NEXT ? nxHandSay('drop', img, 'Use a PNG, JPEG, GIF or WebP image.') : toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return NEXT ? nxHandSay('drop', img, 'That image is over 15 MB: use a smaller one.') : toast('That image is over 15 MB: use a smaller one.', 4000);
     if (NEXT) nxHandSay('placing', img, 'Placing the picture…'); else toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return NEXT ? nxHandSay('failed', img, up.error || 'The picture did not upload.') : toast(up.error || 'The image did not upload.', 4000);
     const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (NEXT) nxHandSay('placed', img, ''); else if (!forwardedOut) toast('The image is on the page.', 2500); }
@@ -14921,13 +14921,20 @@ ${FD_CSS}
   // part while a slider's keep on another part was on its way were lost (their comment went with the keep's write), and a keep was
   // lost to a comment being made. With the switch on what the hand writes takes turns, for the whole page: a slider's keep
   // (tnKeep's seam), the comment that words typed in place or a dropped picture make (tnThreadFor's seam), and an entry by hand
-  // added to a comment (nxHandSetFor). A turn waits for the one before it to be answered, 8 seconds at the most (a request that
-  // never answers must not hold the hand for good). The promise is of what fn gives, or of null where fn fails
+  // added to a comment (nxHandSetFor), a choice put back (nxChoiceRetire). A turn waits for the one before it to be answered
+  // or to fail, never for a clock: a write let go beside one still under way is the loss again. After 8 seconds of waiting the
+  // toolbar's line says that a change is waiting, until its turn comes. The promise is of what fn gives, or of null where fn fails
   NX.handTurn = Promise.resolve();
   function nxHandTurn(fn) {
     const before = NX.handTurn;
     const mine = (async () => {
-      await Promise.race([before, pause(8000)]);
+      const slow = setTimeout(() => nxBarStand('hand-waits', { html: 'A change by hand is waiting.', tip: 'It is not kept yet: an earlier change is still being written. It is kept as soon as that one is.' }), 8000);
+      try {
+        await before;
+      } finally {
+        clearTimeout(slow);
+        nxBarStandOff('hand-waits');
+      }
       return fn();
     })().catch((e) => {
       console.warn('[stardust live] by hand, a turn failed', e?.message || e);
@@ -14935,6 +14942,25 @@ ${FD_CSS}
     });
     NX.handTurn = mine;
     return mine;
+  }
+  // tnTextCommit's seam: the words typed in place stay in sight while their comment is made and waits for its turn (today they
+  // go back to the old words for that time). The old words are put back the moment the change is applied (tnWordsTuner's seam:
+  // the change keeps what the element held before it), or when nothing could take the words
+  NX.handShown = new Map();
+  async function nxHandWords(el, before, after, from) {
+    NX.handShown.set(el, before);
+    el.innerHTML = after;
+    try {
+      await tnWordsTuner(el, 'text', after, from, 'Words');
+    } finally {
+      nxHandPut(el);
+    }
+  }
+  function nxHandPut(el) {
+    if (!NX.handShown.has(el)) return;
+    const before = NX.handShown.get(el);
+    NX.handShown.delete(el);
+    el.innerHTML = before;
   }
 
   /* ---------- next: a save's plan ---------- */

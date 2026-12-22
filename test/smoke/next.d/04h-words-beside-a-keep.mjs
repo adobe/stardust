@@ -15,7 +15,7 @@
 // writes last writes the record as it read it: what the other wrote is gone. So words typed while a keep was on its way were lost:
 // at once (the new comment was no longer there when its entry was added) or after a reload (the comment went with the keep's write).
 // Here the store is made slow to write for one request (/smoke/hold, server.mjs), so that the two overlap on every run. Each step
-// has a page of its own (/line-a, /line-a1, /line-a2).
+// has a page of its own (/line-a, /line-a1, /line-a2, /line-a3).
 export default async function wordsBesideAKeep({ page, step, open, API, T }) {
   const inHost = (s) => page.locator(`#stardust-host ${s}`);
   const j = (x) => JSON.stringify(x);
@@ -130,6 +130,30 @@ export default async function wordsBesideAKeep({ page, step, open, API, T }) {
       await holds(address, tid, p, size, 'the keep written 1.5 s late, the entry by hand sent after it');
     } finally {
       await page.unroute(`${API}/api/thread/add`);
+      p.off();
+    }
+  });
+
+  // A write that takes longer than 8 s: the words typed meanwhile stay in sight, the toolbar's line says a change is waiting,
+  // and the comment is made when the write before it is answered, not by a clock
+  await run("words typed while a slider's keep hangs for 10 s stay in sight, the line says they wait, and they are kept", async () => {
+    const address = `${API}/line-a3`;
+    const tid = await start(address);
+    const p = posts();
+    try {
+      await holdWrites('proposal/tune', 10000);
+      const kept = page.waitForRequest((rq) => rq.url() === `${API}/api/proposal/tune`, { timeout: T(10) });
+      await slide();
+      const size = (await look()).size;
+      await kept;
+      await typeInPlace('.second h2', WORDS);
+      await page.waitForTimeout(1500);
+      const waiting = await look();
+      if (waiting.words !== WORDS || p.count('threads')) throw new Error(`while the keep hangs the heading shows ${j(waiting.words)} (the typed words must stay in sight), and ${p.count('threads')} comment was made beside it`);
+      await page.waitForFunction(() => window.__slNext.bar().words === 'A change by hand is waiting.', null, { timeout: T(9) })
+        .catch(async () => { throw new Error(`after 8 s the toolbar's line does not say that a change waits: ${j(await page.evaluate(() => window.__slNext.bar().words))}; posted ${j(p.seen)}`); });
+      await holds(address, tid, p, size, 'the keep written 10 s late');
+    } finally {
       p.off();
     }
   });
