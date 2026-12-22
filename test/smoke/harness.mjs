@@ -59,7 +59,7 @@ export function stepper({ page, problems, steps, out }) { let n = 0;
 // separated. A file is loaded when its turn comes, so one that does not load fails as its own step and the others still run
 export async function pieces(dir, only = '') {
   const want = String(only || '').split(',').map((x) => x.trim()).filter(Boolean);
-  const names = (await readdir(dir).catch(() => [])).filter((f) => /^\d\d-.+\.mjs$/.test(f)).sort();
+  const names = (await readdir(dir).catch(() => [])).filter((f) => /^\d\d[a-z]?-.+\.mjs$/.test(f)).sort();
   const mine = names.filter((f) => !want.length || want.some((w) => f.includes(w)));
   return mine.map((f) => ({
     name: f.replace(/\.mjs$/, ''),
