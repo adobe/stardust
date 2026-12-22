@@ -821,7 +821,11 @@ the words back in the ask (the new page's form, for a new page). “What to impr
 improve is read from the usage data, which is shown on the board.”, with “Step out and show it” and “Not now”. Only the press
 (the usage data's tool, its key D) steps out with no question, opens the usage data, and says “Usage data is shown on the
 board.” (through `nxBarSay`). What “Step out and make it” starts is held until it has started (`nxHold`): a step in asked for
-meanwhile waits, then is taken or says that a draft is being made, so the request is never dropped. The same holds for a
+meanwhile waits, then is taken or says that a draft is being made, so the request is never dropped. The question is drawn in a
+card of the panel, as every question is (the card's piece): the request's words stand above it (`NX.asking`), and Skip puts
+them back in the ask as “Not now” does. While it waits, words sent that do not answer it (an option's number or first words)
+are not sent: they stay where they were typed and the ask says “Answer the question first.”, so neither request's words are
+lost (a part on the seam `askSend`, below under “a draft at full size”). The same holds for a
 request a board is handed by its address (`sl-ask`) or by the page before (a new page): it starts a moment after the mount, and
 a step in within that moment waits for it, so it never starts on a page.
 
@@ -879,9 +883,9 @@ had selected when it was taken down), `hold` (the promise of a request about to 
 the page had the cursor), `restoration`.
 
 The section “next: out and in” holds: `nxO`, `nxPartsOff`, `nxMoved`, `nxMounted`, `nxWhenMounted`; `nxPartKeep`, `nxPartBack`,
-`nxOpenPart`; `nxComing`, `nxHold`; `nxPush`, `nxOut`, `nxOutRun`, `nxOutFailed`; `nxInEl`, `nxIn`, `nxInRun`, `nxAddressIn`; `nxLeave`;
+`nxOpenPart`; `nxComing`, `nxHold`; `nxPush`, `nxOut`, `nxOutRun`, `nxOutFailed`; `nxInEl`, `nxIn`, `nxInRun`, `nxAddressIn`; `nxBoardDown` (the body of `nxBoardLeave()`; the card's piece has an `nxLeave` of its own, “Leave it” on a finding);
 `nxPop`; `nxB`; the three listeners (Enter, and a press on the selected frame); `nxBezier`, `nxStageTop`, `nxViewAt`,
-`nxFrameHeld`, `nxZoom`, `nxZoomEnd`, `nxCoverOn`, `nxCoverOff`, `nxZoomOut`, `nxZoomIn`; `nxOutAsk`, `nxOutThen`, `nxOutWords`,
+`nxFrameHeld`, `nxZoom`, `nxZoomEnd`, `nxCoverOn`, `nxCoverOff`, `nxZoomOut`, `nxZoomIn`; `nxOutAsk`, `nxOutWaits` and its part on the ask's send, `nxOutThen`, `nxOutWords`,
 `nxHandTo`, `nxNewPage`; `window.__slNext.move`. Its rules: the layer over the window and the pins' layer on a page's board in
 `NX_CSS`; the softer hiding and the bars during a move in `NX_PAGE_CSS`.
 
@@ -944,9 +948,16 @@ How a draft stands in the document (the way the spike chose, below under “out 
   is there.
 - The page's changes that are on are taken off (`removePatch(id, true)`) and put back after, in the order they were applied
   (`applyPatch(patch, true)`): their selectors would find the draft's parts. A change of the page that arrives meanwhile (an
-  answer that lands, a version applied) is kept for the page and drawn when it comes back.
+  answer that lands, another window's change) is kept for the page and goes back as it came, forced or not, when the page
+  comes back.
+- Versions are the page's, and a save reads what is on the page: while a draft stands the Versions menu does not open, no
+  version is saved and none is opened (parts on the seams `versionsMenu`, `saveVersion`, `applyView`), each saying “Versions
+  are the page's. Step out of the draft to open or save one.”; the Versions button wears no dot there. Command-Z takes
+  nothing of the page back at a draft, and the one line of undo reads nothing while a draft stands (`NX.lineBusy`), so the
+  page's steps are neither dropped nor taken for switched off.
 - The page's comments are set aside (`S.threads`), so no pin, card or number of the page is drawn on the draft, and a press on a
-  part of the draft never opens a comment of the page. They are the same objects when they come back.
+  part of the draft never opens a comment of the page. They come back joined by id: the same objects, or the newer one where
+  a comment was read again meanwhile.
 - What was added for the draft leaves with it: its style for the looks and blocks made in its run (`#sl-pv-made`), a look's
   script, the scripts the overlay used to import the site's code, the page's title where a new page's draft set its own. What
   the site's own code added while decorating the draft (a block's stylesheet it had not loaded yet) is the site's, and stays.
@@ -960,15 +971,18 @@ is entered in place with the draft's frame selected and the run starts from the 
 at named in the request's words (“About this part of the draft: …” with its name and its selector). “Not now” keeps the words
 where they were typed. Act or ask is not called at a draft. A new page's draft has nothing made from it yet: the ask says “A new
 page's draft cannot be changed by asking yet.” and keeps the words. Changes by hand are off on a draft: words typed in place and
-a picture dropped on the page are taken before today's listeners see them, a press with Comments on makes no comment, and the
-ask says the one line, “A draft is changed by asking.” (the ask at a part of a draft carries it from the start). A piece that
+a picture dropped on the page are taken before today's listeners see them, so is a press on an add-on's tool in the ask at a
+part (it would make the part a comment at once and take the ask down with its words), a press with Comments on makes no
+comment, and the ask says the one line, “A draft is changed by asking.” (the ask at a part of a draft carries it from the start). A piece that
 draws sliders or handles asks `nxDraftOn()` first.
 
 A draft that is written has an address of its own: the frame grows, then the tab goes there (a load, in the same tab; with no
-extension the address names this server, as a tab opened from the board does). Back returns to the board's address. With the
-extension, a document the browser brings back from its own cache came with a port the browser had closed: the extension's
-bridge (`packages/extension/bridge.js`) lets that port go on `pageshow` when the page was kept, so the next message connects
-again. No message and no permission is new.
+extension the address names this server, as a tab opened from the board does). Back returns to the board's address; where the
+browser brings the board's document back from its own cache, the move ends as the document is shown again (`pageshow`) and the
+board is as it was. With the extension, such a document came with a port the browser had closed: the extension's bridge
+(`packages/extension/bridge.js`) lets that port go on `pageshow` when the page was kept, so the next message connects again,
+and a port's end reported late ends nothing of the port in hand. No message and no permission is new. This one listener runs
+for everyone, with the switch off too, and was never run in a real extension: one run there before a release.
 
 With the switch off, and on a phone, nothing changes: the Open tool reads “Open in a tab” and opens one, and `?sl-draft` draws
 the draft over the page's own `main` with today's toast.
@@ -977,7 +991,7 @@ The lines added to old functions (seven; none is in a `see-frame` part):
 
 | Where | The line |
 |---|---|
-| `applyPatch`, first statement | `if (NEXT && nxDraftHolds(patch)) return;` (a change of the page that arrives while a draft stands is kept for the page) |
+| `applyPatch`, first statement | `if (NEXT && nxDraftHolds(patch, force)) return;` (a change of the page that arrives while a draft stands is kept for the page) |
 | `removePatch`, first statement | `if (NEXT) nxDraftLets(id);` (one switched off meanwhile is not put back) |
 | `newThread`, first statement | `if (NEXT && nxDraftNoComment()) return;` (at a draft no comment of the page is made) |
 | `nxAskSend` (the one ask), a line of its own before the ask at a part sends | `{ const r = nxSeam('askSend', at, x); if (r !== undefined) return r; }` |
@@ -991,7 +1005,8 @@ says the same through `nxAt` once the draft is drawn. Outside the overlay: the o
 The parts added with `nxOn`: `stepIn` (a frame that is a draft's), `stepOut` (from a draft, its own way out), `pop` (Back and
 Forward: the address names a draft, or names none while a draft is the view), `bdAct` (Open on a page's board steps in: the
 page's frame to the page, a draft's to the draft; anything else there keeps today's Open), `pvPanels` (a page's board mounted
-by another way while a draft is the view: the page is put back first, in the same turn), and `askSend`.
+by another way while a draft is the view: the page is put back first, in the same turn), `askSend`, `versionsMenu`,
+`saveVersion`, `applyView` (each taken while a draft stands) and `drawn` (the dot off the Versions button there).
 
 One seam of the new interface's own, for the pieces after this one: `askSend`, given the ask's place (`'part'`, `'panel'`,
 `'bar'`) and the ask's own object, when the ask is sent and before it becomes a comment or a routed request. A part that takes
@@ -1005,22 +1020,25 @@ The section “next: a draft at full size” holds: `NX_DRAFT_CSS` (the one rule
 head as `#sl-nx-kept` only while a draft is the view: the board's sheet leaves the head with the board), `nxDr`, `nxDraftOn`;
 `nxDraftOf`, `nxDraftNamed`, `nxDraftSame`, `nxDraftAddress`, `nxDraftDoc`, `nxDraftSig`; `nxDraftDraw`, `nxDraftDress`,
 `nxDraftShow`, `nxDraftAway`; `nxDraftHolds`, `nxDraftLets`, `nxDraftNoComment`; `nxDraftStart`; `nxDraftZoomIn`, `nxDraftIn`,
-`nxDraftInRun`, `nxDraftGo`; `nxDraftAddressOut`, `nxDraftFrameIs`, `nxDraftZoomOut`, `nxDraftOutRun`, `nxDraftToPage`; the
-three listeners for changes by hand and the ask's line; `window.__slNext.draft`. `NX.where` gains `draft`: what is kept while a
+`nxDraftInRun`, `nxDraftGo`; `nxDraftAddressOut`, `nxDraftFrameIs`, `nxDraftZoomOut`, `nxDraftOutRun`, `nxDraftToPage`; `nxDraftNoVersions`; the
+listeners for changes by hand, an add-on's tool, the ask's line and Command-Z; `window.__slNext.draft`. `NX.where` gains `draft`: what is kept while a
 draft stands in the document.
 
 For tests: `window.__slNext.draft()` answers null, or `{ kind, node, shown, drawn, pushed, off: [ids of the page's changes kept],
-kept: the count of the page's comments set aside }`.
+forced: [those that go back forced], kept: the count of the page's comments set aside }`.
 
-The tests: `test/smoke/next.d/05c-draft-at-full-size.mjs`, eight steps, on a server of its own with the smoke's seeded pages (the
+The tests: `test/smoke/next.d/05c-draft-at-full-size.mjs`, ten steps, on a server of its own with the smoke's seeded pages (the
 third port after the three of `next.mjs`). Three rounds in and out of a draft, by each way in and each way out, with the page at
 its middle and a part selected: no load, the address and the state at each stop, the two `main`s and how the page's is kept, the
 page's change off under the draft, the motion read at every frame, the page equal after each round with its change on and its
 part selected again. A draft its site decorates, five rounds. A request at a part of a draft: the line, the question, “Not
 now”, then the run asked from the draft on the board, and no call that makes or answers a comment. Above the toolbar, with
 Comments on, and at a new page's draft. Back and Forward across the three views, a reload, and a draft opened by its address
-left with no load. A new page's draft, and reduced motion. A change that arrives at a draft, and a written draft. The switch off
-and a phone.
+left with no load. A new page's draft, and reduced motion. A change that arrives at a draft (one forced, one not), the comments
+read again meanwhile, and a written draft. After the piece's review: at a draft of a page on a saved version nothing is saved
+or opened, the version holds its change on the server after, the line of undo is as it was; an add-on's tool keeps the words;
+a second request while the question waits. “Leave it” on a finding, at full size and with the board up (two pieces had a
+function of one name, and the later one won). The switch off and a phone.
 
 ### the boards' conversation (`next-06b-board-cards`)
 
