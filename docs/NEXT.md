@@ -228,7 +228,7 @@ second copy. The stubs are declarations, so they exist before anything runs. Not
 | `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when something moved |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
 | `nxWidth(w)` | width | says that the page at another width is not here yet; `false` |
-| `nxWhere()` | where you are | `{ view, crumbs, state }` read from today's top bar: `'board'` or `'full'`, the crumbs as drawn, no state |
+| `nxWhere()` | where you are | built: the address and the state as the screen says them (under “where you are”) |
 | `nxStepOut()` | out and in | today's `pvMount` |
 | `nxStepIn()`, `nxBoardLeave()` | out and in | today's link back, a load |
 | `nxUnsaved()` | the boards' conversation | the open page's changes that are on and in no saved version, each `{ id, threadId }`; nothing for the site |
@@ -350,7 +350,8 @@ One address and one state, in sight in every view. The address is Site, then the
 in words what that is and what it holds (“Live page · 2 changes · 1 changed page · 2 variants, 1 saved”). On a board both stand in
 the top bar. At full size they stand in a chip at the bottom left, on the toolbar's line. One model gives the words to both, and to
 the tests. Stepping out and in is the next piece's: a stop that is a way calls `nxStepOut`, `nxStepIn` or `bdRoot`, and does nothing
-else.
+else. Beside a draft the page keeps its own name: it is read when Stardust starts, before a draft is drawn over the document. A
+draft is named as the person named it on the board, where they did (what the site keeps of its boards), else by its own title.
 
 The words, by view:
 
@@ -369,7 +370,7 @@ The chip shows the last two stops. Which stops are ways: at full size the page a
 page's own name (it steps in) and, above a variant, the page (the board one level up, `bdRoot`); on a block's and the design
 system's board the first stop, which keeps today's way back. The site's name is drawn and is no way until the site is a stop.
 
-The lines added to old functions (seven; none is in a `see-frame` part):
+The lines added to old functions (seven; none is in a `see-frame` part), and one line of shared code changed in place:
 
 | Where | The line |
 |---|---|
@@ -380,25 +381,28 @@ The lines added to old functions (seven; none is in a `see-frame` part):
 | the same, the draft drawn | `NEXT ? nxAt('draft', { variant, set, slug }) : toast(…)` |
 | the start, a new page's draft opened by its address (`sl-np`), the draft missing | `return NEXT ? nxGone('newpage') : toast(…)` |
 | the same, the draft drawn | `NEXT ? nxAt('newpage', { thread, path, title, written }) : toast(…)` |
+| `captureScreen`, the list of Stardust's own pieces blanked in the picture of the tab | `, .nx-ask, .nx-where, .nx-gone` joins the list (with the switch off no such piece exists) |
 
 The part added with `nxOn`: `drawn`, which draws the chip and the standing card again, and on a board the top bar (`nxWhereDraw`).
 
 Three seams of the new interface's own, for the pieces after this one:
 
-- `where`, given the model before it is drawn: `{ view, crumbs, lead, rest, on }`. A part changes it in place and returns nothing.
+- `where`, given the model before it is drawn: `{ view, crumbs, lead, rest, on }`. A part changes it in place. It is an event, as
+  `drawn` is: every part runs, whatever a part returns.
   `crumbs` are the stops, each `{ name, here, way }` with what the screen needs to take its way (`go`, `href`, `key`, `title`);
   `lead` is the state's first words, drawn bold; `rest` the words after it. The site and the design system's cards give their
   address and their state here.
 - `where:switch`, given the model and `'bar'` or `'chip'`: the markup of a switch that stands after the state (in the top bar it
   is drawn after the gap, before the zoom). The first part that returns markup gives it.
-- `where:wire`, given the switch's slot once its markup is in the document, the model and `'bar'` or `'chip'`. A part wires it and
-  returns nothing.
+- `where:wire`, given the switch's slot once its markup is in the document, the model and `'bar'` or `'chip'`. A part wires it.
+  It is an event too: every part runs.
 
 `nxWhereDraw()` draws the address and the state again: call it after anything that changes them.
 
 The section “next: where you are” holds: `NX.where` (through `nxW`); `nxSiteName`, `nxPageName`, `nxWhereChanges`, `nxWhereHolds`;
 `nxWhereFull`, `nxWherePage`, `nxWhereBlock`, `nxWhereSystem`, `nxWhereModel`; `nxStateHtml`; `nxCrumbHtml`, `nxCrumbsHtml`,
-`nxCrumbGo`, `nxCrumbsWire`; `nxChipStop`, `nxChip`, `nxChipPlace`; `nxAt`, `nxGone`, `nxGoneOut`, `nxGoneDraw`; `nxWhereDraw`.
+`nxCrumbGo`, `nxWhereWire`, `nxCrumbsWire`; `nxChipStop`, `nxChip`, `nxChipPlace`; `nxAt`, `nxAtNamed`, `nxGone`, `nxGoneOut`,
+`nxGoneOff`, `nxGoneDraw`; `nxWhereDraw`.
 Its rules: the chip (`.nx-where`), the state (`.nx-state`) and the standing card (`.nx-gone`) in `NX_CSS`; the stops, the state
 and the switch's slot in a board's top bar in `NX_PAGE_CSS`.
 
@@ -409,19 +413,22 @@ The stub replaced, in place: `nxWhere()`. It answers `{ view: 'full' | 'board', 
 What a person sees, beside the address:
 
 - The chip takes the toolbar's height, corners and line from the toolbar as it is drawn, and the toolbar's ground. Where the
-  address would run under the toolbar, and in a window under 720 px, it shows the state alone; where that has no room, the state's
-  first words alone; where nothing has room beside the toolbar, it is not drawn. It is not drawn on a board, on a phone, or while
-  Stardust is closed.
+  address would run under the toolbar its stops are cut to the room there is, with “…”. Where that room is under about 220 px,
+  and in a window under 720 px, it shows the state alone; where that has no room, the state's first words alone; where nothing has
+  room beside the toolbar, it is not drawn. It follows the toolbar while the toolbar is dragged. It is not drawn on a board, on a
+  phone, in a pane whose toolbar is off, in a wall's tile, or while Stardust is closed.
 - A link to a draft or a new page that is not there any more shows a card that stands in the view: “This draft is not there any
   more.” and one button, “Step out to the board”. The button takes the word that named the draft out of the address and steps
-  out. `nxGone` also takes other words as the card's words.
+  out. Any other step out beside the card does the same (`nxGoneOff`), so the card does not stand again after stepping in.
+  `nxGone` also takes other words as the card's words.
 - A board's top bar is navy in both themes, as before this piece. The address and the state keep the bar's own inks there, named
   once as four properties on the bar; the piece that makes the bar follow the theme sets them again for the light theme.
 
-The tests: `test/smoke/next.d/05a-where.mjs`, eight steps, on a server of its own with the smoke's seeded pages (the port after
+The tests: `test/smoke/next.d/05a-where.mjs`, nine steps, on a server of its own with the smoke's seeded pages (the port after
 the three of `next.mjs`). The chip on the live page with its place beside the toolbar; a draft and a new page's draft opened by
 their address; a draft that is gone; a page's board and one opened on a variant; a block's board opened by its address (the twin
-of the first smoke's step on the block's board); the light theme; a narrow window and a phone; and the switch off, where the top
+of the first smoke's step on the block's board); a page with a heading beside a draft with another, the draft's own name, names
+of ordinary length and the toolbar dragged over the chip; the light theme; a narrow window and a phone; and the switch off, where the top
 bar, the page and the toasts are today's. The smoke's loader takes a piece's letter after its step's number
 (`NNa-<piece>.mjs`), so that the pieces of one step each have a file.
 
