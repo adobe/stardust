@@ -12,9 +12,13 @@ Stardust follows the design system a site keeps in its `design/` folder, as the 
   from the creator's computer, checked (only a design system's files, JSON that parses, at most 400 files and 4 MB) and kept in Stardust's
   store for the site, so everyone working on it reads it, whatever their access to the site's repository. The site's repository comes
   first when it has a design/ and can be read.
+  In the new interface the upload is on the site: the root's card ("The design folder"), or the standing line's "Add a design
+  folder" when none was read.
 - **A folder on disk**, for local work: `SL_DESIGN_DIRS` maps a site (or a site at a branch) to its `design/` folder.
 - **Neither:** Stardust works as before, without the design system, and the overlay says once per site what a token would give.
   What the site's own CSS gives every page is still read (below), and a new block is made on it.
+  In the new interface the site says so in one standing line and still shows what the site's own CSS gives every page, each
+  value marked "read from the CSS", and what could not be found.
 
 ## What the site's own CSS gives every page
 
@@ -51,7 +55,7 @@ answer), nothing stops: Stardust follows the design system it has without that t
 The read then says `instead: { code, of }`, and `designNote` puts it in words that say what was checked: the token, never the person's
 account ("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust follows the design system
 as it was last read from the repository. Replace the token in the extension's options (GitHub: Replace)."). A run's `design` event
-carries that `note`, its thread keeps it, the Design system dialog shows it, and the overlay offers **Use another token**, which opens
+carries that `note`, its thread keeps it, the Design system dialog shows it (in the new interface: the site's standing line), and the overlay offers **Use another token**, which opens
 the extension's options at their GitHub part. With nothing kept anywhere, what is made is made without the design system and says so.
 Only a run asked to require the design system (`requireDesign`) stops for it.
 

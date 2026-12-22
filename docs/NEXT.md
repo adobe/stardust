@@ -236,12 +236,12 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxWhere()` | where you are | built: the address and the state as the screen says them (under “where you are”) |
 | `nxStepOut(o)` | out and in | built: from a page to its board, in place (under “out and in”) |
 | `nxStepIn(id, o)`, `nxBoardLeave()` | out and in | built: from a page's board into the page, in place; on a block's and the design system's board still today's link back, a load |
+| `nxGoPage(path)` | the first of just ask and the site as found | built (under “the site as found”): a path of this site only; at full size the page is loaded; on a page's board its frame is selected; from the site and from a block's board the page is gone into |
+| `nxMove(m, o)` | just ask | built: one of the seven moves, checked and run (“just ask”, under “The pieces”); a promise of `true` when the move was made, of `false` when it was refused |
 | `nxUnsaved()` | the boards' conversation | built: the open page's changes that are on and in no saved version, with no call, each `{ id, threadId, kind: 'change', on, page, title, part, at, thread }` (a new page's thread is not a part); what a board adds and what was saved lately: `nxProgress()` (under “the boards' conversation”) |
 | `nxSayFor(threadId)` | the boards' conversation | built: returns the function that says a line (markup) in the card of the run whose thread this is: a line that ends with “…” is its live line, a result or a failure a line of its own, and all join the run's sentences; with no such card, today's toast |
 | `nxFrameAct(n)` | the boards' conversation | built: `{ words, k, quiet: [{ words, k }] }` for a node of the board (`k`: the tool of the frame's own toolbar the button presses; `'full'`: it steps into the frame), or `null` when the frame has no action in words |
 | `nxLabel(n, el)` | the boards' conversation | built: the row above a frame, drawn (the seam in `bdLabel`); `el` is the frame's node, its own when left out |
-| `nxGoPage(path)` | the first of just ask and the site as found | on a board the page's frame is selected; at full size the page is loaded |
-| `nxMove(m)` | just ask | refuses in words; `false` |
 | `nxSysSave(id)` | roll-out and save | today's push |
 
 The add-ons' kit has three calls that go through them: `kit.say(threadId, o, ms)` (`nxTell`), `kit.note(el, words)` (`nxNote`) and
@@ -1280,6 +1280,18 @@ who it is for, each finding with its number bold, its changes by kind, its own m
 the request in its box and the work folded to one line (“Worked for 38s · 9 steps”). Opened, the work lists the run's sentences,
 each ticked, and the lists of what a new page's checks left out, whole.
 
+**A card never reads better than what happened.** What a run could not do stands right under its first words, with the alert
+icon, open and folded, and while the run goes: “Made 1 of the 3 planned.” when fewer things were made than planned, then the
+run's own sentences that say so (`NX_FAULT`: it stopped, the design system could not be read, the drafts were not looked at
+or could not be drawn, a draft was taken back), a stop first. A save's failure stands there too, until the next save starts.
+Folded, the card says “1 of 3 made” and the first of them. A run that still goes where the engine runs, started before the
+page was loaded (its thread's mark is younger than ten minutes and this tab did not tell it), says so and offers nothing. A
+run that ended with no thread keeps a card of its own until the page is loaded again (the last six).
+
+**A save ends in the card.** Each save's part runs the save itself, once (`nxSaveVia`), so its end is known: a save that says
+“Saving …” and ends without another word (the write was not confirmed: the save's card answered no, or was closed) leaves no
+spinner; the card says “The save was not confirmed: nothing was written.”
+
 **The sentences are today's, word for word.** While a run goes every line said through `PV.say` is kept as said (`nxRunSay`, in
 place of the run panel's log; `NX.run`, by the thread's id). A run that is over, or was made before a reload, is told from its
 thread by `nxRunLines`, which writes what `pvRunOf` and `npRunOf` write. A save's lines (`nxSayFor`) join them. A run that ended
@@ -1304,7 +1316,7 @@ are today's until step 11.
 |---|---|---|---|
 | a changed page, a draft | “Save as a version of the page” | `da` | “Discard” |
 | a variant, a draft | “Save to DA” | `da` | “Discard” |
-| a new page, a draft | “Open at full size” | `nxStepIn(id, { el })`; where that answers false (a draft at full size is the next piece's, by the seam `stepIn`), the frame's Open, a tab | “Discard” |
+| a new page, a draft | “Open at full size” | `nxStepIn(id, { el })`: the draft at full size, in place (“a draft at full size”); where that answers false, the frame's own Open | “Discard” |
 | a look, a direction, a block spun off, not known to be saved | “Save code” | `code` | “Discard” where Delete allows it |
 | a block fix waiting on a page's board | “Open its board” | `open` | “Discard” |
 | anything saved, the page, the block as it is | none | | “Open” where the toolbar has it |
@@ -1314,18 +1326,26 @@ At full size a run's card says “Open the draft” (“Open the drafts”): `nx
 selected; and “Discard” for one draft. At the left of the way forward, in grey: “To review”, “n to review”, or the review's state.
 
 **Requests wait.** A request sent while something is being made on the board joins `NX.bd.wait` (`nxRunWait`; `nxWaitAdd` is the card's, for a request typed while its card works) and is listed over the ask
-(“Waiting: 1”, the request in its box, a cross to drop it). It starts when the run ends.
+(“Waiting: 1”, the request in its box, a cross to drop it). It starts when the run ends, and goes on waiting while files are
+still being read. A request that can no longer run as it was asked (the draft it was about is off the board; nothing of what
+was ticked is suggested any more) stays in the list, held, with the reason: it is never changed into another request and
+never dropped without a word. The list is kept for the tab, by page (not what was attached); after a reload the requests are
+back, held, each with Send and its cross: nothing starts by itself.
 
-**Everything | In progress** (`nxProgSet`; kept for the tab). The switch stands after the state: in a board's top bar (5a's slot)
-and in the chip at full size. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
+**Everything | In progress** (`nxProgSet`; kept for the tab). On a board the switch stands after the state, in the top bar (5a's slot).
+At full size it stands in the panel's head, in the subtitle's place, where its list is: beside the toolbar the chip has
+no room for the address, the state and the switch (338 px at 1,440), and the address is the chip's first matter. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
 ground around it (Draft; Needs review when its review says so), and what was saved lately the Saved pair with its age (“saved
-today”, “saved 12 Dec”); at full size a part wears the same band and a chip. A status stays a filled form: never an outline, and
+today”, “saved 12 Dec”); at full size a part wears the same band and a chip while the panel is open (the switch is in its head: nothing stands on the page that cannot be turned off there). A status stays a filled form: never an outline, and
 the amber ring stays the selection's alone. Nothing is hidden and nothing is faded; Fit frames what is highlighted. The panel's
 subtitle reads “In progress” and its list is two groups of rows, “Not saved yet” and “Recent” (the last ten); a press on a row
 selects its thing. `nxProgress()` works out both lists. For a page (at full size and on its board) from what the overlay holds:
 its changes that are on and in no version (`nxUnsaved()`), the drafts of its sets, its new pages not written; its versions, its
 written variants and new pages. What it cannot know (whether a look's or a block's code is saved; on a block's board, everything)
-comes from the route `site/progress`, asked when the switch is turned on and a moment after a save, never on a timer. One thing is
+comes from the route `site/progress`, asked when the switch is turned on, at the first draw after a reload with the switch kept
+on, and a moment after a save or after a request ended (it can have made a look), never on a timer. Until the site has answered
+the list says it is reading, never that everything is saved; what it answered about a look's code is not used once a request
+ended after it. One thing is
 one row. A run still going is in neither list. Where the server has no memory database the list says “This page and this board
 only”.
 
@@ -1344,6 +1364,7 @@ Lines added to old functions (none is in a `see-frame` part):
 | `bdSelect`, last statement | `if (NEXT) nxFrameSel(BD.sel);` |
 | `bdLabel`, first statement | `if (NEXT) return nxLabel(n, el);` |
 | `npSaveNode`, the toast beside its line | `if (!NEXT) toast(…);` |
+| `pvRunOf`, `npRunOf`, first statement | `if (NEXT) return;` |
 | `pgAct`, its `say` | `const say = NEXT ? nxSayFor(st?.threadId) : (h) => toast(…);` |
 | `pgAct` (a draft not deleted; a run not shared), `bdAct` (a new page not deleted), `pvDuplicate`, `bdDuplicate` | `NEXT ? nxFrameNote(n, …) : toast(…)` |
 | `bdStop`, its two toasts | `if (NEXT) nxStopSaid(tid, …, failed); else toast(…);` |
@@ -1353,10 +1374,12 @@ Lines added to old functions (none is in a `see-frame` part):
 Parts added with `nxOn`: `drawn` (the waiting requests, the way forward on a comment's card of a block's board, the frames' rows,
 “In progress”); `pvPanels` (the sets are the board's own again); `pvDoThese` (the group; it passes the call on); `pvSave`,
 `pvSaveVersion`, `pvSaveCode`, `npSaveNode` (the save's lines go to the frame's card: `PV.say` is set to `nxSayFor(thread)` unless
-a run is going; they pass the call on, except `pvSaveCode` with nothing to save, which says so in the card); `bdMenu` (the row “Why
+a run is going. Each part takes the call and runs the save itself, once: the call it makes passes through every part to today's
+function, and the part answers that call's promise. `pvSaveCode` with nothing to save says so in the card); `reply:end` (what
+the site said of a look's code is stale); `bdMenu` (the row “Why
 this variant” is taken out of a More menu and “Set these variants aside” is off while a run goes: the menu is opened again, once,
 with the markup changed); `keydown` (Escape folds an open run's card, after everything today's handler closes first);
-`saveVersion:saved`; `where:switch` and `where:wire` (the switch).
+`saveVersion:saved`; `where:switch` and `where:wire` (the switch, in a board's top bar only).
 
 Seams of the new interface's own, added to the panel's section as lines of their own (no line of that section is changed):
 
@@ -1376,26 +1399,30 @@ the open comment (the ask, the handles, the marks on the parts) may take a run f
 folds when a comment's opens, when one of the overlay's own opens (`NX.ownOpen`) and when the panel closes; opening a run's card folds those.
 
 Not drawn with the switch on, by a rule and not by a change of its markup: the menu's row “Why this variant” (`NX_CSS`), the top
-bar's button for the run panel on a page's board (`NX_PAGE_CSS`; the bar's own wiring still finds the button). `pvRunOf` and
-`npRunOf` have no seam: with no run panel they return at their own first test.
+bar's button for the run panel on a page's board (`NX_PAGE_CSS`; the bar's own wiring still finds the button).
 
 The section is “next: the boards' conversation”; its rules stand under the comment of the same name in `NX_CSS` and in
 `NX_PAGE_CSS`. Stubs replaced in place: `nxUnsaved`, `nxSayFor`, `nxFrameAct`, `nxLabel`, `nxNote`.
 
 For tests, `window.__slNext` gains: `board()` (`{ sel, frames: [{ id, name, what, state, n, card, tag, mark, age, action }] }`),
 `run(threadId)` (`{ id, n, kind, live, open, tag, first, lines, lists, from: 'told' | 'thread', grey, now, plan, of, frames,
-threads, action: { words, quiet, review }, why, told, drawn }`; with no id: the open run's card), `waiting()`, `progress(on)`
+threads, action: { words, quiet, review }, why, told, drawn, faults, requests, going }`; with no id: the open run's card, else
+the last), `waiting()`, `progress(on)`
 (`{ on, unsaved, saved, partial, asked, rows }`; given `true` or `false` it sets the switch first), and `runTry(step, …)`, which
 stands a run in on a page's board without the model, through the same functions a run's stream calls (`start`, `thread`, `plan`,
 `say`, `check`, `end`). `panel()` lists the runs' cards among the others, each of kind `run`, and says the subtitle (`sub`).
 
-`test/smoke/next.d/06b-board-cards.mjs` holds nine steps, on a server of its own with the smoke's seeded pages: Fit beside the
+`test/smoke/next.d/06b-board-cards.mjs` holds twelve steps, on a server of its own with the smoke's seeded pages: Fit beside the
 conversation, with both panels, never under 18%, and no run panel; a seeded draft selected shows its run in its card, in the
 sentences today's run panel says with the switch off, with its one action in words; a run under way (the panel slides in, the
-card live with its plan, the frames at once, then told once); requests that wait, and Stop; one run in one place at full size;
-a new page with its lists whole; a block's board (the look's frame has the request's card, no marks on a node, Fit clear of
-Properties and the conversation); “In progress” (the list is what is not saved, the marked frames are the list, saving moves a
-row to the top of “Recent”, nothing is faded); and with the switch off, and on a phone, today's boards.
+card live with its plan, the frames at once, then told once); a run that planned three, made one, stopped and was not looked
+at says each on its card with the work folded; a save that is not confirmed, then one that fails, ends in the card; requests
+that wait start in order when the run ends, each keeps its card, one comes back held after a reload, and Stop; one run in one
+place at full size; a new page with its lists whole; a block's board (the look's frame has the request's card, no marks on a
+node, Fit clear of Properties and the conversation); “In progress” after a reload asks the site and says it is reading until
+the answer; “In progress” (the list is what is not saved, the marked frames are the list, saving moves a row to the top of
+“Recent”, nothing is faded; a run still going on the server; Discard pressed in a card); and with the switch off, and on a
+phone, today's boards. `NEXT_GO_ON=1` lets the file go on after a step that fails, to see every failure in one run.
 
 ### the signals (`next-07b-signals`)
 
@@ -1407,11 +1434,294 @@ Not built yet.
 
 ### just ask (`next-08d-just-ask`)
 
-Not built yet.
+Someone who does not know where a thing is done says it in the ask above the toolbar. At full size, with nothing selected, act or
+ask is sent the page and answers one of three new things. A part found from the words: Stardust points at it, the part becomes a
+comment tagged “chosen from your words” while Stardust works, and the request runs there; the card's grey line then says
+“Chosen from your words, “…”. Not this part?”, its last words a link. Two to four parts that fit: one question in the page's
+card, “Which titles?”, its options lettered, the candidates outlined dashed on the page with the same letters, and “Or point at
+them on the page”. Nothing found: the words stay in the ask with “Point at the part, or say where it is.” under them, and the
+next click on a part runs them there. A question is answered in a card of the same list: a comment of kind `answer`, tagged
+“Docs” or with the site's name, with no number, no part and no change. And Stardust may work its own interface in view, through a
+closed table of seven moves. On a board and with the switch off none of this runs.
+
+**The parts it adds with `nxOn`**
+
+| Name | Kind | Given | The part |
+|---|---|---|---|
+| `xrAct` | a call one part takes over | `a`, `o` | `nxAct`: at full size, `answer` goes to `nxAnswerSend`; `element` with `part.by === 'words'` to `nxFound`; `tool` with such a part, when the tool is there and can open, to `nxFound`, which opens the tool on the part's comment. Anything else passes |
+| `reply` | a call one part takes over | `t, text, refs, opts` | in a comment of kind `answer` what is sent (its ask, a request that waited, “Send again”) is a follow-up question: `nxAnswerSend` with the comment's id. Any other comment passes |
+| `reply:sent` | an event | `t` | the card of a part found from words: its work starts with “Found · the words: the part” |
+| `drawn` | an event | | the panel hears this piece's presses (once), the host carries `data-nx-ring` while the open card is an answer, the candidates leave with their question, a card's wait for another part ends when its card is no longer the open one, “Not this part?” becomes a link, a page a card's answer offered becomes a button |
+| `move:view` | a call one part takes over, new | `view` | none of its own. The move `view` asks it first: a piece that can show `site` or `used` adds its part and answers `{ ok, says }` |
+
+**The lines it adds to today's code**
+
+| Where | The line |
+|---|---|
+| `askRoute`, in the body | `...(NEXT && where === 'page' && !selected ? nxPageSent() : {})`: `page: { outline, index }`, only at full size on a page that has blocks. Shared code, changed in place |
+| `saveDraft`, in the body of `threads` | `...(t.chosen ? { chosen: t.chosen } : {})`. Shared code, changed in place; no `NEXT` in it: only this piece sets `chosen` |
+| `reply`, first statement | `if (NEXT) { const r = nxSeam('reply', t, text, refs, opts); if (r !== undefined) return r; }` |
+| `reply`, in the body of the stream | `...(NEXT ? { moves: true } : {})`: the overlay says it runs moves |
+| `reply`, at a result, after `tnAdopt` | `if (NEXT && ev.entry.move) nxMove(ev.entry.move, { thread: t, entry: ev.entry });` |
+
+**Other pieces' sections, changed in place** (each one line, all reached with the switch on only):
+
+- The one ask: `nxAskSend` and `nxAskAnswer`, right after act or ask answered: `if (nxRouted(decided, { text: v, refs })) return;`
+  (a part to point at, which part); `nxAskWords`: `if (nxAskMore(at, t)) return nxAskMore(at, t);` (“Ask more about this…” in an
+  answer's card; “Ask Stardust…” above the toolbar when the list holds answers).
+- The card and the panel: `nxNumber` (`x.kind !== 'answer'`: an answer has no number and is not counted); `nxParts` (an answer has
+  no part); `nxPart` (`nxAnsPart(t)`: its tag); `nxKind` (`'answer'`, after the kinds that need the person); `nxWord` (“chosen from
+  your words” while the card works); `nxPlain` (`!e.move`: a move's entry is no answer in words); `nxGrey` (`nxChosenLine(t)`, after
+  what a check found); `nxQuestionHtml` (an option's key is its `letter` when it has one; the foot says the question's `or` when it
+  has one); `nxFoldHtml` and `nxOpenHtml` (first statement: an answer's card is drawn by `nxAnsFoldHtml`, `nxAnsOpenHtml`);
+  `nxMarks` (no mark for an answer).
+
+**The section** `next: just ask` holds:
+
+- The state: `NX.moved` (the moves run in this tab), `NX.just` (`which`, `point`, `repoint`: what waits for a click; `n`: the moves
+  counted for a card's request; `go`: a move to another page kept until the answer has ended; `wait`), `NX.ans` (`open`, `guide`, `ran`).
+- The checks: `nxSelOk`, `nxPathOk`, `nxPartEl` (a selector is only ever given to `querySelector`; never one of Stardust's own
+  pieces, never the page as a whole, never a piece a person cannot see), `nxSeen` and `nxSeenText` (what is drawn: a box of 2 px
+  each way, nothing hiding it or what holds it, no clip, not off the page), `nxMoveOf` (the overlay's twin of the server's `moveOf`).
+- The page: `nxAskPageRead()`, `nxPageIndex()`, `nxPageSent()`, `nxLinkPath`, `NX_PAGE`. What is sent is what `partOf` reads and no
+  more: 80 blocks, each its name, selector, first words, 12 headings and 12 links (the words, and the link's path on this site:
+  never a query, a fragment or another site's address); 200 named pieces (headings, links, buttons, pictures with words); an
+  outline made from the same blocks; no picture's address, no id, no form field, nothing that is not drawn. The whole is held to
+  120,000 characters: past that the links go, then all but 3 headings a block, then half the pieces at a time; a page that still
+  does not fit is not sent. `nxLocated()`: “Finding the part…” stands under the words once act or ask has taken 0.9 s.
+- The moves, between the marks `// <moves>` and `// </moves>`: `nxPoint`, `nxView`, `nxWidthMove`, `nxOpenCard`, `nxPageMove`,
+  `nxVersions`, `nxUndoMove`, and the table `NX_MOVES`. Each answers `{ ok, says }`. Nothing between the marks saves, publishes,
+  sends, approves, removes or signs in, none calls a route, and none presses anything. What they call outside the marks is a
+  closed list, read too. `packages/server/test/moves.test.mjs` holds all of it as text. One move changes something the page
+  keeps: `undo` switches one change of its card off (the route `show`, through the undo line); the smoke counts it, once.
+- The runner: `nxMoveRun(m, o)` (what `nxMove` calls), `nxMoveDone`, `nxMoveSay`, `nxMoveWords`. It refuses what `nxMoveOf`
+  refuses, holds a card's request to three moves (the point that found the card's part is the first) and to one `undo`, never goes
+  to another page without a press, says the move's line with `nxBarSay` (several moves made within a moment stand in one line),
+  lists it in the card's work and adds it to `NX.moved`. `o.pressed` is a press of the person's (“Show me”, “Go to /path”): not counted.
+- A part found: `nxFound(a, o)`, `nxAct`, `nxRouted`, `nxPointAsk`, `nxActSels`, `nxOthers`.
+- Which part: `nxWhich(ask, { text, refs, thread })`, `nxWhichPick`, `nxWhichEnd`, `nxPickClick` (a click on a part while something
+  waits for one, heard at the window before today's click), `nxPicked`. Nothing is sent to act or ask for this answer.
+- “Not this part?”: `nxChosenLine`, `nxChosenLink`, `nxNotThis(t)`, `nxRepoint` and `nxRepointRun` (`thread/selectors` with
+  `chosen: null`, then the comment's first request again with `replaces`; when it does not go, the card's “Try again” sends it the
+  same way). With no other candidate the card waits for a click on a part: `nxRepointWait`, `nxRepointEnd`, `nxRepointSeen`,
+  `nxPickTipAt`. The wait is seen (the card says “Point at the part on the page, or press Escape to leave it as it is.”, a label
+  follows the pointer) and can be left: Escape, the panel closed, the card folded or another opened, pointing off, Stardust
+  hidden, a request sent in the card. Each says “Left as it is: the card stays on its part” and the way out is back in the card.
+- A page offered: `nxGoOffer(t)`, `nxGoLink()` (“Go to /path” under the open card's answer, read from the comment's entries, so
+  it is there after a reload).
+- An answer's card: `nxAnswerSend(text, refs, { threadId, started })` (the route `answer`), `nxAnsEntry`, `nxAnsPart`,
+  `nxAnsSources`, `nxAnsSrcHtml`, `nxAnsBody`, `nxShowOf` (what an answer may show: never `undo`), `nxAnsMoved`, `nxAnsReqs`,
+  `nxAnsOpenHtml`, `nxAnsFoldHtml`, `nxAnsSrc` (a section of the guide unfolds: the route `guide`), `nxAnsClick`, `nxAskMore`,
+  `nxRing()`. A server with no route `answer`: the question is a comment on the page, as today.
+
+**The moves, and what each needs.** `point`: the part exists on the page and can be seen; it is brought into view with one
+pulse. `width`: `nxWidth`. `card`: a comment of this page. `versions`: the versions' list is opened; nothing in it is pressed.
+`undo`: only in a card's answer, `nxUndoCard(t)`: that card's own last step, once a request; with no card it is refused; the undo
+line says its own line. `page`: never without a press. In a card's answer it is offered as a button; anywhere else it is refused
+in words. On the press: `nxGoPage(path)`, after the path passed `nxPathOk`; at full size `sessionStorage['sl:nx-arrived']` keeps
+the path, and the line is said on arrival only when it is that page's own path, letter for letter. `view`: `board` is
+`nxStepOut()`; `full` is `nxStepIn(null, {})` from a page's own board (from another board the page is a load away, which a move
+never makes: refused in words); `site` and `used` are refused in words until a piece answers the seam `move:view`.
+
+**The stub it replaced**, in “next: the stubs”: `nxMove(m, o)`. It answers a promise where the stub answered `false`. `nxGoPage`
+is called and not replaced.
+
+**What is stored.** A comment may carry `chosen: { by: 'words', words, others }` (sent with `threads`, taken away with
+`thread/selectors`). A comment of kind `answer` and its entries' `answer` are the server's (`docs/AGENT.md`, “Answers”); an
+entry's `move` too (“The moves”). A move is run once, when it comes in a live result, never when a comment is read again; a card
+read again says what was opened from what its entry keeps. Everything a card draws here goes through `esc(`; a source is drawn
+from the server's title, and what a press on it does is read from its id alone (a section of the guide, a row of what Stardust
+remembers, a path of this site that passes `nxPathOk`, the one link an answer's card may hold).
+
+**`window.__slNext`** gains `moves()` (the moves run in this tab, in order: the move, `ok`, `says`, `at`), `moveNames()` (the
+table's keys), `move(m, o)` (runs one; `o.thread` may be a comment's id), `ring()`, `just()` (`which`: the question's sentence, its letters, how many outlines;
+`point`: the words that wait for a click; `repoint`; `index()`: what act or ask would be sent), and in `panel().cards` an answer
+has `kind: 'answer'` with `about`, `first`, `sources`, `moved`, `show`, `source`, `general`; a card whose part was chosen from words has `chosen`; a card
+that offers a page has `go`.
+
+**Its rules** stand under `/* next: just ask */` in `NX_CSS`: the candidates (`.xbox.nx-cand`), the pulse (`.xbox.nx-point`), the
+source labels (`.nx-srcs`, `.nx-src`, `.nx-src-text`), “Show me” and “Go to /path” (`.nx-ans-acts`), the link (`.nx-link`), the
+label at the pointer (`.nx-pick-tip`), the mark's ring (`[data-nx-ring]` on the host: one rule on the toolbar's mark, over its
+soft ring). No new colour. Nothing in `NX_PAGE_CSS`.
+
+**Tests.** `test/smoke/next.d/08d-just-ask.mjs`, 15 steps, each on a page of its own (`/ask`, `/ask-b` …, `server.mjs`): a part
+found from words; “Not this part?”; which part; a thing that is not on the page; an answer's card, across a reload, its ring as
+drawn, the toolbar's count, and its cross; “Show me”, a follow-up, a section of the guide; a move that comes in a card's answer,
+read in the card's work; the seven moves, each really made (the board and back, a width, a card, Versions, a point, an undo, a
+page on a press and the line on arrival), the fourth move, what is refused, and what they post (one `show`, undo's); an undo in
+a card's answer; a card that waits for another part, and every way to leave it; what is sent of the page (nothing hidden, a
+link's path alone, its size); “Finding the part…”; a page offered and gone to on the press; what an answer may never show; and,
+with the switch off, that no page is sent, no move is offered and a question is a comment as today.
+`packages/server/test/moves.test.mjs` holds the overlay's table as text, and what the seven call outside it.
 
 ### the site as found (`next-09b-site`)
 
-Not built yet.
+One step out from a page's board is the site: what it is made of, as Stardust reads it, with no draft and nothing set up. It is
+the design system's board with another root. The root is the site's design system as read, on one card. Its descendants are one
+page for each page type and the site's blocks. `CV.system` is `'site'` while the site is as found and a draft's id while one is
+open; `sysDraft()` is the id or null, and `RP.d` is the draft or null. The first change made there starts a draft by itself, and
+the same board is then drawn with it.
+
+What a person sees, with the switch on:
+
+- **The address and the state.** The site's name, and “As found · read from the site”. With a draft open: “Draft of the system ·
+  1 change” (the draft's version less one; “no changes yet” at version 1). On a host that is not an Edge Delivery address: “As
+  found · read from this page”.
+- **The root's card, on the board.** The foundations in one order: Colour, How text reads, Type (families, sizes, weights, line
+  heights, letter spacing), Space (the spacing of sections, the gaps), Shape, Elevation, Lines, Measures, Breakpoints, Motion,
+  Buttons. A group is drawn only when the reading gives it. Colour and Type are open; the others are one line each with their
+  count and where their values were read (“from the tokens”, “read from the CSS”), opened by a press, in place. What a group
+  lacks is one grey line, in the reading's own sentence. “What Stardust could not find” closes the card: each sentence a row,
+  with “Ask” where a change could put it right. “Ask” writes the sentence as a request into the ask above the toolbar and sends
+  nothing. Where the site's stylesheets could not be read the card says so in its first line.
+- **An item of the card** is chosen like a part of a page: the outline, its tag, the one ask at it. Sent, the request goes to
+  the site with the item named, and never becomes a comment of the page.
+- **The areas.** A title over each grid. “Page types · 12 · 22 of 38 pages” where the site's map is whole (the server's own
+  word, `pages.whole`); where it is not, “Page types · 12”, with no count of pages. Under it, in grey, how the types were found:
+  “As the design system names them”, “From the pages' templates”, “Grouped by the blocks they use”, or “No page types found: this
+  page stands for the site”; it ends “, among the pages read” where the map is not whole. “Blocks · 24 of 61 · the others are in
+  the navigator”. A page type's frame is named by the type; its pages are its grey word (`word` on the node, for the piece that
+  draws the row above a frame) and are in its state's tooltip, both only where the map is whole.
+- **The standing line**, only when the design system itself was not read. It stands on the toolbar's line (`nxBarStand`, key
+  `site`): the slot is 268 px, so the line holds short words and its one button, and the whole sentence is its tooltip and the
+  first line of the root's card in the panel. No design folder: “No design folder” (“This site has no design folder. Stardust
+  shows what its CSS says.”) with “Add a design folder”. No way to the repository: “Repository not read” (“Stardust cannot read
+  this site's repository.”) with “Connect GitHub” (the extension) or “Add a design folder”. A read that went another way: “Read
+  another way” (the server's note), with “Use another token”. A draft started from nothing: “The draft starts from nothing”. A
+  host that is not an Edge Delivery address: “Not an Edge Delivery site”. It stays until it is true no more.
+- **The first change.** A request on the site as found first makes a draft (`design/draft/new`, named from the request's first
+  six words), then changes it with today's `sysAsk`. The address becomes `?sl-system=<draft>`, the draft is remembered as the one
+  open in this browser, the root keeps its element under its new id, the arrangement people made is carried to the draft's board
+  with one save, and every frame is given the draft's CSS in place. One draft is started at a time: a request sent while it
+  is on its way waits for it and goes to the same draft, in the order sent. A site with no design system starts from nothing. Where a
+  design system exists and could not be read, nothing starts: the standing line says why, with “Start from nothing”.
+- **Nothing acts on a draft the screen does not show.** As found the root has Ask only, a page type Ask and Open (no
+  Migrate), and `sysProject()` on the system's board is the draft on screen or none, never the one the browser remembers. A
+  request in the address (`?sl-system&sl-ask=…`) is put in the ask, unsent: an address never starts work.
+- **A site that could not be read** says so: “As found · the site could not be read”, the same under the area's title and on
+  the root's card, and “Try again” on the toolbar's line. A re-read that fails is said over what was read before.
+- **The site's menu**: “As found”, then the drafts, each with its version, who and when, and “an alternative to …”. A press draws
+  the same board with that draft, or with none, with no frame loaded again. Behind a draft's “more”: “An alternative” and
+  “Remove” (a second press within four seconds). Its button stands in the top bar after the state until the navigator's head
+  takes it.
+- **The root's card in the panel**, open while the root is selected: what Stardust follows, in the sentence the Design system
+  window said it in; “The design folder” (the upload and its removal, and who gets it); with a draft, “What needs a look” (the
+  coverage in words) and “For the developers” (what was pushed, and the prompt for the whole site, read only, with “Copy the
+  prompt”).
+- **“versions” on the site** lists the open draft's versions, newest first, each with “Bring back”. As found: “As found: nothing
+  to go back to yet”.
+- **A host that is not an Edge Delivery address**: the card is drawn from what the browser reads on the open page (every custom
+  property of its root, and the values the page draws with: the text and its ground, the body's and the first heading's type, a
+  link, a button), that page is the one example, there are no blocks, and the one standing line says “Stardust reads a design
+  system on Edge Delivery sites. Here it shows what this page gives.” Nothing can be chosen or changed there.
+- **What a board cannot draw is said on the toolbar's line** (`nxBarStand`, key `site-cannot`), standing with one button at
+  most until it is put right: a draft that is gone (“See the site as found”), a block this page or no page has (“Back to the
+  site”), components that did not load (“Try again”), a page with nothing to draw a board from (“Try again”). The count of
+  instances that differs is a passing line (`nxBarSay`).
+
+In and out. The site is entered in place from a page's board (the site's name in its address) and from full size (the menu's
+row “Design system”, which no longer opens the window), and the address gains `?sl-system` or `?sl-system=<draft>` as a history
+entry. B on the site goes back to where one came from; Back and Forward leave and come back; the page is where it was, at its
+scroll, with the ask at its part. It opens on the draft last open in this browser for this site when there is one, else as
+found. From a block's board the site is reached by a load until a block's board is taken down in place. Open on a page type's
+frame goes into its example page: its board, in place when it is the page this document is, else by a load of
+`<path>?sl-variants`.
+
+The load, in this order: `site/read` with `keep: true` (the read that looks at the navigation and the footer, after which the
+server alone can call the map whole), then `design/site`, then `design/foundation` with `keep: true`. With a draft:
+`design/draft/board` after the map. No route of a draft is called as found.
+
+The lines added to old functions (`packages/overlay/src/overlay.js`; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| beside `sysProject` | `const sysDraft = () => (CV.system && CV.system !== 'site' ? CV.system : null);`, used in `sysProject`, `migHref` and the test hook's `state.id` |
+| `sysStart`, first statement | `if (NEXT) return nxSiteStart();` |
+| `sysModel`, first statement | `if (NEXT) return nxSiteModel();` |
+| `fdLoad`, first statement | `if (NEXT) return nxFdLoad();` |
+| `sysNodeEl`, the root's branch | `if (NEXT) return nxSiteRootEl(el, n, box);` |
+| `sysPlace`, last statement | `if (NEXT) nxSiteAreas(P);` |
+| `bdKind` | `NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : NEXT && n.kind === 'ptype' && !sysDraft() ? 'typefound' : …`, with `found: ['ask']` and `typefound: ['ask', 'open']` in `BD_TOOLS` |
+| `sysProject`, `sysMigrate` | `if (CV.system) return sysDraft();` (on the system's board the project is the draft on screen); `if (!sysDraft()) return;` |
+| the start, before the draft's board | `else if (NEXT && /[?&]sl-system(?=[&#=]\|$)/.test(location.search)) nxSiteMount(nxSiteIdIn(location.search), { start: true });` |
+| `dsOpen`, first statement | `if (NEXT) return nxSiteOpen();` |
+| `dsPushFrom`, first statement | `if (NEXT) return nxSitePush(id, name);` |
+| `nxBarBoard` (the toolbar's board place), first statement | `if (CV.on && CV.system) { nxSiteLeave(); return; }`: the site has no link back, it is left in place |
+| `cvSwitch`, a block no page has | `NEXT ? nxStand(said, { button: 'Back to the site', run: 'site' }) : toast(said, 7000)` |
+| `canvasMount`, four toasts | `NEXT ? nxStand(…) : toast(…)` for a block this page does not have, components that did not load and a component that is not there; `NEXT ? nxStandLine(said) : toast(said, 6000)` for the count of instances |
+| the start, a page with no content | `NEXT ? nxStand(…, { button: 'Try again', run: 'again' }) : toast(…)` |
+
+Shared code changed in place, neutral with the switch off (`RP.gen` changes only when the site's board is taken down):
+
+| Where | What |
+|---|---|
+| `sysLive` | it keeps `RP.gen` as it was when the frame was made; its `end` and its load handler do nothing more once the board has changed; the 30 s timer is kept on the node (`el._end`) so that it can be stopped |
+| `sysFrame` | after each of its waits it returns when the board has changed |
+| `covPost` | `RP.d?.version` where it read `RP.d.version` after its wait |
+
+Added with `nxOn`: `sysLoad` (the site's load, every call), `sysAsk` (as found: a draft first), `sysPrompt` (the root's card,
+“For the developers”), `versionsMenu` (on the site only), `bdAct` (Open on a page type's frame), `askSend` (the ask at an item),
+`slKeys` (B on the site), `pop`, `where`, `where:switch`, `where:wire`, `drawn`. `fdHtml`'s one seam is not used: with the switch
+on the root's card is drawn by `nxSiteRootEl`, so `fdHtml` is not called.
+
+The stub replaced in place: `nxGoPage(path)`. A path of this site only. At full size the page is loaded. On a page's board the
+frame whose page it is is selected. From the site, and from a block's board, the page is gone into (`nxSiteToPage`).
+
+The section “next: the site as found”, its rules under the same comment in `NX_CSS` (the root's card in the panel, “versions”)
+and in `NX_PAGE_CSS` (the root's card, the areas' titles, the site's menu). For tests: `window.__slNext.site()` answers null where no site is up, else `{ draft, state: 'found' | 'draft',
+up, eds, reading, types, typesFrom, blocks, more, pages, drawn, groups, gaps, find, standing, stand, areas, frames, loading,
+sel, drafts, card, menu, from, pushed }`. `window.__slSystem` keeps its name and works with no draft (`state.id` is null).
+
+For the pieces after this one:
+
+- **The navigator** takes the site's menu behind its head (`nxSiteMenu(from)`; the part on `where:switch` then goes), opens a
+  group of the root's card with `nxFdOpen(key)`, and takes a block's Open in place (`bdAct`'s part passes it on today).
+- **The panel on boards** puts the root's card where a selected frame's card stands: `nxSiteCardHtml()` is its markup,
+  `nxSiteCardAct(b)` its presses, `nxSiteCardDraw()` what draws it today at the foot of the panel's list (the selection has no
+  seam yet, so it is drawn again after a press and a key).
+- **A request on the design system as a card** hangs on `sysAsk` after this piece's part, which passes the call on once a draft
+  is open. “The last change” is still the card's first part with a draft.
+- **A picture of a frame** (`shotOf`) does not yet hide the site's menu.
+
+Tests: `test/smoke/next.d/09b-site.mjs`, on a made-up Edge Delivery site of the smoke's server (`/acme/…`: four pages, a query
+index with two templates, a navigation and a footer, one stylesheet; `window.__SL_PAGE_URL` names the page's address on that
+site, and what the server asks of the site is answered by the same server). Eighteen steps: the site as found; the foundations;
+an item and the first change; the site's menu; the root's card and the upload; a draft's versions; a draft that is gone; a
+design system that could not be read; out and in ten times (frames, nodes and listeners counted); into a page; a host that is
+not Edge Delivery; what a board cannot draw; and, after the review: the tools as found; a request in the address; two requests
+before the first draft is back; a map that is not whole; a site that could not be read; then the switch off and a phone. Three checks of `05a-where.mjs` follow: on a page's board the site's name is a way now (a link to
+`?sl-system`), where it was drawn and no way.
+
+#### Step 9's spike: what it costs to draw the site with no draft (22 December 2026)
+
+Tried on five Edge Delivery sites (38 to 103 pages read; one with a query index of 189 rows; one behind a login) and on three hosts
+that are not Edge Delivery addresses, on the Node server, with no model call. The site's map, read by the server for the first time,
+took 0.7 s to 12.3 s (41 to 106 requests) and is a store read after that. One site of five had a query index and none had a template
+column. With a GitHub token every design route makes one call to GitHub (about 0.35 s) even when everything is kept.
+`design/foundation` with no draft answered in 2.3 s to 3.6 s cold and 1.3 s to 2.4 s warm where the site has a design folder, because
+the folder is read again on every call; 3.0 s cold and 0.35 s warm where it has none. The site's CSS reading and its inventory cost
+0.4 s to 2.6 s and 22 to 41 requests each time they are not in memory; kept, they are 1 to 8 KB and 260 to 350 KB. Asked before the
+map is there, `design/foundation` reads the site's pages itself. With no draft, `design/draft/board`, `coverage`, `pages` and `prompt`
+answer 404 "No such draft.". On a host that is not an Edge Delivery address `design/foundation` and every `design/draft` route answer
+400, `site/read` answers 400 "This page is not on a site Stardust knows.", and `design/state` and `design/blocks` answer with nothing
+in them; two of the three pages had no custom property on their root. The page types of real design folders have names and no example
+page, so they were never taken: on five of five sites the types were grouped by blocks, always 12 of 17 to 36 groups, 1 to 9 of the 12
+a single page. A draft's board, which draws the same frames, showed its root's card 0.2 s to 1.2 s after the address, the first page
+type at 0.9 s to 1.8 s, all 12 at 2.8 s to 4.7 s, and all 33 to 36 frames as pictures at 6 s to 8 s (13 s where one block never
+draws). It made 2,556 to 3,490 requests and the tab grew by 60 MB to 490 MB. At Fit, 36 frames sit at 34% to 37% in a window of 1440
+by 900. Taken down in place and mounted again ten times, the board left nothing behind for good. For 30 seconds after a leave the old
+frames' documents stay, held by one timer a frame, and those timers change the next board's count of frames loading (one at a time,
+or six) unless they are told the board has changed.
+
+What this decides. Three frames at a time, 24 blocks and the order (page types first) stay. The folder's text is kept by its SHA and
+the SHA already resolved is passed on, which brings the warm card to about 0.4 s. The CSS reading and the inventory are kept in the
+store for a day. The site asks for the map before the foundation, and `design/site` reads the map from the store only. The site keeps
+to 18% at Fit. Taking the board down sets the count of frames loading to zero and stops the old frames' timers. On a host that is not
+an Edge Delivery address the card is drawn from what the browser reads on the open page, computed values included.
+
+As built, on one site of 38 pages with no way to its repository (the server's own state fresh): the root's card 1.0 s after the
+overlay started and the first page type a picture at 1.3 s; the second time 0.2 s and 0.8 s; entered in place from the page's
+board 0.1 s and 0.7 s. All 12 page types at 2.7 s to 3.3 s. 36 frames at 40% at Fit.
 
 ### the navigator and a block in place (`next-09c-navigator-block`)
 
@@ -1446,7 +1756,8 @@ phone, every menu, word and toast is today's.
   the sentences at the card's places), `NX.setup` (`held`: the set-up states that hold, by key; `shown`: the one on the line),
   `NX.notes` (the notes that stay, by place), `NX.refs` (what was read of a reference, by its id), `NX.toasts` (every toast raised,
   for tests).
-- `nxVersions()`: the card. It is drawn through `openMenu` with today's mark `.vm` and the class `nx-vers`, so `menuOpen`, `redraw`
+- `nxVersCard()`: the card (the plan calls it `nxVersCard`; just ask has a move of that name, which opens Versions through
+  `versionsMenu()` and so opens this card). It is drawn through `openMenu` with today's mark `.vm` and the class `nx-vers`, so `menuOpen`, `redraw`
   and the read of the versions among the site's drafts work as they did; `dock` is asked for 460 px. The head: “Not saved yet · n
   parts changed” with Save (over the version open, when there is one) and Save as new; right after a save “✓ Saved as a version,
   named from what changed”; with nothing to save, none. The rows: the Unsaved entry, the versions newest first, Original, then the
