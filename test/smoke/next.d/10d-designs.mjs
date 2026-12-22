@@ -140,6 +140,8 @@ export default async function designs({ browser, step, before, watch, up, API, O
     });
 
     await step('a press on a design selects it and chooses it; of two quick presses the last one is the chosen; the site’s menu ticks the same design', async () => {
+      const words = () => p.evaluate(() => window.__slNext.ask().words);
+      if ((await words()) !== 'Describe a design for the site…') throw new Error(`the ask's grey words with no design chosen: "${await words()}"`);
       // the first design's read is held: the second press comes while it is on its way
       let held = 0;
       await p.route(`${MINE}/api/design/draft/board`, async (rt) => {
@@ -161,6 +163,11 @@ export default async function designs({ browser, step, before, watch, up, API, O
       if (brand(of(d, A).css) !== '#ffffff' || brand(of(d, B).css) !== '#0a84ff' || d.site.css !== '') throw new Error(`the frames after choosing: ${j({ a: brand(of(d, A).css), b: brand(of(d, B).css), site: d.site.css })}`);
       const what = await p.evaluate((b) => document.querySelector(`.sl-bd-node[data-node="design:${b}"] .sl-nx-what`)?.textContent || '', B);
       if (what !== 'chosen') throw new Error(`the chosen design's grey word: "${what}"`);
+      // the ask's grey words: at a design; at the site as it is, where a request goes to the chosen design
+      if ((await words()) !== 'Ask for a change to this design…') throw new Error(`the ask's grey words at a design: "${await words()}"`);
+      await p.locator('.sl-bd-node[data-node="asis:site"] > .box').click();
+      if ((await words()) !== 'Ask for a change to the chosen design…' || (await ds(p)).chosen !== B) throw new Error(`the ask's grey words at the site as it is: "${await words()}"`);
+      await node(p, B).click();
       // a selection made by code chooses nothing
       await p.evaluate((a) => window.__slBoard.select(`design:${a}`), A);
       const after = await ds(p);
