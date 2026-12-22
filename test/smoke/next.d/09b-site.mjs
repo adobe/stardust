@@ -413,6 +413,23 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
 
     await step('out to the site from a page’s board and back, in place, ten times: no load, nothing left behind, three frames at a time', async () => {
       const B = await tab();
+      // (listeners put on the window and the document, less those taken off, counted from before any script ran)
+      await B.ctx.addInitScript(() => {
+        if (window !== window.top) return;
+        window.__listeners = 0;
+        for (const t of [window, document]) {
+          const add = t.addEventListener.bind(t);
+          const off = t.removeEventListener.bind(t);
+          t.addEventListener = (...a) => {
+            window.__listeners += 1;
+            return add(...a);
+          };
+          t.removeEventListener = (...a) => {
+            window.__listeners -= 1;
+            return off(...a);
+          };
+        }
+      });
       await open(B.p, '/acme/home');
       await B.p.evaluate(() => {
         window.__mark = 'kept';
@@ -428,6 +445,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       const w0 = await where(B.p);
       must(w0.crumbs[0].way === true, `the site’s name is not a way on a page’s board: ${JSON.stringify(w0.crumbs)}`);
       const before0 = await held();
+      let listeners = null;
       for (let i = 0; i < 10; i += 1) {
         await B.p.locator('.sl-cv-bar .crumbs a').first().click();
         await until(B.p, () => window.__slNext.where().view === 'site' && window.__slNext.site()?.up, null, `the site did not come (round ${i + 1})`);
@@ -440,6 +458,9 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
         await board(` (round ${i + 1})`);
         const now = await held();
         must(JSON.stringify(now) === JSON.stringify(before0), `after round ${i + 1} the page’s board holds ${JSON.stringify(now)}, before ${JSON.stringify(before0)}`);
+        const ls = await B.p.evaluate(() => window.__listeners);
+        if (i === 1) listeners = ls;
+        must(i < 2 || ls === listeners, `after round ${i + 1} the window and the document hold ${ls} listeners, ${listeners} after round 2`);
       }
       // an eleventh entry draws every frame, three at a time at most
       await B.p.locator('.sl-cv-bar .crumbs a').first().click();
@@ -626,6 +647,29 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(s.types.join('|') === 'Product|Home' && !tips.some((t) => pages.test(t)) && !s.areas.some((a) => pages.test(a)), `a count of pages is said: ${JSON.stringify([s.types, tips, s.areas])}`);
       await B.p.unrouteAll({ behavior: 'ignoreErrors' });
       clean(B.problems, 'a map that is not whole');
+      await B.ctx.close();
+    }).catch(() => {});
+
+    await step('the site could not be read: said as a failure, in the state, under the area’s title and on the toolbar’s line, with Try again', async () => {
+      const B = await tab();
+      let down = true;
+      await B.p.route('**/api/design/site', async (route) => {
+        if (!down) return route.continue().catch(() => {});
+        return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'the store is down' }) }).catch(() => {});
+      });
+      await open(B.p, '/acme/home?sl-system');
+      await until(B.p, () => window.__slNext.site()?.standing?.key === 'failed', null, 'a failure of the site’s read is not said');
+      const s = await said(B.p);
+      const L = await line(B.p);
+      must((await where(B.p)).state === 'As found · the site could not be read', `the state: ${(await where(B.p)).state}`);
+      must(s.standing.words === 'The site could not be read: the store is down' && L.words === 'The site could not be read' && L.button === 'Try again', `the toolbar's line: ${JSON.stringify(L)}`);
+      must(!s.areas.some((a) => /Reading/.test(a)) && !(await B.p.locator('.sl-cv-bar .nx-site-pick').count()), `it still reads, or offers the drafts: ${JSON.stringify(s.areas)}`);
+      down = false;
+      await press(lineButton(B.p), 'Try again');
+      await drawn(B.p);
+      must((await said(B.p)).standing?.key !== 'failed' && (await where(B.p)).state === 'As found · read from the site', 'Try again did not read the site');
+      await B.p.unrouteAll({ behavior: 'ignoreErrors' });
+      clean(B.problems, 'the site could not be read');
       await B.ctx.close();
     }).catch(() => {});
 

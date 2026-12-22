@@ -9025,7 +9025,7 @@ ${FD_CSS}
     }
     if (to.origin !== location.origin) return false;
     if (!CV.on) {
-      if (to.href !== location.href) location.href = to.href;
+      if (to.pathname !== location.pathname) location.href = `${to.origin}${to.pathname}`;
       return true;
     }
     if (!CV.page) return nxSiteToPage(to);
@@ -15471,6 +15471,8 @@ ${FD_CSS}
   // its load has begun; of what design/site says of the design system; eds false on a host that is not Edge Delivery; from where
   // one came from (to go back there); open the groups of the root's card that are open; sel the item the ask is at
   const NX_DRAFT_ID = /^ds_[a-z0-9]{6,40}$/;
+  // a page of this site as a frame may load it: one leading slash, never a second one or a backslash, nothing that ends a path
+  const NX_SITE_PATH = /^\/(?![/\\])[^\s<>"'\\]{0,200}$/;
   const nxSt = () => NX.site || (NX.site = {
     gen: 0,
     up: false,
@@ -15719,6 +15721,9 @@ ${FD_CSS}
     K.fdErr = '';
     K.asks = [];
     K.sel = null;
+    K.failed = '';
+    K.ofErr = '';
+    K.tokenAsked = false;
     K.asking = false;
     K.starting = null;
     K.line = null;
@@ -15933,12 +15938,12 @@ ${FD_CSS}
     K.typesFrom = r.pageTypesFrom || 'none';
     K.pages = r.pages || null;
     if (sysDraft()) return;
-    RP.types = (r.pageTypes || []).filter((t) => t && typeof t.example === 'string');
+    RP.types = (r.pageTypes || []).filter((t) => t && typeof t.example === 'string' && NX_SITE_PATH.test(t.example));
     nxSiteBlocks(r.blocks || []);
   }
   function nxSiteBlocks(list) {
     const K = nxSt();
-    const on = list.filter((b) => b && (b.where || []).length);
+    const on = list.filter((b) => b && (b.where || []).length && NX_SITE_PATH.test(String(b.where[0])));
     K.onPage = on.length;
     RP.blocks = on.slice(0, 24);
     K.more = on.length - RP.blocks.length;
@@ -15984,7 +15989,7 @@ ${FD_CSS}
       if (r?.draft) {
         drafts();
         nxSiteRemember(id);
-        RP.types = r.pageTypes || [];
+        RP.types = (r.pageTypes || []).filter((t) => t && typeof t.example === 'string' && NX_SITE_PATH.test(t.example));
         nxSiteBlocks(r.blocks || []);
         sysTake(r);
         api('design/draft/coverage', { id }).then((c) => {
@@ -15996,9 +16001,10 @@ ${FD_CSS}
         RP.pages = (await api('design/draft/pages', { id }).catch(() => null))?.pages || [];
         if (stale()) return;
         bdRender();
-        const s = await api('design/site', {}).catch(() => null);
+        const s = await api('design/site', {}).catch((e) => ({ error: String(e?.message || e) }));
         if (stale()) return;
         if (s && !s.error) nxSiteTake(s);
+        else K.ofErr = String(s?.error || 'no answer').slice(0, 300);
         if (!RP.types.length) nxSiteAlone();
         return;
       }
@@ -16022,11 +16028,14 @@ ${FD_CSS}
       return;
     }
     if (s?.error) {
-      K.fdErr = `The site could not be read: ${s.error}`;
-      nxSiteAlone();
+      // (a failure is said as one: in the state, under the area's title, on the root's card and on the toolbar's line, with Try again)
+      K.failed = String(s.error).slice(0, 300);
+      K.fdErr = `The site could not be read: ${K.failed}`;
+      K.fdAt = Date.now();
       bdRender();
       return;
     }
+    K.failed = '';
     drafts();
     nxSiteTake(s);
     if (!RP.types.length) nxSiteAlone();
@@ -16042,7 +16051,7 @@ ${FD_CSS}
     const rid = `system:${CV.system}`;
     const o = location.origin;
     const draft = !!sysDraft() && !!RP.d;
-    const read = !K.eds ? 'read from this page' : K.of?.tokens ? 'from the design folder' : 'read from the site’s styles';
+    const read = !K.eds ? 'read from this page' : K.fdErr ? 'could not be read' : K.of?.tokens ? 'from the design folder' : K.css?.read === false ? 'the site’s styles could not be read' : 'read from the site’s styles';
     const root = { id: rid, kind: 'system', sys: true, name: K.of || !K.eds ? `Colours and type · ${read}` : 'Colours and type', word: K.of || !K.eds ? read : '', parent: null, state: draft ? 'system' : 'live', tip: draft ? '' : 'As found: nothing is changed' };
     const out = [root];
     const found = (tip) => ({ state: 'live', tip });
@@ -16152,7 +16161,7 @@ ${FD_CSS}
     }
     track('nx-site', { swap: id ? 'draft' : 'found' });
     if (id) {
-      RP.types = r.pageTypes || RP.types;
+      RP.types = (r.pageTypes || RP.types).filter((t) => t && typeof t.example === 'string' && NX_SITE_PATH.test(t.example));
       nxSiteBlocks(r.blocks || []);
       sysApply(r);
       covAgain();
@@ -16165,6 +16174,10 @@ ${FD_CSS}
       RP.d = null;
       RP.files = {};
       RP.css = '';
+      /* (the card is the draft's until the site's is read: it is not shown under "As found") */
+      RP.fd = null;
+      RP.fdV = undefined;
+      K.fdAt = Date.now();
       for (const el of RP.els.values()) {
         for (const fr of el.querySelectorAll('iframe')) {
           try {
@@ -16297,7 +16310,7 @@ ${FD_CSS}
     const noCss = o.css && o.css.read === false;
     const last = o.last;
     const lastHtml = last ? `<div class="last"><h5>The last change</h5><p class="ask">${esc(last.text)}</p>${(last.says || []).map((x) => `<p>${esc(x)}</p>`).join('')}${last.drawn ? `<p class="num">${esc(last.drawn)}</p>` : ''}</div>` : '';
-    const head = noCss ? '<p class="nx-fd-said">Stardust could not read this site’s stylesheets.</p>' : '';
+    const head = `${o.err ? `<p class="nx-fd-said">${esc(o.err)} What is shown was read before.</p>` : ''}${noCss ? '<p class="nx-fd-said">Stardust could not read this site’s stylesheets.</p>' : ''}`;
     const sec = (g) => {
       const open = K.open.has(g.key);
       const count = g.count ? `<small>${esc(g.count)}${g.where ? ` · ${esc(g.where)}` : ''}</small>` : g.where ? `<small>${esc(g.where)}</small>` : '';
@@ -16342,7 +16355,7 @@ ${FD_CSS}
     const key = [sysDraft() || 'site', RP.d?.version || 0, K.fdAt, RP.last?.at || 0, K.eds ? 1 : 0, K.fdErr].join('|');
     if (box.dataset.v === key) return el;
     box.dataset.v = key;
-    box.innerHTML = RP.fd ? nxFdHtml(RP.fd, { css: K.css, last: sysDraft() ? RP.last || null : null, pick: K.eds }) : `<div class="sl-fd nx-fd" data-sl-chrome><p class="nx-fd-said">${esc(K.fdErr || 'Reading the colours and type…')}</p></div>`;
+    box.innerHTML = RP.fd ? nxFdHtml(RP.fd, { css: K.css, last: sysDraft() ? RP.last || null : null, pick: K.eds, err: K.fdErr }) : `<div class="sl-fd nx-fd" data-sl-chrome><p class="nx-fd-said">${esc(K.fdErr || 'Reading the colours and type…')}</p></div>`;
     nxFdWire(box);
     return el;
   }
@@ -16457,7 +16470,8 @@ ${FD_CSS}
       const whole = K.eds && !!K.pages?.whole;
       const pages = !whole || !typed ? '' : read > typed ? ` · ${typed} of ${read} pages` : ` · ${typed} page${typed === 1 ? '' : 's'}`;
       const among = K.eds && K.of && !K.reading && !whole && K.typesFrom !== 'none' && K.typesFrom !== 'context' ? ', among the pages read' : '';
-      const how = K.reading ? 'Reading the site…'
+      const how = K.failed ? 'The site could not be read'
+        : K.reading ? 'Reading the site…'
         : !K.eds ? 'The page that is open'
           : !K.of ? 'Reading the site…'
             : K.typesFrom === 'context' ? 'As the design system names them'
@@ -16638,6 +16652,7 @@ ${FD_CSS}
     const of = K.of;
     const token = BR ? [{ label: 'Use another token', run: 'token' }] : [];
     const folder = { label: 'Add a design folder', run: 'upload' };
+    if (K.failed) return { key: 'failed', short: 'The site could not be read', words: `The site could not be read: ${K.failed}`, buttons: [{ label: 'Try again', run: 'again' }] };
     if (!K.eds) return { key: 'page', short: 'Not an Edge Delivery site', words: 'Stardust reads a design system on Edge Delivery sites. Here it shows what this page gives.', buttons: [] };
     if (K.refused) return { key: 'refused', short: 'Design system not read', words: K.refused.words, buttons: [{ label: 'Start from nothing', run: 'nothing' }, ...token] };
     if (!of) return null;
@@ -16665,8 +16680,12 @@ ${FD_CSS}
     const K = nxSt();
     track('nx-site', { line: run });
     if (run === 'upload') nxSiteUpload();
-    else if (run === 'token') tokenFix();
-    else if (run === 'nothing' && K.refused) {
+    else if (run === 'again') nxSiteRetry();
+    else if (run === 'token') {
+      /* (the token is replaced in the extension's own window: what Stardust follows is read again when this tab is back) */
+      K.tokenAsked = true;
+      tokenFix();
+    } else if (run === 'nothing' && K.refused) {
       const text = K.refused.text;
       nxSiteAsk(text, null, { empty: true });
     }
@@ -16711,6 +16730,23 @@ ${FD_CSS}
       if (sysDraft()) nxSiteSwap(null);
       else nxSiteAddress(null);
     }
+  }
+  // the site read again after a failure (the line's Try again)
+  async function nxSiteRetry() {
+    const K = nxSt();
+    if (!CV.on || !CV.system || !K.up) return;
+    const gen = K.gen;
+    K.failed = '';
+    K.ofErr = '';
+    K.fdErr = '';
+    K.fdAt = Date.now();
+    nxSiteSync();
+    bdRender();
+    await sysLoad();
+    if (forwardedOut || gen !== K.gen || !CV.system) return;
+    await cvShow();
+    cvBar();
+    nxSiteSync();
   }
   // what a board says once and does not keep (today: a toast): the toolbar's passing line
   function nxStandLine(words) {
@@ -16854,7 +16890,7 @@ ${FD_CSS}
     const K = nxSt();
     const st = K.of;
     if (!K.eds) return 'Stardust reads a design system on Edge Delivery sites. Here it shows what this page gives.';
-    if (!st) return 'Reading what Stardust follows on this site…';
+    if (!st) return K.failed || K.ofErr ? `What Stardust follows on this site could not be read: ${esc(K.failed || K.ofErr)}` : 'Reading what Stardust follows on this site…';
     if (st.state === 'read') {
       const from = st.from === 'upload' ? ', uploaded for this site' : st.from === 'repo' ? ', from the site’s repository' : st.from === 'browser' ? ', from the site’s repository (read by the extension)' : st.from === 'kept' ? ', as last read from the site’s repository' : st.from === 'public' ? ', from the site’s public repository' : '';
       return `Stardust follows <b>${esc(st.name || 'its design system')}</b>${from}: ${st.tokens} tokens, ${st.contracts} block contracts.${st.note ? ` ${esc(st.note)}` : ''}`;
@@ -17072,10 +17108,10 @@ ${FD_CSS}
   async function nxSiteRemove() {
     const K = nxSt();
     const gen = K.gen;
-    await api('design/remove', {}).catch(() => {});
+    const r = await api('design/remove', {}).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut || gen !== K.gen) return;
     dsChanged();
-    K.said = 'The uploaded design system was removed.';
+    K.said = r?.error ? `Not removed: ${r.error}` : 'The uploaded design system was removed.';
     nxSiteSaid();
     nxSiteAgain();
   }
@@ -17121,10 +17157,12 @@ ${FD_CSS}
   // was pushed are on the root's card, with the prompt opened under "For the developers"
   async function nxSitePush(id, name) {
     const K = nxSt();
-    if (!id || forwardedOut) return;
+    if (!NX_DRAFT_ID.test(id || '') || forwardedOut) return;
     const gen = K.gen;
     K.work = 'Getting the design system ready to push…';
     K.said = '';
+    /* (with the panel shut the card is not in sight: the toolbar's line says the push is being made ready) */
+    if (!(NX.panel?.open && K.card?.classList.contains('open'))) nxBarSay(esc(K.work), 8000);
     nxSiteSync();
     const r = await dsPush(id);
     if (forwardedOut || gen !== K.gen) return;
@@ -17204,7 +17242,7 @@ ${FD_CSS}
         m.rest.push('Reading the draft…');
       } else {
         m.lead = 'As found';
-        m.rest.push(!K.eds ? 'read from this page' : K.of ? 'read from the site' : 'reading the site…');
+        m.rest.push(K.failed ? 'the site could not be read' : !K.eds ? 'read from this page' : K.of ? 'read from the site' : 'reading the site…');
       }
       return;
     }
@@ -17217,7 +17255,7 @@ ${FD_CSS}
   // the site's menu in the top bar, after the state (until the navigator's head takes it)
   if (NEXT) nxOn('where:switch', (m, at) => {
     const K = nxSt();
-    if (at !== 'bar' || !CV.on || !CV.system || !K.eds) return undefined;
+    if (at !== 'bar' || !CV.on || !CV.system || !K.eds || K.failed) return undefined;
     const name = sysDraft() ? RP.d?.name || 'A draft' : 'As found';
     return `<button type="button" class="nx-site-pick" aria-haspopup="menu" aria-expanded="${K.menu ? 'true' : 'false'}" title="As found, and the drafts of this site’s design system"><span>${esc(name)}</span>${bdSvg('down')}</button>`;
   });
@@ -17301,6 +17339,15 @@ ${FD_CSS}
     }, true);
     window.addEventListener('resize', () => {
       if (nxSt().menu) nxSiteMenuClose();
+    });
+    // back from the extension's own window, where a token was given or replaced: what Stardust follows is read again, so that
+    // the standing line stays only while it is true
+    document.addEventListener('visibilitychange', () => {
+      const K = nxSt();
+      if (document.visibilityState !== 'visible' || !K.tokenAsked || !CV.on || !CV.system || !K.up) return;
+      K.tokenAsked = false;
+      K.refused = null;
+      nxSiteAgain();
     });
   }
   if (NEXT) nxOn('drawn', () => {

@@ -211,7 +211,7 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       if (w.view !== 'board' || w.crumbs.length !== 2 || ways(w).join() !== 'way,hereway' || w.crumbs[1].name !== '/blocks' || w.on !== 'page:/blocks') throw new Error(`where() on a page's board: ${JSON.stringify(w)}`);
       await until(p, () => document.querySelector('.sl-cv-bar .nx-state')?.textContent === 'Live page · 1 change · 4 variants', null, 'the top bar did not follow');
       let b = await bar(p);
-      // (the site's name is drawn and is no way yet; the page's name is the way in)
+      // (the site's name is the way out to the site, from step 9 on; the page's name is the way in)
       if (b.label !== 'Where you are' || !same(b.stops, names(w)) || b.tags.join() !== 'a,a:in' || !/[?&]sl-system(&|$)/.test(b.hrefs[0]) || b.state !== w.state || b.lead !== 'Live page' || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}`);
       if (new URL(b.hrefs[1], MINE).search !== '' || new URL(b.hrefs[1], MINE).pathname !== '/blocks') throw new Error(`the page's name leads to ${b.hrefs[1]}`);
       await sweep(p, 'on a page\'s board');
