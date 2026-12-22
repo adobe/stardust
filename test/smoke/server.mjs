@@ -12,7 +12,7 @@
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
 // billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
 // with a note that runs long: REPLY_LONG); the short calls around it
-// (suggestions, tuners, the thread's memory, a version's name) get answers of the right shape. /demo?direct is the demo page as a page whose
+// (suggestions, tuners, the thread's memory, a version's name, the part a request names) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
@@ -30,7 +30,15 @@ const replyTo = (req) => (saidNow(req).toLowerCase().includes(ASK_LONG) ? REPLY_
 export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
-const short = (system) => { const s = JSON.stringify(system || '');
+// A part found from words (part.mjs: the page's parts in, numbered, one number out): the block named hero when the list has one, else
+// none; a request that holds the words ASK_NOWHERE ("the thing that is not on this page", say) finds none either. Asked only when a
+// request comes with the page and code found no part, which no step of today's interface does.
+export const ASK_NOWHERE = 'not on this page';
+const located = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const hero = /^(\d+)\. block hero:/m.exec(t); const said = (/^The request: (.*)$/m.exec(t) || [])[1] || '';
+  return hero && !said.toLowerCase().includes(ASK_NOWHERE) ? `{"index": ${hero[1]}, "others": [], "page": false, "why": "the hero is the part named"}` : '{"index": null, "others": [], "page": false, "why": "no part fits"}'; };
+const short = (system, req) => { const s = JSON.stringify(system || '');
+  if (s.includes('typed a request about one part of a web page')) return located(req);
   if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
@@ -45,7 +53,7 @@ export const fake = { providers: { claude: { via: 'fake' } }, messages: {
       for (let i = 0; i < reply.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply.slice(i, i + 40) } };
       yield { type: 'content_block_stop', index: 1 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
     finalMessage: async () => message(replyTo(req)) }),
-  create: async (req) => message(short(req.system)) } };
+  create: async (req) => message(short(req.system, req)) } };
 
 export const DIRECT = { id: 'smoke_demo_direct', name: 'Demo (direct flow)', flow: 'direct', data: {}, match: (u) => /^\/demo\/?$/.test(u.pathname) && u.searchParams.has('direct') };
 
