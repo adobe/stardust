@@ -200,6 +200,11 @@ export const ASK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title
 const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+// /smoke/hold?route=<an API route>&key=<the start of a key>&ms=<how long>&n=<how many writes>: the next n writes that requests of
+// that route make to a key that starts so wait that long (the request has read the key by then). A store
+// that is slow to write is what a busy host is; the handlers and the store are the real ones. ?peek says what is left
+const hold = { route: '', key: '', ms: 0, n: 0 };
+const slowWrites = (ctx) => ({ ...ctx, store: { ...ctx.store, put: async (k, ...rest) => { if (hold.n > 0 && String(k).startsWith(hold.key)) { hold.n -= 1; await new Promise((ok) => { setTimeout(ok, hold.ms); }); } return ctx.store.put(k, ...rest); } } });
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
   if (acme(res, url)) return true;
   // /walled: the same page behind a wall that lets a tab in and answers any frame with its sign-in (as a login whose cookie a frame of
@@ -207,6 +212,7 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   if (url.pathname === '/walled') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(req.headers['sec-fetch-dest'] === 'iframe' ? '<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body><form><input name="user"><button>Sign in</button></form></body></html>' : BLOCKS_PAGE); return true; }
   // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
   if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
+  if (url.pathname === '/smoke/hold') { if (!url.searchParams.has('peek')) Object.assign(hold, { route: url.searchParams.get('route') || '', key: url.searchParams.get('key') || '', ms: Number(url.searchParams.get('ms')) || 0, n: Number(url.searchParams.get('n')) || 0 }); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(hold)); return true; }
   if (/^\/line(-[a-z][0-9]?)?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(LINE_PAGE); return true; }
   if (/^\/ask(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(ASK_PAGE); return true; }
   if (url.pathname === '/line.gif') { res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
@@ -298,7 +304,7 @@ const choices = (h) => async (req, ctx) => { if (REAL_CHOICE) return h(req, ctx)
   const r = await h(rq, ctx); if (r?.body) r.body = chAll(JSON.parse(JSON.stringify(r.body)));
   if (r?.stream) { const st = r.stream; r.stream = (async function* each() { for await (const ev of st) yield chAll(JSON.parse(JSON.stringify(ev))); }()); }
   return r; };
-const wrap = (h) => { const inner = choices(h); return async (req, ctx) => { if (req.route === 'tune/offer' && req.method === 'POST' && !REAL_QUICK) return quickOffer(req); return inner(req, ctx); }; };
+const wrap = (h) => { const inner = choices(h); return async (req, ctx) => { if (req.route === 'tune/offer' && req.method === 'POST' && !REAL_QUICK) return quickOffer(req); if (hold.n > 0 && req.route === hold.route) return inner(req, slowWrites(ctx)); return inner(req, ctx); }; };
 
 // ---- the site's signals (next.d/09d-site-signals.mjs): files read for a whole site ----
 // What the model answers when files attached at the site's reach are read (the evidence call, with the site's lines in its message):
