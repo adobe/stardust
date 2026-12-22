@@ -177,11 +177,13 @@ describe('the answer kept with its version (design/draft/says)', () => {
   const REACH = 'main--reach--acme.aem.page'; const reachUrl = `https://${REACH}/`; const reachPaths = ['/', '/a', '/b', '/news/x', '/news/y'];
   const reachPage = (p) => (p.startsWith('/news') ? '<div><h1>News</h1><div class="quote"><div><div>x</div></div></div></div>' : `<div><h1>Page</h1><div class="cards"><div><div>x</div></div></div>${p === '/' ? '<div class="hero"><div><div>x</div></div></div>' : ''}</div>`);
   const reachSite = async (u) => { const x = new URL(String(u)); if (x.hostname !== REACH) return new Response('', { status: 404 }); if (x.pathname === '/query-index.json') return new Response(JSON.stringify({ data: reachPaths.map((path) => ({ path, title: '' })) }));
+    if (/^\/(nav|footer)\.plain\.html$/.test(x.pathname)) return new Response('<div><a href="/">Home</a> <a href="/news/x">News</a></div>');
     const m = /^(\/.*)\.plain\.html$/.exec(x.pathname); const path = m ? (m[1] === '/index' ? '/' : m[1]) : ''; return reachPaths.includes(path) ? new Response(reachPage(path)) : x.pathname in files ? new Response(files[x.pathname]) : new Response('', { status: 404 }); };
-  // a draft of a site whose map is whole, written as a route writes it (site/read: the server's own read of the site's index and pages),
+  // a draft of a site whose map is whole, written as a route writes it (site/read with keep: the server's own read of the site's index,
+  // its pages, its navigation and its footer),
   // and a say to measure (a value set by hand: no model call)
   const reachSetup = async () => { const ctx = makeCtx({ llm: { messages: { async create() { throw new Error('no model call is made for a measure'); } } } });
-    assert.deepEqual((await post(ctx, 'site/read', { url: reachUrl })).body, { have: true, pages: 5 }); const site = (await post(ctx, 'design/site', { url: reachUrl })).body; assert.deepEqual([site.pages.whole, site.pages.known, site.pages.read], [true, 5, 5], 'the map is whole');
+    assert.deepEqual((await post(ctx, 'site/read', { url: reachUrl, keep: true })).body, { have: true, pages: 5 }); const site = (await post(ctx, 'design/site', { url: reachUrl })).body; assert.deepEqual([site.pages.whole, site.pages.known, site.pages.read], [true, 5, 5], 'the map is whole');
     await post(ctx, 'design/upload', { url: reachUrl, files: DS }); const id = (await post(ctx, 'design/draft/new', { url: reachUrl, name: 'Reach' })).body.draft.id; const n = (await post(ctx, 'design/draft/change', { url: reachUrl, id, changes: [{ token: 'color.brand', value: '#000000' }] })).body.n;
     const measured = async (reach, more = {}) => { const r = await post(ctx, 'design/draft/ask', { url: reachUrl, id, text: 'x', n, round: 2, checked: { frames: 3, changed: 4, targets: [], elsewhere: { n: 0, by: [] }, ...more, reach } }); assert.equal(r.body.final, true); return { answer: r.body, say: (await post(ctx, 'design/draft/says', { url: reachUrl, id })).body.says.find((x) => x.n === n) }; };
     return { ctx, id, types: site.pageTypes, measured }; };

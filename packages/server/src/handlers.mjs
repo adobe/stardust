@@ -77,7 +77,7 @@ import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-as
 import { siteBlockList, consideredOf, pageDocOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
-import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, splitIndex, indexKey, indexRows, sitePages, findPages } from './usage.mjs';
+import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, splitIndex, indexKey, indexRows, sitePages, findPages, closeIndex } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
@@ -397,8 +397,8 @@ const siteIntentOf = (a, sn, rests, status) => intentOf({ id: a.id, says: a.says
 // a site's name for what is kept for it as a whole (its findings: define.mjs siteFindingsId): <org>/<site> on Edge Delivery, else its host
 const siteNameOf = (url) => { const e = edsOf(url || ''); if (e) return `${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 // how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
-async function siteRecord(store, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
-  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get }).catch(() => null)) || null; }
+async function siteRecord(store, url, get = globalThis.fetch, { nav = false } = {}) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
+  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get, nav }).catch(() => null)) || null; }
 async function usageForUrl(store, url, get = globalThis.fetch) { return (await siteRecord(store, url, get))?.usage || null; }
 // a page of the site as authored, its sections numbered (variant.mjs): kept ten minutes, for the run that reads it again and again
 const SECTIONS = new Map();
@@ -2036,13 +2036,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const keepBoth = async (rec) => { const { map, index } = splitIndex(rec); await ctx.store.put(key, map); await Promise.resolve(ctx.store.put(indexKey(`${e.org}/${e.site}`), index)).catch(() => {}); return map; };
     if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); const map = await keepBoth(rec); return ok({ have: true, pages: map.pages }); }
     // (asked first whether it is needed: { fresh: true } says the browser should read it, the day's record being older or missing)
-    if (body.fresh) { const had = await ctx.store.get(key); return ok(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3 ? { have: true, pages: had.pages } : { need: true }); }
+    // ({ keep: true }, which the new interface's views send: where a query index names the pages, the navigation and the footer are read
+    // too, for their links, so the map is whole only when no page they link to is missing: usage.mjs. Two requests, in the read itself
+    // or once for a map read without them. Without keep the read asks exactly what it always asked)
+    const keep = body.keep === true; const sure = async () => { if (keep) await closeIndex(ctx, `${e.org}/${e.site}`, new URL(url).origin).catch(() => {}); };
+    if (body.fresh) { const had = await ctx.store.get(key); const have = !!(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3); if (have) await sure(); return ok(have ? { have: true, pages: had.pages } : { need: true }); }
     if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/(?![/\\])[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
       // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }]. They are listed as the site's pages;
       // they never make the map whole, which only the server's own read can say: usage.mjs sitePages)
       if (!pages.length) return err('No pages to read.'); const index = indexRows(body.index); const rec = await keepBoth({ ...usageRecordOf(pages), ...(index.length ? { index, indexFrom: 'index' } : {}) }); return ok({ have: true, pages: rec.pages }); }
-    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
-    const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
+    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) { await sure(); return ok({ have: true, pages: had.pages }); }
+    const fresh = await siteRecord(ctx.store, url, globalThis.fetch, { nav: keep }).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
   // The site's pages for the navigator (the new interface, NEXT.md step 9): { q?, from? } → { pages: [{ path, title, read }], total, known }.
   // From the map and the index as kept: no page is read for it, nothing is stored. Without q: 50 rows of the index from `from`, in its order
   // (the map's own paths where no index or sitemap named any). With q: the pages read that match, best first, then the index's rows whose

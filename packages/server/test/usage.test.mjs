@@ -37,10 +37,12 @@ test('the pages: the index, else following the links from the page, its navigati
 // The site's index kept beside its map (the new interface's "All pages"): a made-up site whose query index names more pages than are read
 const ORIGIN = 'https://main--shop--acme.aem.page'; const SHOP = `${ORIGIN}/`;
 const PAGE = (n) => `<div><h1>Page ${n}</h1><div class="hero"><div><div>x</div></div></div></div>`;
-// a site with a query index of `n` rows (its rows past `gone` answer 404 as a page), served 500 rows at a time
+// a site with a query index of `n` rows (its rows past `gone` answer 404 as a page), served 500 rows at a time; its navigation and its
+// footer link to the home page (they are asked for only by a read with nav: true)
 const indexed = (n, { gone = Infinity, title = (i) => `Product ${i}` } = {}) => { const rows = Array.from({ length: n }, (_, i) => ({ path: i ? `/products/p${i}` : '/', title: i ? title(i) : 'Home' })); const asked = [];
   const fetch = async (u) => { const x = new URL(u); asked.push(x.pathname + x.search);
     if (x.pathname === '/query-index.json') { const off = Number(x.searchParams.get('offset')) || 0; return new Response(JSON.stringify({ total: n, offset: off, limit: 500, data: rows.slice(off, off + 500) })); }
+    if (/^\/(nav|footer)\.plain\.html$/.test(x.pathname)) return new Response('<div><a href="/">Home</a></div>');
     const m = /^\/(?:products\/p(\d+)|index)\.plain\.html$/.exec(x.pathname); return m && (Number(m[1]) || 0) < gone ? new Response(PAGE(m[1] || 0)) : new Response('', { status: 404 }); };
   return { fetch, asked, rows }; };
 test('the map keeps the index\'s paths: an index of 150 rows keeps 150 paths and reads 100; the index is beside the map, never in it', async () => {
@@ -60,7 +62,9 @@ test('a longer index is read on while a full 500 come back, 5,000 rows at most; 
   const same = { asked: 0, fetch: async (u) => { const x = new URL(u); if (x.pathname !== '/query-index.json') return new Response(PAGE(1)); same.asked += 1; return new Response(JSON.stringify({ data: Array.from({ length: 500 }, (_, i) => ({ path: `/p${i}` })) })); } };
   const s = await readUsage({ origin: ORIGIN, fetch: same.fetch }); assert.deepEqual([s.index.length, same.asked], [500, 2]); });
 test('whole: only when an index or a sitemap named every page and each was read; a sitemap\'s paths; links followed keep no index', async () => {
-  const small = indexed(12); const r = splitIndex(await readUsage({ origin: ORIGIN, fetch: small.fetch })); assert.deepEqual([sitePages(r.map, r.index).whole, sitePages(r.map, r.index).known], [true, 12]);
+  // (a query index: with the navigation and the footer read too, nav: true; without them the same read is not whole, only inward)
+  const small = indexed(12); const r = splitIndex(await readUsage({ origin: ORIGIN, fetch: small.fetch, nav: true })); assert.deepEqual([sitePages(r.map, r.index).whole, sitePages(r.map, r.index).known], [true, 12]);
+  const plain = splitIndex(await readUsage({ origin: ORIGIN, fetch: indexed(12).fetch })); assert.deepEqual([sitePages(plain.map, plain.index).whole, plain.index.inward, plain.index.closed], [false, true, undefined]);
   const holes = indexed(12, { gone: 10 }); const h = splitIndex(await readUsage({ origin: ORIGIN, fetch: holes.fetch })); const hp = sitePages(h.map, h.index); assert.deepEqual([hp.read, hp.known, hp.whole], [10, 12, false], 'a row that could not be read is known and not read');
   const sm = async (u) => { const x = new URL(u); if (x.pathname === '/sitemap.xml') return new Response(`<urlset><url><loc>${ORIGIN}/</loc></url><url><loc>${ORIGIN}/about</loc></url><url><loc>https://elsewhere.example/x</loc></url><url><loc>${ORIGIN}/nav</loc></url></urlset>`); return /plain\.html$/.test(x.pathname) ? new Response(PAGE(1)) : new Response('', { status: 404 }); };
   const s = await readUsage({ origin: ORIGIN, fetch: sm }); assert.deepEqual([s.indexFrom, s.index], ['sitemap', [{ path: '/', title: '' }, { path: '/about', title: '' }]]);
@@ -86,14 +90,15 @@ test('a search of pages: every word typed, in the title, the path or a read page
 // (the review of 9a, must fix 2: any query index was taken as the list of every page, and a client's word made a map whole)
 const POST = (i, more = '') => `<div><h1>Post ${i}</h1><div class="hero"><div><div>x</div></div></div><p><a href="/blog/p${(i + 1) % 20}">Next</a> <a href="#top">Top</a> <a href="/media/guide.pdf">A file</a> <a href="/nav">Nav</a> <a href="https://elsewhere.example/x">Elsewhere</a> <a href="mailto:hello@elsewhere.example">Write</a>${more}</p></div>`;
 const blog = (more) => async (u) => { const x = new URL(u); if (x.pathname === '/query-index.json') return new Response(JSON.stringify({ data: Array.from({ length: 20 }, (_, i) => ({ path: `/blog/p${i}`, title: `Post ${i}` })) }));
+  if (/^\/(nav|footer)\.plain\.html$/.test(x.pathname)) return new Response('<div><a href="/blog/p0">Blog</a></div>');
   const m = /^\/blog\/p(\d+)\.plain\.html$/.exec(x.pathname); return m ? new Response(POST(Number(m[1]), more)) : new Response('', { status: 404 }); };
 test('whole is not said of an index that names a part of the site: a page read links to a page the index does not name', async () => {
-  const part = splitIndex(await readUsage({ origin: ORIGIN, fetch: blog(' <a href="/products/boots">Boots</a> <a href="/about">About</a>') })); const p = sitePages(part.map, part.index);
+  const part = splitIndex(await readUsage({ origin: ORIGIN, nav: true, fetch: blog(' <a href="/products/boots">Boots</a> <a href="/about">About</a>') })); const p = sitePages(part.map, part.index);
   assert.deepEqual([p.from, p.known, p.read, p.whole], ['index', 20, 20, false], 'twenty posts, each read, and the site has other pages: not whole');
-  for (const out of ['/about#team', '/about/?x=1', `${ORIGIN}/about.html`, 'about']) { const r = splitIndex(await readUsage({ origin: ORIGIN, fetch: blog(` <a href="${out}">About</a>`) })); assert.equal(sitePages(r.map, r.index).whole, false, out); }
+  for (const out of ['/about#team', '/about/?x=1', `${ORIGIN}/about.html`, 'about']) { const r = splitIndex(await readUsage({ origin: ORIGIN, nav: true, fetch: blog(` <a href="${out}">About</a>`) })); assert.equal(sitePages(r.map, r.index).whole, false, out); }
   // the same index when its pages link to each other, to themselves, to a file, the navigation and other hosts only: every page is named
-  const all = splitIndex(await readUsage({ origin: ORIGIN, fetch: blog('') })); assert.deepEqual([sitePages(all.map, all.index).whole, all.index.closed], [true, true]);
-  for (const own of ['/blog/p3/', '/blog/p3.html', `${ORIGIN}/blog/p3#more`]) { const r = splitIndex(await readUsage({ origin: ORIGIN, fetch: blog(` <a href="${own}">Post 3</a>`) })); assert.equal(sitePages(r.map, r.index).whole, true, own); }
+  const all = splitIndex(await readUsage({ origin: ORIGIN, nav: true, fetch: blog('') })); assert.deepEqual([sitePages(all.map, all.index).whole, all.index.closed], [true, true]);
+  for (const own of ['/blog/p3/', '/blog/p3.html', `${ORIGIN}/blog/p3#more`]) { const r = splitIndex(await readUsage({ origin: ORIGIN, nav: true, fetch: blog(` <a href="${own}">Post 3</a>`) })); assert.equal(sitePages(r.map, r.index).whole, true, own); }
   // whole is this read's own word: an index kept beside a map of another read is not whole, nor one that does not say it is closed
   assert.equal(sitePages({ ...all.map, at: new Date(Date.parse(all.map.at) + 1000).toISOString() }, all.index).whole, false, 'the index of another read'); const { closed, ...open } = all.index; assert.equal(sitePages(all.map, open).whole, false);
   assert.equal(sitePages(all.map, { ...all.index, cut: true }).whole, false); });
@@ -109,10 +114,39 @@ test('whole is true only when the server itself read the whole map: no client ma
     const b = makeCtx({}); await post(b, 'site/read', { url: SHOP, record: { ...rec, indexClosed: true, closed: true, whole: true } }); const pb = await whole(b); assert.deepEqual([pb.from, pb.known, pb.read, pb.whole], ['sitemap', 3, 3, false]);
     assert.equal((await b.store.get('siteindex:acme/shop')).closed, undefined); assert.equal('indexClosed' in (await b.store.get('blockusage2:acme/shop')), false);
     // the server's own read of a small site, every page of its index read and none linking out: whole
-    globalThis.fetch = indexed(12).fetch; const c = makeCtx({}); assert.deepEqual((await post(c, 'site/read', { url: SHOP })).body, { have: true, pages: 12 }); const pc = await whole(c); assert.deepEqual([pc.from, pc.known, pc.read, pc.whole], ['index', 12, 12, true]);
+    globalThis.fetch = indexed(12).fetch; const c = makeCtx({}); assert.deepEqual((await post(c, 'site/read', { url: SHOP, keep: true })).body, { have: true, pages: 12 }); const pc = await whole(c); assert.deepEqual([pc.from, pc.known, pc.read, pc.whole], ['index', 12, 12, true]);
     assert.equal((await post(c, 'site/pages', { url: SHOP })).body.whole, true);
     // then a client's record of the same site takes its place: not whole any more
     await post(c, 'site/read', { url: SHOP, record: { ...rec, indexClosed: true } }); assert.equal((await whole(c)).whole, false);
+  } finally { globalThis.fetch = real; } });
+// (the coordinator's decision on what round 3 left: when an index names the pages, the navigation and the footer are not read, so a page
+// only they link to is missing and the map was still called whole. They are read for a caller that sends keep: true only, the new view)
+const small = ({ nav = '<div><a href="/">Home</a> <a href="/products/p1">One</a></div>', footer = '<div><a href="/products/p2">Two</a></div>' } = {}) => { const site = indexed(12); const asked = [];
+  const fetch = async (u) => { const x = new URL(u); asked.push(x.pathname); const m = /^\/(nav|footer)\.plain\.html$/.exec(x.pathname); if (m) { const h = m[1] === 'nav' ? nav : footer; return h == null ? new Response('', { status: 404 }) : new Response(h); } return site.fetch(u); };
+  return { fetch, asked, parts: () => asked.filter((a) => /^\/(nav|footer)\.plain\.html$/.test(a)).sort() }; };
+const indexedAsked = ['/query-index.json', '/index.plain.html', ...Array.from({ length: 11 }, (_, i) => `/products/p${i + 1}.plain.html`)];
+const mapOf = async (ctx) => (await post(ctx, 'design/site', { url: SHOP })).body.pages;
+test('with an index, the map is whole only once the navigation and the footer were read and link to no page it does not name: read for a caller that sends keep, never without it', async () => {
+  const real = globalThis.fetch;
+  try { // a page only the footer names: not whole
+    const legal = small({ footer: '<div><a href="/legal/imprint">Imprint</a></div>' }); globalThis.fetch = legal.fetch; const a = makeCtx({}); assert.deepEqual((await post(a, 'site/read', { url: SHOP, keep: true })).body, { have: true, pages: 12 });
+    const pa = await mapOf(a); assert.deepEqual([pa.from, pa.known, pa.read, pa.whole], ['index', 12, 12, false], 'a page only the footer links to is missing: the map is not whole'); assert.deepEqual(legal.parts(), ['/footer.plain.html', '/nav.plain.html'], 'each read once');
+    // the navigation and the footer name only pages the index names: whole
+    const ok = small(); globalThis.fetch = ok.fetch; const b = makeCtx({}); await post(b, 'site/read', { url: SHOP, keep: true }); assert.equal((await mapOf(b)).whole, true); assert.deepEqual(ok.parts(), ['/footer.plain.html', '/nav.plain.html']); assert.equal((await b.store.get('blockusage2:acme/shop')).pages, 12, 'they are read for their links only: the map is as it was');
+    // one of them cannot be read, or is empty: not sure, so not whole
+    for (const part of [{ nav: null }, { footer: null }, { footer: '  ' }]) { const s = small(part); globalThis.fetch = s.fetch; const c = makeCtx({}); await post(c, 'site/read', { url: SHOP, keep: true }); assert.equal((await mapOf(c)).whole, false, JSON.stringify(part)); }
+    // without keep (today's interface): the read asks exactly what it asked before, and the map is not called whole
+    const off = small(); globalThis.fetch = off.fetch; const d = makeCtx({}); await post(d, 'site/read', { url: SHOP }); assert.deepEqual(off.parts(), [], 'no request more'); assert.deepEqual(off.asked, indexedAsked, 'the same requests, in the same order'); assert.equal((await mapOf(d)).whole, false);
+    for (const keep of ['yes', 1, {}]) { await post(d, 'site/read', { url: SHOP, keep }); assert.deepEqual(off.parts(), [], 'keep must be true itself'); }
+    // the new view comes to that map later: the two are read then, once, and the map is whole; asked again, nothing more is read
+    const n = off.asked.length; assert.deepEqual((await post(d, 'site/read', { url: SHOP, keep: true })).body, { have: true, pages: 12 }); assert.deepEqual(off.asked.slice(n).sort(), ['/footer.plain.html', '/nav.plain.html'], 'two requests, the pages are not read again'); assert.equal((await mapOf(d)).whole, true);
+    await post(d, 'site/read', { url: SHOP, keep: true }); await post(d, 'site/read', { url: SHOP, fresh: true, keep: true }); assert.equal(off.asked.length, n + 2);
+    // the same when the footer names another page: read once, not whole, not asked again
+    const out = small({ footer: '<div><a href="/legal/imprint">Imprint</a></div>' }); globalThis.fetch = out.fetch; const e = makeCtx({}); await post(e, 'site/read', { url: SHOP }); await post(e, 'site/read', { url: SHOP, fresh: true, keep: true }); await post(e, 'site/read', { url: SHOP, keep: true });
+    assert.deepEqual(out.parts(), ['/footer.plain.html', '/nav.plain.html']); assert.equal((await mapOf(e)).whole, false);
+    // a browser's record is never completed: nothing is read for it, whatever it says of itself
+    const br = small(); globalThis.fetch = br.fetch; const rec = await readUsage({ origin: ORIGIN, fetch: indexed(12).fetch }); const f = makeCtx({}); await post(f, 'site/read', { url: SHOP, record: { ...rec, indexInward: true, inward: true, indexClosed: true } });
+    await post(f, 'site/read', { url: SHOP, keep: true }); assert.deepEqual(br.asked, []); assert.equal((await mapOf(f)).whole, false); const kept = await f.store.get('siteindex:acme/shop'); assert.deepEqual(['inward' in kept, 'closed' in kept], [false, false]);
   } finally { globalThis.fetch = real; } });
 // (the review of 9a, should fix 3: an index's row was put after the origin as it came, so a row could name another host or port)
 test('an index row never makes the read ask another host or port; a path that would leave the site is no row of the index', async () => {
