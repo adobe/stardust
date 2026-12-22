@@ -2066,7 +2066,8 @@ In the site's section (“the site as found”), two seams, each lines of their 
 
 Parts added with `nxOn`: `sysModel`, `sysPlace`, `sysTake`, `frame:card`, `frame:act`, `frame:what`, `list`, `card`,
 `site:menu`, `site:menu:act`, `where`, `drawn`. Put first with `unshift` (each answers `undefined` off the view): `bdAct` (the
-site's part takes a tool that needs a draft while none is chosen), `sysAsk`, `slKeys`, `pop`. `BD_TOOLS.design` and
+site's part takes a tool that needs a draft while none is chosen), `sysAsk`, `pop`; on `slKeys` right after the first-time
+card's part, which stands first there. `BD_TOOLS.design` and
 `BD_TOOLS.asis` are set from the section. New seam names: `design:way` (design) and `design:prompt` (id), for the next piece.
 Listeners at the top level, each inside `if (NEXT)`: `click` on the window (capture: the event kept for `nxRdPressed`),
 `pointerdown` and `click` on the document.

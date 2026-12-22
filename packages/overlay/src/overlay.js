@@ -23358,8 +23358,17 @@ ${FD_CSS}
       if (sysDraft() === want) return true;
       const ok = await nxSiteSwap(want);
       if (forwardedOut) return false;
-      /* (a design that is not there any more: the list is read again, so that its frame goes) */
-      if (!ok && want) nxDesignsRead();
+      /* (not chosen: the list is read again. A design that is gone leaves the view, and the site's piece has said so; one
+         that is still there could not be read, and that is what is said) */
+      if (!ok && want) {
+        const read = await nxDesignsRead();
+        const x = read ? nxDesignOf(want) : null;
+        if (forwardedOut) return false;
+        if (x) {
+          nxStandOff();
+          nxBarSay(esc(`“${nxRdShown(x.name)}” could not be read, so it is not chosen. Press it again.`), 6000);
+        }
+      }
       nxRdDraw();
       return ok && sysDraft() === want;
     };
@@ -23938,12 +23947,16 @@ ${FD_CSS}
       e.stopPropagation();
       nxDesignsView(false);
     }, true);
-    // B on the view: back to the site's board
-    (NXS.slKeys || (NXS.slKeys = [])).unshift((k) => {
-      if (k !== 'b' || !nxRdOn()) return undefined;
-      nxDesignsView(false);
-      return true;
-    });
+    // B on the view: back to the site's board. Before the toolbar's part and the site's (which leave the site), after the
+    // first-time card's, which stands first on the single keys
+    {
+      const keys = NXS.slKeys || (NXS.slKeys = []);
+      keys.splice(keys[0] === nxFirstKeys ? 1 : 0, 0, (k) => {
+        if (k !== 'b' || !nxRdOn()) return undefined;
+        nxDesignsView(false);
+        return true;
+      });
+    }
     // Back and Forward: the root follows the address, then the site's part draws the board with the draft the address names
     (NXS.pop || (NXS.pop = [])).unshift((q) => {
       if (!CV.on || !CV.system || forwardedOut) return undefined;
