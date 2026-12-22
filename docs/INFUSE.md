@@ -93,9 +93,9 @@ Native drag and drop crosses Chrome's split panes with every type intact, so the
 
 1. On the site, open the gallery and click a reference. Its page opens in Chrome's split view next to the page (both zoomed to show desktop
    layouts), with the overlay in Save mode and a toast: *Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.*
-   The toolbar's split-view tool (with the extension) opens the same split for any other page. In the new interface this hint is
-   the toolbar's line of words for as long as Save mode is on in that pane, and what the extension read from the real page afterwards
-   is one line on the reference's tile.
+   The toolbar's split-view tool (with the extension) opens the same split for any other page. With the new interface the toolbar
+   holds no tool of its own for this: “Split view” and “Wall” are rows behind the Stardust mark, and keeping a part of a page as a
+   reference starts from attach, at the ask.
 2. On the reference, hover (the Save outline, ↑ / ↓) and drag. Pressing makes the pick natively draggable (the browser draws the element
    itself as the drag image). On `dragstart` the reference is saved to the board and the drag carries its id. This works inside component
    iframes too.
