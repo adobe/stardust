@@ -421,19 +421,19 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         if (rq.method() === 'POST' && /\/api\/variants\//.test(rq.url())) sent.push({ route: new URL(rq.url()).pathname.slice(5), body: rq.postData() || '', search: new URL(p.url()).search });
       });
       const ta = p.locator('#stardust-host .nx-ask[data-at="bar"] textarea');
-      const q = p.locator('#stardust-host .xq');
+      const q = p.locator('#stardust-host .nx-q');
       await ta.fill('Two variants of this page for people in a hurry');
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
       const asked = await p.evaluate(() => {
-        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.xq');
-        return { says: c.querySelector('p').textContent, options: [...c.querySelectorAll('.opt')].map((o) => o.textContent), likely: c.querySelector('.opt.likely')?.textContent, view: window.__slNext.where().view, search: location.search };
+        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-q');
+        return { says: c.querySelector('.nx-q-says').textContent, options: [...c.querySelectorAll('.nx-q-opt b')].map((o) => o.textContent), likely: c.querySelector('.nx-q-opt.likely b')?.textContent, view: window.__slNext.where().view, search: location.search };
       });
       if (asked.says !== 'This makes a draft of the whole page. Drafts live on the board, beside the page.' || asked.options.join('|') !== 'Step out and make it|Not now' || asked.likely !== 'Step out and make it' || asked.view !== 'full' || asked.search !== '') throw new Error(`the question: ${JSON.stringify(asked)}`);
       await p.waitForTimeout(600);
       if ((await where(p)).view !== 'full' || loads.n !== n0) throw new Error('the view moved before the question was answered');
       // Not now: the words are in the ask again, the view is where it was
-      await q.locator('.opt', { hasText: 'Not now' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
       await p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="bar"] textarea')?.value === 'Two variants of this page for people in a hurry', null, { timeout: T(5) }).catch(() => {
         throw new Error('Not now did not keep the words in the ask');
       });
@@ -441,7 +441,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       // sent again, then yes: the board, in place, no request in the address, the run started there
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
-      await q.locator('.opt', { hasText: 'Step out and make it' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
       // (the smoke's fake model makes no page variants: the run is asked of the server from the board, and ends in words there)
       await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0, null, { timeout: T(15) }).catch(() => {
@@ -505,17 +505,17 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       });
       const n0 = loads.n;
       const ta = p.locator('#stardust-host .nx-ask[data-at="bar"] textarea');
-      const q = p.locator('#stardust-host .xq');
+      const q = p.locator('#stardust-host .nx-q');
       await ta.fill('A new page about our opening hours');
       await ta.press('Enter');
       // (the new page's form first, as step 1 built it; one more Enter starts the page)
       await p.locator('#stardust-host .nx-ask .nx-ask-path').waitFor({ timeout: T(10) });
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
-      const says = await q.locator('p').textContent();
+      const says = await q.locator('.nx-q-says').textContent();
       if (says !== 'A new page is made on the board, beside this page.' || (await where(p)).view !== 'full' || await p.evaluate(() => !!sessionStorage.getItem('sl:np-pending'))) throw new Error(`the question for a new page: ${JSON.stringify(says)}`);
       // Not now: the form again, with the words and the path
-      await q.locator('.opt', { hasText: 'Not now' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
       await p.locator('#stardust-host .nx-ask .nx-ask-path').waitFor({ timeout: T(5) });
       const form = await p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
@@ -534,7 +534,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       });
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
-      await q.locator('.opt', { hasText: 'Step out and make it' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
       // its node at once, beside the page it was asked from (F41)
       await p.waitForFunction(() => window.__slBoard.nodes().some((n) => n.parent === 'page:/blocks' && /new|plan/.test(n.id) && /opening-hours/.test(`${n.id} ${n.name}`)), null, { timeout: T(8) }).catch(async () => {
@@ -838,24 +838,24 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ act: { output: 'define', text: b.text } }) });
       });
       const ta = d.p.locator('#stardust-host .nx-ask[data-at="bar"] textarea');
-      const q = d.p.locator('#stardust-host .xq');
+      const q = d.p.locator('#stardust-host .nx-q');
       await ta.fill('Where are we losing visitors?');
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
       const asked = await d.p.evaluate(() => {
-        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.xq');
-        return { says: c.querySelector('p').textContent, options: [...c.querySelectorAll('.opt')].map((o) => o.textContent).join('|'), view: window.__slNext.where().view };
+        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-q');
+        return { says: c.querySelector('.nx-q-says').textContent, options: [...c.querySelectorAll('.nx-q-opt b')].map((o) => o.textContent).join('|'), view: window.__slNext.where().view };
       });
       if (asked.says !== 'What to improve is read from the usage data, which is shown on the board.' || asked.options !== 'Step out and show it|Not now' || asked.view !== 'full') throw new Error(`the question for a typed "what to improve": ${JSON.stringify(asked)}`);
       await d.p.waitForTimeout(600);
       if ((await where(d.p)).view !== 'full') throw new Error('a typed "what to improve" moved the view before the answer');
-      await q.locator('.opt', { hasText: 'Not now' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
       await d.p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="bar"] textarea')?.value === 'Where are we losing visitors?', null, { timeout: T(5) }).catch(() => {
         throw new Error('Not now did not keep the words');
       });
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
-      await q.locator('.opt', { hasText: 'Step out and show it' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Step out and show it' }).click();
       await settled(d.p, 'board', 'Step out and show it did not enter the board');
       await d.p.waitForFunction(() => !document.querySelector('.sl-cv-nav')?.classList.contains('shut'), null, { timeout: T(10) }).catch(() => {
         throw new Error('the usage data was not opened on the board');
@@ -890,8 +890,8 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       const rta = r.p.locator('#stardust-host .nx-ask[data-at="bar"] textarea');
       await rta.fill('Not to be dropped: two variants');
       await rta.press('Enter');
-      await r.p.locator('#stardust-host .xq').waitFor({ timeout: T(10) });
-      await r.p.locator('#stardust-host .xq .opt', { hasText: 'Step out and make it' }).click();
+      await r.p.locator('#stardust-host .nx-q').waitFor({ timeout: T(10) });
+      await r.p.locator('#stardust-host .nx-q .nx-q-opt', { hasText: 'Step out and make it' }).click();
       await r.p.waitForFunction(() => window.__slNext.move().mounted, null, { timeout: T(20) });
       await blur(r.p);
       await r.p.keyboard.press('b');
@@ -924,9 +924,26 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         return { cls: document.body.hasAttribute('class'), restoration: history.scrollRestoration, focus: document.activeElement?.id, inert: document.querySelectorAll('[inert]').length };
       });
       if (was.cls || was.restoration !== 'manual' || was.focus !== 'site-menu' || was.inert) throw new Error(`before the board: ${JSON.stringify(was)}`);
+      // the panel open with the page's comment in its card: its part is marked at full size, and not over the board (the
+      // page's parts keep their boxes there)
+      const marks = () => p.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-marks .nx-mark')].filter((m) => m.getClientRects().length > 0).length);
+      await p.evaluate(() => {
+        document.activeElement?.blur();
+      });
+      await p.keyboard.press('c');
+      await p.locator('#stardust-host .nx-panel .nx-card').first().click();
+      await p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open').length === 1, null, { timeout: T(5) });
+      await p.locator('#stardust-host .nx-panel .nx-card.open').hover();
+      await p.waitForTimeout(300);
+      if (!(await marks())) throw new Error('at full size the open card\'s part is not marked');
+      await p.evaluate(() => {
+        document.getElementById('stardust-host').shadowRoot.activeElement?.blur();
+        document.getElementById('site-menu').focus();
+      });
       for (let round = 1; round <= 2; round += 1) {
         await p.keyboard.press('b');
         await settled(p, 'board', `round ${round}: out`);
+        if (await marks()) throw new Error(`round ${round}: a part of the page is marked over the board`);
         const on = await p.evaluate(() => ({ header: document.querySelector('header').inert, sections: [...document.querySelectorAll('main > .section')].every((x) => x.inert), stage: document.querySelector('.sl-cv-stage').inert, focus: document.activeElement?.id || document.activeElement?.localName }));
         if (!on.header || !on.sections || on.stage || on.focus === 'site-menu') throw new Error(`round ${round}: on the board: ${JSON.stringify(on)}`);
         // Tab, six times: the site's control is never reached
