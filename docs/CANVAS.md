@@ -7,6 +7,14 @@ A block's canvas shows its instances side by side as frames, drawn by the site's
 - `?sl-new-block`: a new block's canvas, where Stardust makes one from a request ([ENGINE.md](ENGINE.md)).
 - `/system/components/<block>`: a prepared component page, where the site has them.
 
+The addresses stay, so a link still opens its board. In the new interface a page's board is also entered and left in place:
+stepping out adds `sl-variants` to the address as a history entry and mounts the board in the same document; stepping in takes the
+board down (`nxBoardLeave`) and goes back over that entry. The page is not loaded again: it was hidden under the board, not
+removed. Back and Forward step in and out. A draft's frame on a page's board opens at full size in place too: the draft is drawn
+in a `main` of its own before the page's, the address carries `sl-draft` or `sl-np` as an entry of its own, and stepping out
+removes it. A block's board and the design system's board are entered in place from step 9 of the new interface
+([NEXT.md](NEXT.md)).
+
 ## Panels
 
 Two panels sit over the canvas, full height, like a design tool's: they never resize it. Both start folded; each stays as the creator

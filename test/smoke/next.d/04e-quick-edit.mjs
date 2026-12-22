@@ -56,10 +56,13 @@ export default async function quickEdit({ browser, page, $, step, open, tags, be
   const held = (p = page) => p.evaluate(async (api) => (await (await fetch(`${api}/api/threads?url=${encodeURIComponent(location.href.split('#')[0])}&space=${localStorage.getItem('sl:space')}`)).json()).threads || [], API);
   const fresh = async (address) => {
     await open(page, address);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     await shut();
-    if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
     await page.mouse.move(720, 12);
+    if (!(await page.evaluate(() => window.__stardustLive.state.select))) {
+      await page.keyboard.press('v');
+      await page.waitForFunction(() => window.__stardustLive.state.select === true, null, { timeout: T(5) });
+    }
     const kept = await held();
     if (kept.length) throw new Error(`${address} does not start with nothing stored: ${kept.length} comment(s)`);
   };
@@ -263,7 +266,7 @@ export default async function quickEdit({ browser, page, $, step, open, tags, be
     await page.mouse.move(720, 12);
     await page.keyboard.press('Meta+z');
     await sizeIs('.odd h2', '28px', 'Command-Z on the marked title');
-    const told = await page.evaluate(() => { const root = document.getElementById('stardust-host').shadowRoot; return { say: window.__slNext.line().redo, imgs: root.querySelectorAll('.toastwrap img, .nx-card img, .tnh img, .nx-marks img').length, words: root.querySelector('.toastwrap')?.textContent || '', bad: window.__nxBad || null }; });
+    const told = await page.evaluate(() => { const root = document.getElementById('stardust-host').shadowRoot; return { say: window.__slNext.line().redo, imgs: root.querySelectorAll('.toastwrap img, .nx-bar img, .nx-card img, .tnh img, .nx-marks img').length, words: String(window.__slNext.bar().words || ''), bad: window.__nxBad || null }; });
     if (told.bad || told.imgs || !told.words.includes('<img src=x onerror=window.__nxBad=1>Size')) throw new Error(`what the toolbar says after Command-Z: ${j(told)}`);
     // a picture in a frame that clips: its zoom and its corners; in a frame that does not: its corners only
     await page.keyboard.press('Escape');
