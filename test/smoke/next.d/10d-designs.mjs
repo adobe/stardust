@@ -93,6 +93,11 @@ export default async function designs({ browser, step, before, watch, up, API, O
     await tags(p);
     await ready(p, k);
   };
+  // the site's menu's button: the navigator's head (the navigator opened first when it is shut)
+  const menuButton = async (p) => {
+    if (await p.locator('.nx-nav.shut').count()) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+    return p.locator('.nx-nav .nx-site-pick');
+  };
   const node = (p, id) => p.locator(`.sl-bd-node[data-node="design:${id}"] > .box`);
   const tool = (p, k) => p.locator(`.sl-bd-tools button[data-t="${k}"]`);
   const brand = (css) => (/--color-brand:\s*([^;]+);/.exec(css || '') || [])[1] || '';
@@ -173,7 +178,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       const after = await ds(p);
       if (after.sel !== `design:${A}` || after.chosen !== B || after.choosing) throw new Error(`a selection made by code chose: ${j({ sel: after.sel, chosen: after.chosen })}`);
       // the site's menu is the same list: As found, the designs with one tick, the way back to the site
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       const menu = await p.evaluate(() => [...document.querySelectorAll('.nx-site-menu [data-m="found"], .nx-site-menu [data-m="draft"], .nx-site-menu [data-m="redesign"]')].map((b) => `${b.querySelector('b').textContent}${b.getAttribute('aria-checked') === 'true' ? '*' : ''}`));
       if (menu.join('|') !== `As found|${NAME_B}*|Warm paper|Back to the site` || await p.locator('.nx-site-menu i:not([class])').count()) throw new Error(`the site's menu: ${j(menu)}`);
       // "As found" there: no design is chosen
@@ -374,7 +379,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await node(p, A).click();
       await chosen(p, A);
       await openPanel(p);
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       const drawn = await p.evaluate(([a, b]) => ({ a: document.querySelector(`.sl-bd-node[data-node="design:${a}"] .sl-bd-lbl .name`).textContent, b: document.querySelector(`.sl-bd-node[data-node="design:${b}"] .sl-bd-lbl .name`).textContent, made: document.querySelectorAll('.sl-bd-lbl img, .nx-site-menu img').length + document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card img').length, menu: document.querySelector('.nx-site-menu').textContent }), [A, B]);
       await p.keyboard.press('Escape');
       if (drawn.b !== HIDE || !drawn.a.startsWith('*/@import url(//127.0.0.1:5279/x);/*<im') || drawn.made || !drawn.menu.includes(HIDE)) throw new Error(`a name as an older server kept it, drawn: ${j(drawn)}`);
@@ -514,7 +519,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await tool(p, 'prompt').click();
       await until(p, (a) => !window.__slNext.designs().on && window.__slNext.site()?.draft === a && !!window.__slNext.site().card?.folds.find((f) => f.key === 'dev')?.open && window.__slNext.panel().open, A, 'the prompt did not open on the design’s own board');
       // back on the view, then Open
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       await p.locator('.nx-site-menu [data-m="redesign"]').click();
       await ready(p, 3);
       await node(p, A).click();
@@ -530,7 +535,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       }, null, 'the page types are not drawn with the design');
       if (await p.locator('.sl-bd-node[data-node^="design:"], .sl-bd-node[data-node="asis:site"]').count()) throw new Error('a frame of the Redesign view is left on the site’s board');
       // the site's menu has the way to the view, with the count
-      await p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(p)).click();
       const row = await p.locator('.nx-site-menu [data-m="redesign"]').textContent();
       if (!/^Redesign3 designs, side by side on the home page$/.test(row.trim())) throw new Error(`the menu's row to the view: "${row}"`);
       await p.locator('.nx-site-menu [data-m="redesign"]').click();
@@ -604,7 +609,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
         const siteTools = await p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => b.dataset.t).join());
         if (await p.locator('.sl-bd-menu').count() || siteTools !== 'ask,ask:menu,open') throw new Error(`the site as it is: its tools ${siteTools}, a list ${await p.locator('.sl-bd-menu').count()}`);
         // no word of it in the view, the panel or the site's menu
-        await p.locator('.sl-cv-bar .nx-site-pick').click();
+        await (await menuButton(p)).click();
         const words = await p.evaluate(() => `${document.querySelector('.nx-site-menu')?.textContent || ''} ${document.querySelector('.sl-cv-bar')?.textContent || ''} ${document.getElementById('stardust-host').shadowRoot.querySelector('.nx-panel')?.textContent || ''} ${[...document.querySelectorAll('.sl-bd-tools [data-tip]')].map((b) => b.dataset.tip).join(' ')}`);
         await p.keyboard.press('Escape');
         if (/several|directions|\b(two|three|four|\d) designs from\b|variants/i.test(words)) throw new Error(`something offers several designs: ${words.slice(0, 400)}`);
@@ -628,7 +633,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await light.p.locator('#stardust-host .nx-bar [data-n="changes"]').click();
       await until(light.p, (a) => window.__slNext.designs().cards.find((c) => c.design === a)?.open, A, 'the card did not open in the light theme');
       await shot(light.p, '7-chosen-light');
-      await light.p.locator('.sl-cv-bar .nx-site-pick').click();
+      await (await menuButton(light.p)).click();
       await shot(light.p, '7-menu-light');
       clean(light.problems, 'problems in the light theme');
       clean(problems, 'problems');

@@ -487,9 +487,17 @@ switch the server does not keep; no marks
 on a node; with the switch off, the same words as today's toasts; then what a review found: a question that waits is kept with its
 request; a request sent from a part while its card works waits; the list by day gives way to the cards; the taste question not seen
 is asked again; “Done with this” is off while the card works; the cursor after Delete, Cancel and a row of the list by day; Skip
-and the cross of the page's own card keep the request's words. In `test/smoke/forwarded.mjs`, three steps that need a card's picture
-to fail use, with `E2E_UI=next`, the picture of an add-on's entry in the open card: the new card draws no older redesign run, so no
-thumbnail of one. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
+and the cross of the page's own card keep the request's words. In `test/smoke/forwarded.mjs`, the steps that need a card's picture
+use, with `E2E_UI=next`, the picture of an add-on's entry in the open card: the new card draws no older redesign run, so no
+thumbnail of one (three steps where the picture fails; four more: the picture keeps the API's own address and makes no blob URL, a
+401 on it asks who is signed in once and raises the gate, a picture of another origin is given its address and not fetched, a card
+drawn behind the gate gives its pictures no address of the API's). Two more of its steps read the new interface with the switch on:
+a passcode's refusal is read in the request's card (no gate), and Resolve is “Done with this” (it stops when the gate comes while
+an add-on keeps). One step is not made with the switch on, and says so (`◌`, “not made: …”, never a plain pass): “an overlay-built
+bare-origin image outside api is not requested after the gate” is about an address the overlay builds for an older redesign run's
+thumbnail, which the new card never draws; it shows in its place that the address is on no picture and is not asked for, and that
+the new card's own pictures of the API's are neither asked for nor given their address behind the gate.
+`packages/figma/test/ui.test.mjs` holds the Figma add-on's
 part: its entry with no face in the new interface and as it was with it off, and its words about a comment through `kit.say`.
 
 ### the toolbar (`next-03a-toolbar`)
@@ -847,6 +855,9 @@ handle on the part, words typed in place and a dropped picture are each a line o
   pictures, how many, whether every gesture was on the page) and `nxHandSays` makes the one sentence of the grey line; `nxHandAnswer(t, A)` puts them in the
   card's answer (a holder entry's own words are not drawn; "Picture replaced" with the two pictures); `nxHandCount(t, reqs)` is the
   folded card's count; `nxHandWord(t)` the tag's words ("words changed"); `nxHandCard(t)` gives a card made by hand its number.
+- Behind a host's sign-in (forwarded): the second of the two pictures has an address of the API's (the API keeps a dropped
+  picture). Once that sign-in has ended, `nxHandPics` gives no picture an address of the API's, so a card drawn behind the gate
+  asks the API for nothing (as `imgUrl` gives none to a card's other pictures). Before the gate the markup is what it was.
 - The weight's handle: `nxWeightHandle` ("B" after "Aa"; a drag sideways steps the weight by 100 for every 14 px) and
   `nxWeightShift` (the tracking's chip steps aside for it).
 - What the toasts of words and pictures become: `nxHandSay(kind, el, words)`. `part` and `drop` are notes (`nxNote`); `placing` is
@@ -890,7 +901,10 @@ line for a second one, one that does not arrive); two requests on one card, then
 back, there after a reload); a change by hand that a request follows (it stays in the card); words typed twice with a request
 between (one slider, from the page's own words), and words on a part whose change is off (it stays off); two pictures on their way
 at once; and, with the switch off, today's rows, no handle for the weight, a
-tuning kept without `learn`, today's entry and today's toasts.
+tuning kept without `learn`, today's entry and today's toasts. In `test/smoke/forwarded.mjs`, with `E2E_UI=next`, three steps hold
+a card with a picture replaced by hand: drawn behind the gate it asks the API for nothing (under a path of the host, and with the
+API at the bare origin), and before the gate its second picture keeps the API's own address, makes no blob URL, and a failure of
+it is followed by the check of who is signed in.
 
 ### the quick edit (`next-04e-quick-edit`)
 
@@ -1555,7 +1569,142 @@ phone, today's boards. `NEXT_GO_ON=1` lets the file go on after a step that fail
 
 ### the signals (`next-07b-signals`)
 
-Not built yet.
+Step 7, part A: the signals at full size. “As it is used” on the toolbar, and D, show the page as it is used, where one stands:
+marks on the page and the signals in the panel, as its second face. Nothing is loaded and the view does not move. Off until turned
+on, and not kept from one page to the next. D again puts back what was there: the marks leave, the panel shows “Changes” again with
+the card that was open, or closes if the signals had opened it. On a board today's Usage data panel still answers (the signals on
+boards are the next piece).
+
+- The truth of the figures. Every number drawn is one the server gave, in its unit, with its days and how many were sampled. A
+  share is drawn with the other parts of its whole, and the parts add to the whole the server gave: whole percent where they add
+  to 100 so, else one place, else two (`nxSgPcts`). A part under 1% is never said as a whole percent (0.8% is “0.8%”), nothing is
+  “0%”, and a share that is not the whole is never “100%” (`nxSgPct`). What the parts fall short of the whole is “Other”; parts
+  that run over it by more than 0.01 are not drawn, and a share over 1 is no share. What is not known is an empty track and “?”.
+  Fewer than 40 sampled views, where the view gives that count: the panel says so in words and draws no figure, no picture and
+  no mark; a view that gives no count is not called thin, and no count is said of it.
+- A read with no data, in words (`nxSgNoData`). “This page has no usage data yet.” only when that was the answer: no key (with
+  “Connect usage data”), or a view that counts no view. A read that failed (an error the server said, an answer that is none, a
+  request with no answer) says “The usage data could not be read: <why>” with “Read again”, in the panel and under “Usage
+  data”. A read that throws is caught: the work line ends and the suggested actions are read all the same.
+- The unit of each whole stands in its head: “What they do” and “Where they come from” are of visits, “What they click” a
+  share of views, the large figure views.
+- Text, never markup. A name from the server, a file or the page goes through `esc`. An address is shown as text and is never a
+  link. A selector the visits recorded is never used: a block is found by its place in the page's own list and its name, a clicked
+  thing by its address in the server's own form (`nxSgLinkKey`, as `place.mjs` `linkKey`), a part whose clicks do nothing by its
+  block and the read's word for the part. The list of blocks is `uxIndex`'s own, the one the sections' places count in: each
+  of its blocks carries the selector this browser just made for it, and the element is the one that selector finds, when it
+  finds one only (`nxSgBlocks`, kept two seconds, dropped when a size changes on the page).
+- The section “next: the signals” holds `NX.sig`, `NX_SG_ASK`, `NX_SG_THIN`, `NX_SG_MARKS_CSS`; the numbers (`nxSgNum`, `nxSgPct`,
+  `nxSgPcts`, `nxSgWhole`, `nxSgSaw`, `nxSgHue`); the nine drawings (`nxSgFigure`, `nxSgParts`, `nxSgPie`, `nxSgRuler`,
+  `nxSgSplit`, `nxSgDots`, `nxSgBefore`, `nxSgSure`, `nxSgFlow`); on and off (`nxSigOpen`, `nxSigClose`, `nxSigToggle`,
+  `nxSgShow`); the reads (`nxSigRead`, `nxSgActs`); where a thing is on the page (`nxSgBlocks`, `nxSgPlaces`, `nxSgLinkKey`,
+  `nxSgTargetEl`, `nxSgDeadEl`, `nxSgPart`, `nxSgPlaceEl`); the marks (`nxSgMarks`, `nxSgMarksOff`, `nxSgHover`); the face
+  (`nxSgBody`, `nxSgSources`, `nxSgPage`, `nxSgFlowLine`, `nxSgPartHtml`, `nxSgActRow`, `nxSgActsHtml`, `nxSgFootHtml`,
+  `nxSigDraw`, `nxSigSync`, `nxSgPartCheck`, `nxSgClick`, `nxSgChange`, `nxSgConnect`, `nxSgBack`); the sources' homes
+  (`nxSgScreen`, `nxSgUsage`, `nxSgKnow`, `nxSgSkills`, `nxSgSkillsDraw`); `nxSgDoThese`; `nxSgLook`; an answer's figure in a
+  card (`nxSgShares`, `nxSgVoice`). Its rules are under “next: the signals” in `NX_CSS` (`.nx-sg…`); `NX_PAGE_CSS` has none: the
+  marks have a shadow root and a sheet of their own.
+- The names. The plan's `nxMarks`, `nxParts` and `nxRead` were taken by the card, so every name of this piece but the three moves
+  and the two the plan fixed (`nxSigRead`, `nxSigDraw`) starts `nxSg`.
+- The panel is step 2's, and nothing of it is rebuilt. The face is one node of its own put before the panel's foot; the class
+  `nx-sg-on` hides the list, the list by day and the head's tools, and the changes' own switch and list (“Everything”, “In
+  progress”, the boards' conversation's, which stand in the head at full size); the subtitle says “As it is used” while the
+  signals show and what it said before when they leave (it is never written otherwise); `nx-sg-wide` makes the panel
+  640 px only while the flow shows, and the toolbar centres in the room that is left. The panel goes wide only where the window
+  leaves the toolbar its places beside it (1,120 px or more: `nxSgRoomy`); in a narrower window the flow is drawn in the panel as
+  wide as it is, at its own size, scrolled sideways, and the panel says so: the flow never moves the toolbar there. When the panel's width changes the chip that says
+  where one is is placed again (`nxChipPlace`, the piece “where you are”), beside the toolbar or above it. The ask's grey words
+  are “Ask about how this page is used…”, set through `NX.ask.ph` (at a draft the ask keeps the draft's own words).
+- What is read when the signals turn on, in this order, none of it a call to the model: the site's evidence skills (the extension's
+  operation `evidence`, kept with `findings/keep`; an audiences skill's view with `variants/audiences`), the page's data view
+  (`uxData`), the friction (`pvFriction`), the suggested actions (`define/actions`, with its `sources`). They fill the stores the
+  runs read (`PV.data`, `PV.failed`, `AC`). One work line while it reads. A read that gave data is not made again when the
+  signals are turned on again on the same page (“Read again” under “Usage data”); one that gave none, or failed, is made again
+  at the next turn on, and “Read again” stands under the failure.
+- The body, in order: the one large figure (22/28), the sources as small labels, “On what”, “What they do”, “Where they come
+  from” (a pie), “How far they get” (the ruler), “What they click”, the line “How visits flow”, the suggested actions, “Look closer
+  at each section”. With a part selected, its block first: who saw it, who clicked in it, phones against desktop where they differ
+  by 5 points or more, its clicks that do nothing; then the actions about that block; then the page's, under a rule.
+- The flow is drawn from the whole paths (`flow.paths`), 608 by 214: three columns, ribbons coloured by the three largest sources,
+  leaving at the bottom. In each column what is under 4% is “Other”, which is drawn, so each column adds to its whole. A view read
+  before the paths existed is drawn as today's chart (`pvSankey`), with a line that says what it leaves out.
+- The marks, at full size only: a layer of its own in the page's document, with a shadow root, marked `data-sl-chrome` and
+  `data-nx-sg`. A 24 px strip down the left edge; a bar for each block whose reach is known, as wide as the share of views that
+  saw it, paler to “at most”, with a navy chip; a circle on each thing clicked, its area the share of views; a dashed ring where a
+  click does nothing; a dashed amber outline at the selected action's place. Pointing passes through; resting the pointer on a
+  mark shows its sentence. Not shown at another width (the page is a still there): the panel says so.
+- Where the marks are. Each is placed from its part's own box against the layer's own corner (not the document's), so a `body`
+  that is positioned and set off (centred, pushed down, moved by a transform) and a page that scrolls inside a container are
+  right; the strip, its bars and their chips stand at the document's left edge, seen from the layer, and the strip runs down
+  the page's `main`. Measured at every draw (each scroll frame, a resize, a press), never kept; and when the page's layout moves
+  with no scroll: a `ResizeObserver` on the document, its `body`, its `main` and every marked block measures them again at the
+  next frame (`nxSgWatch`). At rest nothing is measured. Measuring 40 marks (20 bars, 20 circles) took 0.08 ms, and 0.5 ms
+  when the list of blocks is made again (the smoke's machine, headless). A part that moves with no size changing anywhere is
+  followed at the next scroll or draw. Without a `ResizeObserver`: twice a second.
+- At a draft shown at full size (`nxDraftOn`) the signals are the page's own, and the panel says so first: “These are the signals
+  of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.” What was read on the page shows;
+  nothing is marked on the draft; no part of the draft is a block of the page; “Look closer” is not offered; “Do these” is off,
+  with “These are about the page. Step out of the draft to make them.” beside it. Nothing is read there: the document's first
+  `main` is the draft's, so a read would place the page's visits on the draft's blocks and keep that as the page's. With nothing
+  read yet the panel says one line: “A draft has no visits yet. The page’s own signals are read on the page: step out of the
+  draft, and turn them on there.”
+- The suggested actions are on the shared state `AC`, in the server's order: a tick box, the words, a chip that is a menu of the
+  sides the action can take (`acChip`), its findings behind a chevron, “Reword” on the selected row. The split is asked through
+  `pvActsSplit` and said in the server's words above the foot. “Do these” is off while something is being made, with the reason
+  beside it; a failure stands beside it too. No toast.
+- “Do these” at full size steps out to the page's board (`nxStepOut`) and the board makes the drafts with its own `pvDoThese`; the
+  toolbar's line says “Making n drafts on the board”. What was ticked, reworded and moved, and what was typed under “Your notes”,
+  is put on the board's own once the board has read the actions again.
+- The sources' homes, each a screen in the face's place with a way back: “Usage data” (its site, its days, how many were sampled,
+  “Read again”, “Connect usage data”), “Your notes” (today's two fields, the files with their evidence or content switch, what the
+  files say; it sets `PV.know` with today's contract and holds the files as today's box does, `PV.knowT`), “Evidence skills”
+  (`SK_KINDS`, the routes `skills`, `skills/install`, `skills/remove`). A file goes only where today's box sends it.
+- “Look closer at each section” is today's read section by section (`optel/read` or the operation `pack`, `frameFor`, `settle`,
+  `placeVisits`, `optel/issues`: one call to the model), asked for by a press. The device is the one most visits use, never the
+  window's. Its progress is the panel's work line; nothing is tinted and no card is drawn over the page; what it finds joins the
+  suggested actions. “Stop” stands under its row until the model is asked (the visits pulled, the page drawn and placed:
+  nothing has cost anything yet). Once the model is asked the call cannot be ended from the page (a stream has no way to end
+  one, as today's “Read” has none): Stop is no longer offered, and the row says so.
+- An answer of the usage data in a card: one line in `nxNeed` (the card's section) calls `nxSgVoice(e)`, which draws the entry's
+  `figure` large, once, as given (with `%` the value is the percentage), its `shares` as a bar, a pie or a ruler, and “Show me”.
+  “Show me” goes through `nxMove` where just ask has built it, else it turns the signals on.
+- A request for a change turns the signals off (a part on `reply:sent`), and so does an answer of just ask's that comes in a
+  card of its own while they show (the face would hide it); so do a board, the sign-in gate and a wall's frame.
+  Stardust hidden: nothing stays on the page.
+- Seams through the list, new: `usageOpen`, `pvActs`, `pvActsDraw`, each
+  `if (NEXT) { const r = nxSeam('<name>', …); if (r !== undefined) return r; }` as the first statement. At full size the part
+  takes the call; on a board it answers `undefined` and today's code runs.
+- Seams in the plain form, each the first statement: `optelStatus` (`if (NEXT) return nxSigToggle('toolbar');`), `optelRun` and
+  `analyse` (`if (NEXT) return nxSigOpen('read');`), `onDevice` (`if (NEXT) return;`), `paintPage` (`if (NEXT || !S.comments)
+  return untint(document);`). One more condition in `takeBg` and in `captureScreen`: `NEXT && NX.sig?.on` takes no picture.
+- Added with `nxOn`: `slKeys` (D at full size), `usageOpen`, `pvActs`, `pvActsDraw`, `pvDoThese`, `xrAct` (the output `define`
+  opens the signals where one stands), `move:view` (just ask's move, for `used`), `reply:sent`, `drawn`.
+- The toolbar's three stand-ins replaced in place: `nxBarUsed` (the signals at full size, today's tool on a page's board),
+  `nxBarUsedWhy` (at full size it always can), the line `lit('used', …)`. The mark's menu has no “Improve this page”.
+- `window.__slActs` keeps its name and its shape; at full size `mark()` answers for the place on the page.
+- Tracked, with today's names: `usage` (`open`, `from`, `flow`, `source`, `looked`), `define` (`open`, `tick`, `moved`,
+  `reworded`, `chosen`).
+- `window.__slNext.signals()` answers what is on screen: `on`, `face`, `reach`, `wide`, `width`, `sub`, `figure`, `sources`,
+  `charts` (each with its parts as drawn; the flow its three columns), `rows`, `split`, `note`, `go`, `heads`, `none`, `work`,
+  `part`, `look`, `marks` (`bars`, `circles`, `rings`, `place`, `chips`, `text`), `screen`, `reading`.
+- With just ask in: its move “show how this page is used” is this piece's part on `move:view`: made, said on the toolbar's
+  line, and it writes nothing (it reads the usage data and the suggested actions). On a page with no usage data key the move
+  is made all the same and the face says “This page has no usage data yet.” with “Connect usage data”. “Show me” under an
+  answer's figure runs that move and awaits it. On a board, the design system's too, the move is refused in words, D does
+  nothing and the place is drawn off with its reason.
+- Tests: `test/smoke/next.d/07b-signals.mjs`, fourteen steps. The smoke's server has no usage data key, so a made-up view is sent to
+  the server's own `variants/data/keep` and what the server answers is what the page's read is given (the kept view is the sent
+  one, checked and trimmed: the steps hold that what is drawn is what was kept, not that the server's numbers are right). D and
+  the toolbar where one stands: the large figure, the three wholes, the ruler, the rows of “What they click” and the chips on
+  the page against the kept view; the marks; names drawn as text; D again. Too few views, awkward shares (0.4% beside 99.6%,
+  0.04% beside 99.96%, a block 99.6% saw, one under half a percent saw) and no usage data, in words. A part selected, its facts
+  against the kept section; the flow at 640 px, each column against the kept paths. An action selected, ticked, reworded, and
+  “Do these” stepping out. A file and the skills. The keys, a request for a change, the light theme. The wide panel beside the
+  toolbar and the chip at 1,440, 860, 820 and 720 px. A draft at full size. A read that fails three ways. A layout that moves
+  with no scroll. A `body` set off three ways and a page that scrolls inside a container. The move on a page with no key; an
+  answer's figure in a card and “Show me”; the design system's board. The switch off. `08d-just-ask.mjs` holds the move
+  itself, with a made-up view. Not held by the smoke: “Look closer” (it
+  needs a key and the model), the extension's reads, “Connect usage data” with the extension.
 
 ### the signals on boards (`next-07c-signals-boards`)
 
@@ -1854,7 +2003,140 @@ board 0.1 s and 0.7 s. All 12 page types at 2.7 s to 3.3 s. 36 frames at 40% at 
 
 ### the navigator and a block in place (`next-09c-navigator-block`)
 
-Not built yet.
+The navigator is the same panel at the left of every board: the site, a page's board, a block's board. A block opens where one
+is, with no new tab and no load. On a block's board "Details" is a face of the panel. A request for the design system typed on a
+page asks first, and is made on the site.
+
+What a person sees, with the switch on:
+
+- **The navigator.** 290 px, at the left of the board, over it. Its head is the site's name and, under it, what is on screen of
+  the site: "As found: read from the site" or the open draft's name on the site; elsewhere how much of the site was read ("37
+  pages" where the map is whole, "100 pages read" where it is not). On the site the head opens the site's menu (As found, and
+  the drafts); elsewhere it is the step out to the site. Then one field, "Find a page, a block, a colour…", and the lists:
+  - "On this page", on a page's and a block's board: the blocks of the page Stardust was opened on.
+  - "Colours and type": one row for each group that was read, with its count. A press shows the site with that group open on the
+    root's card.
+  - "Blocks", with a "+" for a new block: each block with the pages it is on. A block that is on no page is greyed. A press opens
+    the block's board, in place. With Command (Ctrl off a Mac) on a block's board the block goes under the ones shown, as today.
+  - "Page types": a press shows the site with that type's frame selected.
+  - "All pages": the pages the site's index names, the page one came from first ("you came from here"), 50 at a time; a page not
+    read is said so. With no index the title is "Pages read". A press goes into the page: its board (this page in place, another
+    page by a load).
+  - "In progress": how many things are not saved yet (`site/progress`). Without the memory's database the count is of this board,
+    and the list says so.
+  - "Signals": only where a piece gives the sources (the seam `nav:signals`); none does yet.
+  The field narrows every list at once and searches the pages on the server (`site/pages`, 250 ms after the last key). The row of
+  what is on the canvas is lit. A read that fails says so in its group, with "Try again". On a host that is not Edge Delivery the
+  navigator says so and lists what the page has.
+- **On the site with a draft open** the state's tooltip in the top bar names the draft: the head that names it may be shut.
+- **Opened by the person only.** The navigator opens and shuts by its button at the left of the top bar and by Command-\ (Ctrl
+  off a Mac), and by nothing else. It comes back as it was left, on every board (`localStorage['sl:nx-nav']`). What it lists is
+  read when it is first open on a board, not before.
+- **Counts say what they count.** A number of pages is said only where the server calls the map whole (`pages.whole`): "Hero ·
+  3 pages", "30 pages or more" at the cap. Otherwise "3 of the pages read", and a page type carries no count.
+- **A block, in place.** From the navigator, from Open on a block's frame of the site (and a double click on its name), from
+  "Open the … block" under a card's "more" at full size, from a block's link in the ask, and when act or ask names a block for
+  every page. The board that is up is taken down, the address gains `sl-component` (and `sl-at`) as a history entry, and the
+  block's board is drawn in this document. Back and Forward leave and come back. B and the toolbar's board place go back to
+  where one came from. The site's name in the address steps out to the site, in place. A modified click is the browser's: a
+  new tab. From a draft at full size, and on a prepared component page, it is a load.
+- **How far a block reaches is said before anything is asked.** In the top bar's state ("Reaches 3 pages"; "Reaches 2 of 4 page
+  types" where the map is not whole; "Not seen on a page yet"), and on a card that stands above the panel's list on a block's
+  board: the block's name, the same line, "A change made here changes this block on every page that has it. Nothing is written
+  to the site until you save, and saving asks first.", and "Details". Where it could not be read the card says so, with "Try
+  again".
+- **Details**, a face of the panel on a block's board (its button at the right of the top bar, Command-., the card's button): the
+  panel's title is the block, its subtitle "Details". Where it reaches. Where it lives: the block's code (its files as this page
+  loaded them, else Edge Delivery's convention, said as a convention; "kept in Stardust" for a block made here), its contract in
+  the design folder, the pages whose documents hold its content. Then what the Properties panel holds, a variant's row picking
+  it on the board. The Properties aside is not made. A card that opens takes the panel back.
+- **A request for the design system typed on a page** does not move the view. Its card asks: "This changes the design system,
+  for every page. Open the site to make it there?", with "Open the site" (and where it will go: "It goes into the draft …", or
+  "It starts a draft of the design system, named from your words.") and "Change this page only" (today's way: a comment of the
+  page). "Open the site" opens the site in place and sends the request there.
+- **An address never starts work.** A request in a block's address (`sl-ask`) is put in the ask, unsent, on a block's board and on
+  a new block's board. With the switch off it is sent, as today.
+
+The site is opened and the request sent only for a press of the person's on that answer (`nxOwnPress`, read in the question's
+pick from the event that reached it): the browser's own event (`isTrusted`), still being handed around (its phase), and either
+a click whose path holds the answer's own control or the key of its number. No flag is kept and nothing is timed. A script's
+click, a script's key, or a call that reaches the pick makes nothing: the words are in the ask again, unsent, and the ask says
+so. Typed, that answer does not open the site either: the ask says to press it. On a host no design route reads the question
+does not offer the site: it says why, and offers "Change this page only".
+
+How the press on "Open the site" is carried (`nxToSiteGo`): one object, made by the press, held in memory only. It is used once,
+and only if all of this holds once the site has been read: it is still that object; the board up is the one that press mounted;
+the site shows the draft the answer named, or is as found when it named none; the site was read; less than 30 seconds went by.
+Otherwise nothing is sent and the words are put in the ask. No address holds the words and nothing is stored, so a reload, a
+link, Back or a late answer finds nothing to send. Two presses make one request.
+
+The lines added to old functions (`packages/overlay/src/overlay.js`; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `canvasMount`, where the panels are made | `if (NEXT && nxNav(page)) { … } else` before today's three branches. `nxNav` makes the navigator on every board and answers true only on a block's board drawn in this document, where it stands in for `cvNav()` and `cvProps()` |
+| `canvasMount`, a new block's board handed a request by its address | `if (NEXT) { nxBlockHanded(ask); return; }` before the request is sent |
+| `canvasMount`, a block's board handed a request by its address | `if (NEXT) { nxBlockHanded(ask); return; }` before the request is sent |
+| `bdBar`, last statement | `if (NEXT) { const r = nxSeam('bdBar', bar); if (r !== undefined) return r; }` (a new seam name: the bar was drawn and wired; a part answers nothing, so every part runs) |
+| the listener of Command-\ | `if (NEXT && nxNavKey(e)) return;` as its first statement |
+| the root's listener for a link to a block's board (`[data-cmpl]`) | `if (NEXT && nxBlockLink(a, e)) return;` before `cvOpenTab` |
+| where the ask's chip of a block gets its link | its title, `NEXT ?` “Open the … block: every variant of it on the site” `:` today's words (a new tab) |
+| `bdTools`, the Open tool's words | `: NEXT && n.sys && (n.kind === 'sblock' \|\| n.kind === 'ptype') ? nxOpenTip(n) : 'Open in a tab'` |
+| `nxBarBoard` (the toolbar's board place) | `if (nxBlockLeave()) return;` after the site's line |
+| `nxBoardDown` (out and in), a board that is no page's | `if (!CV.system && nxBlockLeave()) return true;` before today's link back |
+| the card and the panel: the card's click listener, `nxCardAct`, `nxPick`, the question's `XR.qPick` (in `nxQuestion`), the key of an answer's number | the event of the press goes down to the question's pick as one more argument, last and optional (`nxCardAct(t, what, b, e)`, `nxPick(t, id, e)`, `XR.qPick(o, e)`, `pick(o, e)`): a question whose answer starts work reads it. No other caller changes |
+| `nxChipPlace` (where you are) | `if (CV.on) return;` after its first test: a board entered in place finds the chip made at full size, and the toolbar moving under an open panel must not bring it back |
+
+Shared code changed in place: `shotOf`'s list of what a frame's picture hides gains `.nx-nav, .nx-site-menu` (with the switch off
+no such piece exists).
+
+Changed in "next: the site as found", as its notes asked: `nxSiteMount` takes a block's board down in place (`nxBlockAway`) where
+it loaded the site's address; its part on `pop` passes on an address that names a block; the site's menu's button is the
+navigator's head, so its parts on `where:switch` and `where:wire` and the five rules of the button in the top bar are gone.
+
+Added with `nxOn`: `bdBar` (the two panel buttons), `drawn` (three parts: the navigator, the block's card and Details, the row
+under a card's "more"), `bdAct` (Open on a block's frame of the site), `slKeys` (B on a block's board), `pop`, `where` (the
+address and the state on a block's board), `xrAct` (a request for the design system at full size; a block named for every page
+and a new block, in place), `askSend` (while the question waits), `move:view` (just ask's move "show the site": the site as
+found, in place; it starts no draft and sends nothing).
+
+Seams of this piece's own, for the pieces after it. Each is a call: the first part that answers gives it.
+
+- `nav:progress`, given nothing: `{ unsaved: a number, partial }` from what a piece has read already. With no part, or when the
+  part answers nothing, the navigator asks `site/progress` itself. This piece adds the part for the boards' conversation: what
+  its switch has read (`NX.prog.got`), while it is not stale.
+- `nav:progress:open`, given nothing: the press on "In progress" (turn the switch). This piece adds the part: `nxProgSet(true)`.
+  The row is a button where something is not saved; else words.
+- `nav:signals`, given nothing: the sources, `[{ label, word }]`. With no part there is no "Signals" list.
+- `nav:signals:open`, given the row's place in that list: the press on a source.
+
+The section "next: the navigator and a block in place" holds: `NX.nav` (through `nxNv`); `nxNav`, `nxNavSet`, `nxNavKey`,
+`nxNavBar`; `nxNavSiteRead`, `nxNavSiteUp`, `nxNavLoad`, `nxNavReload`, `nxNavFd`, `nxNavPages`, `nxNavMore`, `nxNavProgress`, `nxNavFind`;
+`nxNavBlocks`, `nxNavGroups`, `nxNavHead`, `nxNavHeadHtml`, `nxNavListHtml`, `nxNavPageRow`, `nxNavDraw`; `nxNavClick`,
+`nxNavSite`, `nxNavWhenSite`, `nxNavGroup`, `nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockWhenUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
+`nxBlockMount`, `nxBlockOpen`, `nxBlockSend`, `nxBlockHanded`, `nxBlockLink`, `nxOpenTip`; `nxBlockReach`, `nxBlockLives`,
+`nxBlockSay`, `nxBlockAgain`, `nxBlockCardDraw`; `nxBlockDetails` (the page's `nxDetails`: that name is saving's), `nxDetailsHtml`, `nxDetailsSync`, `nxDetailsClick`; `nxToSite`,
+`nxToSiteAsk`, `nxOwnPress`, `nxToSiteGo`; `nxNavWords`. Its rules: the block's card and Details in `NX_CSS`; the navigator in `NX_PAGE_CSS`,
+with step 0's properties, so the light theme follows.
+
+For tests: `window.__slNext.nav()` answers null where no board with a navigator is up, else `{ open, board, head: { name, state,
+menu, way }, groups: [{ key, title, count, said, again }], rows: [{ group, kind, v, label, count, lit, dim, href }], lit, said,
+q, finding, loaded, loading, whole }`. `window.__slNext.block()` answers null off a block's board, else `{ id, up, fresh, from,
+pushed, reach, card, details, carry }`. `where()` answers the site's name, Blocks and the block on a block's board.
+
+Tests: `test/smoke/next.d/09c-navigator-block.mjs`, sixteen steps on the made-up Edge Delivery site of the smoke's server, with a
+server of its own: the navigator on the site; the field, the server's words as text, a read that fails; a block in place with
+Back, Forward and B; Open on a block's frame; another block, Command-click, the card, Details (the twins of the first smoke's
+steps on a block's board); the light theme; the navigator on a page's board; a design-system request and the press that carries
+it (the answer pressed with the page's own mouse and key); what does not send it (a late answer after Back, Back then Forward,
+a second press, a draft that is gone); a press nobody made (a script's click, a script's key, a request nobody typed then a
+script's click: none of thirty each sends; a typed answer does not open the site); where the site is not what the answer said
+(the drafts not read, the site not read, more than thirty seconds, a host that is not Edge Delivery); a block named for every page and a
+request in a block's address; "Open the … block" under a card's "more"; a map that is not whole and a reach that could not be
+read; a host that is not Edge Delivery; the switch off and a phone. Four files of other pieces follow: `09b-site.mjs` opens the
+site's menu behind the navigator's head; `05a-where.mjs` holds the new address of a block's board; `06b-board-cards.mjs` holds
+Fit with the navigator and the conversation open, where it held the Properties aside; `08d-just-ask.mjs` holds the move "show
+the site" made and said, with nothing written, where it held it refused.
 
 ### the site's signals (`next-09d-site-signals`)
 

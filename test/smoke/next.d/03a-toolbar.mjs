@@ -688,8 +688,8 @@ export default async function toolbar({ browser, page, $, step, problems, before
     }
   });
 
-  await step("D and B from a page: the page's board with its Usage data panel, D closes and opens it, B is the way back and the way out again", async () => {
-    // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: at this step both keys do what they do today)
+  await step("D on a page is the signals'; B to its board: the Usage data panel there, D closes and opens it, B is the way back and the way out again", async () => {
+    // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: on the board both keys do what they do today)
     const was = await page.evaluate(() => localStorage.getItem('sl:space'));
     await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
     const blur = () => page.evaluate(() => { document.activeElement?.blur(); document.getElementById('stardust-host')?.shadowRoot.activeElement?.blur(); });
@@ -707,8 +707,15 @@ export default async function toolbar({ browser, page, $, step, problems, before
     try {
       await page.goto(`${API}/blocks`);
       await loaded();
-      // D from the page: the page's board, with its Usage data panel (a load, as today; in place once out and in is there)
+      // D from the page no longer goes to the board: at full size D is the signals', where one stands (next.d/07b-signals.mjs
+      // holds them whole). Here: the address stays, "as it is used" is lit, and D again puts it out
       await page.keyboard.press('d');
+      await lit('used', true, 'D on the page did not turn on "as it is used"');
+      if (/sl-variants/.test(page.url())) throw new Error(`D on the page went to ${page.url()}`);
+      await page.keyboard.press('d');
+      await lit('used', false, 'D again on the page did not turn "as it is used" off');
+      // B from the page: the page's board, with its Usage data panel (a load, as today; in place once out and in is there)
+      await page.keyboard.press('b');
       await page.waitForURL(/sl-variants/, { timeout: T(15) });
       await loaded();
       await page.locator('.sl-cv-nav').waitFor({ timeout: T(20) });
