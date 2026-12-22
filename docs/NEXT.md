@@ -2000,7 +2000,87 @@ Not built yet.
 
 ### designs (`next-10d-designs`)
 
-Not built yet.
+A design is a draft of the design system with a name. The designs of a site stand side by side on the Redesign view, each
+drawn on the home page; one is chosen. Nothing here makes several designs from one request: a design is made one at a time.
+
+**The Redesign view** is the site's board with another root: the site's address with `sl-root=redesign`, in place (the board's
+own way of re-rooting, `BD.rootCls`). Its address reads “site › Redesign”; its state “3 designs · 1 chosen”, “· none chosen”,
+“No designs yet”, “Reading the designs…”, or “Redesign · the designs could not be read” (then the toolbar's line says so, with
+“Try again”). On the left the home page as found, “The site, as it is”; wired to it one frame for each design, the same page
+drawn with that design's CSS (`design/draft` answers `cssText`, read once for each version), under the design's name. The home
+page is `/` where a page type holds it, else the first page type's example, else the page Stardust was opened on. A design whose
+CSS is not read yet is not shown as the site: its frame is covered (“Reading this design…”); one that could not be read says
+so, with “Try again”. The view is entered from the site's menu (“Redesign · 3 designs, side by side on the home page”; the
+navigator's row calls `nxDesignsView(true)`), left by “Back to the site” there, by the address's first stop and by B; Back and
+Forward follow. The address re-roots the view and does nothing else: arriving makes, chooses and writes nothing.
+
+**Chosen** is what the site's piece keeps already: the draft the site's board holds, remembered for the site in this browser
+(`localStorage['sl:project:<org/site>']`). So the site's menu and the view are one list with one tick, and nothing new is kept
+on the server. A press on a design's frame (the person's own: a trusted `pointerdown` on the frame the board has just
+selected) selects it and chooses it, through the site's own swap (`nxChoose(id)` is `nxSiteSwap(id)`, one read at a time, the
+last press wins). “As found” in the menu chooses none. A request sent on the view goes to the chosen design and is its card
+(“a system request is a card”); with a design selected the card is about the design (`on: { design: true }`). A request sent
+while a design is being chosen waits for it; one sent with a design selected that the board does not hold is not sent.
+
+**A design's card** (the panel, on the view; `named:<draft>`, first in the list, in the board's order): its tag with its name,
+“Rename” (the name is typed in place, 40 characters, `design/draft/rename`); “Chosen. A request about the design system goes
+to this design, from any page of the site, in this browser.”; where it came from, its version, who, when; “Drawn on the home
+page: no page of the site is changed.”; the quiet “Make another from this” (`design/draft/new { from }`, named “name 2”: the
+next number no design has) and one filled action. That action is the next piece's (“Roll out to the page types”, by the seam
+`design:way`); until it is there it reads “See it on the page types” and opens the design's own board.
+
+**A design's tools** on its frame: Ask, Open (“Open its board”: the site's board drawn with it, in place), Save for the
+developers (`nxSysSave(id)`: the next piece's, today's push until then, whose words are still today's), The prompt for the whole
+site (the seam `design:prompt`; until a part answers, the design's own board is opened with the root's card at the prompt),
+Delete. The site as it is: Ask, Open (its page). The Ask's choices open no list there.
+
+**What writes a design** (a new name, a copy, a removal, the save) runs only on the person's own press on its control: in a
+card the click itself (`isTrusted`); on the frame's toolbar and in the site's menu, whose code is handed no event, the click
+the browser is handing around while it is dispatched (`nxRdPressed`: the event kept, `isTrusted`, `eventPhase`,
+`composedPath().includes(control)`; no flag, no timer). Each reads `design/drafts` first (`nxDesignGate`): a design whose name
+or version is no longer what the screen shows is not written, the list is drawn as it is, and the card (the note beside the
+toolbar, the menu's line) says “It changed since: it is at version 3. Look, then press again.”; a read that fails says “The
+designs could not be read: … Nothing was done.”. One act at a time: a second press while one goes makes nothing. Delete is
+asked twice: the first press says “Press Delete again to remove “name” for everyone, with its versions.”; the second counts
+half a second after it at the earliest (a double press is one press) and within six seconds, and only while the same frame
+is selected. The menu's Remove asks the same way (“Remove it”, four seconds).
+
+**The site's menu** is drawn by this piece (the seam `site:menu`) from the same list: “As found”, the designs newest first
+with the tick on the chosen one, behind “more” the same “Make another from this” and “Remove”, and the row to the view.
+
+**Every name is drawn as text** (`esc(`), cut at 40 characters where it is longer (a draft started by a first request is named
+by its first words, up to 80).
+
+Lines added to old functions (none is in a `see-frame` part; each is behind `NEXT`):
+
+| Function | The line |
+|---|---|
+| `sysModel`, first statement | `if (NEXT) { const r = nxSeam('sysModel'); if (r !== undefined) return r; }` (before the site's own line) |
+| `sysPlace`, first statement | `if (NEXT) { const r = nxSeam('sysPlace', P, root); if (r !== undefined) return r; }` |
+| `sysCssIn`, its arguments and the one line that writes the CSS | `sysCssIn(doc, still = false, css = NEXT ? nxDesignCss(doc) : RP.css)`; `st.textContent = css.replace(…)` |
+| `covMeasure`, first statement | `if (NEXT && (n.kind === 'design' \|\| n.kind === 'asis')) return;` (a frame of the view is no page type's and no block's: it is not measured into the chosen draft's coverage) |
+| `bdTools`, Open's tooltip | `NEXT && n.kind === 'design' ? 'Open its board' : …` |
+
+In the site's section (“the site as found”), two seams, each lines of their own: `nxSiteMenuDraw` (`if (nxSeam('site:menu', m)
+!== undefined) return;`) and `nxSiteMenuAct` (`if (nxSeam('site:menu:act', what, id) !== undefined) return;`).
+
+Parts added with `nxOn`: `sysModel`, `sysPlace`, `sysTake`, `frame:card`, `frame:act`, `frame:what`, `list`, `card`,
+`site:menu`, `site:menu:act`, `where`, `drawn`. Put first with `unshift` (each answers `undefined` off the view): `bdAct` (the
+site's part takes a tool that needs a draft while none is chosen), `sysAsk`, `slKeys`, `pop`. `BD_TOOLS.design` and
+`BD_TOOLS.asis` are set from the section. New seam names: `design:way` (design) and `design:prompt` (id), for the next piece.
+Listeners at the top level, each inside `if (NEXT)`: `click` on the window (capture: the event kept for `nxRdPressed`),
+`pointerdown` and `click` on the document.
+
+Section “next: designs”: `nxDesignsList`, `nxDesignsHome`, `nxDesignsModel`, `nxDesignCss`, `nxDesignsRead`, `nxDesignsView`,
+`nxChoose`, `nxDesignOpen`, `nxDesignGate`, `nxDesignAnother`, `nxDesignRename`, `nxDesignRemove`, `nxDesignDelete`,
+`nxDesignSave`, `nxDesignPrompt`, `nxDesignCard`, `nxDesignsMenu`, `nxDesignsMenuAct`; its rules under the same comment in
+`NX_CSS` and `NX_PAGE_CSS`. For tests: `window.__slNext.designs()`, `window.__slNext.choose(id)`, and `system().designs`.
+
+With the switch off, and on a phone, nothing changes: the address with `sl-root=redesign` is today's board of the draft, every
+frame gets the draft's CSS and is measured as today.
+
+Tests: `test/smoke/next.d/10d-designs.mjs`, eight steps (the view by its address; choosing; a design's card; a design that
+moved on; Open, B, Back and Forward; a request at a design; nothing offers several designs; the switch off and a phone).
 
 ### saving (`next-11a-saving`)
 
