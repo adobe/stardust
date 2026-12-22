@@ -491,6 +491,9 @@ async function demo(browser, { off, out }) {
     for (const piece of list) {
       const mine = (label, fn) => run(`${piece.name} · ${label}`, fn);
       const seen = steps.length;
+      // (each file starts with nothing kept of the files before it: what the overlay keeps for a tab across a reload, such as
+      // Stardust closed or the panel open, is forgotten, so a file's first load is a first load)
+      await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:ui:')) sessionStorage.removeItem(k); }).catch(() => {});
       try {
         await piece.run({ ...given, step: mine });
         if (steps.length === seen) steps.push({ label: `${piece.name} · it has at least one step`, ok: false, ms: 0, error: 'the file ran no step' });
