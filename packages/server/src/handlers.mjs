@@ -24,7 +24,7 @@ import { table as modelTable, params, modelFor } from './models.mjs';
 import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
-import { route as whoAnswers, optelAgent } from './agents.mjs';
+import { route as whoAnswers, optelAgent, hereOfData } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
@@ -2121,11 +2121,13 @@ async function* optelReply(ctx, page, body, t, threads, text, src) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
   const here = r ? { device, summary: r.summary, facts: { views: r.facts.estViews, deviceShare: r.facts.deviceShare, sampled: r.facts.bundles, days: r.facts.days, channels: r.facts.channels, bounce: r.facts.bounce, cookieBannerShown: r.facts.consentShown },
     sections: (r.sections || []).map((x) => ({ n: x.n, heading: x.heading, block: x.block, reach: x.reach, clicks: x.clicks, form: x.form })),
-    issues: threads.filter((x) => x.kind === 'issue' && (x.device || 'mobile') === device).map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })) } : null;
+    issues: threads.filter((x) => x.kind === 'issue' && (x.device || 'mobile') === device).map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })) }
+    // (no read section by section is kept, as on any page the signals read: "this page" is its data view, all its visits read together)
+    : hereOfData(await ctx.store.get(`variantsdata:${sp(ctx, page.id)}`).catch(() => null), threads.filter((x) => x.kind === 'issue').map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })));
   try {
     for await (const ev of optelAgent(ctx, { url: body.url, given: !!src.given, domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
       if (ev.type !== 'answer') { yield ev; continue; }
-      const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, at: now() };
+      const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, ...(ev.figure ? { figure: ev.figure } : {}), ...(ev.shares ? { shares: ev.shares } : {}), at: now() }; // (figure, shares: the answer's pictures, agents.mjs)
       t.entries.push(e); await saveThreads(ctx, page.id, threads); yield { type: 'result', entry: e, thread: t };
     }
   } catch (e) { console.error('[optel]', t.id, e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; }

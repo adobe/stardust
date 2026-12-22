@@ -45,11 +45,13 @@ const SYSTEM = `You are Real Usage Data, the site's memory: real visitor data (s
 Answer with:
 <note>the answer, number first, at most 35 words</note>
 <suggest>the designer's next reply, at most 4 words</suggest>   (usually omit)
+<figure>{"value":8200,"unit":"views","label":"views of this page","of":"","days":30,"sampled":164}</figure>   (only when the designer asked for one number: that number as a tool gave it, a share as its percentage; unit "%", "views", "visits", "s" or ""; label: what it counts, at most 8 words; of: the whole a share is of; days and sampled as the tool gave them; omit otherwise)
+<shares>{"kind":"bar","of":"visits","parts":[{"label":"Phones","share":0.71},{"label":"Desktop","share":0.29}]}</shares>   (only when the question is open and the answer is how one whole divides, or how far down visitors get: kind "bar" (two or three parts), "pie" (more parts) or "ruler" (one part for each section down the page, the share that got that far, with "most" where a tool gives a range); every share from 0 to 1 as a tool gave it; omit otherwise)
 
 Suggest only when the next step is unmistakable: you described a problem on this page (visitors missing, ignoring or leaving something) → "How to fix?". When in doubt, omit.`;
 
 const TOOLS = [
-  { name: 'this_page', description: 'The page the designer is on: its last read on this device (views, device share, traffic sources, bounce, sections top to bottom with reach, clicks and forms) and the issues OpTel raised.', input_schema: { type: 'object', properties: {} } },
+  { name: 'this_page', description: 'The page the designer is on: its last read on this device (views, device share, traffic sources, bounce, sections top to bottom with reach, clicks and forms) and the issues OpTel raised. Where the page has not been read on one device yet: all its visits, read together (views, devices, what visits do and where they come from, each block top to bottom with its reach and clicks).', input_schema: { type: 'object', properties: {} } },
   { name: 'site_overview', description: 'The whole site in its last days (how many is in the result): total views, number of pages, the top pages, and the forms that sit on most pages (site chrome).', input_schema: { type: 'object', properties: {} } },
   { name: 'top_pages', description: 'Pages by views, optionally under a path prefix (e.g. /us/en/emergency-care).', input_schema: { type: 'object', properties: { prefix: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 40 } } } },
   { name: 'forms', description: 'Pages that carry a form (site chrome excluded), with how many views saw the form, filled it and submitted it. Optionally under a path prefix.', input_schema: { type: 'object', properties: { prefix: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 40 } } } },
@@ -97,7 +99,31 @@ function allowed(texts) { const out = new Set(); for (const s of texts) for (con
   return out; }
 const unchecked = (note, ok) => [...String(note).matchAll(/\d+(?:[.,]\d+)*/g)].map((m) => m[0]).filter((x) => !ok.has(String(Number(x.replace(/,/g, '')))) && !ok.has(x.replace(/,/g, '')));
 
-// stream: {type:'tool', label} · {type:'progress', done, total} · {type:'thinking'} · then {type:'answer', note, unchecked}
+// The answer's pictures (the reply in parts): one number, when one was asked (figure), or how a whole divides (shares). The model names
+// them in tags beside its note; each is kept only when every number in it is one a tool returned (never the thread's, never the model's
+// own): a figure no tool returned is not drawn large. A bar's and a pie's parts add to 1: what they fall short of is said as "Other",
+// parts that run over are not kept.
+const tagJson = (all, tag) => { const m = String(all).match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`)); if (!m) return null; try { const j = JSON.parse(m[1].trim()); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
+const said = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const given = (v, ok) => typeof v === 'number' && Number.isFinite(v) && ok.has(String(v));
+const UNITS = ['%', 'views', 'visits', 's', ''];
+export function figureOf(j, ok) { if (!j || !given(j.value, ok)) return null; const label = said(j.label, 80); if (!label) return null;
+  return { value: j.value, unit: UNITS.includes(j.unit) ? j.unit : '', label, ...(said(j.of, 80) ? { of: said(j.of, 80) } : {}), ...(given(j.days, ok) && j.days > 0 ? { days: j.days } : {}), ...(given(j.sampled, ok) && j.sampled > 0 ? { sampled: j.sampled } : {}) }; }
+export function sharesOf(j, ok) { if (!j || !['bar', 'pie', 'ruler'].includes(j.kind) || !Array.isArray(j.parts)) return null; const ruler = j.kind === 'ruler';
+  const parts = j.parts.slice(0, ruler ? 24 : 12).map((x) => ({ label: said(x?.label, 60), share: x?.share, ...(ruler && x?.most != null ? { most: x.most } : {}) }));
+  if (!parts.length || parts.length < j.parts.length || parts.some((x) => !x.label || !given(x.share, ok) || x.share < 0 || x.share > 1 || ('most' in x && (!given(x.most, ok) || x.most < x.share || x.most > 1)))) return null;
+  if (!ruler) { const sum = parts.reduce((a, x) => a + x.share, 0); if (sum > 1.01) return null; if (sum < 0.99) parts.push({ label: 'Other', share: +(1 - sum).toFixed(4) }); }
+  return { kind: j.kind, ...(said(j.of, 80) ? { of: said(j.of, 80) } : {}), parts }; }
+// What "this page" is where no read section by section is kept: the page's data view (signals.mjs dataView, kept when the signals or a
+// run read it), all its visits read together; or what an audiences skill sized. Else null (the tool says the page has not been read).
+export function hereOfData(d, issues = []) { if (!d || typeof d !== 'object') return null; const read = 'all its visits, read together (not read section by section on one device yet)';
+  if (Array.isArray(d.audiences)) return { read, facts: { views: d.facts?.views ?? null, sampled: d.facts?.sampled ?? null, ...(d.facts?.didNothing != null ? { didNothing: d.facts.didNothing } : {}) },
+    audiences: d.audiences.slice(0, 12).map((a) => ({ label: a.label, share: a.share, sampled: a.sampled, ...(a.didNothing != null ? { didNothing: a.didNothing } : {}), ...(a.goalRate != null ? { goalRate: a.goalRate } : {}) })), issues };
+  const f = d.facts; if (!f || f.views == null || !Array.isArray(d.sections)) return null;
+  return { read, facts: { views: f.views, days: f.days ?? null, sampled: f.sampled, bounce: f.bounce, devices: f.devices, ...(f.does ? { does: f.does } : {}), ...(f.channels ? { channels: f.channels } : {}) },
+    sections: d.sections.map((x, i) => ({ n: i + 1, block: x.block, ...(x.text ? { heading: x.text } : {}), reach: x.saw, ...(x.most != null ? { reachAtMost: x.most } : {}), clicks: x.clicked, ...(x.devices ? { devices: x.devices } : {}), ...(x.targets ? { clicked: x.targets } : {}), ...(x.dead ? { clicksThatGoNowhere: x.dead.map(({ part, share }) => ({ part, share })) } : {}) })), issues }; }
+
+// stream: {type:'tool', label} · {type:'progress', done, total} · {type:'thinking'} · then {type:'answer', note, unchecked, figure?, shares?}
 export async function* optelAgent(ctx, { url, given = false, domain, path, hourly, text, thread, here }) {
   let site = null; const seen = [JSON.stringify(thread.entries || [])];
   const messages = [{ role: 'user', content: `The designer is on ${path} (site ${domain}).\n\nThread so far:\n${(thread.entries || []).map((e) => `${e.author}: ${e.text}`).join('\n') || '(empty)'}\n\nDesigner now asks: ${text}` }];
@@ -108,8 +134,10 @@ export async function* optelAgent(ctx, { url, given = false, domain, path, hourl
     for await (const e of stream) if (e.type === 'content_block_delta' && e.delta.type === 'thinking_delta') yield { type: 'thinking', text: e.delta.thinking };
     const m = await stream.finalMessage(); noteLlm(ctx, m); messages.push({ role: 'assistant', content: m.content });
     const calls = m.content.filter((b) => b.type === 'tool_use');
-    if (!calls.length) { const all = m.content.map((b) => b.text || '').join(''); const suggest = suggestions((all.match(/<suggest>([\s\S]*?)<\/suggest>/) || [])[1]); const out = all.replace(/<suggest>[\s\S]*?<\/suggest>/g, ''); const note = (out.match(/<note>([\s\S]*?)<\/note>/) || [])[1]?.trim() || out.trim();
-      yield { type: 'answer', note, suggest, unchecked: unchecked(note, allowed(seen)) }; return; }
+    if (!calls.length) { const all = m.content.map((b) => b.text || '').join(''); const suggest = suggestions((all.match(/<suggest>([\s\S]*?)<\/suggest>/) || [])[1]); const out = all.replace(/<(suggest|figure|shares)>[\s\S]*?<\/\1>/g, ''); const note = (out.match(/<note>([\s\S]*?)<\/note>/) || [])[1]?.trim() || out.trim();
+      // (the pictures: only from what the tools returned, seen[0] being the thread)
+      const tools = allowed(seen.slice(1)); const figure = figureOf(tagJson(all, 'figure'), tools); const shares = sharesOf(tagJson(all, 'shares'), tools);
+      yield { type: 'answer', note, suggest, unchecked: unchecked(note, allowed(seen)), ...(figure ? { figure } : {}), ...(shares ? { shares } : {}) }; return; }
     const results = [];
     for (const c of calls) {
       yield { type: 'tool', label: LABEL[c.name] || c.name };
