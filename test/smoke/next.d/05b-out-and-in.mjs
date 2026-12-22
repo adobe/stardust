@@ -686,9 +686,24 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await settled(p, 'full', 'B did not step in from a board opened by its address');
       const s = await snap(p);
       if (s.search !== '' || s.hist !== h0 || s.mark !== 'kept' || loads.n !== n0 || s.board.length || /sl-cv|sl-nx-pg/.test(`${s.html} ${s.body}`)) throw new Error(`stepping in from a board opened by its address: ${JSON.stringify({ search: s.search, hist: s.hist, h0, mark: s.mark, loads: loads.n - n0, board: s.board, html: s.html })}`);
-      // a board that starts on a variant: B steps in to the page, the address loses both words
+      // a board that starts on a variant: one level up by the page's name, then Back and Forward move the board's start in
+      // place (before this piece Back there drew a block's list on a page's board)
       await open(p, '/blocks?sl-variants&sl-root=/blocks/variants/set-aaaaa1/quote-first');
       await settled(p, 'board', 'the board opened on a variant');
+      const starts = (n, what) => p.waitForFunction((k) => window.__slNext.where().crumbs.length === k && window.__slBoard.nodes().length > 0, n, { timeout: T(10) }).catch(async () => {
+        throw new Error(`${what}: ${JSON.stringify(await p.evaluate(() => ({ where: window.__slNext.where(), nodes: window.__slBoard.nodes().length, search: location.search, stage: document.querySelector('.sl-cv-stage')?.textContent.slice(0, 80) })))}`);
+      });
+      await starts(3, 'the board that starts on a variant');
+      await p.locator('.sl-cv-bar .crumbs a[data-nx-way="root"]').click();
+      await starts(2, 'one level up');
+      await p.evaluate(() => history.back());
+      await starts(3, 'Back after one level up did not start the board on the variant again');
+      const rooted = await p.evaluate(() => ({ search: location.search, list: !!document.querySelector('.sl-cv-stage .sl-cv-list, .sl-cv-stage .sl-cv-pick'), root: window.__slBoard.nodes()[0]?.kind }));
+      if (!/sl-root=/.test(rooted.search) || rooted.list || rooted.root !== 'variant') throw new Error(`Back on a page's board after one level up: ${JSON.stringify(rooted)}`);
+      await p.evaluate(() => history.forward());
+      await starts(2, 'Forward did not start the board on the page again');
+      await p.evaluate(() => history.back());
+      await starts(3, 'Back the second time');
       await blur(p);
       await p.keyboard.press('b');
       await settled(p, 'full', 'B did not step in from a board that starts on a variant');

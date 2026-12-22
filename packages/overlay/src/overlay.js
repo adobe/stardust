@@ -9235,8 +9235,11 @@ ${FD_CSS}
         over = true;
         clearTimeout(late);
         if (W.zoom === step) W.zoom = null;
-        BD.touched = was.touched;
-        BD.fit = was.fit;
+        // (a board taken down meanwhile has had its state set back: nothing of this move is written on the next one)
+        if (CV.stage === st) {
+          BD.touched = was.touched;
+          BD.fit = was.fit;
+        }
         if (whole && CV.stage === st && st.isConnected) draw(1);
         ok(whole);
       };
