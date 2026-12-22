@@ -35,6 +35,7 @@ import { prefScope } from './prefs.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
+import { moveOf, moveSays, MAX_MOVES } from './moves.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
@@ -419,6 +420,15 @@ const SITE_INV = new Map();
 export async function siteInventory(ctx, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const had = SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) return had.inv;
   const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set(['header', 'footer', ...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])]; // (the header and the footer are blocks of every page, though no page's content names them)
   const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value); return inv; }
+// A move as an entry of a thread (moves.mjs): { id, author: 'stardust', text, at, move, callId? }, or why there is none ({ error }, said to the
+// model). allowed: the overlay said it runs moves. A card must be one of this page's; three moves at most since the person's last words.
+export function moveEntry(t, threads, raw, { allowed = false, callId = null } = {}) {
+  if (!allowed) return { error: 'Moves are not available here.' };
+  const move = moveOf(raw); if (!move) return { error: 'That is not one of the moves: nothing was shown.' };
+  if (move.move === 'card' && !(threads || []).some((x) => x.id === move.thread)) return { error: 'There is no card with that id on this page: nothing was shown.' };
+  const since = t.entries.findLastIndex((e) => e.author === 'designer'); if (t.entries.slice(since + 1).filter((e) => e.move).length >= MAX_MOVES) return { error: 'Three moves a request at most: go on without it.' };
+  return { entry: { id: mkId('e'), author: 'stardust', text: moveSays(move, raw && typeof raw === 'object' ? raw.note : ''), at: now(), move, ...(callId ? { callId } : {}) } };
+}
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
   // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
@@ -465,7 +475,12 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const sections = async (doc, path) => { const secs = await sectionsFor(doc, path); return secs ? `The sections of ${path} (copy one whole with {"page": "${path}", "section": n}):\n${sectionsText(secs, { max: 3000 })}` : `Nothing could be read at ${path}.`; };
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
-    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId ?? (e.move ? e.callId : null)) === callId); if (dup) return { text: dup.move ? 'Already shown. Go on.' : `Already made: ${dup.text}` };
+    // a move (moves.mjs): Stardust works its own interface in view. Only where the overlay said it runs moves (the reply's body, kept on the
+    // run's document), only a move of the closed list, three at most since the person's last words. It is an entry of the thread, which
+    // reaches the overlay as a result and stays as the record of what Stardust did in view; a refusal writes nothing
+    if (kind === 'move') { const said = moveEntry(t, threads, args, { allowed: doc.moves === true, callId }); if (said.error) return { text: said.error };
+      t.entries.push(said.entry); await saveThreads(ctx, doc.pageId, threads); wrote(doc, said.entry, t); return { text: 'Shown. Go on.' }; }
     // the variants it is about to write, all at once (the page canvas sets a frame for each)
     if (kind === 'plans') { const pl = planOf(args, { findings: (doc.findings || []).map((id) => ({ id })), n: doc.n || null }); if (pl.error) return { text: pl.error };
       // (who a variant is for is the request's to say, designer.mjs whoOf: for everyone, no group; a group the request names, that group)
@@ -694,7 +709,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { make_direction: 'Making a direction of the block', recall: 'Remembering earlier work', read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_look: 'Planning a look', plan_variants: 'Planning the variants', find_content: 'Finding the site\'s content for it', read_sections: 'Reading another page of the site', read_block_examples: 'Reading how the site writes a block' };
+const TOOL_LABEL = { make_direction: 'Making a direction of the block', recall: 'Remembering earlier work', read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_look: 'Planning a look', plan_variants: 'Planning the variants', find_content: 'Finding the site\'s content for it', read_sections: 'Reading another page of the site', read_block_examples: 'Reading how the site writes a block', move: 'Showing it' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -2195,6 +2210,9 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; delete was.did; delete was.values; delete was.over; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
     t.entries.push(e); if (e.proposal) await takeOver(e.proposal); await saveThreads(ctx, pid, threads); await forSite(e, null); return { type: 'result', entry: e, thread: t }; };
   const free = !refs.length && !repair; // a plain request: prepared answers may serve it
+  // the moves (moves.mjs): offered to the model, and taken from it, only when the overlay says it runs them (the new interface sends
+  // moves: true); never on a block's board, nor in the repair of a change
+  const moves = body.moves === true && !canvas && !repair;
 
   // The designer asks about a new design and one is prepared for this page: offer it in the thread, no model call.
   if (free && page.redesign?.prepared && /new design|redesign|new look|design system|new version|restyle/i.test(text)) {
@@ -2238,12 +2256,15 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     ds = await dsP; yield designEvent(ds);
     const dsBlock = reach?.block || canvas || t.block || null; const dsText = ds.pack ? designFor(ds.pack, { block: ds.pack.components?.[dsBlock] ? dsBlock : null, task: canvas || reach?.level === 'new' ? 'generate' : 'reply' }) : '';
     if (pageOnEngine(ctx, { refs, repair, canvas })) { // the same rules and context, the answer a tool call (engine.mjs pageExtension)
-      const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true });
+      const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true, moves });
       const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), block: dsBlock, reach: reach && reach.level !== 'new' ? siteReach(reach) : null, ...packOf(ctx, ds),
-        mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body) };
+        mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body), ...(moves ? { moves: true } : {}) };
       if ((yield* engineStream(ctx, pid, t, text, { kind: 'page', doc: { ...doc, kind: 'page' }, input: piInput(user), target, fallback: true })) !== 'fallback') return; }
-    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user: single() })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} (from cache ${ev.usage?.cache_read_input_tokens || 0}, kept ${ev.usage?.cache_creation_input_tokens || 0}) · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
-      const { title, did, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
+    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0, moves }), user: single() })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} (from cache ${ev.usage?.cache_read_input_tokens || 0}, kept ${ev.usage?.cache_creation_input_tokens || 0}) · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
+      const { title, did, note, patch, suggest, replaces, look, looks: made, moves: shown } = parseParts(out); const sug = suggestions(suggest);
+      // its moves (moves.mjs), each an entry of its own before the answer's: only where the overlay said it runs them, three at most; one
+      // that is not on the list is dropped and never reaches the overlay
+      if (moves) for (const m of shown) { const said = moveEntry(t, threads, m, { allowed: true }); if (said.error) { console.log(`[reply] ${page.id} a move left out: ${said.error}`); continue; } t.entries.push(said.entry); await saveThreads(ctx, pid, threads); yield { type: 'result', entry: said.entry, thread: t }; }
       // the thread's name in its card's header (as AWT's request title): the latest answer's
       if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; }
       // New looks (at the "new" reach, or asked for on a block's canvas): each <look> with its patch is a change of its own, a variant of its

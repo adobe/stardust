@@ -130,7 +130,14 @@ export function pageExtension(host) {
   const blocksText = (d) => (d?.blocks?.length || d?.made?.length ? `${PLACE_PROMPT}\nThe site's blocks: ${(d.blocks || []).join(', ') || 'none known'}.${d.made?.length ? ` Made in Stardust (place one with its sample content): ${d.made.map((m) => `${m.name} ("${m.title}")`).join(', ')}.` : ''}` : undefined);
   const blockExamples = defineTool({ name: 'read_block_examples', description: "How this site writes one of its blocks: the looks it uses it with, how often, and an example of each as its pages write it.",
     parameters: obj({ block: str({ description: "the block's name" }) }), replay: 'safe', execute: async (a, api, c) => text(await host.examples(await pageDoc(api, c), a.block)) });
-  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite, blockExamples, recallTool(host, pageDoc)],
+  // a move (moves.mjs, docs/AGENT.md "The moves"): Stardust works its own interface in view, inside the answer to the person's request. The
+  // host checks it against the closed list and writes it into the thread as an entry the overlay runs; it is refused where the overlay did
+  // not say it runs moves, and past three in a request. A move only shows: none saves, sends, approves or removes
+  const move = defineTool({ name: 'move', description: 'Show the person something in Stardust\'s own interface, in view, only when your instructions say you may (Showing instead of telling): point at a part of the page, show a view or a width, open a card, go to a page of this site, open the versions, or take back the last step. It only shows: nothing is saved, sent, approved or removed.',
+    parameters: obj({ move: str({ description: 'one of: point, view, width, card, page, versions, undo' }), selector: opt(str({ description: 'point: the part, by a selector from the page map' })), view: opt(str({ description: 'view: site, board, full or used (the page as it is used)' })), width: opt(str({ description: 'width: desktop, tablet or phone' })),
+      thread: opt(str({ description: "card: the thread's id" })), path: opt(str({ description: 'page: a path of this site, starting with /' })), note: str({ description: 'what you are showing, 12 words at most' }) }),
+    replay: 'safe', execute: async (a, api, c) => text((await host.made(await pageDoc(api, c), 'move', a, api.callId)).text) });
+  return defineExtension({ name: 'stardust-page', tools: [readDesign, readContract, change, addBlock, newBlock, readSite, blockExamples, move, recallTool(host, pageDoc)],
     sections: [section('stardust-page', async (input, c) => (await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null))?.system || undefined, { tag: false }),
       section('stardust-blocks', async (input, c) => blocksText(await input.read.snapshot(PageDoc, input.conversationId, c).catch(() => null)), { tag: false })] });
 }
