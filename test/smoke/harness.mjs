@@ -64,7 +64,8 @@ export async function pieces(dir, only = '') {
   return mine.map((f) => ({
     name: f.replace(/\.mjs$/, ''),
     run: async (given) => {
-      const mod = await import(pathToFileURL(path.join(dir, f)).href);
+      let mod = null;
+      try { mod = await import(pathToFileURL(path.join(dir, f)).href); } catch (e) { throw new Error(`${f} did not load: ${String(e?.message || e).split('\n')[0]}`); }
       if (typeof mod.default !== 'function') throw new Error(`${f} exports no function as its default`);
       return mod.default(given);
     },
