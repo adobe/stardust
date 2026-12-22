@@ -142,7 +142,15 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(s.find.length === F.missing.length + F.broken.length, `what could not be found: ${s.find.length} rows for ${F.missing.length + F.broken.length}`);
       // the design system itself was not read: the standing line, with the one action; and nothing is said in a toast
       must(s.standing?.key === 'no-source' && s.standing.words === 'Stardust cannot read this site’s repository.' && s.standing.buttons.join() === 'Add a design folder', `the standing line: ${JSON.stringify(s.standing)}`);
-      must(await A.p.locator('.nx-site-line').isVisible(), 'the standing line is not on the board');
+      // (the line stands in the top bar's gap: after the state, before what the bar holds at its right, over nothing of the board)
+      const line = await A.p.evaluate(() => {
+        const box = (x) => {
+          const r = x.getBoundingClientRect();
+          return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+        };
+        return { line: box(document.querySelector('.nx-site-line')), state: box(document.querySelector('.sl-cv-bar .nx-state')), pick: box(document.querySelector('.sl-cv-bar .nx-site-pick')), bar: box(document.querySelector('.sl-cv-bar')) };
+      });
+      must(await A.p.locator('.nx-site-line button').isVisible() && line.line.l > line.state.r && line.line.r < line.pick.l && line.line.b <= line.bar.b + 1, `the standing line is not in the top bar's gap: ${JSON.stringify(line)}`);
       must(!(await toast(A.p)), `a toast: ${await toast(A.p)}`);
       // the map first, by the read that looks at the navigation and the footer (keep), then the site, then the foundation, kept
       // for a day (keep); the map is whole by the server's own word; no route of a draft
@@ -544,7 +552,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
         }));
         must(t.back && /Redesign/.test(t.crumbs) && /make the brand red deeper for/.test(t.crumbs), `${what}: today’s crumbs: ${t.crumbs}`);
         must(/^version \d+ · 2 page types · 4 blocks/.test(t.count), `${what}: today’s count: ${t.count}`);
-        must(t.root.name === 'make the brand red deeper for' && t.names === 'Product|Home', `${what}: today’s nodes: ${t.root.name}, ${t.names}`);
+        must(t.root.name === 'make the brand red deeper for' && t.names === 'Product|Home' && !/page/.test(t.names), `${what}: today’s nodes: ${t.root.name}, ${t.names}`);
         must(!t.mine && !t.next, `${what}: something of the new interface is drawn`);
         clean(B.problems, what);
         await B.ctx.close();

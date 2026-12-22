@@ -7941,14 +7941,17 @@ ${FD_CSS}
     html.sl-nx .sl-bd-world>.nx-site-area{position:absolute;left:0;top:0;z-index:1;transform-origin:0 100%;transform:translateY(calc(-100% - 30px * var(--bdi,1))) scale(var(--bdi,1));white-space:nowrap;pointer-events:none;color:#353c5c;font:600 13px/18px var(--bd-font);font-variant-numeric:tabular-nums}
     html.sl-nx .nx-site-area span{color:#5d6584;font-weight:500}
     html.sl-nx .nx-site-area p{margin:1px 0 0;color:#5d6584;font:400 12px/16px var(--bd-font)}
-    /* the standing line at the head of the site (the design system itself was not read): under the top bar, in the middle; the
-       first action filled, a second one outlined */
-    html.sl-nx .nx-site-line{position:fixed;z-index:6;top:calc(var(--cv-top,46px) + 12px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(780px,calc(100vw - 48px));box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:7px 7px 7px 14px;border-radius:12px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink);font:400 13px/18px var(--bd-font)}
-    html.sl-nx .nx-site-line span{min-width:0;padding:5px 0}
-    html.sl-nx .nx-site-line button{all:unset;flex:none;box-sizing:border-box;height:28px;padding:0 12px;border-radius:8px;background:var(--nx-fill);color:var(--nx-fill-ink);font:600 12px/28px var(--bd-font);white-space:nowrap;cursor:pointer}
-    html.sl-nx .nx-site-line button+button{background:none;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
+    /* the standing line at the head of the site (the design system itself was not read): in the top bar's own gap, after the
+       state, so that it lies over nothing of the board. The bar is navy in both themes: the bar's inks. The first action
+       filled, a second one outlined; its words are cut with … where the gap is short */
+    html.sl-nx .nx-site-line{position:fixed;z-index:2147483001;top:0;left:0;height:var(--cv-top,46px);box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;color:#aeb7da;font:400 13px/18px var(--bd-font);pointer-events:none}
+    html.sl-nx .nx-site-line[hidden]{display:none}
+    html.sl-nx .nx-site-line span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:auto}
+    html.sl-nx .nx-site-line button{all:unset;pointer-events:auto;flex:none;box-sizing:border-box;height:26px;padding:0 10px;border-radius:8px;background:#fff;color:#1d2a63;font:600 12px/26px var(--bd-font);white-space:nowrap;cursor:pointer}
+    html.sl-nx .nx-site-line button+button{background:none;box-shadow:inset 0 0 0 1px rgba(180,196,255,.34);color:#f2f4fb}
     html.sl-nx .nx-site-line button:hover{opacity:.9}
-    html.sl-nx .nx-site-line button:focus-visible,html.sl-nx .nx-stand button:focus-visible,html.sl-nx .nx-site-menu button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    html.sl-nx .nx-site-line button:focus-visible{outline:2px solid #6b8cff;outline-offset:2px}
+    html.sl-nx .nx-stand button:focus-visible,html.sl-nx .nx-site-menu button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
     /* a standing card: what the board cannot draw, where it would be */
     html.sl-nx .nx-stand{position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);width:340px;max-width:calc(100vw - 28px);box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:16px;border-radius:14px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink);font:400 14px/21px var(--bd-font)}
     html.sl-nx .nx-stand p{margin:0}
@@ -13322,27 +13325,28 @@ ${FD_CSS}
     nxFdLoad();
   }
   if (NEXT) nxOn('sysLoad', () => nxSiteLoad());
-  // sysModel's seam: today's nodes, with the root system:site as found. A page type is named with its pages, a frame as found
-  // wears the live state, and no other draft is a node
+  // sysModel's seam: today's nodes, with the root system:site as found. A frame as found wears the live state, and no other
+  // draft is a node. word: what a frame is, in grey words (a page type's pages, a block read from its pages alone), for the
+  // piece that draws the row above a frame; until it does, a page type's pages are said in its state's tooltip
   function nxSiteModel() {
     const K = nxSt();
     const rid = `system:${CV.system}`;
     const o = location.origin;
     const draft = !!sysDraft() && !!RP.d;
     const read = !K.eds ? 'read from this page' : K.of?.tokens ? 'from the design folder' : 'read from the site’s styles';
-    const root = { id: rid, kind: 'system', sys: true, name: K.of || !K.eds ? `Colours and type · ${read}` : 'Colours and type', plain: 'Colours and type', word: K.of || !K.eds ? read : '', parent: null, state: draft ? 'system' : 'live', tip: draft ? '' : 'As found: nothing is changed' };
+    const root = { id: rid, kind: 'system', sys: true, name: K.of || !K.eds ? `Colours and type · ${read}` : 'Colours and type', word: K.of || !K.eds ? read : '', parent: null, state: draft ? 'system' : 'live', tip: draft ? '' : 'As found: nothing is changed' };
     const out = [root];
     const found = (tip) => ({ state: 'live', tip });
     for (const t of RP.types) {
       const k = (t.pages || []).length || 1;
       const word = `${k} page${k === 1 ? '' : 's'}`;
-      const st = draft ? covState(RP.coverage?.rows.find((r) => r.type === t.name)?.cells) : found('As the site draws it');
-      out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: `${t.name} · ${word}`, plain: t.name, word, url: `${o}${t.example}`, type: t, parent: rid, ...st });
+      const st = draft ? covState(RP.coverage?.rows.find((r) => r.type === t.name)?.cells) : found(`As the site draws it · ${word}`);
+      out.push({ id: `ptype:${t.example.toLowerCase()}`, kind: 'ptype', sys: true, name: t.name, word, url: `${o}${t.example}`, type: t, parent: rid, ...st });
     }
     for (const b of RP.blocks) {
       const cells = RP.coverage ? [RP.coverage.blocks.find((c) => c.block === b.name) || { block: b.name }].map((c) => ({ ...c, measured: !!c.w || !!c.findings })) : null;
       const st = draft ? covState(cells) : found(b.design === false ? 'As the site draws it · read from its pages' : 'As the site draws it');
-      out.push({ id: `sblock:${b.name}`, kind: 'sblock', sys: true, name: cvWords(b.name), plain: cvWords(b.name), word: b.design === false ? 'read from its pages' : '', block: b.name, url: `${o}${b.where[0]}`, parent: rid, ...st });
+      out.push({ id: `sblock:${b.name}`, kind: 'sblock', sys: true, name: cvWords(b.name), word: b.design === false ? 'read from its pages' : '', block: b.name, url: `${o}${b.where[0]}`, parent: rid, ...st });
     }
     if (!draft) return out;
     Object.assign(root, covRoot());
@@ -13920,7 +13924,7 @@ ${FD_CSS}
       K.lineHtml = '';
       return;
     }
-    const html = `<span>${esc(L.words)}</span>${L.buttons.map((b) => `<button type="button" data-run="${b.run}">${esc(b.label)}</button>`).join('')}`;
+    const html = `<span title="${esc(L.words)}">${esc(L.words)}</span>${L.buttons.map((b) => `<button type="button" data-run="${b.run}">${esc(b.label)}</button>`).join('')}`;
     if (!K.lineEl || !K.lineEl.isConnected) {
       K.lineEl = document.createElement('div');
       K.lineEl.className = 'nx-site-line';
@@ -13934,9 +13938,31 @@ ${FD_CSS}
       K.lineHtml = '';
     }
     K.lineEl.dataset.key = L.key;
-    if (K.lineHtml === html) return;
-    K.lineHtml = html;
-    K.lineEl.innerHTML = html;
+    if (K.lineHtml !== html) {
+      K.lineHtml = html;
+      K.lineEl.innerHTML = html;
+    }
+    nxSiteLinePlace();
+    requestAnimationFrame(nxSiteLinePlace);
+  }
+  // the line's place: in the top bar's own gap, after the state and before what the bar holds at its right, so that nothing of
+  // the board is under it. Its words are cut with … where the gap is short (they are whole in its tooltip, and on the root's
+  // card); with no room for words at all it gives way
+  function nxSiteLinePlace() {
+    const el = nxSt().lineEl;
+    const bar = CV.bar;
+    if (!el?.isConnected || !bar) return;
+    const st = bar.querySelector('.nx-state') || bar.querySelector('.crumbs');
+    const from = (st ? st.getBoundingClientRect().right : 160) + 14;
+    let to = innerWidth - 14;
+    for (const x of bar.children) {
+      const r = x.getBoundingClientRect();
+      if (r.width && r.left >= from && !x.classList.contains('sp')) to = Math.min(to, r.left - 14);
+    }
+    const room = to - from;
+    el.hidden = room < 200;
+    el.style.left = `${from}px`;
+    el.style.maxWidth = `${Math.max(0, room)}px`;
   }
   function nxSiteLineRun(run) {
     const K = nxSt();
@@ -14508,6 +14534,7 @@ ${FD_CSS}
     return `<button type="button" class="nx-site-pick" aria-haspopup="menu" aria-expanded="${K.menu ? 'true' : 'false'}" title="As found, and the drafts of this site’s design system"><span>${esc(name)}</span>${bdSvg('down')}</button>`;
   });
   if (NEXT) nxOn('where:wire', (slot) => {
+    requestAnimationFrame(nxSiteLinePlace);
     const b = slot.querySelector('.nx-site-pick');
     if (!b) return;
     b.onclick = (e) => {
@@ -14587,6 +14614,7 @@ ${FD_CSS}
     }, true);
     window.addEventListener('resize', () => {
       if (nxSt().menu) nxSiteMenuClose();
+      nxSiteLinePlace();
     });
   }
   if (NEXT) nxOn('drawn', () => {
@@ -14605,7 +14633,7 @@ ${FD_CSS}
       up: K.up,
       eds: K.eds,
       reading: K.reading,
-      types: BD.model.filter((n) => n.kind === 'ptype').map((n) => n.name),
+      types: BD.model.filter((n) => n.kind === 'ptype').map((n) => `${n.name} · ${n.word}`),
       typesFrom: K.typesFrom,
       blocks: BD.model.filter((n) => n.kind === 'sblock').map((n) => n.block),
       more: K.more,
