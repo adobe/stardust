@@ -24084,7 +24084,7 @@ ${FD_CSS}
   // The card is kept for the tab; after a reload nothing is started again: a direction that was being made says so.
   // NX.dir: cards the cards of this tab, oldest first; run the run under way ({ card, stop, going }); entered the request that
   // last came in with no draft on the board (its draft was started for it: the first direction is made in that draft)
-  NX.dir = { cards: null, run: null, going: false, entered: null, note: {} };
+  NX.dir = { cards: null, run: null, going: false, leaving: 0, entered: null, note: {} };
   const NX_DIR_ASKS = /\b(two|three|four|2|3|4|several|a few|some|multiple|different)\s+(?:[\w-]+\s+){0,2}?(designs|directions)\b/i;
   const NX_DIR_START = 'Three designs for the whole site: ';
   const nxDirKey = () => `sl:nx-dirs:${sysSite()}`;
@@ -24104,19 +24104,20 @@ ${FD_CSS}
     for (const c of Array.isArray(kept) ? kept.slice(-6) : []) {
       if (!c || typeof c !== 'object' || !Array.isArray(c.rows) || !NX_DRAFT_ID.test(String(c.base || ''))) continue;
       const k = Number(c.k) || 0;
+      /* (kept while it ran: the page was loaded again under it) */
+      const cut = c.state === 'run';
       const rows = c.rows.slice(0, 4).map((r) => ({
         name: nxDirOne(r?.name, 40),
         line: nxDirOne(r?.line, 80),
         brief: nxDirOne(r?.brief, 600),
-        state: r?.state === 'made' || r?.state === 'failed' || r?.state === 'idle' ? r.state : r?.state === 'now' ? 'unknown' : 'idle',
+        state: r?.state === 'made' || r?.state === 'failed' || r?.state === 'idle' || r?.state === 'unknown' ? r.state : r?.state === 'now' ? 'unknown' : 'idle',
         id: NX_DRAFT_ID.test(String(r?.id || '')) ? r.id : null,
         as: nxDirOne(r?.as, 40),
-        why: nxDirOne(r?.why, 300),
+        why: r?.state === 'now' || (cut && r?.state === 'unknown') ? NX_DIR_GONE : nxDirOne(r?.why, 300),
         step: '',
       })).filter((r) => r.name && r.brief);
       if (rows.length < 2) continue;
-      const cut = c.state === 'run';
-      D.cards.push({ id: `dirs:${k}`, dirs: true, k, createdAt: nxDirOne(c.createdAt, 40) || new Date().toISOString(), text: nxDirOne(c.text, 300), say: nxDirOne(c.say, 600), base: c.base, fresh: !!c.fresh, baseV: Number(c.baseV) || 1, rows, state: c.state === 'offer' || c.state === 'away' ? c.state : 'done', stop: cut ? 'reload' : c.stop === 'person' || c.stop === 'refused' || c.stop === 'left' ? c.stop : null, why: nxDirOne(c.why, 300), secs: Number(c.secs) || 0 });
+      D.cards.push({ id: `dirs:${k}`, dirs: true, k, createdAt: nxDirOne(c.createdAt, 40) || new Date().toISOString(), text: nxDirOne(c.text, 300), say: nxDirOne(c.say, 600), base: c.base, fresh: !!c.fresh, baseV: Number(c.baseV) || 1, rows, state: c.state === 'offer' || c.state === 'away' ? c.state : 'done', stop: cut ? 'reload' : c.stop === 'person' || c.stop === 'refused' || c.stop === 'left' || c.stop === 'reload' ? c.stop : null, why: nxDirOne(c.why, 300), secs: Number(c.secs) || 0 });
     }
     return D.cards;
   }
@@ -24168,17 +24169,18 @@ ${FD_CSS}
   const nxDirCount = (k) => (NX_COUNT[k] || String(k)).toLowerCase();
   function nxDirRowHtml(r) {
     const ic = r.state === 'made' ? bdSvg('check') : r.state === 'now' ? '<i class="nx-spin" aria-hidden="true"></i>' : r.state === 'failed' || r.state === 'unknown' ? bdSvg('alert') : '';
-    const said = r.state === 'now' ? r.step || 'Being made…' : r.state === 'failed' ? `Not made: ${r.why || 'no answer'}` : r.state === 'unknown' ? 'It was being made when the page was loaded again. See whether it is among the designs.' : r.state === 'wait' ? 'Waiting' : r.state === 'made' && r.as && r.as !== r.name ? `Its design is named “${r.as}”.` : '';
+    const said = r.state === 'now' ? r.step || 'Being made…' : r.state === 'failed' ? `Not made: ${r.why || 'no answer'}` : r.state === 'unknown' ? `${r.why || 'It is not known whether it was made.'} See whether it is among the designs.` : r.state === 'wait' ? 'Waiting' : r.state === 'made' && r.as && r.as !== r.name ? `Its design is named “${r.as}”.` : '';
     return `<li class="nx-dir-row ${r.state}"><span class="nx-dir-ic">${ic}</span><span class="nx-dir-what"><b>${esc(r.name)}</b>${r.line ? `<span>${esc(r.line)}</span>` : ''}${said ? `<em>${esc(said)}</em>` : ''}</span></li>`;
   }
   // The first lines of a card that is done: what was made, and what was not, by name, with why the run ended
   function nxDirTold(c) {
     const made = c.rows.filter((r) => r.state === 'made').length;
-    const not = c.rows.filter((r) => r.state !== 'made');
-    if (!not.length) return '';
-    const names = not.map((r) => `“${r.name}”`).join(', ');
+    const names = (list) => list.map((r) => `“${r.name}”`).join(', ');
+    const not = c.rows.filter((r) => r.state !== 'made' && r.state !== 'unknown');
+    const unk = c.rows.filter((r) => r.state === 'unknown');
+    if (!not.length && !unk.length) return '';
     const how = c.stop === 'refused' ? `Stopped: ${c.why || 'Stardust refused the request.'}` : c.stop === 'person' ? 'Stopped.' : c.stop === 'left' ? 'The site was left while the designs were being made: nothing more was started.' : c.stop === 'reload' ? 'The page was loaded again while the designs were being made: nothing was started again.' : '';
-    return `${how ? `${how} ` : ''}${made} of ${c.rows.length} designs ${made === 1 ? 'was' : 'were'} made. Not made: ${names}.`;
+    return `${how ? `${how} ` : ''}${made} of ${c.rows.length} designs ${made === 1 ? 'was' : 'were'} made.${not.length ? ` Not made: ${names(not)}.` : ''}${unk.length ? ` Not known: ${names(unk)}.` : ''}`;
   }
   function nxDirOpenHtml(c) {
     const D = NX.dir;
@@ -24269,6 +24271,10 @@ ${FD_CSS}
     }
     return false;
   }
+  // the page is going (a reload, another address): the browser ends its calls, and nothing more is started. Told from the
+  // moment the browser says it is about to leave, for ten seconds (the person may stay)
+  const NX_DIR_GONE = 'It was being made when the page was loaded again.';
+  const nxDirLeaving = () => Date.now() - (NX.dir.leaving || 0) < 10000;
   // a refusal that stops the rest: the hour's requests, the day's budget
   const nxDirRefused = (r) => r?.code === 'rate' || r?.code === 'day-cap';
   // One direction made: its draft (a copy of the request's draft; the draft itself when it was started for the request),
@@ -24286,6 +24292,11 @@ ${FD_CSS}
         c.why = nxDirOne(r.error, 300);
       }
     };
+    const lost = () => {
+      row.state = 'unknown';
+      row.why = nxDirLeaving() ? NX_DIR_GONE : 'No answer came back for it.';
+      row.step = '';
+    };
     row.state = 'now';
     row.why = '';
     row.step = 'Starting its design…';
@@ -24294,8 +24305,12 @@ ${FD_CSS}
     let id = own ? c.base : null;
     if (!id) {
       const name = nxDesignsList().some((x) => x.name.replace(/\s+/g, ' ').trim().toLowerCase() === row.name.toLowerCase()) ? nxRdNext(row.name) : row.name;
-      const d = await api('design/draft/new', { name, from: c.base }).catch((e) => ({ error: String(e?.message || e) }));
+      const d = await api('design/draft/new', { name, from: c.base }).catch((e) => ({ error: String(e?.message || e), lost: true }));
       if (forwardedOut || run.dead) return;
+      if (d?.lost) {
+        lost();
+        return;
+      }
       if (!d?.draft?.id) {
         fail(d?.error || 'no answer', d);
         return;
@@ -24310,8 +24325,13 @@ ${FD_CSS}
     row.step = 'Changing its design system…';
     nxDirDraw();
     const on = { design: true };
-    let r = await api('design/draft/ask', { id, text: row.brief, on }).catch((e) => ({ error: String(e?.message || e) }));
+    let r = await api('design/draft/ask', { id, text: row.brief, on }).catch((e) => ({ error: String(e?.message || e), lost: true }));
     if (forwardedOut || run.dead) return;
+    /* (no answer came: the server may still be making it. Nothing is taken away, and a press does not make it again) */
+    if (r?.lost) {
+      lost();
+      return;
+    }
     if (!r || r.error || !r.changed) {
       fail(r?.error || (r?.say ? `Stardust changed nothing: ${r.say}` : 'Stardust changed nothing.'), r);
       /* (the copy holds nothing of the direction: it is taken away again, so no design stands under its name) */
@@ -24404,7 +24424,7 @@ ${FD_CSS}
       const own = c.fresh ? rows.filter((r) => r === c.rows[0]) : [];
       const copies = rows.filter((r) => !own.includes(r));
       const next = () => {
-        if (run.stop || forwardedOut || run.gen !== nxSt().gen) return null;
+        if (run.stop || forwardedOut || run.gen !== nxSt().gen || nxDirLeaving()) return null;
         return copies.find((r) => r.state === 'wait') || null;
       };
       const lane = async () => {
@@ -24414,13 +24434,18 @@ ${FD_CSS}
         }
       };
       await Promise.all([lane(), lane()]);
-      if (own.length && !run.stop && !forwardedOut && run.gen === nxSt().gen) await nxDirMake(run, own[0]);
+      if (own.length && !run.stop && !forwardedOut && run.gen === nxSt().gen && !nxDirLeaving()) await nxDirMake(run, own[0]);
     } finally {
       run.dead = true;
+      const going = nxDirLeaving();
+      if (going && !run.stop) run.stop = 'reload';
       if (run.gen !== nxSt().gen && !run.stop) run.stop = 'left';
       for (const r of rows) {
         if (r.state === 'wait') r.state = 'idle';
-        else if (r.state === 'now') {
+        else if (r.state === 'now' && going) {
+          r.state = 'unknown';
+          r.why = NX_DIR_GONE;
+        } else if (r.state === 'now') {
           r.state = 'failed';
           r.why = r.why || (run.gen !== nxSt().gen ? 'The site was left while it was being made.' : 'It did not end.');
         }
@@ -24593,6 +24618,14 @@ ${FD_CSS}
         } catch {}
       });
       return null;
+    });
+    // the page is going (a reload, another address): what is under way is the server's now, and this page does nothing more
+    window.addEventListener('beforeunload', () => {
+      NX.dir.leaving = Date.now();
+    });
+    window.addEventListener('pagehide', () => {
+      NX.dir.leaving = Date.now();
+      if (NX.dir.run) NX.dir.run.dead = true;
     });
     // for tests
     window.__slNext.directions = () => ({

@@ -2122,7 +2122,8 @@ card's first lines then say it, with the names: “Stopped: That is 60 requests 
 made. Not made: “Bright signal”.”; the row keeps the reason. “Make the one not made” makes what is left, on another press,
 with its cost said first. After a reload nothing is started again: the card says “The page was loaded again while the designs
 were being made: nothing was started again.”, and a direction that was being made says “It was being made when the page was
-loaded again. See whether it is among the designs.” and is not made again by a press.
+loaded again. See whether it is among the designs.” and is not made again by a press. The same holds for a call that got no
+answer (“No answer came back for it.”): the server may still be making it, so nothing is removed and nothing is made twice.
 
 **Every word of a direction is drawn as text**, and checked here as on the server: two to four, named apart, a name of 40
 characters, a line of 80, a brief of 600.
