@@ -19,7 +19,7 @@
 //      written in those stylesheets, once.
 // What was drawn is said in numbers; a request that changed nothing visible says so.
 import { parsePack } from './design-pack.mjs';
-import { askContent, askAnswerOf, SYSTEM_ASK } from './draft.mjs';
+import { askContent, askAnswerOf, SYSTEM_ASK, ASK_DIRECTIONS } from './draft.mjs';
 import { inventoryIndex, inventoryFor, overridesOf, nameProblem } from './design-inventory.mjs';
 
 const clip = (s, n) => String(s ?? '').slice(0, n);
@@ -37,13 +37,21 @@ function taken(d, inv, a, shown) { const pack = parsePack(new Map(Object.entries
 
 // A request: { say, changes, check, counts } or { error }. llm(messages) → the model's text (the caller's own call, with the instructions
 // SYSTEM_ASK); d: the draft; inv: the site's inventory ([] when its stylesheets could not be read: the request then changes the draft alone).
-export async function askDraft({ llm, d, text, inv = [] }) {
-  const index = inventoryIndex(inv); const first = { role: 'user', content: askContent(d, text, index) }; const messages = [first]; let calls = 0;
+// open: the request was made with nothing selected. The model is then told it may answer two to four directions in place of changes (a
+// new character of the whole design): { say, changes: [], directions: [{ name, line, brief }] }, nothing to write. Without open the
+// paragraph is not sent, and directions in an answer are not read. They are read after the second reading too: the instructions tell
+// the model to ask for declarations first when an idea touches the site's CSS, and a model that did so answers its directions then.
+export async function askDraft({ llm, d, text, inv = [], open = false }) {
+  const index = inventoryIndex(inv); const first = { role: 'user', content: askContent(d, text, index, open ? ASK_DIRECTIONS : '') }; const messages = [first]; let calls = 0;
   const ask = async () => { calls += 1; const raw = await llm(messages); const a = askAnswerOf(raw); if (!a.error) messages.push({ role: 'assistant', content: raw }); return a; };
   let a = await ask(); if (a.error) return a; let shown = null; let given = null;
+  // (directions and nothing to write: the answer, with no change)
+  const directions = (x) => (open && x.directions.length && !x.changes.length && !x.overrides.length ? { say: x.say, changes: [], directions: x.directions, calls, dropped: [], counts: {}, check: { targets: [], tokens: [], left: [] } } : null);
+  if (!a.needs.length && directions(a)) return directions(a);
   if (a.needs.length && inv.length) { given = inventoryFor(inv, a.needs); shown = new Set(given.entries.map((e) => e.at));
     messages.push({ role: 'user', content: given.entries.length ? `The declarations you asked for (${given.entries.length}${given.cut ? ` of ${given.total}: the literals first; ask narrower for the rest` : ''}), as file | media query | selector | property: value:\n${given.text}\n\nNow answer the whole change (say, changes, overrides by number, left).` : 'No declaration of the site matches what you asked for. Answer the change with what you have (say, changes).' });
     a = await ask(); if (a.error) return a; }
+  if (directions(a)) return directions(a);
   let t = taken(d, inv, a, shown);
   if (t.problems.length) { messages.push({ role: 'user', content: `These could not be taken:\n${[...new Set(t.problems)].slice(0, 20).map((p) => `- ${p}`).join('\n')}\nAnswer the whole change again, with these put right.` });
     const b = await ask(); if (!b.error) { a = b; t = taken(d, inv, a, shown); } }
