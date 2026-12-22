@@ -1172,6 +1172,15 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       pr.tuned = e.tuned.length > 0; if (pr.tuned && !/ · tuned$/.test(pr.note || '')) pr.note = `${pr.note || 'Change'} · tuned`; else if (!pr.tuned) pr.note = String(pr.note || '').replace(/ · tuned$/, '');
       if (pr.reach) await siteEdit(ctx, body.url, (l) => (fresh || !l.some((c) => c.proposalId === pr.id) ? [...l.filter((c) => c.proposalId !== pr.id), { proposalId: pr.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(pr.reach), ops, note: pr.note, shown: pr.shown !== false, at: now() }] : l.map((c) => (c.proposalId === pr.id ? { ...c, ops, note: pr.note } : c)))); }
     await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); }
+  // the reply in parts: the values a change set, as the page measured them before and after it was applied ("Weight 300 → 700"), kept on the
+  // answer's entry so that a reload shows the same lines. Never a new entry, no model call, nothing else of the entry touched. Only an answer
+  // of Stardust's takes them, and only for the change they were measured on (a repair gives the entry another change: lines that come late
+  // for the first one are refused). An empty list takes the lines away.
+  if (route === 'proposal/values') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
+    const e = t.entries.find((x) => x.id === body.entryId); if (!e || e.author !== 'stardust') return err('no answer of Stardust\'s with this id', 404);
+    if (!e.proposal || typeof body.proposalId !== 'string' || e.proposal.id !== body.proposalId) return err('that change is not this answer\'s', 409);
+    const v = valueLines(body.lines); if (v.error) return err(v.error, 400);
+    if (v.lines.length) e.values = v.lines; else delete e.values; await saveThreads(ctx, pid, threads); return ok({ entry: e }); }
   // the model the designer picked for Stardust (the extension's Model option): models.mjs takes it where the task allows a pick
   ctx.model = typeof body.model === 'string' ? body.model : typeof query.model === 'string' ? query.model : '';
   ctx.effort = typeof body.effort === 'string' ? body.effort : typeof query.effort === 'string' ? query.effort : '';
@@ -2029,6 +2038,12 @@ export const noteOf = (note, { refs = 0, kind = 'page' } = {}) => { const t = St
 // what was done, in a few words (the model's `did`, the card's bold first words): one line, its closing full stop gone, 60 characters at most;
 // '' when the model wrote none
 export const didOf = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().replace(/[.…]+$/, '').trim().slice(0, 60).trim() : '');
+// the values a change set, as the page measured them ("Weight\u00a0300 → 700"): plain text, 12 lines of 120 characters; a line with markup in
+// it refuses them all (the card shows these lines)
+export const valueLines = (raw) => { if (!Array.isArray(raw)) return { error: 'the lines of the change are missing' };
+  const lines = raw.filter((l) => typeof l === 'string').map((l) => l.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).filter(Boolean);
+  if (lines.some((l) => /<[a-z!/?]/i.test(l))) return { error: 'the lines of a change are plain text' };
+  return { lines: lines.slice(0, 12).map((l) => clip(l, 120)) }; };
 // OpTel answers in the thread: its tools reach this page's read and the whole site's last 30 days.
 async function* optelReply(ctx, page, body, t, threads, text, src) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
