@@ -10329,6 +10329,8 @@ ${FD_CSS}
         e.__slTook = true;
       };
       if (e.key === 'Escape') {
+        /* (a list of the ask closed by this same key, by the listener before this one: nothing more closes) */
+        if (e.defaultPrevented) return;
         if (NX.panel.menu || NX.more || NX.confirm) {
           NX.panel.menu = false;
           NX.more = null;
