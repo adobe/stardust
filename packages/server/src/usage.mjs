@@ -16,6 +16,11 @@
 
 const SKIP = new Set(['section-metadata', 'metadata', 'library-metadata']);
 const MAX_PAGES = 100;
+// the site's index kept beside its map (the new interface's "All pages": NEXT.md, step 9): every row of the query index, read on while a full
+// 500 come back, else the sitemap's paths; 5,000 at most. A row is { path, title }, the title in plain words ('' where the source gave none)
+export const MAX_INDEX = 5000;
+const NOT_PAGE = /^\/(nav|footer|fragments)\b/;
+const plainLine = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const short = (html) => html.replace(/<picture>[\s\S]*?<\/picture>/g, '<picture>…</picture>').replace(/>([^<]{60})[^<]+</g, '>$1…<').replace(/\s+/g, ' ').trim();
 
 // every block in a page's markup: its classes, and its outer markup (the div up to its matching close)
@@ -54,26 +59,37 @@ export function offPattern(usage, name, looks, { fresh = [], declared = [] } = {
   return `${name}${looks.length ? ` with ${looks.join(' ')}` : ' without a look'}: this site never writes it so${odd.length ? ` (${odd.join(', ')} is no look of it)` : ''}; it uses ${used}. Write it as read_block_examples("${name}") shows.`;
 }
 
-// the site's pages, found and read (60 at most, four at a time)
-export async function readUsage({ origin, path = '/', fetch: get = globalThis.fetch }) {
+// the site's pages, found and read (100 at most, four at a time). What comes back is the site's record (usageRecordOf) with, beside it, the
+// site's index: index ([{ path, title }]), indexFrom ('index': the query index, 'sitemap', or 'links': none was found and links were
+// followed, the index is then empty) and indexCut (true when it stopped at 5,000). progress({ read, of }): told after every four pages,
+// `of` the pages it will read when an index or a sitemap named them, null when it follows links
+export async function readUsage({ origin, path = '/', fetch: get = globalThis.fetch, progress = null }) {
   const plain = (p) => `${origin}${p === '/' ? '/index' : p.replace(/\/$/, '').replace(/\.html$/, '')}.plain.html`;
   // (an answer from somewhere else, a login page the site redirected to, is no page of the site)
   const text = async (u) => { try { const r = await get(u, { signal: AbortSignal.timeout(8000) }); if (!r.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; return r.text(); } catch { return null; } };
-  let paths = []; const templates = {};
+  const said = (read, of) => { try { progress?.({ read, of }); } catch { /* the read goes on */ } };
+  let paths = []; const templates = {}; let index = []; let indexFrom = 'links'; let indexCut = false;
   // (the query index's template column, where the site has one: a page type's first source after the design system's own, pagetypes.mjs)
-  const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { const rows = (JSON.parse(qi).data || []).filter((r) => typeof r?.path === 'string'); paths = rows.map((r) => r.path);
-    for (const r of rows) if (typeof r.template === 'string' && r.template.trim()) templates[r.path] = r.template.trim().slice(0, 60); } catch {} }
-  if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin ? u.pathname : null; } catch { return null; } }).filter(Boolean); }
+  const qi = await text(`${origin}/query-index.json?limit=500`); if (qi) { try { const data = (t) => { const d = JSON.parse(t).data; return Array.isArray(d) ? d : []; }; const first = data(qi); const rows = first.filter((r) => typeof r?.path === 'string'); paths = rows.map((r) => r.path);
+    for (const r of rows) if (typeof r.template === 'string' && r.template.trim()) templates[r.path] = r.template.trim().slice(0, 60);
+    // (the rest of the index, for its paths and titles only: read on while a full 500 come back and each brings a path not seen yet)
+    const all = [...rows]; const seenPath = new Set(paths);
+    for (let off = 500, last = first.length; last === 500 && off < MAX_INDEX; off += 500) { let more = []; try { const t = await text(`${origin}/query-index.json?limit=500&offset=${off}`); more = t ? data(t) : []; } catch { more = []; }
+      last = more.length; const fresh = more.filter((r) => typeof r?.path === 'string' && !seenPath.has(r.path)); if (!fresh.length) break; for (const r of fresh) { seenPath.add(r.path); all.push(r); } if (last === 500 && off + 500 >= MAX_INDEX) indexCut = true; }
+    index = indexRows(all.map((r) => ({ path: r.path, title: typeof r.title === 'string' ? r.title : '' }))); if (index.length) indexFrom = 'index'; } catch {} }
+  if (!paths.length) { const sm = await text(`${origin}/sitemap.xml`); if (sm) { paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => { try { const u = new URL(x[1]); return u.origin === origin ? u.pathname : null; } catch { return null; } }).filter(Boolean);
+    index = indexRows(paths.map((p) => ({ path: p, title: '' }))); if (index.length) { indexFrom = 'sitemap'; indexCut = paths.length > MAX_INDEX; } } }
   const pages = []; const seen = new Set();
-  if (paths.length) { const pick = paths.filter((p) => !/^\/(nav|footer|fragments)\b/.test(p)).slice(0, MAX_PAGES);
-    for (let i = 0; i < pick.length; i += 4) { const batch = pick.slice(i, i + 4); const got = await Promise.all(batch.map((p) => text(plain(p)))); got.forEach((h, k) => { if (h) pages.push({ path: batch[k], html: h }); }); } }
+  if (paths.length) { const pick = paths.filter((p) => !NOT_PAGE.test(p)).slice(0, MAX_PAGES);
+    for (let i = 0; i < pick.length; i += 4) { const batch = pick.slice(i, i + 4); const got = await Promise.all(batch.map((p) => text(plain(p)))); got.forEach((h, k) => { if (h) pages.push({ path: batch[k], html: h }); }); said(pages.length, pick.length); } }
   else { // follow the links: the page, its navigation and footer, then what they link to, breadth first
     const queue = [path, '/nav', '/footer'];
     while (queue.length && pages.length < MAX_PAGES) { const batch = queue.splice(0, 4).filter((p) => !seen.has(p)); batch.forEach((p) => seen.add(p)); if (!batch.length) continue;
       const got = await Promise.all(batch.map((p) => text(plain(p))));
       for (const [k, h] of got.entries()) { if (!h) continue; pages.push({ path: batch[k], html: h }); for (const m of h.matchAll(/href="([^"#?]+)"/g)) { let p; try { const u = new URL(m[1], origin); if (u.origin !== origin) continue; p = u.pathname.replace(/\.html$/, ''); } catch { continue; }
-        if (/\.[a-z0-9]{2,5}$/i.test(p) || seen.has(p) || queue.includes(p)) continue; queue.push(p); } } } }
-  return usageRecordOf(pages, templates);
+        if (/\.[a-z0-9]{2,5}$/i.test(p) || seen.has(p) || queue.includes(p)) continue; queue.push(p); } }
+      said(pages.length, null); } }
+  return { ...usageRecordOf(pages, templates), index, indexFrom, ...(indexCut ? { indexCut: true } : {}) };
 }
 // the site's record from its pages' authored markup ({ path, html }), read by the server or, for a site behind a login, by the creator's browser
 // where: the pages each block is on (30 at most, in the order read): for a canvas to draw a block that is not on the page it is opened on, and
@@ -81,6 +97,39 @@ export async function readUsage({ origin, path = '/', fetch: get = globalThis.fe
 export function usageRecordOf(pages, templates = {}) { const own = pages.filter((x) => !/^\/(nav|footer|fragments)\b/.test(x.path)); const where = {};
   for (const x of own) for (const b of new Set(blocksIn(x.html).map((y) => y.name))) { const w = where[b] ||= []; if (w.length < 30) w.push(x.path); }
   return { pages: pages.length, usage: usageOf(pages.map((x) => x.html)), content: own.map((x) => contentOf(x.path, x.html)), where, ...(Object.keys(templates).length ? { templates } : {}), at: new Date().toISOString() }; }
+
+// The index's rows, checked: a path of the site (never its navigation, footer or fragments), once each, the title in plain words; 5,000 at most
+export function indexRows(list) { const out = []; const seen = new Set();
+  for (const r of Array.isArray(list) ? list : []) { const p = typeof r === 'string' ? r : r?.path; if (typeof p !== 'string' || !PATH.test(p) || NOT_PAGE.test(p) || seen.has(p)) continue; seen.add(p);
+    out.push({ path: p, title: plainLine(typeof r === 'string' ? '' : r?.title, 200) }); if (out.length >= MAX_INDEX) break; }
+  return out; }
+// A read's two parts, as they are kept: the map (the record as it always was: the index is left out of it) and the index beside it
+// ({ rows, from, cut, at }: siteindex:<org/site>)
+export function splitIndex(rec) { const { index, indexFrom, indexCut, ...map } = rec || {}; const rows = indexRows(index);
+  return { map, index: { rows, from: rows.length && (indexFrom === 'index' || indexFrom === 'sitemap') ? indexFrom : 'links', cut: indexCut === true, at: map.at || new Date().toISOString() } }; }
+export const indexKey = (site) => `siteindex:${site}`;
+// What is known of a site's pages, from its map and its index as kept (either may be null): the rows ([{ path, title, read }]: the index's,
+// else the map's own paths when no index or sitemap gave any), and
+//   read   the pages in the map (its content: the navigation and the footer are not counted)
+//   known  the pages the index names; where there is none, the pages read
+//   from   'index' | 'sitemap' | 'map' (the map's own paths) | null (no map kept)
+//   cut    true when the index stopped at 5,000
+//   whole  true only when an index or a sitemap named the pages, it was not cut, and every page it names is in the map
+export function sitePages(rec, idx) { const content = (rec?.content || []).filter((c) => PATH.test(c?.path || '')); const read = new Map(content.map((c) => [c.path, plainLine(c.title === c.path ? '' : c.title, 200)]));
+  const listed = Array.isArray(idx?.rows) && idx.rows.length && (idx.from === 'index' || idx.from === 'sitemap') ? indexRows(idx.rows) : null;
+  const rows = (listed || content.map((c) => ({ path: c.path, title: '' }))).map((r) => ({ path: r.path, title: r.title || read.get(r.path) || '', read: read.has(r.path) }));
+  const from = listed ? idx.from : rec?.content ? 'map' : null; const cut = !!(listed && idx.cut);
+  return { rows, read: read.size, known: rows.length, from, cut, whole: !!listed && !cut && rows.every((r) => r.read) }; }
+// A search of the site's pages for the navigator's field, which narrows as it is typed: a row is found when every word typed is in its
+// title, its path or (a page read) its headings, as written or as a whole word in another form ("boot" finds "Boots"). Ordered as
+// findContent scores a page (title and path 3, headings 1), a page read before one that is not, then the index's order; `max` at most,
+// with how many were found in all
+export function findPages(rec, idx, query, { max = 30 } = {}) { const { rows } = sitePages(rec, idx); const heads = new Map((rec?.content || []).map((c) => [c?.path, [c?.title === c?.path ? '' : c?.title, ...(Array.isArray(c?.heads) ? c.heads : [])].filter((x) => typeof x === 'string' && x).join(' ')]));
+  const typed = String(query || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8); if (!typed.length) return { pages: [], total: 0 }; const q = [...new Set(words(query).map(stem))];
+  const found = rows.map((r, i) => { const h = heads.get(r.path) || ''; const hay = `${r.title} ${r.path} ${h}`.toLowerCase(); const stems = new Set(words(hay).map(stem));
+    return typed.every((w) => hay.includes(w) || words(w).map(stem).some((x) => stems.has(x))) ? { r, i, s: scoreOf(q, [[r.title, 3], [r.path.replace(/[/-]/g, ' '), 3], [h, 1]]) } : null; }).filter(Boolean)
+    .sort((a, b) => b.s - a.s || Number(b.r.read) - Number(a.r.read) || a.i - b.i);
+  return { pages: found.slice(0, max).map((x) => x.r), total: found.length }; }
 
 // A site's record as a browser sends it (BROWSER.md, "The site's map": crawled in one person's browser, kept a day for everyone on the site):
 // checked and trimmed to the shape usageRecordOf makes, every string clipped, every list capped; null when it is no record
@@ -99,14 +148,18 @@ export function usageRecordCheck(r) {
     pictures: (Array.isArray(c.pictures) ? c.pictures : []).map(imgIn).filter(Boolean).slice(0, 8) }));
   const where = {}; for (const [name, ps] of Object.entries(r.where || {}).slice(0, 200)) if (BLOCK.test(name) && Array.isArray(ps)) where[name] = ps.filter((p) => PATH.test(p || '')).slice(0, 30);
   const templates = {}; for (const [p, t] of Object.entries(r.templates && typeof r.templates === 'object' ? r.templates : {}).slice(0, MAX_PAGES * 2)) if (PATH.test(p) && typeof t === 'string' && t.trim()) templates[p] = str(t.trim(), 60);
-  return { pages: int(r.pages, MAX_PAGES * 2), usage, content, where, ...(Object.keys(templates).length ? { templates } : {}), at: new Date().toISOString(), by: 'browser' };
+  // (the site's index as the browser's read found it: kept beside the map, never in it: splitIndex)
+  const index = indexRows(r.index); const indexFrom = r.indexFrom === 'index' || r.indexFrom === 'sitemap' ? r.indexFrom : 'links';
+  return { pages: int(r.pages, MAX_PAGES * 2), usage, content, where, ...(Object.keys(templates).length ? { templates } : {}), at: new Date().toISOString(), by: 'browser',
+    ...(index.length && indexFrom !== 'links' ? { index, indexFrom, ...(r.indexCut === true ? { indexCut: true } : {}) } : {}) };
 }
 
 // the usage of a page's site, from the store when read in the last day
 export async function siteUsage(ctx, site, origin, path, { fetch: get } = {}) {
   // (a record from before where was kept is read again; one that cannot be read again, a site behind a login, stays as it was)
   const key = `blockusage2:${site}`; const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return had;
-  const fresh = await readUsage({ origin, path, ...(get ? { fetch: get } : {}) }); if (fresh.pages) { await ctx.store.put(key, fresh); return fresh; } return had?.usage ? had : fresh;
+  // (the index is kept beside the map, under a key of its own: the map's shape is as it was)
+  const { map: fresh, index } = splitIndex(await readUsage({ origin, path, ...(get ? { fetch: get } : {}) })); if (fresh.pages) { await ctx.store.put(key, fresh); await Promise.resolve(ctx.store.put(indexKey(site), index)).catch(() => {}); return fresh; } return had?.usage ? had : fresh;
 }
 
 // what the agent reads: how the site uses one block, with its examples

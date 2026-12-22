@@ -77,3 +77,41 @@ describe('a request in the project', () => {
     assert.deepEqual((await post(ctx, 'design/draft/board', { url: URL, id })).body.pageTypes.map((t) => [t.name, t.from]), [['Landing', 'context']]);
   });
 });
+
+// The site as found (the new interface, NEXT.md step 9): the page types and the blocks with no draft, from the map as kept
+describe('design/site: the site read with no draft', () => {
+  const FILES = { 'DESIGN.md': '---\nname: "Acme <b>web</b>"\n---\n# Acme\n\n## Colors\n\nInk and red.\n', 'tokens/tokens.json': JSON.stringify({ color: { $type: 'color', brand: { $value: '#c00000' } } }), 'components/teaser.json': '{"name":"teaser","title":"Teaser <i>card</i>"}' };
+  const URL = 'https://main--web--acme.aem.page/about'; const MAP = (more = {}) => ({ usage: { hero: { total: 4 }, cards: { total: 4 }, metadata: { total: 9 } }, where: WHERE, content: CONTENT, pages: 8, at: new Date().toISOString(), ...more });
+  const noFetch = async (run) => { const real = globalThis.fetch; let asked = 0; globalThis.fetch = async () => { asked += 1; return new Response('', { status: 404 }); }; try { await run(); } finally { globalThis.fetch = real; } return asked; };
+  test('page types from the map grouped by blocks, with no draft; the blocks as design/blocks lists them; what design/state says; nothing read, nothing stored', async () => {
+    const ctx = makeCtx({ seed: { 'blockusage2:acme/web': MAP() } }); await post(ctx, 'design/upload', { url: URL, files: FILES }); const first = ctx.store.puts.length;
+    let s; const asked = await noFetch(async () => { await post(ctx, 'design/site', { url: URL }); const before = ctx.store.puts.length; s = (await post(ctx, 'design/site', { url: URL })).body; assert.deepEqual(ctx.store.puts.slice(before), [], 'asked again, nothing is stored'); });
+    assert.equal(asked, 0, 'no page of the site is read for it'); assert.deepEqual(ctx.store.puts.slice(first).map((k) => k.split(':')[0]).filter((k) => k !== 'siteguard').sort(), ['design', 'designtexts'], 'the first read of a design system keeps it parsed and as written, as every read of it does: nothing else'); assert.deepEqual((await post(ctx, 'design/drafts', { url: URL })).body.drafts, [], 'and no draft was needed, or made');
+    assert.deepEqual([s.site, s.state, s.from, s.tokens, s.contracts, s.mapped, s.pageTypesFrom], ['acme/web', 'read', 'upload', 1, 1, true, 'blocks']); assert.equal(s.upload.files, 3); assert.equal(typeof s.sha, 'string');
+    assert.deepEqual(s.pageTypes.map((t) => [t.name, t.example, t.pages.length, t.blocks.join('+'), t.from]), [['Home', '/', 1, 'cards+hero', 'blocks'], ['Products pages', '/products/a', 2, 'cards+hero', 'blocks'], ['About', '/about', 1, 'columns+hero', 'blocks'], ['X', '/news/x', 1, 'cards+quote', 'blocks'], ['Y', '/news/y', 1, 'quote', 'blocks']]);
+    assert.deepEqual(s.blocks.map((x) => [x.name, x.design, x.where.length]), [['cards', false, 4], ['hero', false, 4], ['teaser', true, 0]], 'the blocks the pages use and the design system\'s, the metadata left out');
+    assert.deepEqual((await post(ctx, 'design/blocks', { url: URL })).body.blocks.map((x) => [x.name, x.design, x.where]), s.blocks.map((x) => [x.name, x.design, x.where]));
+    const st = (await post(ctx, 'design/state', { url: URL })).body; assert.deepEqual([s.state, s.from, s.sha, s.tokens, s.contracts, s.upload], [st.state, st.from, st.sha, st.tokens, st.contracts, st.upload]);
+    assert.deepEqual({ ...s.pages, at: null }, { read: 6, known: 6, from: 'map', whole: false, typed: 6, at: null, fresh: true }, 'no index was kept: the pages are the map\'s own, and the map is not called whole');
+    assert.deepEqual([s.name, s.blocks[2].title], ['Acme web', 'Teaser card'], 'what a card draws is plain text'); });
+  test('page types from the design system\'s context when it gives example pages, from the pages\' templates when the map has them', async () => {
+    const ctx = makeCtx({ seed: { 'blockusage2:acme/web': MAP({ templates: { '/news/x': 'article', '/news/y': 'article', '/products/a': 'product', '/': 'home' } }) } });
+    const t = (await post(ctx, 'design/site', { url: URL })).body; assert.deepEqual([t.state, t.pageTypesFrom, t.tokens, t.upload], ['no-source', 'template', 0, null], 'with no design system at all the site is still read');
+    assert.deepEqual(t.pageTypes.map((x) => [x.name, x.example, x.pages.length]), [['Article', '/news/x', 2], ['Product', '/products/a', 1], ['Home', '/', 1]]); assert.equal(t.pages.typed, 4, 'four of the six pages read are in a page type');
+    // (a context as real design folders write it, names and no example page, is not taken: the next source answers)
+    await post(ctx, 'design/upload', { url: URL, files: { ...FILES, 'context.json': JSON.stringify({ pageTypes: [{ name: 'Landing' }, { name: 'Article', description: 'A story' }] }) } }); assert.equal((await post(ctx, 'design/site', { url: URL })).body.pageTypesFrom, 'template');
+    await post(ctx, 'design/upload', { url: URL, files: { ...FILES, 'context.json': JSON.stringify({ pageTypes: [{ name: 'Landing', example: '/' }, { name: 'Story <script>x</script>', example: '/news/x', pages: ['/news/y'] }] }) } });
+    const c = (await post(ctx, 'design/site', { url: URL })).body; assert.equal(c.pageTypesFrom, 'context'); assert.deepEqual(c.pageTypes.map((x) => [x.name, x.example, x.pages, x.blocks, x.from]), [['Landing', '/', ['/'], ['cards', 'hero'], 'context'], ['Story x', '/news/x', ['/news/x', '/news/y'], ['cards', 'quote'], 'context']]); });
+  test('the index kept beside the map says what is known and whether the map is whole; a map older than a day is said', async () => {
+    const rows = CONTENT.map((c) => ({ path: c.path, title: '' })); const ctx = makeCtx({ seed: { 'blockusage2:acme/web': MAP(), 'siteindex:acme/web': { rows, from: 'index', cut: false, at: new Date().toISOString() } } });
+    assert.deepEqual({ ...(await post(ctx, 'design/site', { url: URL })).body.pages, at: 0 }, { read: 6, known: 6, from: 'index', whole: true, typed: 6, at: 0, fresh: true });
+    await ctx.store.put('siteindex:acme/web', { rows: [...rows, { path: '/far', title: 'Far' }], from: 'index', cut: false }); const more = (await post(ctx, 'design/site', { url: URL })).body.pages; assert.deepEqual([more.read, more.known, more.whole], [6, 7, false]);
+    await ctx.store.put('siteindex:acme/web', { rows, from: 'sitemap', cut: true }); const cut = (await post(ctx, 'design/site', { url: URL })).body.pages; assert.deepEqual([cut.whole, cut.cut, cut.from], [false, true, 'sitemap']);
+    await ctx.store.put('blockusage2:acme/web', MAP({ at: new Date(Date.now() - 2 * 86400e3).toISOString() })); const old = (await post(ctx, 'design/site', { url: URL })).body; assert.deepEqual([old.mapped, old.pages.fresh, old.pageTypes.length], [true, false, 5], 'what is kept is still given'); });
+  test('no map kept: no page types, the design system\'s blocks on no page, and the site is not read; another host is refused as design/foundation refuses it', async () => {
+    const ctx = makeCtx({}); await post(ctx, 'design/upload', { url: URL, files: FILES }); let s; const asked = await noFetch(async () => { s = (await post(ctx, 'design/site', { url: URL })).body; }); assert.equal(asked, 0);
+    assert.deepEqual([s.mapped, s.pageTypes, s.pageTypesFrom, s.blocks.map((b) => [b.name, b.where])], [false, [], 'none', [['teaser', []]]]); assert.deepEqual(s.pages, { read: 0, known: 0, from: null, whole: false, typed: 0, at: null, fresh: false });
+    const no = await post(ctx, 'design/site', { url: 'https://www.example.com/' }); assert.deepEqual([no.status, no.body.error], [400, 'A design system is read for an Edge Delivery site: this page is not on one.']);
+    assert.equal((await post(ctx, 'design/site', { url: URL, id: 'site' })).body.site, 'acme/web', 'an id is not read: this is the site as found'); });
+});
+

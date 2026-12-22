@@ -38,7 +38,7 @@ export function designBody({ draft, examples = [], site }) {
   return [`Stardust Live: the draft design system "${line(draft.name, 80)}" (version ${draft.version}), agreed in Stardust Live for ${site.org}/${site.site}.`, '',
     '- `design/`: the design system (DESIGN.md, tokens, contracts) as the draft has it.', '- `styles/` and block stylesheets: the CSS it drives, added after the site\'s own, each part marked.',
     examples.length ? `- \`design/examples/\`: the approved example of each page type: ${examples.map((e) => `${line(e.type, 60)} (${e.path})`).join(', ')}.` : '- No approved examples yet.', '',
-    'Merging this is enough for a redesign of code only. Pages whose documents must change (blocks replaced or renamed, looks or section styles they must name) are migrated with the stardust skills: the prompt is in Stardust Live (the menu\'s Design system).'].join('\n');
+    'Merging this is enough for a redesign of code only. Pages whose documents must change (blocks replaced or renamed, looks or section styles they must name) are migrated with the stardust skills: the prompt for that is in Stardust Live, with this design.'].join('\n');
 }
 // The prompt for the whole-site run, as DESIGNER.md gives it; setup: the install lines (a deployment may name its own)
 export const DEFAULT_SETUP = 'Setup, once, in Claude Code: /plugin marketplace add adobe/skills, then /plugin install stardust@adobe-skills; the skills\n  also need the impeccable skill, Node 22+ and Playwright with Chromium.';
