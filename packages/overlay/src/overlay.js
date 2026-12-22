@@ -23565,6 +23565,29 @@ ${FD_CSS}
     return true;
   }
 
+  // The ask's grey words on the view. A design selected: the ask's own ("Ask for a change to this design…"). The site as
+  // it is selected: a request goes to the chosen design; with none chosen, the first request makes a design. Grey words
+  // another piece set stand
+  function nxRdPh() {
+    const R = NX.rd;
+    const A = NX.ask;
+    const on = nxRdOn();
+    const n = on && BD.sel ? bdNode(BD.sel) : null;
+    const chosen = on && nxDesignsList().some((x) => x.chosen);
+    const want = !on || n?.kind === 'design' ? '' : !chosen ? 'Describe a design for the site…' : n?.kind === 'asis' ? 'Ask for a change to the chosen design…' : '';
+    if (A.ph && A.ph !== R.ph) {
+      R.ph = '';
+      return;
+    }
+    if (A.ph === want) {
+      R.ph = want;
+      return;
+    }
+    A.ph = want;
+    R.ph = want;
+    if (A.at === 'bar') A.el?._nx?.draw();
+  }
+
   /* ---- a design's card in the panel ---- */
   const nxRdCid = (id) => `named:${id}`;
   function nxDesignCards() {
@@ -23617,6 +23640,7 @@ ${FD_CSS}
     NX.bd.open = nxRdCid(id);
     NX.rd.selWas = id;
     render();
+    nxReveal({ id: nxRdCid(id) });
   }
   // a press in a design's card. What writes a design wants the person's own press (the click itself, trusted)
   function nxDesignPress(x, b, e) {
@@ -23845,6 +23869,8 @@ ${FD_CSS}
       const R = NX.rd;
       /* (a Delete asked once is asked again once another frame, or none, is selected) */
       if (R.sure && !R.sure.menu && BD.sel !== nxRdNode(R.sure.id)) R.sure = null;
+      /* (the ask's grey words follow the selection) */
+      if (R.on || R.ph) nxRdPh();
       if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
       const id = nxRdIdOf(BD.sel);
       const el = id ? BD.els.get(BD.sel) : null;
@@ -23974,23 +24000,8 @@ ${FD_CSS}
     });
     // every draw: the root's card of the site is not this view's; the ask's grey words say what a request is about
     nxOn('drawn', () => {
-      const R = NX.rd;
-      const A = NX.ask;
-      const on = nxRdOn();
-      NX.panel?.el?.toggleAttribute('data-nx-rd', on);
-      const sel = on ? nxDesignOf(nxRdIdOf(BD.sel) || '') : null;
-      const want = !on ? '' : sel ? 'Ask for a change to this design…' : nxDesignsList().some((x) => x.chosen) ? '' : 'Describe a design for the site…';
-      if (A.ph && A.ph !== R.ph) {
-        R.ph = '';
-        return;
-      }
-      if (A.ph === want) {
-        R.ph = want;
-        return;
-      }
-      A.ph = want;
-      R.ph = want;
-      if (A.at === 'bar') A.el?._nx?.draw();
+      NX.panel?.el?.toggleAttribute('data-nx-rd', nxRdOn());
+      nxRdPh();
     });
     // for tests: a frame of the view as it stands (drawn live and measured, or pictured), and the CSS it was given
     const nxRdFrame = (el) => {
