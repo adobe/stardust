@@ -556,7 +556,8 @@ try {
 
   await step('later 503s toast each time and keep the shown person', { kind: 'tag' }, async (x) => {
     await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill(`Try ${word}`); await input.press('Enter');
-      await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
+      await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); // (E2E_UI=next: what a request says back is said in its card, where it stays: the failure is read there)
+      if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$(NEXT ? '.nx-card.open .nx-fail' : '.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
       if (!(await x.$('.bar .ims.on').count())) fail(`the ${word} later 503 hid the person`); }
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('a later 503 raised the gate');
   });
@@ -982,7 +983,9 @@ try {
   await step('Resolve stops after an add-on keep while the gate comes', { kind: 'addon' }, async (x) => {
     await settle(x); await x.page.evaluate(() => { window.__keepPromise = new Promise((resolve) => { window.__releaseKeep = resolve; }); const s = window.__stardustLive.state, at = new Date().toISOString();
       s.comments = true; s.threads.push({ id: 't_resolve', kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries: [{ id: 'e_resolve', author: 'designer', text: 'Resolve me', at }] }); window.__forwardedKit.render(); });
-    await x.$('.card .res').click(); await waitFor(x.page, () => x.page.evaluate(() => window.__keepStarted === 1), 'the add-on keep'); await focusFail(x); await gate(x);
+    // (E2E_UI=next: Resolve is "Done with this", behind the small "more" at the head of the comment's card, in the panel)
+    if (NEXT) { await x.$('.bar .cmt').click(); await x.$('.nx-card.folded').first().click(); await x.$('.nx-card.open [data-nx="more"]').click(); await x.$('.nx-card.open .nx-menu [data-nx="done"]').click(); } else await x.$('.card .res').click();
+    await waitFor(x.page, () => x.page.evaluate(() => window.__keepStarted === 1), 'the add-on keep'); await focusFail(x); await gate(x);
     const refused = await x.page.evaluate(() => window.__localRefusals); await x.page.evaluate(() => window.__releaseKeep()); await turn(x);
     if (await x.page.evaluate(() => window.__localRefusals) !== refused) fail('Resolve called the gated API after add-on keep');
   });

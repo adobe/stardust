@@ -609,6 +609,53 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await $('.nx-ask textarea').fill('');
   });
 
+  await step('a tool that is not here answers in a card of the page; a request with no answer says so; a switch the server does not keep', async () => {
+    await line('/line-q');
+    // a request with no part that names a tool Stardust does not have (act or ask's answer, stood in for): the answer is in a card
+    // of the overlay's own, tagged with the page's name, and the panel opens since a request was sent
+    await page.route(`${API}/api/ask/route`, (r) => { const b = r.request().postDataJSON(); if (b.where !== 'page') return r.continue(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ act: { output: 'tool', tool: 'sketchpad', name: 'Sketchpad', text: b.text } }) }); });
+    try {
+      await page.mouse.move(720, 40);
+      await send('Open the page in Sketchpad');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.own === 'page' && c.open), null, { timeout: T(10) }).catch(() => { throw new Error('what the tool said is not in a card of the page'); });
+      const p = await panel();
+      const c = p.cards[0];
+      if (!p.open || p.cards.length !== 1 || c.n || c.tag !== p.title || c.requests.join('|') !== 'Open the page in Sketchpad' || c.told.join('|') !== 'Sketchpad is not part of this Stardust.' || filled(c).length || (await toasts()).length || (await marks()).length) throw new Error(`the page's card: ${JSON.stringify({ open: p.open, cards: p.cards.length, n: c.n, tag: c.tag, title: p.title, requests: c.requests, told: c.told, toasts: await toasts(), marks: await marks() })}`);
+      // its cross takes it away
+      await $('.nx-card.open [data-nx="drop"]').click();
+      await page.waitForFunction(() => window.__slNext.panel().cards.length === 0, null, { timeout: T(5) }).catch(() => { throw new Error('the cross did not close the page\'s card'); });
+    } finally {
+      await page.unroute(`${API}/api/ask/route`);
+    }
+    // a request whose answer never comes (the stream ends with nothing): the card says so, and Send again sends it
+    await page.route(`${API}/api/reply`, (r) => r.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }));
+    let tid = null;
+    try {
+      await choose(page.locator('.hero h1'));
+      await send('Make it bolder');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'failure'), null, { timeout: T(15) }).catch(() => { throw new Error('a request with no answer is not said in its card'); });
+      tid = await openId();
+      const c = await twins('no answer');
+      if (c.need[0] !== 'No answer came.' || filled(c).join('|') !== 'Send again' || !/did not go$/.test(c.tag) || c.requests.join('|') !== 'Make it bolder') throw new Error(`no answer: ${JSON.stringify({ need: c.need, buttons: c.buttons, tag: c.tag, requests: c.requests })}`);
+    } finally {
+      await page.unroute(`${API}/api/reply`);
+    }
+    await $('.nx-card.open [data-nx="again"]').click();
+    await page.waitForFunction((id) => { const s = window.__stardustLive.state; return !s.working[id] && window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change' && c.values.length > 0); }, tid, { timeout: T(60) }).catch(() => { throw new Error('Send again did not send the request that had no answer'); });
+    let c = await cardOf();
+    if (c.requests.join('|') !== 'Make it bolder') throw new Error(`after Send again the card's requests are ${JSON.stringify(c.requests)}`);
+    // Undo while the server does not keep the switch: the page follows, and the card says "Not kept: …" in one small line
+    await page.route(`${API}/api/show`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The server said <no>' }) }));
+    try {
+      await $('.nx-card.open [data-nx="undo"]').click();
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && /^Not kept: /.test(x.grey)), null, { timeout: T(10) }).catch(async () => { throw new Error(`a switch the server did not keep is not said in the card: ${JSON.stringify((await cardOf())?.grey)}`); });
+      c = await cardOf();
+      if (c.grey !== 'Not kept: The server said <no>' || c.greys !== 1 || (await toasts()).some((w) => /server said/.test(w))) throw new Error(`not kept: ${JSON.stringify({ grey: c.grey, greys: c.greys, toasts: await toasts() })}`);
+    } finally {
+      await page.unroute(`${API}/api/show`);
+    }
+  });
+
   await step('no marks on a node', async () => {
     // (part of run.mjs's step on a block's board; decision 24) a comment on a part inside a frame of a board: its card is in the
     // panel, and no tag and no number lies over a frame

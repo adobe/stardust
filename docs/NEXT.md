@@ -467,10 +467,11 @@ card. `kit.say` says a line of work, a result or a failure in a comment's card.
 `greys`, `options`, `buttons` (`{ words, filled }`), `waiting`, `question`, `need`, `said`, `told`, `menu`, `confirm`, `requests`,
 `live`, `work`, `count`, `line`, `sliders`) and `marks()` (`[{ id, tag, n, quiet, seen, edge }]`: what the parts wear).
 
-**Tests.** `test/smoke/next.d/02b-card.mjs`, 15 steps: a change and its card; Undo and Compare; the note's cap; with the panel
+**Tests.** `test/smoke/next.d/02b-card.mjs`, 16 steps: a change and its card; Undo and Compare; the note's cap; with the panel
 closed, the number on the part and the report at the part; the page as it is; Fit clear of the panel; a question in its card; a
 failure in its card; a request that waits; a finding, across a reload, and Leave it; more, the list by day and Bring back; the
-menu behind the title and the taste question; what an add-on says, a start card on the toolbar, words typed at a part; no marks
+menu behind the title and the taste question; what an add-on says, a start card on the toolbar, words typed at a part; a tool that is not here, a request with no answer and a
+switch the server does not keep; no marks
 on a node; and, with the switch off, the same words as today's toasts. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
 part: its entry with no face in the new interface and as it was with it off, and its words about a comment through `kit.say`.
 
