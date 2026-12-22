@@ -23,6 +23,8 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { startApi } from '../harness.mjs';
+
 const HERE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const { replaySnippet } = await import(pathToFileURL(path.resolve(HERE_DIR, '../../../packages/server/src/site-write.mjs')).href);
 
@@ -172,7 +174,7 @@ const TODAY = {
   },
 };
 
-export default async function savePlan({ page, browser, step, tags, before, API, API_OFF, T }) {
+export default async function savePlan({ page, browser, step, tags, before, up, API, API_OFF, T }) {
   const HERE = API.replace('127.0.0.1', 'localhost');
   const HERE_OFF = API_OFF.replace('127.0.0.1', 'localhost');
   const j = (x) => JSON.stringify(x);
@@ -570,6 +572,94 @@ export default async function savePlan({ page, browser, step, tags, before, API,
     if (got.left.length !== 1 || got.ops !== 1 || got.by?.length !== 1 || got.by[0].id !== 'pg_b' || got.by[0].line !== got.left[0]) throw new Error(`the plan: ${got.ops} op, left ${j(got.left)}, by ${j(got.by)}`);
     await page.waitForFunction((line) => { const w = window.__slNext.bar().words; return /A save would leave one thing out/.test(w) && w.includes(line); }, got.left[0], { timeout: T(5) })
       .catch(async () => { throw new Error(`the toolbar's line does not say what the save leaves out: ${j(await page.evaluate(() => window.__slNext.bar().words))}`); });
+  });
+
+  // A change made on a block's board is planned by the same code, for every block of the name. In the page: two changes on the
+  // board's block (a class on its first heading or paragraph, then an attribute found through that class), the plan, and its ops
+  // run on the block as it was found
+  const BOARD = ([at, name]) => {
+    const L = window.__stardustLive;
+    const blk = document.querySelector(at);
+    const head = blk?.querySelector('h1, h2, h3, p');
+    if (!head) return { error: `no ${name} with a heading or a paragraph on the board: ${String(blk?.outerHTML).slice(0, 200)}` };
+    const sel = `${at} ${head.localName}`;
+    const reach = { level: 'block', block: name };
+    const a = { id: 'pg_a', reach, ops: [{ op: 'attr', target: sel, set: { class: 'big' } }] };
+    const b = { id: 'pg_b', reach, ops: [{ op: 'attr', target: `${sel}.big`, set: { 'data-y': '1' } }] };
+    // (asked of the page itself, with no change on: the plan then makes no copy)
+    const plain = window.__slSitePlan({ patches: [{ id: 'pg_none', reach, ops: [{ op: 'attr', target: sel, set: { title: 'x' } }] }] });
+    const found = blk.cloneNode(true);
+    L.applyPatch(a, true);
+    L.applyPatch(b, true);
+    const out = { ui: L.ui, n: document.querySelectorAll(`${sel}.big[data-y]`).length, screen: blk.outerHTML, plain: plain.left, decorated: !!head.closest('.block, [data-block-status], [data-block]') };
+    const mo = new MutationObserver(() => {});
+    mo.observe(document.documentElement, { attributes: true, childList: true, characterData: true, subtree: true });
+    const plan = window.__slSitePlan({ patches: [a, b] });
+    out.touched = mo.takeRecords().length;
+    mo.disconnect();
+    out.left = plan.left;
+    const ops = plan.code?.[name]?.ops || [];
+    out.ops = ops.map((o) => `${o.op} ${o.target} set ${Object.entries(o.set || {}).map(([k, v]) => `${k}="${v}"`).join(' ')}`);
+    // the ops on the block as it was found, as a block's code runs an op that sets attributes: on what its selector finds in the block
+    for (const o of ops) for (const el of found.querySelectorAll(o.target)) for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v);
+    out.site = found.outerHTML;
+    L.removePatch('pg_b');
+    L.removePatch('pg_a');
+    return out;
+  };
+
+  // a block's board, opened by its address on a page whose blocks the site's code has drawn (the pages this smoke brings)
+  await run("a save's plan of two changes made on a block's board: the site's block gets what the board shows", async () => {
+    await page.goto(`${API}/blocks?sl-component=teaser`);
+    await tags(page, API);
+    await page.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(20) });
+    await page.waitForTimeout(500);
+    const got = await page.evaluate(BOARD, ['.sl-bd-node [data-block-name="teaser"]', 'teaser']);
+    if (got.error) throw new Error(got.error);
+    if (got.ui !== 'next' || !got.n || !got.decorated) throw new Error(`the two changes are on ${got.n} parts of the teaser; the block is ${got.decorated ? 'drawn by its code' : 'not drawn by its code'}`);
+    if (got.left.length || got.ops.length !== 2 || /\.big/.test(got.ops[0]) || !/\.big/.test(got.ops[1])) throw new Error(`the plan for the teaser: ${j(got.ops)}, left ${j(got.left)} (the class op names its part without the class, the op after it by the class)`);
+    if (got.touched) throw new Error(`while the plan was made the board changed ${got.touched} times`);
+    if (got.site !== got.screen) throw new Error(`run on the block as found, the plan does not give what the board showed: ${first(got.screen, got.site)}; its ops: ${j(got.ops)}`);
+  });
+
+  // The same on a block's board opened in place from the site (docs/NEXT.md, "the navigator and a block in place"): a server and
+  // a window of their own, on a page of the made-up site. There the board's block is not drawn by its code (the site has none
+  // on this machine), and a plan takes no part outside a drawn block: what is held is that the plan read from the copy says of
+  // each op what the plan read from the page says, and that the board is not touched
+  await run("a save's plan on a block's board opened in place says what the plan read from the page says, and does not touch the board", async () => {
+    const port = Number(new URL(API).port) + 13;
+    const MINE = `http://127.0.0.1:${port}`;
+    const api = await startApi({ port, env: { SL_ON: 'next' } });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      await before(ctx, { __SL_API: MINE, __SL_UI: 'next' });
+      await ctx.addInitScript((origin) => {
+        if (window === window.top) window.__SL_PAGE_URL = `${origin}${location.pathname}`;
+      }, 'https://main--shop--acme.aem.page');
+      const p = await ctx.newPage();
+      const until = (fn, arg, what) => p.waitForFunction(fn, arg, { timeout: T(30) }).catch(() => { throw new Error(what); });
+      await p.goto(`${MINE}/acme/home?sl-system`);
+      await p.addScriptTag({ url: `${MINE}/capture.js` });
+      await p.addScriptTag({ url: `${MINE}/overlay.js` });
+      await up(p);
+      await until(() => { const st = window.__slNext.site?.(); return !!st && st.up && !st.reading && st.groups.length > 0; }, null, 'the site was not drawn');
+      if (!(await p.evaluate(() => window.__slNext.nav().open))) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click({ timeout: T(8) });
+      await until(() => { const n = window.__slNext.nav?.(); return !!n && n.open && n.loaded && !n.loading; }, null, 'the navigator did not list the site');
+      await p.evaluate(() => { window.__pgMark = 1; });
+      await p.locator('.nx-nav .nx-nav-gr[data-g="blocks"] .nx-nav-it', { hasText: 'Hero' }).first().click({ timeout: T(8) });
+      await until(() => { const b = window.__slNext.block?.(); return !!b && b.up && b.id === 'hero' && !!document.querySelector('.sl-bd-node .hero'); }, null, 'the board of the hero did not come in place');
+      await p.waitForTimeout(500);
+      const inPlace = await p.evaluate(() => window.__pgMark === 1);
+      const got = await p.evaluate(BOARD, ['.sl-bd-node .hero', 'hero']);
+      if (got.error) throw new Error(got.error);
+      if (!inPlace || got.ui !== 'next' || !got.n) throw new Error(`the board came ${inPlace ? 'in place' : 'with a load'}; the two changes are on ${got.n} parts of the hero`);
+      if (got.decorated) throw new Error('the hero on this board is drawn by its code: this step is written for one that is not (hold the case of the step before here too)');
+      if (got.plain.length !== 1 || got.left.length !== 2 || got.left.some((l) => l !== got.plain[0]) || got.ops.length) throw new Error(`read from the page the plan says ${j(got.plain)} of an op on the hero; read from the copy ${j(got.left)}, ops ${j(got.ops)}`);
+      if (got.touched) throw new Error(`while the plan was made the board changed ${got.touched} times`);
+    } finally {
+      await ctx.close();
+      await api.stop();
+    }
   });
 
   // ---- 3. with the switch off the plan is today's ----
