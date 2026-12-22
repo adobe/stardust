@@ -7691,17 +7691,21 @@ ${FD_CSS}
   const nxAskReading = (refs) => refs.some((id) => S.files?.[id]?.pending);
   // the words above the toolbar leave the ask (only once the request is under way)
   function nxAskClear() { const A = NX.ask; A.typed.bar = ''; if (A.at === 'bar' && A.el) { A.el._nx.ta.value = ''; A.el._nx.grow(); A.el._nx.draw(); } }
-  const nxAskDone = () => { if (NX.ask.note?.alert) return; nxAskClear(); delete S.attach[XB.id]; nxAskTick(); };
+  // (a request under way: what was sent leaves the ask above the toolbar. Only what was sent: by then the ask may hold the next words)
+  const nxAskDone = (v = '', refs = []) => { const A = NX.ask; if (A.note?.alert) return; if (A.typed.bar.trim() === String(v).trim()) nxAskClear(); const at = S.attach[XB.id] || []; if (at.length === refs.length && at.every((id, i) => id === refs[i])) delete S.attach[XB.id]; nxAskTick(); };
   // Sent. At a part: nxAskGo. In a card: what the card's composer sends (the request, what is attached, the strip cleared). Above the
   // toolbar, in the order of the Ask bar's send: Stop during a board's run; nothing to send; (the new page's form;) else act or ask, then
   // the question (it sits over the ask, and its number or first words typed in the ask answer it), the act, a run on a page's board, or a
   // comment on the page. The words leave the ask only when the request is under way
-  async function nxAskSend() { const A = NX.ask; const el = A.el; if (!el?.isConnected || A.busy) return; const at = A.at; const x = el._nx; const ta = x.ta;
+  async function nxAskSend() { const A = NX.ask; const el = A.el; if (!el?.isConnected) return; const at = A.at; const x = el._nx; const ta = x.ta;
+    // (Stop first: a board's run is stopped whatever else the ask is waiting for)
+    if (at === 'panel' && CV.on && S.working[x.t.id] && BD.asked.has(x.t.id)) { bdStop(x.t.id); return; }
+    if (at === 'bar') { const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; } }
+    if (A.busy) return;
     if (at === 'part') return nxAskGo();
-    if (at === 'panel') { const t = x.t; if (CV.on && S.working[t.id] && BD.asked.has(t.id)) { bdStop(t.id); return; } if (S.working[t.id]) return; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; } const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
+    if (at === 'panel') { const t = x.t; if (S.working[t.id]) return; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; } const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
       const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (XR.q && v && askTyped(v)) { empty(); x.draw(); return; }
       nxAskNote(''); empty(); delete S.attach[t.id]; delete S.strip[t.id]; delete A.refused[t.id]; track('nx-ask', { at, sent: true, files: refs.length, form: null }); x.draw(); reply(t, v, refs); return; }
-    const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; }
     const v = ta.value.trim(); const refs = [...(S.attach[XB.id] || [])];
     // the new page's form: the path checked (what is wrong with it is said beside its field), no file still being read, then the new
     // page starts, with the words, the path and the files' roles
@@ -7714,28 +7718,30 @@ ${FD_CSS}
     if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
     // on a page's board: the files under "What you know" still being read are said here, in place of the run's toast
     if (CV.page && PV.know?.()?.pending) { nxAskNote('The files are still being read.'); return; }
-    nxAskNote(''); delete A.refused[XB.id]; A.ph = ''; A.busy = true; x.draw(); track('nx-ask', { at, sent: true, files: refs.length, form: null }); const where = askWhere(), selected = askSelected();
+    nxAskNote(''); delete A.refused[XB.id]; A.ph = ''; const mine = {}; A.busy = mine; x.draw(); track('nx-ask', { at, sent: true, files: refs.length, form: null }); const where = askWhere(), selected = askSelected();
     try { const decided = v ? await askRoute(v, refs, where, selected) : null; if (forwardedOut) return;
       // a new page asked for in words does not start at once: the ask comes back as the new page's form, the words and the files kept,
       // the path the words named (else under this page, from the words); the question about its path is not asked, the form shows it
       if (!CV.system && (decided?.act?.output === 'new-page' || decided?.ask?.key === 'new-page-path')) { nxAskForm({ path: decided.act?.path || '' }); return; }
       if (decided?.ask) { nxAskClear(); xrQuestion(decided.ask, (o) => nxAskAnswer(v, refs, decided.ask, o, where, selected), A.el); return; }
-      if (decided?.act && await xrAct(decided.act, { refs, where, selected })) { nxAskDone(); return; }
+      if (decided?.act && await xrAct(decided.act, { refs, where, selected })) { nxAskDone(v, refs); return; }
       // on the page's board every request makes variants of what is selected (the page, or a variant): drafts, never the page itself
-      if (CV.page) { const nd = xrAskNode(); nxAskDone(); pvRun({ text: v || 'Make a variant of this page', from: nd?.kind === 'variant' ? nd.id : null, refs }); return; }
+      if (CV.page) { const nd = xrAskNode(); nxAskDone(v, refs); pvRun({ text: v || 'Make a variant of this page', from: nd?.kind === 'variant' ? nd.id : null, refs }); return; }
       await nxAskHere(v, refs); }
-    finally { A.busy = false; nxAskTick(); } }
+    finally { if (A.busy === mine) A.busy = false; nxAskTick(); } }
   // an answer to act or ask's question: askAnswer, with the next question, if there is one, over the ask again
   async function nxAskAnswer(v, refs, q, o, where, selected) { const r = await askRoute(v, refs, where, selected, { key: q.key, id: o.id }); if (forwardedOut) return;
     if (!CV.system && (r?.act?.output === 'new-page' || r?.ask?.key === 'new-page-path')) { nxAskForm({ path: r.act?.path || '', words: v }); return; }
     if (r?.ask) { xrQuestion(r.ask, (o2) => nxAskAnswer(v, refs, r.ask, o2, where, selected), NX.ask.el); return; }
-    if (r?.act && await xrAct(r.act, { refs, where, selected })) { nxAskDone(); return; } if (CV.page) { nxAskDone(); pvRun({ text: v, refs }); } else nxAskHere(v, refs); }
+    if (r?.act && await xrAct(r.act, { refs, where, selected })) { nxAskDone('', refs); return; } if (CV.page) { nxAskDone('', refs); pvRun({ text: v, refs }); } else nxAskHere(v, refs); }
   // askHere with the failure in the ask: the request as a comment on the page (the block in view on its board). Whatever stops it
   // before it is under way, the words and the files stay in the ask, wherever it is by then (in the comment's card once the comment was
   // made, else above the toolbar), with what went wrong under them
   async function nxAskHere(v, refs, { reach = null, assumed = '' } = {}) { const A = NX.ask; const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body; let t = null, failed = '';
     try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads[S.threads.length - 1];
-      if (t) { if (A.typed.bar.trim() === v) nxAskClear(); if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach; await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
+      if (t) { if (A.typed.bar.trim() === v) nxAskClear(); if (refs.length) { S.attach[t.id] = refs; delete S.attach[XB.id]; } if (reach) S.reach[t.id] = reach;
+        /* (the request is a comment now, and its card has the ask: the ask above the toolbar does not wait for the answer) */
+        A.busy = false; nxAskTick(); await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
     catch (er) { console.warn('[stardust live] ask', er); failed = String(er?.message || er).slice(0, 160); track('nx-ask', { at: A.at, failed: failed.slice(0, 120) }); if (!t) { A.typed.bar = v; if (A.at === 'bar' && A.el) A.el._nx.ta.value = v; S.attach[XB.id] = refs; } }
     if (t && !t.entries?.some((e) => e.author !== 'stardust')) { const box = cardNodes.get(t.id)?.el.querySelector('.reply textarea'); if (box && !box.value) box.value = v; }
     nxAskSync(); if (failed) nxAskNote(`The request did not go: ${failed}.`, { alert: true }); if (failed || (t && A.at === 'panel' && A.el?._nx.ta.value)) A.el?._nx.ta.focus({ preventScroll: true }); }
