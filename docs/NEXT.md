@@ -886,8 +886,11 @@ What a person sees, beside the address:
 
 - The chip takes the toolbar's height, corners and line from the toolbar as it is drawn, and the toolbar's ground. Where the
   address would run under the toolbar its stops are cut to the room there is, with “…”. Where that room is under about 220 px,
-  and in a window under 720 px, it shows the state alone; where that has no room, the state's first words alone; where nothing has
-  room beside the toolbar, it is not drawn. It follows the toolbar while the toolbar is dragged. It is not drawn on a board, on a
+  and in a window under 720 px, it shows the state alone; where that has no room, the state's first words alone. Where nothing
+  has room beside the toolbar (the toolbar with its line of words leaves none under about 1,000 px), the chip stands above the
+  toolbar's line, at the left, 36 px high, with the state alone, or its first words alone where it would run under the ask or
+  what is docked above the toolbar; where even that has no room, or the toolbar was dragged over its place, it is not drawn.
+  It follows the toolbar while the toolbar is dragged (by its mark, the new toolbar's and today's). It is not drawn on a board, on a
   phone, in a pane whose toolbar is off, in a wall's tile, or while Stardust is closed.
 - A link to a draft or a new page that is not there any more shows a card that stands in the view: “This draft is not there any
   more.” and one button, “Step out to the board”. The button takes the word that named the draft out of the address and steps
@@ -1002,7 +1005,7 @@ the page had the cursor), `restoration`.
 
 The section “next: out and in” holds: `nxO`, `nxPartsOff`, `nxMoved`, `nxMounted`, `nxWhenMounted`; `nxPartKeep`, `nxPartBack`,
 `nxOpenPart`; `nxComing`, `nxHold`; `nxPush`, `nxOut`, `nxOutRun`, `nxOutFailed`; `nxInEl`, `nxIn`, `nxInRun`, `nxAddressIn`; `nxBoardDown` (the body of `nxBoardLeave()`; the card's piece has an `nxLeave` of its own, “Leave it” on a finding);
-`nxPop`; `nxB`; the three listeners (Enter, and a press on the selected frame); `nxBezier`, `nxStageTop`, `nxViewAt`,
+`nxPop`; `nxB` (the key B, and the toolbar's board place, which calls it); the three listeners (Enter, and a press on the selected frame); `nxBezier`, `nxStageTop`, `nxViewAt`,
 `nxFrameHeld`, `nxZoom`, `nxZoomEnd`, `nxCoverOn`, `nxCoverOff`, `nxZoomOut`, `nxZoomIn`; `nxOutAsk`, `nxOutWaits` and its part on the ask's send, `nxOutThen`, `nxOutWords`,
 `nxHandTo`, `nxNewPage`; `window.__slNext.step`. Its rules: the layer over the window and the pins' layer on a page's board in
 `NX_CSS`; the softer hiding and the bars during a move in `NX_PAGE_CSS`.
@@ -1077,7 +1080,8 @@ How a draft stands in the document (the way the spike chose, below under “out 
   comes back.
 - Versions are the page's, and a save reads what is on the page: while a draft stands the Versions menu does not open, no
   version is saved and none is opened (parts on the seams `versionsMenu`, `saveVersion`, `applyView`), each saying “Versions
-  are the page's. Step out of the draft to open or save one.”; the Versions button wears no dot there. Command-Z takes
+  are the page's. Step out of the draft to open or save one.” on the toolbar's line (`nxBarSay`); the toolbar's Versions
+  place wears no dot there and is not lit. Command-Z takes
   nothing of the page back at a draft, and the one line of undo reads nothing while a draft stands (`NX.lineBusy`), so the
   page's steps are neither dropped nor taken for switched off.
 - The page's comments are set aside (`S.threads`), so no pin, card or number of the page is drawn on the draft, and a press on a
