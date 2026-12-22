@@ -1954,7 +1954,7 @@ The section "next: the navigator and a block in place" holds: `NX.nav` (through 
 `nxNavGroups`, `nxNavHeadHtml`, `nxNavListHtml`, `nxNavPageRow`, `nxNavDraw`; `nxNavClick`, `nxNavSite`, `nxNavGroup`,
 `nxNavType`, `nxNavPage`; `nxBlockHref`, `nxBlockUp`, `nxBlockDown`, `nxBlockAway`, `nxBlockLanded`, `nxBlockLeave`,
 `nxBlockMount`, `nxBlockOpen`, `nxBlockSend`, `nxBlockHanded`, `nxBlockLink`, `nxOpenTip`; `nxBlockReach`, `nxBlockLives`,
-`nxBlockSay`, `nxBlockAgain`, `nxBlockCardDraw`; `nxDetails`, `nxDetailsHtml`, `nxDetailsSync`, `nxDetailsClick`; `nxToSite`,
+`nxBlockSay`, `nxBlockAgain`, `nxBlockCardDraw`; `nxBlockDetails` (the page's `nxDetails`: that name is saving's), `nxDetailsHtml`, `nxDetailsSync`, `nxDetailsClick`; `nxToSite`,
 `nxToSiteAsk`, `nxToSiteGo`; `nxNavWords`. Its rules: the block's card and Details in `NX_CSS`; the navigator in `NX_PAGE_CSS`,
 with step 0's properties, so the light theme follows.
 

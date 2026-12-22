@@ -22,7 +22,7 @@ import { startApi } from '../harness.mjs';
 const ACME_SITE = 'https://main--shop--acme.aem.page';
 
 export default async function navigator({ browser, step, before, watch, up, OUT, API, T }) {
-  const port = Number(new URL(API).port) + 10;
+  const port = Number(new URL(API).port) + 11;
   const MINE = `http://127.0.0.1:${port}`;
   const api = await startApi({ port, env: { SL_ON: 'next' } });
   const made = [];

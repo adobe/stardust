@@ -8360,29 +8360,29 @@ ${FD_CSS}
     /* Details: a face of the panel on a block's board. The list, the list by day and its clock give way; the block's
        properties scroll in their place: where it reaches, where it lives, then what the Properties panel held */
     :host([data-ui="next"]) .nx-panel.nx-dt .nx-panel-list,:host([data-ui="next"]) .nx-panel.nx-dt .nx-panel-days,:host([data-ui="next"]) .nx-panel.nx-dt .nx-panel-none,:host([data-ui="next"]) .nx-panel.nx-dt .nx-panel-tools{display:none}
-    :host([data-ui="next"]) .nx-details{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 0 12px;font-size:13px;line-height:19px}
-    :host([data-ui="next"]) .nx-details .hd{padding:10px 15px 0}
-    :host([data-ui="next"]) .nx-details .hd b{display:block;font-size:16px;line-height:21px;font-weight:700}
-    :host([data-ui="next"]) .nx-details .hd code{display:block;margin-top:2px;color:var(--nx-ink-2);font:400 12px/16px ui-monospace,SFMono-Regular,Menlo,monospace}
-    :host([data-ui="next"]) .nx-details p{margin:0 15px}
-    :host([data-ui="next"]) .nx-details p.meta{margin:6px 15px 10px;color:var(--nx-ink-2);font-size:12px;line-height:17px}
-    :host([data-ui="next"]) .nx-details p.muted{margin:4px 15px 0;color:var(--nx-ink-2);font-size:12px;line-height:17px}
-    :host([data-ui="next"]) .nx-details section{padding:10px 0;border-top:1px solid var(--nx-line)}
-    :host([data-ui="next"]) .nx-details h4{all:unset;display:block;margin:0 15px 6px;color:var(--nx-ink-2);font-size:12px;line-height:17px}
-    :host([data-ui="next"]) .nx-details h4 span{font-variant-numeric:tabular-nums}
-    :host([data-ui="next"]) .nx-details .row{all:unset;box-sizing:border-box;display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;padding:6px 15px;cursor:pointer;font-size:13px;line-height:18px}
-    :host([data-ui="next"]) .nx-details button.row:hover{background:var(--nx-hover)}
-    :host([data-ui="next"]) .nx-details .row.on{background:var(--nx-signal-soft);box-shadow:inset 2px 0 0 var(--nx-signal-edge);font-weight:600}
-    :host([data-ui="next"]) .nx-details .row.off{color:var(--nx-ink-2);cursor:default}
-    :host([data-ui="next"]) .nx-details .row.plain{cursor:default}
-    :host([data-ui="next"]) .nx-details .row span{flex:none;max-width:45%}
-    :host([data-ui="next"]) .nx-details .row small{min-width:0;color:var(--nx-ink-2);font:400 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    :host([data-ui="next"]) .nx-details .row small.prose{font-family:inherit;font-size:12px;line-height:17px;white-space:normal;overflow-wrap:anywhere}
-    :host([data-ui="next"]) .nx-details .nx-dt-reach p:first-of-type{font-weight:600}
-    :host([data-ui="next"]) .nx-details .nx-dt-lives .row{align-items:flex-start;justify-content:flex-start}
-    :host([data-ui="next"]) .nx-details .nx-dt-lives .row span{width:60px;color:var(--nx-ink-2);font-size:12px}
-    :host([data-ui="next"]) .nx-details .nx-dt-lives .row small{flex:1;color:var(--nx-ink)}
-    :host([data-ui="next"]) .nx-details .nx-btn{margin:8px 15px 0;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-block-details{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 0 12px;font-size:13px;line-height:19px}
+    :host([data-ui="next"]) .nx-block-details .hd{padding:10px 15px 0}
+    :host([data-ui="next"]) .nx-block-details .hd b{display:block;font-size:16px;line-height:21px;font-weight:700}
+    :host([data-ui="next"]) .nx-block-details .hd code{display:block;margin-top:2px;color:var(--nx-ink-2);font:400 12px/16px ui-monospace,SFMono-Regular,Menlo,monospace}
+    :host([data-ui="next"]) .nx-block-details p{margin:0 15px}
+    :host([data-ui="next"]) .nx-block-details p.meta{margin:6px 15px 10px;color:var(--nx-ink-2);font-size:12px;line-height:17px}
+    :host([data-ui="next"]) .nx-block-details p.muted{margin:4px 15px 0;color:var(--nx-ink-2);font-size:12px;line-height:17px}
+    :host([data-ui="next"]) .nx-block-details section{padding:10px 0;border-top:1px solid var(--nx-line)}
+    :host([data-ui="next"]) .nx-block-details h4{all:unset;display:block;margin:0 15px 6px;color:var(--nx-ink-2);font-size:12px;line-height:17px}
+    :host([data-ui="next"]) .nx-block-details h4 span{font-variant-numeric:tabular-nums}
+    :host([data-ui="next"]) .nx-block-details .row{all:unset;box-sizing:border-box;display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;padding:6px 15px;cursor:pointer;font-size:13px;line-height:18px}
+    :host([data-ui="next"]) .nx-block-details button.row:hover{background:var(--nx-hover)}
+    :host([data-ui="next"]) .nx-block-details .row.on{background:var(--nx-signal-soft);box-shadow:inset 2px 0 0 var(--nx-signal-edge);font-weight:600}
+    :host([data-ui="next"]) .nx-block-details .row.off{color:var(--nx-ink-2);cursor:default}
+    :host([data-ui="next"]) .nx-block-details .row.plain{cursor:default}
+    :host([data-ui="next"]) .nx-block-details .row span{flex:none;max-width:45%}
+    :host([data-ui="next"]) .nx-block-details .row small{min-width:0;color:var(--nx-ink-2);font:400 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    :host([data-ui="next"]) .nx-block-details .row small.prose{font-family:inherit;font-size:12px;line-height:17px;white-space:normal;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-block-details .nx-dt-reach p:first-of-type{font-weight:600}
+    :host([data-ui="next"]) .nx-block-details .nx-dt-lives .row{align-items:flex-start;justify-content:flex-start}
+    :host([data-ui="next"]) .nx-block-details .nx-dt-lives .row span{width:60px;color:var(--nx-ink-2);font-size:12px}
+    :host([data-ui="next"]) .nx-block-details .nx-dt-lives .row small{flex:1;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-block-details .nx-btn{margin:8px 15px 0;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
 
     /* next: the site's signals */
 
@@ -21943,7 +21943,7 @@ ${FD_CSS}
       pt.setAttribute('aria-expanded', String(lit));
       pt.dataset.tip = 'Details';
       pt.dataset.key = `${CV_MAC ? '⌘' : 'Ctrl'}.`;
-      pt.onclick = () => nxDetails();
+      pt.onclick = () => nxBlockDetails();
     }
     /* (the head says what is on screen of the site: it follows the top bar) */
     nxNavHead();
@@ -22787,7 +22787,7 @@ ${FD_CSS}
   if (NEXT) window.addEventListener('keydown', (e) => {
     if (!nxOnBlock() || CV.data || !(e.metaKey || e.ctrlKey) || e.key !== '.' || forwardedOut) return;
     e.preventDefault();
-    nxDetails();
+    nxBlockDetails();
   }, true);
   // the site's name in a block's board's address: out to the site, in place (a modified press is the browser's)
   if (NEXT) document.addEventListener('click', (e) => {
@@ -22983,7 +22983,7 @@ ${FD_CSS}
         const b = e.target.closest?.('[data-bc]');
         if (!b) return;
         e.stopPropagation();
-        if (b.dataset.bc === 'details') nxDetails(true);
+        if (b.dataset.bc === 'details') nxBlockDetails(true);
         else nxBlockAgain();
       });
       Q.list.before(N.card);
@@ -22999,7 +22999,7 @@ ${FD_CSS}
   // Details opened or shut (the top bar's button, Command-., the block's card). It is a face of the panel: the panel's title
   // is the block, its subtitle "Details"; where the block reaches, where it lives, then today's Properties. Opened while the
   // panel was shut, it shuts the panel again when it goes. A card that opens meanwhile takes the panel back
-  function nxDetails(on) {
+  function nxBlockDetails(on) {
     const N = nxNv();
     const Q = NX.panel;
     if (!nxOnBlock() || CV.data || forwardedOut) return false;
@@ -23041,7 +23041,7 @@ ${FD_CSS}
       N.details = false;
       N.detailsOpened = false;
     }
-    let box = Q.el.querySelector(':scope > .nx-details');
+    let box = Q.el.querySelector(':scope > .nx-block-details');
     const sub = Q.el.querySelector('.nx-panel-sub');
     if (!N.details) {
       clearTimeout(N.detailsT);
@@ -23055,7 +23055,7 @@ ${FD_CSS}
     }
     if (!box) {
       box = document.createElement('div');
-      box.className = 'nx-details';
+      box.className = 'nx-block-details';
       box.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
       box.addEventListener('click', nxDetailsClick);
       Q.foot.before(box);
@@ -23257,7 +23257,7 @@ ${FD_CSS}
   // The seam 'move:view' of just ask, for the view "site": the site as found, in place, from full size, a page's board or a
   // block's board. A move only shows: it goes to the site as found whatever draft this browser last had open (nothing the
   // screen did not show is opened), starts no draft and sends nothing. It answers { ok, says }, or the promise of it once the
-  // board is up; it refuses in words where the site would be a load (a draft at full size, a prepared component page) or
+  // site has been read; it refuses in words where the site would be a load (a draft at full size, a prepared component page) or
   // cannot be entered just now. On a host that is not Edge Delivery the site is still shown: it is drawn from the open page
   // and says so on its own line
   if (NEXT) nxOn('move:view', (view) => {
@@ -23269,11 +23269,9 @@ ${FD_CSS}
     if (!CV.on && nxDraftOn()) return { ok: false, says: 'From a draft the site is reached from the board: step out first.' };
     if (CV.on && !CV.page && (CV.data || !nxBlockUp())) return CV.data ? { ok: false, says: 'From this board the site is a load, which a move never makes.' } : no;
     if (!document.querySelector('main')) return no;
-    const gen = K.gen;
-    const p = nxSiteMount(null, {});
-    /* (the mount did not begin: a draft is being made on the board, or a move is under way) */
-    if (K.gen === gen || !K.coming) return p.then((ok) => (ok && CV.on && CV.system ? { ok: true, says: 'Showed the site' } : no));
-    return K.coming.then(() => ({ ok: true, says: 'Showed the site' }));
+    /* (answered once the site has been read, so that the move's line is said over what the site says of itself; false when
+       the mount did not begin: a draft is being made on the board, or a move is under way) */
+    return nxSiteMount(null, {}).then((ok) => (ok && CV.on && CV.system && K.up ? { ok: true, says: 'Showed the site' } : no));
   });
 
   /* ---- for tests ---- */
@@ -23303,7 +23301,7 @@ ${FD_CSS}
   if (NEXT) window.__slNext.block = () => {
     const N = nxNv();
     if (!nxOnBlock()) return null;
-    const box = NX.panel.el?.querySelector(':scope > .nx-details');
+    const box = NX.panel.el?.querySelector(':scope > .nx-block-details');
     return {
       id: CV.id,
       up: nxBlockUp(),
