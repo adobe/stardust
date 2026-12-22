@@ -267,9 +267,28 @@ const tnColorOk = (v) => typeof v === 'string' && v.length <= 60 && /^[#\w(),.%\
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 // where the hand last moved a tuner (the new interface: a handle, words or a drop are the page; the card's rows are the card): kept only as one of the two words
 const tnBy = (x) => (x.by === 'page' || x.by === 'card' ? { by: x.by } : {});
+// A keyword as a tuner (kind 'choice': TUNERS.md, "More to tune", the new interface): the properties the retired Edit panel set by a
+// keyword, each with the values it offered and the other names CSS has for them; a preset shadow is one of four; a font is a list of
+// family names. A choice is a tuner's shape with unit '' and no range. Nothing else is a choice: a raw value (grid columns, a custom
+// shadow, a picture) is asked in words.
+export const TN_SHADOWS = ['none', 'rgba(0, 0, 0, 0.08) 0px 1px 2px 0px', 'rgba(0, 0, 0, 0.12) 0px 8px 24px 0px', 'rgba(0, 0, 0, 0.18) 0px 24px 64px 0px'];
+export const TN_CHOICES = { display: ['block', 'flex', 'grid', 'inline-flex', 'inline-block', 'inline', 'none'], 'flex-direction': ['row', 'column', 'row-reverse', 'column-reverse'], 'flex-wrap': ['nowrap', 'wrap'],
+  'align-items': ['flex-start', 'center', 'flex-end', 'stretch', 'start', 'end', 'normal'], 'justify-content': ['flex-start', 'center', 'flex-end', 'space-between', 'start', 'end', 'normal'],
+  'text-align': ['left', 'center', 'right', 'justify', 'start', 'end'], 'text-transform': ['none', 'uppercase', 'lowercase', 'capitalize'], 'text-decoration-line': ['none', 'underline', 'line-through'],
+  'border-style': ['none', 'solid', 'dashed', 'dotted', 'double'], 'box-shadow': TN_SHADOWS, 'font-family': null };
+// a list of family names: each quoted, or plain words; nothing that could end the declaration
+const tnFamilies = (v) => typeof v === 'string' && v.length <= 200 && v.split(',').every((f) => /^\s*("[\w .-]{1,60}"|'[\w .-]{1,60}'|[A-Za-z][\w -]{0,60})\s*$/.test(f));
+const tnChoiceOk = (property, v) => (property === 'font-family' ? tnFamilies(v) : typeof v === 'string' && TN_CHOICES[property].includes(v));
+// (where it started is the page's own value, which may be a keyword the list does not offer: kept when it is one plain keyword, a
+// shadow or a family list as a browser writes it; else left out)
+const tnChoiceFrom = (property, v) => (typeof v !== 'string' ? null : tnChoiceOk(property, v) ? v : property === 'box-shadow' ? (v.length <= 200 && /^[\w(),.%\s/-]+$/.test(v) ? v : null) : /^[a-z][a-z-]{0,30}$/.test(v) ? v : null);
 // a tuner list as kept (the model's, or the overlay's with values): shape, property, unit, range checked; at most n
 export function tunerList(raw, n = 6, dropped = [], okHtml = null) { if (!Array.isArray(raw)) return []; const out = []; const seen = new Set();
   for (const x of raw) { if (!x || typeof x !== 'object') continue; const property = String(x.property || '').trim().toLowerCase(); const selector = String(x.selector || '').trim(); if (selector.length > 600) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; } // a selector cut short would match nothing: dropped whole
+    // (a choice: its property on the list, its value one of that property's, else dropped and named; a choice not set yet has no value)
+    if (x.kind === 'choice') { if (!(property in TN_CHOICES) || !selector || /[{};]/.test(selector) || (x.value != null && !tnChoiceOk(property, x.value))) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
+      const key = `${selector}|${property}`; if (seen.has(key)) continue; seen.add(key);
+      out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, kind: 'choice', unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : x.value, from: tnChoiceFrom(property, x.from), ...(x.off ? { off: true } : {}), ...tnBy(x) }); if (out.length >= n) break; continue; }
     if ((x.kind === 'text' || x.kind === 'image') && selector && !/[{};]/.test(selector)) { const key = `${selector}|${x.kind}`; if (seen.has(key)) continue; if (okHtml && [x.value, x.from].some((v) => typeof v === 'string' && !(x.kind === 'text' ? okHtml(v) : !/[<>"`\\\u0000-\u001f]/.test(v)))) { dropped.push(String(x.label || x.kind).slice(0, 40)); continue; } seen.add(key); out.push({ label: String(x.label || (x.kind === 'text' ? 'Words' : 'Image')).slice(0, 40), selector, property: x.kind === 'text' ? 'words' : 'image', kind: x.kind, unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: typeof x.value === 'string' ? x.value.slice(0, x.kind === 'text' ? 6000 : 400) : null, from: typeof x.from === 'string' ? x.from.slice(0, x.kind === 'text' ? 6000 : 400) : null, ...tnBy(x) }); if (out.length >= n) break; continue; } if (!(TN_PROP.test(property) || TN_COLOR.test(property) || TN_TIME.test(property)) || !selector || /[{};]/.test(selector)) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
     const key = `${selector}|${property}`; if (seen.has(key)) continue; seen.add(key);
     const unitless = /^(scale|line-height|opacity|font-weight|flex-grow|z-index|column-count|order)$/.test(property); const time = TN_TIME.test(property); const unit = unitless ? '' : time ? (x.unit === 'ms' ? 'ms' : 's') : /^object-position-/.test(property) ? '%' : /^translate-/.test(property) ? 'px' : ['px', '%', 'rem', 'em'].includes(x.unit) ? x.unit : 'px';

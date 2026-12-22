@@ -63,6 +63,13 @@ describe('proposal/tune', () => {
     const a = seeded(), b = seeded(); const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'updatedAt' ? undefined : v)));
     const ra = await post(a, 'proposal/tune', tuneBody()); const rb = await post(b, 'proposal/tune', tuneBody({ learn: true })); assert.equal(rb.status, 200);
     assert.deepEqual(strip(rb.body), strip(ra.body)); assert.deepEqual(strip(await stored(b)), strip(await stored(a))); assert.ok(!('learn' in star(await stored(b)))); });
+  // a keyword as a tuner (kind choice, the new interface's "More to tune"): kept as any tuner is, and what the hand chose teaches taste
+  test('a choice is kept with the set; a value off its list is dropped, the rest of the set kept; with learn its change is a signal where one reads it', async () => {
+    const CASE = { kind: 'choice', label: 'Case', selector: '.ev-hero h1', property: 'text-transform', value: 'uppercase', from: 'none', by: 'card' }; const SHADOW = { kind: 'choice', label: 'Shadow', selector: '.ev-hero', property: 'box-shadow', value: 'none', from: 'rgba(0, 0, 0, 0.12) 0px 8px 24px 0px' };
+    const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ ...TUNERS()[0], value: 80, from: 64 }, CASE, SHADOW, { kind: 'choice', label: 'Display', selector: '.ev-hero', property: 'display', value: 'contents' }, { kind: 'choice', label: 'Align', selector: '.ev-hero h1', property: 'text-align', value: 'center', from: 'start' }], learn: true }));
+    assert.equal(r.status, 200); const e = star(await stored(ctx)); assert.deepEqual(e.tuners.map((t) => [t.property, t.kind || '', t.value]), [['font-size', '', 80], ['text-transform', 'choice', 'uppercase'], ['box-shadow', 'choice', 'none'], ['text-align', 'choice', 'center']]);
+    assert.deepEqual(e.tuners[1], { label: 'Case', selector: '.ev-hero h1', property: 'text-transform', kind: 'choice', unit: '', min: 0, max: 0, step: 0, why: '', value: 'uppercase', from: 'none', by: 'card' });
+    const { signals } = await ctx.store.get((await ctx.store.list('taste:'))[0]); assert.deepEqual(signals.map((x) => x.trait).sort(), ['case:upper', 'shadows:off', 'type:larger'], 'uppercase and a shadow taken off are read; an alignment teaches nothing today'); });
   test('tuned lines: 12 at most, 120 characters each', async () => {
     const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuned: Array.from({ length: 20 }, () => 'x'.repeat(300)) })); const e = star(await stored(ctx)); assert.equal(e.tuned.length, 12); assert.equal(e.tuned[0].length, 120); });
 
