@@ -2009,6 +2009,14 @@ closed table of seven moves. On a board and with the switch off none of this run
 | `reply`, in the body of the stream | `...(NEXT ? { moves: true } : {})`: the overlay says it runs moves |
 | `reply`, at a result, after `tnAdopt` | `if (NEXT && ev.entry.move) nxMove(ev.entry.move, { thread: t, entry: ev.entry });` |
 
+**Quoted words** (the server: `intake.mjs` `outside`). A request of the new interface is read outside its quoted words: what is
+quoted is what the person points at (a heading's own words, a label, content for the page), never what is asked. So "Make
+“Explore our product range” bolder" is a change to that heading, not a wish to explore. `ask/route` reads a request so when its
+body says `outsideQuotes: true`, or carries `page` as an object: either one. `define/actions`, `define/split` and `define/do`
+read an action's words so when their body says `outsideQuotes: true`. With neither mark the request is today's interface's, read
+whole and answered as before. The overlay does not send `outsideQuotes` yet: until it does, only a request at full size with
+nothing selected (the one that carries the page) is read so; one from a board or with a selection is read as today's.
+
 **Other pieces' sections, changed in place** (each one line, all reached with the switch on only):
 
 - The one ask: `nxAskSend` and `nxAskAnswer`, right after act or ask answered: `if (nxRouted(decided, { text: v, refs })) return;`
@@ -2630,8 +2638,9 @@ it", with a line in the card ("Undo also takes off what was made after it: other
 whose change is off names what was made since ("Redo takes off what was made since: …") (`nxSysMoves`). It is named after it on
 the toolbar's line ("Taken back: brand #ffffff → #eeeeee, and 1 made after it: other #123456 → #abcdef"). A press that would
 take other changes with it runs only from the card that named them, as it stands: Command-Z, and a card drawn before the draft
-moved, stop and say so. The server takes no base with `design/draft/restore`: between the read and the restore another
-person's change can still slip in, and is then off the draft with its card saying so.
+moved, stop and say so. The server takes a base with `design/draft/restore` (`base`, the version the caller saw: when the
+draft is at another, 409 with `{ error, version }` and nothing written). The overlay does not send it yet: until it does,
+between the read and the restore another person's change can still slip in, and is then off the draft with its card saying so.
 
 **The state after the address** (`nxSysState`, a part on `where`): "Draft of the system · 2 changes · 1 to look at" (the changes
 the draft holds; what the coverage found, in today's words). `nxCovLines(c)` gives the coverage as one line and a list, for the
