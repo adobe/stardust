@@ -2,7 +2,8 @@
 
 `../next.mjs` runs its own twelve steps, then every file of this folder in name order. A piece adds a file here and never edits `next.mjs`.
 
-- The name is `NN-<piece>.mjs`: the step's number, then the piece (`02-card.mjs`, `05-where.mjs`). Two digits first, or it is not loaded.
+- The name is `NN-<piece>.mjs`: the step's number, then the piece (`05-where.mjs`); a pull request with a letter keeps it
+  (`02b-card.mjs`). Two digits first, then at most one letter, or it is not loaded.
 - The file exports one function as its default. It is given one object and calls `step(label, fn)` for each of its steps:
   `export default async function card({ page, $, step, open, API, T }) { await step('the panel opens', async () => { … }); }`
 - What it is given: `page`, `ctx`, `browser`, `$` (a selector inside the overlay), `step`, `problems`, `API`, `API_OFF`, `API_OUT`, `OUT`, `T`;

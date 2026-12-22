@@ -54,12 +54,13 @@ export function stepper({ page, problems, steps, out }) { let n = 0;
     finally { await page.screenshot({ path: path.join(out, `${String(++n).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`) }).catch(() => {}); } };
 }
 
-// The steps each piece of the new interface brings: the files of a folder named NN-<piece>.mjs, in name order, each exporting one
+// The steps each piece of the new interface brings: the files of a folder named NN-<piece>.mjs (or NNx-<piece>.mjs: a step's pull
+// request with a letter, 02b-card.mjs), in name order, each exporting one
 // function (its default) that is given what a step needs. `only` (NEXT_ONLY) keeps the files whose name holds one of its words, comma
 // separated. A file is loaded when its turn comes, so one that does not load fails as its own step and the others still run
 export async function pieces(dir, only = '') {
   const want = String(only || '').split(',').map((x) => x.trim()).filter(Boolean);
-  const names = (await readdir(dir).catch(() => [])).filter((f) => /^\d\d-.+\.mjs$/.test(f)).sort();
+  const names = (await readdir(dir).catch(() => [])).filter((f) => /^\d\d[a-z]?-.+\.mjs$/.test(f)).sort();
   const mine = names.filter((f) => !want.length || want.some((w) => f.includes(w)));
   return mine.map((f) => ({
     name: f.replace(/\.mjs$/, ''),
