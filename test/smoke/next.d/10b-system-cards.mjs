@@ -409,6 +409,45 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       clean(problems, 'problems');
     });
 
+    await step('a read of what was said that fails or is slow says so, with "Try again": never "Made before answers were kept."', async () => {
+      const t2 = await tab();
+      let calls = 0;
+      await t2.p.route(`${MINE}/api/design/draft/says`, (rt) => {
+        calls += 1;
+        return rt.fulfill({ status: 503, contentType: 'application/json', body: j({ error: 'away' }) });
+      });
+      await board(t2.p, id);
+      await until(t2.p, () => window.__slNext.system().read === 'failed' && window.__slNext.system().cards.length > 0, null, 'the failed read is not known');
+      // (it is tried again by itself)
+      for (let i = 0; i < 30 && calls < 2; i += 1) await t2.p.waitForTimeout(250);
+      let s = await sys(t2.p);
+      await openCard(t2.p, 3);
+      const texts = (await sys(t2.p)).cards.map((x) => x.text);
+      const c3 = (await panel(t2.p)).cards.find((x) => x.open);
+      if (texts.some((x) => /Made before answers were kept|Its answer was not kept/.test(x)) || !/What was said could not be read\./.test(texts.join(' ')) || s.steps !== 0 || c3.requests.length || !c3.buttons.some((b) => b.words === 'Try again') || calls < 2) throw new Error(`a read that failed: ${j({ texts, steps: s.steps, c3, calls })}`);
+      await shot(t2.p, '9-read-failed');
+      await t2.p.unroute(`${MINE}/api/design/draft/says`);
+      await host(t2.p)('.nx-card.nx-sys.open [data-nx-sys="read"]').click();
+      await until(t2.p, () => window.__slNext.system().read === 'ok' && window.__slNext.system().cards[1].kind === 'request', null, '"Try again" did not read what was said');
+      s = await sys(t2.p);
+      if (j(s.cards[1].values) !== j(['brand #ffffff → #c8102e']) || s.cards[0].kind !== 'hand' || s.steps < 1) throw new Error(`after "Try again": ${j(s.cards.slice(0, 2))}`);
+      // a slow read: the cards say that it is being read, and none is a step of the line yet
+      await t2.p.route(`${MINE}/api/design/draft/says`, async (rt) => {
+        await new Promise((ok) => setTimeout(ok, 8000));
+        return rt.continue({ postData: JSON.stringify({ ...JSON.parse(rt.request().postData() || '{}'), url: EDS }) }).catch(() => {});
+      });
+      await board(t2.p, id);
+      s = await sys(t2.p);
+      if (s.read !== 'wait' || s.steps !== 0 || !s.cards.length) throw new Error(`while the read is under way: ${j({ read: s.read, steps: s.steps, cards: s.cards.length })}`);
+      await openCard(t2.p, 3);
+      const slow = (await sys(t2.p)).cards.map((x) => x.text).join(' ');
+      if ((await sys(t2.p)).read === 'wait' && (!/What was said is being read…/.test(slow) || /Made before answers were kept/.test(slow))) throw new Error(`a slow read: ${slow}`);
+      await until(t2.p, () => window.__slNext.system().read === 'ok' && window.__slNext.system().cards[1].kind === 'request', null, 'the slow read never came');
+      await t2.p.unroute(`${MINE}/api/design/draft/says`);
+      t2.problems.splice(0, t2.problems.length, ...t2.problems.filter((x) => !/API 503 on design\/draft\/says/.test(x)));
+      clean(t2.problems, 'problems');
+    });
+
     await step('with the switch off the design system\'s board is today\'s: the field under an item, the toast, "The last change"; and a phone keeps today\'s interface', async () => {
       const id2 = await draft('Today');
       const off = await tab({ ui: null });

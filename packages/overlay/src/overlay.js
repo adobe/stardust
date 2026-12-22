@@ -14771,10 +14771,10 @@ ${FD_CSS}
   // nothing, one that did not go); live the request under way; look what the frames found before the newest change (the
   // findings after it that were not there are what needs a look); fix the requests "Fix the two" sent, by the card they were
   // sent from (for the tab); secs how long each took; note one line a card was told; pick the item selected; mark the outline
-  // of the open card's item; shown what each open card
+  // of the open card's item; read whether what was said has been read ('wait', 'ok', 'failed'); shown what each open card
   // says its Undo takes with it, pressed the card whose Undo was pressed with that in sight, took what a step took with it;
   // roll and prompt are the next piece's
-  NX.sys = { draft: null, says: new Map(), versions: [], cards: null, asked: [], live: null, look: null, fix: {}, secs: {}, note: {}, pick: null, mark: null, markT: 0, busy: false, seq: 0, seen: null, ph: '', inFd: false, watch: 0, soon: 0, shown: {}, pressed: null, took: {}, fresh: 0, roll: null, prompt: null };
+  NX.sys = { draft: null, says: new Map(), versions: [], cards: null, asked: [], live: null, look: null, fix: {}, secs: {}, note: {}, pick: null, mark: null, markT: 0, busy: false, seq: 0, seen: null, ph: '', inFd: false, watch: 0, soon: 0, read: 'wait', tries: 0, again: 0, shown: {}, pressed: null, took: {}, fresh: 0, roll: null, prompt: null };
   const NX_SYS_BACK = /^version (\d+) brought back$/;
   // when this tab came to the page: a comment older than that is the page's own, made before this board
   const NX_SYS_T0 = Date.now();
@@ -14817,6 +14817,9 @@ ${FD_CSS}
     Y.fix = {};
     Y.secs = {};
     Y.seen = null;
+    Y.read = 'wait';
+    Y.tries = 0;
+    clearTimeout(Y.again);
     Y.shown = {};
     Y.pressed = null;
     Y.took = {};
@@ -14909,7 +14912,10 @@ ${FD_CSS}
         owner.set(n, parent);
         continue;
       }
-      const say = s || { n, at: v.at, by: v.by, text: v.note, on: null, say: '', said: [], values: [], old: true };
+      /* (no say: not read yet or not readable while the read has not come; else made before answers were kept, or lost
+         when an earlier version has one) */
+      const lost = false;
+      const say = s || { n, at: v.at, by: v.by, text: v.note, on: null, say: '', said: [], values: [], old: Y.read === 'ok', lost, unread: Y.read !== 'ok' };
       const c = { id: `sys:${id}:${n}`, sys: true, n, last: n, createdAt: say.at || v?.at || new Date().toISOString(), say, more: [], rounds: [], asked: null, live: null };
       out.push(c);
       owner.set(n, c);
@@ -15072,8 +15078,25 @@ ${FD_CSS}
     const Y = NX.sys;
     const id = CV.system;
     if (!id || forwardedOut) return;
+    clearTimeout(Y.again);
+    if (Y.read !== 'ok') {
+      Y.read = 'wait';
+      Y.cards = null;
+    }
     const r = await api('design/draft/says', { id }).catch(() => null);
-    if (forwardedOut || CV.system !== id || Y.draft !== id || !Array.isArray(r?.says)) return;
+    if (forwardedOut || CV.system !== id || Y.draft !== id) return;
+    if (!Array.isArray(r?.says)) {
+      /* (a read that failed is said on the cards, and tried again by itself three times; "Try again" on a card reads too) */
+      if (Y.read !== 'ok') {
+        Y.read = 'failed';
+        Y.tries += 1;
+        if (Y.tries <= 3) Y.again = setTimeout(() => nxSysRead(0), [2000, 6000, 15000][Y.tries - 1]);
+      }
+      nxSysDraw();
+      return;
+    }
+    Y.read = 'ok';
+    Y.tries = 0;
     let waits = false;
     for (const s of r.says) {
       const n = Number(s?.n);
@@ -15165,7 +15188,7 @@ ${FD_CSS}
       const f = Number(cnt.files) || 1;
       lines.push({ plain: `${k} rule${k === 1 ? '' : 's'} overridden in ${f} stylesheet${f === 1 ? '' : 's'}` });
     }
-    if (!lines.length && latest && !latest.old) {
+    if (!lines.length && latest && !latest.old && !latest.unread) {
       for (const w of (latest.said || []).slice(0, 4)) lines.push({ plain: String(w) });
     }
     const R = [...reqs].reverse().find((s) => s.reach)?.reach || null;
@@ -15174,7 +15197,7 @@ ${FD_CSS}
     const W = latest ? nxSysWords(latest.say) : { own: '', numbers: '' };
     const first = lines[0] || null;
     const swatch = item?.group === 'colours' ? String((item.path && vals.get(item.path)?.to) || nxSysItem(item)?.x?.value || '') : '';
-    return { c, L, on, item, name, lines, R, held, look, latest, reqs, W, first, swatch, hand: !!c.say?.hand, old: !!c.say?.old, asked: c.asked || null };
+    return { c, L, on, item, name, lines, R, held, look, latest, reqs, W, first, swatch, hand: !!c.say?.hand, old: !!c.say?.old, lost: !!c.say?.lost, unread: !!c.say?.unread, asked: c.asked || null };
   }
   const nxSysLineText = (l) => (l.plain != null ? l.plain : `${l.label} ${l.from ? `${l.from} → ` : ''}${l.to}`);
   const nxSysLineHtml = (l) => (l.plain != null ? esc(l.plain) : `${esc(l.label)}\u00a0${l.from ? `${esc(l.from)} → ` : ''}<b>${esc(l.to)}</b>`);
@@ -15199,7 +15222,8 @@ ${FD_CSS}
   }
   // one grey paragraph: Stardust's words (a value set by hand: "By hand."), what needs a look, the page types not counted
   function nxSysGrey(M) {
-    if (M.old) return 'Made before answers were kept.';
+    if (M.unread) return NX.sys.read === 'failed' ? 'What was said could not be read.' : 'What was said is being read…';
+    if (M.old) return M.lost ? 'Its answer was not kept.' : 'Made before answers were kept.';
     const out = [];
     if (!M.held) out.push('This change is off the draft.');
     if (M.hand && M.reqs.length === 1) out.push('By hand.');
@@ -15243,7 +15267,7 @@ ${FD_CSS}
   }
   function nxSysWorkHtml(M) {
     const c = M.c;
-    if (!c.n || M.L || M.old) return '';
+    if (!c.n || M.L || M.old || M.unread) return '';
     const secs = NX.sys.secs[M.latest.n];
     const steps = nxSysSteps(M);
     const words = `${secs ? `Worked for ${nxSecs(secs)}` : 'Worked'}${steps.length > 1 ? ` · ${steps.length} steps` : ''}`;
@@ -15256,7 +15280,7 @@ ${FD_CSS}
   function nxSysReqs(M) {
     const out = [];
     for (const s of M.reqs) {
-      if (!s.hand && s.text) out.push(`<div class="nx-req">${esc(s.text)}</div>`);
+      if (!s.hand && !s.unread && s.text) out.push(`<div class="nx-req">${esc(s.text)}</div>`);
     }
     const L = M.L;
     if (L && !L.n && !L.hand && L.text) out.push(`<div class="nx-req">${esc(L.text)}</div>`);
@@ -15274,7 +15298,7 @@ ${FD_CSS}
     const tag = nxSysTagHtml(M, { twin: true, n: nxNumber(c), working: !!M.L, word: failed ? 'did not go' : '' });
     // (Undo brings back the version before the request, Redo the request's last: what else the press takes off the draft,
     // or puts back, is said on the button and in a line before it is pressed)
-    const W = c.n && !M.L ? nxSysMoves(c) : null;
+    const W = c.n && !M.L && !M.unread ? nxSysMoves(c) : null;
     Y.shown[c.id] = W ? W.sig : '';
     const k = W ? W.off.length : 0;
     const label = M.held ? (k ? `Undo this and ${k} after it` : 'Undo') : 'Redo';
@@ -15294,9 +15318,11 @@ ${FD_CSS}
     }
     const grey = c.n ? nxSysGrey(M) : '';
     if (grey) ans.push(`<p class="nx-grey">${esc(grey)}</p>`);
+    if (M.unread && c.say.text) ans.unshift(`<p class="nx-plain">${esc(c.say.text)}</p>`);
     if (W && W.words) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(W.words)}</span></p>`);
     const told = Y.note[c.id];
     if (told) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(told)}</span></p>`);
+    if (M.unread && Y.read === 'failed') ans.push('<div class="nx-need-acts nx-sys-acts"><button type="button" class="nx-btn" data-nx-sys="read">Try again</button></div>');
     if (ans.length) rows.push(`<div class="nx-answer${M.held ? '' : ' off'}">${ans.join('')}</div>`);
     if (failed) rows.push(`<div class="nx-need"><div class="nx-fail"><p class="nx-need-h">${bdSvg('alert')}<b>Not changed.</b></p><p class="nx-need-t">${esc(/[.!?…]$/.test(failed) ? failed : `${failed}.`)} The draft is as it was.</p><div class="nx-need-acts"><button type="button" class="nx-btn fill" data-nx-sys="again">Send again</button></div></div></div>`);
     const K = M.look;
@@ -15317,7 +15343,7 @@ ${FD_CSS}
     const failed = M.asked?.failed || '';
     let line = '';
     if (M.first) line = nxSysLineHtml(M.first);
-    else if (M.old) line = esc(topLine(c.say.text));
+    else if (M.old || M.unread) line = esc(topLine(c.say.text));
     else if (failed) line = esc(`Not changed. ${failed}`);
     else if (M.asked) line = esc(topLine(M.asked.say || 'Nothing is changed.'));
     if (M.L) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(M.L.now)}</span>`;
@@ -15336,6 +15362,9 @@ ${FD_CSS}
       render();
     } else if (what === 'undo') {
       nxSysUndo(c).catch((e) => console.warn('[stardust live] undo', e));
+    } else if (what === 'read') {
+      Y.tries = 0;
+      nxSysRead(0);
     } else if (what === 'leave') {
       if (Y.look) Y.look.left = true;
       nxSysKeep();
@@ -15729,10 +15758,11 @@ ${FD_CSS}
     if (now) nxLineSay(nxSysStep(now), false);
     return true;
   }
-  // each change the draft holds is a step, in the order they were made (after a reload too, as the page's changes are)
+  // each change the draft holds is a step, in the order they were made (after a reload too, as the page's changes are),
+  // once what was said is read
   function nxSysAdopt() {
     const Y = NX.sys;
-    if (Y.busy || !Y.versions.length || !RP.d) return;
+    if (Y.busy || !Y.versions.length || !RP.d || Y.read !== 'ok') return;
     for (const c of nxSysCardList()) {
       if (!c.n || !nxSysHolds(c.n)) continue;
       if (NX.line.some((s) => s.sys && s.tid === c.id) || NX.redo.some((s) => s.sys && s.tid === c.id)) continue;
@@ -16034,11 +16064,12 @@ ${FD_CSS}
         version: here ? RP.d?.version || null : null,
         state: here ? nxWhere().state : null,
         busy: Y.busy,
+        read: Y.read,
         cards: cards.map((c) => {
           const M = nxSysModel(c);
           const el = cardNodes.get(c.id)?.el || null;
           const K = M.look;
-          return { id: c.id, n: c.n, last: c.last, num: nxNumber(c), tag: M.name, on: M.on, kind: c.live ? 'live' : M.asked?.failed ? 'failed' : M.asked ? 'asked' : M.hand ? 'hand' : M.old ? 'old' : 'request', values: M.lines.map(nxSysLineText), reach: M.R ? { types: M.R.types || [], blocks: M.R.blocks || [], notDrawn: M.R.notDrawn || 0, pages: M.R.pages || 0, whole: M.R.whole === true } : null, line: nxSysReachLine(M), look: K ? { n: K.list.length, waiting: K.waiting, left: K.left, list: K.list.map((f) => `${nxSysPlace(f)}: ${f.text}`) } : null, held: M.held, live: M.L?.now || '', open: nxSysIsOpen(c), requests: M.reqs.length, text: el ? nxText(el) : '' };
+          return { id: c.id, n: c.n, last: c.last, num: nxNumber(c), tag: M.name, on: M.on, kind: c.live ? 'live' : M.asked?.failed ? 'failed' : M.asked ? 'asked' : M.unread ? 'unread' : M.hand ? 'hand' : M.old ? 'old' : 'request', values: M.lines.map(nxSysLineText), reach: M.R ? { types: M.R.types || [], blocks: M.R.blocks || [], notDrawn: M.R.notDrawn || 0, pages: M.R.pages || 0, whole: M.R.whole === true } : null, line: nxSysReachLine(M), look: K ? { n: K.list.length, waiting: K.waiting, left: K.left, list: K.list.map((f) => `${nxSysPlace(f)}: ${f.text}`) } : null, held: M.held, live: M.L?.now || '', open: nxSysIsOpen(c), requests: M.reqs.length, text: el ? nxText(el) : '' };
         }),
         picked: Y.pick && XR.card === Y.pick.el ? Y.pick.on : null,
         mark: Y.mark ? nxWords(Y.mark.html) : '',

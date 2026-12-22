@@ -1094,7 +1094,10 @@ cards of this tab alone (the first lasts for the tab: `sessionStorage['sl:nx-sys
 **Built from what is kept.** `design/draft/says` is read when a draft's board loads (`nxSysCards`, sysLoad's part), and the
 draft's versions come with every answer that gives the draft (the event `sysTake`). One card for each say that is no round
 after drawing, in the order of the versions (`nxSysCardList`); a round folds into its request's card. A version with no say is
-a card with its request alone and "Made before answers were kept."; version 1 and a version brought back are none. What the tab
+a card with its request alone and "Made before answers were kept."; version 1 and a version brought back are none. That
+sentence is said only once the read answered (`NX.sys.read`: `'wait'`, `'ok'`, `'failed'`). Until then a card of a version says
+the version's note and "What was said is being read…"; when the read failed, "What was said could not be read." with "Try
+again" (the read is tried again by itself after 2, 6 and 15 s), and no card is a step of the undo line before it came. What the tab
 was answered is used as it came: the store's read only fills what the tab does not hold, and says how many pages a reach is
 and whether the site's map is whole. A request sent from a card ("Fix it") folds into that card in this tab
 (`sessionStorage['sl:nx-sys-tab:<draft>']`, with what the frames found before the newest change, the offer put away and how long
