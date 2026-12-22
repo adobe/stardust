@@ -90,14 +90,17 @@ Ask bar, or a comment's first request), and is read by the server before anythin
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
   design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
   variants made on a page opens the page's board with it, a new page is made on the page's board at once, at the path the request gives (else under the page, from its first words): its node there says where,
-  a new block opens a new block's board with the request.
+  a new block opens a new block's board with the request. In the new interface nothing moves the view without the creator's own move. A
+  request made at full size that is made on the board (a changed page, variants, a new page) asks first, in the conversation:
+  “Step out and make it”. On yes the board is entered in place and the run starts there; the request does not travel in the address.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
   words in the ask answers too, in the place the question was asked (above the toolbar, or in the card it sits over; never at a
   part); in today's interface, in the Ask bar. Never about the reach: options lead to different outputs or intents, never the same thing wider.
 - **Memory**: an answer is recorded with its question (records, action `question`); a question whose answer holds (`REMEMBERED`:
   exploring or changing) is not asked again, its answer assumed and said; the memory brief lists the questions answered.
 - **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
-  `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
+  `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); in the new interface the creator is asked
+  first and the board is entered in place (`nxHandTo`), the address carrying no request; a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
 
 ## Who a request is for
