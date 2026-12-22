@@ -829,7 +829,98 @@ Not built yet.
 
 ### the signals (`next-07b-signals`)
 
-Not built yet.
+Step 7, part A: the signals at full size. “As it is used” on the toolbar, and D, show the page as it is used, where one stands:
+marks on the page and the signals in the panel, as its second face. Nothing is loaded and the view does not move. Off until turned
+on, and not kept from one page to the next. D again puts back what was there: the marks leave, the panel shows “Changes” again with
+the card that was open, or closes if the signals had opened it. On a board today's Usage data panel still answers (the signals on
+boards are the next piece).
+
+- The truth of the figures. Every number drawn is one the server gave, in its unit, with its days and how many were sampled. A
+  share is drawn with the other parts of its whole, and the parts add to the whole the server gave: whole percent where they add
+  to 100 so, else one place, else two (`nxSgPcts`). A part under 1% is never said as a whole percent (0.8% is “0.8%”), nothing is
+  “0%”, and a share that is not the whole is never “100%” (`nxSgPct`). What the parts fall short of the whole is “Other”; parts
+  that run over it by more than 0.01 are not drawn. What is not known is an empty track and “?”. Fewer than 40 sampled visits:
+  the panel says so in words and draws no figure, no picture and no mark. No usage data: “This page has no usage data yet.” and,
+  where a key is missing, “Connect usage data”.
+- Text, never markup. A name from the server, a file or the page goes through `esc`. An address is shown as text and is never a
+  link. A selector the visits recorded is never used: a block is found by its place in the page's own list and its name, a clicked
+  thing by its address in the server's own form (`nxSgLinkKey`, as `place.mjs` `linkKey`), a part whose clicks do nothing by its
+  block and the read's word for the part.
+- The section “next: the signals” holds `NX.sig`, `NX_SG_ASK`, `NX_SG_THIN`, `NX_SG_MARKS_CSS`; the numbers (`nxSgNum`, `nxSgPct`,
+  `nxSgPcts`, `nxSgWhole`, `nxSgSaw`, `nxSgHue`); the nine drawings (`nxSgFigure`, `nxSgParts`, `nxSgPie`, `nxSgRuler`,
+  `nxSgSplit`, `nxSgDots`, `nxSgBefore`, `nxSgSure`, `nxSgFlow`); on and off (`nxSigOpen`, `nxSigClose`, `nxSigToggle`,
+  `nxSgShow`); the reads (`nxSigRead`, `nxSgActs`); where a thing is on the page (`nxSgBlocks`, `nxSgPlaces`, `nxSgLinkKey`,
+  `nxSgTargetEl`, `nxSgDeadEl`, `nxSgPart`, `nxSgPlaceEl`); the marks (`nxSgMarks`, `nxSgMarksOff`, `nxSgHover`); the face
+  (`nxSgBody`, `nxSgSources`, `nxSgPage`, `nxSgFlowLine`, `nxSgPartHtml`, `nxSgActRow`, `nxSgActsHtml`, `nxSgFootHtml`,
+  `nxSigDraw`, `nxSigSync`, `nxSgPartCheck`, `nxSgClick`, `nxSgChange`, `nxSgConnect`, `nxSgBack`); the sources' homes
+  (`nxSgScreen`, `nxSgUsage`, `nxSgKnow`, `nxSgSkills`, `nxSgSkillsDraw`); `nxSgDoThese`; `nxSgLook`; an answer's figure in a
+  card (`nxSgShares`, `nxSgVoice`). Its rules are under “next: the signals” in `NX_CSS` (`.nx-sg…`); `NX_PAGE_CSS` has none: the
+  marks have a shadow root and a sheet of their own.
+- The names. The plan's `nxMarks`, `nxParts` and `nxRead` were taken by the card, so every name of this piece but the three moves
+  and the two the plan fixed (`nxSigRead`, `nxSigDraw`) starts `nxSg`.
+- The panel is step 2's, and nothing of it is rebuilt. The face is one node of its own put before the panel's foot; the class
+  `nx-sg-on` hides the list, the list by day and the head's tools; the subtitle says “As it is used”; `nx-sg-wide` makes the panel
+  640 px (never wider than the window less 24 px) only while the flow shows, and the toolbar centres in the room that is left. The
+  ask's grey words are “Ask about how this page is used…”, set through `NX.ask.ph`.
+- What is read when the signals turn on, in this order, none of it a call to the model: the site's evidence skills (the extension's
+  operation `evidence`, kept with `findings/keep`; an audiences skill's view with `variants/audiences`), the page's data view
+  (`uxData`), the friction (`pvFriction`), the suggested actions (`define/actions`, with its `sources`). They fill the stores the
+  runs read (`PV.data`, `PV.failed`, `AC`). One work line while it reads. Read once for a page; “Read again” under “Usage data”.
+- The body, in order: the one large figure (22/28), the sources as small labels, “On what”, “What they do”, “Where they come
+  from” (a pie), “How far they get” (the ruler), “What they click”, the line “How visits flow”, the suggested actions, “Look closer
+  at each section”. With a part selected, its block first: who saw it, who clicked in it, phones against desktop where they differ
+  by 5 points or more, its clicks that do nothing; then the actions about that block; then the page's, under a rule.
+- The flow is drawn from the whole paths (`flow.paths`), 608 by 214: three columns, ribbons coloured by the three largest sources,
+  leaving at the bottom. In each column what is under 4% is “Other”, which is drawn, so each column adds to its whole. A view read
+  before the paths existed is drawn as today's chart (`pvSankey`), with a line that says what it leaves out.
+- The marks, at full size only: a layer of its own in the page's document, with a shadow root, marked `data-sl-chrome` and
+  `data-nx-sg`. A 24 px strip down the left edge; a bar for each block whose reach is known, as wide as the share of views that
+  saw it, paler to “at most”, with a navy chip; a circle on each thing clicked, its area the share of views; a dashed ring where a
+  click does nothing; a dashed amber outline at the selected action's place. Measured at every draw, never kept. Pointing passes
+  through; resting the pointer on a mark shows its sentence. None on a draft shown at full size (`nxDraftOn`): the panel then says
+  the signals are the live page's.
+- The suggested actions are on the shared state `AC`, in the server's order: a tick box, the words, a chip that is a menu of the
+  sides the action can take (`acChip`), its findings behind a chevron, “Reword” on the selected row. The split is asked through
+  `pvActsSplit` and said in the server's words above the foot. “Do these” is off while something is being made, with the reason
+  beside it; a failure stands beside it too. No toast.
+- “Do these” at full size steps out to the page's board (`nxStepOut`) and the board makes the drafts with its own `pvDoThese`; the
+  toolbar's line says “Making n drafts on the board”. What was ticked, reworded and moved, and what was typed under “Your notes”,
+  is put on the board's own once the board has read the actions again.
+- The sources' homes, each a screen in the face's place with a way back: “Usage data” (its site, its days, how many were sampled,
+  “Read again”, “Connect usage data”), “Your notes” (today's two fields, the files with their evidence or content switch, what the
+  files say; it sets `PV.know` with today's contract and holds the files as today's box does, `PV.knowT`), “Evidence skills”
+  (`SK_KINDS`, the routes `skills`, `skills/install`, `skills/remove`). A file goes only where today's box sends it.
+- “Look closer at each section” is today's read section by section (`optel/read` or the operation `pack`, `frameFor`, `settle`,
+  `placeVisits`, `optel/issues`: one call to the model), asked for by a press. The device is the one most visits use, never the
+  window's. Its progress is the panel's work line; nothing is tinted and no card is drawn over the page; what it finds joins the
+  suggested actions.
+- An answer of the usage data in a card: one line in `nxNeed` (the card's section) calls `nxSgVoice(e)`, which draws the entry's
+  `figure` large, once, as given (with `%` the value is the percentage), its `shares` as a bar, a pie or a ruler, and “Show me”.
+  “Show me” goes through `nxMove` where just ask has built it, else it turns the signals on.
+- A request for a change turns the signals off (a part on `reply:sent`); so do a board, the sign-in gate and a wall's frame.
+  Stardust hidden: nothing stays on the page.
+- Seams through the list, new: `usageOpen`, `pvActs`, `pvActsDraw`, each
+  `if (NEXT) { const r = nxSeam('<name>', …); if (r !== undefined) return r; }` as the first statement. At full size the part
+  takes the call; on a board it answers `undefined` and today's code runs.
+- Seams in the plain form, each the first statement: `optelStatus` (`if (NEXT) return nxSigToggle('toolbar');`), `optelRun` and
+  `analyse` (`if (NEXT) return nxSigOpen('read');`), `onDevice` (`if (NEXT) return;`), `paintPage` (`if (NEXT || !S.comments)
+  return untint(document);`). One more condition in `takeBg` and in `captureScreen`: `NEXT && NX.sig?.on` takes no picture.
+- Added with `nxOn`: `slKeys` (D at full size), `usageOpen`, `pvActs`, `pvActsDraw`, `pvDoThese`, `xrAct` (the output `define`
+  opens the signals where one stands), `move:view` (just ask's move, for `used`), `reply:sent`, `drawn`.
+- The toolbar's three stand-ins replaced in place: `nxBarUsed` (the signals at full size, today's tool on a page's board),
+  `nxBarUsedWhy` (at full size it always can), the line `lit('used', …)`. The mark's menu has no “Improve this page”.
+- `window.__slActs` keeps its name and its shape; at full size `mark()` answers for the place on the page.
+- Tracked, with today's names: `usage` (`open`, `from`, `flow`, `source`, `looked`), `define` (`open`, `tick`, `moved`,
+  `reworded`, `chosen`).
+- `window.__slNext.signals()` answers what is on screen: `on`, `face`, `reach`, `wide`, `width`, `sub`, `figure`, `sources`,
+  `charts` (each with its parts as drawn; the flow its three columns), `rows`, `split`, `note`, `go`, `heads`, `none`, `work`,
+  `part`, `look`, `marks` (`bars`, `circles`, `rings`, `place`, `chips`, `text`), `screen`, `reading`.
+- Tests: `test/smoke/next.d/07b-signals.mjs`, seven steps. The smoke's server has no usage data key, so a made-up view is sent to
+  the server's own `variants/data/keep` and what the server answers is what the page's read is given. D and the toolbar where one
+  stands, every figure set against the server's, the marks, names drawn as text, D again; too few visits and no usage data in
+  words; a part selected and the flow at 640 px; an action selected, ticked, reworded, and “Do these” stepping out; a file and
+  the skills; the keys, a request for a change, the light theme; and the switch off. Not held by the smoke: “Look closer” (it
+  needs a key and the model), the extension's reads, “Connect usage data” with the extension, a draft at full size.
 
 ### the signals on boards (`next-07c-signals-boards`)
 

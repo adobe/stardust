@@ -185,6 +185,11 @@ it too ("What could be better"). When nothing stands out in the page's findings 
 "What would you like better on this page?" (in today's interface the Ask bar opens with them); the board's usage data is waited for
 first, a while.
 
+With the new interface, at full size, the same rule opens the signals where the creator stands: the marks on the page and the signals
+in the panel. Nothing is loaded and the view does not move. “As it is used” on the toolbar (D) opens the same. When nothing stands
+out in the page's findings, the panel says so and the ask is ready for what the creator wants better. On the page's board the
+Usage data panel still answers, until the signals reach the boards.
+
 ## The entry points
 
 Shortcuts, never gates: the ask, wherever it is, can lead to every output (in today's interface, the Ask bar or a comment).
@@ -192,12 +197,16 @@ Shortcuts, never gates: the ask, wherever it is, can lead to every output (in to
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
   away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own. With the new interface the
-  page’s board is a place on the toolbar (B), a new page is asked for in the ask, and “Improve this page” stays behind the Stardust
-  mark until the signals take it.
+  page’s board is a place on the toolbar (B), a new page is asked for in the ask, and the signals took the place of “Improve this
+  page” (the next item).
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
   chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page
   is Improve this page: the define stage on the page's findings.
+- **The signals** (the new interface: “as it is used” on the toolbar, D): the one way to what visitors do and what else is known.
+  At full size they took the place of the menu's "Improve this page" and of Real Usage Data's menu ("Read", "Fix the page"). What
+  "Read" found shows there as suggested actions; the read itself is asked for in the panel ("Look closer at each section"). "Fix
+  the page" on a page with a prepared redesign is no door there, and leaves with the older redesign runs.
 - **Redesign from a direction** (a prepared run, replayed): the direction the creator gives is kept as the page's stated intent, recorded
   (`POST /api/direct/intent`). On a page without a prepared run, a direction is a request in the Ask bar like any other.
 
