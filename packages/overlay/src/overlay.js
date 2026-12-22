@@ -9770,11 +9770,17 @@ ${FD_CSS}
     try {
       // (written: it has its own address. The frame grows, then the tab goes there; Back returns to the board)
       if (d.url) {
+        const was = { ...BD.view };
         if (!calm) await nxDraftZoomIn(d.node);
         track('nx-where', { in: true, draft: d.kind, written: true });
         nxDraftGo(d.url);
-        // (the grown frame stands until the document goes; a load that never comes gives the board back)
+        // (the grown frame stands until the document goes. A load that never comes, and a document the browser brings back
+        // from its own cache on Back, have the board as it was before the frame grew)
         await pause(4000);
+        if (nxMounted()) {
+          BD.view = was;
+          bdApply();
+        }
         return true;
       }
       const doc = await nxDraftDoc(d);
