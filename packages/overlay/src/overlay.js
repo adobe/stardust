@@ -7501,14 +7501,15 @@ ${FD_CSS}
   // and never calls render; nxAskTick queues one sync after the work in hand (render, xrDismiss and xrAskBarScope each ask for one).
   // What is attached before a comment exists stays keyed as today: XC at a part, XB above the toolbar. Above the toolbar the piece
   // leaves and comes back with a short fade; nothing travels between the three places. Today's functions hand over by the seams that
-  // name NEXT: xrAskBar, xrAskBarScope, xrPin, xrLevel, xrDismiss, xrHover, onClick, askHere, fsugLoad, inTuner, the board's Ask menu,
-  // bdSelect, render.
+  // name NEXT: xrAskBar, xrAskBarScope, xrPin, xrLevel, xrDismiss, xrHover, onClick, askHere, fsugLoad, inTuner, the board's Ask menu
+  // and a frame's Ask tool (bdAct), bdSelect, render, xrQuestion, the press elsewhere in Stardust that lets a part go.
   // The state: el the piece on screen, at its place ('part' | 'panel' | 'bar' | null), key the place with its comment, typed the words
   // kept for the two places that have no card to keep them, parts the parts added with shift (each { el, label, box }), reach the
   // reach chosen at a part before a comment exists, form the form the ask is in (the new page's: { path, edited, bad }), note the one
   // sentence under the words, refused the files that could not be taken, by what they were attached to (each { name, text }), asked
-  // where a question of Stardust's was asked ('bar', or the comment whose card it is shown over)
-  NX.ask = { el: null, at: null, key: '', typed: { bar: '', part: '' }, parts: [], reach: null, form: null, note: null, refused: {}, asked: null, counting: false, ph: '', it: null, over: null, gone: null, queued: false, focus: '', busy: false, shown: false, ticks: 0, syncs: 0, draws: 0 };
+  // where a question of Stardust's was asked ('bar', or the comment whose card it is shown over), where the pages each block is on,
+  // as the server keeps them, for the reach's list on a page that has no board's map
+  NX.ask = { el: null, at: null, key: '', typed: { bar: '', part: '' }, parts: [], reach: null, form: null, note: null, refused: {}, asked: null, where: null, counting: false, ph: '', it: null, over: null, gone: null, queued: false, focus: '', busy: false, shown: false, ticks: 0, syncs: 0, draws: 0 };
   const NX_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.markdown,.csv,.json,.css,.html,.htm,.svg,.xml,.yaml,.yml';
   const nxCalm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
   // the comment whose card is open in the column (cards are drawn only while Select or Comments is on; a docked card keeps its own composer)
@@ -7547,15 +7548,17 @@ ${FD_CSS}
   // the choices of the reach's list, by the rules of the card's switch (reachHtml): this page; the look, when the block has classes of
   // its own; the block, with the pages it is on where the site's map says (30 a block at most: at the limit "30 pages or more"; unknown,
   // none; the look has none); a new look on that block's own board. Null where no wider reach exists
-  function nxAskReachRows(rt) { if (!rt || isDock(rt)) return null; const b = reachBlock(rt); if (!libHas(b)) return null; const cur = reachOf(rt).level; const cls = reachClasses(rt); const lk = lookOf(rt); const n = (CV.where?.[b] || []).length;
+  function nxAskReachRows(rt) { if (!rt || isDock(rt)) return null; const b = reachBlock(rt); if (!libHas(b)) return null; const cur = reachOf(rt).level; const cls = reachClasses(rt); const lk = lookOf(rt); const n = ((CV.where || NX.ask.where)?.[b] || []).length;
     const rows = [{ lv: 'element', label: 'This page', tip: 'This page only' }];
     if (cls.length) rows.push({ lv: 'variant', label: 'Blocks with this look', tip: lk ? `The new look (${lk.class}): every ${b} block that carries it, on every page; no other variant` : `This variant (${cls.join(' ')}): every ${b} block with these classes, on every page; no other variant` });
     rows.push({ lv: 'block', label: `All ${pnHuman(b) || b}`, tip: `All ${b} blocks: every variant, on every page`, count: n >= 30 ? '30 pages or more' : n === 1 ? '1 page' : n ? `${n} pages` : '' });
     if (CV.on && CV.id === b) rows.push({ lv: 'new', label: 'A new look', tip: `New variant: a look of its own for the ${b} block, made from this one, beside it on the canvas; no other ${b} block changes` });
     return { b, cur, rows }; }
-  // the pages a block is on: the site's map, read once (cvBlockItems fills CV.where early and then waits for more: the list is drawn again as soon as the map is there)
-  function nxAskCount() { const A = NX.ask; if (CV.where || A.counting) return; A.counting = true; cvBlockItems().catch(() => null); const t0 = Date.now();
-    const look = () => { if (!CV.where && !forwardedOut && Date.now() - t0 < 20000) { setTimeout(look, 200); return; } A.counting = false; if (CV.where && !forwardedOut) A.el?._nx?.reachAgain(); }; look(); }
+  // The pages a block is on. The list never starts a read of the site: where a board has the site's map already (CV.where), from it;
+  // else the server is asked once for what it keeps (design/blocks, which reads nothing new), and the list is drawn again when it
+  // answers. A site with no map has no count
+  function nxAskCount() { const A = NX.ask; if (CV.where || A.where || A.counting || forwardedOut) return; A.counting = true;
+    api('design/blocks', {}).then((ds) => { if (forwardedOut) return; A.where = ds?.site ? Object.fromEntries((ds.blocks || []).map((b) => [b.name, b.where || []])) : {}; if (ds?.site) A.el?._nx?.reachAgain(); }).catch(() => {}).finally(() => { A.counting = false; }); }
   // what a board's run says in the label, in the words the Ask bar's scope has
   function nxAskRunSays(run) { const from = bdNode(run.from)?.name || BD.model[0]?.name || 'it'; if (CV.page && PV.np) return ['Making a new page at ', PV.np.path];
     const made = CV.page ? (PV.planned || []).length : BD.model.filter((n) => n.state === 'making' && (n.tid === run.tid || CV.drafts?.get(n.cls)?.thread === run.tid) && !n.pending).length; const kind = CV.page ? 'variant' : CV.b?.made && !bdNode(run.from)?.parent ? 'direction' : 'variant';
@@ -7566,13 +7569,15 @@ ${FD_CSS}
   function nxAskEl(at, ctx = {}) { const el = document.createElement('div'); el.className = 'nx-ask'; el.dataset.at = at; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Ask Stardust');
     el.innerHTML = `<div class="nx-ask-labs" hidden></div><div class="nx-ask-row"><button type="button" class="nx-ic nx-at" aria-label="Attach files" data-tip="Attach files">${bdSvg('plus')}</button><span class="nx-ask-tools"></span><div class="nx-ask-in"><span class="nx-ask-files"></span><textarea rows="1" spellcheck="true"></textarea></div><span class="nx-ask-reach"></span><button type="button" class="nx-send" aria-label="Send" disabled>${bdSvg('send')}</button></div><p class="nx-ask-note" hidden></p><div class="nx-ask-menu" hidden></div><i class="nx-ask-foot" aria-hidden="true" hidden><i></i></i><input type="file" class="nx-file" multiple accept="${NX_ACCEPT}" hidden>`;
     const q = (s) => el.querySelector(s); const ta = q('textarea'), send = q('.nx-send'), file = q('.nx-file'), labs = q('.nx-ask-labs'), files = q('.nx-ask-files'), note = q('.nx-ask-note'), menu = q('.nx-ask-menu'), tools = q('.nx-ask-tools'), reach = q('.nx-ask-reach'), foot = q('.nx-ask-foot'), plus = q('.nx-at');
-    const t = ctx.t || null; const holder = nxAskHolder(at, t); const was = { labs: '', files: '', note: '', tools: '', reach: '', form: '', run: false, stop: false }; let boxes = [];
+    const t = ctx.t || null; const holder = nxAskHolder(at, t); const was = { labs: '', files: '', note: '', tools: '', toolsOf: null, toolsId: null, reach: '', form: '', run: false, stop: false }; let boxes = [];
     // the card's own field (the composer that is not drawn): the ask is kept in step with it, both ways
     const own = () => (t ? cardNodes.get(t.id)?.el.querySelector('.reply textarea') : null);
     const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, Math.max(34, ta.scrollHeight))}px`; };
     // a list of the ask (under attach, the reach): one at a time, drawn in the piece. In a card it is placed over the window, since a
     // card cuts what passes its edge; elsewhere it hangs on the piece (over the row; under it at a part) and turns when it has no room
-    const lit = () => { boxes.forEach((b) => b.remove()); boxes = []; if (t && S.reachHl?.tid === t.id) { S.reachHl = null; render(); } };
+    // (what a row of the reach's list outlined is cleared here, without a draw: at a part its soft boxes; in a card the marks
+    // render drew for S.reachHl, taken out of the pins layer as render would. nxAskSync closes a list, and never calls render)
+    const lit = () => { boxes.forEach((b) => b.remove()); boxes = []; if (t && S.reachHl?.tid === t.id) { S.reachHl = null; for (const [k, n] of pinNodes) if (String(k).startsWith('reach:')) { n.remove(); pinNodes.delete(k); } } };
     const shut = (back) => { if (menu.hidden) return false; const k = menu.dataset.menu; lit(); menu.hidden = true; menu.innerHTML = ''; delete menu.dataset.menu; menu.classList.remove('nx-turn'); for (const b of [plus, q('.nx-reach')]) { b?.classList.remove('on'); b?.setAttribute('aria-expanded', 'false'); } if (back) (k === 'reach' ? q('.nx-reach') : plus)?.focus({ preventScroll: true }); return true; };
     const place = () => { if (menu.hidden) return; const by = menu.dataset.menu === 'reach' ? q('.nx-reach') : plus; if (!by) return; menu.classList.remove('nx-turn');
       if (at !== 'panel') { const r = menu.getBoundingClientRect(); if (at === 'part' ? r.bottom > innerHeight - 8 : r.top < 8) menu.classList.add('nx-turn'); return; }
@@ -7625,8 +7630,9 @@ ${FD_CSS}
       const here = form ? '' : fsig; if (was.files !== here) { was.files = here; files.innerHTML = form ? '' : refs.map(fileHtml).join('') + no.map(noHtml).join(''); fileWire(files); grow(); }
       const wide = !!form || refs.length + no.length > 0; if (el.classList.contains('nx-wide') !== wide) el.classList.toggle('nx-wide', wide); if (form) el.dataset.form = 'new-page'; else delete el.dataset.form;
       // the add-ons' tools, right after attach, wherever the ask has a part: at a part the part becomes a comment and the tool opens
-      // on it (F57); in a card it opens on the card's comment
-      const pe = nxAskPartEl(at, t); const th = !pe ? '' : at === 'part' ? hookHtml('partTools', pe) : hookHtml('partTools', pe, t);
+      // on it (F57); in a card it opens on the card's comment. The add-ons are asked (partTools) only when the part changes, or the
+      // comment's id (a comment that was saved has another): not at every draw
+      const pe = nxAskPartEl(at, t); const tid = t ? t.id : ''; const asks = was.toolsOf !== pe || was.toolsId !== tid; if (asks) { was.toolsOf = pe; was.toolsId = tid; } const th = !asks ? was.tools : !pe ? '' : at === 'part' ? hookHtml('partTools', pe) : hookHtml('partTools', pe, t);
       if (was.tools !== th) { was.tools = th; tools.innerHTML = th; tools.querySelectorAll('[data-tool]').forEach((b) => { if (!b.getAttribute('type')) b.type = 'button'; b.onclick = (e) => { e.stopPropagation(); shut(); const id = b.dataset.tool; if (at === 'part') { nxAskTool(id); return; } toolAct({ tool: id, name: handoffs().find((h) => h.id === id)?.name || id }, { thread: t, from: 'comment' }); }; }); }
       // the reach: one icon before send, only where a wider reach exists. One square: this page; four: a wider reach is set
       const rr = nxAskReachRows(nxAskReachT(at, t)); const rsig = rr ? `${rr.b}|${rr.cur}` : '';
@@ -7696,7 +7702,8 @@ ${FD_CSS}
   function nxAskPlace() { const A = NX.ask; const el = A.el; if (!el || A.at !== 'bar' || !el.isConnected) return; const r = bar.getBoundingClientRect(); if (!r.width) return; const w = el.offsetWidth * UZ, h = el.offsetHeight * UZ;
     const l = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)) / UZ}px`, tp = `${(r.top - h - 12 > 8 ? r.top - h - 12 : Math.min(r.bottom + 12, innerHeight - h - 8)) / UZ}px`; if (el.style.left !== l) el.style.left = l; if (el.style.top !== tp) el.style.top = tp; }
   // it follows the toolbar when the toolbar is dragged or resized, and its own size as the words grow
-  const nxAskRO = new ResizeObserver(() => nxAskPlace());
+  // (made in the block for the switch, below: with the switch off there is none)
+  let nxAskRO = null;
   // one sentence under the words (a request that did not go; files still being read: wait, gone by itself once they are read); with
   // no text, none. A file that was refused has its sentence there too (nxAskEl)
   function nxAskNote(text, { alert = false, wait = false } = {}) { const A = NX.ask; if (!text) { if (A.note) { A.note = null; A.el?._nx?.draw(); } return; } nxAskSync(); A.note = { key: A.key, text: String(text), alert: !!alert, wait: !!wait }; A.el?._nx?.draw(); }
@@ -7736,6 +7743,8 @@ ${FD_CSS}
       // the path the words named (else under this page, from the words); the question about its path is not asked, the form shows it
       if (!CV.system && (decided?.act?.output === 'new-page' || decided?.ask?.key === 'new-page-path')) { nxAskForm({ path: decided.act?.path || '' }); return; }
       if (decided?.ask) { nxAskClear(); xrQuestion(decided.ask, (o) => nxAskAnswer(v, refs, decided.ask, o, where, selected), A.el); return; }
+      // (the system's board: every request is for its draft, as xrAct sends it. An answer that is "Not changed: …" keeps the words)
+      if (decided?.act && CV.system && decided.act.output !== 'tool') { track('ask', { act: decided.act.output, via: decided.act.via || null }); const r = await sysAsk(decided.act.text); if (r && !r.error) nxAskDone(v, refs); return; }
       if (decided?.act && await xrAct(decided.act, { refs, where, selected })) { nxAskDone(v, refs); return; }
       // on the page's board every request makes variants of what is selected (the page, or a variant): drafts, never the page itself
       if (CV.page) { const nd = xrAskNode(); nxAskDone(v, refs); pvRun({ text: v || 'Make a variant of this page', from: nd?.kind === 'variant' ? nd.id : null, refs }); return; }
@@ -7756,7 +7765,11 @@ ${FD_CSS}
         A.busy = false; nxAskTick(); await reply(t, v, refs, { routed: true, ...(assumed ? { assumed } : {}) }); } }
     catch (er) { console.warn('[stardust live] ask', er); failed = String(er?.message || er).slice(0, 160); track('nx-ask', { at: A.at, failed: failed.slice(0, 120) }); if (!t) { A.typed.bar = v; if (A.at === 'bar' && A.el) A.el._nx.ta.value = v; S.attach[XB.id] = refs; } }
     if (t && !t.entries?.some((e) => e.author !== 'stardust')) { const box = cardNodes.get(t.id)?.el.querySelector('.reply textarea'); if (box && !box.value) box.value = v; }
-    nxAskSync(); if (failed) nxAskNote(`The request did not go: ${failed}.`, { alert: true }); if (failed || (t && A.at === 'panel' && A.el?._nx.ta.value)) A.el?._nx.ta.focus({ preventScroll: true }); }
+    // (what went wrong is said in the ask that holds the words: above the toolbar, or in this comment's card. The cursor goes there
+    // too, and into this comment's card when its request did not register; never into another card that is open by then)
+    nxAskSync(); const x = A.el?._nx; const here = !!x && (t ? A.at === 'panel' && x.t === t : A.at === 'bar');
+    if (failed) { if (here) nxAskNote(`The request did not go: ${failed}.`, { alert: true }); else toast(`The request did not go: ${failed}. Your words are ${t ? 'in the card' : 'in the ask above the toolbar'}: send them again.`, 7000); }
+    if (here && (failed || (t && x.ta.value))) x.ta.focus({ preventScroll: true }); }
   // The new page's form: the ask above the toolbar with a row above the words: "New page", the path (the one the words named, else
   // under this page from the first line of the words, which it follows until it is edited), the files with their roles (twenty at
   // most). One more Enter starts the page (nxAskSend); Escape or × leaves the form, the words and the files kept
@@ -7793,9 +7806,9 @@ ${FD_CSS}
     xrDismiss(); nxAskSync(); const x = A.el?._nx; if (A.at === 'bar' && x && x.ta.value !== A.typed.bar && !x.ta.readOnly) { x.ta.value = A.typed.bar; x.grow(); x.draw(); }
     if (had && A.at === 'bar' && x) { x.ta.focus({ preventScroll: true }); try { x.ta.setSelectionRange(x.ta.value.length, x.ta.value.length); } catch {} } }
   // A click on a part. A part that is the one part of a comment not resolved: that comment's card opens, and the ask is in it (no second
-  // comment on the same part). Else what xrPin does for the selection (the levels, the click's place, the block dashed), the ask built
+  // comment on the same part; a comment whose card is never drawn, a finding for the other device, does not count). Else what xrPin does for the selection (the levels, the click's place, the block dashed), the ask built
   // for the part and held in XR.card, kept under the part by an item of the loop that follows elements, the deepest level set
-  function nxAskAt(n, x, y) { const has = S.threads.findLast((t) => !isDock(t) && !t.resolved && !(t.selectors?.length > 1) && (() => { try { return targetOf(t) === n; } catch { return false; } })());
+  function nxAskAt(n, x, y) { const has = S.threads.findLast((t) => !isDock(t) && !t.resolved && !(t.selectors?.length > 1) && !(t.kind === 'issue' && (t.device || 'mobile') !== RD.dev) && (() => { try { return targetOf(t) === n; } catch { return false; } })());
     // (its card is open already: the cursor in its ask. Opening it again would drop a comment that is still empty, the one being opened)
     if (has && nxAskOpen() === has) { xrDismiss(); nxAskSync(); if (NX.ask.at === 'panel' && !NX.ask.el._nx.ta.disabled) NX.ask.el._nx.ta.focus({ preventScroll: true }); return; }
     if (has) { xrDismiss(); S.round.add(has.id); openThread(has); nxAskSync(); if (NX.ask.at === 'panel' && !NX.ask.el._nx.ta.disabled) NX.ask.el._nx.ta.focus({ preventScroll: true }); return; }
@@ -7847,6 +7860,7 @@ ${FD_CSS}
   // content and its keys are today's (xrCrumbs, stepPick)
   function nxPathPlace(n) { const g = XR.ghost; if (!g) return; const r = n.getBoundingClientRect(); const h = g.getBoundingClientRect().height; xrAt(g, r.left, r.top - h - 4 >= 4 ? r.top - h - 4 : r.top + 4, 8); }
   if (NEXT) {
+    nxAskRO = new ResizeObserver(() => nxAskPlace());
     // for tests: the place, the grey words shown, the labels in the row above, the names of what is attached, the form, and how many
     // (also: the files refused, the sentence under the words, the form's path, the add-ons' tools, the reach that is set, the list open)
     // asks are in the shadow root (never more than 1; the piece fading out above the toolbar is none, .nx-ask-gone: fading says it is there). Also
