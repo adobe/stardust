@@ -174,7 +174,9 @@ async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(page
     if (r && typeof r.shared === 'boolean') await chrome.storage.session.set({ [k]: { session: a.session, at: Date.now(), shared: r.shared } }); })().finally(() => proving.delete(k));
   proving.set(k, p); return p; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
-for (const pl of plugins) pl.setup?.({ apiBase, hex });
+// (ui: which interface a card of the extension's own draws its words for, when no framed card said so: 'next', '' or 'off', as the
+// overlay is told, docs/NEXT.md)
+for (const pl of plugins) pl.setup?.({ apiBase, hex, ui: async () => uiFor(await built, (await chrome.storage.sync.get('ui')).ui) });
 // the plugins' site renderers (packages/overlay/README.md, "Site renderers"): loaded with the overlay, before it decorates anything (the
 // build put the same files into see-frame.js, for the hidden frames)
 const RENDERERS = [...new Set(plugins.flatMap((pl) => pl.renderers || []))];

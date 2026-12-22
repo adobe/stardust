@@ -422,7 +422,7 @@
   // either: a no in that card answers not_confirmed, and ends the save as quietly)
   const heldNo = (w) => w?.code === 'not_confirmed';
   async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
-    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); if (c.error) return { error: c.error, code: c.code || '' };
+    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); else if (NEXT && (!c.error || c.code === 'not_confirmed')) nxSetupOff('signin'); if (c.error) return { error: c.error, code: c.code || '' };
     return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null);
@@ -471,7 +471,7 @@
   // A write that needs the person's Adobe sign-in and found none (code no_token: the extension keeps it only while the browser is open, and the
   // server keeps none): with the extension, the way to sign in again, after whatever the save itself says; without it the answer's own words
   // say what saving needs
-  function signInAgain(words) { if (!BR || FORWARDED) return; setTimeout(() => { if (imsOn && !gated) toast(String(words || 'To save, sign in again.'), 12000, { label: AUTH.label, run: () => imsSignIn() }); }, 60); }
+  function signInAgain(words) { if (!BR || FORWARDED) return; if (NEXT) return nxSetupSignin(words); setTimeout(() => { if (imsOn && !gated) toast(String(words || 'To save, sign in again.'), 12000, { label: AUTH.label, run: () => imsSignIn() }); }, 60); }
   const noTokenSeen = (j) => { if (j && j.code === 'no_token') signInAgain(j.error); return j; };
   const apiAddress = (u) => { try { const x = new URL(u instanceof Request ? u.url : u, location.href), b = new URL(`${API}/`, location.href); if (x.origin !== b.origin) return false; if (b.pathname !== '/') return x.pathname === b.pathname.slice(0, -1) || x.pathname.startsWith(b.pathname);
       return x.pathname.startsWith('/api/') || (script?.src && x.pathname === new URL(script.src, location.href).pathname) || API_ASSETS.has(x.pathname); } catch { return false; } };
@@ -2262,7 +2262,7 @@
   const tokenFixOf = (a) => (!BR || !a || a.has ? null : a.fix === 'replace' || (!a.fix && ['no-push', 'not-visible', 'token-refused', 'token-no'].includes(a.why)) ? 'Use another token' : a.fix === 'add' ? 'Give a token' : null);
   let tokenAsked = false;
   async function tokenFix() { const r = await bridgeReq({ github: true }); if (forwardedOut) return; track('token', { fix: true, ok: !r?.error });
-    if (r?.error) { toast("The extension's options could not be opened from here: right-click the Stardust icon, Options, then GitHub.", 7000); return; } tokenAsked = true; }
+    if (r?.error) { NEXT ? nxSetupGithub('options') : toast("The extension's options could not be opened from here: right-click the Stardust icon, Options, then GitHub.", 7000); return; } tokenAsked = true; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || !tokenAsked || forwardedOut) return; tokenAsked = false; designAt = 0; DS_SAID.clear();
     memAccess(true).then(() => { if (MEM.el) memLoad(); }); });
   async function memOpen() { if (forwardedOut) return; memClose(); const d = document.createElement('div'); d.className = 'xdef xmem'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'What Stardust remembers'); d.dataset.slChrome = '';
@@ -3006,7 +3006,7 @@
   async function saveRef(el, opts = {}) { if (!BR || !window.__slCapture) return toast('Saving to the board needs the Stardust extension.', 4000); svBusy(true);
     let r = el.getBoundingClientRect(); if (!opts.shot && (r.top < 0 || r.bottom > innerHeight)) { el.scrollIntoView({ block: r.height > innerHeight ? 'start' : 'center' }); await new Promise((ok) => setTimeout(ok, 450)); r = el.getBoundingClientRect(); }
     const fetchText = (u) => viaBridge(u, {}, false).then((x) => (x.status === 200 && x.text) || '');
-    let packed; try { packed = await window.__slCapture.pack(el, fetchText, { scroll: !opts.id }); } catch (e) { svBusy(false); return toast(`Could not save: ${e.message}`, 4500); }
+    let packed; try { packed = await window.__slCapture.pack(el, fetchText, { scroll: !opts.id }); } catch (e) { svBusy(false); return NEXT ? nxNoteAt(el, `Could not keep this part: ${e.message}`) : toast(`Could not save: ${e.message}`, 4500); }
     return keep({ x: r.left, y: r.top, w: r.width, h: r.height }, packed, opts); }
   // a save made inside a child frame (a component preview in an iframe): placed on the top page through its iframe
   function frameSaved(d) { const frames = [...document.querySelectorAll('iframe')].filter((f) => f.getBoundingClientRect().width > 0); const base = (u) => String(u || '').split('#')[0];
@@ -3029,11 +3029,11 @@
       if (BR) window.postMessage({ __sl: 'board-changed' }, '*');
       if (packed.follow) { let h = ''; try { h = new URL(packed.follow).hostname.replace(/^www\./, ''); } catch {} window.postMessage({ __sl: 'follow', id: res.entry.id, url: packed.follow }, '*'); toast(`Saved: ${res.entry.label} · reading the real thing on ${h}…`, 8000); }
       else toast(`Saved: ${res.entry.label}${res.entry.qualities?.length ? ` · ${res.entry.qualities.slice(0, 2).join(', ')}` : ''}`, 4500); svDone(); }
-    catch (e) { svBusy(false); toast(`Could not save: ${e.message}`, 4500); } finally { hl.classList.remove('saving'); hl.style.display = 'none'; } }
+    catch (e) { svBusy(false); NEXT ? nxNoteAt(rect, `Could not keep this part: ${e.message}`) : toast(`Could not save: ${e.message}`, 4500); } finally { hl.classList.remove('saving'); hl.style.display = 'none'; } }
   // Save mode reaches into child frames too (the extension injects the capture there); their saves come back through the bridge
   // the follow came back (the background read the real site): what it found, then every tab rereads the board
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'followed') return; const d = e.data.data || {};
-    toast(d.error ? `Could not read ${d.host || 'the site'}: ${d.error}` : d.miss ? `Picture only: ${d.host} no longer shows it` : `From ${d.host}: ${d.entry?.label || ''}${d.entry?.qualities?.length ? ` · ${d.entry.qualities.slice(0, 2).join(', ')}` : ''}`, 6000); loadBoard(); });
+    const read = d.error ? `Could not read ${d.host || 'the site'}: ${d.error}` : d.miss ? `Picture only: ${d.host} no longer shows it` : `From ${d.host}: ${d.entry?.label || ''}${d.entry?.qualities?.length ? ` · ${d.entry.qualities.slice(0, 2).join(', ')}` : ''}`; NEXT ? nxRefSaid(d.id, read) : toast(read, 6000); loadBoard(); });
   const setSave = (on) => { S.save = on; if (BR) window.postMessage({ __sl: 'frames', on }, '*'); };
   if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'frame-saved') frameSaved(e.data.data); });
   // the board follows the designer across tabs: reread when this tab comes back (a save made on another site shows at once)
@@ -3062,7 +3062,7 @@
     reply(t, `Place the new “${b.title || b.name}” block here, with its sample content.`, [], { routed: true }); } }
   if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'board' && S.page) loadBoard(); });
   // what the extension has to say here (a site it was not given, and what that leaves out): a toast
-  if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'notice' && typeof e.data.text === 'string') toast(e.data.text.slice(0, 400), 12000); });
+  if (BR) window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'notice' && typeof e.data.text === 'string') NEXT ? nxSetupAccess(e.data.text.slice(0, 400)) : toast(e.data.text.slice(0, 400), 12000); });
   // A reference dragged in from the other pane is read there and saved; this pane asks the API for it until it is there (or it was
   // on the board already, under another id), instead of waiting for the other pane's message, which can be lost. After 90 s the chip says so.
   async function watchIncoming(id, host) { const t0 = Date.now();
@@ -3440,10 +3440,10 @@
     // the site's changes made on other pages follow the version too (Original shows none of them)
     for (const c of patchLastFirst(S.site, (x) => (ids.has(x.proposalId) ? '' : x.proposalId))) { if (proposals().some((pr) => pr.id === c.proposalId)) continue; if (ids.has(c.proposalId)) applyPatch({ id: c.proposalId, ops: c.ops }); else removePatch(c.proposalId); }
     await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)]))); if (forwardedOut) return; if (swap) reapplyEdits(); if (NEXT) nxEach('applyView:opened', prev?.id || null, v ? v.id : null); render(); }
-  async function saveVersion(over) { if (NEXT) { const r = nxSeam('saveVersion', over); if (r !== undefined) return r; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return toast(r.error, 4000);
+  async function saveVersion(over) { if (NEXT) { const r = nxSeam('saveVersion', over); if (r !== undefined) return r; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return NEXT ? nxNoteAt('versions:save', r.error) : toast(r.error, 4000);
     S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); if (NEXT) nxEach('saveVersion:saved', r.view); render();
     // an add-on may take the saved version further (Save to EDS makes it a page): then it says so itself; else the save is said here
-    const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) toast(said, 3500); return r.view; }
+    const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) NEXT ? nxVersSaved(r.view, over) : toast(said, 3500); return r.view; }
   /* ---------- the plan: a version's changes sorted into the site's code ----------
      Made here, from the page with the changes applied: each op translated by layer. CSS rules are rebased to the block's own selectors
      (the block class in the rule's text when Stardust wrote it, else the shortest selector inside the block that picks the same elements);
@@ -3713,7 +3713,7 @@
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
       hooks('versionsMenu', m); }, NEXT ? nxBarItem('versions') : $('.views')); }
   function rename(v, r) { r.innerHTML = `<input value="${esc(v.name)}" maxlength="60">`; const i = r.querySelector('input'); i.focus(); i.select();
-    i.onkeydown = async (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return versionsMenu(); if (ev.key !== 'Enter') return; const name = i.value.trim(); if (!name || name === v.name) return versionsMenu(); i.disabled = true; const x = await api('views/rename', { viewId: v.id, name }); if (x.views) S.views = x.views; else if (x.error) toast(x.error, 4000); versionsMenu(); }; }
+    i.onkeydown = async (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return versionsMenu(); if (ev.key !== 'Enter') return; const name = i.value.trim(); if (!name || name === v.name) return versionsMenu(); i.disabled = true; const x = await api('views/rename', { viewId: v.id, name }); if (x.views) S.views = x.views; else if (x.error) NEXT ? nxNoteAt('versions:name', x.error) : toast(x.error, 4000); versionsMenu(); }; }
 
   /* ---------- analyse / start ---------- */
   // A call already under way may still build a card after the gate. Keep its DOM hidden so its caller can finish without replacing the gate.
@@ -3778,7 +3778,7 @@
       const inp = w.querySelector('input'); if (!TOUCH()) setTimeout(() => inp.focus({ preventScroll: true }), 30);
       // the search is Stardust's: it reads what the designer asks for against each reference's design (indexed when it was saved), as they type
       const search = async () => { clearTimeout(g.t); const q = g.q.trim(); if (!q) { g.ids = null; g.busy = false; return galleryDraw(); } const n = (g.n = (g.n || 0) + 1); g.busy = true; galleryDraw();
-        const r = await api('board/search', { q }).catch((x) => ({ error: x.message })); if (forwardedOut || S.gal !== g || n !== g.n) return; g.busy = false; if (r.error) toast(r.error, 4000); else g.ids = r.ids; galleryDraw(); };
+        const r = await api('board/search', { q }).catch((x) => ({ error: x.message })); if (forwardedOut || S.gal !== g || n !== g.n) return; g.busy = false; if (r.error) NEXT ? nxNoteAt(inp, r.error, { until: () => g.busy || !!g.ids || !g.q.trim() }) : toast(r.error, 4000); else g.ids = r.ids; galleryDraw(); };
       inp.oninput = () => { g.q = inp.value; clearTimeout(g.t); g.t = setTimeout(search, 600); if (!g.q.trim()) search(); };
       inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') return galleryClose(); if (e.key === 'Enter') search(); };
       const row = w.querySelector('.gr'); row.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); row.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; }, { passive: false }); }
@@ -3797,7 +3797,7 @@
   let rmPending = null;
   // the board the server answers with leaves out the next removal still waiting; a removal that fails puts its reference back, and says so
   const flushRemove = () => { const p = rmPending; if (!p) return; rmPending = null; clearTimeout(p.t);
-    const back = (why) => { if (!S.board.some((x) => x.id === p.ref.id)) S.board.splice(Math.min(p.at, S.board.length), 0, p.ref); if (S.gal) galleryDraw(); render(); toast(`Could not remove ${p.ref.label}: ${String(why).slice(0, 80)}`, 5000); };
+    const back = (why) => { if (!S.board.some((x) => x.id === p.ref.id)) S.board.splice(Math.min(p.at, S.board.length), 0, p.ref); if (S.gal) galleryDraw(); render(); NEXT ? nxNoteAt(`ref:${p.ref.id}`, `Could not remove ${p.ref.label}: ${String(why).slice(0, 80)}`) : toast(`Could not remove ${p.ref.label}: ${String(why).slice(0, 80)}`, 5000); };
     api('board/remove', { id: p.ref.id }).then((res) => { if (!Array.isArray(res.board)) return back(res.error || 'no answer'); boardSeen = res.board.map((r) => r.id).join(); S.board = rmPending ? res.board.filter((r) => r.id !== rmPending.ref.id) : res.board; if (S.gal) galleryDraw(); render(); if (BR) window.postMessage({ __sl: 'board-changed' }, '*'); }).catch((e) => back(e.message)); };
   function removeRef(r) { flushRemove(); const at = S.board.indexOf(r); if (at < 0) return; S.board = S.board.filter((x) => x !== r); rmPending = { ref: r, at, t: setTimeout(flushRemove, 6000) }; galleryDraw(); render();
     toast(`Removed: ${r.label}`, 6000, { label: 'Undo', run: () => { if (rmPending?.ref !== r) return; clearTimeout(rmPending.t); rmPending = null; S.board.splice(Math.min(at, S.board.length), 0, r); galleryDraw(); render(); } }); }
@@ -3809,8 +3809,8 @@
   function whereOf(html) { const t = document.createElement('template'); t.innerHTML = String(html || ''); const el = t.content.firstElementChild; if (!el) return null;
     const tag = el.tagName.toLowerCase(); const cls = [...el.classList].filter((c) => /^[a-z][\w-]*$/i.test(c)).slice(0, 3).map((c) => `.${CSS.escape(c)}`).join('');
     return { sel: tag + cls, tag, text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80), y: 0 }; }
-  async function openModel(r) { const u = r?.source?.url; if (!u) return toast('This reference has no page to open.', 3500); if (S.gal) galleryClose();
-    if (!BR) { window.open(u, '_blank', 'noopener'); return; } const wh = r.where || whereOf(r.html); const at = wh && !wh.frame ? `&sl-at=${encodeURIComponent(JSON.stringify(wh))}` : ''; const x = await splitOpen(`${u.split('#')[0]}#sl-model${at}`, 0.5); toast(x?.error ? `No split view: ${String(x.error).slice(0, 90)}` : 'Drag any part of it onto this page.', 4500); }
+  async function openModel(r) { const u = r?.source?.url; if (!u) return NEXT ? nxNoteAt(`ref:${r?.id}`, 'This reference has no page to open.') : toast('This reference has no page to open.', 3500); if (S.gal) galleryClose();
+    if (!BR) { window.open(u, '_blank', 'noopener'); return; } const wh = r.where || whereOf(r.html); const at = wh && !wh.frame ? `&sl-at=${encodeURIComponent(JSON.stringify(wh))}` : ''; const x = await splitOpen(`${u.split('#')[0]}#sl-model${at}`, 0.5); NEXT ? (x?.error ? nxNoteAt(`ref:${r.id}`, `No split view: ${String(x.error).slice(0, 90)}`) : nxBarSay('Drag any part of it onto this page.', 4500)) : toast(x?.error ? `No split view: ${String(x.error).slice(0, 90)}` : 'Drag any part of it onto this page.', 4500); }
   // outside the gallery and its buttons, a click closes it
   window.addEventListener('pointerdown', (e) => { if (!S.gal) return; const path = e.composedPath(); if (path.includes($('.galwrap')) || path.includes($('.sv')) || path.includes($('.svm')) || path.includes($('.menuwrap')) || path.includes($('.toastwrap')) || path.some((x) => x.classList?.contains('bd'))) return; galleryClose(); }, true);
   // Sign-in, only when the API asks for one (GET /api/auth/config: { required, signIn, label? }, or the host's mount option `auth`). It runs on a
@@ -3825,14 +3825,14 @@
   const authSignIn = () => { if (FORWARDED || !AUTH.url) return; const st = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); sessionStorage.setItem('sl:auth:state', st); track('signin'); flushTrack();
     location.href = `${AUTH.url}/?back=${encodeURIComponent(location.href)}&state=${st}&api=${encodeURIComponent(API)}`; }; // the server the session is for (a sign-in website may serve more than one)
   function forwardedProblem(message) { if (!FORWARDED || forwardedOut) return; forwardedProblemText = String(message || 'Could not check the sign-in.').slice(0, 200); imsSigned = false; imsProfile = null; const b = $('.ims');
-    if (b) { b.classList.remove('on'); b.classList.toggle('hidden', forwardedPersonMissing); b.title = 'Who is signed in could not be checked'; b.innerHTML = I.user; } if (S.page) toast(forwardedProblemText, 6000); }
-  function forwardedProblemShow() { if (forwardedProblemText && S.page) toast(forwardedProblemText, 6000); }
+    if (b) { b.classList.remove('on'); b.classList.toggle('hidden', forwardedPersonMissing); b.title = 'Who is signed in could not be checked'; b.innerHTML = I.user; } if (S.page) NEXT ? nxSetupWho() : toast(forwardedProblemText, 6000); }
+  function forwardedProblemShow() { if (forwardedProblemText && S.page) NEXT ? nxSetupWho() : toast(forwardedProblemText, 6000); }
   async function forwardedMe() { if (forwardedOut) return { ended: true }; const r = await apiFetch(`${API}/api/auth/me`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
     if (!r) return { error: 'Could not check the sign-in.' }; if (await forwardedRefused(r)) return { ended: true }; const j = await r.json().catch(() => null);
     if (r.status === 404) return { missing: true }; if (j?.email) return { me: j }; return { error: j?.error || `HTTP ${r.status}` }; }
   async function authUi(b) { const wasSigned = imsSigned; let me = null, forwardedResult = null;
     if (BR) me = (await extReq({ auth: 'state' }))?.me || null;
-    else if (FORWARDED) { if (!imsSigned && !forwardedPersonMissing) { b.classList.remove('on', 'hidden'); b.title = 'Checking who is signed in'; b.innerHTML = I.user; } const gen = ++forwardedAuthGen, r = forwardedResult = await forwardedMe(); if (forwardedOut || gen !== forwardedAuthGen) return r; if (r.me) { me = r.me; forwardedProblemText = ''; forwardedPersonMissing = false; }
+    else if (FORWARDED) { if (!imsSigned && !forwardedPersonMissing) { b.classList.remove('on', 'hidden'); b.title = 'Checking who is signed in'; b.innerHTML = I.user; } const gen = ++forwardedAuthGen, r = forwardedResult = await forwardedMe(); if (forwardedOut || gen !== forwardedAuthGen) return r; if (NEXT && !r.error) nxSetupOff('who'); if (r.me) { me = r.me; forwardedProblemText = ''; forwardedPersonMissing = false; }
       else if (r.missing) { forwardedProblemText = ''; forwardedPersonMissing = true; imsSigned = false; imsProfile = null; b.classList.remove('on'); b.classList.add('hidden'); b.title = 'Who is signed in is not available'; b.innerHTML = I.user; return r; } else if (!r.ended) { forwardedProblem(r.error); return r; } else return r; }
     else if (AUTH_SESS) { const r = await api('auth/me', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); if (r?.email) me = r; else if (r?.error) { AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } }
     imsSigned = !!me; imsProfile = me ? { displayName: me.name, first_name: me.first, email: me.email } : null;
@@ -4326,17 +4326,17 @@
     return `<div class="dsk">${c.fixed?.length ? `<p title="${esc(c.fixed.join('\n'))}">Tied ${c.fixed.length} value${c.fixed.length === 1 ? '' : 's'} to the design system's tokens.</p>` : ''}${(c.findings || []).map((f) => `<p class="f">${esc(f)}</p>`).join('')}</div>`; };
   // how the site's design system was read, said once per site in this tab: followed, not given (no token), refused, or not there
   const DS_SAID = new Set();
-  function dsSay(ev, t = null) { const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`;
+  function dsSay(ev, t = null) { if (NEXT && ev.state === 'read' && !ev.note) nxSetupOff('github'); const host = location.host; const k = ev.note ? `${host}|note|${ev.code || ''}` : `${host}|${ev.state}`;
     // (a new block on a site whose design system was not read: said in a line here, the whole sentence kept in the block's thread by the server)
     if (ev.said && !ev.note) { DS_SAID.add(k); nxTell(t, { held: String(ev.brief || ev.said).slice(0, 240) }, 8000); return; } if (DS_SAID.has(k)) return; DS_SAID.add(k);
     const eds = /\.aem\.(page|live)$/.test(host); const ext = window.__SL_MODE === 'extension';
     // not read as asked (a token GitHub refuses, a repository it cannot see): what was checked and what Stardust follows instead, in the
     // server's words, with the way to another token
-    if (ev.note) toast(ev.note, 10000, BR && (ev.code === 'token' || ev.code === 'repo') ? { label: 'Use another token', run: tokenFix } : null);
+    if (ev.note) NEXT ? nxSetupGithub(ev.code === 'token' || ev.code === 'repo' ? ev.code : 'note', ev.note) : toast(ev.note, 10000, BR && (ev.code === 'token' || ev.code === 'repo') ? { label: 'Use another token', run: tokenFix } : null);
     else if (ev.state === 'read') nxTell(t, { work: `Following this site's design system (${ev.sha || 'design/'}).` }, 3500);
-    else if (ev.state === 'no-source' && eds) toast(`Stardust is not reading this site's design system: no GitHub token was given. ${ext ? "Add one in the extension's options (GitHub)" : 'Give it a GitHub token'} and every change follows it.`, 7000, BR ? { label: 'Give a token', run: tokenFix } : null);
-    else if (ev.state === 'error' && ev.code === 'token') toast("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust works without the site's design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null);
-    else if (ev.state === 'error' && ev.code === 'repo') toast("The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation): Stardust works without its design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null); }
+    else if (ev.state === 'no-source' && eds) NEXT ? nxSetupGithub('no-source') : toast(`Stardust is not reading this site's design system: no GitHub token was given. ${ext ? "Add one in the extension's options (GitHub)" : 'Give it a GitHub token'} and every change follows it.`, 7000, BR ? { label: 'Give a token', run: tokenFix } : null);
+    else if (ev.state === 'error' && ev.code === 'token') NEXT ? nxSetupGithub('token') : toast("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust works without the site's design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null);
+    else if (ev.state === 'error' && ev.code === 'repo') NEXT ? nxSetupGithub('repo') : toast("The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation): Stardust works without its design system.", 9000, BR ? { label: 'Use another token', run: tokenFix } : null); }
   function tnHtml(t, e) { if (!e.tuners?.length) return e.tunote ? `<div class="tnr"><div class="tnd">${esc(e.tunote)}</div></div>` : ''; const lines = tnLines(e);
     return `<div class="tnr" data-tne="${esc(e.id)}">${e.tuners.map((tn, i) => { if (tnWords(tn)) return `<div class="tnf words${tn.value !== tn.from ? ' tuned' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label title="${esc(tn.selector)}">${esc(tn.label)}</label><div class="tnc">${tn.kind === 'text' ? `<input class="ein" type="text" spellcheck="false" value="${esc(tnPlainText(tn.value))}" title="the words, in place">` : `<span class="tnu" style="max-width:none">${esc(fileOf(tn.value) || 'image')}</span>`}</div></div>`; const col = tnColor(tn); const hex = col && /^#[0-9a-f]{6}$/i.test(String(tn.value)) ? tn.value : '#888888'; return `<div class="tnf${tn.value !== tn.from || tn.token ? ' tuned' : ''}${tn.off ? ' off' : ''}${col ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${col ? '' : 'grip'}" title="${tn.off ? 'Not taking on this page: something else sets it · ' : ''}${esc(tn.why || '')}${col ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${esc(tn.label)}</label>${col ? `<input class="tsw" type="color" value="${hex}" title="${esc(tn.why || tn.label)}: pick a colour">` : `<input class="tns" type="range" min="${tn.min}" max="${tn.max}" step="${tn.step}" value="${esc(tnFmt(tn.value ?? tn.min))}" title="${esc(tn.why || tn.label)}">`}<div class="tnc"><input class="ein" type="text" spellcheck="false" value="${esc(tnFmt(tn.value))}" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu">${esc(tn.unit || '')}</span><button class="etok${tn.token ? ' on' : ''}" title="${tn.token ? `Bound to ${esc(tn.token)} · a token of the site` : 'A token of the site'}">◇</button></div></div>`; }).join('')}<div class="tnd">${esc(lines.length ? `Tuned by you: ${lines.join(', ')}` : '')}</div>${e.tunote ? `<div class="tnd note">${esc(e.tunote)}</div>` : ''}</div>`; }
   // the tuners of a card wired: label drags scrub (⇧ ×10), typing and ↑ ↓ set, ◇ binds a token; a tuner without a value yet (an older save) is filled from the page
@@ -4488,7 +4488,7 @@
   window.__slTuners = (threadId) => { const t = S.threads.find((x) => x.id === threadId) || S.threads.find((x) => x.id === S.open) || [...S.threads].reverse().find((x) => tnEntry(x)); const e = t && tnEntry(t); return e ? { open: S.open, threadId: t.id, entryId: e.id, proposalId: tnProposal(t, e)?.id || null, tuners: e.tuners, tuned: tnLines(e), undo: TN[t.id]?.undo.length || 0 } : { none: true, open: S.open, threads: S.threads.map((x) => ({ id: x.id, draft: !!x.draft, entries: x.entries.map((y) => `${y.author}:${y.tuners?.length || 0}:${y.proposal ? 'p' : ''}`) })) }; };
   // split view, from the toolbar: Chrome's own split beside this page, opened on its pick-a-tab frame (through the extension); the site chosen there
   // gets its own overlay. The reference flow (a gallery click) is one use of the same split, opening the page in Save mode to drag its parts here
-  $('.spl').onclick = async () => { closeMenu(); if (S.split) { const r = await bridgeReq({ unsplit: true }); if (r.error) toast(String(r.error).slice(0, 90), 4000); else { S.split = false; render(); } return; } const r = await splitOpen(); if (r.error) toast(`No split view: ${String(r.error).slice(0, 90)}`, 5000); };
+  $('.spl').onclick = async () => { closeMenu(); if (S.split) { const r = await bridgeReq({ unsplit: true }); if (r.error) NEXT ? nxNoteAt('bar:mark', String(r.error).slice(0, 90)) : toast(String(r.error).slice(0, 90), 4000); else { S.split = false; render(); } return; } const r = await splitOpen(); if (r.error) NEXT ? nxNoteAt('bar:mark', `No split view: ${String(r.error).slice(0, 90)}`) : toast(`No split view: ${String(r.error).slice(0, 90)}`, 5000); };
   $('.spm').onclick = () => { if (S.menu) return closeMenu(); if (WF) return openMenu('<button data-w="exit">Exit wall<span class="sub">back to this page alone</span></button>', (m) => { m.querySelector('[data-w]').onclick = () => { closeMenu(); parent.postMessage({ __sl: 'wall-exit' }, '*'); }; }, $('.spm'));
     openMenu(`<button data-w="split">${S.split ? 'Exit split view' : 'Split view'}<span class="sub">a page beside this one</span></button><button data-w="wall">Wall<span class="sub">this page among four more</span></button>`, (m) => m.querySelectorAll('[data-w]').forEach((b) => { b.onclick = () => { closeMenu(); if (b.dataset.w === 'split') return $('.spl').onclick(); wallOpen(); }; }), $('.spm')); };
   if (WF) $('.spl').classList.add('hidden');
@@ -4496,7 +4496,7 @@
   // which: on a site with a page set its other pages, else this one), each showing its 1440 px desktop layout scaled to its cell. The
   // toolbar moves to the middle frame (its Exit wall comes back here); a change made in any frame goes to the others and to this page
   const WALL = { el: null, frames: [] };
-  async function wallOpen() { if (WALL.el || !BR) return; const r = await bridgeReq({ wall: true }); if (r.error) return toast(`No wall: ${String(r.error).slice(0, 90)}`, 5000);
+  async function wallOpen() { if (WALL.el || !BR) return; const r = await bridgeReq({ wall: true }); if (r.error) return NEXT ? nxNoteAt('bar:mark', `No wall: ${String(r.error).slice(0, 90)}`) : toast(`No wall: ${String(r.error).slice(0, 90)}`, 5000);
     const el = document.createElement('div'); el.id = 'sl-wall'; el.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#1c1c1e;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:6px;padding:6px;box-sizing:border-box;';
     const here = location.href.split('#')[0]; const cells = [[r.around[0], '1', '1'], [r.around[1], '1', '2'], [here, '2', '1 / 3'], [r.around[2], '3', '1'], [r.around[3], '3', '2']];
     WALL.frames = cells.map(([url, col, row], k) => { const c = document.createElement('div'); c.style.cssText = `grid-column:${col};grid-row:${row};position:relative;overflow:hidden;background:#fff;`;
@@ -5055,7 +5055,7 @@
   async function showRedesign(view) {
     let ip = RD.site; if (!ip) { try { ip = RD.site = (await window.slRedesign?.())?.inPlace; } catch {} } if (forwardedOut || !ip) return false;
     if (!view) { ip.show('original'); RD.mode = 'original'; RD.runShown = null; paintPage(); render(); return true; }
-    if (!ip.has(view.runId)) { const r = await api('redesign', { id: view.runId }); if (forwardedOut) return false; if (!r.sections) { toast('That redesign is no longer stored.', 3000); return false; } ip.start(view.runId);
+    if (!ip.has(view.runId)) { const r = await api('redesign', { id: view.runId }); if (forwardedOut) return false; if (!r.sections) { NEXT ? nxNoteAt('versions:row', 'That redesign is no longer stored.', { version: view.id }) : toast('That redesign is no longer stored.', 3000); return false; } ip.start(view.runId);
       for (const b of r.blocks || []) { await ip.block({ ...b, run: view.runId }); if (forwardedOut) return false; } for (const e of r.edits || []) { await ip.block({ ...e, edit: true, run: view.runId }); if (forwardedOut) return false; }
       for (const s of r.sections) { await ip.section(view.runId, { ...s, keep: s.keep ? [s.keep] : null }); if (forwardedOut) return false; } }
     ip.show(view.runId); RD.mode = 'redesign'; RD.runShown = view.runId; render(); paintPage(); return true;
@@ -8308,6 +8308,46 @@ ${FD_CSS}
     /* next: designs */
 
     /* next: saving */
+    /* the versions card: 460 px above the toolbar (dock is asked for that width), on the ground; the open version's row outlined */
+    :host([data-ui="next"]) .menu:has(.nx-vers){padding:8px;font-size:13px}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vh{padding:6px 6px 6px 10px;font-size:12.5px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vh.nx-vers-saved{padding:8px 10px;color:var(--nx-ink)}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr{flex-wrap:wrap;border-radius:8px;margin:1px 0}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr>button:first-child{padding:8px 10px}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr>button:first-child::before{display:none}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr.nx-on{box-shadow:inset 0 0 0 1.5px var(--nx-signal-edge)}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr.nx-on .vn{font-weight:600}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr.nx-on>button:first-child:hover{background:none}
+    :host([data-ui="next"]) .menu:has(.nx-vers) .vr input{margin:5px 6px;font-size:13px}
+    :host([data-ui="next"]) .menu .nx-vers-acts{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:0 6px 6px}
+    :host([data-ui="next"]) .menu .nx-vers-acts:empty{display:none}
+    :host([data-ui="next"]) .menu .nx-vers-acts button::before{display:none}
+    :host([data-ui="next"]) .menu button.nx-vers-act{width:auto;padding:3px 8px;border-radius:6px;font-size:12px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .menu button.nx-vers-act:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    /* a sentence at a place of the card: the alert icon and the words in the second ink, 12/18 */
+    :host([data-ui="next"]) .menu .nx-vers-note{flex-basis:100%;display:flex;align-items:flex-start;gap:7px;margin:0;padding:1px 10px 7px;color:var(--nx-ink-2);font-size:12px;line-height:18px;white-space:normal}
+    :host([data-ui="next"]) .menu .nx-vers-note svg{flex:none;width:14px;height:14px;margin-top:2px}
+    /* the card that frames the save card: on the ground (what is docked is 460 px wide over the toolbar: nxDockBox); its frame as wide as the card lets it */
+    :host([data-ui="next"]) .start:has(.slcf){background:var(--nx-ground)}
+    :host([data-ui="next"]) .start .slcf{min-width:0}
+    /* a note that stays with words to copy: it can be pressed and selected */
+    :host([data-ui="next"]) .nx-note-at.nx-note-sel{pointer-events:auto;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
+    /* a note with its one button (a state that stands, said at the mark where the toolbar's line cannot be read) */
+    :host([data-ui="next"]) .nx-note-at.nx-note-act{pointer-events:auto;align-items:center}
+    :host([data-ui="next"]) .nx-note-at.nx-note-act svg{margin-top:0}
+    :host([data-ui="next"]) .nx-note-btn{all:unset;box-sizing:border-box;flex:none;height:24px;padding:0 9px;margin-left:4px;border-radius:7px;background:var(--nx-fill);color:var(--nx-fill-ink);font-size:12px;font-weight:600;line-height:24px;cursor:pointer;white-space:nowrap}
+    :host([data-ui="next"]) .nx-note-btn:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    :host([data-ui="next"]) .nx-note-btn:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    /* what the extension read of a reference, on its tile */
+    :host([data-ui="next"]) .gal .gt .nx-ref-said{color:var(--nx-ink-2);font-size:11px;margin-top:-4px}
+    /* "Details" under a save's result: the quiet word, and what it unfolds */
+    :host([data-ui="next"]) .nx-details{display:block;margin-top:4px}
+    :host([data-ui="next"]) .nx-details-more{all:unset;cursor:pointer;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-details-more:hover{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-details-more:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px;border-radius:4px}
+    :host([data-ui="next"]) .nx-details-in{display:block;margin-top:4px;padding-top:6px;border-top:1px solid var(--nx-line);color:var(--nx-ink-2);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-details-in[hidden]{display:none}
+    :host([data-ui="next"]) .nx-details-in p{margin:0 0 2px}
 
     /* next: a board's saves */
 
@@ -20665,6 +20705,609 @@ ${FD_CSS}
   /* ---------- next: designs ---------- */
 
   /* ---------- next: saving ---------- */
+  // Step 11, its first part (docs/NEXT.md, "next: saving"): Versions as a card above the toolbar, a set-up state as one line that
+  // stands on the toolbar until it ends, and a refusal said beside the control that was used, in place of a toast that vanishes.
+  // "Saved" alone is Stardust's own save: saving a version writes nothing to a site. With the switch off none of this runs
+  NX.vers = { saved: null, typing: null, notes: { save: null, name: null, head: null, row: {} } };
+  NX.setup = { held: {}, shown: null, said: '' };
+  NX.notes = new Map();
+  NX.toasts = [];
+  NX.refs = {};
+  const NX_VERS_SAVED = 'Saved as a version, named from what changed';
+  const NX_VERS_W = 460;
+
+  /* ---- the versions card ---- */
+  // the Versions button: the new toolbar's once it is there, today's meanwhile
+  function nxVersFrom() {
+    const item = typeof nxBarItem === 'function' ? nxBarItem('versions') : null;
+    return item || $('.views');
+  }
+  // how many parts differ from the version a Save would write over (Original when there is none): a part whose change is on and
+  // not in it, or in it and off. A change made on another page of the site counts as a part of its own
+  function nxVersParts(over) {
+    const kept = new Set((over?.patches || []).map((x) => x.id));
+    const now = new Set(working());
+    const parts = new Set();
+    for (const id of new Set([...kept, ...now])) {
+      if (kept.has(id) && now.has(id)) continue;
+      const t = S.threads.find((x) => x.entries.some((e) => e.proposal?.id === id));
+      parts.add(t ? t.id : `site:${id}`);
+    }
+    return parts.size;
+  }
+  // a line of the card: the alert icon and one sentence in the second ink (a grey line has no icon)
+  function nxVersLine(place, words, grey) {
+    if (!words) return '';
+    return `<p class="nx-vers-note${grey ? ' nx-grey' : ''}" data-at="versions:${place}" role="status">${grey ? '' : bdSvg('alert')}<span>${esc(words)}</span></p>`;
+  }
+  // The card: 460 px wide above the toolbar, drawn through openMenu with the mark .vm (so "the menu is open", redraw and the
+  // folder's read are today's) and the class nx-vers. Its head says what is not saved yet and holds Save and Save as new; right
+  // after a save it says so; with nothing to save there is none. The open version's row is outlined, with Rename and Copy link;
+  // the add-ons' three hooks are called where today's menu calls them, the rows keep data-v, data-vs and data-vf. Newest first,
+  // Original last, then the versions among the site's drafts. Not drawn again while a name is being typed. Null: it took the call
+  function nxVersCard() {
+    const V = NX.vers;
+    const N = V.notes;
+    /* a draft shown at full size has no versions: nothing opens, nothing is saved (a save there would empty the saved version).
+       The draft's own part on versionsMenu answers first and says why, once, on the toolbar's line: this lock says nothing */
+    if (typeof nxDraftOn === 'function' && nxDraftOn()) return null;
+    if (V.typing?.isConnected && !V.typing.disabled) return null;
+    V.typing = null;
+    readFolderVersions();
+    const fresh = !menuOpen();
+    if (fresh && V.saved && Date.now() - V.saved.at > 4000) V.saved = null;
+    if (fresh && N.head?.seen) N.head = null;
+    if (N.head) N.head.seen = true;
+    const base = curView();
+    const ed = edited();
+    if (!ed) N.save = null;
+    const name = (v) => (v ? v.name : 'Original');
+    const unsaved = S.views.find((v) => v.kind === 'unsaved');
+    /* what Save writes over: the version open, or the one the Unsaved changes started from */
+    const over = base?.kind === 'unsaved' ? S.views.find((v) => v.id === base.base && v.kind !== 'unsaved') : base;
+    const count = (v) => (v.kind === 'redesign' ? `redesign, ${v.fixes || 0} fixes` : `${v.patches.length} change${v.patches.length === 1 ? '' : 's'}`);
+    const sub = (v) => {
+      if (!v) return 'as designed';
+      if (v.kind === 'unsaved') return 'kept automatically';
+      if (v.kind === 'changed') return `kept as the page · ${ago(v.at).toLowerCase()}`;
+      return hookFirst('versionSub', v) || `${count(v)} · ${ago(v.at).toLowerCase()}`;
+    };
+    const row = (v) => {
+      const id = v?.id || '';
+      const on = (S.viewId || null) === (v?.id || null);
+      const lit = S.vlit && S.vlit.id === id && Date.now() - S.vlit.at < 1500;
+      const own = on && v && v.kind !== 'unsaved' && v.kind !== 'changed';
+      const acts = own ? '<button type="button" class="nx-vers-act" data-nx-vers="rename">Rename</button><button type="button" class="nx-vers-act" data-nx-vers="link">Copy link</button>' : '';
+      const more = v && v.kind !== 'unsaved' ? hookHtml('versionRow', v) : '';
+      const said = `${on && N.name ? nxVersLine('name', N.name.words) : ''}${nxVersLine('row', N.row[id])}`;
+      const tail = on ? `<span class="nx-vers-acts">${acts}${more}</span>` : more;
+      return `<div class="vr${lit ? ' lit' : ''}${on ? ' nx-on' : ''}"><button data-v="${esc(id)}" class="${on ? 'on' : ''}"><span class="vn">${esc(name(v))}</span><span class="sub">${sub(v)}</span></button>${tail}${said}</div>`;
+    };
+    /* (a reviewer environment without versions: the edits show, nothing offers to keep them; signed out on a viewer: the two
+       buttons are drawn off, and why is their tooltip and the standing line's) */
+    let head = '';
+    if (ed) {
+      const n = nxVersParts(over);
+      const dis = needSignIn() ? ` disabled title="${esc(signInHint())}"` : '';
+      const keep = S.off?.has('versions') ? '' : `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`;
+      head = `<div class="vh"><span>Not saved yet${n ? ` · ${n} part${n === 1 ? '' : 's'} changed` : ''}</span>${keep}</div>${nxVersLine('save', N.save?.words)}`;
+    } else if (V.saved && V.saved.id === (S.viewId || '')) {
+      head = `<div class="vh nx-vers-saved"><span>✓ ${esc(V.saved.words)}</span></div>`;
+    }
+    head += nxVersLine('head', N.head?.words, N.head?.grey);
+    if (head) head += '<hr>';
+    const mine = S.views.filter((v) => v.kind !== 'unsaved').sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    const theirs = folderVersions().map((x) => `<div class="vr"><button data-vf="${esc(x.url)}"><span class="vn">${esc(x.name)}</span><span class="sub">a version in the site’s drafts${x.at ? ` · ${ago(x.at).toLowerCase()}` : ''}</span></button></div>`).join('');
+    const from = nxVersFrom();
+    openMenu(`<div class="vm nx-vers"></div>${head}${unsaved ? row(unsaved) : ''}${mine.map(row).join('')}${row(null)}${theirs}`, (m) => {
+      m.querySelectorAll('[data-vf]').forEach((b) => {
+        b.onclick = () => openOn(b.dataset.vf, '');
+      });
+      m.querySelectorAll('[data-v]').forEach((b) => {
+        b.onclick = async (e) => {
+          const id = b.dataset.v;
+          V.typing = null;
+          delete N.row[id];
+          const cv = S.views.find((x) => x.id === id && x.kind === 'changed');
+          if (cv) {
+            if (cv.eds?.url) openOn(cv.eds.url, '');
+            return;
+          }
+          /* the open version's name renames it, as its word Rename does */
+          const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === id && x.kind !== 'unsaved');
+          if (v) return nxVersRename(v, b.closest('.vr'));
+          if ((S.viewId || '') === id && !edited()) {
+            if (b.parentNode.querySelector('.nx-vers-note')) nxVersCard();
+            return;
+          }
+          lit(id);
+          b.classList.add('lit');
+          await applyView(id || null);
+          redraw(id);
+        };
+      });
+      m.querySelectorAll('[data-vs]').forEach((b) => {
+        b.onclick = async () => {
+          N.save = null;
+          V.typing = null;
+          b.disabled = true;
+          b.textContent = 'Saving…';
+          const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null);
+          redraw(v ? v.id : undefined);
+        };
+      });
+      m.querySelectorAll('[data-nx-vers]').forEach((b) => {
+        b.onclick = () => {
+          const v = S.views.find((x) => x.id === S.viewId);
+          if (!v) return;
+          if (b.dataset.nxVers === 'rename') nxVersRename(v, b.closest('.vr'));
+          else nxVersLink(v, b);
+        };
+      });
+      hooks('versionsMenu', m);
+    }, from);
+    const card = $('.menu');
+    if (card) dock(card, from, NX_VERS_W);
+    /* signed out on a viewer with something to save: the standing line says how, until the person is signed in */
+    if (ed && needSignIn() && !S.off?.has('versions')) nxSetupSignin(signInHint(), 'viewer');
+    else if (NX.setup.held.signin?.why === 'viewer' && !needSignIn()) nxSetupOff('signin');
+    return null;
+  }
+  // The open version's name becomes a field, as today's menu makes it (rename): the card is not drawn again while it is typed
+  // in; Enter and Escape end it
+  function nxVersRename(v, r) {
+    const V = NX.vers;
+    if (!r) return;
+    V.notes.name = null;
+    rename(v, r);
+    const i = r.querySelector('input');
+    if (!i) return;
+    V.typing = i;
+    const keys = i.onkeydown;
+    i.onkeydown = (ev) => {
+      if (ev.key === 'Escape' || ev.key === 'Enter') V.typing = null;
+      return keys(ev);
+    };
+  }
+  // Copy link: the page's address with the version's id, which openLinkedVersion opens. A toast when it is copied (a passing
+  // confirmation, one of those that stay toasts); when the browser refuses, the address beside the word, selected
+  function nxVersLink(v, b) {
+    const href = `${location.origin}${location.pathname}${location.search}#sl-version=${v.id}`;
+    const refused = () => nxNoteAt(b, href, { select: true });
+    try {
+      navigator.clipboard.writeText(href).then(() => toast('The link is copied.', 2500), refused);
+    } catch {
+      refused();
+    }
+  }
+  // After a save in Stardust: the card's head says it (in place of the toast "Saved as …"), until another version opens, the page
+  // changes or the card is opened again later. With the card closed the toolbar's line says it once
+  function nxVersSaved(view, over) {
+    const V = NX.vers;
+    /* (only a new version is named from what changed: Save over a version keeps the name it has) */
+    const words = over ? `Saved “${view?.name || ''}”` : NX_VERS_SAVED;
+    V.saved = { id: view?.id || '', at: Date.now(), words };
+    V.notes.save = null;
+    nxNoteDrop('bar:versions');
+    track('said', { where: 'versions', text: words.slice(0, 300) });
+    if (menuOpen()) versionsMenu();
+    else nxBarSay(`✓ ${esc(words)}`, 4000);
+  }
+  // A sentence at a place of the card: 'save' (beside Save), 'name' (under the open version's name), 'row' (on the row of
+  // o.version), 'head' (at its head; o.grey: one grey line, no icon). It is part of the card, so it is there each time the card
+  // is drawn, until that control is used again; no words take it away. A row's and the head's open the card
+  function nxVersNote(place, text, opts) {
+    const o = opts || {};
+    const N = NX.vers.notes;
+    if (place === 'row') {
+      const id = String(o.version ?? '');
+      if (text) N.row[id] = text;
+      else delete N.row[id];
+    } else if (place === 'save' || place === 'name' || place === 'head') {
+      N[place] = text ? { words: text, grey: !!o.grey, seen: false } : null;
+    } else {
+      return false;
+    }
+    if (text) track('said', { where: 'versions', text: text.slice(0, 300) });
+    /* (where the versions are switched off there is no card: the sentence stands over the toolbar) */
+    if (S.off?.has('versions')) return text ? nxNote(null, text) : false;
+    /* said where the person is. The card open: in it. A row's and the head's: the card opens (through versionsMenu, so a part
+       that keeps the card shut, a draft's, says why itself). A save or a name that failed after the card was closed: beside the
+       Versions place, where it stays until Versions is pressed; the card then has it at its place */
+    if (menuOpen() || (text && (place === 'row' || place === 'head'))) versionsMenu();
+    else if (text) nxNoteAt('bar:versions', text);
+    return !!text;
+  }
+  // the card is the last of the parts of versionsMenu, whatever was added after it: it stands where today's menu stood, so a
+  // part added later (another piece's, a test's) is still asked first
+  function nxVersPart() {
+    const parts = NXS.versionsMenu || [];
+    for (const fn of parts.slice(parts.indexOf(nxVersPart) + 1)) {
+      const r = fn();
+      if (r !== undefined) return r;
+    }
+    return nxVersCard();
+  }
+
+  /* ---- what is in a save, and what a save says ---- */
+  // a list of says as a card may be given it: six lines at most, strings only, a name of 60 characters and 140 of words, no
+  // control, direction or invisible characters (the extension and the server clip it again: it is the page's description, drawn
+  // as text)
+  // (the two classes are the extension's own, letter for letter: writes.js SAY_CTL and SAY_OUT, where each is said; a unit test
+  // of the extension holds the two files together)
+  const NX_SAY_CTL = /[\u0000-\u001f\u007f-\u009f]/g;
+  const NX_SAY_OUT = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}\ud800-\udfff]/gu;
+  function nxSaysClip(list) {
+    const plain = (x, n) => [...String(x ?? '').replace(NX_SAY_CTL, ' ').replace(NX_SAY_OUT, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('').trim();
+    const all = (Array.isArray(list) ? list : []).map((l) => ({ name: plain(l?.name, 60), what: plain(l?.what, 140) })).filter((l) => l.name || l.what);
+    if (all.length <= 6) return all;
+    return [...all.slice(0, 5), { name: '', what: `and ${all.length - 5} more` }];
+  }
+  // What is in a save, as the person knows it: the list `says` a plan carries ([{ name, what }]). kind:
+  //   'version'  o.view (a saved version; none: what is on the page now): one line for each part whose change is in it, the
+  //              part's name and its card's value lines ("weight 300 → 500, size 32 → 36 px"), else what was done in a few words
+  //   'drafts'   o.variants: each one's title and its one-line description
+  //   'page'     o.path, o.title: a new page
+  //   'block'    o.looks, o.revisions, o.direction, o.spun: a block's looks and changes by name
+  function nxSaveSays(kind, opts) {
+    const o = opts || {};
+    const out = [];
+    if (kind === 'version') {
+      const ids = new Set(o.view ? (o.view.patches || []).map((x) => x.id) : working());
+      for (const t of S.threads) {
+        const e = [...t.entries].reverse().find((x) => x.proposal && ids.has(x.proposal.id));
+        if (!e) continue;
+        const lines = nxLines(t, e).map((l) => String(l).replace(/\u00a0/g, ' '));
+        const what = lines.join(', ') || e.did || topLine(e.proposal.note || e.text);
+        /* (two comments at one part are one line: the part is named once) */
+        const same = out.find((l) => l.name === nxName(t));
+        if (!same) out.push({ name: nxName(t), what });
+        else if (!same.what.includes(what)) same.what = `${same.what}, ${what}`;
+      }
+    } else if (kind === 'drafts') {
+      for (const v of o.variants || []) out.push({ name: v?.title || v?.name || v?.slug, what: v?.description || v?.why || v?.note || '' });
+    } else if (kind === 'page') {
+      out.push({ name: o.path, what: o.title || 'a new page' });
+    } else if (kind === 'block') {
+      if (o.direction) out.push({ name: o.direction.title || o.direction.name, what: 'the block rewritten' });
+      if (o.spun) out.push({ name: o.spun.title || o.spun.name, what: 'a new block' });
+      for (const l of o.looks || []) out.push({ name: l?.title || l?.class || l?.name, what: 'a new look' });
+      for (const r of o.revisions || []) out.push({ name: r?.title || r?.name || o.block || 'The block', what: r?.note || 'a change to the block' });
+    }
+    return nxSaysClip(out);
+  }
+  // A save that reached others, said once on the toolbar's line for four seconds: 'site' (the site's preview), 'developers'
+  // (the site's code, to review), 'page' (kept as the page). The fact itself stays in its card, its frame or its row
+  function nxSaved(dest, name) {
+    const lead = { site: 'Saved to the site', developers: 'Saved for the developers', page: 'Kept as the page' }[dest];
+    if (!lead) return false;
+    const words = `✓ ${lead}${name ? `: ${name}` : ''}`;
+    track('said', { where: 'line', text: words.slice(0, 300) });
+    nxBarSay(esc(words), 4000);
+    return true;
+  }
+  // "Details": the quiet word and, folded under it, where a save went exactly (the branch, the pull request, the address).
+  // lines: strings (drawn as text) or { html } (markup its caller made). Markup for a card's result; a press unfolds it in place
+  function nxDetails(lines) {
+    const rows = (Array.isArray(lines) ? lines : [lines]).filter(Boolean).map((l) => `<p>${typeof l === 'object' ? String(l.html || '') : esc(l)}</p>`);
+    if (!rows.length) return '';
+    return `<span class="nx-details"><button type="button" class="nx-details-more" aria-expanded="false">Details</button><span class="nx-details-in" hidden>${rows.join('')}</span></span>`;
+  }
+  function nxDetailsPress(e) {
+    const b = e.target?.closest?.('.nx-details-more');
+    if (!b) return;
+    e.stopPropagation();
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    b.textContent = open ? 'Hide details' : 'Details';
+    const fold = b.parentNode.querySelector('.nx-details-in');
+    if (fold) fold.hidden = !open;
+  }
+
+  /* ---- the standing line: what needs setting up ---- */
+  // One set-up state at a time on the toolbar's line (nxBarStand), the most blocking first, until it is true no more. Never a
+  // timer. key: 'server' (Stardust's server is not reached), 'signin' (signed out for a save), 'who' (who is signed in could not
+  // be checked), 'access' (the site was not given to the extension), 'github' (no GitHub token, or one that does not work),
+  // 'usage' (no usage data, or no key: only while its lens is lit). o: { html (the short words), tip (the whole sentence),
+  // button (its word; none: no button), run (what it does) }. True when it holds
+  // (o.again: false for a caller that sets its state at every draw: it is then said once, not at each draw)
+  const NX_SETUP_ORDER = ['server', 'signin', 'who', 'access', 'github', 'usage'];
+  // The first state that holds is put on the line. A state that changed (its words, its button, its whole sentence) is put
+  // there anew, and so is one that was set again as it stood (`again`: what it speaks of happened again): the toolbar then
+  // draws it again where its line can be read, and says it again in a toast with its button where it cannot
+  function nxSetupShow(again) {
+    const U = NX.setup;
+    const key = NX_SETUP_ORDER.find((k) => U.held[k]) || null;
+    const s = key ? U.held[key] : null;
+    const said = s ? `${key}|${s.html}|${s.button || ''}|${s.tip}` : '';
+    if (said !== U.said || again) {
+      if (U.shown) nxBarStandOff(U.shown);
+      U.shown = key;
+      U.said = said;
+      if (s) nxBarStand(key, { html: s.html, button: s.button, run: s.run, tip: s.tip });
+      if (s && key !== 'usage') nxSetupFirst(key);
+    }
+    nxSetupReach();
+  }
+  // The order on the line among the pieces (the toolbar shows the first state set, and leaves the order to this piece): a set-up
+  // state that blocks (the server, the sign-in, the site's access, the GitHub token) stands before another piece's state (the
+  // site as found has two, about the view it shows). It answers what the person just did or cannot do, with the button that puts
+  // it right; the other piece's state is kept and shows again when this one ends. 'usage' blocks nothing and waits its turn
+  function nxSetupFirst(key) {
+    const held = NX.bar?.stand;
+    if (!(held instanceof Map) || !held.has(key) || held.keys().next().value === key) return;
+    const all = [...held];
+    held.clear();
+    for (const [k, v] of all.filter(([k]) => k === key)) held.set(k, v);
+    for (const [k, v] of all.filter(([k]) => k !== key)) held.set(k, v);
+    nxWords();
+  }
+  // Where the toolbar's line cannot be read (folded away in a narrow window, the toolbar tucked to its mark) the state that
+  // stands is still within reach: a note at the mark with the same words and the same button, there until the state ends or
+  // the line can be read again. A press on the mark does not take it away
+  function nxSetupReach() {
+    const U = NX.setup;
+    const s = U.shown ? U.held[U.shown] : null;
+    const has = NX.notes.get('bar:setup');
+    if (!s || nxBarReads() || !S.visible || S.barOff || forwardedOut) {
+      if (has) nxNoteDrop('bar:setup');
+      return;
+    }
+    const words = s.html.replace(/<[^>]+>/g, '').replace(/^⚠\s*/, '');
+    if (has && has.words === words && has.button === (s.button || '')) return;
+    nxNoteAt('bar:setup', words, { keep: true, button: s.button, run: s.run, tip: s.tip });
+  }
+  function nxSetup(key, o) {
+    if (!NEXT || forwardedOut || !NX_SETUP_ORDER.includes(key) || !o?.html) return false;
+    const U = NX.setup;
+    const was = U.held[key];
+    const run = typeof o.run === 'function' ? o.run : null;
+    const now = { html: String(o.html), tip: String(o.tip || ''), button: o.button && run ? String(o.button) : null, run, why: o.why || '' };
+    U.held[key] = now;
+    const same = !!was && was.html === now.html && was.tip === now.tip && was.button === now.button;
+    if (!same) track('said', { where: 'line', text: String(o.tip || o.html).slice(0, 300), key });
+    nxSetupShow(same && o.again !== false && U.shown === key);
+    return true;
+  }
+  function nxSetupOff(key) {
+    const U = NX.setup;
+    if (!U.held[key]) return false;
+    delete U.held[key];
+    nxSetupShow();
+    return true;
+  }
+  // signed out for a save (a write answered no_token; on a viewer, something to save and nobody signed in): the way to sign in
+  function nxSetupSignin(words, why) {
+    if (!imsOn || gated) return false;
+    return nxSetup('signin', { html: '⚠ To save, sign in again', tip: String(words || 'To save, sign in again.'), button: AUTH.label, run: () => imsSignIn(), why: why || 'write', again: why !== 'viewer' });
+  }
+  // the forwarded sign-in could not be checked: the server's own sentence is the tooltip; the button checks again. It ends when
+  // the check answers (authUi's seam)
+  function nxSetupWho() {
+    return nxSetup('who', { html: '⚠ Could not check who is signed in', tip: forwardedProblemText, button: 'Try again', run: () => forwardedCheckAuth() });
+  }
+  // the extension was not given this site: its own sentence (which says where to give it) is the tooltip. No button: no message
+  // of the bridge opens the options at Site access. It ends when the tab is left or loaded again
+  function nxSetupAccess(text) {
+    return nxSetup('access', { html: '⚠ Stardust was not given this site', tip: text });
+  }
+  // the site's design system is not followed: no GitHub token ('no-source'), one GitHub refuses ('token'), one that cannot read
+  // the repository ('repo'), the server's own note ('note'), or the options could not be opened from the page ('options': the
+  // line then says the way by hand, in place of its button). The whole sentence is the tooltip. It ends when the design system is read
+  function nxSetupGithub(why, note) {
+    const ext = window.__SL_MODE === 'extension';
+    const by = {
+      'no-source': ['⚠ Not following this site’s design system: no GitHub token', `Stardust is not reading this site's design system: no GitHub token was given. ${ext ? "Add one in the extension's options (GitHub)" : 'Give it a GitHub token'} and every change follows it.`, 'Give a token'],
+      token: ['⚠ GitHub no longer accepts the token', "GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust works without the site's design system.", 'Use another token'],
+      repo: ['⚠ The GitHub token cannot read this site', "The GitHub token the extension has cannot read this site's repository (it may not be authorised for the organisation): Stardust works without its design system.", 'Use another token'],
+      note: ['⚠ Not following this site’s design system', '', null],
+      options: ['Right-click the Stardust icon, Options, then GitHub', "The extension's options could not be opened from here: right-click the Stardust icon, Options, then GitHub.", null],
+    }[why];
+    if (!by) return false;
+    return nxSetup('github', { html: by[0], tip: String(note || by[1]), button: BR ? by[2] : null, run: tokenFix, why });
+  }
+  // Stardust's server is not reached at start: "Try again" starts again (the state goes; a start that fails says it again)
+  function nxSetupServer() {
+    const again = () => {
+      nxSetupOff('server');
+      startCard('');
+      boot(true, true);
+    };
+    return nxSetup('server', { html: '⚠ Stardust cannot reach its server', tip: `Stardust cannot reach its server at ${API}.`, button: 'Try again', run: again });
+  }
+
+  /* ---- the note beside a control: its places, and how long it stays ---- */
+  // What the note (nxNote, "next: the boards' conversation") does not do yet, as a layer over it: a place by its name, one note
+  // for one place, and a note that stays until its control is used again or until what it speaks of changes. `at`:
+  //   an element (the control that was pressed; a row of the versions card is that row's place);
+  //   'versions:save' | 'versions:name' | 'versions:row' (o.version) | 'versions:head': a place of the versions card;
+  //   'bar:mark' | 'bar:versions': a control of the toolbar ('bar:setup': the mark, for the state that stands while the line cannot
+  //   be read); 'ref:<id>': a reference's tile in the gallery; a frame's id on a board;
+  //   { x, y, w, h }: a place on the page (a part that was clicked): nxNote's own rule, a few seconds or the next press.
+  // o.until(): true when what it speaks of changed; o.select: the words selected, to copy (it goes at the next press outside
+  // it); o.button and o.run: one small button in it; o.keep: a press on its control does not take it away; o.tip: its tooltip;
+  // no words: the note of that place goes. True when it is shown
+  const nxNoteName = (at) => (typeof at === 'string' ? at : at instanceof Element ? `${at.localName}${at.classList.length ? `.${[...at.classList].join('.')}` : ''}` : 'point');
+  function nxNoteCtl(at) {
+    if (at instanceof Element) return at;
+    if (typeof at !== 'string' || !at) return null;
+    if (at === 'bar:mark' || at === 'bar:setup') return (typeof nxBarItem === 'function' && nxBarItem('mark')) || $('.spm');
+    if (at === 'bar:versions') return nxVersFrom();
+    if (at.startsWith('ref:')) return $(`.gal .gt[data-gm="${CSS.escape(at.slice(4))}"]`);
+    return BD.els.get(at) || null;
+  }
+  function nxNoteDrop(key) {
+    const n = NX.notes.get(key);
+    if (!n) return;
+    NX.notes.delete(key);
+    n.node.remove();
+  }
+  function nxNoteAt(at, words, opts) {
+    if (!NEXT) return false;
+    const o = opts || {};
+    const text = String(words ?? '').replace(/\s+/g, ' ').trim();
+    if (typeof at === 'string' && at.startsWith('versions:')) return nxVersNote(at.slice(9), text, o);
+    const vr = at instanceof Element && $('.menu .vm.nx-vers') ? at.closest('.menu .vr') : null;
+    const vid = vr ? (o.version ?? vr.querySelector('[data-v]')?.dataset.v) : null;
+    if (vid != null && !o.select) return nxVersNote('row', text, { ...o, version: vid });
+    const key = typeof at === 'string' || at instanceof Element ? at : 'point';
+    nxNoteDrop(key);
+    if (!text || forwardedOut) return false;
+    let ctl = nxNoteCtl(at);
+    if (ctl && !ctl.isConnected) ctl = null;
+    /* (a place on the page: a mark of its size for the note to stand beside, gone once it is placed) */
+    let mark = null;
+    if (!ctl && at && typeof at === 'object' && Number.isFinite(at.x) && Number.isFinite(at.y)) {
+      mark = document.createElement('i');
+      mark.style.cssText = `position:fixed;left:${at.x / UZ}px;top:${at.y / UZ}px;width:${Math.max(1, at.w || 1) / UZ}px;height:${Math.max(1, at.h || 1) / UZ}px;pointer-events:none;visibility:hidden`;
+      ui.append(mark);
+    }
+    const stays = !!ctl || typeof o.until === 'function' || !!o.select;
+    const shown = nxNote(ctl || mark, text, { ms: stays ? 3600e3 : o.ms || 8000 });
+    mark?.remove();
+    if (!shown || !stays) return !!shown;
+    /* it stays: taken out of the note's own keeping (its timer, the next press anywhere), and kept here by its place */
+    const own = NX.noteAt;
+    const node = own?.el;
+    if (!node) return true;
+    clearTimeout(own.t);
+    own.el = null;
+    if (o.select) {
+      node.classList.add('nx-note-sel');
+      try {
+        getSelection().selectAllChildren(node.querySelector('span'));
+      } catch {}
+    }
+    /* (its one button, where what it says can be put right from here: the note can then be pressed) */
+    if (o.button && typeof o.run === 'function') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nx-note-btn';
+      b.textContent = String(o.button);
+      b.onclick = () => o.run();
+      node.classList.add('nx-note-act');
+      node.append(b);
+    }
+    if (o.tip) node.title = String(o.tip);
+    NX.notes.set(key, { at: nxNoteName(at), words: text, node, ctl, by: ctl ? ctl.getBoundingClientRect() : null, until: typeof o.until === 'function' ? o.until : null, select: !!o.select, keep: !!o.keep, button: o.button ? String(o.button) : '' });
+    return true;
+  }
+  // a press: the note of the control pressed goes (it was used again); one whose words are selected goes at a press outside it
+  function nxNotePress(e) {
+    const path = e.composedPath();
+    for (const [key, n] of [...NX.notes]) {
+      if (path.includes(n.node)) continue;
+      if (n.select || (n.ctl && !n.keep && path.includes(n.ctl))) nxNoteDrop(key);
+    }
+  }
+  // after every draw: a note whose control is gone, or whose subject changed, goes; one whose control moved goes with it (a
+  // control found by its name is found again: a list drawn again makes it a new element)
+  function nxNoteSync() {
+    for (const [key, n] of [...NX.notes]) {
+      let gone = !n.node.isConnected;
+      try {
+        if (n.until?.()) gone = true;
+      } catch {
+        gone = true;
+      }
+      const ctl = typeof key === 'string' ? nxNoteCtl(key) : n.ctl;
+      if (gone || (n.ctl && !ctl?.isConnected)) {
+        nxNoteDrop(key);
+        continue;
+      }
+      if (!ctl) continue;
+      n.ctl = ctl;
+      const r = ctl.getBoundingClientRect();
+      const dx = r.left - n.by.left;
+      const dy = r.top - n.by.top;
+      if (!dx && !dy) continue;
+      n.node.style.left = `${parseFloat(n.node.style.left) + dx / UZ}px`;
+      n.node.style.top = `${parseFloat(n.node.style.top) + dy / UZ}px`;
+      n.by = r;
+    }
+  }
+  // What the extension read from the real page after a reference was kept ("Could not read …", "Picture only: …", "From …: …"):
+  // one line on the reference's tile, under its name, for the session (the gallery's tiles are drawn again often: the line is
+  // put back each time)
+  function nxRefSaid(id, words) {
+    if (!id || !words) return;
+    NX.refs[id] = String(words);
+    track('said', { where: 'note', text: String(words).slice(0, 300) });
+    nxRefDraw();
+    /* (parts are kept with the gallery closed: where the tile is not drawn, the toolbar's line says it once) */
+    if (!$(`.gal .gt[data-gm="${CSS.escape(String(id))}"]`)) nxBarSay(esc(words), 6000);
+  }
+  function nxRefDraw() {
+    /* (the gallery draws its tiles without a draw of the rest: a note at its find field or at a tile is looked at again here) */
+    nxNoteSync();
+    for (const tile of root.querySelectorAll('.gal .gt[data-gm]')) {
+      const words = NX.refs[tile.dataset.gm];
+      if (!words || tile.querySelector('.nx-ref-said')) continue;
+      const line = document.createElement('span');
+      line.className = 'nx-ref-said';
+      line.textContent = words;
+      line.title = words;
+      tile.querySelector('span')?.after(line);
+    }
+  }
+
+  /* ---- the parts, the listeners, the hooks for tests ---- */
+  if (NEXT) {
+    nxOn('versionsMenu', nxVersPart);
+    /* another version opens: the head no longer says "Saved" */
+    nxOn('applyView:opened', () => {
+      NX.vers.saved = null;
+    });
+    nxOn('drawn', () => {
+      nxNoteSync();
+      /* (the toolbar's line folds away and comes back with the window's width and the panel) */
+      if (NX.setup.shown || NX.notes.has('bar:setup')) nxSetupReach();
+    });
+    window.addEventListener('pointerdown', nxNotePress, true);
+    root.addEventListener('click', nxDetailsPress);
+    /* the person's sign-in is seen again: the line "To save, sign in again" goes */
+    if (BR) window.addEventListener('message', (e) => {
+      if (e.source === window && e.data?.__sl === 'auth' && e.data.me) nxSetupOff('signin');
+    });
+    /* the gallery's tiles as they are drawn; every toast as it is raised (for tests: toast itself is not changed) */
+    new MutationObserver(nxRefDraw).observe($('.galwrap'), { childList: true, subtree: true });
+    new MutationObserver(() => {
+      const t = $('.toastwrap .toast');
+      const words = t ? [...t.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '';
+      if (words && !t._nxSeen) NX.toasts.push(words);
+      if (t) t._nxSeen = true;
+    }).observe($('.toastwrap'), { childList: true });
+    // for tests: the versions card; the standing state on the line; the notes beside controls now shown; every toast since the
+    // page loaded; and this section's functions, as its seams call them
+    const box = (el) => {
+      const r = el?.isConnected ? el.getBoundingClientRect() : null;
+      return r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null;
+    };
+    window.__slNext.versions = () => {
+      const m = $('.menu');
+      const open = !!(m && m.querySelector('.vm.nx-vers'));
+      if (!open) return { open: false, head: '', rows: [] };
+      const rows = [...m.querySelectorAll('.vr')].map((r) => {
+        const b = r.querySelector('[data-v], [data-vf]');
+        const acts = [...r.querySelectorAll('button')].filter((x) => x !== b).map((x) => nxText(x) || x.title || '');
+        return { id: b?.dataset.v ?? null, name: nxText(r.querySelector('.vn')), sub: nxText(r.querySelector('.sub')), on: r.classList.contains('nx-on'), acts, note: nxText(r.querySelector('.nx-vers-note')) };
+      });
+      return { open, head: nxText(m.querySelector('.vh span')), acts: [...m.querySelectorAll('.vh button')].map((x) => nxText(x)), box: box(m), rows };
+    };
+    window.__slNext.setup = () => {
+      const U = NX.setup;
+      const s = U.shown ? U.held[U.shown] : null;
+      return s ? { key: U.shown, words: s.html.replace(/<[^>]+>/g, ''), button: s.button, tip: s.tip, held: NX_SETUP_ORDER.filter((k) => U.held[k]) } : null;
+    };
+    window.__slNext.notes = () => {
+      const out = [...root.querySelectorAll('.menu .nx-vers-note')].map((n) => ({ at: n.dataset.at, words: nxText(n), box: box(n), by: box(n.dataset.at === 'versions:save' ? n.previousElementSibling : n.closest('.vr') || n.previousElementSibling) }));
+      for (const n of NX.notes.values()) if (n.node.isConnected) out.push({ at: n.at, words: n.words, box: box(n.node), by: box(n.ctl) });
+      if (NX.noteAt?.el?.isConnected) out.push({ at: '', words: nxText(NX.noteAt.el), box: box(NX.noteAt.el), by: null });
+      return out;
+    };
+    window.__slNext.toasts = () => [...NX.toasts];
+    window.__slNext.saving = { note: nxNoteAt, setup: nxSetup, setupOff: nxSetupOff, signin: nxSetupSignin, github: nxSetupGithub, access: nxSetupAccess, says: nxSaveSays, saved: nxSaved, details: nxDetails, versSaved: nxVersSaved, refSaid: nxRefSaid };
+  }
 
   /* ---------- next: a board's saves ---------- */
 
@@ -20703,7 +21346,9 @@ ${FD_CSS}
     // three ways to say something where it belongs in the new interface: in a comment's card, beside a control, on the toolbar's line.
     // With the switch off each is today's toast
     say: (threadId, o, ms) => nxTell(S.threads.find((x) => x.id === threadId) || null, o, ms),
-    note: (el, words) => (NEXT ? nxNote(el, words) : words ? toast(String(words), 5000) : undefined),
+    note: (at, words, o) => (NEXT ? nxNoteAt(at, words, o) : words ? toast(String(words), 5000) : undefined),
+    /* what is in a save, as the person knows it: the list `says` of a plan (nxSaveSays); none in today's interface */
+    saveSays: (kind, o) => (NEXT ? nxSaveSays(kind, o) : []),
     line: (html, ms) => { const words = String(html ?? '').replace(/<[^>]+>/g, '').trim(); if (!words) return; if (NEXT) nxBarSay(html, ms); else toast(words, ms); },
     load: loadScript, bridge: FORWARDED ? () => Promise.resolve({ error: forwardedOut ? FORWARDED_ENDED : 'Forwarded mode has no bridge.' }) : (msg) => bridgeReq(msg), touch: () => TOUCH(),
     // a network for add-on scripts: through the extension's background when there is one (its calls skip the page's CSP)
@@ -20732,7 +21377,7 @@ ${FD_CSS}
   // too, said there, so each place where boot leaves because the gate came (forwardedOut) has said it already, and nothing takes it back
   const bootDone = (why = null) => { mounted.stopped = forwardedOut ? 'signed-out' : why; mounted.ready = true; };
   async function boot(again, retry) { const firstStart = !again || retry; if (!AUTHOR.name && MODE !== 'viewer' && !BR) await askName(); if (!AUTHOR.name && !again) chameleon.watch();
-    if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { bootDone('no-server'); if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
+    if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); NEXT ? nxBarSay('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000) : toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { bootDone('no-server'); if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); if (NEXT) nxSetupServer(); if (!NEXT || API_LOCAL) startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
     if (forwardedOut) return; if (isSignIn(r?.error)) { if (NEXT && Array.isArray(r.off) && r.off.includes('next') && nxRefuse()) return; bootDone('signed-out'); signedOut(); return; } if (FORWARDED && r?.error) { bootDone('no-start'); return cannotStart(r.error, firstStart); } maybeTour();
     loadBoard();
     S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]);
@@ -20845,7 +21490,7 @@ ${FD_CSS}
       for (const e of t.entries) if (!had.has(e.id)) { fresh(e.id); if (e.proposal?.ops && shownOf(e.proposal)) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); } }
     render(); if (!forwardedOut && Object.values(S.working).some((w) => w.resumed)) resume.t = setTimeout(landed, 2500); }
   function openLinkedVersion() { const m = location.hash.match(/[#&]sl-version=([a-z0-9_]{3,60})/i); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
-    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => (NEXT ? nxBarSay(`Showing “${esc(v.name)}”`, 4000) : toast(`Showing “${v.name}”.`, 3000))); }
+    const v = S.views.find((x) => x.id === m[1]); if (!v) return NEXT ? nxNoteAt('versions:head', 'That version is no longer on this page.') : toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => (NEXT ? nxBarSay(`Showing “${esc(v.name)}”`, 4000) : toast(`Showing “${v.name}”.`, 3000))); }
   // OpTel collects on this page: EDS's sampleRUM, the RUM script (rum.hlx.page, rum.aem.page, ot.aem.live, the helix-rum packages), or its beacons already sent
   const RUM = /rum\.hlx\.page|rum\.aem\.page|ot\.aem\.live|helix-rum-(js|enhancer)|\/\.rum\//;
   const optelPresent = () => !!(window.hlx?.rum || typeof window.sampleRUM === 'function' || [...document.scripts].some((x) => RUM.test(x.src || '') || (!x.src && RUM.test((x.textContent || '').slice(0, 4000)))) || performance.getEntriesByType('resource').some((e) => RUM.test(e.name)));

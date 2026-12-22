@@ -1745,7 +1745,140 @@ Not built yet.
 
 ### saving (`next-11a-saving`)
 
-Not built yet.
+Step 11, its first part. Versions is a card above the toolbar. A thing that needs setting up stands on the toolbar's line until it is
+set up. A thing that cannot be done is said beside the control that was pressed, and stays there until that control is used again.
+“Saved” alone is Stardust's own save: saving a version writes nothing to a site and asks nothing. With the switch off, and on a
+phone, every menu, word and toast is today's.
+
+**The section** `next: saving` holds:
+
+- The state: `NX.vers` (`saved`: the version a save just made, for the head; `typing`: the name's field while it is open; `notes`:
+  the sentences at the card's places), `NX.setup` (`held`: the set-up states that hold, by key; `shown`: the one on the line),
+  `NX.notes` (the notes that stay, by place), `NX.refs` (what was read of a reference, by its id), `NX.toasts` (every toast raised,
+  for tests).
+- `nxVersCard()`: the card (the plan calls it `nxVersCard`; just ask has a move of that name, which opens Versions through
+  `versionsMenu()` and so opens this card). It is drawn through `openMenu` with today's mark `.vm` and the class `nx-vers`, so `menuOpen`, `redraw`
+  and the read of the versions among the site's drafts work as they did; `dock` is asked for 460 px. The head: “Not saved yet · n
+  parts changed” with Save (over the version open, when there is one) and Save as new; right after a save “✓ Saved as a version,
+  named from what changed”; with nothing to save, none. The rows: the Unsaved entry, the versions newest first, Original, then the
+  versions among the site's drafts. The open row is outlined and has Rename and Copy link. Rows keep the class `vr` and `data-v`,
+  `data-vs`, `data-vf`; `hookFirst('versionSub')`, `hookHtml('versionRow')` and `hooks('versionsMenu', card)` are called where
+  today's menu calls them. It is not drawn again while a name is typed; a press on Save or on a row ends the typing. At a draft
+  shown at full size it does not open: the draft's own part on `versionsMenu` answers first and says why on the toolbar's line,
+  once; the card's own lock (`nxDraftOn`) says nothing. It answers `null`: it took the call.
+- `nxVersPart`: the part on `versionsMenu`. It asks the parts added after it first, then draws the card: the card stands where
+  today's menu stood, so a part of another piece (or of a test) is still asked before it.
+- `nxVersParts(over)`: how many parts differ from the version a Save would write over. `nxVersRename(v, row)`: today's `rename`,
+  with the card held still while the field is open. `nxVersLink(v, button)`: Copy link (the page's address with `#sl-version=` and
+  the version's id; the toast “The link is copied.”, or the address beside the word, selected, when the browser refuses).
+- `nxVersSaved(view, over)`: after a save, the head says it: “Saved as a version, named from what changed” for a new version,
+  “Saved “name”” for Save over a version (it keeps its name); with the card closed the toolbar's line does, once.
+- `nxVersNote(place, words, o)`: a sentence at a place of the card: `save` (under the head, beside Save), `name` (under the open
+  version's name), `row` (on the row of `o.version`), `head` (`o.grey`: one grey line with no icon). It is part of the card, so it is
+  there each time the card is drawn, until that control is used again. A row's and the head's open the card. A save or a name
+  that fails after the card was closed is a note beside the Versions place (`bar:versions`), which stays until Versions is
+  pressed; the card then has it at its place. A failure beside Save goes when nothing is left to save.
+- `nxSaveSays(kind, o)`: what is in a save, as the list `says` of a plan (`docs/WRITES.md`): `'version'` (`o.view`, or what is on
+  the page now: a line for each part, its name and its card's value lines), `'drafts'` (`o.variants`: title and description),
+  `'page'` (`o.path`, `o.title`), `'block'` (`o.looks`, `o.revisions`, `o.direction`, `o.spun`). Clipped by `nxSaysClip`: six lines,
+  a name of 60 characters, 140 of words, with the extension's two classes of characters taken out (`writes.js` `SAY_CTL`,
+  `SAY_OUT`; a unit test holds the two files together); more than six parts end “and n more”; two comments at one part are one
+  line.
+- `nxSaved(dest, name)`: a save that reached others, on the toolbar's line for four seconds: `'site'` (“✓ Saved to the site: …”),
+  `'developers'` (“✓ Saved for the developers: …”), `'page'` (“✓ Kept as the page: …”).
+- `nxDetails(lines)`: markup for a card's result: the quiet word “Details” and, folded under it, the lines (a string is drawn as
+  text; `{ html }` is the caller's own markup). A press unfolds it in place (`nxDetailsPress`, one listener on the shadow root).
+- `nxSetup(key, o)`, `nxSetupOff(key)`: the standing states. `o` is `{ html, tip, button, run }`: the short words for the line, the
+  whole sentence for its tooltip, the button's word and what it does. One state is shown at a time through `nxBarStand`, in the
+  order `server`, `signin`, `who`, `access`, `github`, `usage`; `nxBarStandOff` when none holds. Never a timer. A state that
+  changed (its words, its button, its tooltip) is put on the line anew. So is one set again as it stood, because what it speaks
+  of happened again: the toolbar draws it again where its line can be read and says it again in a toast with its button where it
+  cannot (`o.again: false` for a caller that sets its state at every draw). Where the line cannot be read (folded away under
+  740 px, the toolbar tucked to its mark) the state is also a note at the mark with the same words and the same button
+  (`nxSetupReach`, the place `bar:setup`), until the state ends or the line can be read again. Among the pieces: the toolbar
+  shows the first state set, and the site as found sets two of its own (`site`, `site-cannot`) straight through `nxBarStand`. A
+  set-up state that blocks (`server`, `signin`, `who`, `access`, `github`) is put before them (`nxSetupFirst`): it answers what
+  the person just did or cannot do, with the button that puts it right; the site's state is kept and shows again when it ends.
+  `usage` blocks nothing and waits behind them. Each state's maker:
+  `nxSetupServer` (“Try again” starts again), `nxSetupSignin(words, why)`, `nxSetupWho` (“Try again” checks again),
+  `nxSetupAccess(text)` (no button), `nxSetupGithub(why, note)` (`no-source`, `token`, `repo`, `note`, `options`).
+
+  | Key | The line | The button | Set by | Ends when |
+  |---|---|---|---|---|
+  | `server` | ⚠ Stardust cannot reach its server | Try again | `boot`, when `identify` fails | the button is pressed (a start that fails sets it again) |
+  | `signin` | ⚠ To save, sign in again | the sign-in's own label | `signInAgain` (a write answered `no_token`); the versions card, signed out on a viewer with something to save | the bridge says someone is signed in; `extWrites` gets a grant or a no in the card (an answer that got past the token); on a viewer, the card is drawn signed in |
+  | `who` | ⚠ Could not check who is signed in | Try again | `forwardedProblem`, `forwardedProblemShow` | the check answers (`authUi`) |
+  | `access` | ⚠ Stardust was not given this site | none | the extension's notice | the tab is left or loaded again |
+  | `github` | ⚠ Not following this site's design system: no GitHub token · ⚠ GitHub no longer accepts the token · ⚠ The GitHub token cannot read this site · Right-click the Stardust icon, Options, then GitHub | Give a token · Use another token · none | `dsSay`, `tokenFix` | `dsSay` hears the state `read` |
+  | `usage` | given by its caller | none | not set by this piece: the signals' lens sets it while it is lit | the lens is put out |
+
+- `nxNoteAt(at, words, o)`: the note's places and how long it stays, as a layer over `nxNote` (the boards' conversation). `at` is
+  an element; a name (`versions:save`, `versions:name`, `versions:row`, `versions:head`: a place of the versions card, which is a
+  line of the card; `bar:mark`, `bar:versions`: a control of the toolbar; `ref:<id>`: a reference's tile); a frame's id on a board;
+  or `{ x, y, w, h }`, a place on the page. One note for one place: a new one takes its place. A note beside a control stays until
+  that control is pressed again, until `o.until()` is true, until the control is gone, or until `nxNoteAt(at, '')`; it follows its
+  control when the page moves. `o.select`: the words are selected, to copy, and the note goes at the next press outside it.
+  `o.button` and `o.run`: one small button in it; `o.keep`: a press on its control does not take it away; `o.tip`: its tooltip. A place
+  on the page has `nxNote`'s own rule (a few seconds, or the next press). A row of the versions card given as an element is that
+  row's place. `nxNotePress`, `nxNoteSync`, `nxNoteCtl`, `nxNoteDrop` are its parts.
+  **To fold into `nxNote` when the two are joined:** the names and the frame's id (`nxNoteCtl`); one note for each place
+  (`NX.notes`, where `nxNote` has one note in all); a note that stays (`nxNoteAt` takes the element `nxNote` drew out of
+  `NX.noteAt` and stops its timer: `nxNote` needs `o.stay` and `o.until` of its own); `o.select`; the event `said` with
+  `where: 'note'` (`nxNote` tracks `note`).
+- `nxRefSaid(id, words)`, `nxRefDraw()`: what the extension read of a reference after it was kept, as one line on its tile in the
+  gallery, for the session; where its tile is not drawn (the gallery closed) the toolbar's line says it once.
+
+**The seams.** Each is one line that names `NEXT`; with the switch off the line is today's.
+
+| Where | The line |
+|---|---|
+| `versionsMenu` | no new line: the part `nxVersPart` on the seam that is there |
+| `saveVersion`, the failure | `return NEXT ? nxNoteAt('versions:save', r.error) : toast(r.error, 4000);` |
+| `saveVersion`, the confirmation | `NEXT ? nxVersSaved(r.view, over) : toast(said, 3500);` |
+| `rename` | `NEXT ? nxNoteAt('versions:name', x.error) : toast(x.error, 4000);` |
+| `applyView` | no new line: a part on the event `applyView:opened` (the head no longer says “Saved”) |
+| `signInAgain`, after its own guard | `if (NEXT) return nxSetupSignin(words);` |
+| `extWrites` | `if (c.code === 'no_token') signInAgain(c.error); else if (NEXT && (!c.error \|\| c.code === 'not_confirmed')) nxSetupOff('signin');` |
+| `tokenFix` | `NEXT ? nxSetupGithub('options') : toast(…)` |
+| `dsSay`, first statement | `if (NEXT && ev.state === 'read' && !ev.note) nxSetupOff('github');` |
+| `dsSay`, four toasts | `NEXT ? nxSetupGithub(…) : toast(…)`: the server's note, `no-source`, `token`, `repo` |
+| the bridge's notice | `NEXT ? nxSetupAccess(…) : toast(…)` |
+| `forwardedProblem`, `forwardedProblemShow` | `NEXT ? nxSetupWho() : toast(forwardedProblemText, 6000);`, twice |
+| `authUi`, once the forwarded check answered | `if (NEXT && !r.error) nxSetupOff('who');` |
+| `boot`, `identify` not reached | `if (NEXT) nxSetupServer(); if (!NEXT \|\| API_LOCAL) startCard(…)`: the card stays for a local server, where it says how to start it |
+| `boot`, the hint of a reference's pane | `NEXT ? nxBarSay('Drag anything from here…', 5000) : toast(…)`: the toolbar's passing line, a toast where the line is folded away (a split pane usually is) |
+| `saveRef`, `keep` | `NEXT ? nxNoteAt(el \| rect, 'Could not keep this part: …') : toast('Could not save: …')`, twice |
+| the bridge's `followed` | `const read = …; NEXT ? nxRefSaid(d.id, read) : toast(read, 6000);` |
+| `galleryDraw`, the search | `NEXT ? nxNoteAt(inp, r.error, { until: … }) : toast(r.error, 4000);` (it goes with the next search) |
+| `flushRemove` | `NEXT ? nxNoteAt('ref:<id>', …) : toast(…)` |
+| `openModel` | `NEXT ? nxNoteAt('ref:<id>', …) : toast(…)`; the split view's answer: `NEXT ? (x?.error ? nxNoteAt(…) : nxBarSay(…)) : toast(…)` |
+| the split view's tool (two toasts), `wallOpen` | `NEXT ? nxNoteAt('bar:mark', …) : toast(…)`, three times |
+| `showRedesign` | `NEXT ? nxNoteAt('versions:row', …, { version: view.id }) : toast(…)` |
+| `openLinkedVersion`, the first of its two toasts | `NEXT ? nxNoteAt('versions:head', …) : toast(…)` |
+
+**Shared code changed in place.** The add-ons' kit: `note: (at, words, o)` goes through `nxNoteAt` (with the switch off, today's
+toast), and it gains `saveSays: (kind, o)` (`nxSaveSays`; an empty list with the switch off). In the extension: `writes.js`, what
+`confirmWrites` shows gains `says` (`saysOf`, beside `list`) only when the plan carries lines and only in a build that has the
+switch (`ops.js` asks the build's own `config.json`: the published build drops it); `background.js`, the plugins' `setup` is handed
+`ui`. No refusal's code or sentence changed.
+
+**The rules** are under `next: saving` in `NX_CSS`: `.menu:has(.nx-vers)` and its rows, `.nx-vers-acts`, `.nx-vers-act`,
+`.nx-vers-note`; `.start:has(.slcf)` on the ground (the toolbar's dock makes it 460 px wide and centres it) and its frame as wide
+as the card lets it; `.nx-note-at.nx-note-sel`, `.nx-note-act` and `.nx-note-btn`; `.nx-ref-said`; `.nx-details`. Every colour is a
+property of the ground, so the light values follow.
+
+**For tests** (`window.__slNext`): `versions()` (`{ open, head, acts, box, rows: [{ id, name, sub, on, acts, note }] }`), `setup()`
+(`{ key, words, button, tip, held } | null`), `notes()` (`[{ at, words, box, by }]`: the notes now shown, each with its control's
+box), `toasts()` (every toast raised since the page loaded), `saving` (the section's functions, as its seams call them).
+
+**The smoke** (`test/smoke/next.d/11a-saving.mjs`): the card's size, place and ground; the head before and after a save, with no
+toast, no card and no call that writes to a site; Rename and a refused name; a save that fails; an add-on's act on a row and its
+note; what is in a save; Copy link; a linked version that is gone; the standing states' order and their ending; the note's places and
+how long it stays; the card that frames a save card; “Details”; the light values; the toasts that stay; and, with the switch off,
+today's menu, today's toasts and the same call to `views/save`.
+
+**Waiting for other pieces.** The signals: `usage`. The note (`nxNote`): the fold above. A board's saves (`next-11b-board-saves`): the three verbs on a
+board's tools, `says` in each plan, `nxSaved` and `nxDetails` after each save, the notes at a frame.
 
 ### a board's saves (`next-11b-board-saves`)
 
