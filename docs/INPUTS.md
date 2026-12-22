@@ -85,7 +85,7 @@ where the finding is shown. A question asked of Stardust before is kept as a rec
   the server checks and keeps as its own read (`variants/data/keep`: the view trimmed to its shape, its source and follow-up the
   server's, its findings by the same converter, `findings.mjs`); Fix the page gets the read itself (operation `pack`), places it on the
   page and asks the server for the issues (`optel/issues`, the model). With the new interface the signals get the same data view, at
-  full size, and its parts add to their whole: what visitors do, where they come from, and each column of the flow. "Look closer at
+  full size and on a page's board (read as the board opens, as today's board reads it), and its parts add to their whole: what visitors do, where they come from, and each column of the flow. "Look closer at
   each section" gets the read itself, places it on the page as the device most visits use shows it, and asks the server for the
   issues; they show as suggested actions. Without the extension, or with one that has not these operations,
   the server reads it as before (`variants/data`, `optel/read`, the same module with the copy shared for the site).
