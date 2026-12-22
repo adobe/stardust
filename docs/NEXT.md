@@ -2131,15 +2131,22 @@ under an item, the toast, "The last change", and every measure byte for byte tod
 
 ### roll-out and save (`next-10c-rollout-save`)
 
-On a design's board the design has a card of its own, the first of the panel's list (`design:<draft>`, open by `NX.bd.open`). It
-is not one of the requests' cards: `panel().cards` does not list it and it has no number.
+On a design's board (the site with a draft open: `nxSysId()` is the draft) the design has a card of its own, the first of the
+panel's list (`design:<draft>`, open by `NX.bd.open`). It is not one of the requests' cards: `panel().cards` does not list it and
+it has no number. The site's own card ("Colours and type": what Stardust follows, the design folder, what needs a look, "For the
+developers") stays at the foot of the list.
+
+**As found** (`CV.system === 'site'`: no draft) the card is `design:site` and says "As found: nothing to roll out or save yet",
+with one grey paragraph and no control: nothing of it starts a draft. The first change starts the draft (the site's piece), and
+the card is then that draft's.
 
 **The card.** Its tag (the design's name); while it works, the live line (a roll-out's has "Stop"); its first words ("Rolled out
 to the three page types", "Rolled out to 2 of the 4 page types") and, right under them, what could not be done; one row for each
 page type (its name, its example's path, its state), then "Also this page" when the page Stardust was opened on is no type's
 example, then any other page redrawn before; one grey paragraph; the coverage in one line (`nxCovLines`) with its list behind a
 fold; what a press does now and what a save takes with it; "Save for the developers" and "Roll out to the page types", one of
-them filled (the roll-out while a page type is to be redrawn); what came of a save; "The prompt for the whole site". Folded: the
+them filled (the roll-out while a page type is to be redrawn); what came of a save; "The prompt for the whole site", which opens
+the prompt where it is, on the site's card. Folded: the
 design's name, how many page types, and one line in which what could not be done comes first.
 
 **A row's state**: "Not redrawn yet" (only when the server said which pages are redrawn), "Reading…" and "Not known" (that read
@@ -2202,8 +2209,9 @@ under it. What the card says was saved is what the push itself says it wrote: wi
 plan's `version` and the `paths` of its examples. When that version is later than the board's (a change made elsewhere landed
 between the read and the plan), the card says first "Saved at version N, newer than this board shows (version M): a change made
 elsewhere went with it." and offers "Show version N". Saved: "Saved for the developers" in the card, with "Details" (the
-sentence `pushSaid` makes today, less its last one, and the pull request's link when it is GitHub's), the toolbar's line through
-`nxBarSay` and the state. A record that could not be kept and a pull request that was not opened are said in the card's first
+sentence `pushSaid` makes today, less its last one, and the pull request's link when it is GitHub's: the versions card's
+`nxDetails`), the toolbar's line (`nxSaved('developers', name)`) and the state. A note beside a control goes through
+`nxNoteAt`. `nxSaveSays` has no kind for a design: the save card's words for it are the save card's own, by its kind. A record that could not be kept and a pull request that was not opened are said in the card's first
 lines. Not confirmed: "The save was not confirmed: nothing was written." Failed or refused: "Not saved." and the server's words,
 under the buttons. Each ends the card's work.
 
@@ -2212,9 +2220,10 @@ back holds what the one it names held) and the approved examples are the ones th
 after it). Else the card and the state say which: "changed since it was saved" (the design, or its approved examples), "saved
 at a newer version".
 
-**The prompt** (`nxSysPrompt(id)`, sysPrompt's part): unfolded in the card, a read-only box, the line that says whether the
-design was saved and on which branch, "Copy the prompt" ("Copied" for a moment; a copy the browser refuses leaves the text
-selected and a note beside the button).
+**The prompt** (`nxSysPrompt(id)`): the prompt for the whole site is on the site's own card, under "For the developers" (the
+site's piece: its read-only box, its Copy, the line that says where the design was pushed; the toolbar's tool opens it there
+too). The design's card has one quiet line that opens it there, and no box of its own. After a save the site's card reads the
+prompt again, so its line follows.
 
 **The state after the address** (`nxRollState`, a part on `where` after the card piece's): "Draft of the system · 1 change · 3
 page types redrawn · 1 to look at"; "Saved · for the developers to review" (then what there is to look at) when saved as above;
@@ -2226,37 +2235,40 @@ Lines changed in old functions (none is in a `see-frame` part):
 |---|---|
 | `sysMigrate`, first statement | `if (NEXT) return nxMigrate(path);` |
 | `migShow`, the "gone" toast | `NEXT ? nxGone('migrated') : toast('That migrated page is not there any more.', 4000)` |
-| `sysPush` | `(NEXT ? nxSysSave(CV.system) : dsPushFrom(CV.system, RP.d?.name))` |
+| `sysPush` | `(NEXT ? nxSysSave(sysDraft()) : dsPushFrom(CV.system, RP.d?.name))` |
 | `dsPush`, its answer | `...(NEXT ? { version: plan.version, paths: plan.examples.map((x) => x.path) } : {})` (what was written, for the card; nothing is sent) |
 | `bdAct`, the toast after Approve | `NEXT ? nxSysApproved(n, r.page) : toast(…)` |
 | `bdTools`, two tooltips | `NEXT ? 'Redraw its page in this design' : 'Migrate its page to the draft system'`; `NEXT ? 'Save for the developers' : 'Push it to a design branch'` |
 | `sysFrame`, a redrawn page's frame, before its document is drawn | `if (NEXT && !doc.defaultView) return;` (a frame taken off the board while its page was being read: today's code throws there) |
 
-Parts added with `nxOn`: `sysLoad` (the run of the board before is over, the card's reads start; the call passes on),
-`sysPrompt`, `bdAct` (the guarded tools, above; a page deleted is let go; every other call passes on), `list` (the card is put
-first; a frame the card is about opens it when selected), `card`, `drawn`, `where`, `frame:what` (a redrawn page's grey word: "a
+Parts added with `nxOn`: `sysTake` (the first time a draft is taken on a board, a run of the board before is over and the
+card's reads start: the load is the site's, so no part on `sysLoad` is reached), `bdAct` (the guarded tools, above; a page
+deleted is let go; every other call passes on; the site's part before it takes every tool that needs a draft as found), `list`
+(the card is put first; a page type's frame or a redrawn page's opens it when selected), `card`, `drawn`, `where`, `frame:what` (a redrawn page's grey word: "a
 draft", "to look at", "approved", "for version N"; it is also where the card learns that the board was drawn again). No new
 seam name is called.
 
-The menu's row "Migrate this page" is not drawn: a rule on `.menu button[data-a="migrate"]` under this piece's comment in
-`NX_CSS`, where the other rules of the section stand (the tokens of step 0 only).
+The menu's row "Migrate this page" is out of the mark's menu: its row and its act are taken out of the toolbar's section (as
+"Improve this page" was by the signals). The section's rules stand under its comment in `NX_CSS` (the tokens of step 0 only).
 
 The section is "next: roll-out and save". Its state is `NX.sys.roll` and `NX.sys.prompt`.
 
 For tests, `window.__slNext.system()` gains `roll: [{ type, kind, path, state, words, why }]`, `prompt` (the prompt's text once
 read) and `design: { id, name, open, first, faults, plan: { pages, calls, types, total, says }, run, review, told, stale, reads,
-takes, saving, said, saved: { branch, pr, version, same, as, examples, words }, bar, promptOpen, buttons, live, text }`;
+takes, saving, said, saved: { branch, pr, version, same, as, examples, words }, bar, buttons, live, text }` (as found: `{ id,
+found: true, open, buttons, text }`);
 `window.__slNext.rollHold(n)` holds a press to its first n page types (0: all), and the card says the held number before the
 press; `window.__slNext.rollPatience(ms)` sets how long a page asked for is waited for.
 
-`test/smoke/next.d/10c-rollout-save.mjs` holds ten steps, on a server of its own (the eleventh port after `next.mjs`'s): what
+`test/smoke/next.d/10c-rollout-save.mjs` holds eleven steps, on a server of its own (the eleventh port after `next.mjs`'s): what
 the card says before the press, a press made by code, two at a time; a refusal for the hour and for the day, a failure with
 markup in its words, Stop, folded, a reload; "Also this page", a page type's tool, today's hook, Approve, Delete; a save
 refused, not confirmed, failed, written with its record not kept, and saved, with what it sent; a design that moved on, the
-prompt and Copy, the coverage's line, a page that comes back for a later version; a read that fails and "Try again", the light
+prompt opened on the site's card, the coverage's line, a page that comes back for a later version; a read that fails and "Try again", the light
 theme; clicks made by code right after a person's press and inside a held key, 50 each, against every guarded tool; a change
 that lands while a design is saved; pages redrawn and approved elsewhere, a reload while pages are being redrawn, a roll-out
-from a design that moved on; and with the switch off today's migration, push and coverage, what they send compared with what
+from a design that moved on; the site as found (nothing to roll out, no press starts a draft, the first change gives the card
+its draft); and with the switch off today's migration, push and coverage, what they send compared with what
 the new interface sent, the menu's row, a phone. The fake model answers a migration with the page's own document
 (`test/smoke/server.mjs`, `MIGRATE_DROPS`). A step counts what the page asked for only after `settle` (two frames, then a call
 of its own answered).

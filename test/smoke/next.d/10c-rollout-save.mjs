@@ -74,11 +74,13 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
     const ctx = await browser.newContext({ viewport: { width, height } });
     made.push(ctx);
     await before(ctx, ui ? { __SL_API: MINE, __SL_UI: ui } : { __SL_API: MINE });
-    await ctx.addInitScript((th) => {
+    // (the page is served here: for the server it is a page of the made-up Edge Delivery site, as the site's steps do it)
+    await ctx.addInitScript(([th, origin]) => {
       try {
         localStorage.setItem('sl:theme', th);
       } catch {}
-    }, theme);
+      if (window === window.top) window.__SL_PAGE_URL = `${origin}${location.pathname}`;
+    }, [theme, new URL(EDS).origin]);
     const p = await ctx.newPage();
     const problems = watch(p, MINE);
     // (where an error of the overlay came from, for the message of the step that meets it)
@@ -163,7 +165,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
   // the design's card, opened by a press on it (the panel first, by its key)
   const openCard = async (p) => {
     if (!(await p.evaluate(() => window.__slNext.panel().open))) {
-      await p.keyboard.press('c');
+      await host(p)('.nx-bar [data-n="changes"]').click();
       await p.locator('#stardust-host .nx-panel.open').waitFor({ timeout: T(5) });
     }
     if (!(await sys(p)).design.open) await host(p)('.nx-card.nx-design').click();
@@ -189,8 +191,8 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       live: all('.nx-live').map(text),
       note: text(el?.querySelector('.nx-roll-note')),
       saved: text(el?.querySelector('.nx-roll-saved')),
-      details: all('.nx-roll-det-list li').map(text),
-      link: el?.querySelector('.nx-roll-det-list a')?.getAttribute('href') || '',
+      details: all('.nx-details-in p').map(text),
+      link: el?.querySelector('.nx-details-in a')?.getAttribute('href') || '',
       cov: text(el?.querySelector('.nx-roll-cov')),
       covList: all('.nx-roll-cov-list li').map(text),
       fold: text(el?.querySelector('.nx-fold-line')),
@@ -390,6 +392,8 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       const save = await p.locator('.sl-bd-tools [data-t="push"]').getAttribute('data-tip');
       await settle(t);
       if (tip !== 'Redraw its page in this design' || save !== 'Save for the developers' || of(sent, 'design/draft/migrate').length !== n0 + 1) throw new Error(`the tools' words: ${j({ tip, save })}`);
+      // (the root's frame selected: the site's own card is the open one; the design's card is opened again by a press)
+      await openCard(p);
       // a row's name selects its frame; its row is lit and says what its frame says
       await press(p, 'row', '/line');
       await until(p, () => window.__slNext.board().sel === 'mpage:/line', null, 'a press on a row\'s name did not select its frame');
@@ -460,7 +464,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       if (s.state !== 'Saved · for the developers to review' || s.design.bar !== '✓ Saved for the developers: A deeper red' || c.saved !== 'Saved for the developers' || c.note || c.buttons.join('|') !== 'Redraw this page too|Save for the developers') throw new Error(`saved: ${j({ state: s.state, bar: s.design.bar, saved: c.saved, note: c.note, buttons: c.buttons })}`);
       // (the design's version was read before the save, once)
       if (of(sent, 'design/draft').length !== reads + 1) throw new Error(`the design was read ${of(sent, 'design/draft').length - reads} times before the save`);
-      await press(p, 'details');
+      await host(p)('.nx-card.nx-design .nx-details-more').click();
       c = await card(p);
       if (j(c.details) !== j(['A deeper red: pushed to sl-design-a-deeper-red with its approved example, with a pull request for the site\'s code owner.', 'Its pull request']) || c.link !== PR) throw new Error(`"Details": ${j({ details: c.details, link: c.link })}`);
       // what was written is what the plan gave, and nothing more
@@ -502,40 +506,17 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       // the pages were redrawn for version 2, and the save was of version 2: both are said
       if (rows(s) !== 'Blocks:old Demo:old Line:old also:none' || c.rows[0].state !== 'Approved for version 2' || c.rows[0].act !== 'Redraw it as a draft' || c.rows[1].state !== 'Drawn for version 2' || !/^A press makes 2 calls now, one for each page it redraws: the example of Demo and Line, 2 of the 3 page types\. Blocks is approved and is left as it is\./.test(c.plan[0]) || !/^Draft of the system · 2 changes · changed since it was saved( · \d+ to look at)?$/.test(s.state) || c.saved !== 'Saved for the developers at version 2. The design has changed since it was saved: it is at version 3.' || !c.buttons.includes('Roll out to the page types*')) throw new Error(`at the newest version: ${j({ rows: rows(s), state: s.state, saved: c.saved, buttons: c.buttons })}`);
       t.rule = null;
-      // the prompt: read-only, with the line that says where the design was saved
+      // the prompt for the whole site is on the site's own card: the design's card opens it there, read-only, with Copy
       await press(p, 'prompt');
-      await until(p, () => !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-roll-prompt textarea'), null, 'the prompt did not open in the card');
+      await until(p, () => /^Apply an approved redesign/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sitecard textarea')?.value || ''), null, 'the prompt did not open on the site\'s card');
       const pr = await p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
-        const ta = r.querySelector('.nx-roll-prompt textarea');
-        return { text: ta.value, readOnly: ta.readOnly, line: r.querySelector('.nx-roll-prompt .nx-grey').textContent, hook: window.__slNext.system().prompt, link: r.querySelector('.nx-roll-prompt a')?.getAttribute('href') };
+        const ta = r.querySelector('.nx-sitecard textarea');
+        return { text: ta.value, readOnly: ta.readOnly, hook: window.__slNext.system().prompt, copy: !!r.querySelector('.nx-sitecard [data-site="copy"]'), mine: r.querySelectorAll('.nx-card.nx-design textarea').length };
       });
-      if (!/^Apply an approved redesign/.test(pr.text) || !pr.readOnly || pr.hook !== pr.text || !/^Saved for the developers on sl-design-a-deeper-red \(version 2[^)]*\): its pull request\. The rest of the site is migrated with the stardust skills/.test(pr.line) || pr.link !== PR) throw new Error(`the prompt: ${j({ ...pr, text: pr.text.slice(0, 60), hook: (pr.hook || '').slice(0, 30) })}`);
-      // a copy the browser refuses: the text stays selected, a note beside the button
-      await p.evaluate(() => {
-        window.__smokeCopy = { no: true, got: null };
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x) => (window.__smokeCopy.no ? Promise.reject(new Error('no')) : Promise.resolve(void (window.__smokeCopy.got = x))) } });
-      });
-      await press(p, 'copy');
-      await host(p)('.nx-note-at').waitFor({ timeout: T(5) });
-      const no = await p.evaluate(() => {
-        const r = document.getElementById('stardust-host').shadowRoot;
-        const ta = r.querySelector('.nx-roll-prompt textarea');
-        return { note: r.querySelector('.nx-note-at').textContent, selected: ta.selectionStart === 0 && ta.selectionEnd === ta.value.length, button: r.querySelector('[data-nx-roll="copy"]').textContent };
-      });
-      if (no.note !== 'The browser did not let Stardust copy. The text is selected: copy it from there.' || !no.selected || no.button !== 'Copy the prompt') throw new Error(`a copy refused: ${j(no)}`);
-      await p.evaluate(() => {
-        window.__smokeCopy.no = false;
-      });
-      await press(p, 'copy');
-      await until(p, () => document.getElementById('stardust-host').shadowRoot.querySelector('[data-nx-roll="copy"]')?.textContent === 'Copied', null, 'the copy was not said');
-      if ((await p.evaluate(() => window.__smokeCopy.got)) !== pr.text) throw new Error('what was copied is not the prompt');
+      if (!pr.readOnly || pr.hook !== pr.text || !pr.copy || pr.mine) throw new Error(`the prompt: ${j({ ...pr, text: pr.text.slice(0, 60), hook: (pr.hook || '').slice(0, 30) })}`);
       await shot(p, '10-prompt');
-      // the prompt asked for from the design's toolbar opens it in the card too
-      await press(p, 'prompt');
-      await p.evaluate(() => window.__slBoard.select(`system:${window.__slNext.system().draft}`));
-      await p.locator('.sl-bd-tools [data-t="prompt"]').click();
-      await until(p, () => window.__slNext.system().design.promptOpen && window.__slNext.system().design.open, null, 'the toolbar\'s prompt did not open it in the card');
+      await openCard(p);
       // the coverage in words: one line, as the state counts it
       c = await card(p);
       s = await sys(p);
@@ -620,8 +601,8 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
         const f = frames[i % 3];
         await a.p.evaluate((k) => window.__slBoard.select(k), f);
         await picked(a, f, i);
-        // (a person's press on a control of Stardust's that is none of the tools: the fold of the coverage's line, or the card)
-        await host(a.p)('.nx-card.nx-design .nx-roll-grey').click();
+        // (a person's press on a part of Stardust's that is none of the tools: the design's card, folded or open)
+        await host(a.p)('.nx-card.nx-design .nx-fold-name, .nx-card.nx-design .nx-roll-grey').first().click();
         await a.p.evaluate((src) => new Function(`return (${src})`)()(), tools.toString());
       }
       await a.p.evaluate(() => window.removeEventListener('click', window.__smokeClick, true));
@@ -782,6 +763,41 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       clean(c3.problems, 'problems');
     });
 
+    await step('on the site as found the design\'s card says there is nothing to roll out or save, offers nothing, and no press of it starts a draft; the first change starts the draft, and the card is then that draft\'s', async () => {
+      const f = await tab();
+      const before = (await post('design/drafts', {})).drafts.length;
+      await f.p.goto(`${MINE}/line-b?sl-system`);
+      await f.p.addScriptTag({ url: `${MINE}/capture.js` });
+      await f.p.addScriptTag({ url: `${MINE}/overlay.js` });
+      await up(f.p);
+      await f.p.waitForFunction(() => window.__slNext.where().view === 'site' && /^As found/.test(window.__slNext.where().state || ''), null, { timeout: T(30) });
+      await host(f.p)('.nx-bar [data-n="changes"]').click();
+      await f.p.locator('#stardust-host .nx-panel.open').waitFor({ timeout: T(5) });
+      await host(f.p)('.nx-card.nx-design').click();
+      await until(f.p, () => window.__slNext.system().design?.open === true, null, 'the card as found did not open');
+      let s = await sys(f.p);
+      if (!s.design.found || s.design.buttons.length || s.roll.length || !/^The design ?As found: nothing to roll out or save yet ?There is no draft of the design\./.test(s.design.text)) throw new Error(`the card as found: ${j(s.design)}`);
+      await shot(f.p, '16-as-found');
+      // pressed again, and by code: nothing is asked of the design routes that makes or changes anything
+      await host(f.p)('.nx-card.nx-design .nx-did').click();
+      await f.p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-design').click());
+      await settle(f);
+      const made = f.sent.filter((x) => /^design\/draft\/(new|migrate|change|ask|push|pushed|page)/.test(x.route)).map((x) => x.route);
+      if (made.length || (await post('design/drafts', {})).drafts.length !== before || !/^As found/.test(await f.p.evaluate(() => window.__slNext.where().state || ''))) throw new Error(`a press of the card as found: ${j({ made, drafts: (await post('design/drafts', {})).drafts.length - before })}`);
+      // the first change starts the one draft: the card is then that draft's, with its page types to roll out
+      // (the site is read and up: a request before that starts nothing)
+      await f.p.waitForFunction(() => window.__slNext.site().up === true && /^As found · read/.test(window.__slNext.where().state || ''), null, { timeout: T(30) });
+      await f.p.evaluate(() => {
+        window.__slSystem.ask('a deeper red');
+      });
+      await until(f.p, () => !!window.__slNext.system().draft && !!window.__slNext.system().design && !window.__slNext.system().design.found && window.__slNext.system().design.reads.pages === 'ok' && !window.__slNext.system().busy, null, 'the first change did not give the card its draft').catch(async (e) => {
+        throw new Error(`${e.message.slice(0, 200)} · asked: ${j(f.sent.map((x) => x.route))} · where: ${j(await f.p.evaluate(() => window.__slNext.where()))} · bar: ${j(await f.p.evaluate(() => window.__slNext.bar?.().line || window.__slNext.bar?.()))}`.slice(0, 1800));
+      });
+      s = await sys(f.p);
+      if (s.design.id !== `design:${s.draft}` || (await post('design/drafts', {})).drafts.length !== before + 1) throw new Error(`the card of the draft the first change started: ${j({ id: s.design.id, draft: s.draft })}`);
+      clean(f.problems, 'problems');
+    });
+
     await step('with the switch off the roll-out, the push and the coverage are today\'s, letter for letter, and what they send is the same; the menu\'s row is there, and gone with the switch on; a phone keeps today\'s interface', async () => {
       const off = await tab({ ui: null });
       await board(off.p, id, { reads: null });
@@ -816,18 +832,21 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       });
       clean(off.problems, 'problems with the switch off');
       // the menu's row at full size, with a project open: there today, not drawn with the switch on
-      const row = async (w) => {
+      const full = async (w) => {
         await w.p.goto(`${MINE}/line-b`);
         await w.p.addScriptTag({ url: `${MINE}/capture.js` });
         await w.p.addScriptTag({ url: `${MINE}/overlay.js` });
         await up(w.p);
-        await host(w.p)('.bar .more').click();
-        await host(w.p)('.menu [data-a="design"]').waitFor({ timeout: T(5) });
-        return { there: await host(w.p)('.menu [data-a="migrate"]').count(), shown: await host(w.p)('.menu [data-a="migrate"]').isVisible().catch(() => false) };
       };
-      const today = await row(off);
-      const next = await row(t);
-      if (today.there !== 1 || !today.shown || next.shown) throw new Error(`the menu's row "Migrate this page": ${j({ today, next })}`);
+      await full(off);
+      await host(off.p)('.bar .more').click();
+      await host(off.p)('.menu [data-a="design"]').waitFor({ timeout: T(5) });
+      const today = { there: await host(off.p)('.menu [data-a="migrate"]').count(), shown: await host(off.p)('.menu [data-a="migrate"]').isVisible().catch(() => false) };
+      await full(t);
+      await host(p)('.nx-bar [data-n="mark"]').click();
+      await host(p)('.menu [data-a="design"]').waitFor({ timeout: T(5) });
+      const next = await host(p)('.menu [data-a]').evaluateAll((els) => els.map((el) => el.dataset.a));
+      if (today.there !== 1 || !today.shown || next.includes('migrate')) throw new Error(`the menu's row "Migrate this page": ${j({ today, next })}`);
       clean(off.problems, 'problems with the switch off, at full size');
       clean(problems, 'problems');
       // a phone, with the switch asked for: today's interface

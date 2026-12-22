@@ -2374,7 +2374,7 @@
   async function dsPushFrom(id, name, back = false) { if (NEXT) return nxSitePush(id, name); if (!id) return; if (XR.ds) { XR.ds.remove(); XR.ds = null; } toast('Getting the design system ready to push…', 60000);
     const r = await dsPush(id); if (forwardedOut) return; clearTimeout(toast.t); $('.toastwrap').innerHTML = ''; if (r.cancelled && !back) return;
     if (!r.cancelled) { DSD.say = pushSaid(name || 'The draft', r); if (!r.error) DSD.prompt = id; } dsOpen(); }
-  const sysPush = () => (NEXT ? nxSysSave(CV.system) : dsPushFrom(CV.system, RP.d?.name));
+  const sysPush = () => (NEXT ? nxSysSave(sysDraft()) : dsPushFrom(CV.system, RP.d?.name));
   function sysPrompt() { if (NEXT) { const r = nxSeam('sysPrompt'); if (r !== undefined) return r; } if (!CV.system) return; DSD.prompt = CV.system; if (XR.ds) { XR.ds.remove(); XR.ds = null; } dsOpen(); }
   async function dsDrafts(el, note = '') { if (!el) return; if (!note && DSD.say) { note = DSD.say; DSD.say = ''; } const r = await api('design/drafts', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !el.isConnected) return; const list = r.drafts || [];
     const when = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } }; const named = (id) => list.find((x) => x.id === id)?.name;
@@ -8509,8 +8509,6 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-sys-acts{margin:8px 4px 0 0}
 
     /* next: roll-out and save */
-    /* no longer drawn: the menu's row "Migrate this page" (it is a row of the roll-out: "Also this page") */
-    :host([data-ui="next"]) .menu button[data-a="migrate"]{display:none}
     /* the design's card. What a roll-out could not do, right under its first words; a row's reason; a design saved: one line
        each, with its icon */
     :host([data-ui="next"]) :is(.nx-roll-fault,.nx-roll-why,.nx-roll-saved){display:flex;align-items:flex-start;gap:7px;margin-top:2px;color:var(--nx-ink-2);font-size:12px;line-height:18px;overflow-wrap:anywhere}
@@ -8539,10 +8537,8 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-roll-plan{margin:8px 4px 0 0}
     /* its buttons: two may stand side by side, and go to a second line where the panel is narrow */
     :host([data-ui="next"]) .nx-roll-way{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
-    :host([data-ui="next"]) :is(.nx-roll-cov,.nx-roll-det,.nx-roll-pr){display:flex;margin-top:6px}
-    :host([data-ui="next"]) .nx-roll-prompt{display:flex;flex-direction:column;gap:6px;margin:4px 4px 0 17px}
-    :host([data-ui="next"]) .nx-roll-prompt textarea{box-sizing:border-box;width:100%;height:150px;resize:vertical;margin:0;padding:8px;border:0;border-radius:8px;background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink);font:12px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-    :host([data-ui="next"]) .nx-roll-prompt textarea:focus-visible{outline:2px solid var(--nx-focus);outline-offset:1px}
+    :host([data-ui="next"]) :is(.nx-roll-cov,.nx-roll-pr){display:flex;margin-top:6px}
+    :host([data-ui="next"]) .nx-roll-det{margin:2px 0 0 21px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
     :host([data-ui="next"]) .nx-design code{font:12px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
     :host([data-ui="next"]) .nx-design a:not(.nx-btn){color:var(--nx-ink);text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px}
 
@@ -9490,7 +9486,7 @@ ${FD_CSS}
   // pr }, { cancelled } when the save card said no, or { error }; null when it did not start. With the switch off: today's push
   function nxSysSave(id) {
     if (!NEXT) return dsPushFrom(id || CV.system, RP.d?.name);
-    return nxSysSaveRun(id || CV.system);
+    return nxSysSaveRun(id || nxSysId());
   }
 
   /* ---------- next: the card and the panel ---------- */
@@ -11972,7 +11968,6 @@ ${FD_CSS}
     rows.push('<hr>');
     rows.push(row('memory', 'What Stardust remembers', 'agreed for this site, and yours'));
     rows.push(row('design', 'Design system', 'what Stardust follows on this site; add one'));
-    if (!CV.on && sysProject()) rows.push(row('migrate', 'Migrate this page', 'to the redesign open: a draft, the site untouched'));
     if (PV.explain) rows.push(row('why', 'Why this variant', 'its intent and the data behind it'));
     if (BR && !S.off?.has('split')) {
       rows.push('<hr>');
@@ -11994,7 +11989,6 @@ ${FD_CSS}
       theme: () => setTheme(dark ? 'light' : 'dark'),
       memory: () => memOpen(),
       design: () => dsOpen(),
-      migrate: () => migHere(),
       why: () => pvWhy(PV.explain),
       split: () => $('.spl').onclick(),
       wall: () => (WF ? parent.postMessage({ __sl: 'wall-exit' }, '*') : wallOpen()),
@@ -24914,7 +24908,8 @@ ${FD_CSS}
   /* ---------- next: roll-out and save ---------- */
   // Step 10, its third piece (docs/NEXT.md, "roll-out and save"). On a design's board the design has a card of its own,
   // first in the panel's list: its coverage in words, the roll-out to the page types, "Save for the developers" and the
-  // prompt for the whole site.
+  // way to the prompt for the whole site (which is on the site's own card). On the site as found there is no draft: the
+  // card says there is nothing to roll out or save, and nothing of it starts a draft.
   // A roll-out redraws each page type's example with the design, two at a time, each one call of design/draft/migrate and
   // each a draft kept with the design (migRun, as today). It costs model calls and makes drafts, so it starts only on a
   // person's own press, after the card has said how many calls it will make now, for which page types, and that each is
@@ -24932,7 +24927,7 @@ ${FD_CSS}
   // Neither works from a design that moved on: the design's version is read first, and when it is not the one this board
   // shows, nothing starts and the card says so, with the way to show the newest. What the card reads for itself (the pages
   // redrawn before, the last save, the coverage when the board has none) is said as a failure when it fails, with "Try
-  // again": a page is "Not started" only when the server said which pages are redrawn.
+  // again": a page is "Not redrawn yet" only when the server said which pages are redrawn.
   // The state. NX.sys.roll: draft the design it is about; epoch a count of the boards loaded (a run belongs to one); rows
   // what this tab knows of a page, by its path ({ state: 'wait' | 'now' | 'failed', why }); run the roll-out under way;
   // last what a run that was stopped left not started ({ why, left }); ran whether a run ended in this tab; hold the most
@@ -24944,21 +24939,26 @@ ${FD_CSS}
   // themselves); asked the pages this tab asked for and has no answer for yet (kept for the tab: after a reload they read
   // "Being redrawn"), patience how long one is waited for, poll a timer that reads the pages again while one is awaited;
   // made a count of the pages this tab's runs made, again that the pages are to be read once more when the run ends;
-  // leaving that the page is being left (for three seconds: a call cut off then is no answer).
-  // NX.sys.prompt: draft; open whether the prompt is unfolded; got what design/draft/prompt answered ({ prompt,
-  // error }); asking; copied a timer while the button says "Copied"; pushed the last save ({ at, by, branch, pr, version,
-  // examples, words, left, kept, tab }); save the save under way ({ id, now, busy }); said what the last save came to when it did not save ({ kind,
-  // words }); details whether "Details" is open; bar the last line given to the toolbar
-  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', presses: [], asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0 };
-  NX.sys.prompt = { draft: null, open: false, got: null, asking: false, copied: 0, pushed: null, save: null, said: null, details: false, bar: '' };
+  // leaving that the page is being left (for three seconds: a call cut off then is no answer);
+  // stage the board's stage a run and the card's reads belong to.
+  // NX.sys.prompt: draft; got what design/draft/prompt answered ({ prompt, error }); asking; pushed the last save ({ at,
+  // by, branch, pr, version, examples, words, left, kept, tab }); save the save under way ({ id, now, busy }); said what
+  // the last save came to when it did not save ({ kind, words }); bar the last line given to the toolbar
+  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', presses: [], asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0, stage: null };
+  NX.sys.prompt = { draft: null, got: null, asking: false, pushed: null, save: null, said: null, bar: '' };
   // a page of the site by its path, as the server takes one (core usage.mjs PAGE_PATH)
   const NX_ROLL_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
   // the most pages a page type lists (core pagetypes.mjs MAX_TYPE_PAGES): a type that holds this many may have more
   const NX_ROLL_CAP = 200;
   // the design's card is the first of the list, whatever is sorted by time after it
   const NX_ROLL_FIRST = new Date(0).toISOString();
-  const nxRollHere = () => NEXT && CV.on && !!CV.system && !!RP.d && !forwardedOut;
-  const nxRollId = () => `design:${CV.system}`;
+  // (the draft the card is about: nxSysId(), a draft's id on its board, null on the site as found)
+  const nxRollHere = () => NEXT && CV.on && !!nxSysId() && !!RP.d && !forwardedOut;
+  // the site as found: there is no draft, so nothing to roll out or save, and nothing here starts one
+  const nxRollFound = () => NEXT && CV.on && CV.system === 'site' && !forwardedOut;
+  const nxRollId = () => `design:${nxSysId() || 'site'}`;
+  // a note beside the control that was pressed (the versions card's layer); with no control, over the toolbar
+  const nxRollSay = (el, words) => (el ? nxNoteAt(el, words) : nxNote(null, words));
   const nxRollIsOpen = () => NX.bd.open === nxRollId();
   // names in words: "Home", "Home and Product", "Home, Product and Article"
   const nxRollList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -25060,15 +25060,11 @@ ${FD_CSS}
     R.covWhy = '';
     R.stale = null;
     R.note = '';
-    clearTimeout(P.copied);
     P.draft = id;
-    P.open = false;
     P.got = null;
-    P.copied = 0;
     P.pushed = null;
     P.save = null;
     P.said = null;
-    P.details = false;
   }
   // the page Stardust was opened on, when it is a page the server can take and no page type's example: "Also this page"
   function nxRollAlso() {
@@ -25340,38 +25336,23 @@ ${FD_CSS}
     else if (as === 'older') more = ` at version ${esc(pu.version)}. The design has changed since it was saved: it is at version ${v}.`;
     else if (as === 'examples') more = '. Its approved examples have changed since it was saved: save again to send them.';
     out.push(`<p class="nx-roll-saved">${bdSvg('check')}<span><b>Saved for the developers</b>${more}</span></p>`);
-    const open = P.details;
-    const lines = [];
-    if (open) {
-      const by = [pu.by, nxRollWhen(pu.at)].filter(Boolean).join(', ');
-      lines.push(`<li>${esc(pu.words || `Pushed to ${pu.branch} (version ${pu.version}${by ? `, ${by}` : ''}).`)}</li>`);
-      const link = nxRollPr(pu.pr, 'Its pull request');
-      if (link) lines.push(`<li>${link}</li>`);
-    }
-    out.push(`<button type="button" class="nx-work nx-roll-det" data-nx-roll="details" aria-expanded="${open}">${bdSvg('chev')}<span>Details</span></button>${open ? `<ul class="nx-work-steps nx-roll-det-list">${lines.join('')}</ul>` : ''}`);
+    const by = [pu.by, nxRollWhen(pu.at)].filter(Boolean).join(', ');
+    const lines = [pu.words || `Pushed to ${pu.branch} (version ${pu.version}${by ? `, ${by}` : ''}).`];
+    const link = nxRollPr(pu.pr, 'Its pull request');
+    if (link) lines.push({ html: link });
+    out.push(`<div class="nx-roll-det">${nxDetails(lines)}</div>`);
     return out.join('');
-  }
-  // the prompt for the whole site, folded in the card: the line that says whether the design was saved and where, the
-  // read-only box, "Copy the prompt"
-  function nxRollPromptHtml() {
-    const P = NX.sys.prompt;
-    const head = `<button type="button" class="nx-work nx-roll-pr" data-nx-roll="prompt" aria-expanded="${P.open}">${bdSvg('chev')}<span>The prompt for the whole site</span></button>`;
-    if (!P.open) return head;
-    const g = P.got;
-    if (!g) return `${head}<div class="nx-roll-prompt"><p class="nx-grey">Reading the prompt…</p></div>`;
-    if (g.error || !g.prompt) return `${head}<div class="nx-roll-prompt"><p class="nx-way-note">${bdSvg('alert')}<span>${esc(g.error || 'The prompt could not be made.')}</span></p></div>`;
-    const pu = P.pushed;
-    let said = 'Not saved for the developers yet: the prompt names the branch it will have.';
-    if (pu) {
-      const by = [pu.by, nxRollWhen(pu.at)].filter(Boolean).join(', ');
-      const link = nxRollPr(pu.pr, 'its pull request');
-      said = `Saved for the developers on <code>${esc(pu.branch)}</code> (version ${esc(pu.version)}${by ? `, ${esc(by)}` : ''})${link ? `: ${link}` : ''}.`;
-    }
-    const copy = `<button type="button" class="nx-btn" data-nx-roll="copy">${P.copied ? 'Copied' : 'Copy the prompt'}</button>`;
-    return `${head}<div class="nx-roll-prompt"><p class="nx-grey">${said} The rest of the site is migrated with the stardust skills, in Claude Code or another agent: copy this prompt there.</p><textarea readonly spellcheck="false" aria-label="The prompt for the whole site">${esc(g.prompt)}</textarea><div class="nx-need-acts"><span class="nx-sp"></span>${copy}</div></div>`;
   }
   // the grey word at the left of the buttons: how many redrawn pages wait to be reviewed
   const nxRollReview = (V) => (V.review ? `${V.review} to review` : V.approved ? `${V.approved} approved` : '');
+  // The card on the site as found: there is no draft, so nothing to roll out or save. It says so and offers nothing:
+  // no press of this card starts a draft (the first change does, as the site's card says)
+  function nxRollFoundHtml(open) {
+    const said = 'As found: nothing to roll out or save yet';
+    if (!open) return `<div class="nx-fold-row"><span class="nx-tag-ic">${bdSvg('look')}</span><span class="nx-fold-name">The design</span></div><p class="nx-fold-line">${esc(said)}</p>`;
+    const head = `<div class="nx-card-head"><span class="nx-twins"><span class="nx-tag nx-twin"><span class="nx-tag-ic">${bdSvg('look')}</span><b>The design</b></span></span><span class="nx-sp"></span></div>`;
+    return `${head}<div class="nx-answer"><p class="nx-did"><b>${esc(said)}</b></p><p class="nx-grey nx-roll-grey">There is no draft of the design. The first change starts one: it can then be rolled out to the page types and saved for the developers. Nothing on this card starts a draft.</p></div>`;
+  }
   // The design's card, open: its tag; the live line while it works (a roll-out's has Stop); its first words and, right
   // under them, what could not be done; one row for each page type (its name, its example page, its state), "Also this
   // page"; one grey paragraph; the coverage in one line with its list behind a fold; what a press will touch; one filled
@@ -25418,7 +25399,8 @@ ${FD_CSS}
       rows.push(`<div class="nx-way nx-roll-way"><span class="nx-way-word">${esc(nxRollReview(V))}</span><span class="nx-sp"></span>${save}${go}</div>`);
     }
     rows.push(nxRollSavedHtml());
-    rows.push(nxRollPromptHtml());
+    /* (the prompt for the whole site is on the site's own card, under "For the developers": one copy of it) */
+    rows.push(`<button type="button" class="nx-work nx-roll-pr" data-nx-roll="prompt">${bdSvg('chev')}<span>The prompt for the whole site</span></button>`);
     return `${head}${rows.join('')}`;
   }
   // folded: the design's name and how many page types it has, then one line. What could not be done comes first in it
@@ -25450,7 +25432,7 @@ ${FD_CSS}
   // the design's card made the open one, in sight: the panel opens for it (a roll-out started, a save, the prompt asked
   // for from the frame's toolbar)
   function nxRollShow() {
-    if (!nxRollHere()) return;
+    if (!nxRollHere() && !nxRollFound()) return;
     if (S.open) {
       S.exp.clear();
       S.open = null;
@@ -25551,7 +25533,7 @@ ${FD_CSS}
     if (!id || R.reading || forwardedOut) return;
     R.reading = true;
     const fail = (e) => ({ error: String(e?.message || e) });
-    const gone = () => forwardedOut || CV.system !== id || R.draft !== id;
+    const gone = () => forwardedOut || nxSysId() !== id || R.draft !== id;
     const made = R.made;
     try {
       const pg = await api('design/draft/pages', { id }).catch(fail);
@@ -25591,12 +25573,12 @@ ${FD_CSS}
     clearTimeout(R.poll);
     R.poll = 0;
     if (!nxRollHere() || R.run) return;
-    const id = CV.system;
+    const id = nxSysId();
     const awaited = [...R.asked.keys()].some((p) => nxRollAwaited(p, RP.pages.find((x) => x.path === p) || R.got.get(p) || null));
     if (!awaited) return;
     R.poll = setTimeout(() => {
       R.poll = 0;
-      if (nxRollHere() && CV.system === id) nxRollRead(id, { pages: true });
+      if (nxRollHere() && nxSysId() === id) nxRollRead(id, { pages: true });
     }, 5000);
   }
   // The server read before anything starts: the design's version and the pages it holds, with the board's pages made to
@@ -25607,10 +25589,10 @@ ${FD_CSS}
   // named, and the card now says the new count). A press that meets a read under way is told so beside its control
   async function nxRollGate(el, says) {
     const R = NX.sys.roll;
-    const id = CV.system;
+    const id = nxSysId();
     if (!nxRollHere()) return false;
     if (R.checking) {
-      nxNote(el || null, 'Stardust is reading the design. Press again in a moment.');
+      nxRollSay(el, 'Stardust is reading the design. Press again in a moment.');
       return false;
     }
     R.checking = true;
@@ -25622,7 +25604,7 @@ ${FD_CSS}
     } finally {
       R.checking = false;
     }
-    if (!nxRollHere() || CV.system !== id) return false;
+    if (!nxRollHere() || nxSysId() !== id) return false;
     const v = Number(r?.draft?.version);
     const here = Number(RP.d.version) || 0;
     R.note = '';
@@ -25649,14 +25631,14 @@ ${FD_CSS}
   async function nxRollCatch(el) {
     const Y = NX.sys;
     const R = Y.roll;
-    const id = CV.system;
+    const id = nxSysId();
     if (!nxRollHere()) return;
     if (R.checking) {
-      nxNote(el || null, 'Stardust is reading the design. Press again in a moment.');
+      nxRollSay(el, 'Stardust is reading the design. Press again in a moment.');
       return;
     }
     if (Y.busy || Y.prompt.save) {
-      nxNote(el || null, 'A change is being made. Show the newest when it is done.');
+      nxRollSay(el, 'A change is being made. Show the newest when it is done.');
       return;
     }
     R.checking = true;
@@ -25666,7 +25648,7 @@ ${FD_CSS}
     } finally {
       R.checking = false;
     }
-    if (!nxRollHere() || CV.system !== id) return;
+    if (!nxRollHere() || nxSysId() !== id) return;
     if (!r?.draft) {
       R.note = `The design could not be read: ${nxRollDot(nxSysOne(r?.error || 'no answer', 300))}`;
       nxRollDraw();
@@ -25681,7 +25663,7 @@ ${FD_CSS}
   /* ---- the roll-out ---- */
   // whether a run is still its board's: not ended, the board that started it up, on its design, no board loaded since
   // (nor while the page is being left: a call the browser cuts off then is no answer, and nothing starts after it)
-  const nxRollLive = (run) => !run.dead && !forwardedOut && !NX.sys.roll.leaving && NX.sys.roll.run === run && run.epoch === NX.sys.roll.epoch && CV.on && CV.system === run.id;
+  const nxRollLive = (run) => !run.dead && !forwardedOut && !NX.sys.roll.leaving && NX.sys.roll.run === run && run.epoch === NX.sys.roll.epoch && CV.on && run.stage === CV.stage && nxSysId() === run.id;
   // The page is being left (a reload, another address): the browser cuts the calls under way off, and what comes back from
   // them is no answer of the server's. The pages asked for stay "asked" (after a reload they read "Being redrawn"). Listened
   // for only while a run goes; let go after three seconds, in case the page was not left after all
@@ -25830,18 +25812,18 @@ ${FD_CSS}
       return R.run;
     }
     if (R.run) {
-      nxNote(o.el || null, 'The roll-out is stopping. Try again when it has stopped.');
+      nxRollSay(o.el, 'The roll-out is stopping. Try again when it has stopped.');
       return null;
     }
     if (Y.prompt.save) {
-      nxNote(o.el || null, 'The design is being saved. Roll out when it is done.');
+      nxRollSay(o.el, 'The design is being saved. Roll out when it is done.');
       return null;
     }
     if (Y.busy) {
-      nxNote(o.el || null, 'A change is being made. Roll out when it is done.');
+      nxRollSay(o.el, 'A change is being made. Roll out when it is done.');
       return null;
     }
-    const run = { id: CV.system, epoch: R.epoch, queue: [...paths], of: paths.length, started: 0, done: 0, made: 0, failed: 0, going: 0, stop: '', dead: false, ended: false, waits: [], t0: Date.now() };
+    const run = { id: nxSysId(), epoch: R.epoch, stage: CV.stage, queue: [...paths], of: paths.length, started: 0, done: 0, made: 0, failed: 0, going: 0, stop: '', dead: false, ended: false, waits: [], t0: Date.now() };
     R.run = run;
     Y.busy = true;
     window.addEventListener('beforeunload', nxRollLeaving);
@@ -25872,7 +25854,7 @@ ${FD_CSS}
     const R = Y.roll;
     const row = () => nxRollView().rows.find((r) => r.path === path) || nxRollRow('page', cvPageName(path), path);
     const no = (words) => {
-      if (words) nxNote(el || null, words);
+      if (words) nxRollSay(el, words);
       return { error: 'not started' };
     };
     const held = () => {
@@ -25910,24 +25892,24 @@ ${FD_CSS}
   // make are no longer the ones the card said, nothing starts. A promise of true when a roll-out started
   async function nxRollOut(id, o = {}) {
     const Y = NX.sys;
-    const did = id || CV.system;
-    if (!nxRollHere() || CV.system !== did) return false;
+    const did = id || nxSysId();
+    if (!nxRollHere() || nxSysId() !== did) return false;
     if (!nxRollPressed(o.press, o.el)) {
       nxRollShow();
       return false;
     }
     if (Y.roll.run) {
-      nxNote(o.el, 'The roll-out is going.');
+      nxRollSay(o.el, 'The roll-out is going.');
       return false;
     }
     if (Y.prompt.save || Y.busy) {
-      nxNote(o.el, Y.prompt.save ? 'The design is being saved. Roll out when it is done.' : 'A change is being made. Roll out when it is done.');
+      nxRollSay(o.el, Y.prompt.save ? 'The design is being saved. Roll out when it is done.' : 'A change is being made. Roll out when it is done.');
       return false;
     }
     const calls = () => nxRollView().todo.map((r) => r.path).join('\n');
     if (!calls()) return false;
     if (!(await nxRollGate(o.el, calls))) return false;
-    if (!nxRollHere() || CV.system !== did) return false;
+    if (!nxRollHere() || nxSysId() !== did) return false;
     const paths = nxRollView().todo.map((r) => r.path);
     if (!paths.length) return false;
     return !!nxRollStart(paths, { el: o.el, whole: true });
@@ -25969,7 +25951,7 @@ ${FD_CSS}
     } finally {
       P.asking = false;
     }
-    if (forwardedOut || CV.system !== id || P.draft !== id) return;
+    if (forwardedOut || nxSysId() !== id || P.draft !== id) return;
     P.got = r && !r.error && typeof r.prompt === 'string' ? { prompt: r.prompt, error: '' } : { prompt: '', error: nxSysOne(r?.error || 'The prompt could not be made.', 300) };
     const pu = nxRollPushOf(r?.pushed);
     const tab = P.pushed?.tab ? P.pushed : null;
@@ -25982,42 +25964,14 @@ ${FD_CSS}
     if (nxRollHere() && P.pushed && Number(P.pushed.version) > (Number(RP.d.version) || 0)) NX.sys.roll.stale = { to: Number(P.pushed.version) };
     nxRollDraw();
   }
-  // sysPrompt's part ("The prompt for the whole site" on the design's toolbar and in its card): the prompt unfolded in
-  // the design's card (folded again by a press in the card)
+  // "The prompt for the whole site" in the design's card: the prompt is on the site's own card, under "For the
+  // developers" (the site's piece: its box, its Copy, where the design was saved). This opens it there
   function nxSysPrompt(id) {
-    const did = id || CV.system;
-    if (!nxRollHere() || CV.system !== did) return null;
-    const P = NX.sys.prompt;
-    const shown = NX.panel.open && nxRollIsOpen();
-    P.open = shown ? !P.open : true;
-    track('redesign', { prompt: P.open });
-    nxRollShow();
-    if (P.open) nxSysPromptRead(did);
+    const did = id || nxSysId();
+    if (!nxRollHere() || nxSysId() !== did) return null;
+    track('redesign', { prompt: true });
+    nxSiteCard('developers');
     return null;
-  }
-  // "Copy the prompt": a copy the browser refuses leaves the text selected, with a note beside the button
-  function nxSysPromptCopy(b) {
-    const P = NX.sys.prompt;
-    const t = b.closest('.nx-roll-prompt')?.querySelector('textarea');
-    if (!t) return;
-    track('redesign', { promptCopy: true });
-    const no = () => {
-      t.focus();
-      t.select();
-      nxNote(b, 'The browser did not let Stardust copy. The text is selected: copy it from there.');
-    };
-    if (!navigator.clipboard?.writeText) {
-      no();
-      return;
-    }
-    navigator.clipboard.writeText(t.value).then(() => {
-      clearTimeout(P.copied);
-      P.copied = setTimeout(() => {
-        P.copied = 0;
-        render();
-      }, 2500);
-      render();
-    }).catch(no);
   }
   // "Save for the developers" (nxSysSave's body): the work line, then today's push, whole and nothing more (dsPush: the
   // plan, the save card, the write, design/draft/pushed). From its read to its answer it holds requests on the design
@@ -26033,17 +25987,17 @@ ${FD_CSS}
     const P = Y.prompt;
     const el = o.el || null;
     if (!id || forwardedOut) return null;
-    const here = nxRollHere() && CV.system === id;
+    const here = nxRollHere() && nxSysId() === id;
     if (P.save) {
-      nxNote(el, 'The design is being saved.');
+      nxRollSay(el, 'The design is being saved.');
       return null;
     }
     if (here && R.run) {
-      nxNote(el, 'The roll-out is still going. Save when it is done, or stop it.');
+      nxRollSay(el, 'The roll-out is still going. Save when it is done, or stop it.');
       return null;
     }
     if (here && Y.busy) {
-      nxNote(el, 'A change is being made. Save when it is done.');
+      nxRollSay(el, 'A change is being made. Save when it is done.');
       return null;
     }
     const name = (here ? RP.d.name : '') || 'The design';
@@ -26074,7 +26028,7 @@ ${FD_CSS}
       if (!forwardedOut && here && !r) nxRollDraw();
     }
     if (forwardedOut) return null;
-    const mine = here && nxRollHere() && P.draft === id && CV.system === id;
+    const mine = here && nxRollHere() && P.draft === id && nxSysId() === id;
     let out = null;
     let said = null;
     if (r?.cancelled) {
@@ -26096,14 +26050,20 @@ ${FD_CSS}
         if (wrote > (Number(RP.d.version) || 0)) R.stale = { to: wrote };
       }
       P.bar = `✓ Saved for the developers: ${name}`;
-      nxBarSay(esc(P.bar), 6000);
+      nxSaved('developers', name);
+      /* (the site's own card says where the design was saved, under "For the developers": it is read again there) */
+      const K = nxSt();
+      if (K.promptFor === id) {
+        K.promptFor = null;
+        nxSitePromptRead(id);
+      }
       out = { saved: true, branch: r.branch, pr: r.pr || null, version: wrote };
     }
     if (mine) {
       P.said = said;
       nxRollDraw();
       if (out.saved) nxSysPromptRead(id);
-    } else if (said) nxNote(el, said.words);
+    } else if (said) nxRollSay(el, said.words);
     return out;
   }
   /* ---- the card's node, its presses ---- */
@@ -26115,9 +26075,6 @@ ${FD_CSS}
     if (what === 'cov') {
       R.cov = !R.cov;
       render();
-    } else if (what === 'details') {
-      P.details = !P.details;
-      render();
     } else if (what === 'row') {
       const node = nxRollView().rows.find((r) => r.path === path)?.node;
       if (node && bdNode(node)) {
@@ -26128,17 +26085,15 @@ ${FD_CSS}
     } else if (what === 'stop') {
       nxRollHalt();
     } else if (what === 'go') {
-      nxRollOut(CV.system, { press: e, el: b });
+      nxRollOut(nxSysId(), { press: e, el: b });
     } else if (what === 'one') {
       if (nxRollPressed(e, b) && path) nxRollOne(path, b, { force: b.dataset.force === '1' });
     } else if (what === 'save') {
-      if (nxRollPressed(e, b)) nxSysSaveRun(CV.system, { el: b });
+      if (nxRollPressed(e, b)) nxSysSaveRun(nxSysId(), { el: b });
     } else if (what === 'prompt') {
-      nxSysPrompt(CV.system);
-    } else if (what === 'copy') {
-      nxSysPromptCopy(b);
+      nxSysPrompt(nxSysId());
     } else if (what === 'read') {
-      nxRollRead(CV.system);
+      nxRollRead(nxSysId());
       render();
     } else if (what === 'catch') {
       nxRollCatch(b);
@@ -26148,8 +26103,9 @@ ${FD_CSS}
   // it shows changed (the cursor stays on the button it was on, the prompt's box keeps its selection)
   function nxRollCard(c) {
     const open = nxRollIsOpen();
-    const V = nxRollView();
-    const html = open ? nxRollOpenHtml(V) : nxRollFoldHtml(V);
+    const found = !nxRollHere();
+    const V = found ? null : nxRollView();
+    const html = found ? nxRollFoundHtml(open) : open ? nxRollOpenHtml(V) : nxRollFoldHtml(V);
     const cur = cardNodes.get(c.id);
     let el = cur?.el?.isConnected && cur.el.classList.contains('nx-design') ? cur.el : null;
     const key = `${open ? 'o' : 'f'}${html}`;
@@ -26159,11 +26115,11 @@ ${FD_CSS}
       el._tid = c.id;
       el.dataset.kind = 'design';
       el.addEventListener('click', (e) => {
-        if (!nxRollHere() || el._tid !== nxRollId()) return;
+        if ((!nxRollHere() && !nxRollFound()) || el._tid !== nxRollId()) return;
         const b = e.target.closest('[data-nx-roll]');
         if (b && el.contains(b)) {
           e.stopPropagation();
-          if (!b.disabled) nxRollPress(b, e);
+          if (!b.disabled && nxRollHere()) nxRollPress(b, e);
           return;
         }
         if (el.classList.contains('folded') && !e.target.closest('button, a')) nxRollShow();
@@ -26172,14 +26128,14 @@ ${FD_CSS}
         if (e.target !== el || !el.classList.contains('folded') || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();
         e.stopPropagation();
-        if (nxRollHere() && el._tid === nxRollId()) nxRollShow();
+        if ((nxRollHere() || nxRollFound()) && el._tid === nxRollId()) nxRollShow();
       });
       NX.panel.list.appendChild(el);
     }
     const had = root.activeElement && el.contains(root.activeElement) ? root.activeElement : null;
     const hold = had?.dataset.nxRoll ? `[data-nx-roll="${had.dataset.nxRoll}"]${had.dataset.path ? `[data-path="${CSS.escape(had.dataset.path)}"]` : ''}` : '';
     el.className = `nx-card nx-design ${open ? 'open' : 'folded'}`;
-    el.setAttribute('aria-label', `${RP.d.name}: ${nxRollFirst(V) || 'the design'}`);
+    el.setAttribute('aria-label', found ? 'The design: as found, nothing to roll out or save yet' : `${RP.d.name}: ${nxRollFirst(V) || 'the design'}`);
     if (open) {
       el.removeAttribute('role');
       el.removeAttribute('tabindex');
@@ -26212,11 +26168,16 @@ ${FD_CSS}
     return { lead: 'Draft of the system', rest: out };
   }
   if (NEXT) {
-    // a design's board is being loaded: a run of the board before it is over, the last save is read (the call passes on)
-    nxOn('sysLoad', () => {
-      const id = CV.system;
-      if (!id || forwardedOut) return;
+    // A draft is taken on a board (the site's load, the first change as found, a request, a version brought back: the event
+    // sysTake). The first time for that draft on that board, a run of the board before is over and the card's reads
+    // start; every other time nothing is done here
+    nxOn('sysTake', (r) => {
+      const R = NX.sys.roll;
+      const id = r?.draft?.id;
+      if (!id || forwardedOut || !CV.on || nxSysId() !== id) return;
+      if (R.draft === id && R.stage === CV.stage) return;
       nxRollFor(id);
+      R.stage = CV.stage;
       nxRollRead(id);
     });
     // The last clicks the window saw, the events themselves (any click: the browser's own and one made by code alike), for
@@ -26231,7 +26192,7 @@ ${FD_CSS}
     // the design saved count only when a person pressed the tool itself: any other call is taken and nothing is done. A
     // redrawn page deleted is no longer one the server has. Every other call passes on
     nxOn('bdAct', (k, b, n) => {
-      if (!CV.system || !n?.sys) return undefined;
+      if (!nxSysId() || !n?.sys) return undefined;
       const guarded = k === 'migrate' || k === 'approve' || k === 'push' || (k === 'del' && !!n.mig);
       if (guarded && !nxRollPressOn(b)) return null;
       if (k === 'del' && n.mig) NX.sys.roll.got.delete(n.mig.path);
@@ -26239,19 +26200,21 @@ ${FD_CSS}
     });
     // today's hook for tests asks for no press (as today): one page redrawn, the answer of its call
     window.__slSystem.migrate = (path) => nxRollOne(String(path || ''), null);
-    // "The prompt for the whole site" on the design's toolbar
-    nxOn('sysPrompt', () => nxSysPrompt(CV.system));
-    // The list: the design's card is its first. With the panel open, a frame the card is about (the design's, a page
-    // type's, a redrawn page's) opens it when it is selected, its row lit; any other card opened after stays open
+    // The list: the design's card is its first (on the site as found too, where it says there is nothing to roll out).
+    // With the panel open, a page type's frame or a redrawn page's opens it when it is selected, its row lit; the root's
+    // frame opens the site's own card; any other card opened after stays open
     nxOn('list', (list) => {
       const B = NX.bd;
       const R = NX.sys.roll;
       const here = nxRollHere();
-      const id = here ? nxRollId() : '';
+      const found = !here && nxRollFound();
+      const id = here || found ? nxRollId() : '';
+      /* (the card open as found stays open when the first change starts the draft) */
+      if (here && B.open === 'design:site') B.open = id;
       if (B.open && B.open.startsWith('design:') && B.open !== id) B.open = null;
-      if (!here) return;
+      if (!here && !found) return;
       const sel = BD.sel ? bdNode(BD.sel) : null;
-      const about = !!sel && !!sel.sys && !sel.sibling && (sel.kind === 'system' || sel.kind === 'ptype' || sel.kind === 'mpage');
+      const about = here && !!sel && !!sel.sys && (sel.kind === 'ptype' || sel.kind === 'mpage');
       const key = `${NX.panel.open ? 'o' : 'c'}|${BD.sel || ''}`;
       if (key !== R.sel) {
         R.sel = key;
@@ -26287,7 +26250,10 @@ ${FD_CSS}
       const base = window.__slNext.system;
       window.__slNext.system = () => {
         const s = base();
-        if (!nxRollHere()) return { ...s, roll: [], prompt: null, design: null };
+        if (!nxRollHere()) {
+          const fel = nxRollFound() ? cardNodes.get(nxRollId())?.el || null : null;
+          return { ...s, roll: [], prompt: null, design: nxRollFound() ? { id: nxRollId(), found: true, open: nxRollIsOpen(), buttons: [...(fel?.querySelectorAll('button') || [])].map((b) => nxText(b)), text: fel ? nxText(fel) : '' } : null };
+        }
         const R = NX.sys.roll;
         const P = NX.sys.prompt;
         const V = nxRollView();
@@ -26313,7 +26279,6 @@ ${FD_CSS}
           said: P.said ? { kind: P.said.kind, words: P.said.words } : null,
           saved: pu ? { branch: pu.branch, pr: pu.pr, version: pu.version, same: nxRollSavedAs() === 'same', as: nxRollSavedAs(), examples: pu.examples, words: pu.words } : null,
           bar: P.bar,
-          promptOpen: P.open,
           buttons: all('.nx-btn:not([hidden])').map((b) => ({ words: nxText(b), filled: b.classList.contains('fill') })),
           live: all('.nx-live').map(nxText),
           text: el ? nxText(el) : '',
