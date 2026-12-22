@@ -749,4 +749,86 @@ export default async function card({ page, browser, problems, before, watch, $, 
       await ctx.close();
     }
   });
+  /* ---- what a review found (each of these steps failed before its fix) ---- */
+  // A question is asked for a comment's first request, so its comment is still a draft with nothing in it: the card is kept all the
+  // same while its question waits, and the words of a question that gives way go back to an ask
+  await step('a question that waits is kept with its request: Escape, the panel closed, another part, a second question, a comment that is gone', async () => {
+    await line('/line-r');
+    let asked = 0;
+    let taste = 0;
+    await page.route(`${API}/api/ask/route`, (r) => {
+      const b = r.request().postDataJSON();
+      if (b.where !== 'comment') return r.continue();
+      if (b.answer) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ act: { output: 'element', text: b.text } }) });
+      asked += 1;
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ask: { key: `kept-${asked}`, says: `Question ${asked}?`, options: [{ id: 'o1', title: 'One' }, { id: 'o2', title: 'Two' }] } }) });
+    });
+    await page.route(`${API}/api/memory/taste`, (r) => { taste += 1; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ questions: [] }) }); });
+    // the first question waits in the one card of the list, open or folded, and its comment is there
+    const waits = async (what, open) => {
+      const p = await panel();
+      const c = p.cards.find((x) => x.kind === 'question');
+      const drafts = await page.evaluate(() => window.__stardustLive.state.threads.filter((t) => t.draft).length);
+      if (p.cards.length !== 1 || !c || c.open !== open || (open ? c.question : c.line) !== 'Question 1?' || drafts !== 1) throw new Error(`${what}: ${JSON.stringify({ cards: p.cards.map((x) => ({ kind: x.kind, open: x.open, question: x.question, line: x.line })), drafts })}`);
+      return c;
+    };
+    const byC = async () => {
+      await page.mouse.move(720, 40);
+      await nowhere();
+      await page.keyboard.press('c');
+      await $('.nx-panel.open').waitFor({ timeout: T(5) });
+    };
+    try {
+      await choose(page.locator('.hero h1'));
+      await send('Keep these words');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'question'), null, { timeout: T(15) }).catch(() => { throw new Error('the question did not come in the card of its part'); });
+      // Escape folds the card: the question waits in it, with the request
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      await waits('after Escape', false);
+      await $('.nx-card.folded').click();
+      let c = await waits('the card opened again', true);
+      if (c.requests.join('|') !== 'Keep these words' || filled(c).join('|') !== 'Go on') throw new Error(`the card opened again: ${JSON.stringify({ requests: c.requests, buttons: c.buttons })}`);
+      // the panel closed by its cross, and opened by C
+      await shut();
+      await waits('with the panel closed', false);
+      await byC();
+      await waits('the panel opened again', false);
+      // another part chosen: the first card stays. A request sent there is answered with a question too: the first question gives
+      // way, and the words of its request are in the ask of its card
+      await choose(page.locator('.second p'));
+      await waits('another part chosen', false);
+      await send('A second request');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.question === 'Question 2?'), null, { timeout: T(15) }).catch(() => { throw new Error('the second question did not come'); });
+      let p = await panel();
+      const first = p.cards.find((x) => !x.open);
+      if (p.cards.length !== 2 || !first || first.kind === 'question') throw new Error(`a second question: ${JSON.stringify(p.cards.map((x) => ({ kind: x.kind, open: x.open, question: x.question })))}`);
+      await $('.nx-card.folded').click();
+      await page.waitForFunction(() => { const a = window.__slNext.ask(); return a.at === 'panel' && a.text === 'Keep these words'; }, null, { timeout: T(5) }).catch(async () => { throw new Error(`the first request's words are not in the ask of its card: ${JSON.stringify({ at: (await ask()).at, text: (await ask()).text })}`); });
+      // the second question still waits in its card, and its key answers it
+      p = await panel();
+      if (p.cards.length !== 2 || p.cards.filter((x) => x.kind === 'question').length !== 1) throw new Error(`with the first card open: ${JSON.stringify(p.cards.map((x) => ({ kind: x.kind, open: x.open })))}`);
+      await $('.nx-card.folded').click();
+      await nowhere();
+      await page.keyboard.press('1');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.kind === 'change'), null, { timeout: T(60) }).catch(() => { throw new Error('the key 1 did not answer the second question'); });
+      // a comment that goes from under its question (taken out of the list here): at the next draw the question is closed, the
+      // words are in the ask with no card (the panel's foot), and nothing holds the taste question back
+      await choose(page.locator('.second h2'));
+      await send('Third words');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.question === 'Question 3?'), null, { timeout: T(15) }).catch(() => { throw new Error('the third question did not come'); });
+      await page.evaluate(() => { const s = window.__stardustLive.state; s.threads = s.threads.filter((t) => t.id !== s.open); });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => { const a = window.__slNext.ask(); return !window.__slNext.panel().cards.some((x) => x.open || x.kind === 'question') && a.text === 'Third words' && a.words === 'Ask for a change to this page…'; }, null, { timeout: T(5) }).catch(async () => { throw new Error(`a question whose comment is gone: ${JSON.stringify({ cards: (await panel()).cards.map((x) => `${x.kind}${x.open ? ' (open)' : ''}`), ask: { text: (await ask()).text, words: (await ask()).words } })}`); });
+      const t0 = taste;
+      await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:tq:')) sessionStorage.removeItem(k); window.__slMemory.ask(); });
+      await page.waitForTimeout(3300);
+      if (taste === t0) throw new Error('with no question left, the taste question is still held back');
+      await $('.nx-ask textarea').fill('');
+      await shut();
+    } finally {
+      await page.unroute(`${API}/api/ask/route`);
+      await page.unroute(`${API}/api/memory/taste`);
+    }
+  });
 }
