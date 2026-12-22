@@ -2618,7 +2618,7 @@
     // asked with no part pointed at (the Ask bar): where the tool is
     if (!o.thread) { nxTell(nxPage(a.text), { note: `${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.` }, 9000); return true; }
     try { await h.open(o.thread, { from: o.from || 'comment' }); } catch (e) { nxTell(o.thread, { failed: `${h.name}: ${String(e?.message || e).slice(0, 160)}`, again: () => toolAct(a, o) }, 6000); } return true; }
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}), ...(NEXT && where === 'page' && !selected ? nxPageSent() : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { if (NEXT) return nxQuestion(q, pick, anchor); xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -3175,10 +3175,11 @@
   /* ---------- actions ---------- */
   async function deleteThread(t) { if (!t.draft) { const r = await api('thread/delete', { threadId: t.id }); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not deleted' }, 4000); S.views = r.views || S.views; }
     for (const e of patchLastFirst(t.entries, (x) => x.proposal?.id)) if (e.proposal) removePatch(e.proposal.id); S.threads = S.threads.filter((x) => x !== t); S.site = S.site.filter((c) => c.threadId !== t.id); S.exp.delete(t.id); if (S.open === t.id) S.open = null; if (S.hoverT === t.id) S.hoverT = null; render(); }
-  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
+  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
   async function reply(t, text, refs = [], opts = {}) {
+    if (NEXT) { const r = nxSeam('reply', t, text, refs, opts); if (r !== undefined) return r; }
     // a comment's first request, read as any input (act or ask): a change of its part goes on here; another output (variants, a new page, a
     // new block) is made as such, the comment left; one question when it is the creator's call
     // (a request that names one of Stardust's own tools is read first, whatever the comment holds already: "adjust in figma" after an
@@ -3231,7 +3232,7 @@
     const madeHere = new Set(); // looks (their class) and made blocks ('*') this run made: looked at once it is over
     // (the block's evidence across the site, read before its first run here: block/evidence; the read is bounded, and the card says it while it waits)
     if (cvb && !nbr) { CVE.line = (x) => line(String(x).slice(0, 120)); if (!CVE.done?.has(cvb)) line(`Reading how visitors use the ${cvb} block…`, true); await cvEvidence(cvb).catch(() => null); CVE.line = null; (CVE.done = CVE.done || new Set()).add(cvb); }
-    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
+    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}), ...(NEXT ? { moves: true } : {}) }, (ev) => { if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; w.label = ev.label; w.raw = ''; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking, .nx-live'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
@@ -3241,7 +3242,7 @@
       else if (ev.type === 'error') { if (!NEXT || nxSeam('reply:failed', t, ev) === undefined) toast(ev.message, 6000); }
       else if (ev.type === 'design') dsSay(ev, t);
       else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
-      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { if (NEXT) nxEach('reply:before', t, ev.entry); took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); if (NEXT) nxEach('reply:after', t, ev.entry);
+      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (NEXT && ev.entry.move) nxMove(ev.entry.move, { thread: t, entry: ev.entry }); if (ev.entry.proposal) { if (NEXT) nxEach('reply:before', t, ev.entry); took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); if (NEXT) nxEach('reply:after', t, ev.entry);
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
           const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
         if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
@@ -8125,7 +8126,37 @@ ${FD_CSS}
     /* next: the signals on boards */
 
     /* next: just ask */
-
+    /* ---- step 8: just ask (the section "next: just ask") ---- */
+    /* a candidate on the page while "which part" waits: a 1 px dashed outline with its letter, the same in both themes (it sits on
+       the site's page); the one pulse of a part Stardust points at, still under reduced motion */
+    :host([data-ui="next"]) .xbox.nx-cand{border:1px dashed var(--nx-signal);border-radius:3px}
+    :host([data-ui="next"]) .xbox.nx-cand .xtag{left:-1px;top:-21px;min-width:9px;text-align:center;background:var(--nx-signal);color:var(--nx-signal-ink)}
+    @keyframes nx-point{0%{opacity:0;transform:scale(1.03)}15%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0}}
+    :host([data-ui="next"]) .xbox.nx-point{border:2px solid var(--nx-signal);border-radius:4px;animation:nx-point 1.5s ease-out both}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .xbox.nx-point{animation:none}}
+    /* an answer's card: what it rests on, as small grey labels with a page icon (a section of the guide and a row of the memory
+       are buttons, a page is a link); a section of the guide unfolded under them; "Show me", the one filled button; the one line
+       of what Stardust did in view */
+    :host([data-ui="next"]) .nx-srcs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+    :host([data-ui="next"]) .nx-src{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;max-width:100%;height:24px;padding:0 8px 0 6px;border-radius:6px;background:var(--nx-box);color:var(--nx-ink-2);font-size:12px;line-height:16px;text-decoration:none}
+    :host([data-ui="next"]) .nx-src svg{flex:none;width:13px;height:13px}
+    :host([data-ui="next"]) .nx-src span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    :host([data-ui="next"]) :is(button,a).nx-src{cursor:pointer}
+    :host([data-ui="next"]) :is(button,a).nx-src:hover,:host([data-ui="next"]) .nx-src.on{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-src-text{margin:8px 0 0;padding:10px 12px;border-radius:8px;background:var(--nx-box);color:var(--nx-ink-2);font-size:12.5px;line-height:18px}
+    :host([data-ui="next"]) .nx-src-text b{display:block;margin:0 0 4px;color:var(--nx-ink);font-weight:600}
+    :host([data-ui="next"]) .nx-src-text p+p{margin-top:6px}
+    :host([data-ui="next"]) .nx-ans-acts{display:flex;justify-content:flex-end;margin:12px 0 0}
+    :host([data-ui="next"]) .nx-ans-moved{color:var(--nx-ink)}
+    /* while a card waits for another part: a small label at the pointer that says what a click will do */
+    :host([data-ui="next"]) .nx-pick-tip{position:fixed;z-index:6;pointer-events:none;padding:3px 8px;border-radius:6px;background:var(--nx-signal);color:var(--nx-signal-ink);font:600 11px/16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
+    :host([data-ui="next"]) .nx-pick-tip[hidden]{display:none}
+    /* "Not this part?": a quiet link at the end of the card's grey line */
+    :host([data-ui="next"]) .nx-link{all:unset;cursor:pointer;color:inherit;text-decoration:underline;text-underline-offset:2px}
+    :host([data-ui="next"]) .nx-link:hover{color:var(--nx-ink)}
+    /* the mark's ring while the open card is an answer: the twin of a card that has no part. On the toolbar's mark (the toolbar's
+       piece draws the mark and its soft ring while a card works: this one stands over it), the same amber in both themes */
+    :host([data-ui="next"][data-nx-ring]) .nx-bar button[data-n="mark"],:host([data-ui="next"][data-nx-ring]) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px var(--nx-signal)}
     /* next: the site as found */
     /* the root's card in the panel, on the site: at the foot of the list, open while the root is selected (the amber outline, as a
        part's card), else one folded row. What Stardust follows, then full-width rows divided by hairlines: the design folder, what
@@ -8393,6 +8424,7 @@ ${FD_CSS}
     if (nxAskQ(at, t)) return 'Say it in your own words…';
     if (at === 'panel' && S.working[t.id] && !(CV.on && BD.asked.has(t.id))) return 'Type to queue the next request…';
     if (ids.some((id) => !S.files?.[id])) return 'What to infuse? Or just send'; if (ids.length) return 'What to do with it? Or just send';
+    if (nxAskMore(at, t)) return nxAskMore(at, t);
     if (at === 'part') return NX.ask.has?.entries.some((e) => e.proposal) ? 'Ask for another change…' : 'Describe a change…';
     if (at === 'panel') { let el = null; try { el = targetOf(t); } catch {} const more = t.entries.some((e) => e.proposal) ? 'another change' : 'a change'; const n = t.selectors?.length || 1;
       if (n === 2) return `Ask for ${more} to both…`; if (n > 2) return `Ask for ${more} to these parts…`;
@@ -8606,6 +8638,7 @@ ${FD_CSS}
     if (CV.page && PV.know?.()?.pending) { nxAskNote('The files are still being read.'); return; }
     nxAskNote(''); delete A.refused[XB.id]; A.ph = ''; const mine = {}; A.busy = mine; x.draw(); track('nx-ask', { at, sent: true, files: refs.length, form: null }); const where = askWhere(), selected = askSelected();
     try { const decided = v ? await askRoute(v, refs, where, selected) : null; if (forwardedOut) return;
+      if (nxRouted(decided, { text: v, refs })) return;
       // a new page asked for in words does not start at once: the ask comes back as the new page's form, the words and the files kept,
       // the path the words named (else under this page, from the words); the question about its path is not asked, the form shows it
       if (!CV.system && (decided?.act?.output === 'new-page' || decided?.ask?.key === 'new-page-path')) { nxAskForm({ path: decided.act?.path || '' }); return; }
@@ -8619,6 +8652,7 @@ ${FD_CSS}
     finally { if (A.busy === mine) A.busy = false; nxAskTick(); } }
   // an answer to act or ask's question: askAnswer, with the next question, if there is one, over the ask again
   async function nxAskAnswer(v, refs, q, o, where, selected) { const r = await askRoute(v, refs, where, selected, { key: q.key, id: o.id }); if (forwardedOut) return;
+    if (nxRouted(r, { text: v, refs })) return;
     if (!CV.system && (r?.act?.output === 'new-page' || r?.ask?.key === 'new-page-path')) { nxAskForm({ path: r.act?.path || '', words: v }); return; }
     if (r?.ask) { NX.asking = { tid: '', text: v, refs }; xrQuestion(r.ask, (o2) => nxAskAnswer(v, refs, r.ask, o2, where, selected), NX.ask.el); return; }
     if (r?.act && await xrAct(r.act, { refs, where, selected })) { nxAskDone('', refs); return; } if (CV.page) { nxAskDone('', refs); pvRun({ text: v, refs }); } else nxAskHere(v, refs); }
@@ -9042,10 +9076,13 @@ ${FD_CSS}
     bdSelect(n.id);
     return true;
   }
-  // owner: next-08d-just-ask (a move Stardust makes in the interface). Meanwhile: it refuses in words; false
-  function nxMove(m) {
-    toast('Stardust cannot make that move here yet.', 3500);
-    return false;
+  // next-08d-just-ask (its section: "next: just ask"): a move Stardust makes in its own interface, in view. m is one of the seven
+  // of the server's list (moves.mjs), checked here again: { move: 'point', selector } | { move: 'view', view } | { move: 'width',
+  // width } | { move: 'card', thread } | { move: 'page', path } | { move: 'versions' } | { move: 'undo' }. o: { thread, entry } when
+  // the move came in a card's answer, { pressed: true } when the person pressed "Show me". It is said in one line and kept in
+  // NX.moved. A promise of true when the move was made, of false when it was refused (the words say why)
+  function nxMove(m, o) {
+    return nxMoveRun(m, o);
   }
   // owner: next-10c-rollout-save (the design saved for the developers). Meanwhile: today's push
   function nxSysSave(id) {
@@ -9163,7 +9200,7 @@ ${FD_CSS}
   // The number: the card's place among the page's own request cards, oldest first. A card has it from its first request; a card of
   // usage data alone has none. It is worked out, never stored: deleting a card renumbers the later ones, as today's pins do
   function nxNumber(t) {
-    const counts = (x) => !x.draft && !isDock(x) && x.kind !== 'issue' && !x.resolved && (nxAsked(x) || nxHandCard(x));
+    const counts = (x) => !x.draft && !isDock(x) && x.kind !== 'issue' && x.kind !== 'answer' && !x.resolved && (nxAsked(x) || nxHandCard(x));
     if (!t || t.own || !counts(t)) return 0;
     return S.threads.filter(counts).sort(nxByTime).indexOf(t) + 1;
   }
@@ -9177,6 +9214,7 @@ ${FD_CSS}
       }
     };
     if (t.own) return [null];
+    if (t.kind === 'answer') return [null];
     if (t.selectors?.length > 1) return t.selectors.map(one);
     return [targetOf(t)];
   }
@@ -9184,6 +9222,7 @@ ${FD_CSS}
   // a part as the tag says it: its name (the last two steps of its role in its block; the comment's label when the part is gone),
   // its icon, and the whole label for the tooltip
   function nxPart(t, i = 0) {
+    if (t.kind === 'answer') return nxAnsPart(t);
     if (t.own === 'taste') return { el: null, name: 'Your taste', icon: bdSvg('mark'), full: 'What Stardust keeps of your taste' };
     if (t.own) return { el: null, name: nxPanelTitle(), icon: bdSvg('page'), full: 'This page' };
     const el = nxParts(t)[i] || null;
@@ -9243,11 +9282,13 @@ ${FD_CSS}
     if (nxFailOf(t)) return 'failure';
     if (nxFinding(t)) return 'finding';
     if (t.entries.some((e) => e.proposal)) return 'change';
+    if (t.kind === 'answer') return 'answer';
     return 'plain';
   }
   // the word after the name, in the tag and in its twin
   function nxWord(t) {
     if (NX.cmp === t.id) return 'as it was';
+    if (t.chosen?.by === 'words' && S.working[t.id]) return 'chosen from your words';
     const k = nxKind(t);
     if (k === 'question') return 'waiting for you';
     if (k === 'failure') return 'did not go';
@@ -9327,7 +9368,7 @@ ${FD_CSS}
     return out;
   }
   // Stardust's plain words: an answer with no change, that is not a line of the check, of the work or of what was assumed
-  const nxPlain = (e) => e.author === 'stardust' && !e.proposal && !e.review && !e.assumed && !ckLine(e) && !nxLeft(e) && !!String(e.text || '').trim();
+  const nxPlain = (e) => e.author === 'stardust' && !e.proposal && !e.move && !e.review && !e.assumed && !ckLine(e) && !nxLeft(e) && !!String(e.text || '').trim();
   // One grey line at most, the first that exists: what the card was told (a change not kept), the page shown as it was, a change
   // that is off the page, what the check tied to the design system found, how far the change reaches, what was assumed, why there
   // are no sliders
@@ -9348,6 +9389,7 @@ ${FD_CSS}
     if (!e) return '';
     const found = e.checks?.findings?.[0];
     if (found) return String(found);
+    if (t.chosen?.by === 'words') return nxChosenLine(t);
     const far = reachLabel(e.proposal.reach);
     if (far) return `Reaches: ${far}.`;
     const at = t.entries.indexOf(e);
@@ -9400,9 +9442,9 @@ ${FD_CSS}
   // A question in its card: the request it is about in its box, the sentence, the options as rows with their keys (the likely one
   // first, its key filled), then "Or say it below", Skip and Go on (the likely one)
   function nxQuestionHtml(t, Q, filled) {
-    const opt = (o, i) => `<button type="button" class="nx-q-opt${i === 0 ? ' likely' : ''}" data-nx="opt" data-o="${esc(o.id)}"><i class="nx-q-key">${i + 1}</i><span class="nx-q-t"><b>${esc(o.title)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span></button>`;
+    const opt = (o, i) => `<button type="button" class="nx-q-opt${i === 0 ? ' likely' : ''}" data-nx="opt" data-o="${esc(o.id)}"><i class="nx-q-key">${esc(String(o.letter || i + 1))}</i><span class="nx-q-t"><b>${esc(o.title)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span></button>`;
     const words = Q.words ? `<div class="nx-q-req"><div class="nx-req">${esc(Q.words)}</div></div>` : '';
-    const foot = `<div class="nx-need-acts"><span class="nx-q-or">${t.own === 'taste' ? '' : 'Or say it below'}</span><span class="nx-sp"></span><button type="button" class="nx-btn" data-nx="skip">Skip</button><button type="button" class="nx-btn${filled ? ' fill' : ''}" data-nx="goon">Go on</button></div>`;
+    const foot = `<div class="nx-need-acts"><span class="nx-q-or">${t.own === 'taste' ? '' : esc(Q.q.or || 'Or say it below')}</span><span class="nx-sp"></span><button type="button" class="nx-btn" data-nx="skip">Skip</button><button type="button" class="nx-btn${filled ? ' fill' : ''}" data-nx="goon">Go on</button></div>`;
     return `<div class="nx-q" role="group" aria-label="Stardust asks">${words}<p class="nx-q-says">${esc(Q.q.says)}</p><div class="nx-q-opts">${(Q.q.options || []).map(opt).join('')}</div>${foot}</div>`;
   }
   // A failure in its card: what happened, why, what it means for the page; "Change the words" and "Send again" where there are
@@ -9543,6 +9585,7 @@ ${FD_CSS}
   }
   // folded: one row with the quiet number and the name, how many requests, then one line of what changed
   function nxFoldHtml(t) {
+    if (t.kind === 'answer') return nxAnsFoldHtml(t);
     const n = nxNumber(t);
     const reqs = t.entries.filter((e) => nxIsReq(t, e)).length;
     const A = nxAnswerOf(t);
@@ -9569,6 +9612,7 @@ ${FD_CSS}
   // answer, the sliders, what needs the person, then the requests and the work under a hairline. No Undo and no Compare while it
   // works, on a question, on a failure and with no change; Undo only on a card of several parts
   function nxOpenHtml(t) {
+    if (t.kind === 'answer') return nxAnsOpenHtml(t);
     const w = S.working[t.id];
     const live = !w && NX.live[t.id] ? String(NX.live[t.id].text) : '';
     const kind = nxKind(t);
@@ -10510,7 +10554,7 @@ ${FD_CSS}
   // pointing is on or not. Nothing is drawn over a frame of a board. A click on a number selects the part
   function nxMarks() {
     const M = NX.mk;
-    const list = S.visible && !S.save && !forwardedOut && !TILE ? nxThreads().filter((t) => !t.own) : [];
+    const list = S.visible && !S.save && !forwardedOut && !TILE ? nxThreads().filter((t) => !t.own && t.kind !== 'answer') : [];
     const open = list.find(nxIsOpen) || null;
     const want = [];
     for (const t of list) {
@@ -15446,6 +15490,1208 @@ ${FD_CSS}
   /* ---------- next: the signals on boards ---------- */
 
   /* ---------- next: just ask ---------- */
+  // Step 8 (docs/NEXT.md, "The pieces": just ask). Someone who does not know where a thing is done says it in the ask above the
+  // toolbar. With nothing selected, at full size, act or ask is sent the page (nxPageSent: its outline and its index with the named
+  // pieces) and answers one of three new things: a part it found from the words (nxFound: Stardust points at it, the part becomes a
+  // comment tagged "chosen from your words" while it works, and the request runs there; the card's grey line then offers the one
+  // way out, "Not this part?": nxNotThis), two to four parts that fit (nxWhich: one question, the candidates lettered on the page;
+  // a click on a part answers it too), or nothing found (the words stay in the ask with one sentence under them, and the next click
+  // on a part runs them there). A question is answered in a card of the same list (nxAnswerSend, the route `answer`): a comment of
+  // kind 'answer', with no number, no part and no change, tagged "Docs" or with the site's name, that names what it rests on.
+  // And Stardust may work its own interface in view, through a closed table of seven moves (NX_MOVES, between the marks <moves>
+  // and </moves>): each is checked here as the server checks it (nxMoveOf), said in one line and kept in NX.moved. A move only
+  // shows: nothing in the table saves, writes, sends, approves, removes or signs in.
+  // The state. NX.moved: the moves run in this tab, in order. NX.just: which (the "which part" question that waits, with its
+  // candidates and their outlines), point (the words that wait for a click on a part), repoint (the card that waits for another
+  // part), n (the moves counted for a card's request), go (a move to another page kept until the card's answer has ended), wait
+  // (the timer of "Finding the part…"). NX.ans: open (the source unfolded in a card), guide (the guide's sections read), ran (what
+  // a move of an answer did, by entry)
+  NX.moved = [];
+  NX.just = { which: null, point: null, repoint: null, tip: null, n: {}, wait: 0, said: [], saidAt: 0 };
+  NX.ans = { open: {}, guide: {}, ran: {}, wired: false };
+  const NX_GLOBE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.6 12h16.8M12 3.6c2.5 2.3 3.7 5.1 3.7 8.4s-1.2 6.1-3.7 8.4c-2.5-2.3-3.7-5.1-3.7-8.4s1.2-6.1 3.7-8.4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+  const NX_POINT_SAYS = 'Point at the part, or say where it is.';
+  const NX_FINDING = 'Finding the part…';
+  const NX_REPOINT_SAYS = 'Point at the part on the page, or press Escape to leave it as it is.';
+  const NX_VIEWS = ['site', 'board', 'full', 'used'];
+  const NX_WIDE = ['desktop', 'tablet', 'phone'];
+  /* (control and direction characters: none in a selector, a path or a line that is drawn) */
+  const NX_CTRL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/;
+  const nxStr = (x) => (typeof x === 'string' ? x.trim() : '');
+  // plain words from the server, for a line that is drawn: one line, cut
+  const nxPlainOf = (x, n) => nxStr(x).replace(new RegExp(NX_CTRL.source, 'g'), ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  // a selector as the server lets one through (moves.mjs selectorOk): it is only ever given to querySelector
+  function nxSelOk(s) {
+    return typeof s === 'string' && !!s && s.length <= 300 && !NX_CTRL.test(s) && !/[<{};`]/.test(s);
+  }
+  // a path of this site and nothing more (moves.mjs pathOk, and this origin): it starts with one /, has no host, no query, no
+  // fragment, no space, no markup
+  function nxPathOk(p) {
+    if (typeof p !== 'string' || !p || p.length > 300 || !/^\/(?!\/)[^\s\\?#]*$/.test(p) || NX_CTRL.test(p) || /[<>"'`]/.test(p)) return false;
+    try {
+      const u = new URL(p, location.origin);
+      return u.origin === location.origin && !u.search && !u.hash && !u.username && !u.password;
+    } catch {
+      return false;
+    }
+  }
+  // the part a selector names on this page: never one of Stardust's own pieces, never the page as a whole, null when there is none
+  function nxPartEl(selector) {
+    if (!nxSelOk(selector)) return null;
+    let el = null;
+    try {
+      el = document.querySelector(selector);
+    } catch {
+      return null;
+    }
+    if (!el || ours(el) || !document.body || el === document.body || !document.body.contains(el)) return null;
+    return nxSeen(el) ? el : null;
+  }
+  // Is a piece of the page drawn where a person can see it: it has a box, 2 px each way at least; nothing hides it or what holds
+  // it (hidden, aria-hidden, display, visibility, opacity 0); no clip cuts it away (the rules a page uses to keep words for
+  // screen readers only: a clip to nothing, a box of 1 px that cuts what passes it); it is not placed off the page, to its left
+  // or above it. A piece further down the page is seen: it is reached by scrolling
+  function nxSeen(el) {
+    if (!el || el.nodeType !== 1 || !el.isConnected) return false;
+    if (el.closest('[hidden], [aria-hidden="true"]')) return false;
+    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const r = el.getBoundingClientRect();
+    if (!el.getClientRects().length || r.width < 2 || r.height < 2) return false;
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0) return false;
+    let n = el;
+    for (let i = 0; n && n !== document.body && i < 8; i += 1) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+      const c = /^rect\(([\d.]+)px,? ([\d.]+)px,? ([\d.]+)px,? ([\d.]+)px\)$/.exec(cs.clip);
+      if (c && (Number(c[2]) - Number(c[4]) < 2 || Number(c[3]) - Number(c[1]) < 2)) return false;
+      if (/^(inset\((50|100)%|circle\(0)/.test(cs.clipPath)) return false;
+      if (n !== el && cs.overflow !== 'visible') {
+        const b = n.getBoundingClientRect();
+        if (b.width < 2 || b.height < 2) return false;
+      }
+      n = n.parentElement;
+    }
+    return true;
+  }
+  // the words of a piece as a person reads them: only the text that is drawn (nxSeen), n characters at most
+  function nxSeenText(el, n) {
+    const out = [];
+    const known = new Map();
+    let len = 0;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t && len < n + 40; t = w.nextNode()) {
+      const p = t.parentElement;
+      const v = t.nodeValue.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+      if (!v || !p || p.closest('script, style, noscript, template')) continue;
+      if (!known.has(p)) known.set(p, nxSeen(p));
+      if (!known.get(p)) continue;
+      out.push(v);
+      len += v.length + 1;
+    }
+    return out.join(' ').slice(0, n);
+  }
+
+  /* ---- the page, sent to act or ask ---- */
+  // What act or ask is sent of the page, and no more than it reads (place.mjs partOf reads a block's name, its first words, its
+  // headings, its links' words, and the named pieces): 80 blocks (the server's own limit), each with its name, its selector, its
+  // first words (80 characters), 12 headings of 80 characters and 12 links (the words, 80 characters, and the link's path on this
+  // site, 200: never its query, its fragment or another site's address; a link elsewhere is left out); 200 named pieces (the
+  // server's limit), each 120 characters and its selector; no picture's address, no id, no form field. The whole, with its
+  // outline (12,000 characters), is held to 120,000 characters: past that the links go, then all but 3 headings a block, then
+  // half the pieces at a time; a page that still does not fit is not sent
+  const NX_PAGE = { blocks: 80, heads: 12, links: 12, parts: 200, whole: 120000 };
+  // a link's path on this site, or '' (another site, a mail or a script address)
+  function nxLinkPath(a) {
+    try {
+      const u = new URL(a.getAttribute('href'), location.href);
+      return u.origin === location.origin ? u.pathname.slice(0, 200) : '';
+    } catch {
+      return '';
+    }
+  }
+  // The page as read for act or ask: its blocks (uxIndex says which they are) and the named pieces inside each (headings h1 to h4,
+  // links, buttons, pictures that have words). Only what a person can see (nxSeen): a heading, a link or a block that is not
+  // drawn is not sent, so it can be neither read by the model nor chosen; nor are a title or a label for screen readers, which
+  // nobody sees. `boxes`: where each block is, for the outline
+  function nxPageRead() {
+    const base = uxIndex();
+    if (!base) return null;
+    const blocks = [];
+    const boxes = [];
+    const parts = [];
+    const had = new Set();
+    for (const b of base.blocks.slice(0, NX_PAGE.blocks)) {
+      let el = null;
+      try {
+        el = b.selector ? document.querySelector(b.selector) : null;
+      } catch {
+        el = null;
+      }
+      if (!el || !nxSelOk(b.selector) || !nxSeen(el)) continue;
+      const at = blocks.length;
+      const heads = [];
+      const links = [];
+      const add = (kind, n, words) => {
+        const text = String(words || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (parts.length >= NX_PAGE.parts || had.has(n) || !text) return;
+        let selector = '';
+        try {
+          selector = selectorFor(n);
+        } catch {
+          return;
+        }
+        if (!nxSelOk(selector)) return;
+        had.add(n);
+        parts.push({ kind, text, selector, block: at });
+      };
+      for (const h of el.querySelectorAll('h1, h2, h3, h4')) {
+        const text = nxSeen(h) ? nxSeenText(h, 80) : '';
+        if (!text) continue;
+        if (heads.length < NX_PAGE.heads) heads.push(text);
+        add('heading', h, text);
+      }
+      for (const a of el.querySelectorAll('a[href]')) {
+        if (!nxSeen(a)) continue;
+        const text = nxSeenText(a, 80);
+        const to = text ? nxLinkPath(a) : '';
+        if (to && links.length < NX_PAGE.links) links.push({ to, text });
+        add(a.classList.contains('button') ? 'button' : 'link', a, text);
+      }
+      for (const bt of el.querySelectorAll('button')) {
+        if (nxSeen(bt)) add('button', bt, nxSeenText(bt, 80));
+      }
+      for (const m of el.querySelectorAll('img')) {
+        /* (a picture that is drawn is named by its alt: the one text sent that is not itself drawn) */
+        if (nxSeen(m)) add('picture', m, m.getAttribute('alt'));
+      }
+      const r = el.getBoundingClientRect();
+      blocks.push({ block: b.block, text: heads[0] || nxSeenText(el, 80), selector: b.selector, heads, links });
+      boxes.push({ y: Math.round(r.top + scrollY), h: Math.round(r.height) });
+    }
+    return blocks.length ? { blocks, parts, boxes } : null;
+  }
+  function nxPageIndex() {
+    const read = nxPageRead();
+    return read ? { blocks: read.blocks, parts: read.parts } : null;
+  }
+  // what act or ask is sent of the page (askRoute, with the switch on, at full size, nothing selected): its index, and an outline
+  // made from the same blocks (where each is, top to bottom, with its headings), held to its size (NX_PAGE). Nothing on a page
+  // with no blocks. While the answer is awaited for more than a moment the ask says "Finding the part…"
+  function nxPageSent() {
+    if (!NEXT || CV.on || forwardedOut) return {};
+    let read = null;
+    try {
+      read = nxPageRead();
+    } catch (e) {
+      console.warn('[stardust live] the page for act or ask', e?.message || e);
+      return {};
+    }
+    if (!read) return {};
+    const index = { blocks: read.blocks, parts: read.parts };
+    const lines = index.blocks.map((b, i) => `${i + 1}. ${b.block} \`${b.selector}\` y ${read.boxes[i].y}, h ${read.boxes[i].h}: ${b.heads.slice(0, 4).join(' · ') || b.text}`);
+    const outline = [`Viewport ${innerWidth}×${innerHeight}, page height ${document.documentElement.scrollHeight}.`, ...lines].join('\n').slice(0, 12000);
+    const page = { outline, index };
+    const size = () => JSON.stringify(page).length;
+    if (size() > NX_PAGE.whole) {
+      for (const b of index.blocks) b.links = [];
+    }
+    if (size() > NX_PAGE.whole) {
+      for (const b of index.blocks) b.heads = b.heads.slice(0, 3);
+    }
+    while (size() > NX_PAGE.whole && index.parts.length) index.parts.length = Math.floor(index.parts.length / 2);
+    if (size() > NX_PAGE.whole) return {};
+    clearTimeout(NX.just.wait);
+    NX.just.wait = setTimeout(() => {
+      if (!NX.ask.busy || NX.ask.note) return;
+      nxAskNote(NX_FINDING);
+      const iv = setInterval(() => {
+        if (NX.ask.busy) return;
+        clearInterval(iv);
+        nxLocated();
+      }, 200);
+    }, 900);
+    return { page };
+  }
+  // act or ask answered: "Finding the part…" goes
+  function nxLocated() {
+    clearTimeout(NX.just.wait);
+    NX.just.wait = 0;
+    if (NX.ask.note?.text === NX_FINDING) nxAskNote('');
+  }
+
+  /* ---- the moves ---- */
+  // a move as the server's list checks it (moves.mjs moveOf), checked here again: only the fields of its kind, or null. The names
+  // are the keys of the table below, and nothing else
+  function nxMoveOf(raw) {
+    const r = typeof raw === 'string' ? { move: raw } : raw;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+    const move = nxStr(r.move).toLowerCase();
+    if (!Object.hasOwn(NX_MOVES, move)) return null;
+    if (move === 'point') {
+      const selector = nxStr(r.selector);
+      return nxSelOk(selector) ? { move, selector } : null;
+    }
+    if (move === 'view') {
+      const view = nxStr(r.view).toLowerCase();
+      return NX_VIEWS.includes(view) ? { move, view } : null;
+    }
+    if (move === 'width') {
+      const width = nxStr(r.width).toLowerCase();
+      return NX_WIDE.includes(width) ? { move, width } : null;
+    }
+    if (move === 'card') {
+      const thread = nxStr(r.thread);
+      return /^[A-Za-z][\w-]{1,60}$/.test(thread) ? { move, thread } : null;
+    }
+    if (move === 'page') {
+      const path = nxStr(r.path);
+      return nxPathOk(path) ? { move, path } : null;
+    }
+    return { move };
+  }
+  // what a move showed, in the words a card keeps (as the server's moveSays): for a card read again after a reload
+  function nxMoveWords(mv) {
+    if (mv.move === 'point') return 'Pointed at a part of the page';
+    if (mv.move === 'view') return { site: 'Showed the site', board: 'Showed the board', full: 'Showed the page at full size', used: 'Turned on: the page as it is used' }[mv.view];
+    if (mv.move === 'width') return mv.width === 'desktop' ? 'Showed the page as wide as the window' : `Showed the page at ${mv.width} width`;
+    if (mv.move === 'card') return 'Opened a card';
+    if (mv.move === 'page') return `Went to ${mv.path}`;
+    if (mv.move === 'versions') return 'Opened Versions';
+    return 'Took back the last step';
+  }
+  // one line on the toolbar (nxBarSay takes markup: the words are escaped here)
+  // Several moves made within a moment stand in one line, so that none is replaced before it could be read. quiet: the words
+  // were said by another (the undo line says its own step): they are kept for the line the next move says
+  function nxMoveSay(words, quiet = false) {
+    if (!words) return;
+    const J = NX.just;
+    const now = Date.now();
+    if (now - J.saidAt > 3000) J.said = [];
+    J.said.push(String(words));
+    J.saidAt = now;
+    if (J.said.length > 4) J.said.shift();
+    if (!quiet) nxBarSay(J.said.map(esc).join(' · '), 3500 + 1500 * (J.said.length - 1));
+  }
+  // The seven moves and their table. Each answers { ok, says } (or a promise of it): whether the move was made, and the one line
+  // that says it, or that says why not. A move only shows. Nothing between the two marks saves, writes, sends, approves, removes
+  // or signs in, and a unit test reads this stretch of the file to hold that (packages/server/test/moves.test.mjs)
+  // <moves>
+  // point at a part: found on the page (never one of Stardust's own pieces), brought into view, one pulse. Asked for outside a
+  // card, with pointing on, the part is also selected as a click selects it: the ask comes to it
+  function nxPoint(selector, o = {}) {
+    if (CV.on) return { ok: false, says: 'On a board Stardust points at nothing: pick a frame.' };
+    const el = nxPartEl(selector);
+    if (!el) return { ok: false, says: 'That part is not on this page.' };
+    const r0 = el.getBoundingClientRect();
+    if (r0.top < 0 || r0.bottom > innerHeight) scrollToEl(el);
+    if (XR) {
+      const pulse = xrBox(el, 'nx-point');
+      setTimeout(() => pulse.remove(), 1500);
+    }
+    if (!o.found && (!o.thread || o.thread.kind === 'answer') && xrOn()) {
+      const r = el.getBoundingClientRect();
+      nxAskAt(el, r.left + r.width / 2, r.top + Math.min(r.height / 2, 40));
+    }
+    return { ok: true, says: `Pointed at ${String(partName(el).text || 'a part of the page').slice(0, 80)}` };
+  }
+  // show a view. The board: the page's board, entered as out and in enters it, in place. Full size, from a page's board: out
+  // and in's step in, in place. The site and "as it is used" belong to pieces that have not landed: each adds its part to the
+  // seam 'move:view' (given the view; it answers { ok, says }); until one answers, words
+  function nxView(view) {
+    const theirs = nxSeam('move:view', view);
+    if (theirs !== undefined) return theirs;
+    if (view === 'board') {
+      if (CV.on) return { ok: true, says: 'This is the board' };
+      if (!nxStepOut()) return { ok: false, says: 'The board cannot be opened here.' };
+      return { ok: true, says: 'Showed the board' };
+    }
+    if (view === 'full') {
+      if (!CV.on) return { ok: true, says: 'The page is at full size' };
+      /* (only from a page's own board, where the step in is made in place: from a block's or the design system's board it is
+         a load of the page, which a move never makes) */
+      if (!CV.page) return { ok: false, says: 'From this board the page is reached by its link back.' };
+      if (!nxStepIn(null, {})) return { ok: false, says: 'The page cannot be shown at full size just now.' };
+      return { ok: true, says: 'Showed the page at full size' };
+    }
+    if (view === 'site') return { ok: false, says: 'Stardust cannot show the site by itself yet.' };
+    return { ok: false, says: 'Stardust cannot show the page as it is used by itself yet.' };
+  }
+  // a width: the page at a phone's or a tablet's width, or as wide as the window again (nxWidth)
+  function nxWidthMove(width) {
+    if (!NX_WIDE.includes(width)) return { ok: false, says: 'That is no width Stardust shows.' };
+    if (width === 'desktop' && !NX.width?.w) return { ok: true, says: 'The page is as wide as the window' };
+    if (!nxWidth(width === 'desktop' ? null : width)) return { ok: false, says: `${nxWidthWhyNot(width) || 'The page cannot be shown at that width here'}.` };
+    return { ok: true, says: nxMoveWords({ move: 'width', width }) };
+  }
+  // open a card: the panel opens on a comment of this page
+  function nxOpenCard(id) {
+    const t = S.threads.find((x) => x.id === id && !isDock(x) && !x.resolved && !x.draft);
+    if (!t) return { ok: false, says: 'That card is not on this page.' };
+    nxPanelOpen('move');
+    nxOpen(t);
+    return { ok: true, says: `Opened the card of ${nxName(t)}` };
+  }
+  // go to a page of this site, on the person's press only (the runner never calls this without one): a path and nothing more,
+  // on this origin (nxGoPage: on a board the page's frame is selected; at full size the page is loaded, and the line is said on
+  // arrival)
+  function nxPageMove(path) {
+    if (!nxPathOk(path)) return { ok: false, says: 'That is not a page of this site.' };
+    if (!CV.on && new URL(path, location.origin).pathname === location.pathname) return { ok: true, says: 'This is that page' };
+    if (!CV.on) {
+      try {
+        sessionStorage.setItem('sl:nx-arrived', path);
+      } catch {
+        /* (no storage: the page is still gone to, and nothing is said on arrival) */
+      }
+    }
+    if (!nxGoPage(path)) {
+      try {
+        sessionStorage.removeItem('sl:nx-arrived');
+      } catch {
+        /* (no storage) */
+      }
+      return { ok: false, says: CV.on ? 'This board has no frame for that page.' : 'Stardust could not go to that page.' };
+    }
+    return { ok: true, says: `Went to ${path}` };
+  }
+  // open the versions: the list, where the person saves; nothing in it is pressed
+  function nxVersions() {
+    if (!(S.menu && $('.menu .vm'))) versionsMenu();
+    return { ok: true, says: 'Opened Versions' };
+  }
+  // undo: one step back, of the card the answer belongs to and of no other (nxUndoCard: that part's last step on the page's one
+  // line, which says on the toolbar what was taken back), and once a request (the runner counts). With no card there is nothing a
+  // move may take back: the page's whole line is the person's (Command-Z), never a move's
+  function nxUndoMove(o = {}) {
+    const t = o.thread && !o.thread.own && o.thread.kind !== 'answer' ? o.thread : null;
+    if (!t) return { ok: false, says: 'Stardust takes a step back only in the card that asked for it.' };
+    return Promise.resolve(nxUndoCard(t)).then((did) => {
+      if (!did) return { ok: false, says: `${nxName(t)} has no step to take back.` };
+      const said = String(NX.lineSaid || '').replace(/^↶\s*/, '').replace(/\s*·\s*⇧⌘Z redoes$/, '');
+      return { ok: true, says: /^Taken back: /.test(said) ? said : 'Taken back: the last step', quiet: true };
+    });
+  }
+  const NX_MOVES = {
+    point: (m, o) => nxPoint(m.selector, o),
+    view: (m) => nxView(m.view),
+    width: (m) => nxWidthMove(m.width),
+    card: (m) => nxOpenCard(m.thread),
+    page: (m) => nxPageMove(m.path),
+    versions: () => nxVersions(),
+    undo: (m, o) => nxUndoMove(o),
+  };
+  // </moves>
+  // The one runner (nxMove calls it). It refuses what is not a move of the table, or is not well formed; holds a card's request to
+  // three moves (not a press of the person's on "Show me"); keeps a move to another page until the card's answer has ended; runs
+  // the move; says its line on the toolbar; lists it in the card's work; adds it to NX.moved. A promise of true when it was made
+  function nxMoveRun(m, o = {}) {
+    const mv = NEXT && !forwardedOut && S.visible ? nxMoveOf(m) : null;
+    if (!mv) {
+      track('move', { move: 'refused' });
+      nxMoveSay('Stardust cannot make that move.');
+      return Promise.resolve(false);
+    }
+    const t = o.thread && S.threads.includes(o.thread) ? o.thread : null;
+    if (t && !o.pressed) {
+      const last = [...t.entries].reverse().find((e) => e.author === 'designer');
+      const req = last?.id || '';
+      /* (the point Stardust made to find the card's part is the request's first move) */
+      if (NX.just.n[t.id]?.req !== req) NX.just.n[t.id] = { req, n: t._pointed ? 1 : 0, undo: false };
+      delete t._pointed;
+      const C = NX.just.n[t.id];
+      if (C.n >= 3) return Promise.resolve(nxMoveDone(mv, t, { ok: false, says: 'Three moves a request at most.' }, o));
+      C.n += 1;
+      if (mv.move === 'undo') {
+        if (C.undo) return Promise.resolve(nxMoveDone(mv, t, { ok: false, says: 'One step is taken back a request, no more.' }, o));
+        C.undo = true;
+      }
+    }
+    /* (another page is never gone to without a press: a path is a GET with the person's cookies, whatever page it names. In a
+       card's answer it is offered as a button, nxGoLink; anywhere else it is refused) */
+    if (mv.move === 'page' && !o.pressed) {
+      const offered = !!t && t.kind !== 'answer';
+      return Promise.resolve(nxMoveDone(mv, t, { ok: false, says: offered ? `Offered in the card: Go to ${mv.path}` : 'Stardust goes to another page only when you press.' }, o));
+    }
+    let r = null;
+    try {
+      r = NX_MOVES[mv.move](mv, { ...o, thread: t });
+    } catch (e) {
+      console.warn('[stardust live] move', e);
+      r = { ok: false, says: 'That move did not work.' };
+    }
+    return Promise.resolve(r).catch(() => ({ ok: false, says: 'That move did not work.' })).then((res) => nxMoveDone(mv, t, res, o));
+  }
+  function nxMoveDone(mv, t, res, o = {}) {
+    const ok = !!res?.ok;
+    const says = String(res?.says || '');
+    NX.moved.push({ ...mv, ok, says, at: Date.now() });
+    if (NX.moved.length > 60) NX.moved.shift();
+    track('move', { move: mv.move, ok, by: o.pressed ? 'person' : t ? 'card' : 'code' });
+    nxMoveSay(says, !!res?.quiet);
+    if (t && says) {
+      const W = NX.work[t.id] || (NX.work[t.id] = { steps: [], t0: Date.now() });
+      /* (every move is listed, also one that says what another said: two refusals are two lines) */
+      if (t.kind !== 'answer') W.steps.push(says);
+      if (o.entry?.id) NX.ans.ran[o.entry.id] = { ok, says };
+      const node = cardNodes.get(t.id);
+      if (node) node.key = '';
+      render();
+    }
+    return ok;
+  }
+  if (NEXT) {
+    // arrived by a move to this page that the person pressed for: the line is said here. What is kept is the path alone, and it
+    // is said only when it is this page's own path, letter for letter
+    try {
+      const to = sessionStorage.getItem('sl:nx-arrived');
+      sessionStorage.removeItem('sl:nx-arrived');
+      if (to && nxPathOk(to) && to === location.pathname) setTimeout(() => nxMoveSay(`Went to ${to}`), 1200);
+    } catch {
+      /* (no storage: nothing is said) */
+    }
+  }
+
+  /* ---- a part found from words ---- */
+  // the selectors of an act: several like pieces of one block (2 to 12), else the one
+  function nxActSels(a) {
+    const many = Array.isArray(a?.selectors) && a.selectors.length > 1 ? a.selectors.slice(0, 12) : null;
+    return (many || [a?.selector]).map(nxStr);
+  }
+  // the other candidates kept with a choice from words: 3 at most, each a label and 1 to 12 selectors
+  function nxOthers(list) {
+    const out = [];
+    for (const x of Array.isArray(list) ? list : []) {
+      const label = nxPlainOf(x?.label, 80);
+      const selectors = (Array.isArray(x?.selectors) ? x.selectors : []).map(nxStr).filter(nxSelOk).slice(0, 12);
+      if (label && selectors.length && out.length < 3) out.push({ label, selectors });
+    }
+    return out;
+  }
+  // nothing to run the words on: they stay in the ask with one sentence under them, pointing is on, and the next click on a part
+  // runs them there (nxPickClick)
+  function nxPointAsk(text, refs = [], { alert = false, says = '' } = {}) {
+    const A = NX.ask;
+    if (!S.select && !CV.on) setCm('select', true);
+    NX.just.point = { text: String(text || '').trim(), refs: [...refs] };
+    if (!A.typed.bar.trim() && NX.just.point.text) {
+      A.typed.bar = NX.just.point.text;
+      if (A.at === 'bar' && A.el) {
+        A.el._nx.ta.value = A.typed.bar;
+        A.el._nx.grow();
+      }
+    }
+    nxAskNote(nxPlainOf(says, 120) || NX_POINT_SAYS, { alert });
+  }
+  // What act or ask answered that is this step's and is no act: a part to point at, or which part. True when it was taken
+  // (step 1's send calls this right after the answer; the words leave the ask only for a question)
+  function nxRouted(decided, { text = '', refs = [] } = {}) {
+    nxLocated();
+    NX.just.point = null;
+    if (!NEXT || CV.on || !decided) return false;
+    if (decided.point && typeof decided.point === 'object') {
+      track('ask', { rule: 'part', point: true });
+      nxPointAsk(text, refs, { says: decided.point.says });
+      return true;
+    }
+    if (decided.ask?.key === 'which-part') return nxWhich(decided.ask, { text, refs });
+    return false;
+  }
+  // A part found from words (act.part.by 'words'), or a part the person clicked for words that waited (o.els): Stardust points at
+  // it, the part becomes a comment (with what was chosen kept on it, so its card can say so and offer the way out), the panel
+  // opens on its card and the request runs there. For a tool asked for by name: the comment is made with no request and the tool
+  // opens on it. True: under way (or the words wait in the ask for a click, when the part is not on the page)
+  async function nxFound(a, o = {}) {
+    const text = String(a?.text || o.text || '').trim();
+    const refs = [...(o.refs || [])];
+    const sels = o.els ? o.els.map(() => '') : nxActSels(a);
+    const els = o.els || sels.map(nxPartEl);
+    if (!els.length || els.some((el) => !el)) {
+      nxPointAsk(text, refs, { alert: true, says: 'That part is not on this page. Point at it, or say where it is.' });
+      return true;
+    }
+    const by = a?.part?.by === 'words' ? a.part : null;
+    const shown = (Array.isArray(a?.moves) ? a.moves : []).map(nxMoveOf).find((m) => m && m.move === 'point');
+    const pointed = o.els ? false : await nxMoveRun(shown || { move: 'point', selector: sels[0] }, { found: true });
+    if (forwardedOut) return true;
+    if (XR?.card) xrDismiss();
+    await newThread(els[0], { x: 0.5, y: 0 });
+    const t = S.threads[S.threads.length - 1];
+    if (!t?.draft) return false;
+    if (pointed) t._pointed = true;
+    if (els.length > 1) {
+      t.selectors = sels;
+      t.label = nxPlainOf(by?.label, 80) || `${els.length} parts`;
+    }
+    if (by) {
+      t.chosen = { by: 'words', words: nxPlainOf(by.words, 120), others: nxOthers(by.others) };
+      t._found = `Found · ${t.chosen.words || 'from your words'}: ${nxPlainOf(by.label, 80) || nxName(t)}`;
+    }
+    const A = NX.ask;
+    if (A.typed.bar.trim() === text) nxAskClear();
+    if (refs.length) {
+      S.attach[t.id] = refs;
+      delete S.attach[XB.id];
+    }
+    nxAskNote('');
+    A.busy = false;
+    nxPanelOpen('sent');
+    nxAskTick();
+    if (o.tool) {
+      if (!(await saveDraft(t)) || forwardedOut) return true;
+      render();
+      await toolAct(a, { thread: t, from: 'part' });
+      return true;
+    }
+    reply(t, text, refs, { routed: true }).catch((e) => console.warn('[stardust live] ask', e)).finally(() => nxAskBack(t, text, refs));
+    return true;
+  }
+  // xrAct's part (the seam list): a question goes to an answer's card; a part found from words is pointed at and the request runs
+  // there; a tool asked for by name opens on the part found. At full size only. Anything else passes, and today's code goes on
+  function nxAct(a, o = {}) {
+    if (CV.on || forwardedOut || !a) return undefined;
+    if (a.output === 'answer' && !o.thread) {
+      return new Promise((done) => {
+        const end = () => done(true);
+        nxAnswerSend(String(a.text || ''), o.refs || [], { started: end }).then(end, end);
+      });
+    }
+    if (a.output === 'element' && a.part?.by === 'words') return nxFound(a, o);
+    if (a.output === 'tool' && a.part?.by === 'words' && !o.thread) {
+      const h = handoffs().find((x) => x.id === a.tool);
+      if (!h || (h.can && !h.can())) return undefined;
+      return nxFound(a, { ...o, tool: true });
+    }
+    return undefined;
+  }
+  if (NEXT) {
+    nxOn('xrAct', nxAct);
+    // the card of a part found from words: its work starts with what was found
+    nxOn('reply:sent', (t) => {
+      if (!t._found || t.entries.filter((e) => e.author === 'designer').length !== 1) return;
+      const W = NX.work[t.id];
+      if (W && !W.steps.includes(t._found)) W.steps.unshift(t._found);
+    });
+  }
+
+  /* ---- which part ---- */
+  // the candidates' outlines go, and the question is no longer waited for
+  function nxWhichEnd() {
+    const W = NX.just.which;
+    NX.just.which = null;
+    for (const b of W?.boxes || []) b.remove();
+  }
+  // The question "which part": in the page's card (in a comment's own card when that comment is pointed elsewhere: `thread`), its
+  // options lettered A, B, C, the candidates outlined dashed on the page with the same letters (an option that holds the others
+  // has none), and "Or point at them on the page": pointing is on, and a click on a part answers. Nothing is sent to act or ask
+  // for this answer. True when the question is asked
+  function nxWhich(ask, { text = '', refs = [], thread = null } = {}) {
+    const options = [];
+    const cands = [];
+    for (const o of (Array.isArray(ask?.options) ? ask.options : []).slice(0, 4)) {
+      const act = o?.act && typeof o.act === 'object' ? o.act : null;
+      const sels = act ? nxActSels(act) : [];
+      const els = sels.map(nxPartEl);
+      if (!act || !els.length || els.some((x) => !x)) continue;
+      const letter = 'ABCD'[options.length];
+      const id = `w${options.length + 1}`;
+      const label = nxPlainOf(act.part?.label, 80);
+      options.push({ id, letter, title: nxPlainOf(o.title, 120) || label || `Part ${letter}`, sub: nxPlainOf(o.sub, 160) });
+      cands.push({ id, letter, act, sels, els, label, holds: o.holds === true });
+    }
+    if (options.length < (thread ? 1 : 2)) {
+      if (thread) return false;
+      if (options.length === 1) {
+        nxFound({ ...cands[0].act, text }, { refs }).catch((e) => console.warn('[stardust live] ask', e));
+        return true;
+      }
+      nxPointAsk(text, refs);
+      return true;
+    }
+    nxWhichEnd();
+    if (!S.select) setCm('select', true);
+    const q = { key: 'which-part', says: nxPlainOf(ask?.says, 120) || 'Which part?', options, or: 'Or point at them on the page' };
+    const W = { q, text: String(text || ''), refs: [...refs], thread, cands, boxes: [] };
+    if (XR) {
+      for (const c of cands) {
+        if (c.holds) continue;
+        for (const el of c.els) W.boxes.push(xrBox(el, 'dashed nx-cand', c.letter));
+      }
+    }
+    NX.just.which = W;
+    track('ask', { rule: 'part', which: options.length });
+    if (thread) {
+      xrQuestion(q, (o) => nxWhichPick(W, o), cardNodes.get(thread.id)?.el || null);
+      return true;
+    }
+    nxAskClear();
+    NX.asking = { tid: '', text: W.text, refs: W.refs };
+    xrQuestion(q, (o) => nxWhichPick(W, o), NX.ask.el);
+    return true;
+  }
+  // an option chosen in the card
+  function nxWhichPick(W, o) {
+    const c = W.cands.find((x) => x.id === o?.id);
+    if (NX.just.which === W) nxWhichEnd();
+    if (!c) return null;
+    if (W.thread) return nxRepoint(W.thread, c.els, c.sels, c.label);
+    return nxFound({ ...c.act, text: W.text }, { refs: W.refs });
+  }
+  // A click on a part while something of this step waits for one (pointing on, at full size): it answers "which part" (a
+  // candidate, or any other part: then nothing is said to be chosen from words), points a card elsewhere ("Not this part?"), or
+  // runs the words that wait in the ask. Heard before today's click, which it then keeps from the page and from Stardust
+  function nxPickClick(e) {
+    const J = NX.just;
+    if (!NEXT || forwardedOut || !S.visible || CV.on || (!J.which && !J.point && !J.repoint)) return;
+    /* (a click a script made is no answer of the person's) */
+    if (!e.isTrusted) return;
+    if (!xrOn() || e.detail > 1 || e.shiftKey || e.composedPath().some(ours)) return;
+    const el = (XR.ghostFor && XR.ghostFor.isConnected ? XR.ghostFor : hover) || document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || ours(el) || !document.body.contains(el) || el === document.body) return;
+    /* (the words that waited were changed or sent since: they no longer wait for a click) */
+    if (!J.which && !J.repoint && NX.ask.typed.bar.trim() !== J.point.text) {
+      J.point = null;
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    hover = null;
+    hl.style.display = 'none';
+    Promise.resolve().then(() => nxPicked(el)).catch((er) => console.warn('[stardust live] ask', er));
+  }
+  function nxPicked(el) {
+    const J = NX.just;
+    if (J.which) {
+      const W = J.which;
+      xrQuestionClose();
+      nxWhichEnd();
+      /* (the part that was clicked, by its own selector: the person chose it, so nothing says it was chosen from words) */
+      if (W.thread) return nxRepoint(W.thread, [el], [selectorFor(el)], '');
+      return nxFound({ output: 'element', text: W.text }, { refs: W.refs, els: [el] });
+    }
+    if (J.repoint) {
+      const t = S.threads.find((x) => x.id === J.repoint);
+      nxRepointEnd(false);
+      return t ? nxRepoint(t, [el], [selectorFor(el)], '') : null;
+    }
+    const P0 = J.point;
+    J.point = null;
+    if (!P0) return null;
+    return nxFound({ output: 'element', text: P0.text }, { refs: P0.refs, els: [el] });
+  }
+  if (NEXT) {
+    window.addEventListener('click', nxPickClick, true);
+    // Escape, while a card waits for another part: the wait ends, and the key does nothing more (the card stays open)
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !NX.just.repoint || forwardedOut) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      e.__slTook = true;
+      nxRepointEnd(true);
+    }, true);
+  }
+
+  /* ---- "Not this part?" ---- */
+  // the card's grey line for a part Stardust chose from words (nxGrey draws it; the draw makes its last words a link: nxChosenLink)
+  function nxChosenLine(t) {
+    const words = nxPlainOf(t.chosen?.words, 120);
+    return `Chosen from your words${words ? `, “${words}”` : ''}. Not this part?`;
+  }
+  function nxChosenLink() {
+    const t = nxOpenT();
+    if (!t || t.own || t.chosen?.by !== 'words') return;
+    const p = cardNodes.get(t.id)?.el?.querySelector('.nx-answer .nx-grey');
+    const tail = 'Not this part?';
+    if (!p || p.querySelector('button') || !p.textContent.endsWith(tail)) return;
+    p.textContent = p.textContent.slice(0, -tail.length);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'nx-link';
+    b.dataset.nxa = 'notthis';
+    b.textContent = tail;
+    p.appendChild(b);
+  }
+  // The one click out of a wrong choice: with other candidates kept, the question "Which part?" with them, in the card; else one
+  // line in the card, and the next click on a part points the card there
+  function nxNotThis(t) {
+    if (!t || t.draft || S.working[t.id] || t.chosen?.by !== 'words') return;
+    track('ask', { notThis: true });
+    const others = nxOthers(t.chosen.others);
+    const asked = others.length ? nxWhich({ says: 'Which part?', options: others.map((x) => ({ title: x.label, act: { selector: x.selectors[0], selectors: x.selectors, part: { label: x.label } } })) }, { thread: t }) : false;
+    if (asked) return;
+    nxRepointWait(t);
+  }
+  // A card waits for another part. It is a state the person sees and can leave. Seen: the card says it, and how to leave, where
+  // its way out stood; a small label follows the pointer and says what a click will do. Left: Escape, the panel closed, the card
+  // folded or another one opened, pointing turned off, Stardust hidden, a request sent in the card (the draw ends it: nxRepointSeen),
+  // each said in one line; then the way out is back in the card. It never outlives its card, and it ends at the click that answers it
+  function nxRepointWait(t) {
+    nxRepointEnd(false);
+    if (!S.select) setCm('select', true);
+    NX.just.repoint = t.id;
+    const tip = document.createElement('div');
+    tip.className = 'nx-pick-tip';
+    tip.textContent = `Click the part for ${nxName(t)} · Esc leaves it`;
+    tip.hidden = true;
+    xl.append(tip);
+    NX.just.tip = tip;
+    window.addEventListener('mousemove', nxPickTipAt, true);
+    nxTell(t, NX_REPOINT_SAYS);
+  }
+  function nxPickTipAt(e) {
+    const tip = NX.just.tip;
+    if (!tip) return;
+    const on = !e.composedPath().some(ours);
+    if (tip.hidden === on) tip.hidden = !on;
+    Object.assign(tip.style, { left: `${(e.clientX + 14) / UZ}px`, top: `${(e.clientY - 30) / UZ}px` });
+  }
+  // the wait ends (say: it was left with no part chosen, and one line says so). True when a card was waiting
+  function nxRepointEnd(say) {
+    const id = NX.just.repoint;
+    NX.just.repoint = null;
+    window.removeEventListener('mousemove', nxPickTipAt, true);
+    NX.just.tip?.remove();
+    NX.just.tip = null;
+    if (!id) return false;
+    if (NX.said[id]?.text === NX_REPOINT_SAYS) delete NX.said[id];
+    if (say) nxBarSay(esc('Left as it is: the card stays on its part'), 3500);
+    queueMicrotask(render);
+    return true;
+  }
+  // at every draw: the wait holds only while its card is the open one in the open panel, with pointing on and nothing at work
+  function nxRepointSeen() {
+    const id = NX.just.repoint;
+    if (!id) return;
+    const t = S.threads.find((x) => x.id === id);
+    if (!t) nxRepointEnd(false);
+    else if (!S.visible || !NX.panel.open || S.open !== id || !S.exp.has(id) || !S.select || S.working[id] || CV.on) nxRepointEnd(true);
+  }
+  // The card is pointed at another part (thread/selectors, with what was chosen taken away), and its first request runs there
+  // again: the changes that are on go off in the same frame the new one goes on (reply's `replaces`, as the reach's switch does)
+  async function nxRepoint(t, els, sels, label = '') {
+    nxRepointEnd(false);
+    if (!S.threads.includes(t) || t.draft || S.working[t.id] || !els.length || els.some((x) => !x)) return false;
+    const name = nxPlainOf(label, 80) || (els.length > 1 ? `${els.length} parts` : String(partName(els[0]).text || 'Part').slice(0, 80));
+    const r = await api('thread/selectors', { threadId: t.id, selectors: sels, label: name, chosen: null }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut) return false;
+    if (!r?.thread) {
+      nxTell(t, { note: r?.error || 'Stardust did not answer', lead: 'Not moved' });
+      return false;
+    }
+    Object.assign(t, r.thread);
+    if (!r.thread.chosen) delete t.chosen;
+    if (!(r.thread.selectors?.length > 1)) delete t.selectors;
+    delete t._found;
+    delete NX.said[t.id];
+    track('ask', { repointed: true });
+    const first = t.entries.find((e) => e.author === 'designer' && String(e.text || '').trim());
+    const live = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id);
+    render();
+    if (!first) return true;
+    await nxRepointRun(t, String(first.text), live);
+    return true;
+  }
+  // the card's first request, on its new part. When it does not go, the card's failure offers one "Try again" that sends it as it
+  // was sent: the changes still on the first part go off only as the new one goes on
+  async function nxRepointRun(t, words, live) {
+    await reply(t, words, [], { routed: true, replaces: live.filter((id) => !!P[id]) });
+    const F = NX.fail[t.id];
+    if (forwardedOut || !F || !S.threads.includes(t)) return;
+    F.again = () => nxRepointRun(t, words, live);
+    F.plain = false;
+    const node = cardNodes.get(t.id);
+    if (node) node.key = '';
+    render();
+  }
+
+  /* ---- an answer's card ---- */
+  // the answer a card shows: its latest entry that carries one
+  function nxAnsEntry(t) {
+    return [...t.entries].reverse().find((e) => e.author !== 'designer' && e.answer && typeof e.answer === 'object') || null;
+  }
+  // its tag: "Docs" with Stardust's spark, or the site's name with the globe; no number
+  function nxAnsPart(t) {
+    const about = t.about || nxAnsEntry(t)?.answer?.about;
+    if (about === 'docs') return { el: null, name: 'Docs', icon: bdSvg('mark'), full: 'An answer about Stardust' };
+    if (about === 'site') return { el: null, name: String(pvSiteName(location.hostname) || 'This site').slice(0, 60), icon: NX_GLOBE, full: 'An answer about this site' };
+    return { el: null, name: 'Question', icon: bdSvg('mark'), full: 'A question' };
+  }
+  // what an answer rests on, as the card can draw it: the server's title as text, and what a click does, read from the id alone
+  // (a section of the guide, a row of what Stardust remembers, a page of this site); 4 at most
+  function nxAnsSources(e) {
+    const out = [];
+    for (const s of (Array.isArray(e?.answer?.sources) ? e.answer.sources : []).slice(0, 4)) {
+      const id = nxStr(s?.id);
+      const title = nxPlainOf(s?.title, 120);
+      if (!id || !title) continue;
+      let kind = 'plain';
+      let arg = '';
+      if (/^g:[a-z0-9-]{1,40}$/.test(id)) kind = 'guide';
+      else if (/^(r|sm)_[\w-]{1,80}$/.test(id)) kind = 'memory';
+      else if (id.startsWith('p:') && nxPathOk(id.slice(2))) {
+        kind = 'page';
+        arg = id.slice(2);
+      }
+      out.push({ id, title, kind, arg });
+    }
+    return out;
+  }
+  function nxAnsSrcHtml(t, e) {
+    const list = nxAnsSources(e);
+    if (!list.length) return '';
+    const open = NX.ans.open[t.id] || '';
+    const one = (s, i) => {
+      const inner = `${bdSvg('page')}<span>${esc(s.title)}</span>`;
+      if (s.kind === 'page') return `<a class="nx-src" href="${esc(new URL(s.arg, location.origin).href)}">${inner}</a>`;
+      if (s.kind === 'guide') return `<button type="button" class="nx-src${open === s.id ? ' on' : ''}" data-nxa="src" data-i="${i}" aria-expanded="${open === s.id}">${inner}</button>`;
+      if (s.kind === 'memory') return `<button type="button" class="nx-src" data-nxa="src" data-i="${i}">${inner}</button>`;
+      return `<span class="nx-src">${inner}</span>`;
+    };
+    const G = open && list.some((s) => s.id === open) ? NX.ans.guide[open] : null;
+    let text = '';
+    if (G?.error) text = `<div class="nx-src-text"><p>${esc(G.error)}</p></div>`;
+    else if (G?.text) text = `<div class="nx-src-text"><b>${esc(G.title)}</b>${G.text.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')}</div>`;
+    else if (G) text = '<div class="nx-src-text"><p>Reading the guide…</p></div>';
+    return `<div class="nx-srcs">${list.map(one).join('')}</div>${text}`;
+  }
+  // what the answer says: the first words bold, the rest plain, facts as value lines, one grey line when it rests on nothing it
+  // was given. The usage data's own answer is drawn by the card as its second voice (nxNeed), with its source under it
+  function nxAnsBody(t, e) {
+    if (!e) return '';
+    const rows = [];
+    if (agentOf(e.author) !== 'optel') {
+      const first = nxStr(e.answer.first);
+      const text = String(e.text || '').trim();
+      const rest = first && text.startsWith(first) ? text.slice(first.length).trim() : text;
+      if (first) rows.push(`<p class="nx-did"><b>${esc(first)}</b></p>`);
+      if (rest) rows.push(`<p class="${first ? 'nx-note' : 'nx-plain'}">${esc(rest)}</p>`);
+      for (const f of (Array.isArray(e.answer.facts) ? e.answer.facts : []).slice(0, 4)) {
+        const line = nxPlainOf(f, 120);
+        const cut = line.indexOf(': ');
+        if (!line) continue;
+        rows.push(cut > 0 ? `<p class="nx-val">${esc(line.slice(0, cut))}\u00a0<b>${esc(line.slice(cut + 2))}</b></p>` : `<p class="nx-val">${esc(line)}</p>`);
+      }
+      if (e.answer.general) rows.push('<p class="nx-grey">From what Stardust knows in general.</p>');
+    }
+    return rows.length ? `<div class="nx-answer nx-ans">${rows.join('')}</div>` : '';
+  }
+  // the move an answer may show: one of the table, never undo (an answer changes nothing on the page), whatever the entry says
+  function nxShowOf(e) {
+    const mv = e?.answer?.show ? nxMoveOf(e.answer.show) : null;
+    return mv && mv.move !== 'undo' ? mv : null;
+  }
+  // what Stardust did in view for this answer, in one line (a move run at once, or pressed): what it said in this tab; after a
+  // reload, what the entry keeps
+  function nxAnsMoved(e) {
+    if (!e) return '';
+    const ran = NX.ans.ran[e.id];
+    if (ran) return ran.says;
+    const mv = e.answer.shown ? nxShowOf(e) : null;
+    return mv ? nxMoveWords(mv) : '';
+  }
+  // the questions, each in its box (one sent again is said once), then the one line of what Stardust did in view, then the work
+  // folded: "Answered in 2s"
+  function nxAnsReqs(t, e) {
+    const out = [];
+    let before = '';
+    for (const x of t.entries) {
+      if (x.author !== 'designer') {
+        before = '';
+        continue;
+      }
+      const words = String(x.text || '');
+      if (words && words !== before) out.push(`<div class="nx-req">${esc(words)}</div>`);
+      before = words;
+      for (const r of x.refs || []) out.push(`<span class="nx-req-file">${I.clip}<b>${esc(r.file ? r.label : r.host || r.label)}</b></span>`);
+    }
+    const held = NX.held[t.id];
+    if (held && !t.entries.some((x) => x.author === 'designer' && x.text === held)) out.push(`<div class="nx-req">${esc(held)}</div>`);
+    let work = '';
+    if (e && !S.working[t.id]) {
+      const moved = nxAnsMoved(e);
+      if (moved) work += `<p class="nx-work nx-ans-moved">${esc(moved)}</p>`;
+      const at = t.entries.indexOf(e);
+      const req = t.entries.slice(0, at).reverse().find((x) => x.author === 'designer');
+      const ms = req ? Date.parse(e.at) - Date.parse(req.at) : NaN;
+      const words = Number.isFinite(ms) && ms >= 0 ? `Answered in ${nxSecs(Math.max(1, Math.round(ms / 1000)))}` : 'Answered';
+      const steps = NX.work[t.id]?.steps || [];
+      const open = NX.workOpen.has(t.id);
+      if (!steps.length) work += `<p class="nx-work">${esc(words)}</p>`;
+      else work += `<button type="button" class="nx-work" data-nx="work" aria-expanded="${open}">${bdSvg('chev')}<span>${esc(words)}</span></button>${open ? `<ul class="nx-work-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}`;
+    }
+    return out.length || work ? `<div class="nx-reqs">${out.join('')}${work}</div>` : '';
+  }
+  // An answer's card, open (nxOpenHtml hands over): the head (the tag's twin; a cross in place of Compare and Undo: it removes the
+  // card), the live line while it works, the answer, what it rests on, "Show me" where a place can be shown and was not shown at
+  // once (the one filled button, and none while something else in the card needs the person), then the questions and the work
+  function nxAnsOpenHtml(t) {
+    const w = S.working[t.id];
+    const e = nxAnsEntry(t);
+    const twin = nxTagHtml(t, { twin: true, word: nxWord(t), working: !!w });
+    const head = `<div class="nx-card-head"><span class="nx-twins">${twin}</span><span class="nx-card-acts"><span class="nx-card-more"><button type="button" class="nx-ic nx-card-x" data-nxa="x" aria-label="Remove this answer" data-tip="Remove">${bdSvg('close')}</button></span></span></div>`;
+    const row = w ? `<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span></div>` : '';
+    const need = nxNeed(t);
+    /* (a place opened at once is not offered again; another page is never opened at once, so it is always offered) */
+    const can = !!e && !w && !need && !!nxShowOf(e) && (!e.answer.show.now || nxShowOf(e).move === 'page');
+    const show = can ? '<div class="nx-ans-acts"><button type="button" class="nx-btn fill" data-nxa="show">Show me</button></div>' : '';
+    return `${head}${row}${nxAnsBody(t, e)}${e ? nxAnsSrcHtml(t, e) : ''}${show}${need}${nxAnsReqs(t, e)}`;
+  }
+  // folded (nxFoldHtml hands over): the icon and no number, the name, how many questions, then the answer's first words, bold
+  function nxAnsFoldHtml(t) {
+    const e = nxAnsEntry(t);
+    const reqs = t.entries.filter((x) => x.author === 'designer').length;
+    const asked = t.entries.find((x) => x.author === 'designer' && String(x.text || '').trim());
+    let line = e ? `<b>${esc(nxStr(e.answer.first) || topLine(e.text))}</b>` : esc(topLine(asked?.text || ''));
+    const Q = NX.q[t.id];
+    const F = nxFailOf(t);
+    if (Q) line = esc(Q.q.says);
+    else if (F) line = esc([F.what, F.why].filter(Boolean).join(' '));
+    if (S.working[t.id]) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span>`;
+    const word = nxWord(t);
+    const state = word ? `<span class="nx-fold-word"> · ${esc(word)}</span>` : '';
+    const count = reqs ? `<span class="nx-fold-count">${reqs} question${reqs === 1 ? '' : 's'}</span>` : '';
+    return `<div class="nx-fold-row"><span class="nx-tag-ic">${nxPart(t).icon}</span><span class="nx-fold-name">${esc(nxName(t))}${state}</span>${count}</div><p class="nx-fold-line">${line}</p>`;
+  }
+  // A question, answered in a card (the route `answer`, a stream). A new card: the comment comes with the stream's first event,
+  // joins the list, the panel opens and its card is the open one, its tag a spinner. A follow-up (threadId: the card's ask sent
+  // it) goes on in the same card. Then the lines of the work, then the answer; a place the answer shows at once (asked "where")
+  // is opened here, only now, never when the card is read again. A failure is the card's failure; with no card yet, it is said
+  // in the ask, where the words still are. o.started is called once the card exists. True when an answer came
+  async function nxAnswerSend(text, refs = [], { threadId = '', started = null } = {}) {
+    const words = String(text || '').trim();
+    if (!NEXT || forwardedOut || (!words && !refs.length)) return false;
+    const A = NX.ask;
+    let t = threadId ? S.threads.find((x) => x.id === threadId && x.kind === 'answer') || null : null;
+    let failed = '';
+    let got = null;
+    const begin = () => {
+      S.working[t.id] = { thinking: 'Reading…', agent: 'stardust' };
+      NX.work[t.id] = { steps: [], t0: Date.now() };
+      for (const m of [NX.fail, NX.said, NX.held, NX.told]) delete m[t.id];
+      delete NX.ans.open[t.id];
+      nxPanelOpen('sent');
+      nxOpen(t);
+    };
+    if (t) {
+      if (S.working[t.id]) return false;
+      t.entries.push({ id: `e_${Date.now()}`, author: 'designer', text: words, at: new Date().toISOString(), refs: [] });
+      begin();
+    }
+    track('answer', { asked: true, more: !!t, files: refs.length });
+    await stream('answer', { text: words, ...(t ? { threadId: t.id } : {}), ...(refs.length ? { refs } : {}) }, (ev) => {
+      if (ev.type === 'thread' && ev.thread?.id && ev.thread.kind === 'answer') {
+        const had = t || S.threads.find((x) => x.id === ev.thread.id) || null;
+        if (had) Object.assign(had, ev.thread);
+        else S.threads.push(ev.thread);
+        const fresh0 = !t;
+        t = had || ev.thread;
+        if (fresh0) {
+          if (A.typed.bar.trim() === words) nxAskClear();
+          delete S.attach[XB.id];
+          A.busy = false;
+          begin();
+          nxAskTick();
+          started?.();
+        } else render();
+      } else if (ev.type === 'tool' && t && S.working[t.id]) {
+        const label = nxPlainOf(ev.label, 90);
+        if (!label) return;
+        S.working[t.id].thinking = `${label}…`;
+        const W = NX.work[t.id];
+        if (W && !W.steps.includes(label)) W.steps.push(label);
+        render();
+      } else if (ev.type === 'result' && t && ev.thread && ev.entry) {
+        Object.assign(t, ev.thread);
+        delete t.busy;
+        got = ev.entry;
+      } else if (ev.type === 'error') failed = String(ev.message || 'Stardust did not answer');
+    }).catch((e) => {
+      failed = failed || String(e?.message || e);
+    });
+    if (forwardedOut) {
+      if (t) delete S.working[t.id];
+      return false;
+    }
+    if (!t) {
+      /* (a server from before this route: the question is a comment on the page, answered by the reply, as today) */
+      if (/^no such route\b/i.test(failed)) {
+        await nxAskHere(words, refs);
+        return false;
+      }
+      /* (no card was made: the words are still in the ask, and what went wrong is said under them) */
+      nxAskNote(`The question did not go: ${failed || 'Stardust did not answer'}.`, { alert: true });
+      track('answer', { failed: true });
+      return false;
+    }
+    delete S.working[t.id];
+    delete t.busy;
+    if (!S.threads.includes(t)) return false;
+    if (got) {
+      track('answer', { about: got.answer?.about || null, sources: (got.answer?.sources || []).length, show: got.answer?.show?.move || null });
+      const now = got.answer?.show?.now === true ? nxShowOf(got) : null;
+      /* (a move to another page is never made at once: the server sets none, and one that says so is offered, not made) */
+      if (now && now.move !== 'page') nxMoveRun(now, { thread: t, entry: got });
+    } else {
+      nxTell(t, { failed: failed || 'No answer came', text: words, refs });
+      track('answer', { failed: true });
+    }
+    render();
+    nxDrain(t);
+    return !!got;
+  }
+  // a source pressed: a section of the guide unfolds its text under the answer (the route `guide`: no model, nothing written),
+  // and folds again; a record or something agreed for the site opens "What Stardust remembers"
+  async function nxAnsSrc(t, i) {
+    const s = nxAnsSources(nxAnsEntry(t))[i];
+    const again = () => {
+      const node = cardNodes.get(t.id);
+      if (node) node.key = '';
+      render();
+    };
+    if (!s) return;
+    track('answer', { source: s.kind });
+    if (s.kind === 'memory') {
+      memOpen();
+      return;
+    }
+    if (s.kind !== 'guide') return;
+    if (NX.ans.open[t.id] === s.id) {
+      delete NX.ans.open[t.id];
+      again();
+      return;
+    }
+    NX.ans.open[t.id] = s.id;
+    if (NX.ans.guide[s.id]?.text) {
+      again();
+      return;
+    }
+    NX.ans.guide[s.id] = { title: s.title, text: '' };
+    again();
+    const r = await api('guide', { id: s.id }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut) return;
+    const sec = r?.section;
+    NX.ans.guide[s.id] = sec && typeof sec.text === 'string' && sec.text.trim() ? { title: nxPlainOf(sec.title, 120) || s.title, text: sec.text.slice(0, 1600) } : { title: s.title, text: '', error: nxPlainOf(r?.error, 160) || 'The guide has no such section.' };
+    again();
+  }
+  // a press in an answer's card, or on "Not this part?" (the panel hears it: the card's own buttons carry data-nx, these data-nxa)
+  function nxAnsClick(e) {
+    const b = e.target.closest?.('[data-nxa]');
+    const c = b?.closest('.nx-card');
+    const t = c ? nxThreads().find((x) => x.id === c._tid) : null;
+    if (!t || b.disabled) return;
+    e.stopPropagation();
+    const what = b.dataset.nxa;
+    if (what === 'notthis') nxNotThis(t);
+    else if (what === 'go') {
+      const path = nxGoOffer(t);
+      if (path) nxMoveRun({ move: 'page', path }, { thread: t, pressed: true });
+    } else if (t.kind !== 'answer') return;
+    else if (what === 'x') {
+      track('card', { deleted: true, answer: true });
+      deleteThread(t);
+    } else if (what === 'show') {
+      const mv = nxShowOf(nxAnsEntry(t));
+      if (mv) nxMoveRun(mv, { thread: t, entry: nxAnsEntry(t), pressed: true });
+    } else if (what === 'src') nxAnsSrc(t, Number(b.dataset.i));
+  }
+  // The page a card's latest answer offered to go to (an entry that carries the move `page`, since the card's last request):
+  // read from the comment, so the offer is there after a reload too; '' when there is none, or it is this page
+  function nxGoOffer(t) {
+    if (!t || t.own || t.kind === 'answer' || S.working[t.id]) return '';
+    let path = '';
+    for (const e of t.entries) {
+      if (e.author === 'designer') path = '';
+      const mv = e.move?.move === 'page' ? nxMoveOf(e.move) : null;
+      if (mv && new URL(mv.path, location.origin).pathname !== location.pathname) path = mv.path;
+    }
+    return path;
+  }
+  // the offer as a button under the open card's answer, "Go to /path" (drawn after the card, as "Not this part?" is: the press
+  // is heard by the panel, and reads the path from the comment again, never from the button)
+  function nxGoLink() {
+    const t = nxOpenT();
+    const c = t ? cardNodes.get(t.id)?.el : null;
+    if (!c) return;
+    const path = nxGoOffer(t);
+    const had = c.querySelector('[data-nxa="go"]');
+    if (had && had.textContent === `Go to ${path}`) return;
+    had?.parentElement.remove();
+    const under = c.querySelector('.nx-answer') || c.querySelector('.nx-card-head');
+    if (!path || !under) return;
+    const row = document.createElement('div');
+    row.className = 'nx-ans-acts';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'nx-btn';
+    b.dataset.nxa = 'go';
+    b.textContent = `Go to ${path}`;
+    row.appendChild(b);
+    under.after(row);
+  }
+  // the grey words of the ask: in an answer's card, and above the toolbar when the list holds answers ('' passes)
+  function nxAskMore(at, t) {
+    if (at === 'panel' && t?.kind === 'answer') return 'Ask more about this…';
+    if (at === 'bar' && !CV.on && NX.panel?.open && S.threads.some((x) => x.kind === 'answer' && !x.resolved)) return 'Ask Stardust…';
+    return '';
+  }
+  // the toolbar's mark wears its ring while the open card is an answer: the twin of a card that has no part (the toolbar's piece
+  // reads this)
+  function nxRing() {
+    const t = NX.panel.open ? nxOpenT() : null;
+    return !!t && t.kind === 'answer';
+  }
+  if (NEXT) {
+    // reply's part (the seam list): what is sent in an answer's card (its ask, a request that waited, "Send again") is a follow-up
+    // question, and goes on in the same card
+    nxOn('reply', (t, text, refs) => (t?.kind === 'answer' ? nxAnswerSend(text, refs || [], { threadId: t.id }) : undefined));
+    // at every draw: the panel hears the presses of this step, the ring follows the open card, the candidates leave with their
+    // question, "Not this part?" is a link
+    nxOn('drawn', () => {
+      if (!NX.ans.wired && NX.panel.el) {
+        NX.ans.wired = true;
+        NX.panel.el.addEventListener('click', nxAnsClick);
+      }
+      host.toggleAttribute('data-nx-ring', nxRing());
+      const W = NX.just.which;
+      if (W && NX.q[W.thread ? W.thread.id : 'page']?.q !== W.q) nxWhichEnd();
+      nxRepointSeen();
+      nxChosenLink();
+      nxGoLink();
+    });
+    // for tests: the moves run in this tab, the table's names, one move run; the ring; what waits for a click; and an answer's
+    // card in panel().cards: about, first, sources, moved, show
+    window.__slNext.moves = () => NX.moved.map((x) => ({ ...x }));
+    window.__slNext.moveNames = () => Object.keys(NX_MOVES);
+    window.__slNext.move = (m, o) => nxMoveRun(m, o && typeof o.thread === 'string' ? { ...o, thread: S.threads.find((x) => x.id === o.thread) || null } : o || {});
+    window.__slNext.ring = () => nxRing();
+    window.__slNext.just = () => ({
+      which: NX.just.which ? { says: NX.just.which.q.says, letters: NX.just.which.cands.map((c) => c.letter), outlines: NX.just.which.boxes.length, card: NX.just.which.thread?.id || 'page' } : null,
+      point: NX.just.point ? NX.just.point.text : null,
+      repoint: NX.just.repoint,
+      index: () => nxPageIndex(),
+    });
+    const nxPanelWas = window.__slNext.panel;
+    window.__slNext.panel = () => {
+      const r = nxPanelWas();
+      for (const c of r.cards) {
+        const t = S.threads.find((x) => x.id === c.id);
+        if (t?.chosen) c.chosen = t.chosen.words;
+        c.go = nxText(cardNodes.get(c.id)?.el?.querySelector('[data-nxa="go"]'));
+        if (t?.kind !== 'answer') continue;
+        const e = nxAnsEntry(t);
+        const el = cardNodes.get(t.id)?.el || null;
+        c.about = t.about || e?.answer?.about || '';
+        c.first = e ? nxStr(e.answer.first) : '';
+        c.sources = nxAnsSources(e).map((s) => ({ id: s.id, title: s.title, kind: s.kind }));
+        c.moved = e ? nxAnsMoved(e) : '';
+        c.show = !!el?.querySelector('[data-nxa="show"]');
+        c.work = nxText(el?.querySelector('.nx-work:not(.nx-ans-moved)'));
+        c.source = nxText(el?.querySelector('.nx-src-text'));
+        c.general = !!e?.answer?.general;
+      }
+      return r;
+    };
+  }
 
   /* ---------- next: the site as found ---------- */
   // The site as found (step 9, the second piece). One step out from a page's board is the site: what it is made of, as Stardust

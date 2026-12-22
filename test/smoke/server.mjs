@@ -42,7 +42,14 @@ const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((
 // reply's body); from any other the tag is dropped and the entry is REPLY's.
 export const ASK_MOVE = 'show me on a phone';
 export const REPLY_MOVE = REPLY.replace('<note>', '<move>{"move":"width","width":"phone","note":"Showed the page at phone width"}</move>\n<note>');
-const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : REPLY; };
+// Two more answers that carry moves and no change, as a model steered by a page's words could write them (next.d/08d-just-ask.mjs).
+// ASK_UNDO ("…and take it all back", say): three times the move undo, then words. ASK_GO ("…and take me to the other page"): a
+// move to another page of the site, then words. The overlay takes one step back, in the card that asked, and goes nowhere by itself
+export const ASK_UNDO = 'take it all back';
+export const REPLY_UNDO = '<title>Taken back</title>\n<move>{"move":"undo"}</move>\n<move>{"move":"undo"}</move>\n<move>{"move":"undo"}</move>\n<note>Took the changes back.</note>';
+export const ASK_GO = 'take me to the other page';
+export const REPLY_GO = '<title>The other page</title>\n<move>{"move":"page","path":"/ask-z","note":"Went to the other page"}</move>\n<note>The other page has the same heading.</note>';
+const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : said.includes(ASK_UNDO) ? REPLY_UNDO : said.includes(ASK_GO) ? REPLY_GO : REPLY; };
 // An answer to a question (answer.mjs: the guide and what is known of the site in, JSON out): it rests on one section of the guide and
 // shows one place, the versions. Asked "where …", the server opens the place at once (show.now).
 export const ANSWER = '{"about":"docs","first":"In Versions, on the toolbar.","text":"Nothing is saved until you press Save to the site.","facts":[],"sources":["g:saving"],"show":{"move":"versions"}}';
@@ -169,6 +176,15 @@ const acme = (res, url) => { const plain = url.pathname.endsWith('.plain.html');
   if (p) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(plain ? acmePlain(p) : acmePage(p)); return true; }
   if (!Object.hasOwn(ACME_FILES, url.pathname)) return false;
   res.writeHead(200, { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : url.pathname.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store' }); res.end(ACME_FILES[url.pathname]); return true; };
+// /ask, /ask-b … /ask-z: a page for "just ask" (next.d/08d-just-ask.mjs), the same at each address so that each of its steps has
+// comments of its own: three blocks as an Edge Delivery page has them once decorated (act or ask is sent the page's blocks and the
+// named pieces inside them): a hero with a heading the fake's change is about (.hero h1), a teaser with a title of its own, so that
+// "the title" fits two parts, and a quote with no heading
+export const ASK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Ask</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.teaser{padding:24px;background:#eef}.teaser h2{margin:0 0 8px;font-size:28px}.quote{font-style:italic}</style></head><body><header></header><main>
+<div class="section"><div class="hero-wrapper"><div class="hero block" data-block-name="hero" data-block-status="loaded"><h1>An opening</h1><p>Its words.</p></div></div></div>
+<div class="section"><div class="teaser-wrapper"><div class="teaser block" data-block-name="teaser" data-block-status="loaded"><h2>A teaser title</h2><p>Its words.</p></div></div></div>
+<div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
+</main><footer></footer></body></html>`;
 const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
@@ -180,6 +196,7 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
   if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (/^\/line(-[a-z][0-9]?)?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(LINE_PAGE); return true; }
+  if (/^\/ask(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(ASK_PAGE); return true; }
   if (url.pathname === '/line.gif') { res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
   if (url.pathname === '/eds') { asked.push(Date.now()); if (asked.length > 50) asked.shift(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
   if (url.pathname === '/eds-site/refuse' && url.searchParams.has('peek')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
