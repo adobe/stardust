@@ -65,6 +65,8 @@ itself) is measured with transitions on.
 - **Colour** (`color`, `background-color`, `border-color`…): a swatch (the native picker), a field for any colour the engine accepts, ◇ for
   the site's colour tokens. Values are compared through the engine.
 - **Time** (`transition-duration`, `animation-duration`, delays): seconds, 0–5 step 0.05. Easing is not a number: no tuner.
+- **Choice** (the new interface): a keyword from a closed list (`display`, the flex alignments, `text-align`, `text-transform`,
+  `text-decoration-line`, `border-style`, a preset `box-shadow`, `font-family`): a list in its row. Made only from "More to tune".
 - **A state in the selector** (`.card:hover`, `:focus-visible`), when the request is about it: the element is read without the state (the
   start value comes from the rules that name that state on the element), the rule keeps it, a new rule is padded above the rules that name
   that state. A state cannot be measured unhovered: written, not checked.
@@ -116,6 +118,19 @@ out (the part's markup is what the model read, and a page can talk it into anoth
 place by `translate`) is offered only where the frame around the picture clips: a request's change sets the clip when the frame has none,
 and the quick edit has no change to set it in. A tuner's label and its reason are drawn as text.
 
+## More to tune (the new interface)
+Under the card's tuners a folded line, "More to tune", holds what the retired Edit panel offered, in its eight groups: Layout, Size,
+Typography, Fill, Stroke, Corner radius, Effects, Visibility. A row becomes a tuner of the card's set the first time it is touched, at the
+card's reach, and is kept like any other. Numbers and colours are tuners as before. A keyword (display, alignment, case, a border's
+style, a preset shadow, a font of the page, hidden or shown) is a tuner of kind `choice`: its property and its values come from closed
+lists in `tunerList`, read only in `proposal/tune` (a model's answer never holds one). A choice is measured on the page by its computed
+keyword; a shadow and a font are written and not measured. Raw values (grid columns, a background image, a custom shadow) have no row:
+they are asked in words. An entry keeps 24 tuners at most: a full set takes no more, and the card says so.
+
+The overlay offers only what the server keeps: a keyword of the list, and for a font the families the page has loaded whose names are
+written in the basic alphabet (the row says which ones it left out). A choice kept while the new interface was on is still built as a
+keyword by today's interface, which draws no row for it.
+
 ## By hand (the new interface)
 Behind the switch (`NEXT.md`), a tuner moved by hand, words typed in place and a picture dropped on a picture are the same thing: a tuner
 that left its start value. The part's card holds the tuners as rows under its answer (a label that drags, a thin track, the value, which is
@@ -138,5 +153,5 @@ back brings the earlier one back as tuned. After a reload the line holds one ste
 `proposal/tune` overwrites, as before.
 
 ## Not yet
-Breakpoint-specific tuning (a tuned value goes to every breakpoint Stardust set), keywords and easing curves, a tuner on a different element
+Breakpoint-specific tuning (a tuned value goes to every breakpoint Stardust set), easing curves, keywords in today's interface, a tuner on a different element
 than the model chose (pick another part and ask), touch devices (no handles).
