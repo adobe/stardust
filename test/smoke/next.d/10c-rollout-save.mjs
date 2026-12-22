@@ -702,21 +702,29 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       s = await sys(b.p);
       c = await card(b.p);
       if (!/^Saved · for the developers to review/.test(s.state) || c.saved !== 'Saved for the developers' || c.faults.length) throw new Error(`with the newest shown: ${j({ state: s.state, saved: c.saved, faults: c.faults })}`);
-      // a save that gets no answer: "Stop waiting" lets the design go and says the save's state is not known; the answer, when
-      // it comes, is said
-      const wait = { go: null, held: false };
+      // A save that gets no answer: "Stop waiting" stops the waiting, not the save. The design takes requests again, the card
+      // says a save is still on its way, and no other save starts until its answer comes. Then a change is made (version 4):
+      // the save let go lands with the version it planned, the card says what it wrote, and the next save takes the newest:
+      // the last thing written for the developers is the newest version
+      const wait = { go: null, held: false, v: 3 };
       b.rule = async (route, body) => {
         if (route === 'design/draft/push/plan') {
-          wait.held = true;
-          await new Promise((ok) => {
-            wait.go = ok;
-          });
-          return { body: plan(idB, 3, []) };
+          const v = wait.v;
+          if (!wait.held) {
+            wait.held = true;
+            await new Promise((ok) => {
+              wait.go = ok;
+            });
+          }
+          return { body: { ...plan(idB, v, []), files: [{ path: 'design/DESIGN.md', content: `# A deeper red, version ${v}` }] } };
         }
         if (route === 'pages/design') return { body: { branch: BRANCH, pr: PR, left: [] } };
         if (route === 'design/draft/pushed') return { body: { pushed: { at: new Date().toISOString(), by: 'Sam', branch: BRANCH, pr: PR, version: body.version, via: 'server', examples: [] } } };
         return null;
       };
+      await settle(b);
+      const w0 = of(b.sent, 'pages/design').length;
+      const p0 = of(b.sent, 'design/draft/push/plan').length;
       await press(b.p, 'save');
       await until(b.p, () => !!window.__slNext.system().design.saving && window.__slNext.system().busy, null, 'the save did not start');
       for (let i = 0; i < 300 && !wait.held; i += 1) await b.p.evaluate(() => new Promise((ok) => { requestAnimationFrame(ok); }));
@@ -726,9 +734,29 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await until(b.p, () => !window.__slNext.system().design.saving && !window.__slNext.system().busy, null, '"Stop waiting" did not let the design go');
       s = await sys(b.p);
       c = await card(b.p);
-      if (s.design.said?.kind !== 'unknown' || c.note !== 'The save has not answered. Whether it was written is not known: this card says so when its answer comes.' || !c.buttons.includes('Save for the developers')) throw new Error(`after "Stop waiting": ${j({ said: s.design.said, note: c.note, buttons: c.buttons })}`);
+      if (s.design.said?.kind !== 'unknown' || !s.design.left || c.note !== 'The save has not answered. A save is still on its way: it may yet land. This card says what it wrote when its answer comes.' || c.buttons.some((x) => /^Save for/.test(x))) throw new Error(`after "Stop waiting": ${j({ said: s.design.said, left: s.design.left, note: c.note, buttons: c.buttons })}`);
+      // someone changes the design meanwhile; a save asked for by code starts nothing, and no button offers one
+      await post('design/draft/change', { id: idB, note: 'someone else, again', changes: [{ token: 'color.third', value: '#654321', type: 'color' }] });
+      wait.v = 4;
+      await settle(b);
+      if (of(b.sent, 'design/draft/push/plan').length !== p0 + 1 || of(b.sent, 'pages/design').length !== w0) throw new Error(`while a save is on its way: ${j({ plans: of(b.sent, 'design/draft/push/plan').length - p0, writes: of(b.sent, 'pages/design').length - w0 })}`);
+      // its answer comes: it wrote version 3, and the card says so; Save is offered again
       wait.go();
-      await until(b.p, () => !window.__slNext.system().design.said && window.__slNext.system().design.saved?.same === true, null, 'the answer that came after "Stop waiting" was not said');
+      await until(b.p, () => !window.__slNext.system().design.left && window.__slNext.system().design.saved?.version === 3 && !window.__slNext.system().design.said, null, 'the answer that came after "Stop waiting" was not said');
+      await settle(b);
+      c = await card(b.p);
+      if (of(b.sent, 'pages/design').at(-1).body.version !== 3 || !c.buttons.some((x) => /^Save for the developers/.test(x))) throw new Error(`when the save let go landed: ${j({ wrote: of(b.sent, 'pages/design').at(-1).body.version, buttons: c.buttons })}`);
+      // the next save: the design moved on (version 4), shown first, then saved: the newest version is the last one written
+      await press(b.p, 'save');
+      await until(b.p, () => window.__slNext.system().design.stale === 4 && !window.__slNext.system().design.saving, null, 'the save after it did not see that the design moved on');
+      await press(b.p, 'catch');
+      await until(b.p, () => window.__slNext.system().version === 4 && !window.__slNext.system().design.stale, null, '"Show version 4" did not show it');
+      await press(b.p, 'save');
+      await until(b.p, () => window.__slNext.system().design.saved?.version === 4 && window.__slNext.system().design.saved.same === true && !window.__slNext.system().design.saving, null, 'the newest version was not saved');
+      await settle(b);
+      const wrote = of(b.sent, 'pages/design').slice(w0).map((x) => x.body.version);
+      s = await sys(b.p);
+      if (j(wrote) !== j([3, 4]) || !/^Saved · for the developers to review/.test(s.state)) throw new Error(`what was written, in order, and what the card says: ${j({ wrote, state: s.state, saved: s.design.saved })}`);
       b.rule = null;
       clean(b.problems, 'problems');
     });
@@ -819,7 +847,11 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
         if (c.card) {
           await l.p.evaluate(() => window.__slBoard.select(null));
           await openCard(l.p);
-          await host(l.p)(`.nx-card.nx-design [data-nx-roll="${c.card}"]`).first().waitFor({ timeout: T(10) });
+          await host(l.p)(`.nx-card.nx-design [data-nx-roll="${c.card}"]`).first().waitFor({ timeout: T(10) }).catch(async () => {
+            await settle(l).catch(() => {});
+            const now = await sys(l.p).catch(() => null);
+            throw new Error(`the card's button "${c.card}" is not there any more: a press on something else got through: ${j({ before: c0, after: asked(l), held: await held(idL), run: now?.design?.run, saving: now?.design?.saving, saved: now?.design?.saved })}`);
+          });
           return;
         }
         await l.p.evaluate((k) => window.__slBoard.select(k), c.frame);

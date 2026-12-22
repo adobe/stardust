@@ -9584,10 +9584,15 @@ ${FD_CSS}
   //   browser gives it a click of its own when the label is pressed).
   // So none of these is a press: a click made by code, at any moment; a click the browser makes on b because a label for it
   // was pressed; the click that follows a key pressed elsewhere when a script moved the focus onto b inside the key.
-  // What it cannot hold (the shadow root is open and the page's scripts run beside Stardust): a script that moves or restyles
-  // the real control so that it lies under the pointer before the person presses; one that moves the focus onto b before the
-  // person's key; one that rewrites the control before the press starts. A script that can rewrite the page's document is
-  // outside what this promises.
+  // What it holds: no code, no other piece and no stray click presses a control; a person's press on something else is not
+  // a press on b. What it does not hold (the shadow root is open and the page's scripts run beside Stardust), each of them
+  // a press that does start on b:
+  //   the focus put on b before the person's key: a person types in a field of the page, a script puts the focus on b
+  //   between two keys, and the next space or Enter is a press on b. Nothing in the press says who put the focus there
+  //   (Stardust's own redraws put it back by code, and so does a screen reader);
+  //   b moved or restyled so that it lies under the pointer before the person presses;
+  //   b, or what b stands for, rewritten by a listener of the page's that runs before Stardust's.
+  // It is not a wall against a page's script, which can ask the server itself (the add-ons' kit hands it the routes).
   // True marks the start as used by that click. It reads no flag and no timer
   function nxPressed(b, e) {
     const P = NX.press;
@@ -26751,7 +26756,7 @@ ${FD_CSS}
   // each a draft kept with the design (migRun, as today). It costs model calls and makes drafts, so it starts only on a
   // person's own press, after the card has said how many calls it will make now, for which page types, and that each is
   // one of the person's requests of the hour. A person's own press is the browser's own click, still being handed around,
-  // that started on the control and ended on it (nxPressed, in the stubs' section): never a click made by code, a label's, or one that follows a key pressed elsewhere. It can be
+  // that started on the control and ended on it (nxPressed, in the stubs' section, which says what that holds and what it does not): never a click made by code, a label's, or one that follows a key pressed elsewhere when the focus was moved onto the control inside that key. It can be
   // stopped. What it could not do stands right under the card's first words, open and folded. Nothing of it is kept that
   // could start it again: a board loaded again, a move, an answer that comes late and Back start nothing.
   // Before any call the server is read: the design's version and the pages it holds. A press touches only what the server
@@ -26779,10 +26784,10 @@ ${FD_CSS}
   // leaving that the page is being left (for three seconds: a call cut off then is no answer);
   // stage the board's stage a run and the card's reads belong to.
   // NX.sys.prompt: draft; got what design/draft/prompt answered ({ prompt, error }); asking; pushed the last save ({ at,
-  // by, branch, pr, version, examples, words, left, kept, tab }); save the save under way ({ id, now, busy, timer, left }); said what
+  // by, branch, pr, version, examples, words, left, kept, tab }); save the save under way ({ id, now, busy, timer }); left a save that was let go and has no answer yet (the same record: while it stands no other save starts); said what
   // the last save came to when it did not save ({ kind: 'declined', 'failed' or 'unknown', words }); bar the last line given to the toolbar
   NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', tool: null, asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0, stage: null };
-  NX.sys.prompt = { draft: null, got: null, asking: false, pushed: null, save: null, said: null, bar: '' };
+  NX.sys.prompt = { draft: null, got: null, asking: false, pushed: null, save: null, left: null, said: null, bar: '' };
   // a page of the site by its path, as the server takes one (core usage.mjs PAGE_PATH)
   const NX_ROLL_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
   // the most pages a page type lists (core pagetypes.mjs MAX_TYPE_PAGES): a type that holds this many may have more
@@ -26888,6 +26893,7 @@ ${FD_CSS}
     P.got = null;
     P.pushed = null;
     P.save = null;
+    P.left = null;
     P.said = null;
   }
   // the page Stardust was opened on, when it is a page the server can take and no page type's example: "Also this page"
@@ -27230,7 +27236,7 @@ ${FD_CSS}
       rows.push(`<p class="nx-grey nx-roll-plan nx-roll-takes">${esc(nxRollSaveSays())}</p>`);
       const go = V.todo.length ? '<button type="button" class="nx-btn fill" data-nx-roll="go">Roll out to the page types</button>' : '';
       const saved = nxRollSavedAs() === 'same';
-      const save = `<button type="button" class="nx-btn${go || saved ? '' : ' fill'}" data-nx-roll="save">Save for the developers</button>`;
+      const save = P.left ? '' : `<button type="button" class="nx-btn${go || saved ? '' : ' fill'}" data-nx-roll="save">Save for the developers</button>`;
       rows.push(`<div class="nx-way nx-roll-way"><span class="nx-way-word">${esc(nxRollReview(V))}</span><span class="nx-sp"></span>${save}${go}</div>`);
     }
     rows.push(nxRollSavedHtml());
@@ -27816,22 +27822,24 @@ ${FD_CSS}
     nxSiteCard('developers');
     return null;
   }
-  // A save that has no answer is let go: by "Stop waiting" on its live line, or by itself after the time a call is waited
-  // for. The design takes requests again, and the card says that the save's state is not known. An answer that still
-  // comes is said then, as any answer is
+  // A save that has no answer is let go: by "Stop waiting" on its live line; where no extension holds a save card, also by
+  // itself after the time a call is waited for (a person reading the save card is never cut short). Letting go stops the
+  // waiting, not the save: its request cannot be taken back. So it is not forgotten (NX.sys.prompt.left): the design
+  // takes requests again, the card says that a save is still on its way and may yet land, and no other save starts until
+  // its answer comes; the card then says what it wrote
   function nxRollUnwait(late) {
     const Y = NX.sys;
     const P = Y.prompt;
     const job = P.save;
     if (!job) return false;
     clearTimeout(job.timer);
-    job.left = true;
+    P.left = job;
     P.save = null;
     if (job.busy) {
       job.busy = false;
       Y.busy = false;
     }
-    P.said = { kind: 'unknown', words: `${late ? `The save has not answered in ${Math.max(1, Math.round(Y.roll.patience / 60000))} minutes.` : 'The save has not answered.'} Whether it was written is not known: this card says so when its answer comes.` };
+    P.said = { kind: 'unknown', words: `${late ? `The save has not answered in ${Math.max(1, Math.round(Y.roll.patience / 60000))} minutes.` : 'The save has not answered.'} A save is still on its way: it may yet land. This card says what it wrote when its answer comes.` };
     track('redesign', { save: 'unwait', late: !!late });
     nxRollDraw();
     return true;
@@ -27855,6 +27863,10 @@ ${FD_CSS}
       nxRollSay(el, 'The design is being saved.');
       return null;
     }
+    if (P.left) {
+      nxRollSay(el, 'The earlier save has not answered yet: it may yet land.');
+      return null;
+    }
     if (here && R.run) {
       nxRollSay(el, 'The roll-out is still going. Save when it is done, or stop it.');
       return null;
@@ -27874,10 +27886,18 @@ ${FD_CSS}
         P.said = null;
         nxRollShow();
         const fresh = await nxRollGate(el, () => nxRollSaveSays());
-        if (!fresh || P.save !== job) return null;
+        if (!fresh || P.save !== job) {
+          /* (let go while the design was being read: nothing was asked for, so nothing is on its way) */
+          if (P.left === job) {
+            P.left = null;
+            P.said = { kind: 'declined', words: 'The save was let go before anything was asked for: nothing was written.' };
+          }
+          return null;
+        }
         board = Number(RP.d.version) || 0;
       }
-      job.timer = setTimeout(() => {
+      /* (with the extension the save card waits for the person's yes: no time of ours ends that) */
+      if (!BR) job.timer = setTimeout(() => {
         if (P.save === job) nxRollUnwait(true);
       }, R.patience);
       try {
@@ -27888,6 +27908,7 @@ ${FD_CSS}
     } finally {
       clearTimeout(job.timer);
       if (P.save === job) P.save = null;
+      if (P.left === job) P.left = null;
       if (job.busy) {
         job.busy = false;
         Y.busy = false;
@@ -28147,6 +28168,7 @@ ${FD_CSS}
           reads: { pages: R.pagesRead, unread: nxRollUnread() },
           takes: nxRollSaveSays(),
           saving: P.save ? P.save.now : '',
+          left: !!P.left,
           said: P.said ? { kind: P.said.kind, words: P.said.words } : null,
           saved: pu ? { branch: pu.branch, pr: pu.pr, version: pu.version, same: nxRollSavedAs() === 'same', as: nxRollSavedAs(), examples: pu.examples, words: pu.words } : null,
           bar: P.bar,
