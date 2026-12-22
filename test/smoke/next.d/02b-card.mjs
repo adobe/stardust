@@ -1002,4 +1002,48 @@ export default async function card({ page, browser, problems, before, watch, $, 
     }
     await shut();
   });
+  // a press that takes the pressed button away leaves the cursor in the card, not on the page
+  await step('the cursor after Delete is on Cancel, after Cancel on "more"; after a row of the list by day, on its card', async () => {
+    await line('/line-w');
+    await choose(page.locator('.hero h1'));
+    await send('Make it bolder');
+    await idle('the request');
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(15) });
+    const at = () => page.evaluate(() => {
+      const a = document.getElementById('stardust-host').shadowRoot.activeElement;
+      return a ? { nx: a.dataset?.nx || '', card: a.classList.contains('nx-card') && a.classList.contains('open'), words: a.textContent.trim().slice(0, 30) } : { nx: '', card: false, words: `(none: ${document.activeElement?.localName})` };
+    });
+    const toDelete = async () => {
+      await $('.nx-card.open .nx-more').focus();
+      await page.keyboard.press('Enter');
+      await $('.nx-card.open .nx-menu [data-nx="delete"]').focus();
+      await page.keyboard.press('Enter');
+      const c = await cardOf();
+      const f = await at();
+      if (!c.confirm || f.nx !== 'cancel') throw new Error(`after Enter on Delete: ${JSON.stringify({ confirm: c.confirm, cursor: f })}`);
+    };
+    // Delete by the keyboard: the question is in the card and the cursor is on Cancel; Enter there, and it is back on "more"
+    await toDelete();
+    await page.keyboard.press('Enter');
+    let c = await cardOf();
+    let f = await at();
+    if (c.confirm || f.nx !== 'more') throw new Error(`after Enter on Cancel: ${JSON.stringify({ confirm: c.confirm, cursor: f })}`);
+    // the same with Escape
+    await toDelete();
+    await page.keyboard.press('Escape');
+    c = await cardOf();
+    f = await at();
+    if (!c || c.confirm || f.nx !== 'more') throw new Error(`after Escape on Delete's question: ${JSON.stringify({ open: !!c, confirm: c?.confirm, cursor: f })}`);
+    // the list by day by the keyboard: Enter on a row opens its card, and the cursor is on the card
+    await $('.nx-panel .nx-panel-day').focus();
+    await page.keyboard.press('Enter');
+    await $('.nx-day-row').first().focus();
+    await page.keyboard.press('Enter');
+    const p = await panel();
+    f = await at();
+    if (p.day || !p.cards.some((x) => x.open) || !f.card) throw new Error(`after Enter on a row of the list by day: ${JSON.stringify({ day: p.day, open: p.cards.map((x) => x.open), cursor: f })}`);
+    await nowhere();
+    await page.keyboard.press('Escape');
+    await shut();
+  });
 }

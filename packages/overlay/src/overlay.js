@@ -9340,6 +9340,20 @@ ${FD_CSS}
     ckHide();
     reply(t, `Fix what the check found: ${f}`);
   }
+  // the cursor put on a button of a card, after a press that took the pressed button away (it would fall to the page)
+  function nxCursor(t, what) {
+    const b = cardNodes.get(t.id)?.el.querySelector(`[data-nx="${what}"]`);
+    if (b) b.focus({ preventScroll: true });
+    return !!b;
+  }
+  // the cursor put on an open card itself (after a row of the list by day opened it): Tab goes on to its buttons
+  function nxCursorCard(t) {
+    const c = cardNodes.get(t.id)?.el;
+    if (!c?.classList.contains('open')) return false;
+    c.tabIndex = -1;
+    c.focus({ preventScroll: true });
+    return true;
+  }
   // a button of a card, or of the report at a part
   function nxCardAct(t, what, b = null) {
     if (what !== 'more' && NX.more) NX.more = null;
@@ -9365,9 +9379,13 @@ ${FD_CSS}
     else if (what === 'delete') {
       NX.confirm = t.id;
       render();
+      /* (the pressed button went with the menu: the cursor is on Cancel) */
+      nxCursor(t, 'cancel');
     } else if (what === 'cancel') {
       NX.confirm = null;
       render();
+      /* (and back on "more", where Delete was reached from) */
+      nxCursor(t, 'more');
     } else if (what === 'yes') {
       NX.confirm = null;
       if (NX.cmp === t.id) nxCompareEnd();
@@ -9520,6 +9538,8 @@ ${FD_CSS}
       if (t.resolved) return;
       Q.day = false;
       nxOpen(t);
+      /* (the row is gone: the cursor is on the card it opened) */
+      nxCursorCard(t);
     };
     Q.days.onclick = dayRow;
     Q.days.onkeydown = (e) => {
@@ -10624,11 +10644,14 @@ ${FD_CSS}
         /* (a list of the ask closed by this same key, by the listener before this one: nothing more closes) */
         if (e.defaultPrevented) return;
         if (NX.panel.menu || NX.more || NX.confirm) {
+          const asked = NX.confirm ? S.threads.find((t) => t.id === NX.confirm) : null;
           NX.panel.menu = false;
           NX.more = null;
           NX.confirm = null;
           took();
           render();
+          /* (Delete's question closed under the cursor: the cursor is back on "more") */
+          if (asked && !root.activeElement) nxCursor(asked, 'more');
         } else if (NX.ownOpen && NX.panel.open && !XR.card) {
           took();
           nxFold(NX.own[NX.ownOpen]);
