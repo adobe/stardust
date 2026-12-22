@@ -385,6 +385,7 @@ The lines added to old functions (plain form: only this piece enters them), and 
 | `captureScreen`, its list | `.nx-bar` joins the pieces of the interface a picture of the screen names (kind “toolbar”) |
 | the menu's handler | the reset is lifted out, word for word, into `resetPage()`; today's row calls it, and so does the new menu |
 | the person's menu | the sign-out is lifted out, word for word, into `imsSignOut()`; today's row calls it, and so does the new menu |
+| the first-time card, its first row (`nxFirstShow`) | `nxMarkSvg(16)` in place of the four-point spark: the row begins with the icon the mark has on the toolbar |
 
 The parts:
 
