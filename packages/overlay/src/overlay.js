@@ -22566,6 +22566,8 @@ ${FD_CSS}
       K.fdErr = `The colours and type could not be read${r?.error ? `: ${r.error}` : '.'}`;
       K.fdAt = Date.now();
       bdRender();
+      /* (the navigator lists "Colours and type" from this read: it is drawn again when the read ends, here in words) */
+      CV.navDraw?.();
       return;
     }
     K.fdErr = '';
@@ -22576,6 +22578,8 @@ ${FD_CSS}
     if (RP.last === undefined && id) RP.last = fdLast();
     bdRender();
     nxSiteSync();
+    /* (the navigator, open before the colours and type were read, lists them now: nothing else draws it again) */
+    CV.navDraw?.();
   }
   // sysNodeEl's seam: the root's card, built again only when what it shows changed
   function nxSiteRootEl(el, n, box) {

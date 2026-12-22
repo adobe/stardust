@@ -233,6 +233,45 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       clean(A.problems, 'the navigator on the site');
     });
 
+    await step('the navigator open on the site before the colours and type are read lists them when they come, with nothing else drawn again', async () => {
+      // (a real site's foundation takes seconds to read: the navigator, kept open, has read its lists before it comes. Here the
+      // foundation's answer is held until the navigator says its lists are read)
+      const F = await tab({ nav: '1' });
+      let release = () => {};
+      const gate = new Promise((ok) => {
+        release = ok;
+      });
+      await F.p.route('**/api/design/foundation', async (route) => {
+        await gate;
+        await route.continue().catch(() => {});
+      });
+      try {
+        await open(F.p, '/acme/products/teapot?sl-system');
+        await listed(F.p);
+        const early = await nav(F.p);
+        must(early.board === 'site' && early.groups.some((x) => x.key === 'blocks') && !early.rows.some((r) => r.group === 'colours') && !early.groups.some((x) => x.again), `the navigator before the foundation came: ${j({ groups: early.groups, colours: early.rows.filter((r) => r.group === 'colours') })}`);
+        // (and the site's frames are drawn, so that nothing else is on its way that would draw the overlay again)
+        await until(F.p, () => {
+          const x = window.__slNext.site?.();
+          return !!x && x.up && !x.reading && x.frames.length > 1 && !/-|loading/.test(x.frames.replace(/^-/, ''));
+        }, null, 'the site’s frames were not drawn while the foundation was on its way');
+        await F.p.waitForTimeout(1500);
+        release();
+        await siteUp(F.p);
+        await F.p.waitForFunction(() => {
+          const n = window.__slNext.nav();
+          return n.groups.some((x) => x.key === 'colours') && n.rows.some((r) => r.group === 'colours' && r.label === 'Colour' && r.count);
+        }, null, { timeout: T(8) }).catch(async () => {
+          const n = await nav(F.p);
+          throw new Error(`the root’s card has its ${(await F.p.evaluate(() => window.__slNext.site().groups.length))} groups and the navigator lists no "Colours and type": its groups are ${n.groups.map((x) => x.key).join(', ')}`);
+        });
+        clean(F.problems, 'the navigator before the foundation');
+      } finally {
+        release();
+        await F.ctx?.close().catch(() => {});
+      }
+    });
+
     await step('the field narrows every list and finds a page on the server; nothing is drawn as markup; a read that fails says so, with Try again', async () => {
       const q = A.p.locator('.nx-nav .nx-nav-q');
       const before0 = A.asked.filter((r) => r === 'site/pages').length;
