@@ -9178,8 +9178,11 @@ ${FD_CSS}
     bdApply();
     return { s, x: -b.left, y: -(b.top - r.top) - (y || 0), top: 0 };
   }
-  // a frame holds its page: loaded, with content, and shown by the site's own code (or ms went by)
-  function nxFrameHeld(el, ms) {
+  // a frame holds its page: loaded, with content, shown by the site's own code, and measured at least `need` px tall (the
+  // frame starts one screen tall and is measured some time after its page has loaded: it is measured here, with its own
+  // function, as soon as it can be; a page scrolled to its middle is only in its frame once the frame is that tall), or ms
+  // went by
+  function nxFrameHeld(el, ms, need = 0) {
     const held = () => {
       const fr = el?.querySelector('iframe:last-of-type');
       let d = null;
@@ -9187,7 +9190,10 @@ ${FD_CSS}
         d = fr?.contentDocument;
       } catch {}
       if (!fr?.getAttribute('src') || d?.readyState !== 'complete' || !d.body || !d.querySelector('main')?.children.length) return false;
-      return d.defaultView.getComputedStyle(d.body).display !== 'none';
+      if (d.defaultView.getComputedStyle(d.body).display === 'none') return false;
+      if (!need) return true;
+      el._measure?.();
+      return (parseFloat(fr.style.height) || 0) >= need - 8;
     };
     return new Promise((ok) => {
       const t0 = Date.now();
@@ -9303,7 +9309,7 @@ ${FD_CSS}
     const id = pvRootId();
     const el = bdEl(id);
     if (!el || !CV.stage || BD.rootPage) return;
-    await nxFrameHeld(el, 700);
+    await nxFrameHeld(el, 700, (W.back?.y || 0) + innerHeight);
     if (!nxMounted() || !bdEl(id)) return;
     const top = nxStageTop();
     const from = nxViewAt(id, W.back?.y || 0);
@@ -9337,7 +9343,7 @@ ${FD_CSS}
     const W = nxO();
     const id = pvRootId();
     const el = bdEl(id);
-    if (!el || !CV.stage || !(await nxFrameHeld(el, 0))) return;
+    if (!el || !CV.stage || !(await nxFrameHeld(el, 0, (W.back?.y || 0) + innerHeight))) return;
     const to = nxViewAt(id, W.back?.y || 0);
     if (!to) return;
     const from = { ...BD.view, top: nxStageTop() };

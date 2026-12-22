@@ -14,7 +14,7 @@
 // selected again, and a request that is made on the board asks before it moves the view. The steps need a page's board with
 // drafts on it, so this file brings a server of its own with the smoke's seeded pages (seed-pages.mjs), on the second port
 // after the three of next.mjs, and windows of its own. The page is made tall here (the smoke's is one screen), so that its
-// scroll has something to keep.
+// scroll has something to keep and its frame something to be measured for.
 import path from 'node:path';
 import { startApi } from '../harness.mjs';
 import { seedPages, seedNewPage } from '../seed-pages.mjs';
@@ -43,6 +43,14 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         localStorage.setItem('sl:theme', 'dark');
       } catch {}
     }, space);
+    // the page made tall (each section a screen), in its frames on the board too, as a site's own style would
+    await ctx.addInitScript(() => {
+      addEventListener('DOMContentLoaded', () => {
+        const st = document.createElement('style');
+        st.textContent = 'main > .section{min-height:820px;box-sizing:border-box}';
+        document.head.append(st);
+      });
+    });
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
     const problems = watch(p, MINE);
@@ -53,10 +61,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
     });
     return { p, problems, loads };
   };
-  // the page, made tall (each section a screen), then the overlay by its two script tags
+  // the page, then the overlay by its two script tags
   const open = async (p, address) => {
     await p.goto(`${MINE}${address}`);
-    await p.addStyleTag({ content: 'main > .section{min-height:820px;box-sizing:border-box}' });
     await p.addScriptTag({ url: `${MINE}/capture.js` });
     await p.addScriptTag({ url: `${MINE}/overlay.js` });
     await up(p);
@@ -179,7 +186,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
           const box = document.querySelector('.sl-pv-frame[data-key="original"] .box');
           if (!st || !box || !st.style.top) return;
           const r = box.getBoundingClientRect();
-          window.__nxRects.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(parseFloat(st.style.top))]);
+          window.__nxRects.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(parseFloat(st.style.top)), Math.round(r.bottom)]);
         };
         new MutationObserver(see).observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
       });
@@ -188,7 +195,8 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         window.__nxRects = [];
         return r;
       });
-      const atWindow = (r) => !!r && Math.abs(r[0]) <= 1 && Math.abs(r[1] + 700) <= 1 && Math.abs(r[2] - 1440) <= 1 && r[3] === 0;
+      // (as the page at the window: its corner at the window's, moved up by the page's scroll, as wide as the page, and reaching the window's foot)
+      const atWindow = (r) => !!r && Math.abs(r[0]) <= 1 && Math.abs(r[1] + 700) <= 1 && Math.abs(r[2] - 1440) <= 1 && r[3] === 0 && r[4] >= 900;
       for (let round = 1; round <= 3; round += 1) {
         await p.keyboard.press('b');
         if (round === 1) {
