@@ -530,6 +530,37 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     });
 
+    await step('as found no tool acts on a draft: a page type has no Migrate, and nothing is sent to the draft the browser remembers', async () => {
+      const B = await tab();
+      // (a draft is remembered in this browser, as after an earlier visit; the address says as found)
+      await B.ctx.addInitScript((id) => {
+        try {
+          localStorage.setItem(`sl:project:${location.hostname}`, id);
+        } catch {}
+      }, first);
+      await open(B.p, '/acme/home?sl-system');
+      await drawn(B.p);
+      must((await said(B.p)).state === 'found' && (await where(B.p)).state === 'As found · read from the site', 'the site is not as found');
+      const tools = () => B.p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => b.dataset.t).join());
+      const pick = async (kind) => {
+        const id = await B.p.evaluate((k) => window.__slSystem.state.nodes.find((x) => x.kind === k).id, kind);
+        await B.p.evaluate((nid) => window.__slBoard.select(nid), id);
+        await until(B.p, (nid) => document.querySelector('.sl-bd-node.sel')?.dataset.id === nid && !!document.querySelector('.sl-bd-tools button[data-t]'), id, `a ${kind} frame was not selected`);
+      };
+      await pick('ptype');
+      must(/^ask(,ask:menu)?,open$/.test(await tools()), `a page type's tools as found: ${await tools()}`);
+      await pick('sblock');
+      must(/^ask(,ask:menu)?,open$/.test(await tools()), `a block's tools as found: ${await tools()}`);
+      // what the tool called, called from code: nothing is asked of the server where no draft is on screen
+      await B.p.evaluate(() => window.__slSystem.migrate('/acme/home'));
+      await B.p.waitForTimeout(800);
+      must(!B.asked.some((r) => r.startsWith('design/draft/')), `a draft's route was called as found: ${B.asked.filter((r) => r.startsWith('design/draft/')).join(', ')}`);
+      must(!(await toast(B.p)), `a toast: ${await toast(B.p)}`);
+      must(await B.p.evaluate((id) => localStorage.getItem(`sl:project:${location.hostname}`) === id, first), 'looking at the site as found forgot the draft that was open');
+      clean(B.problems, 'tools as found');
+      await B.ctx.close();
+    }).catch(() => {});
+
     await step('with the switch off, and on a phone: today’s window from the menu’s row, today’s board rooted on a draft by its address, nothing as found', async () => {
       for (const o of [{ ui: null }, { ui: 'next', width: 480 }]) {
         const B = await tab(o);

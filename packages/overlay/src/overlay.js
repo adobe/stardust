@@ -6090,7 +6090,7 @@ ${FD_CSS}
   // the project open for this site in this browser (the board last opened): a request naming the design system on a page goes to it
   // the draft the system's board is drawn with: null where there is none (the new interface draws the site as found: CV.system is then 'site')
   const sysDraft = () => (CV.system && CV.system !== 'site' ? CV.system : null);
-  const sysProject = () => { if (sysDraft()) return sysDraft(); try { const v = localStorage.getItem(`sl:project:${sysSite()}`) || ''; return /^ds_[a-z0-9]{6,40}$/.test(v) ? v : null; } catch { return null; } };
+  const sysProject = () => { if (CV.system) return sysDraft(); try { const v = localStorage.getItem(`sl:project:${sysSite()}`) || ''; return /^ds_[a-z0-9]{6,40}$/.test(v) ? v : null; } catch { return null; } };
   const sysHref = (id, ask = '') => { const u = new URL(location.href); for (const k of ['sl-variants', 'sl-component', 'sl-root', 'sl-ask', 'sl-out', 'sl-system']) u.searchParams.delete(k); u.hash = ''; u.searchParams.set('sl-system', id); if (ask) u.searchParams.set('sl-ask', ask); return u.href; };
   const sysBack = () => { const u = new URL(location.href); for (const k of ['sl-system', 'sl-ask']) u.searchParams.delete(k); return u.href; };
   async function sysMount(id) { if (CV.on || forwardedOut) return; PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth)); PV.vh = Math.max(640, innerHeight); PV.h = {}; await canvasMount({ page: false, virtual: true, system: id }); }
@@ -6153,7 +6153,7 @@ ${FD_CSS}
     return api('design/draft/migrate', { id: sysProject(), path, ...(html ? { html } : {}) }).catch((e) => ({ error: String(e?.message || e) })); }
   async function migHere() { const path = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; track('redesign', { migrate: 'page' }); toast(`Stardust is migrating this page to the redesign…`, 120000);
     const r = await migRun(path); if (forwardedOut) return; if (r?.error) { toast(`Not migrated: ${r.error}`, 6000); return; } location.href = migHref(path); }
-  async function sysMigrate(path) { if (!CV.system) return; track('redesign', { migrate: true }); toast(`Stardust is migrating ${cvPageName(path)} to the draft…`, 120000); const r = await migRun(path); if (forwardedOut) return;
+  async function sysMigrate(path) { if (!sysDraft()) return; track('redesign', { migrate: true }); toast(`Stardust is migrating ${cvPageName(path)} to the draft…`, 120000); const r = await migRun(path); if (forwardedOut) return;
     if (r?.error) { toast(`Not migrated: ${r.error}`, 6000); return; } const i = RP.pages.findIndex((x) => x.path === r.page.path); if (i >= 0) { RP.pages[i] = r.page; RP.docs.delete(r.page.path); const el = RP.els.get(`mpage:${r.page.path.toLowerCase()}`); el?.remove(); RP.els.delete(`mpage:${r.page.path.toLowerCase()}`); } else RP.pages.push(r.page);
     RP.docs.set(r.page.path, r.page); bdRender(); toast(`${cvPageName(path)} migrated: a draft drawn with the draft system${r.page.checks.length ? `; ${r.page.checks.length} to look at` : ''}. The site is untouched.`, 6000); }
   // a migrated page in a tab of its own (?sl-mig=<draft>:<path>): this page drawn as migrated, with the draft's CSS
@@ -6656,8 +6656,8 @@ ${FD_CSS}
     // a link inside a frame does not leave the board
     st.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && a.closest('.sl-cv-area')) e.preventDefault(); }, true); }
   // ---------- the selection toolbar: every action on the selected element, icon-only, each named in a tooltip (docs/ux/seltools.js) ----------
-  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], found: ['ask'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'], direction: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], spun: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], dvar: ['ask', 'view', 'compare', 'open', 'review', '|', 'more'] };
-  const bdKind = (n) => (NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
+  const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], found: ['ask'], typefound: ['ask', 'open'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'], direction: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], spun: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], dvar: ['ask', 'view', 'compare', 'open', 'review', '|', 'more'] };
+  const bdKind = (n) => (NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : NEXT && n.kind === 'ptype' && !sysDraft() ? 'typefound' : n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
   const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? 'It is saved to DA' : 'It is written to DA: it stays there')
     : k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
@@ -15529,6 +15529,14 @@ ${FD_CSS}
     return `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`;
   }
   // the draft last open in this browser for this site is remembered only while it is a draft's (forgotten with "As found")
+  function nxSiteRemembered() {
+    try {
+      const v = localStorage.getItem(`sl:project:${sysSite()}`) || '';
+      return NX_DRAFT_ID.test(v) ? v : null;
+    } catch {
+      return null;
+    }
+  }
   function nxSiteRemember(id) {
     try {
       if (id) localStorage.setItem(`sl:project:${sysSite()}`, id);
@@ -15992,7 +16000,7 @@ ${FD_CSS}
       }
       // (the draft is gone: said on the board, and the site is drawn as found under it)
       nxSiteRekey(null);
-      if (sysProject() === id) nxSiteRemember(null);
+      if (nxSiteRemembered() === id) nxSiteRemember(null);
       nxStand('That redesign is not there any more.', { short: 'That redesign is gone', button: 'See the site as found', run: 'found' });
     }
     const s = other ? { error: m.error } : await api('design/site', {}).catch((e) => ({ error: String(e?.message || e) }));
@@ -16112,7 +16120,7 @@ ${FD_CSS}
       r = await api('design/draft/board', { id }).catch((e) => ({ error: String(e?.message || e) }));
       if (stale()) return false;
       if (!r?.draft) {
-        if (sysProject() === id) nxSiteRemember(null);
+        if (nxSiteRemembered() === id) nxSiteRemember(null);
         nxStand('That redesign is not there any more.', { short: 'That redesign is gone', button: 'See the site as found', run: 'found' });
         return false;
       }
@@ -16587,6 +16595,8 @@ ${FD_CSS}
   // the selection's tools on the site (bdAct's seam): Open on a page type's frame goes into its example page (a block's Open is
   // the piece after this one's: until then today's, a tab on the block's page)
   if (NEXT) nxOn('bdAct', (k, b, n) => {
+    /* (as found there is no draft: a tool that needs one does nothing; none is offered) */
+    if (n?.sys && !sysDraft() && ['migrate', 'push', 'prompt', 'approve', 'del'].includes(k)) return null;
     if (k !== 'open' || !n?.sys || n.kind !== 'ptype' || !n.type?.example) return undefined;
     nxGoPage(n.type.example);
     return null;
@@ -16797,7 +16807,7 @@ ${FD_CSS}
     K.menuMore = null;
     nxSiteMenuDraw();
     if (what !== 'rm' || r?.error) return;
-    if (sysProject() === id && sysDraft() !== id) nxSiteRemember(null);
+    if (nxSiteRemembered() === id && sysDraft() !== id) nxSiteRemember(null);
     if (sysDraft() === id) nxSiteSwap(null);
   }
   // a press anywhere else, and Escape, close the menu
