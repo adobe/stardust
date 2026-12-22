@@ -940,7 +940,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
       // the page loaded again before the panel was opened: the question comes again, and the panel opened by C shows it
       const n0 = asked;
       await reload();
-      await $('.bar').waitFor({ timeout: T(15) });
+      await $('.nx-bar').waitFor({ timeout: T(15) });
       await page.waitForFunction(() => window.__stardustLive?.ready === true, null, { timeout: T(15) });
       await page.waitForTimeout(3300);
       await page.mouse.move(720, 40);
