@@ -238,6 +238,7 @@ for (const db of [false, true]) describe(`who sees a site's data (${db ? 'with a
     const cy = await body(ctx, 'cy', 'design/drafts'); assert.deepEqual(cy.drafts.map((d) => d.id), [id]); assert.equal(cy.site, REPO); assert.equal((await as(ctx, 'cy', 'design/draft', { id })).status, 200);
     const ben = await body(ctx, 'ben', 'design/drafts'); assert.deepEqual(ben.drafts, []); assert.equal(ben.site, REPO, 'named as the site, never by his own key');
     assert.equal((await as(ctx, 'ben', 'design/draft', { id })).status, 404); assert.equal((await as(ctx, 'ben', 'design/draft/rename', { id, name: 'Mine now' })).status, 404); assert.equal((await as(ctx, 'ben', 'design/draft/remove', { id })).status, 404);
+    assert.equal((await as(ctx, 'ben', 'design/draft/says', { id })).status, 404, 'nor read what was said of it'); assert.deepEqual([(await as(ctx, 'cy', 'design/draft/says', { id })).status, (await body(ctx, 'cy', 'design/draft/says', { id })).says], [200, []]);
     const own = await body(ctx, 'ben', 'design/draft/new', { name: 'Ben\'s own', empty: true }); assert.ok(own.draft?.id, JSON.stringify(own).slice(0, 200));
     assert.deepEqual((await body(ctx, 'ben', 'design/drafts')).drafts.map((d) => d.name), ['Ben\'s own']); assert.deepEqual((await body(ctx, 'ana', 'design/drafts')).drafts.map((d) => d.id), [id]); assert.equal((await as(ctx, 'cy', 'design/draft', { id: own.draft.id })).status, 404);
     assert.equal((await body(ctx, 'ana', 'design/draft', { id })).draft.name, 'Warmer', 'untouched by Ben');

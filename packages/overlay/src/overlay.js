@@ -117,7 +117,7 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
-  function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level }; if (NEXT) rec.n = (patchN += 1);
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
@@ -298,7 +298,7 @@
   // several changes taken off in one go: last first, so that none comes off and on for another's sake. With the switch off, in the
   // order they are given, as before. idOf: the id of an item's change ('' for an item that is not going off)
   const patchLastFirst = (list, idOf) => (NEXT ? [...list].sort((a, b) => (P[idOf(b)]?.n || 0) - (P[idOf(a)]?.n || 0)) : list);
-  function removePatch(id, quiet) { if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
+  function removePatch(id, quiet) { if (NEXT) nxDraftLets(id); if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
     // with the switch on, the later changes that meet this one come off first, last first, and go back on after it, in their order
     // (none, in the usual case: the change taken off is the last that came on, or the others are elsewhere). With the switch off
     // there is never one: the change is taken off as before
@@ -447,7 +447,7 @@
     if (img && !root.querySelector('.card, .nx-panel.open') && Math.round(scrollY) === at.scrollY) bg = { img, ...at, at: Date.now() }; }
   async function captureScreen(target) { if (!BR) return null; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const vis = (b) => b.width && b.height && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && b.width * b.height < innerWidth * innerHeight * 0.9;
-    const ui = [...root.querySelectorAll('.card, .nx-panel, .bar, .toast, .runwrap > *, .startwrap > *')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
+    const ui = [...root.querySelectorAll('.card, .nx-panel, .bar, .nx-bar, .toast, .runwrap > *, .startwrap > *, .nx-ask, .nx-where, .nx-gone')].map((e) => ({ kind: e.matches('.card') ? 'card' : e.matches('.bar, .nx-bar') ? 'toolbar' : 'panel', b: e.getBoundingClientRect() })).filter((u) => vis(u.b));
     const img = await grab(); if (!img) return null;
     const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); const sx = c.width / innerWidth, sy = c.height / innerHeight;
     const clean = bg && bg.scrollY === Math.round(scrollY) && bg.w === innerWidth && bg.h === innerHeight && Date.now() - bg.at < 10 * 60e3 ? bg : null;
@@ -656,8 +656,8 @@
     <button class="rdz hidden" title="Redesign the page for its open issues">${MARK(16)}</button>
     <button class="views" title="Versions">${I.layers}</button><span class="sps${BR ? '' : ' hidden'}"><button class="spl" title="Split view: open a page beside this one">${I.split}</button><button class="spm" title="Split view or wall">${I.chev}</button></span></span>
     <span class="sep"></span><button class="ims hidden" title="Sign in">${I.user}</button><button class="more" title="Menu">${I.menu}</button><button class="x" aria-label="Close Stardust" data-tip="Close Stardust" data-key="Esc">${I.x}</button>
-  </div></div>`;
-  const $ = (s) => root.querySelector(s); const ui = $('.ui'); const hl = $('.hl'); const pinsL = $('.pins'); const cardsL = $('.cards'); const bar = $('.bar');
+  </div>${NEXT ? '<div class="nx-bar" role="toolbar" aria-label="Stardust"></div>' : ''}</div>`;
+  const $ = (s) => root.querySelector(s); const ui = $('.ui'); const hl = $('.hl'); const pinsL = $('.pins'); const cardsL = $('.cards'); const bar = $(NEXT ? '.nx-bar' : '.bar');
   const forwardedInert = (el) => { if (el?.nodeType === 1 && !el.closest('.startwrap')) el.inert = true; }; let forwardedObserver = null;
   const showBar = () => { bar.classList.remove('mini'); ui.classList.remove('mini'); const mark = $('.bar .lg'); if (mark) mark.title = 'Tuck the toolbar away'; };
   if (TILE) { bar.classList.add('mini'); ui.classList.add('mini'); }
@@ -892,9 +892,9 @@
 
   // a new comment with nothing in it goes when the designer moves on; one with words or attachments waiting stays, and one whose Edit panel is open
   const typedIn = (t) => cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.value.trim() || '';
-  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && (!t.entries.length || (NEXT && nxQuickIdle(t))) && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid)); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
+  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && (!t.entries.length || (NEXT && nxQuickIdle(t))) && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid && !(NEXT && nxDraftKept(t)))); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
   const firstDone = () => { if (!bar.classList.contains('named')) return; bar.classList.remove('named'); bar.parentNode.querySelector('.first')?.remove(); try { localStorage.setItem('sl:seen', '1'); } catch {} };
-  async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
+  async function newThread(el, offset) { if (NEXT && nxDraftNoComment()) return; firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
   /* ---------- the selection and the ask card (as in AWT) ----------
      With Select on (desktop): the part under the pointer is outlined softly, its block (an Edge Delivery block, or one a site marks with data-block-status) is outlined dashed with its
@@ -2453,7 +2453,7 @@
   // the run panel, with the lists of what was left out; afterwards it is a node like any other (open in a tab, save to DA, compare, delete).
   const npTallSay = (files) => { const tall = (files || []).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
   // from a page (or a block's board): the request is kept for the page's board, which opens and makes it
-  function npStart(req) { if (forwardedOut) return; if (CV.on && CV.page) { npRun(req); return; }
+  function npStart(req) { if (forwardedOut) return; if (NEXT && nxNewPage(req)) return; if (CV.on && CV.page) { npRun(req); return; }
     try { sessionStorage.setItem('sl:np-pending', JSON.stringify({ intent: req.intent, path: req.path || '', refs: req.refs || [], refsAs: req.refsAs || null, at: Date.now() })); } catch {}
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for', 'sl-np', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-variants', ''); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   function npPending() { let p = null; try { p = JSON.parse(sessionStorage.getItem('sl:np-pending') || 'null'); sessionStorage.removeItem('sl:np-pending'); } catch {} return p?.intent && Date.now() - (p.at || 0) < 120000 ? p : null; }
@@ -2641,7 +2641,7 @@
   async function ACT_CHANGED_PAGE(a, o) { if (CV.page) { pvRun({ text: a.text, refs: o.refs, parts: a.parts, output: 'changed-page' }); if (a.assumed?.length) askSaid(a, 'Making a changed page'); return true; }
     if (CV.on) return false; pvHandTo(a.text, { output: 'changed-page' }); return true; }
   // the page's board opened with a request (sl-ask: its words, sl-n: how many, sl-out: the output act or ask chose)
-  function pvHandTo(text, { n = null, output = null } = {}) { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
+  function pvHandTo(text, { n = null, output = null } = {}) { if (NEXT && nxHandTo(text, { n, output })) return; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
     u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', text); if (n) u.searchParams.set('sl-n', String(n)); if (output) u.searchParams.set('sl-out', output); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   /* ---------- suggested actions (define.mjs actionsOf): the page's usage data with what could be done about it ---------- */
   // One view, one way in. The page's data (all its visits) with its findings as suggested actions, in the Usage data panel beside the page on
@@ -3710,7 +3710,7 @@
       m.querySelectorAll('[data-v]').forEach((b) => { b.onclick = async (e) => { const cv = S.views.find((x) => x.id === b.dataset.v && x.kind === 'changed'); if (cv) { if (cv.eds?.url) openOn(cv.eds.url, ''); return; } const v = b.classList.contains('on') && e.target.closest('.vn') && S.views.find((x) => x.id === b.dataset.v && x.kind !== 'unsaved'); if (v) return rename(v, b.closest('.vr'));
         if ((S.viewId || '') === b.dataset.v && !edited()) return; lit(b.dataset.v); b.classList.add('lit'); await applyView(b.dataset.v || null); redraw(b.dataset.v); }; });
       m.querySelectorAll('[data-vs]').forEach((b) => { b.onclick = async () => { b.disabled = true; b.textContent = 'Saving…'; const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null); redraw(v ? v.id : undefined); }; });
-      hooks('versionsMenu', m); }, $('.views')); }
+      hooks('versionsMenu', m); }, NEXT ? nxBarItem('versions') : $('.views')); }
   function rename(v, r) { r.innerHTML = `<input value="${esc(v.name)}" maxlength="60">`; const i = r.querySelector('input'); i.focus(); i.select();
     i.onkeydown = async (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') return versionsMenu(); if (ev.key !== 'Enter') return; const name = i.value.trim(); if (!name || name === v.name) return versionsMenu(); i.disabled = true; const x = await api('views/rename', { viewId: v.id, name }); if (x.views) S.views = x.views; else if (x.error) toast(x.error, 4000); versionsMenu(); }; }
 
@@ -3734,7 +3734,7 @@
   // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above),
   // with a notch pointing at the icon that opened it (a tool's chevron: the tool), and that icon lit while it is open
   // want: a width of its own (the gallery: as wide as its references), at least the toolbar's and at most the window's, centred on the toolbar
-  function dock(el, from, want = 0) { el._from = from; el._want = want; const b = bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
+  function dock(el, from, want = 0) { el._from = from; el._want = want; const b = NEXT ? nxDockBox(el) : bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
     const o = vp(), bl = b.left - o.x, bt = b.top - o.y, bb = b.bottom - o.y;
     const w = Math.min(o.w - 16, Math.max(b.width, want * UZ)), x = Math.max(8, Math.min(o.w - 8 - w, bl + b.width / 2 - w / 2)); Object.assign(el.style, { width: `${w / UZ}px`, minWidth: '0', maxWidth: 'none', maxHeight: PH() ? `${(o.h * 0.5) / UZ}px` : '', overflowY: PH() ? 'auto' : '' });
     const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : bb + 10;
@@ -3744,7 +3744,7 @@
   function redock() { for (const el of [$('.menu'), $('.galwrap > .gal'), $('.startwrap > *')]) if (el) dock(el, el._from, el._want); }
   new ResizeObserver(() => redock()).observe(bar);
   // a card from the toolbar's Stardust or OpTel points at that icon; when the toolbar doesn't show it, at the menu it was in
-  const startFrom = (c) => { const k = c.querySelector('[data-kind]')?.dataset.kind; const b = k === 'optel' ? $('.op') : k === 'stardust' ? $('.rdz') : null; return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width ? b : k ? $('.more') : null; };
+  const startFrom = (c) => { if (NEXT) return nxBarFrom(c); const k = c.querySelector('[data-kind]')?.dataset.kind; const b = k === 'optel' ? $('.op') : k === 'stardust' ? $('.rdz') : null; return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width ? b : k ? $('.more') : null; };
   function closeMenu() { S.menu = null; $('.menuwrap').innerHTML = ''; bar.querySelectorAll('button.open').forEach((x) => x.classList.remove('open')); if (PH()) placeCards(); }
   function openMenu(html, wire, from) { closeMenu(); S.menu = true; $('.menuwrap').innerHTML = `<div class="menu">${html}</div>`; const m = $('.menu'); wire(m); dock(m, from); from?.classList.add('open'); if (PH()) placeCards(); }
   // the comment tool: Select (a click opens a new comment; only the comments opened in this round show) or Comments (every comment,
@@ -3761,7 +3761,7 @@
   $('.sel').onclick = () => setCm('select', !S.select); $('.cmt').onclick = () => (NEXT ? nxPanelToggle() : setCm('comments', !S.comments));
   // the Save tool: Select (pick parts of the page to keep, or drag them onto the page being redesigned) or Gallery (the references); its chevron chooses
   S.svMode = !BR || localStorage.getItem('sl:svmode') === 'gallery' ? 'gallery' : 'select'; if (!BR) $('.svm').classList.add('hidden');
-  function saveToggle(on = !S.save) { track('board', { on: !!on }); if (S.gal) galleryClose(); setSave(on); if (S.save) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); if (!S.board.length) toast('Click anything worth keeping, or drag it onto the page being redesigned.', 3500); } hl.style.display = 'none'; render(); }
+  function saveToggle(on = !S.save) { track('board', { on: !!on }); if (S.gal) galleryClose(); setSave(on); if (S.save) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); if (!NEXT && !S.board.length) toast('Click anything worth keeping, or drag it onto the page being redesigned.', 3500); } hl.style.display = 'none'; render(); }
   $('.sv').onclick = () => { if (S.svMode === 'gallery') { if (!S.gal) { if (S.select) setCm('select', false); if (S.comments) setCm('comments', false); } galleryToggle(); } else saveToggle(); };
   $('.svm').onclick = () => { if (S.menu) return closeMenu(); openMenu(`<button data-m="select" class="${S.svMode === 'select' ? 'on' : ''}">Select<span class="sub">keep or drag parts of this page</span></button><button data-m="gallery" class="${S.svMode === 'gallery' ? 'on' : ''}">Gallery<span class="sub">your references</span></button>`, (m) => m.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { closeMenu(); S.svMode = b.dataset.m; localStorage.setItem('sl:svmode', S.svMode); if (S.svMode === 'gallery') { if (S.save) setSave(false); if (S.select || S.comments) setCm(S.cmMode, false); if (!S.gal) galleryToggle(); else render(); } else saveToggle(true); }; }), $('.svm')); };
   $('.views').onclick = () => { if (S.menu) return closeMenu(); versionsMenu(); };
@@ -3844,7 +3844,9 @@
     if (FORWARDED) { if (!imsSigned) return imsUi(); const who = imsProfile?.displayName || imsProfile?.email || 'you'; const email = imsProfile?.email || '';
       return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}`, () => {}, $('.ims')); }
     if (!imsSigned) return imsSignIn(); const who = imsProfile?.displayName || imsProfile?.email || 'you'; const email = imsProfile?.email || '';
-    return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}<hr><button data-a="out">Sign out</button>`, (m) => { m.querySelector('[data-a="out"]').onclick = async () => { closeMenu(); track('signout'); flushTrack(); if (BR) await extReq({ auth: 'signout' }); else { await api('auth/logout', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } imsUi(); signedOut(); }; }, $('.ims')); };
+    return openMenu(`<div class="vh"><span>Signed in as ${esc(who)}</span></div>${email && email !== who ? `<div class="vh"><span class="sub">${esc(email)}</span></div>` : ''}<hr><button data-a="out">Sign out</button>`, (m) => { m.querySelector('[data-a="out"]').onclick = () => imsSignOut(); }, $('.ims')); };
+  // "Sign out" (from the person's menu, and from the new interface's menu behind the mark)
+  async function imsSignOut() { closeMenu(); track('signout'); flushTrack(); if (BR) await extReq({ auth: 'signout' }); else { await api('auth/logout', {}, 'POST', { 'x-sl-session': AUTH_SESS }).catch(() => null); AUTH_SESS = ''; localStorage.removeItem('sl:auth'); } imsUi(); signedOut(); }
   // what the API asks of the people who use it: the host's own answer (mount option `auth`: false, or { signIn, required, label }), else the API's
   const authReady = (FORWARDED ? Promise.resolve(null) : O.auth !== undefined ? Promise.resolve(O.auth || null) : api('auth/config', {}, 'GET').catch(() => null)).then((c) => {
     const u = typeof c?.signIn === 'string' ? c.signIn.trim().replace(/\/$/, '') : ''; AUTH.url = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$))/.test(u) ? u : null;
@@ -3857,7 +3859,7 @@
     startCard(FORWARDED ? FORWARDED_GATE : imsOn ? `<p><b>${esc(AUTH.label)}</b> to use Stardust here.</p><p class="sub">What you ask, change and save goes out as you.</p><div class="acts"><button data-signin>${esc(AUTH.label)}</button></div>`
       : `<p>Stardust needs a sign-in, and this host cannot sign in.</p><p class="sub">Use the Stardust extension, or open the page where the sign-in can return.</p>`);
     $('.startwrap [data-signin]')?.addEventListener('click', () => imsSignIn()); if (FORWARDED) forwardedShut(); }
-  function forwardedShut() { $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
+  function forwardedShut() { if (NEXT) nxShut(); $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
     for (const el of root.children) { if (el === ui) for (const child of ui.children) forwardedInert(child); else forwardedInert(el); } if (!forwardedObserver) { forwardedObserver = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) forwardedInert(n); }); forwardedObserver.observe(root, { childList: true, subtree: true }); } for (const [id, w] of Object.entries(waiting)) { w.disconnect(); clearTimeout(w.t); delete waiting[id]; } clearTimeout(resume.t); for (const id of Object.keys(S.incoming)) delete S.incoming[id];
     if (rmPending) { clearTimeout(rmPending.t); rmPending = null; } if (S.edit) { clearTimeout(S.edit.t); edClose(); } for (const T of Object.values(TN)) { for (const id of Object.keys(T.timers)) { clearTimeout(T.timers[id]); delete T.timers[id]; } T.undo.length = 0; T.redo.length = 0; T.scrub = null; T.dirty.clear(); } for (const stop of edDragStops) stop();
     hl.style.display = 'none'; clearTimeout(press?.lp); press = null; undrag(); tnTextCommit(true); dzHide(); root.querySelectorAll('.dname, .dstage').forEach((el) => el.remove()); document.querySelectorAll('[data-sl-run]').forEach((el) => el.remove()); for (const cancel of FRAME_WAITS) cancel(); FRAME_WAITS.clear(); clearTimeout(toast.t); $('.toastwrap').innerHTML = ''; $('.first')?.remove(); tourAway(); bdMenuClose(); for (const el of [CV.bar, CV.stage, CV.nav, CV.props, BD.tools]) if (el) el.inert = true; for (const line of LINES) line.close(); LINES.clear();
@@ -3945,10 +3947,13 @@
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
   $('.more').onclick = () => { if (S.menu) return closeMenu(); const dark = () => host.className !== 't-light'; const rz = $('.rdz'); const rzLabel = rz.title.replace(/^Stardust: /, ''); const tgl = (on) => `<span class="tgl${on ? ' on' : ''}"><i></i></span>`;
     openMenu(`${rz.classList.contains('hidden') || rz.classList.contains('top') ? '' : `<button data-a="rdz"${rz.disabled ? ' disabled' : ''}>${esc(rzLabel.charAt(0).toUpperCase() + rzLabel.slice(1))}</button><hr>`}<button data-a="theme">Dark mode${tgl(dark())}</button><hr><button data-a="design">Design system<span class="sub">what Stardust follows on this site; add one</span></button><button data-a="memory">What Stardust remembers<span class="sub">agreed for this site, and yours</span></button>${CV.on || S.off?.has('newpage') ? '' : '<button data-a="newpage">New page<span class="sub">from your words and files, under this one</span></button>'}${(CV.on && !CV.page) || S.off?.has('variants') ? '' : '<button data-a="improve">Improve this page<span class="sub">what could be better, from what its visitors do; or say what you want</span></button>'}${CV.on || S.off?.has('variants') ? '' : '<button data-a="board">The page\'s board<span class="sub">this page, its variants and versions, side by side · B</span></button>'}${CV.on || !sysProject() ? '' : '<button data-a="migrate">Migrate this page<span class="sub">to the redesign open: a draft, the site untouched</span></button>'}${PV.explain ? '<button data-a="why">Why this variant<span class="sub">its intent and the data behind it</span></button>' : ''}<hr><button data-a="tour">Take the tour<span class="sub">four steps, nothing changes</span></button><button data-a="reset">Reset this page<span class="sub">my threads and views</span></button>${PH() ? '<hr><button data-a="close">Close</button>' : ''}`, (m) => m.querySelectorAll('[data-a]').forEach((b) => { b.onclick = async () => {
-      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
-          // the page from scratch: no read, no tints, no run card, the original page back
-          try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
-          render(); boot(true); } }; }), $('.more')); };
+      closeMenu(); if (b.dataset.a === 'close') return toggle(); if (b.dataset.a === 'theme') { setTheme(dark() ? 'light' : 'dark'); return; } if (b.dataset.a === 'tour') { tourStart(); return; } if (b.dataset.a === 'newpage') { xrAskBar({ newPage: {} }); return; } if (b.dataset.a === 'design') { dsOpen(); return; } if (b.dataset.a === 'memory') { memOpen(); return; } if (b.dataset.a === 'improve') { improveOpen('menu'); return; } if (b.dataset.a === 'board') { pvMount(); return; } if (b.dataset.a === 'migrate') { migHere(); return; } if (b.dataset.a === 'why') { pvWhy(PV.explain); return; } if (b.dataset.a === 'rdz') rz.onclick(); if (b.dataset.a === 'reset') await resetPage(); }; }), $('.more')); };
+  // "Reset this page": my threads and views go, on the server and here, and the page starts over (from the menu, and from the new
+  // interface's menu behind the mark)
+  async function resetPage() { await api('reset', {}); if (forwardedOut) return; removeAllPatches(); hooks('reset'); S.threads = []; S.views = []; S.viewId = null; S.open = null; S.exp.clear();
+    // the page from scratch: no read, no tints, no run card, the original page back
+    try { RD.site?.show('original'); } catch {} Object.assign(RD, { reads: {}, read: null, started: false, run: null, runCard: null, mode: 'original' }); $('.runwrap').replaceChildren(); untint(document); startCard(''); if (S.page) localStorage.removeItem(`sl:view:${S.page.id}:${SPACE}`);
+    render(); boot(true); }
   /* ---------- edit on the page (EDIT.md): the comment card's Edit tool ----------
      The card's Edit tool opens a panel under the card, in the
      same column. The designer picks a part of the page (a click; ↑ ↓ for a bigger or smaller part; a click on a sibling stays at the same
@@ -4376,12 +4381,12 @@
   function tnBackTo(el) { const w = S.wasOpen; const cur = S.threads.find((x) => x.id === S.open); const prev = w && Date.now() - w.at < 700 ? S.threads.find((x) => x.id === w.id && !x.draft) : null; if (!prev || !cur?.draft || cur.entries.length || cur === prev) return; const tgt = targetOf(prev); if (!tgt || !(tgt === el || tgt.contains(el))) return; S.threads = S.threads.filter((x) => x !== cur); S.exp.delete(cur.id); S.round.delete(cur.id); S.round.add(prev.id); S.exp.add(prev.id); S.open = prev.id; render(); }
   // (bare: the element had no class attribute when the edit began, so none is left on it when the edit's own class goes)
   let TNW = null; // the text being edited in place: { el, before, bare }
-  function tnTextStart(el) { if (TNW || !tnLeafOk(el)) return; const before = el.innerHTML; TNW = { el, before, bare: !el.hasAttribute('class') }; el.setAttribute('contenteditable', 'plaintext-only'); if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); el.classList.add('sl-words'); el.focus(); try { const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } catch {}
+  function tnTextStart(el) { if (TNW || !tnLeafOk(el)) return; if (NEXT && nxHandOff(true)) return; const before = el.innerHTML; TNW = { el, before, bare: !el.hasAttribute('class') }; el.setAttribute('contenteditable', 'plaintext-only'); if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); el.classList.add('sl-words'); el.focus(); try { const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } catch {}
     const onKey = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); tnTextCommit(true); } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tnTextCommit(); } }; const t0 = Date.now(); const onBlur = () => { setTimeout(() => { if (TNW?.el !== el) return; if (Date.now() - t0 < 1000 && document.activeElement && ours(document.activeElement)) { el.focus(); return; } if (document.activeElement !== el) tnTextCommit(); }, 0); }; /* a card redrawn as the edit starts takes the focus for a moment: the edit keeps it */ const onPaste = (e) => { e.preventDefault(); const tx = e.clipboardData?.getData('text/plain') || ''; if (tx) document.execCommand('insertText', false, tx.replace(/\s*\n\s*/g, ' ')); }; el.addEventListener('keydown', onKey); el.addEventListener('blur', onBlur); el.addEventListener('paste', onPaste); TNW.off = () => { el.removeEventListener('keydown', onKey); el.removeEventListener('blur', onBlur); el.removeEventListener('paste', onPaste); }; }
   function tnTextCommit(cancel) { const w = TNW; if (!w) return; TNW = null; w.off(); const { el, before } = w; el.removeAttribute('contenteditable'); el.removeAttribute('spellcheck'); el.classList.remove('sl-words'); if (w.bare && !el.getAttribute('class')) el.removeAttribute('class'); const after = el.innerHTML; el.innerHTML = before; if (cancel || after === before) return;
     // the words the page had before any edit of this set are the start value: a patch's content op is already on the element when it shows
     const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
-  async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (!/^image\//.test(file.type)) return NEXT ? nxHandSay('drop', target, 'Only an image can be dropped on the page.') : toast('Only an image can be dropped on the page.', 3000); if (!img) return NEXT ? nxHandSay('drop', target, 'Drop the image on a picture.') : toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return NEXT ? nxHandSay('drop', img, 'Use a PNG, JPEG, GIF or WebP image.') : toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return NEXT ? nxHandSay('drop', img, 'That image is over 15 MB: use a smaller one.') : toast('That image is over 15 MB: use a smaller one.', 4000);
+  async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (NEXT && nxHandOff(true)) return; if (!/^image\//.test(file.type)) return NEXT ? nxHandSay('drop', target, 'Only an image can be dropped on the page.') : toast('Only an image can be dropped on the page.', 3000); if (!img) return NEXT ? nxHandSay('drop', target, 'Drop the image on a picture.') : toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return NEXT ? nxHandSay('drop', img, 'Use a PNG, JPEG, GIF or WebP image.') : toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return NEXT ? nxHandSay('drop', img, 'That image is over 15 MB: use a smaller one.') : toast('That image is over 15 MB: use a smaller one.', 4000);
     if (NEXT) nxHandSay('placing', img, 'Placing the picture…'); else toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return NEXT ? nxHandSay('failed', img, up.error || 'The picture did not upload.') : toast(up.error || 'The image did not upload.', 4000);
     const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (NEXT) nxHandSay('placed', img, ''); else if (!forwardedOut) toast('The image is on the page.', 2500); }
   document.addEventListener('dblclick', (e) => { clearTimeout(S.clickT); if (!S.visible || S.edit || TNW || e.composedPath().some(ours) || !(S.select || S.comments)) return; const el = tnTextLeaf(e.target); if (!el) return; e.preventDefault(); e.stopPropagation(); tnBackTo(el); tnTextStart(el); }, true);
@@ -4551,7 +4556,7 @@
   for (const type of ['keypress', 'keyup']) window.addEventListener(type, (e) => { if (!slKeyTook || e.code !== slKeyTook) return; if (type === 'keyup') slKeyTook = ''; e.preventDefault(); e.stopImmediatePropagation(); }, true);
   // Esc closes Stardust when nothing else took it (a card, a menu, the Ask bar, a comparison, a dialog close first, each in its own handler);
   // on a board with a node selected it lets go of the node first
-  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.__slTook || e.defaultPrevented || !slKeyFree(e)) return; if (CV.on && BD.sel) { e.preventDefault(); bdSelect(null); return; } e.preventDefault(); track('key', { key: 'esc' }); toggle(); });
+  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.__slTook || e.defaultPrevented || !slKeyFree(e)) return; if (CV.on && BD.sel) { e.preventDefault(); bdSelect(null); return; } e.preventDefault(); if (NEXT && nxEsc()) return; track('key', { key: 'esc' }); toggle(); });
   window.__slKeys = Object.keys(slKeys); // for tests
   function toggle() { S.visible = !S.visible; if (S.visible && forwardedOut) showBar(); track(S.visible ? 'open' : 'close'); host.style.display = S.visible ? '' : 'none'; hl.style.display = 'none'; if (!S.visible) closeMenu(); render(); if (BR) window.postMessage({ __sl: 'shown', on: S.visible }, '*'); }
 
@@ -5467,7 +5472,7 @@
 .sl-fd .none{color:var(--fd-mut)}
 .sl-fd h5,.sl-fd p,.sl-fd li,.sl-fd b,.sl-fd em,.sl-fd u,.sl-fd span,.sl-fd button,.sl-fd label{font-family:inherit;letter-spacing:normal;text-transform:none;text-align:left}.sl-fd h5{line-height:1.3}
 .sl-fd p,.sl-fd li{font-size:12px;line-height:1.4;margin:0}.sl-fd .last p{margin:0 0 4px}.sl-fd p.css{font-size:10px;margin:4px 0 0}`;
-  const CV_PAGE_CSS = `body.sl-cv > main > :not(.sl-cv-stage),body.sl-cv > header,body.sl-cv > footer{display:none!important}
+  const CV_PAGE_CSS = `:where(html:not(.sl-nx-pg)) body.sl-cv > main > :not(.sl-cv-stage),:where(html:not(.sl-nx-pg)) body.sl-cv > header,:where(html:not(.sl-nx-pg)) body.sl-cv > footer{display:none!important}
 html.sl-cv,body.sl-cv{overflow:hidden!important;overscroll-behavior:none!important}
 body.sl-cv > main{display:block!important;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;min-height:0!important;background:none!important;transform:none!important}
 body.sl-cv > main > .sl-cv-stage{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
@@ -6070,7 +6075,7 @@ ${FD_CSS}
   const PV_AT_ONCE = 2; const pvTurns = { busy: 0, max: 0, queued: 0, waiting: [] }; window.__slTurns = pvTurns; /* (for tests) */
   function pvTurn(el, fr, src) { const next = () => { const nx = pvTurns.waiting.shift(); if (nx) nx(); };
     const start = (waited = false) => { if (waited && !fr.isConnected) { next(); return; } pvTurns.busy += 1; pvTurns.max = Math.max(pvTurns.max, pvTurns.busy); el.classList.remove('waiting'); let done = false;
-      const end = () => { if (done) return; done = true; pvTurns.busy -= 1; next(); }; fr.addEventListener('load', () => setTimeout(end, 400), { once: true }); setTimeout(end, 12000); fr.src = src; };
+      const end = () => { if (done) return; done = true; pvTurns.busy -= 1; next(); }; fr._slTurnEnd = end; fr.addEventListener('load', () => setTimeout(end, 400), { once: true }); setTimeout(end, 12000); fr.src = src; };
     if (pvTurns.busy < PV_AT_ONCE) start(); else { pvTurns.queued += 1; el.classList.add('waiting'); pvTurns.waiting.push(() => start(true)); } }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
@@ -6154,7 +6159,7 @@ ${FD_CSS}
   function migOpen(path) { const h = migHref(path); if (BR) extReq({ openVariant: h }).then((r) => { if (r?.error) window.open(h, '_blank', 'noopener'); }); else window.open(h, '_blank', 'noopener'); }
   async function migShow(id, path) { const [p, dr] = await Promise.all([api('design/draft/page', { id, path }).catch(() => null), api('design/draft', { id }).catch(() => null)]); if (forwardedOut) return;
     if (!p?.page?.html || !dr?.cssText) { toast('That migrated page is not there any more.', 4000); return; } RP.css = dr.cssText; await pvReady(document); await pvDrawDoc(document, p.page.html); sysCssIn(document);
-    toast(`${path}, migrated to “${dr.draft.name}”: a draft drawn with the draft system${p.page.status === 'approved' ? ', approved' : ''}. The site is untouched.`, 6000); }
+    NEXT ? nxAt('migrated', { path, name: dr.draft.name, approved: p.page.status === 'approved' }) : toast(`${path}, migrated to “${dr.draft.name}”: a draft drawn with the draft system${p.page.status === 'approved' ? ', approved' : ''}. The site is untouched.`, 6000); }
   function sysTake(r) { RP.d = r.draft; RP.files = r.files || {}; RP.css = r.cssText || ''; fdLoad(); }
   function sysModel() { const rid = `system:${CV.system}`; if (!RP.d) return [{ id: rid, kind: 'system', sys: true, name: 'A redesign', parent: null, state: 'system' }];
     const o = location.origin; const out = [{ id: rid, kind: 'system', sys: true, name: RP.d.name, parent: null, state: 'system' }];
@@ -6658,7 +6663,7 @@ ${FD_CSS}
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
-    const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : 'Open in a tab'),
+    const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : NEXT && CV.page ? 'Open at full size' : 'Open in a tab'),
       review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
@@ -6944,11 +6949,11 @@ ${FD_CSS}
     const navOn = !!CV.nav && !CV.nav.classList.contains('shut'), propsOn = !!CV.props && !CV.props.classList.contains('shut');
     const navName = CV.page ? 'Usage data' : 'Blocks panel', propName = CV.page ? 'The run' : 'Properties panel';
     const html = `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="${navName}" data-tip="${navName}" data-tip-align="start" data-key="${CV.page ? 'D' : `${CV_MAC ? '⌘' : 'Ctrl'}\\`}" aria-expanded="${navOn}">${bdSvg(CV.page ? 'data' : 'panelL')}</button><span class="mark" aria-hidden="true">${bdSvg('mark')}</span>
-      <nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}<span class="sp"></span>
+      ${NEXT ? nxCrumbsHtml() : `<nav class="crumbs" aria-label="Where this board starts">${[...crumbs, `<b aria-current="page">${esc(name)}</b>`].join(sep)}</nav>${count ? `<span class="count">${esc(count)}</span>` : ''}`}<span class="sp"></span>
       ${CV.page ? `<label class="tog"><input type="checkbox" data-changes${PG.changes ? ' checked' : ''}>Changes</label>` : ''}
       ${CV.b || CV.page ? `<div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="fit"${BD.fit ? ' class="on"' : ''}>Fit</button><button type="button" data-zoom="real" data-tip="The selected element at its real size, placed as on the site">100%</button><span class="div"></span><button type="button" data-zoom="out" aria-label="Zoom out" data-tip="Zoom out" data-key="−">${bdSvg('minus')}</button><span class="pct" aria-live="polite">${Math.round((BD.view.s / bdReal(bdRef())) * 100)}%</span><button type="button" data-zoom="in" aria-label="Zoom in" data-tip="Zoom in" data-key="+">${bdSvg('plus')}</button></div>` : ''}
       <button type="button" class="ib sl-cv-navtg sl-cv-proptg${propsOn ? ' on' : ''}" aria-label="${propName}" data-tip="${propName}" data-key="${CV.page ? 'L' : `${CV_MAC ? '⌘' : 'Ctrl'}.`}" data-tip-align="end" aria-expanded="${propsOn}">${bdSvg(CV.page ? 'log' : 'panelR')}</button>`;
-    if (bar.dataset.html === html) return; bar.dataset.html = html; bar.innerHTML = html;
+    if (bar.dataset.html === html) return; bar.dataset.html = html; bar.innerHTML = html; if (NEXT) nxCrumbsWire(bar);
     bar.querySelector('.sl-cv-navtg:not(.sl-cv-proptg)').onclick = () => cvNavSet(CV.nav?.classList.contains('shut')); bar.querySelector('.sl-cv-proptg').onclick = () => cvPropsSet(CV.props?.classList.contains('shut'));
     bar.querySelectorAll('[data-zoom]').forEach((z) => { z.onclick = () => { BD.touched = true; if (z.dataset.zoom === 'in' || z.dataset.zoom === 'out') { bdZoomBy(z.dataset.zoom === 'in' ? 1.25 : 0.8); return; } if (z.dataset.zoom === 'fit') { bdFitTo(); BD.fit = true; } else { bdRealSize(); } track('board', { zoom: z.dataset.zoom }); bdApply(); bdSettled(); }; });
     bar.querySelectorAll('[data-root]').forEach((a) => { a.onclick = (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); bdRoot(a.dataset.root || null); }; });
@@ -7116,8 +7121,8 @@ ${FD_CSS}
   const CMP_SEL = ['#onetrust-consent-sdk', '#onetrust-banner-sdk', '#onetrust-pc-sdk', '.onetrust-pc-dark-filter', '#CybotCookiebotDialog', '#CybotCookiebotDialogBodyUnderlay', '#didomi-host', '#truste-consent-track', '#truste-consent-content', '.truste_overlay', '.truste_box_overlay', '#usercentrics-root', '#usercentrics-cmp-ui', '#qc-cmp2-container', '.osano-cm-window', '.osano-cm-dialog', '.cky-consent-container', '.cky-overlay', '#iubenda-cs-banner', '[id^="sp_message_container"]', '#lanyard_root', '#termly-code-snippet-support', '.axeptio_overlay', '#axeptio_overlay', '#cookiescript_injected', '#cookiescript_injected_wrapper', '#cmpwrapper', '#cmpbox', '#cmpbox2', '#ketch-consent-banner', '#ketch-preferences', '.cc-window', '#cookie-law-info-bar', '#BorlabsCookieBox'].join(',');
   const CMP_LOCK = ['ot-overflow-hidden', 'didomi-popup-open', 'cky-modal-open', 'qc-cmp-ui-showing', 'sp-message-open', 'iubenda-cs-visible', 'osano-cm-dialog--open', 'axeptio-noscroll', 'termly-styles-no-scroll'];
   function cvNoConsent() { if (document.getElementById('sl-cv-nocmp')) return; const st = document.createElement('style'); st.id = 'sl-cv-nocmp'; st.textContent = `${CMP_SEL}{display:none!important}`; document.head.append(st);
-    const sweep = () => { document.querySelectorAll(CMP_SEL).forEach((n) => n.remove()); for (const n of [document.documentElement, document.body]) { if (CMP_LOCK.some((c) => n.classList.contains(c))) n.classList.remove(...CMP_LOCK); if (n.style.overflow === 'hidden' && !WALL.el) n.style.overflow = ''; } };
-    sweep(); const mo = new MutationObserver(sweep); mo.observe(document.body, { childList: true }); for (const n of [document.documentElement, document.body]) mo.observe(n, { attributes: true, attributeFilter: ['class', 'style'] }); }
+    const sweep = () => { if (NEXT) return; document.querySelectorAll(CMP_SEL).forEach((n) => n.remove()); for (const n of [document.documentElement, document.body]) { if (CMP_LOCK.some((c) => n.classList.contains(c))) n.classList.remove(...CMP_LOCK); if (n.style.overflow === 'hidden' && !WALL.el) n.style.overflow = ''; } };
+    sweep(); const mo = new MutationObserver(sweep); cvNoConsent.mo = mo; mo.observe(document.body, { childList: true }); for (const n of [document.documentElement, document.body]) mo.observe(n, { attributes: true, attributeFilter: ['class', 'style'] }); }
   // New blocks (GENERATION.md use cases 2 and 3). A new block's canvas (?sl-new-block) starts empty, with the request: what the block is for.
   // Stardust makes it whole (make_block: its CSS, its module, its contract, its sample content) as a change at the block's reach, carrying its
   // files; the canvas then is the block's (?sl-component=<name>), its frame the sample content decorated by the block's module, as the site would
@@ -7340,7 +7345,7 @@ ${FD_CSS}
     if (name == null) { cvBar(); cvBlockList(); CV.navDraw?.(); cvDocs(); return true; }
     cvBar(); CV.navDraw?.(); scrollTo(0, 0); let v = await cvVirtual(name); if (my !== CV.sw || forwardedOut) return true; if (!v.b) { v = cvMadeCanvas(name); if (v.b) CV.fresh = true; }
     if (!v.b) { cvBar(); toast(CV.where?.[name]?.length ? `“${name}” could not be read from the pages that have it.` : `No page of the site Stardust read has “${name}”${(CV.dsBlocks || []).some((x) => x.name === name && x.design) ? ': it is in the design system only' : ''}.`, 7000); return true; } CV.b = v.b; CV.src = v.src; CV.picked = cvMadePicked(); cvBar(); cvDocs(); track('canvas', { block: name, virtual: true, inPlace: true }); await cvShow(); return true; }
-  addEventListener('popstate', () => { if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search);
+  addEventListener('popstate', () => { if (NEXT && nxPop()) return; if (!CV.on || CV.data) return; const q = new URLSearchParams(location.search);
     // the same block, another root (a crumb, Back): in place
     if (q.get('sl-component') === CV.id && CV.b) { const r = q.get('sl-root'); if (r !== BD.rootCls) { BD.rootCls = r; BD.touched = false; bdSelect(null); cvShow(); } return; }
     cvSwitch(q.has('sl-new-block') ? '' : q.has('sl-component') ? q.get('sl-component') || null : null, { push: false }); });
@@ -7874,6 +7879,79 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-entry img{display:block;max-width:100%;margin-top:6px;border-radius:6px}
 
     /* next: the toolbar */
+    /* ---- step 3: the toolbar (the section "next: the toolbar") ---- */
+    /* today's toolbar stays in the tree (its buttons are wired at the top level; a phone draws with it) and is not drawn */
+    :host([data-ui="next"]) .bar{display:none}
+    /* the pill (DESIGN.md, The Toolbar Pill): solid navy, 16 px rounded, 6 px padding, 40 px places with 19 px icons and 10 px
+       corners, centred 14 px above the bottom edge, in the room the open panel leaves (--nx-room, set by nxBarSync). It keeps its
+       navy in the navy theme and is white, see-through over a blur, in the light one */
+    :host([data-ui="next"]) .nx-bar{position:fixed;left:calc(50% - var(--nx-room,0px) / 2);bottom:14px;transform:translateX(-50%);box-sizing:border-box;display:flex;align-items:center;gap:2px;height:54px;padding:6px;border-radius:16px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:var(--nx-shadow);backdrop-filter:blur(24px);color:var(--nx-ink-2);font:400 12px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;pointer-events:auto;user-select:none;-webkit-user-select:none;zoom:var(--uz,1)}
+    :host([data-ui="next"].t-light) .nx-bar{background:rgba(255,255,255,.8);border-color:rgba(20,26,51,.12)}
+    :host([data-ui="next"]) .nx-bar.hidden{display:none}
+    :host([data-ui="next"]) .nx-bar.drag{box-shadow:var(--nx-shadow),0 12px 32px rgba(0,0,0,.3)}
+    /* a place: muted at rest, the hover ground under the pointer; lit, a square in the fill pair (white with a navy icon; inverted
+       in the light theme); drawn off at 38% where it cannot work, with the reason in its tooltip */
+    :host([data-ui="next"]) .nx-bar button[data-n]{all:unset;box-sizing:border-box;position:relative;flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;cursor:pointer;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-bar button[data-n][hidden]{display:none}
+    :host([data-ui="next"]) .nx-bar button[data-n] svg{display:block;width:19px;height:19px}
+    :host([data-ui="next"]) .nx-bar button[data-n="close"] svg{width:16px;height:16px}
+    :host([data-ui="next"]) .nx-bar button[data-n]:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-bar button[data-n]:is(.on,.open){background:var(--nx-fill);color:var(--nx-fill-ink)}
+    :host([data-ui="next"]) .nx-bar button[data-n][aria-disabled="true"],:host([data-ui="next"]) .nx-bar button[data-n][aria-disabled="true"]:hover{background:none;color:var(--nx-ink-2);opacity:.38;cursor:default}
+    :host([data-ui="next"]) .nx-bar button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    /* the mark: white on its deep tile in both themes; it is the handle the toolbar is dragged by. Its menu open: a ring in the
+       fill colour; while Stardust works: a softer ring, and the mark breathes */
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"],:host([data-ui="next"]) .nx-bar button[data-n="mark"]:is(:hover,.open,.on){background:#0d1330;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);cursor:grab;touch-action:none}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"] svg{width:24px;height:24px}
+    :host([data-ui="next"]) .nx-bar.drag button[data-n="mark"]{cursor:grabbing}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+    :host([data-ui="next"].t-light) .nx-bar button[data-n="mark"].nx-busy{box-shadow:0 0 0 2px rgba(20,26,51,.25)}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].open{box-shadow:0 0 0 2px var(--nx-fill)}
+    @keyframes nx-bar-busy{0%,100%{opacity:1}50%{opacity:.45}}
+    :host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy svg{animation:nx-bar-busy 1.4s ease-in-out infinite}
+    /* Point and Use: one switch of two, on one ground */
+    :host([data-ui="next"]) .nx-bar-two{flex:none;display:flex;border-radius:10px;background:rgba(255,255,255,.07)}
+    :host([data-ui="next"].t-light) .nx-bar-two{background:#f3f4f8}
+    /* Versions: a dot when the page was edited since the version it came from */
+    :host([data-ui="next"]) .nx-bar button[data-n="versions"].dirty::after{content:"";position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--nx-ink);box-shadow:0 0 0 2px #151e42}
+    :host([data-ui="next"].t-light) .nx-bar button[data-n="versions"].dirty::after{box-shadow:0 0 0 2px #fff}
+    :host([data-ui="next"]) .nx-bar button[data-n="versions"].dirty.open::after{background:var(--nx-fill-ink);box-shadow:0 0 0 2px var(--nx-fill)}
+    /* the thin rules between the groups */
+    :host([data-ui="next"]) .nx-bar-rule{flex:none;width:1px;height:20px;margin:0 4px;background:var(--nx-line)}
+    /* the line of words: a slot of fixed width, so the toolbar never changes width when the words do; what does not fit is cut
+       (and stands whole in the tooltip); its bold words in the ink, a figure or a key in a small box; at most one small filled
+       button, inside the slot */
+    :host([data-ui="next"]) .nx-say{flex:none;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:268px;padding:0 4px}
+    :host([data-ui="next"]) .nx-say-w{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-say-w b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-say-w :is(.nx-fig,kbd){display:inline-block;box-sizing:border-box;min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:12px;font-weight:600;line-height:18px;text-align:center;vertical-align:top}
+    :host([data-ui="next"]) .nx-say-w .nx-fig{margin-right:3px}
+    :host([data-ui="next"]) .nx-say-w kbd{margin:0 2px}
+    @keyframes nx-say-in{from{opacity:0}to{opacity:1}}
+    :host([data-ui="next"]) .nx-say-w.nx-say-new{animation:nx-say-in .12s ease-out both}
+    :host([data-ui="next"]) .nx-say-b{all:unset;box-sizing:border-box;flex:none;height:28px;padding:0 10px;border-radius:8px;background:var(--nx-fill);color:var(--nx-fill-ink);font-size:12px;font-weight:600;line-height:28px;cursor:pointer}
+    :host([data-ui="next"]) .nx-say-b[hidden]{display:none}
+    :host([data-ui="next"]) .nx-say-b:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    /* a narrow window, or little room beside the panel: the line folds away so the places still fit */
+    :host([data-ui="next"]) .nx-bar.nx-tight :is(.nx-say,.nx-bar-rule-say){display:none}
+    /* tucked to its mark (a wall's tile: a dot in the corner, as today) */
+    :host([data-ui="next"]) .nx-bar.mini > :not([data-n="mark"]){display:none}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini{left:12px;bottom:12px;transform:none;width:14px;height:14px;padding:0;border-radius:50%}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini button[data-n="mark"]{width:14px;height:14px;border-radius:50%;background:none;box-shadow:none;cursor:pointer}
+    :host([data-ui="next"][data-tile]) .nx-bar.mini button[data-n="mark"] svg{display:none}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-say-w.nx-say-new,:host([data-ui="next"]) .nx-bar button[data-n="mark"].nx-busy svg{animation:none}}
+    /* what is docked sits over the ask and is as wide as it: no notch points down at a place (the place that opened it is lit) */
+    :host([data-ui="next"]) :is(.menu,.gal,.start,.card.docked).notched::after{display:none}
+    /* the key to the toolbar, drawn as a menu: five questions, each with the places that answer it */
+    :host([data-ui="next"]) .menu:has(.nx-key){padding:4px 16px 14px}
+    :host([data-ui="next"]) .nx-key{font-size:13px;line-height:19px;color:var(--nx-ink-2);white-space:normal;outline:none}
+    :host([data-ui="next"]) .nx-key-q{margin:12px 0 5px;font-size:12px;line-height:16px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-key ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+    :host([data-ui="next"]) .nx-key li{display:grid;grid-template-columns:16px 1fr;column-gap:10px}
+    :host([data-ui="next"]) .nx-key li b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-key-ic{display:grid;place-items:center;width:16px;height:19px;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-key-ic svg{width:15px;height:15px}
+    :host([data-ui="next"]) .nx-key kbd{padding:2px 5px;margin-left:2px;border-radius:5px;background:var(--nx-box);color:var(--nx-ink);font-family:inherit;font-size:11px;font-weight:600}
 
     /* next: width */
     /* the page at another width: a dim ground over the page, the frame in the middle of the room the panel leaves (--nx-room, the toolbar's), its name above it as a frame's is on a board. The ground, the name and the frame's edge are the board's: they do not change with the theme */
@@ -8001,8 +8079,44 @@ ${FD_CSS}
     /* next: more to tune */
 
     /* next: where you are */
+    /* the chip at full size: at the bottom left, on the toolbar's line, with the toolbar pill's ground, edge and shadow (its tokens, so it is
+       white in the light theme as the pill is); its height, corners and line are set from the toolbar itself (nxChipPlace) */
+    :host([data-ui="next"]) .nx-where{position:fixed;left:14px;bottom:55px;height:56px;box-sizing:border-box;display:flex;align-items:center;max-width:calc(var(--vw,100vw) / var(--uz,1) - 28px);padding:0 14px;border-radius:12px;background:var(--sl-bar);border:1px solid var(--sl-bar-line);box-shadow:var(--sl-shadow);backdrop-filter:blur(24px);color:var(--nx-ink);font:400 14px/20px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;pointer-events:auto;zoom:var(--uz,1)}
+    :host([data-ui="next"]) .nx-where[hidden]{display:none}
+    /* the address: the last two stops; the ancestor in the second ink, the last bold */
+    :host([data-ui="next"]) .nx-where-adr{display:flex;align-items:center;gap:2px;min-width:0;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-where-adr>:is(span,b,button){all:unset;box-sizing:border-box;max-width:240px;padding:3px 6px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    :host([data-ui="next"]) .nx-where-adr>:first-child{margin-left:-6px}
+    :host([data-ui="next"]) .nx-where-adr>b{color:var(--nx-ink);font-weight:600}
+    :host([data-ui="next"]) .nx-where-adr>button{cursor:pointer}
+    :host([data-ui="next"]) .nx-where-adr>button:hover{background:var(--nx-hover);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-where-adr>button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:1px}
+    :host([data-ui="next"]) .nx-where-adr>.nx-where-sep{display:inline-grid;padding:0;color:var(--nx-ink-3);overflow:visible}
+    :host([data-ui="next"]) .nx-where-sep svg{width:14px;height:14px}
+    /* the state: an outlined pill, 22 px; what this is in the ink, what it holds in the second ink */
+    :host([data-ui="next"]) .nx-where .nx-state{flex:none;margin-left:8px;height:22px;padding:0 10px;border-radius:11px;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink-2);font:400 12px/22px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+    :host([data-ui="next"]) .nx-where .nx-state b{color:var(--nx-ink);font-weight:600}
+    :host([data-ui="next"]) .nx-where-slot{display:inline-flex;align-items:center;margin-left:8px}
+    /* beside a toolbar that leaves no room, and in a window under 720 px: the state alone */
+    :host([data-ui="next"]) .nx-where.nx-tight .nx-where-adr{display:none}
+    :host([data-ui="next"]) .nx-where.nx-tight .nx-state{margin-left:0}
+    :host([data-ui="next"]) .nx-where.nx-tight{padding:0 12px}
+    :host([data-ui="next"]) .nx-where.nx-lead .nx-rest{display:none}
+    /* a draft or a new page that is not there any more: a card that stands in the middle of the view, with the one filled button */
+    :host([data-ui="next"]) .nx-gone{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:320px;max-width:calc(var(--vw,100vw) / var(--uz,1) - 28px);box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:16px;border-radius:14px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink);font:400 14px/21px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;pointer-events:auto;zoom:var(--uz,1)}
+    :host([data-ui="next"]) .nx-gone p{margin:0}
+    :host([data-ui="next"]) .nx-gone button{all:unset;box-sizing:border-box;height:34px;padding:0 14px;border-radius:9px;background:var(--nx-fill);color:var(--nx-fill-ink);font:600 13px/34px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;cursor:pointer}
+    :host([data-ui="next"]) .nx-gone button:hover{opacity:.9}
+    :host([data-ui="next"]) .nx-gone button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
 
     /* next: out and in */
+    /* a page's board is up: the page's parts are in the document and not seen, so nothing tied to a part is drawn (the pins,
+       the numbers, the outlines and the handles all live in the pins' layer; the outline under the pointer beside it) */
+    :host([data-ui="next"][data-nx-pg]) .pins,:host([data-ui="next"][data-nx-pg]) .hl{display:none!important}
+    /* the layer over the window while the board comes: the page's ground and its name, under everything else of Stardust */
+    :host([data-ui="next"]) .nx-zoom-cover{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:1;transition:opacity .12s linear;font:500 14px/20px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+    :host([data-ui="next"]) .nx-zoom-cover.nx-off{opacity:0}
+    :host([data-ui="next"]) .nx-zoom-cover span{opacity:.55}
 
     /* next: a draft at full size */
 
@@ -8091,8 +8205,32 @@ ${FD_CSS}
     /* next: more to tune */
 
     /* next: where you are */
+    /* the address and the state in a board's top bar. The bar's ground is navy in both themes (it is not this piece's to change), so
+       what stands on it takes the bar's own inks, named once here: the step that makes the bar follow the theme sets them again on
+       html.sl-nx.sl-nx-light and nothing else of these rules changes */
+    html.sl-nx .sl-cv-bar{--nx-bar-ink:#f2f4fb;--nx-bar-ink-2:#aeb7da;--nx-bar-line:rgba(180,196,255,.34);--nx-bar-hover:rgba(180,196,255,.10)}
+    html.sl-nx.sl-nx-light .sl-cv-bar{--nx-bar-ink:#f2f4fb;--nx-bar-ink-2:#aeb7da;--nx-bar-line:rgba(180,196,255,.34);--nx-bar-hover:rgba(180,196,255,.10)}
+    /* a stop that is not a way (the site's name, until the site is a stop): the ancestors' ink, no hover */
+    html.sl-nx .sl-cv-bar .crumbs .nx-stop{padding:4px 6px;border-radius:8px;font:600 13px/1.3 var(--bd-font);color:var(--nx-bar-ink-2);overflow:hidden;text-overflow:ellipsis}
+    /* the page's name on its own board: the last stop, bold, and the way in */
+    html.sl-nx .sl-cv-bar .crumbs a.nx-here{color:var(--nx-bar-ink)!important;font-weight:700}
+    html.sl-nx .sl-cv-bar .crumbs a:focus-visible{outline:2px solid #6b8cff;outline-offset:1px}
+    /* the state, where the count pill stood: outlined, 22 px; what the root is in the bar's ink, what the board holds in its second */
+    html.sl-nx .sl-cv-bar .nx-state{flex:0 1 auto;min-width:0;margin-left:8px;height:22px;padding:0 10px;border-radius:11px;box-shadow:inset 0 0 0 1px var(--nx-bar-line);color:var(--nx-bar-ink-2);font:500 12px/22px var(--bd-font);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    html.sl-nx .sl-cv-bar .nx-state b{color:var(--nx-bar-ink);font-weight:600}
+    /* the slot for a switch: written after the state, drawn after the gap, before what the bar holds at its right */
+    html.sl-nx .sl-cv-bar .nx-where-slot{order:1;flex:none;display:inline-flex;align-items:center;margin-right:10px}
+    html.sl-nx .sl-cv-bar .sp~*{order:2}
 
     /* next: out and in */
+    /* the page under a page's board (the class sl-nx-pg, set before the board covers it): in the document and drawn, only
+       not seen. Never display none there: a part of the site that waits for the end of a transition stops for good under it */
+    html.sl-nx.sl-nx-pg body.sl-cv > main > :not(.sl-cv-stage),html.sl-nx.sl-nx-pg body.sl-cv > header,html.sl-nx.sl-nx-pg body.sl-cv > footer{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+    /* while the page shrinks into its frame or the frame grows to the window: the bars, the tools, the names and the lines
+       are not drawn, and the frame wears no edge; coming out they come in over 300 ms */
+    html.sl-nx.sl-nx-zoom .sl-cv-bar,html.sl-nx.sl-nx-zoom .sl-cv-nav,html.sl-nx.sl-nx-zoom .sl-cv-props,html.sl-nx.sl-nx-zoom .sl-bd-tools,html.sl-nx.sl-nx-zoom .sl-bd-menu,html.sl-nx.sl-nx-zoom .sl-bd-wires,html.sl-nx.sl-nx-zoom .sl-bd-node [data-sl-chrome]{opacity:0!important;transition:opacity .12s linear!important}
+    html.sl-nx.sl-nx-zoom .sl-bd-node.sl-pv-frame .box{box-shadow:none!important}
+    html.sl-nx.sl-nx-zoom-in .sl-cv-bar,html.sl-nx.sl-nx-zoom-in .sl-cv-nav,html.sl-nx.sl-nx-zoom-in .sl-cv-props,html.sl-nx.sl-nx-zoom-in .sl-bd-tools,html.sl-nx.sl-nx-zoom-in .sl-bd-menu,html.sl-nx.sl-nx-zoom-in .sl-bd-wires,html.sl-nx.sl-nx-zoom-in .sl-bd-node [data-sl-chrome]{transition:opacity .3s linear!important}
 
     /* next: a draft at full size */
 
@@ -8145,8 +8283,11 @@ ${FD_CSS}
   // the comment whose card is open in the column (cards are drawn only while Select or Comments is on; a docked card keeps its own composer)
   const nxAskOpen = () => { if (!NX.panel?.open || !S.open || !S.exp.has(S.open)) return null; const t = S.threads.find((x) => x.id === S.open); const c = t && !isDock(t) ? cardNodes.get(t.id)?.el : null; return c && c.isConnected && c.classList.contains('nx-card') && c.classList.contains('open') ? t : null; };
   // where the ask is: nowhere when Stardust is hidden, its toolbar is off or the window is a wall's tile; at the part when a part is
-  // chosen; in the open card; nowhere while a menu, the references or a start card is docked on the toolbar; else above the toolbar
-  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if ($('.startwrap > *')) return null; if (NX.panel?.open) return 'bar'; if (S.menu || S.gal) return null; return 'bar'; }
+  // chosen; in the open card; nowhere under a start card while the panel is open and no card is (the card's rule), under the
+  // sign-in gate's card, or under the older redesign's docked card (it has its own field); else above the toolbar, or in the
+  // panel's foot (a menu, the references or a start card is docked over the ask above the toolbar: nxDockBox, the section "next:
+  // the toolbar")
+  function nxAskWhere() { if (!NEXT || forwardedOut || !S.visible || S.barOff || TILE) return null; if (XR.card?._nx && XR.level?.el) return 'part'; if (nxAskOpen()) return 'panel'; if ($('.startwrap > *') && (NX.panel?.open || gated || $('.startwrap > .card.docked'))) return null; return 'bar'; }
   // what is attached to a holder (a comment, XC, XB): files and references, in the order they were attached
   const nxAskHolder = (at, t) => (at === 'part' ? XC : at === 'panel' ? t : XB);
   const nxAskRefs = (h) => (S.attach[h?.id] || []).map((id) => S.board.find((r) => r.id === id) || S.incoming[id] || S.files?.[id]).filter(Boolean);
@@ -8354,6 +8495,7 @@ ${FD_CSS}
     if (at === 'panel' && CV.on && S.working[x.t.id] && BD.asked.has(x.t.id)) { bdStop(x.t.id); return; }
     if (at === 'bar') { const run = xrAskRun(); if (run) { if (run.tid) bdStop(run.tid); return; } }
     if (A.busy) return;
+    { const r = nxSeam('askSend', at, x); if (r !== undefined) return r; }
     if (at === 'part') return nxAskGo();
     if (at === 'panel') { const t = x.t; const v = ta.value.trim(); const refs = S.attach[t.id] || []; if (!v && !refs.length) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; } const c = cardNodes.get(t.id)?.el; const o = c?.querySelector('.reply textarea');
       const empty = () => { ta.value = ''; if (o) o.value = ''; c?._upd?.(); x.grow(); }; if (v && nxAskQ(at, t) && askTyped(v)) { empty(); x.draw(); return; }
@@ -8464,6 +8606,8 @@ ${FD_CSS}
   // sent from a part: the part becomes a comment and the words its first request. It waits while a file is still being read. A
   // comment that could not be saved keeps the words: nxAskBack
   async function nxAskGo() { const v = XR.card?._nx?.ta.value.trim(); const refs = [...(S.attach[XC.id] || [])]; if ((!v && !refs.length) || !XR.level?.el) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
+    /* (next-02b-card: the part's card works: the request waits, as one typed in the panel does) */
+    if (NX.ask.has && S.working[NX.ask.has.id] && S.threads.includes(NX.ask.has)) return nxAskWaits(v, refs);
     const t = NX.ask.has ? nxAskHas(true) : await nxAskThread(); if (!t) return; nxPanelOpen('sent'); track('nx-ask', { at: 'part', sent: true, files: refs.length, form: null }); try { await reply(t, v, refs); } finally { nxAskBack(t, v, refs); } }
   // A comment that could not be saved keeps the words (the toast says why). Sent from a part or in a card they leave the ask at once;
   // when the comment is still a draft with no request of the person's once reply is back, they are in the ask of its card again, with
@@ -8561,6 +8705,8 @@ ${FD_CSS}
     NX.more = null;
     NX.confirm = null;
     Q.menu = false;
+    /* (the list by day is left: opened again, the panel shows its cards) */
+    Q.day = false;
     dropDrafts();
     render();
     nxPanelFit();
@@ -8640,23 +8786,51 @@ ${FD_CSS}
     const more = o !== null && typeof o === 'object' ? { text: o.text, refs: o.refs, again: o.again } : {};
     return nxTell(t, { failed: o?.failed ?? o, ...more }, 6000);
   }
-  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup (its tags taken out,
-  // and what the markup had to escape read back as written: the toast escapes its own words)
+  // next-03a-toolbar: the toolbar's passing line: what just happened, as markup (who writes it escapes its own words), for ms
+  // (4 s when none is given), then the line below it comes back. Where the line cannot be read (Stardust's toolbar switched off
+  // or tucked to its mark, its line folded away in a narrow window, the switch off) the words are today's toast. The section
+  // "next: the toolbar"
   function nxBarSay(html, ms) {
-    const words = String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-    if (words) toast(words, ms);
+    const B = NX.bar;
+    const words = String(html ?? '').trim();
+    if (!words) return;
+    /* (where the line cannot be read, and while a state stands on it: the words are not lost) */
+    if (!nxBarReads() || B.stand.size) {
+      toast(nxBarText(words), ms);
+      return;
+    }
+    const stay = ms > 0 ? ms : 4000;
+    clearTimeout(B.sayT);
+    B.said = { html: words, until: Date.now() + stay };
+    B.sayT = setTimeout(() => {
+      B.said = null;
+      nxWords();
+    }, stay);
+    track('says', { text: nxBarText(words).slice(0, 300), kind: 'passing' });
+    nxWords();
   }
-  // owner: next-03a-toolbar (a standing state on the toolbar's line: o is { html, button }; next-11a-saving gives it the real states).
-  // Meanwhile: a toast, once for each key; its button is not drawn
+  // next-03a-toolbar: a set-up state stands on the toolbar's line until it is put right: o is { html, button, run, tip } (button:
+  // the label of the one small button, run what it does; or button: { label, run }; tip: the tooltip's words). Set again under the
+  // same key, it is drawn again. With several keys the first set shows (next-11a-saving gives the real states and their order).
+  // Where the line cannot be read it is said once, as a toast
   function nxBarStand(key, o) {
-    const stood = NX.stood || (NX.stood = new Set());
-    if (stood.has(key)) return;
-    stood.add(key);
-    nxBarSay(o?.html, 6000);
+    const B = NX.bar;
+    if (!key) return;
+    const b = o?.button;
+    const st = { html: String(o?.html ?? '').trim(), button: typeof b === 'string' ? b : b?.label || '', run: o?.run || b?.run || null, tip: o?.tip || '' };
+    if (!st.html) {
+      nxBarStandOff(key);
+      return;
+    }
+    const was = B.stand.get(key);
+    B.stand.set(key, st);
+    if (!was || was.html !== st.html) track('says', { text: nxBarText(st.html).slice(0, 300), kind: 'standing', key: String(key) });
+    if (!was && !nxBarReads()) toast(nxBarText(st.html), 6000, st.button && st.run ? { label: st.button, run: st.run } : null);
+    nxWords();
   }
-  // owner: next-03a-toolbar. Meanwhile: the key is forgotten, so its state is said again the next time it stands
+  // next-03a-toolbar: the state under that key no longer stands
   function nxBarStandOff(key) {
-    NX.stood?.delete(key);
+    if (NX.bar.stand.delete(key)) nxWords();
   }
   // owner: the first of next-06b-board-cards and next-11a-saving to land (the note beside a control). Meanwhile: today's toast
   function nxNote(el, text) {
@@ -8687,30 +8861,33 @@ ${FD_CSS}
     if (to === null) return nxWidthOff();
     return nxWidthShow(to);
   }
-  // owner: next-05a-where (where one is: the view, the crumbs, the state's words). Meanwhile: today's top bar and crumbs, read as
-  // they are drawn; no state
+  // next-05a-where: where one is, as the screen says it (the chip at full size, a board's top bar): the view, the address as stops
+  // ({ name, here, way }: here is the last stop, way says a press on it goes somewhere), the state's words (null when there are
+  // none), and what one is on (a node's id: the page, a variant, a new page; null where there is none). Built in "next: where you are"
   function nxWhere() {
-    const view = CV.on ? 'board' : 'full';
-    const drawn = CV.on && CV.bar ? [...CV.bar.querySelectorAll('.crumbs > :not(.sep)')] : [];
-    const crumbs = drawn.map((x) => x.textContent.trim());
-    return { view, crumbs, state: null };
+    const m = nxWhereModel();
+    const crumbs = m.crumbs.map((c) => ({ name: c.name, here: !!c.here, way: !!c.way }));
+    return { view: m.view, crumbs, state: m.state || null, on: m.on || null };
   }
-  // owner: next-05b-out-and-in (from a page to its board, in place). Meanwhile: today's pvMount; true when the board is coming
-  function nxStepOut() {
-    if (CV.on || forwardedOut || S.off?.has('variants')) return false;
-    pvMount();
-    return true;
+  // next-05b-out-and-in: from a page to its board, in place (no load: the board is mounted in the same document and the address
+  // gains the board's word as a history entry). o.select: the frame to select there (a node's id); else the page's frame when a
+  // part was selected. True when the board is coming; false on a board already, while a move is under way, or where the boards
+  // are off. It does not wait: nxMoved() is the promise of the move under way. Built in "next: out and in"
+  function nxStepOut(o) {
+    return nxOut(o || {});
   }
-  // owner: next-05b-out-and-in (from a board into a page, in place). Meanwhile: today's link back, a load; true when there is one
-  function nxStepIn() {
-    const back = CV.on ? document.querySelector('.sl-cv-back') : null;
-    if (!back) return false;
-    back.click();
-    return true;
+  // next-05b-out-and-in: from a page's board into the page, in place (the board is taken down, the page is as it was, the part
+  // that was selected is selected again). id: the frame to step into (none: the page); a frame that is not the page's is the
+  // next piece's (the seam 'stepIn'). o.el: the control that was pressed, for the note that says why not. True when the step is
+  // taken; on a block's or the design system's board: today's link back, a load
+  function nxStepIn(id, o) {
+    return nxIn(id || null, o || {});
   }
-  // owner: next-05b-out-and-in (a board taken down in place). Meanwhile: today's link back, a load; true when there is one
+  // next-05b-out-and-in: a page's board taken down in place, at once: everything mounting added is removed and the page under
+  // it shows again. It moves neither the address nor the scroll (nxStepIn does). True when a board was taken down; on a block's
+  // or the design system's board: today's link back, a load
   function nxBoardLeave() {
-    return nxStepIn();
+    return nxBoardDown();
   }
   // owner: next-06b-board-cards (what is not saved yet). Meanwhile: the open page's changes that are on and in no saved version,
   // each as { id, threadId }; nothing for the site
@@ -8872,6 +9049,8 @@ ${FD_CSS}
   }
   // an own card closed by its cross: what it held goes with it
   function nxOwnDrop(t) {
+    /* (a question that waits in it: the words of its request go back to the ask with no card) */
+    nxQuestionBack(t.id);
     if (NX.q[t.id]) xrQuestionClose();
     for (const m of [NX.q, NX.held, NX.said, NX.told, NX.fail, NX.live]) delete m[t.id];
     t.entries = [];
@@ -9311,7 +9490,7 @@ ${FD_CSS}
     const undoB = undo ? `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || nxRedoable(t) ? 'Redo' : 'Undo'}</button>` : '';
     // the last piece of the head: a comment's card has the small "more" (Done with this, Delete); a card of the overlay's own has a cross
     const opened = NX.more === t.id;
-    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
+    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft || nxDoneOff(t) ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
     const more = t.own
       ? `<button type="button" class="nx-ic nx-card-x" data-nx="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>`
       : `<button type="button" class="nx-ic nx-more${opened ? ' on' : ''}" data-nx="more" aria-label="More" aria-haspopup="menu" aria-expanded="${opened}">${bdSvg('more')}</button>${menu}`;
@@ -9332,6 +9511,8 @@ ${FD_CSS}
     if (!t || isDock(t)) return false;
     NX.more = null;
     NX.confirm = null;
+    /* (the list by day gives way to the card that opens) */
+    NX.panel.day = false;
     if (t.own) {
       /* (a card of the overlay's own: no comment is open then, and no part is selected) */
       S.exp.clear();
@@ -9396,6 +9577,20 @@ ${FD_CSS}
     ckHide();
     reply(t, `Fix what the check found: ${f}`);
   }
+  // the cursor put on a button of a card, after a press that took the pressed button away (it would fall to the page)
+  function nxCursor(t, what) {
+    const b = cardNodes.get(t.id)?.el.querySelector(`[data-nx="${what}"]`);
+    if (b) b.focus({ preventScroll: true });
+    return !!b;
+  }
+  // the cursor put on an open card itself (after a row of the list by day opened it): Tab goes on to its buttons
+  function nxCursorCard(t) {
+    const c = cardNodes.get(t.id)?.el;
+    if (!c?.classList.contains('open')) return false;
+    c.tabIndex = -1;
+    c.focus({ preventScroll: true });
+    return true;
+  }
   // a button of a card, or of the report at a part
   function nxCardAct(t, what, b = null) {
     if (what !== 'more' && NX.more) NX.more = null;
@@ -9421,12 +9616,18 @@ ${FD_CSS}
     else if (what === 'delete') {
       NX.confirm = t.id;
       render();
+      /* (the pressed button went with the menu: the cursor is on Cancel) */
+      nxCursor(t, 'cancel');
     } else if (what === 'cancel') {
       NX.confirm = null;
       render();
+      /* (and back on "more", where Delete was reached from) */
+      nxCursor(t, 'more');
     } else if (what === 'yes') {
       NX.confirm = null;
       if (NX.cmp === t.id) nxCompareEnd();
+      /* (a question that waits in the card goes with it: the person said Delete) */
+      if (NX.q[t.id]) xrQuestionClose();
       track('card', { deleted: true });
       deleteThread(t);
     } else if (what === 'drop') nxOwnDrop(t);
@@ -9574,6 +9775,8 @@ ${FD_CSS}
       if (t.resolved) return;
       Q.day = false;
       nxOpen(t);
+      /* (the row is gone: the cursor is on the card it opened) */
+      nxCursorCard(t);
     };
     Q.days.onclick = dayRow;
     Q.days.onkeydown = (e) => {
@@ -9787,9 +9990,15 @@ ${FD_CSS}
     const taste = !real && !from && !anchor;
     if (taste && !NX.panel.open) {
       NX.taste = { q, pick };
+      /* (not seen yet: the mark memAsk set for this tab is taken off, so that the question comes again when the page is loaded
+         again before the panel was opened; nxTasteAsk sets it once the question is shown) */
+      nxTasteMark(q, false);
       return;
     }
     nxAskAsked(anchor);
+    /* (a question that waits in another card gives way to this one: the words of its request go back to the ask of its card) */
+    const gave = Object.keys(NX.q).filter((k) => k !== (real ? real.id : taste ? 'taste' : 'page'));
+    gave.forEach((k) => nxQuestionBack(k));
     xrQuestionClose();
     const t = real || nxOwn(taste ? 'taste' : 'page');
     const key = t.id;
@@ -9800,6 +10009,7 @@ ${FD_CSS}
     NX.q[key] = mine;
     delete NX.fail[key];
     XR.q = {
+      key,
       remove: () => {
         if (NX.q[key] === mine) delete NX.q[key];
         nxOwnTidy();
@@ -9842,7 +10052,63 @@ ${FD_CSS}
     track('ask', { skipped: Q.q.key });
     xrQuestionClose();
     if (!t.own && Q.refs.length && !(S.attach[t.id] || []).length) S.attach[t.id] = [...Q.refs];
+    /* (an ask that already holds other words keeps them: the request's words go after them, nxWordsKeep) */
+    nxWordsKeep(t, Q.words);
     nxAskPut(t, Q.words);
+  }
+  // A comment's first request is the one a question is asked for, so the comment is still a draft with nothing in it while its
+  // question waits: it is kept all the same (dropDrafts' seam), with the question and the request's words in its card, whatever
+  // folds the card, closes the panel or chooses another part; and while the answer just given is on its way (NX.held)
+  function nxDraftKept(t) {
+    return !!NX.q[t.id] || !!NX.held[t.id];
+  }
+  // The words of a request that was not sent on are kept where the person can send them again: in the ask of its card (the card's
+  // own field), or in the ask with no card when the card is gone or is the overlay's own; after what is typed there already, on
+  // a line of their own. Its files go back with them
+  function nxWordsKeep(t, words, refs = []) {
+    const A = NX.ask;
+    const text = String(words || '').trim();
+    const mine = !!t && !t.own && S.threads.includes(t);
+    const box = mine ? cardNodes.get(t.id)?.el.querySelector('.reply textarea') : null;
+    const to = box ? t.id : XB.id;
+    if (refs.length && !(S.attach[to] || []).length) S.attach[to] = [...refs];
+    if (!text) return;
+    const had = (box ? box.value : A.typed.bar).trim();
+    if (had.includes(text)) return;
+    const all = had ? `${had}\n${text}` : text;
+    if (box) {
+      box.value = all;
+      return;
+    }
+    A.typed.bar = all;
+    const x = A.el?._nx;
+    if (A.at !== 'bar' || !x || x.ta.readOnly || x.ta.value === all) return;
+    x.ta.value = all;
+    x.grow();
+    x.draw();
+  }
+  // a question closed with no answer and no Skip (another question took its place, its card was closed, its comment is gone): the
+  // words of its request are kept (nxWordsKeep). True when there was one
+  function nxQuestionBack(key) {
+    const Q = NX.q[key];
+    if (!Q) return false;
+    nxWordsKeep(S.threads.find((t) => t.id === key) || null, Q.words, Q.refs);
+    return true;
+  }
+  // at every draw: a question whose comment is gone from under it (deleted from elsewhere, the page's comments read again) is
+  // closed, so that nothing waits unseen and holds the taste question and the first-time card back; its words are in the ask with
+  // no card. (Not through xrQuestionClose: its remove() draws, and this runs inside a draw)
+  function nxQuestionGone() {
+    for (const key of Object.keys(NX.q)) {
+      if (key === 'page' || key === 'taste' || S.threads.some((t) => t.id === key)) continue;
+      nxQuestionBack(key);
+      delete NX.q[key];
+      delete NX.held[key];
+      if (XR.q?.key !== key) continue;
+      XR.q = null;
+      XR.qPick = null;
+      nxAskTick();
+    }
   }
   // words put in the ask of a card (its own field, which the panel's foot reads), or in the ask with no card, when it is empty;
   // the cursor goes there
@@ -9912,8 +10178,14 @@ ${FD_CSS}
   }
   // Done with this: the card leaves the list (thread/resolve, after what is live in another tool is kept, as today's Resolve); its
   // changes stay on the page and its part wears no number. The list by day keeps it, with "Bring back"
+  // "Done with this" is off while the card works or has requests waiting: what is on its way would land on a card nobody sees
+  function nxDoneOff(t) {
+    return !!S.working[t.id] || !!(NX.wait[t.id] || []).length;
+  }
   async function nxDone(t, on = true) {
     if (!t || t.own || t.draft) return false;
+    /* (nor in the moment between a waiting request taken off the list and its work begun: NX.drain) */
+    if (on && (nxDoneOff(t) || NX.drain.has(t.id))) return false;
     if (NX.cmp === t.id) nxCompareEnd();
     await keepLive(t.id);
     if (forwardedOut) return false;
@@ -9941,6 +10213,17 @@ ${FD_CSS}
     render();
     return true;
   }
+  // A request sent from the ask at a part whose card works (the panel closed meanwhile, the part chosen again) waits as well: the
+  // card takes it (nxAskHas), the panel opens since a request was sent, and the card is the open one, with the request over the ask
+  function nxAskWaits(text, refs = []) {
+    const t = nxAskHas(true);
+    if (!t) return false;
+    delete S.attach[t.id];
+    delete S.strip[t.id];
+    nxPanelOpen('sent');
+    nxOpen(t);
+    return nxWaitAdd(t, text, refs);
+  }
   // The first request that waits for a card is sent, once nothing is at work on the card; the next when that one ends. They stay
   // waiting while the card holds a failure or a question: the person settles that first
   function nxDrain(t) {
@@ -9951,6 +10234,8 @@ ${FD_CSS}
       return false;
     }
     if (S.working[t.id] || NX.drain.has(t.id) || nxBusy(t) || NX.q[t.id] || nxFailOf(t)) return false;
+    /* (a card that is done with, from elsewhere: its requests stay waiting until it is brought back) */
+    if (t.resolved) return false;
     const w = list.shift();
     if (!list.length) delete NX.wait[t.id];
     NX.drain.add(t.id);
@@ -10424,7 +10709,17 @@ ${FD_CSS}
   // render's part: today's column is emptied, the list, the panel and the marks are drawn, then what render does after its cards
   // (the handles, the reach's outline, the add-ons' marks), and last what the other pieces add to every draw (the seam "drawn")
   // the taste question joins the list (from the draw: the state only, the draw in hand shows it)
+  // the mark that says a taste question was asked in this tab (memAsk's own, sl:tq:<key>): off while the question is kept unseen
+  function nxTasteMark(q, on) {
+    try {
+      if (on) sessionStorage.setItem(`sl:tq:${q.key}`, '1');
+      else sessionStorage.removeItem(`sl:tq:${q.key}`);
+    } catch {
+      /* (no storage: the question is asked once for each page view, as today) */
+    }
+  }
   function nxTasteAsk({ q, pick }) {
+    nxTasteMark(q, true);
     const t = nxOwn('taste');
     const mine = { q, at: Date.now(), words: '', refs: [] };
     NX.q.taste = mine;
@@ -10461,6 +10756,8 @@ ${FD_CSS}
     if (NX.ownOpen && (!NX.own[NX.ownOpen] || (S.open && S.exp.has(S.open)))) NX.ownOpen = null;
     if (NX.more && !nxIsOpen(S.threads.find((t) => t.id === NX.more))) NX.more = null;
     if (NX.confirm && !nxIsOpen(S.threads.find((t) => t.id === NX.confirm))) NX.confirm = null;
+    // a question whose comment is gone is closed, its words in the ask with no card
+    nxQuestionGone();
     // the taste question, kept until the panel is open and no other question waits
     if (NX.taste && NX.panel.open && !XR.q) {
       const held = NX.taste;
@@ -10515,6 +10812,8 @@ ${FD_CSS}
       delete NX.fail[t.id];
       delete NX.held[t.id];
       delete NX.told[t.id];
+      /* (a question that still waits in the card: another request was sent in its place, as words typed that answer nothing) */
+      if (NX.q[t.id]) xrQuestionClose();
       clearTimeout(NX.live[t.id]?.timer);
       delete NX.live[t.id];
       NX.more = null;
@@ -10522,6 +10821,8 @@ ${FD_CSS}
       NX.work[t.id] = { steps: [], t0: Date.now() };
       /* (the docked conversation is never in the panel: its request does not open it; nor does a request that waited, sent now
          by itself: the person sent it earlier, and may have closed the panel since) */
+      /* (the list by day gives way to the card that works; not for a request that waited, sent by itself) */
+      if (!opts?.review && !opts?.waited && !isDock(t)) NX.panel.day = false;
       if (!opts?.review && !opts?.waited && !isDock(t)) nxPanelOpen('sent');
     });
     // reply, a question about to be asked for a comment's first request: the question is drawn in that comment's card, with the
@@ -10582,11 +10883,14 @@ ${FD_CSS}
         /* (a list of the ask closed by this same key, by the listener before this one: nothing more closes) */
         if (e.defaultPrevented) return;
         if (NX.panel.menu || NX.more || NX.confirm) {
+          const asked = NX.confirm ? S.threads.find((t) => t.id === NX.confirm) : null;
           NX.panel.menu = false;
           NX.more = null;
           NX.confirm = null;
           took();
           render();
+          /* (Delete's question closed under the cursor: the cursor is back on "more") */
+          if (asked && !root.activeElement) nxCursor(asked, 'more');
         } else if (NX.ownOpen && NX.panel.open && !XR.card) {
           took();
           nxFold(NX.own[NX.ownOpen]);
@@ -10635,6 +10939,666 @@ ${FD_CSS}
   }
 
   /* ---------- next: the toolbar ---------- */
+  // Step 3 (docs/NEXT.md, "the toolbar"). The toolbar says where one is, what a click does and how the page is shown. It holds no
+  // input, never acts on a thing and keeps its width. It is a second element, .nx-bar, beside today's toolbar (which stays in the
+  // tree, not drawn: its buttons are wired at the top level, and a phone draws with it); `bar` names it while the switch is on, so
+  // what measures or marks the toolbar follows. Its places, in order: the mark (its menu: what is left of today's menu, and the key
+  // to the toolbar), the board (B) | Point and Use, one switch of two (V) | As it is used (D), Width | Changes (C), Versions | the
+  // line of words, with at most one small button | Close (Esc). A place that cannot work here is drawn off and says why in its
+  // tooltip. The line says one thing at a time, the first that holds: a set-up state that stands (nxBarStand), what just happened
+  // (nxBarSay, 4 s), a way of clicking or showing that is on, what is changed. A menu, the references or a start card is docked
+  // over the ask when the ask stands above the toolbar (nxDockBox), 460 px wide as the ask is.
+  // The state: el the toolbar, items its places by name, words and btn the line's two pieces, stand the standing states by key (the
+  // first set shows), said the passing line and sayT its clock, line what is drawn (so that only a change draws), room the width
+  // the open panel takes, drag the mark's press while it is held, dragged when a drag ended (its click opens no menu), askSeen
+  // and askRO the ask above the toolbar and the observer of its size, dockSig the box things are docked on
+  NX.bar = { el: null, items: {}, words: null, btn: null, stand: new Map(), said: null, sayT: 0, line: null, room: -1, drag: null, dragged: 0, askSeen: null, askRO: null, dockSig: '' };
+  // the places' icons: today's where they exist (the arrow, the bars, the layers, the cross, the mark), drawn here for the board,
+  // the hand, the two screens and the list (1.6 px strokes on a 24 px grid, rounded ends)
+  const nxBarSvg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NX_BAR_I = {
+    board: nxBarSvg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'),
+    use: nxBarSvg('<path d="M8.2 12.6V5.4a1.5 1.5 0 0 1 3 0v5.2"/><path d="M11.2 10.2V3.9a1.5 1.5 0 0 1 3 0v6.3"/><path d="M14.2 10.4V5.2a1.5 1.5 0 0 1 3 0v6.2"/><path d="M17.2 11.4V8.2a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1.3a6 6 0 0 1-4.5-2l-3.6-4.1a1.55 1.55 0 0 1 2.3-2.1l2.1 2.1"/>'),
+    width: nxBarSvg('<path d="M15 9V6.6A1.6 1.6 0 0 0 13.4 5H4.1a1.6 1.6 0 0 0-1.6 1.6v6.8A1.6 1.6 0 0 0 4.1 15h7.4"/><path d="M5.5 19h6M8.5 15v4"/><rect x="14.5" y="9.5" width="7" height="11.5" rx="1.6"/>'),
+    changes: nxBarSvg('<path d="M9 7h11M9 12h11M9 17h11"/><path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="2.2"/>'),
+    ask: nxBarSvg('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>'),
+  };
+  // the Stardust mark in the colour of its place (white on the toolbar's tile, the ink in a card)
+  function nxMarkSvg(size) {
+    return MARK(size).replaceAll('#e8b95e', 'currentColor').replaceAll('#ffd98a', 'currentColor');
+  }
+  const nxBarBars = () => BARS.replace('fill="#ffd98a"', 'fill="currentColor"');
+  // the words of markup, as a toast or a tooltip writes them (tags out; what the markup had to escape read back as written)
+  function nxBarText(html) {
+    return String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  }
+  // The toolbar is filled, once (the element is in the markup from the start, empty: `bar` names it). Each place is a button with
+  // its name (data-n), its tooltip (data-tip, data-key: today's one white label, barTipOn) and its act; the line's slot has a
+  // fixed width, so the toolbar never changes width when the words do
+  function nxBarMount() {
+    const B = NX.bar;
+    const el = bar;
+    const place = (n, tip, key, label, icon, more = '') => `<button type="button" data-n="${n}" data-tip="${tip}"${key ? ` data-key="${key}"` : ''} aria-label="${label}"${more}>${icon}</button>`;
+    const rule = '<i class="nx-bar-rule" aria-hidden="true"></i>';
+    el.innerHTML = [
+      place('mark', 'Stardust', '', 'Stardust: dark mode, what it remembers, reset, close', nxMarkSvg(22), ' aria-expanded="false"'),
+      place('board', 'The board', 'B', 'The board: step out, the page with what was made from it', NX_BAR_I.board, ' aria-pressed="false"'),
+      rule,
+      '<span class="nx-bar-two" role="group" aria-label="What a click does">',
+      place('point', 'Point', 'V', 'Point: a click chooses a part of the page', I.cursor, ' aria-pressed="false"'),
+      place('use', 'Use', 'V', 'Use: a click does what it does for a visitor', NX_BAR_I.use, ' aria-pressed="false"'),
+      '</span>',
+      rule,
+      place('used', 'As it is used', 'D', 'As it is used: the page with what its visitors do', nxBarBars(), ' aria-pressed="false"'),
+      place('width', 'Width', '', 'Width: the page on a phone or a tablet', NX_BAR_I.width, ' aria-expanded="false"'),
+      rule,
+      place('changes', 'Changes', 'C', 'Changes: part by part', NX_BAR_I.changes, ' aria-pressed="false"'),
+      place('versions', 'Versions', '', 'Versions: points to go back to', I.layers, ' aria-expanded="false"'),
+      '<i class="nx-bar-rule nx-bar-rule-say" aria-hidden="true"></i>',
+      '<span class="nx-say"><span class="nx-say-w" role="status" aria-live="polite"></span><button type="button" class="nx-say-b" hidden></button></span>',
+      rule,
+      place('close', 'Close Stardust', 'Esc', 'Close Stardust', I.x),
+    ].join('');
+    B.el = el;
+    B.words = el.querySelector('.nx-say-w');
+    B.btn = el.querySelector('.nx-say-b');
+    for (const b of el.querySelectorAll('button[data-n]')) {
+      B.items[b.dataset.n] = b;
+      b.addEventListener('click', (e) => {
+        nxBarPress(b, e.detail === 0);
+        /* (pressed with the pointer, a place does not keep the focus: its ring would show at the next key, on a place the
+           person is no longer at. Pressed from the keyboard it keeps it) */
+        if (e.detail > 0) b.blur();
+      });
+      b.addEventListener('pointerenter', () => barTipOn(b, 350));
+      b.addEventListener('pointerleave', barTipOff);
+      b.addEventListener('pointerdown', barTipOff);
+      b.addEventListener('focus', () => {
+        if (b.matches(':focus-visible')) barTipOn(b, 0);
+      });
+      b.addEventListener('blur', barTipOff);
+    }
+    // words that are cut stand whole in the tooltip
+    B.words.addEventListener('pointerenter', () => {
+      const cut = B.words.scrollWidth > B.words.clientWidth + 1;
+      if (cut) B.words.dataset.tip = nxBarText(B.words.innerHTML);
+      else delete B.words.dataset.tip;
+      if (cut) barTipOn(B.words, 350);
+    });
+    B.words.addEventListener('pointerleave', barTipOff);
+    nxBarDrag(B.items.mark);
+    B.askRO = new ResizeObserver(() => nxDockTick());
+    nxBarSync();
+  }
+  // The mark is pressed (its menu), or dragged: a press that moves more than 4 px moves the toolbar, which stays where it was left
+  // (placeBar, sl:barpos, as today); a double press puts it back. In a wall's tile a press tucks the toolbar away, as today
+  function nxBarDrag(mark) {
+    const B = NX.bar;
+    mark.addEventListener('pointerdown', (e) => {
+      if (e.button || TILE) return;
+      const r = bar.getBoundingClientRect();
+      B.drag = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, on: false };
+      try {
+        mark.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+    mark.addEventListener('pointermove', (e) => {
+      const d = B.drag;
+      if (!d) return;
+      if (!d.on) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) return;
+        d.on = true;
+        closeMenu();
+        barTipOff();
+        bar.classList.add('drag');
+      }
+      const o = vp();
+      S.barPos = { fx: (e.clientX - o.x - d.dx + d.w / 2) / o.w, fy: (e.clientY - o.y - d.dy + d.h / 2) / o.h };
+      placeBar();
+    });
+    const end = () => {
+      const d = B.drag;
+      B.drag = null;
+      if (!d?.on) return;
+      bar.classList.remove('drag');
+      B.dragged = Date.now();
+      try {
+        if (S.barPos) localStorage.setItem('sl:barpos', JSON.stringify(S.barPos));
+      } catch {}
+      track('bar', { place: 'mark', moved: true });
+    };
+    mark.addEventListener('pointerup', end);
+    mark.addEventListener('pointercancel', end);
+    mark.addEventListener('dblclick', () => {
+      if (TILE) return;
+      closeMenu();
+      S.barPos = null;
+      try {
+        localStorage.removeItem('sl:barpos');
+      } catch {}
+      placeBar();
+    });
+  }
+  // a place by its name (the versions menu opens from it; a note stands beside it)
+  function nxBarItem(name) {
+    return NX.bar.items[name] || null;
+  }
+  // which place a start card points at: the read's card at "as it is used", the older redesign's at the mark
+  function nxBarFrom(card) {
+    const k = card?.querySelector('[data-kind]')?.dataset.kind;
+    if (k === 'optel') return nxBarItem('used');
+    if (k === 'stardust') return nxBarItem('mark');
+    return null;
+  }
+  // a place is pressed. One that is drawn off says why on the line (its tooltip says it too)
+  function nxBarPress(b, byKey) {
+    const B = NX.bar;
+    const n = b.dataset.n;
+    barTipOff();
+    if (n === 'mark' && Date.now() - B.dragged < 400) return;
+    if (b.getAttribute('aria-disabled') === 'true') {
+      if (b.dataset.why) nxBarSay(esc(b.dataset.why), 4000);
+      return;
+    }
+    track('bar', { place: n });
+    nxBarAct(n);
+    nxBarSync();
+    if (byKey) nxMenuFocus();
+  }
+  // The keyboard and the menus. The menu stands before the toolbar in the tree, so Tab from a place would never reach it: a menu
+  // opened from the keyboard takes the focus on its first row (the key card, which has no row, on itself). When it closes by
+  // Escape, or by a row pressed from the keyboard, the focus goes back to the place that opened it. Opened and closed with the
+  // pointer, the focus is left alone
+  function nxMenuFocus() {
+    const m = S.menu ? $('.menu') : null;
+    if (!m) return;
+    const first = m.querySelector('button:not([disabled]), input, [tabindex="-1"]');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function nxMenuBack(place) {
+    if (S.menu) {
+      nxMenuFocus();
+      return;
+    }
+    if (!place || !place.isConnected || !S.visible || root.activeElement) return;
+    place.focus({ preventScroll: true });
+  }
+  // What each place does. Point and Use set, they do not switch. A menu's place closes its own menu when it is open
+  function nxBarAct(name) {
+    const b = nxBarItem(name);
+    const mine = !!S.menu && !!b?.classList.contains('open');
+    if (name === 'mark') {
+      if (TILE) nxBarTuck();
+      else if (mine) closeMenu();
+      else nxMarkMenu();
+    } else if (name === 'board') nxBarBoard();
+    else if (name === 'point') setCm('select', true);
+    else if (name === 'use') setCm('select', false);
+    else if (name === 'used') nxBarUsed('toolbar');
+    else if (name === 'width') {
+      if (mine) closeMenu();
+      else nxBarWidth(b);
+    } else if (name === 'changes') nxPanelToggle();
+    else if (name === 'versions') {
+      if (mine) closeMenu();
+      else versionsMenu();
+    } else if (name === 'close') toggle();
+  }
+  // in a wall's tile: the toolbar tucked to its mark, and back (today's rule for the mark there)
+  function nxBarTuck() {
+    closeMenu();
+    const m = bar.classList.toggle('mini');
+    ui.classList.toggle('mini', m);
+  }
+  // The board. Out and in are next-05b-out-and-in's (nxB, when it is there); until then, and on a block's or the design system's
+  // board, today's ways: the link back from a board, the page's board from a page (the stub nxStepOut)
+  function nxBarBoard() {
+    if (typeof nxB === 'function' && !(CV.on && !CV.page)) {
+      nxB();
+      return;
+    }
+    if (CV.on) {
+      document.querySelector('.sl-cv-back')?.click();
+      return;
+    }
+    nxStepOut();
+  }
+  // "As it is used": what today's Usage data tool does, until the signals take it (next-07b-signals replaces this body)
+  function nxBarUsed(from) {
+    if (CV.on && !CV.page) return;
+    usageBtn(from);
+  }
+  // Width: next-03b-width's menu. (That menu, asked for while any menu is open, closes it and stops there: another place's menu
+  // is closed first, so that one press on Width opens Width's)
+  function nxBarWidth(b) {
+    if (typeof nxWidthMenu !== 'function') {
+      nxWidth(390);
+      return;
+    }
+    if (S.menu) closeMenu();
+    nxWidthMenu(b);
+  }
+  // The single keys (F22), as a part of the key handler's one seam. This part takes no key. While the switch is on today's table
+  // does what the places do: V is setCm('select', …) (the handler of today's Select), C is nxPanelToggle (the card's seam in
+  // today's Comments handler), B the way back from a board or the page's board, D the Usage data tool (nothing on a block's
+  // board). So each key is passed on: to the pieces that take one (out and in for B, the signals for D), else to the table. All
+  // this part does is bring the toolbar up to date once the key has been acted on
+  function nxKey(k) {
+    setTimeout(nxBarSync, 0);
+    return undefined;
+  }
+  if (NEXT) nxOn('slKeys', (k) => nxKey(k));
+  // why "as it is used" cannot work here ('' when it can): a block's or the design system's board has no view of it yet; the
+  // page collects no usage data, or that is still being looked for (what today's tool says of itself)
+  function nxBarUsedWhy() {
+    if (CV.page) return '';
+    if (CV.on) return 'This board has no view of its use yet';
+    const op = $('.op');
+    if (op.classList.contains('wait')) {
+      const said = (op.title || '').replace(/^Real Usage Data:\s*/, '');
+      return said ? said[0].toUpperCase() + said.slice(1) : 'This page collects no usage data';
+    }
+    if (op.classList.contains('hidden')) return 'This page has no usage data';
+    return '';
+  }
+  // why the board cannot be opened from here ('' when it can): the page's board is switched off on this server (today's menu
+  // leaves its row out there). On a board the place is the way back, whatever is switched off
+  function nxBarBoardWhy() {
+    if (CV.on) return '';
+    return S.off?.has('variants') ? 'The page\'s board is switched off here' : '';
+  }
+  function nxBarWidthWhy() {
+    if (typeof nxWidthWhyNot === 'function') return nxWidthWhyNot();
+    return CV.on ? 'On a board, a frame\'s own tool shows it on a phone' : '';
+  }
+  // whether the page was edited since the version it came from. The toolbar is brought up to date between draws too (a card
+  // coming to the toolbar, a menu closing), when the page's state may be half set: that must never stop it
+  function nxBarEdited() {
+    try {
+      return !!S.page && edited();
+    } catch {
+      return false;
+    }
+  }
+  // the version that shows, for the tooltip of Versions
+  function nxBarVersion() {
+    const v = curView();
+    const base = v?.kind === 'unsaved' ? S.views.find((x) => x.id === v.base && x.kind !== 'unsaved') : v;
+    const name = base ? base.name : 'Original';
+    return nxBarEdited() ? `${name}, edited` : name;
+  }
+  // After every draw (and after a press): what is lit, what is off, the room the open panel takes, then the line
+  function nxBarSync() {
+    const B = NX.bar;
+    if (!B.el) return;
+    const lit = (n, on) => {
+      const b = B.items[n];
+      if (b.classList.contains('on') !== !!on) b.classList.toggle('on', !!on);
+      const v = on ? 'true' : 'false';
+      if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v);
+    };
+    const off = (n, why) => {
+      const b = B.items[n];
+      const name = b.dataset.name || (b.dataset.name = b.dataset.tip);
+      const tip = why ? `${name} · ${why[0].toLowerCase()}${why.slice(1)}` : name;
+      if (b.dataset.tip !== tip) b.dataset.tip = tip;
+      if ((b.dataset.why || '') !== why) b.dataset.why = why;
+      const v = why ? 'true' : 'false';
+      if ((b.getAttribute('aria-disabled') || 'false') !== v) b.setAttribute('aria-disabled', v);
+    };
+    off('board', nxBarBoardWhy());
+    lit('board', CV.on);
+    lit('point', S.select);
+    lit('use', !S.select);
+    off('used', nxBarUsedWhy());
+    lit('used', (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')) || !!$('.startwrap [data-kind="optel"]'));
+    off('width', nxBarWidthWhy());
+    lit('width', !!NX.width?.w);
+    lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
+    const vs = B.items.versions;
+    const none = !!S.off?.has('versions');
+    if (vs.hidden !== none) vs.hidden = none;
+    const dirty = nxBarEdited();
+    if (vs.classList.contains('dirty') !== dirty) vs.classList.toggle('dirty', dirty);
+    const vt = `Versions · ${nxBarVersion()}`;
+    if (vs.dataset.tip !== vt) vs.dataset.tip = vt;
+    for (const n of ['mark', 'width', 'versions']) {
+      const b = B.items[n];
+      const v = S.menu && b.classList.contains('open') ? 'true' : 'false';
+      if (b.getAttribute('aria-expanded') !== v) b.setAttribute('aria-expanded', v);
+    }
+    const busy = Object.keys(S.working).length > 0;
+    if (B.items.mark.classList.contains('nx-busy') !== busy) B.items.mark.classList.toggle('nx-busy', busy);
+    // the room the open panel takes: the toolbar centres in what is left, and folds its line away where the places would not fit
+    // (read from the panel's own rules, not from its box: it slides in, and its box is on the way for a moment)
+    const ps = NX.panel?.open && S.visible && NX.panel.el?.isConnected ? getComputedStyle(NX.panel.el) : null;
+    const room = ps && ps.display !== 'none' ? Math.max(0, Math.round((parseFloat(ps.right) || 0) + (parseFloat(ps.width) || 0))) : 0;
+    const tight = ui.getBoundingClientRect().width / UZ - room < 740;
+    if (B.el.classList.contains('nx-tight') !== tight) B.el.classList.toggle('nx-tight', tight);
+    if (room !== B.room) {
+      B.room = room;
+      host.style.setProperty('--nx-room', `${room}px`);
+      requestAnimationFrame(() => {
+        if (S.barPos) placeBar();
+        redock();
+        nxAskPlace();
+      });
+    }
+    if (!S.visible && NX.width?.w) nxWidth(null);
+    nxWords();
+    requestAnimationFrame(nxDockTick);
+  }
+  if (NEXT) nxOn('drawn', () => {
+    nxBarSync();
+  });
+  // The parts that are changed: the cards the panel numbers (next-02b-card) that have a change on the page, and when the newest
+  // of those changes was made
+  function nxChanged() {
+    let n = 0;
+    let last = 0;
+    for (const t of S.threads) {
+      if (!nxNumber(t)) continue;
+      const on = t.entries.filter((e) => nxLit(e.proposal));
+      if (!on.length) continue;
+      n += 1;
+      for (const e of on) last = Math.max(last, Date.parse(e.at) || 0);
+    }
+    return { n, last };
+  }
+  // the day a change was made, as the line says it: nothing for today, "yesterday", a weekday within the week, else the date
+  function nxBarDay(at) {
+    if (!at) return '';
+    const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((day(new Date()) - day(new Date(at))) / 864e5);
+    if (days <= 0) return '';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return `on ${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })}`;
+    return `on ${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+  }
+  // a way of clicking or showing that is on, in words ('' when none: pointing at the page as wide as the window)
+  function nxBarMode() {
+    if (forwardedOut) return '';
+    if (S.save) return 'Keeping references · click a part · <kbd>Esc</kbd> ends';
+    const w = typeof nxWidthSays === 'function' ? nxWidthSays() : '';
+    if (w) return esc(w);
+    if (!S.select && !CV.on && !TILE) return 'Using the page · <kbd>V</kbd> to point at parts again';
+    return '';
+  }
+  // The line, one at a time, the first that holds: a standing state with its one button; what just happened; a way of clicking or
+  // showing that is on; what is changed; else nothing. Drawn only when it differs from what is there
+  function nxWords() {
+    const B = NX.bar;
+    if (!B.el) return;
+    let html = '';
+    let button = '';
+    let run = null;
+    let tip = '';
+    const st = B.stand.size ? B.stand.values().next().value : null;
+    if (st) {
+      html = st.html;
+      button = st.button;
+      run = st.run;
+      tip = st.tip;
+    } else if (B.said && Date.now() < B.said.until) html = B.said.html;
+    else html = nxBarMode();
+    if (!html) {
+      const c = nxChanged();
+      const day = nxBarDay(c.last);
+      if (c.n) html = `<b class="nx-fig">${c.n}</b> ${c.n === 1 ? 'part' : 'parts'} changed${day ? `, the last ${day}` : ''}`;
+    }
+    /* (behind the sign-in gate the toolbar cannot be used: it says nothing) */
+    if (forwardedOut) {
+      html = '';
+      button = '';
+      run = null;
+    }
+    const sig = `${html}\n${button}`;
+    B.btn.onclick = run ? () => {
+      track('bar', { place: 'line' });
+      run();
+    } : null;
+    if (sig === B.line) return;
+    const first = B.line === null;
+    B.line = sig;
+    B.words.innerHTML = html;
+    if (tip) B.words.title = tip;
+    else B.words.removeAttribute('title');
+    B.btn.textContent = button;
+    B.btn.hidden = !button;
+    if (first || nxCalm()) return;
+    B.words.classList.remove('nx-say-new');
+    void B.words.offsetWidth;
+    B.words.classList.add('nx-say-new');
+  }
+  // whether the line can be read now: Stardust shown, its toolbar drawn whole (not switched off, not tucked to its mark, its
+  // line not folded away), not behind the sign-in gate
+  function nxBarReads() {
+    const B = NX.bar;
+    return NEXT && !!B.el && S.visible && !forwardedOut && !S.barOff && !B.el.classList.contains('mini') && !B.el.classList.contains('nx-tight');
+  }
+  // who is signed in, for the menu's first row: signed (with the name and the address), out, checking and unknown (where the
+  // host carries the sign-in), none (no sign-in here: no row). The same state today's person button is written from
+  function nxPerson() {
+    if (!imsOn || (FORWARDED && forwardedPersonMissing && !imsSigned)) return { state: 'none', name: '', email: '' };
+    if (FORWARDED && forwardedOut) return { state: 'out', name: '', email: '' };
+    if (imsSigned) {
+      const name = imsProfile?.displayName || imsProfile?.email || 'you';
+      const email = imsProfile?.email || '';
+      return { state: 'signed', name, email: email !== name ? email : '' };
+    }
+    if (FORWARDED) return { state: forwardedProblemText ? 'unknown' : 'checking', name: '', email: '' };
+    return { state: 'out', name: '', email: '' };
+  }
+  // Behind the mark: what is left of today's menu, each row calling what today's row calls, with today's conditions and today's
+  // names (data-a). The person stands first; "What the toolbar says" stands where "Take the tour" stood. Not here any more: the
+  // older redesign's row, "New page" (the ask takes it), "The page's board" (the toolbar's second place), the tour
+  function nxMarkMenu() {
+    const dark = host.className !== 't-light';
+    const who = nxPerson();
+    const row = (a, name, sub, more = '') => `<button type="button" data-a="${a}">${name}${sub ? `<span class="sub">${sub}</span>` : ''}${more}</button>`;
+    const rows = [];
+    if (who.state === 'signed') {
+      rows.push(`<div class="vh"><span>Signed in as ${esc(who.name)}</span></div>`);
+      if (who.email) rows.push(`<div class="vh"><span class="sub">${esc(who.email)}</span></div>`);
+      if (!FORWARDED) rows.push(row('out', 'Sign out', ''));
+    } else if (who.state === 'out') rows.push(row('signin', esc(AUTH.label), ''));
+    else if (who.state === 'checking') rows.push('<div class="vh"><span>Checking who is signed in</span></div>');
+    else if (who.state === 'unknown') rows.push('<div class="vh"><span>Who is signed in could not be checked</span><button type="button" data-a="who">Try again</button></div>');
+    if (who.state !== 'none') rows.push('<hr>');
+    rows.push(row('theme', 'Dark mode', '', `<span class="tgl${dark ? ' on' : ''}"><i></i></span>`));
+    rows.push('<hr>');
+    rows.push(row('memory', 'What Stardust remembers', 'agreed for this site, and yours'));
+    rows.push(row('design', 'Design system', 'what Stardust follows on this site; add one'));
+    if (!((CV.on && !CV.page) || S.off?.has('variants'))) rows.push(row('improve', 'Improve this page', 'what could be better, from what its visitors do; or say what you want'));
+    if (!CV.on && sysProject()) rows.push(row('migrate', 'Migrate this page', 'to the redesign open: a draft, the site untouched'));
+    if (PV.explain) rows.push(row('why', 'Why this variant', 'its intent and the data behind it'));
+    if (BR && !S.off?.has('split')) {
+      rows.push('<hr>');
+      if (WF) rows.push(row('wall', 'Exit wall', 'back to this page alone'));
+      else {
+        rows.push(row('split', S.split ? 'Exit split view' : 'Split view', 'a page beside this one'));
+        rows.push(row('wall', 'Wall', 'this page among four more'));
+      }
+    }
+    rows.push('<hr>');
+    rows.push(row('key', 'What the toolbar says', 'its places, and the question each answers'));
+    rows.push(row('reset', 'Reset this page', 'my threads and views'));
+    rows.push('<hr>');
+    rows.push(row('close', 'Close', ''));
+    const act = {
+      out: () => imsSignOut(),
+      signin: () => imsSignIn(),
+      who: () => imsUi(),
+      theme: () => setTheme(dark ? 'light' : 'dark'),
+      memory: () => memOpen(),
+      design: () => dsOpen(),
+      improve: () => improveOpen('menu'),
+      migrate: () => migHere(),
+      why: () => pvWhy(PV.explain),
+      split: () => $('.spl').onclick(),
+      wall: () => (WF ? parent.postMessage({ __sl: 'wall-exit' }, '*') : wallOpen()),
+      key: () => nxKeyCard(),
+      reset: () => resetPage(),
+      close: () => toggle(),
+    };
+    const wire = (m) => {
+      for (const b of m.querySelectorAll('[data-a]')) {
+        b.onclick = (e) => {
+          const byKey = e.detail === 0;
+          closeMenu();
+          track('bar', { place: 'mark', row: b.dataset.a });
+          act[b.dataset.a]?.();
+          nxBarSync();
+          if (byKey) nxMenuBack(nxBarItem('mark'));
+        };
+      }
+    };
+    openMenu(rows.join(''), wire, nxBarItem('mark'));
+    nxBarSync();
+  }
+  // The key to the toolbar (state 53): five questions, each with the places that answer it, drawn as a menu over the toolbar
+  function nxKeyCard() {
+    const row = (icon, name, words, key) => `<li><span class="nx-key-ic" aria-hidden="true">${icon}</span><span><b>${name}</b> ${words}${key ? `\u00a0<kbd>${key}</kbd>` : ''}</span></li>`;
+    const group = (q, rows) => `<p class="nx-key-q">${q}</p><ul>${rows.join('')}</ul>`;
+    const html = [
+      '<div class="nx-key" role="group" aria-label="What the toolbar says" tabindex="-1">',
+      group('What do I want?', [row(NX_BAR_I.ask, 'Ask', 'anything, in your own words. One line: above the toolbar, or at the part, or in the panel', '⌘K')]),
+      group('Where am I?', [
+        row(nxMarkSvg(16), 'Stardust', 'dark mode, what it remembers, reset, close', ''),
+        row(NX_BAR_I.board, 'The board', 'step out: the page with what was made from it', 'B'),
+      ]),
+      group('What does a click do?', [
+        row(I.cursor, 'Point', 'it chooses a part of the page', 'V'),
+        row(NX_BAR_I.use, 'Use', 'it does what it does for a visitor: links, menus, the carousel', 'V'),
+      ]),
+      group('How is the page shown?', [
+        row(nxBarBars(), 'As it is used', 'with what visitors do drawn on it', 'D'),
+        row(NX_BAR_I.width, 'Width', 'on a phone or a tablet', ''),
+      ]),
+      group('What have I done, and kept?', [
+        row(NX_BAR_I.changes, 'Changes', 'part by part; ask here too', 'C'),
+        row(I.layers, 'Versions', 'points to go back to; save to the site', ''),
+      ]),
+      '</div>',
+    ].join('');
+    openMenu(html, () => {}, nxBarItem('mark'));
+    nxBarSync();
+  }
+  // Pointing is on when Stardust opens at full size: at the first open in a tab (across a reload the tab keeps the choice: resume).
+  // Not in Save mode, on a touch screen, in a wall's tile, with the toolbar switched off, or on a board
+  function nxPointAtStart() {
+    if (S.save || TOUCH() || TILE || S.barOff || onCanvas()) return;
+    setCm('select', true);
+  }
+  // Escape, when nothing nearer took it and before Stardust closes: the first-time card, else the width view (each has a listener
+  // of its own that comes first while it shows; this holds when one did not). True when one closed
+  function nxEsc() {
+    if (nxFirstAway(true, 'esc')) return true;
+    if (NX.width?.w) {
+      nxWidth(null);
+      return true;
+    }
+    return false;
+  }
+  // the sign-in gate: the first-time card and the width view are taken away, the panel closes (by its own function: “Changes”
+  // is not left lit on a toolbar that cannot be used), and what the line was saying ends
+  function nxShut() {
+    const B = NX.bar;
+    nxFirstAway(false, 'gate');
+    if (NX.width?.w) nxWidth(null);
+    nxPanelClose('gate');
+    clearTimeout(B.sayT);
+    B.said = null;
+    B.stand.clear();
+    nxWords();
+  }
+  // The box a menu, the references or a start card is docked on (dock's seam). It holds the ask when the ask stands above the
+  // toolbar, so they sit over the ask and the ask stays in sight; a menu and a card are as wide as the ask (460 px, more when
+  // they ask for more), the references as wide as the toolbar
+  function nxDockBox(el) {
+    const b = bar.getBoundingClientRect();
+    if (!b.width) return b;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected && A.el.parentNode === xl ? A.el.getBoundingClientRect() : null;
+    const over = a && a.width ? a : b;
+    const wide = !!el?.classList.contains('gal');
+    const w = wide ? b.width : Math.min(b.width, 460 * UZ);
+    return { left: b.left + (b.width - w) / 2, width: w, top: Math.min(over.top, b.top), bottom: Math.max(over.bottom, b.bottom) };
+  }
+  // what is docked follows the ask as it grows, comes and goes (the toolbar's own moves are redock's already)
+  function nxDockTick() {
+    const B = NX.bar;
+    if (!B.el) return;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected && A.el.parentNode === xl ? A.el : null;
+    if (a !== B.askSeen) {
+      B.askRO.disconnect();
+      if (a) B.askRO.observe(a);
+      B.askSeen = a;
+    }
+    if (!$('.menu') && !$('.galwrap > .gal') && !$('.startwrap > *')) {
+      B.dockSig = '';
+      return;
+    }
+    const b = nxDockBox(null);
+    const sig = [b.left, b.top, b.width, b.bottom].map((v) => Math.round(v)).join(',');
+    if (sig === B.dockSig) return;
+    B.dockSig = sig;
+    redock();
+  }
+  if (NEXT) {
+    nxBarMount();
+    // Escape closes a menu or the key card before anything else: before a part is let go and before Save mode ends (today's
+    // handler closes those first). A field of the menu keeps its own Escape (a version's name being typed); a list of the ask
+    // took the key before this
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !S.menu || !S.visible || forwardedOut || typing(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const from = bar.querySelector('button.open');
+      const had = root.activeElement;
+      const held = !!had && ($('.menuwrap').contains(had) || bar.contains(had));
+      closeMenu();
+      nxBarSync();
+      if (held) nxMenuBack(from);
+      track('key', { key: 'esc' });
+    }, true);
+    // a press on Stardust outside a menu and outside the toolbar closes the menu (a press on the page does already): the ask
+    // stays in sight under a menu now, and a press in it must not leave the menu over it
+    window.addEventListener('pointerdown', (e) => {
+      if (!S.menu) return;
+      const path = e.composedPath();
+      if (!path.includes(root) || path.includes($('.menuwrap')) || path.includes(bar)) return;
+      closeMenu();
+      nxBarSync();
+    }, true);
+    // a card coming to the toolbar or leaving it (the read's card lights "as it is used"), and a menu closing by itself
+    new MutationObserver(() => nxBarSync()).observe($('.startwrap'), { childList: true });
+    new MutationObserver(() => nxBarSync()).observe($('.menuwrap'), { childList: true });
+    // for tests: the places in order, the ones lit, the ones drawn off, the line's words and its button's label, the toolbar's
+    // own width, who is signed in. say, stand and standOff are the line's three functions; item(name) is a place's box
+    window.__slNext.bar = () => {
+      const B = NX.bar;
+      const all = [...B.el.querySelectorAll('button[data-n]')].filter((b) => !b.hidden);
+      const who = nxPerson();
+      return {
+        items: all.map((b) => b.dataset.n),
+        lit: all.filter((b) => b.classList.contains('on') || b.classList.contains('open')).map((b) => b.dataset.n),
+        off: all.filter((b) => b.getAttribute('aria-disabled') === 'true').map((b) => b.dataset.n),
+        words: nxBarText(B.words.innerHTML),
+        button: B.btn.hidden ? null : B.btn.textContent,
+        width: B.el.offsetWidth,
+        person: { state: who.state, name: who.name },
+        tips: Object.fromEntries(all.map((b) => [b.dataset.n, b.dataset.key ? `${b.dataset.tip} ${b.dataset.key}` : b.dataset.tip])),
+        busy: B.items.mark.classList.contains('nx-busy'),
+        folded: B.el.classList.contains('nx-tight'),
+        room: B.room,
+      };
+    };
+    window.__slNext.bar.say = (html, ms) => nxBarSay(html, ms);
+    window.__slNext.bar.stand = (key, o) => nxBarStand(key, o);
+    window.__slNext.bar.standOff = (key) => nxBarStandOff(key);
+  }
 
   /* ---------- next: width ---------- */
   // Step 3 (docs/NEXT.md, "The pieces": width). The page at a phone's or a tablet's width, at full size: a still of the page as it
@@ -11091,7 +12055,7 @@ ${FD_CSS}
       '<b class="nx-first-t" id="sl-nx-first-t">Stardust is on this page</b>',
       '<p id="sl-nx-first-p">It changes the page as you ask and keeps every change as a draft until you save it.</p>',
       '<ul>',
-      row(bdSvg('mark'), 'Say what you want', 'in your own words, above the toolbar'),
+      row(nxMarkSvg(16), 'Say what you want', 'in your own words, above the toolbar'),
       row(I.cursor, 'Or point at a part', 'and say it there, or move it by hand'),
       row(BARS.replace('fill="#ffd98a"', 'fill="currentColor"'), 'Or look first', 'at how the page is used'),
       '</ul>',
@@ -11837,10 +12801,18 @@ ${FD_CSS}
     const key = tnKey(tn);
     return live.slice(i + 1).some((x) => x.tuners.some((y) => tnKey(y) === key));
   }
-  // The sets of sliders a card shows: its live ones. None while the card shows its part as it was. A card is the twin of its part,
-  // so what has no row has no handle either
+  // A draft shown at full size is changed by asking (the piece "a draft at full size": its nxDraftOn, read only where that piece is
+  // in the file): no sliders, no handles, no words typed in place, no picture dropped. `say`: a person tried by hand, and the
+  // toolbar's line says why nothing happened
+  function nxHandOff(say) {
+    if (typeof nxDraftOn !== 'function' || !nxDraftOn()) return false;
+    if (say) nxBarSay('A draft is changed by asking.');
+    return true;
+  }
+  // The sets of sliders a card shows: its live ones. None while the card shows its part as it was, and none on a draft shown at
+  // full size. A card is the twin of its part, so what has no row has no handle either
   function nxTunerSets(t) {
-    if (!t || NX.cmp === t.id) return [];
+    if (!t || NX.cmp === t.id || nxHandOff(false)) return [];
     return nxTunerLive(t);
   }
   // the one set the handles on the page are for: the set of the row last pointed at in the card, else the last of the card's sets
@@ -12449,10 +13421,10 @@ ${FD_CSS}
     return !!t && t.entries.length > 0 && t.entries.every((e) => e.quick && !e.kept && !e.proposal && !e.keeping);
   }
   // The part the quick edit is offered on, for the ask at `at` (in a card: of the comment t); null where it is not offered: above
-  // the toolbar, on a touch screen, on a board, on the page itself, on a request about several parts, on a card that works, asks or
+  // the toolbar, on a touch screen, on a board, on a draft shown at full size, on the page itself, on a request about several parts, on a card that works, asks or
   // failed, and wherever the part has sliders already
   function nxQuickPart(at, t) {
-    if (!NEXT || forwardedOut || TOUCH() || CV.on) return null;
+    if (!NEXT || forwardedOut || TOUCH() || CV.on || nxHandOff(false)) return null;
     let el = null;
     if (at === 'part') {
       const has = NX.ask.has;
@@ -12541,6 +13513,8 @@ ${FD_CSS}
     const A = NX.ask;
     const at = A.at;
     let t = at === 'panel' ? A.el?._nx?.t || null : null;
+    /* (a draft shown at full size is changed by asking: 4d's guard, which says so on the toolbar's line) */
+    if (nxHandOff(true)) return null;
     if (!nxQuickPart(at, t)) return null;
     if (at === 'part') {
       const typed = XR.card?._nx?.ta.value || '';
@@ -12771,10 +13745,1956 @@ ${FD_CSS}
   /* ---------- next: more to tune ---------- */
 
   /* ---------- next: where you are ---------- */
+  // One address and one state, in sight in every view (step 5, the first piece): the address is Site > Page or Block > Draft, the
+  // state says in words what that is and what it holds. On a board both stand in the top bar (bdBar hands its crumbs and its count
+  // over: nxCrumbsHtml, nxCrumbsWire); at full size in a chip at the bottom left, on the toolbar's line (nxChip). One model gives
+  // the words to both and to the tests (nxWhereModel; nxWhere, among the stubs, is its public form, window.__slNext.where).
+  // Stepping out and in belongs to the next piece: a stop that is a way calls nxStepOut, nxStepIn or bdRoot and does nothing else.
+  // For the pieces after this one, three seams of the new interface's own (nxOn):
+  //   'where' (m): the model before it is drawn. A part changes it in place and returns nothing: m.view, m.crumbs (each
+  //     { name, here, way, go, href, key, title }), m.lead (the state's first words, drawn bold), m.rest (the words after), m.on
+  //   'where:switch' (m, at): the markup of a switch that stands after the state; at is 'bar' or 'chip'. The first part that
+  //     returns markup gives it
+  //   'where:wire' (el, m, at): the switch's slot, once its markup is in the document. A part wires it and returns nothing
+  // and nxWhereDraw(), after anything that changes the address or the state.
+  // NX.where: at is what a tab opened by its address shows in place of the live page (nxAt), gone what it could not show
+  // (nxGone), m the model as last drawn, el the chip, card the standing card, page the page's name as first read
+  const nxW = () => NX.where || (NX.where = { at: null, gone: null, m: null, el: null, card: null, html: '', key: '', page: '', asked: '', named: '' });
+  const nxS = (n) => (n === 1 ? '' : 's');
+  // the site's name, as today's top bar says it: the site's own name for itself, else the words of its address
+  function nxSiteName() {
+    const og = (document.querySelector('meta[property="og:site_name"]')?.content || '').trim().slice(0, 40);
+    if (og) return og;
+    const site = pvSiteName(location.hostname);
+    return site === location.hostname ? cvWords(site.split('.')[0]) : cvWords(site);
+  }
+  // the open page's name, as its board names it (pvMount): Home, else its first heading, else its path. Read before a draft is
+  // drawn over the document and kept, so that a draft's heading is never taken for the page's
+  function nxPageName() {
+    const W = nxW();
+    if (PV.name) return PV.name;
+    if ((W.at || /[?&]sl-(draft|np|mig)=/.test(location.search)) && W.page) return W.page;
+    const path = location.pathname.replace(/\.html$/, '').replace(/\/$/, '');
+    const name = /^\/?(index)?$/.test(path) ? 'Home' : (document.querySelector('main h1')?.textContent || '').trim().slice(0, 60) || location.pathname;
+    if (!W.at) W.page = name;
+    return name;
+  }
+  // the parts of the open page that are changed: a comment with a change that is on (a new page's thread and a run's are not parts)
+  function nxWhereChanges() {
+    let n = 0;
+    for (const t of S.threads || []) {
+      if (t.draft || isDock(t) || t.kind === 'issue' || t.newPage || t.variants) continue;
+      if ((t.entries || []).some((e) => e.proposal && P[e.proposal.id])) n += 1;
+    }
+    return n;
+  }
+  // a frame's state in one or two words, for the state of a board that starts on it
+  const NX_STATE_WORD = { live: 'Live page', draft: 'Draft', changed: 'Draft', made: 'Draft', drawn: 'Draft', saved: 'Saved', version: 'Saved', review: 'Needs review', approved: 'Approved', rejected: 'Rejected', making: 'Being made' };
+  // what a page's board holds under its root, each kind by its name, with ", n saved" after a kind
+  function nxWhereHolds(all) {
+    const out = [];
+    const kind = (list, one, many, saved) => {
+      if (!list.length) return;
+      const kept = list.filter(saved).length;
+      out.push(`${list.length} ${list.length === 1 ? one : many}${kept ? `, ${kept} saved` : ''}`);
+    };
+    const vs = all.filter((x) => x.kind === 'variant');
+    const pages = all.filter((x) => x.kind === 'newpage');
+    const making = all.length - vs.length - pages.length;
+    kind(vs.filter((x) => x.set?.output === 'changed-page'), 'changed page', 'changed pages', (x) => !!x.v?.url);
+    kind(vs.filter((x) => x.set?.output !== 'changed-page'), 'variant', 'variants', (x) => !!x.v?.url);
+    kind(pages, 'new page', 'new pages', (x) => !!x.np?.written);
+    if (making > 0) out.push(`${making} being made`);
+    return out;
+  }
+  // at full size: the live page; or what the tab's address draws over it (a draft, a new page's draft, a migrated page)
+  function nxWhereFull(m) {
+    const at = nxW().at;
+    const page = nxPageName();
+    m.crumbs.push({ name: nxSiteName() });
+    if (at?.kind === 'draft') {
+      m.crumbs.push({ name: page, way: true, go: 'out' });
+      m.crumbs.push({ name: at.name, here: true });
+      m.lead = at.saved ? 'Saved' : 'Draft';
+      m.on = at.node;
+      return;
+    }
+    if (at?.kind === 'newpage') {
+      m.crumbs.push({ name: at.name, here: true });
+      m.lead = at.saved ? 'Saved' : 'Draft';
+      m.rest.push('new page');
+      m.on = at.node;
+      return;
+    }
+    if (at?.kind === 'migrated') {
+      m.crumbs.push({ name: page });
+      m.crumbs.push({ name: at.name, here: true });
+      m.lead = 'Draft of the system';
+      if (at.approved) m.rest.push('approved');
+      return;
+    }
+    m.crumbs.push({ name: page, here: true });
+    m.lead = 'Live page';
+    const n = nxWhereChanges();
+    if (n) m.rest.push(`${n} change${nxS(n)}`);
+    m.on = pvRootId();
+  }
+  // a page's board: Site > the page, and a variant after it when the board starts on one. The page's name is the way in; an
+  // ancestor opens the board one level up (bdRoot); the site's name is not a way yet (step 9)
+  function nxWherePage(m) {
+    const root = BD.model[0];
+    const onPage = !root || root.kind === 'page';
+    m.crumbs.push({ name: nxSiteName() });
+    for (const p of BD.up || []) m.crumbs.push({ name: p.name, way: true, go: 'root', key: p.kind === 'variant' ? p.key : '', href: bdHref(p.id) });
+    const name = root?.name || PV.name || 'This page';
+    if (onPage) m.crumbs.push({ name, here: true, way: true, go: 'in', href: pvPageUrl(), title: 'Open at full size' });
+    else m.crumbs.push({ name, here: true });
+    m.lead = onPage ? 'Live page' : NX_STATE_WORD[root.state] || 'Draft';
+    const n = onPage ? nxWhereChanges() : 0;
+    if (n) m.rest.push(`${n} change${nxS(n)}`);
+    m.rest.push(...nxWhereHolds(BD.model.slice(1)));
+    m.on = root?.id || pvRootId();
+  }
+  // a block's board (until step 9): the page it was opened from, as today's way back (a load, or its tab closing), then the block.
+  // The state: the pages it is on where the site's map knows them, then what the board holds, each kind by its name
+  function nxWhereBlock(m) {
+    const W = nxW();
+    let from = null;
+    try {
+      from = JSON.parse(sessionStorage.getItem('sl:cv-from') || 'null');
+    } catch {}
+    let tab = false;
+    try {
+      tab = sessionStorage.getItem('sl:cv-tab') === '1';
+    } catch {}
+    const path = location.pathname;
+    const here = { path, title: CV_PAGES[path] || cvPageName(path.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/') };
+    const back = from?.path && !from.path.startsWith('/system/') ? from : here;
+    const title = tab && back === from ? `Back to ${back.title}: its tab (this one closes)` : `Back to ${back.title}`;
+    m.crumbs.push({ name: back.title, way: true, go: 'back', href: back.path, title });
+    if (!CV.b) {
+      const name = CV.fresh ? 'New block' : CV.id ? cvWords(CV.id) : CV.data ? 'Components' : 'Blocks';
+      const says = CV.fresh ? 'Not made yet' : CV.id ? 'Reading this page…' : CV.data ? `${Object.keys(CV.data.blocks).length} components` : '';
+      m.crumbs.push({ name, here: true });
+      if (says) m.rest.push(says);
+      return;
+    }
+    const root = BD.model[0];
+    const asm = (CV.asm || []).length && !BD.rootCls;
+    for (const p of BD.up || []) m.crumbs.push({ name: p.name, way: true, go: 'root', key: p.cls || '', href: bdHref(p.id) });
+    // (a direction's or a spun-off block's own board: the block it descends from is a stop, the way to that block's board)
+    const mb = CV.b.made ? cvMadeOf(CV.id)?.block : null;
+    const of = mb?.direction?.of || mb?.spun?.from;
+    if (of && !BD.up?.length) m.crumbs.push({ name: cvWords(of), way: true, go: 'board', href: bdBoardOf(of) });
+    m.crumbs.push({ name: asm ? `Assembled: ${[...CV.asm.map((a) => a.name), root?.name || CV.b.name].join(' · ')}` : root?.name || CV.b.name, here: true });
+    // (the pages it is on come with the navigator's list; the bar is drawn again when they arrive)
+    if (!CV.where && W.asked !== CV.id) {
+      W.asked = CV.id;
+      cvBlockItems().then(() => bdBar()).catch(() => {});
+    }
+    const pages = BD.rootCls ? 0 : (CV.where?.[CV.id] || []).length;
+    if (pages) m.lead = `Used on ${pages} page${nxS(pages)}`;
+    const all = BD.model.slice(1);
+    const done = all.filter((x) => !x.pending && x.state !== 'making');
+    const dirs = done.filter((x) => x.kind === 'direction').length;
+    const spun = done.filter((x) => x.kind === 'spun').length;
+    const vars = done.length - dirs - spun;
+    const making = all.length - done.length;
+    if (vars) m.rest.push(`${vars} variant${nxS(vars)}`);
+    if (dirs) m.rest.push(`${dirs} direction${nxS(dirs)}`);
+    if (spun) m.rest.push(`${spun} new block${nxS(spun)}`);
+    if (making) m.rest.push(`${making} being made`);
+    m.on = root?.id || null;
+  }
+  // the design system's board (until step 9): the page as today's way back, Redesign, the draft's name; the state in today's words
+  function nxWhereSystem(m) {
+    const path = location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/';
+    m.crumbs.push({ name: cvPageName(path), way: true, go: 'back', href: sysBack(), title: 'Back to the page' });
+    m.crumbs.push({ name: 'Redesign' });
+    m.crumbs.push({ name: RP.d?.name || 'A redesign', here: true });
+    if (!RP.d) {
+      m.rest.push('Reading the draft…');
+      return;
+    }
+    const types = BD.model.filter((x) => x.kind === 'ptype').length;
+    const blocks = BD.model.filter((x) => x.kind === 'sblock').length;
+    const look = (RP.coverage?.counts.findings || 0) + (RP.coverage?.counts.system || 0);
+    m.rest.push(`version ${RP.d.version}`, `${types} page type${nxS(types)}`, `${blocks} block${nxS(blocks)}`);
+    if (look) m.rest.push(`${look} to look at`);
+  }
+  // the model: where one is, with what the screen needs to draw each stop and take its way
+  function nxWhereModel() {
+    const m = { view: CV.on ? 'board' : 'full', crumbs: [], lead: '', rest: [], on: null, state: '' };
+    if (!CV.on) nxWhereFull(m);
+    else if (CV.system) nxWhereSystem(m);
+    else if (CV.page) nxWherePage(m);
+    else nxWhereBlock(m);
+    for (const fn of NXS.where || []) fn(m);
+    m.state = [m.lead, ...m.rest].filter(Boolean).join(' · ');
+    return m;
+  }
+  // the state: an outlined pill, its first words bold (what this is), then what it holds
+  function nxStateHtml(m) {
+    if (!m.state) return '';
+    const lead = m.lead ? `<b>${esc(m.lead)}</b>` : '';
+    const rest = esc(m.rest.filter(Boolean).join(' · '));
+    const after = rest ? `<span class="nx-rest">${lead ? ' · ' : ''}${rest}</span>` : '';
+    return `<span class="nx-state">${lead}${after}</span>`;
+  }
+  // a stop of the address in a board's top bar. Today's way back keeps its class on a block's and the design system's board
+  // (sl-cv-back: the key B and a tab that closes find it by that). On a page's board nothing rides on the class: the page's
+  // name steps in and an ancestor opens the board one level up, each by its own press, and B by the key's own part
+  function nxCrumbHtml(c) {
+    const name = esc(c.name);
+    const tip = c.title ? ` title="${esc(c.title)}"` : '';
+    if (c.go === 'in') return `<a class="nx-here" href="${esc(c.href)}" data-nx-way="in" aria-current="page"${tip}>${name}</a>`;
+    if (c.here) return `<b aria-current="page">${name}</b>`;
+    if (c.go === 'root') return `<a href="${esc(c.href)}" data-nx-way="root" data-nx-key="${esc(c.key || '')}"${tip}>${name}</a>`;
+    if (c.go === 'back') return `<a class="sl-cv-back" href="${esc(c.href)}"${tip}>${name}</a>`;
+    if (c.way && c.href) return `<a href="${esc(c.href)}"${tip}>${name}</a>`;
+    return `<span class="nx-stop">${name}</span>`;
+  }
+  // bdBar's first seam: the address and the state, in place of today's crumbs and count
+  function nxCrumbsHtml() {
+    const W = nxW();
+    const m = nxWhereModel();
+    W.m = m;
+    const sep = `<span class="sep" aria-hidden="true">${bdSvg('chev')}</span>`;
+    const sw = nxSeam('where:switch', m, 'bar');
+    const slot = sw ? `<span class="nx-where-slot">${sw}</span>` : '';
+    return `<nav class="crumbs" aria-label="Where you are">${m.crumbs.map(nxCrumbHtml).join(sep)}</nav>${nxStateHtml(m)}${slot}`;
+  }
+  // a press on a stop that is a way: an ancestor opens the board one level up, in place; the page's name steps in
+  function nxCrumbGo(a, e) {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.dataset.nxWay === 'root') {
+      e.preventDefault();
+      bdRoot(a.dataset.nxKey || null);
+      return;
+    }
+    // (the page's name: in, in place. A press made by code steps in as a person's does)
+    e.preventDefault();
+    e.stopPropagation();
+    nxStepIn(null, { el: a });
+  }
+  // the switch's slot handed to every part that wires it (an event, as 'where' is: a part's answer silences no other part)
+  function nxWhereWire(slot, m, at) {
+    for (const fn of NXS['where:wire'] || []) fn(slot, m, at);
+  }
+  // bdBar's second seam, once its markup is in the document
+  function nxCrumbsWire(bar) {
+    const W = nxW();
+    for (const a of bar.querySelectorAll('.crumbs [data-nx-way]')) a.onclick = (e) => nxCrumbGo(a, e);
+    const slot = bar.querySelector('.nx-where-slot');
+    if (slot) nxWhereWire(slot, W.m, 'bar');
+  }
+  // a stop of the address in the chip: the ancestor of a draft is the way out, to its page's board
+  function nxChipStop(c) {
+    const name = esc(c.name);
+    if (c.here) return `<b aria-current="page">${name}</b>`;
+    if (c.go === 'out') return `<button type="button" data-nx-way="out" title="Step out to the board">${name}</button>`;
+    return `<span>${name}</span>`;
+  }
+  // the chip at full size: the last two stops of the address, then the state. Not drawn on a board (the top bar says the same),
+  // on a phone, or before the page is known; while Stardust is closed its host is not shown at all
+  function nxChip() {
+    const W = nxW();
+    const show = !!S.page && S.visible && !CV.on && !PH() && !forwardedOut && !S.barOff && !TILE;
+    if (!show) {
+      if (W.el) W.el.hidden = true;
+      W.key = '';
+      return;
+    }
+    const m = nxWhereModel();
+    W.m = m;
+    if (!W.el) {
+      W.el = document.createElement('nav');
+      W.el.className = 'nx-where';
+      W.el.setAttribute('aria-label', 'Where you are');
+      ui.prepend(W.el);
+    }
+    const el = W.el;
+    const sep = `<span class="nx-where-sep" aria-hidden="true">${bdSvg('chev')}</span>`;
+    const sw = nxSeam('where:switch', m, 'chip');
+    const slot = sw ? `<span class="nx-where-slot">${sw}</span>` : '';
+    const html = `<span class="nx-where-adr">${m.crumbs.slice(-2).map(nxChipStop).join(sep)}</span>${nxStateHtml(m)}${slot}`;
+    if (W.html !== html) {
+      W.html = html;
+      W.key = '';
+      el.innerHTML = html;
+      const out = el.querySelector('[data-nx-way="out"]');
+      if (out) out.onclick = () => nxStepOut({ select: nxW().m?.on || null });
+      const at = el.querySelector('.nx-where-slot');
+      if (at) nxWhereWire(at, m, 'chip');
+    }
+    nxChipPlace();
+  }
+  // the chip's place: on the toolbar's line, with the toolbar's height and corners, as the toolbar has them now (the new toolbar
+  // when it is there, else today's). With the toolbar dragged away the chip keeps the corner, 14 px from both edges. Where it would
+  // run under the toolbar, and in a window under 720 px, it shows the state alone; where that does not fit, the state's first
+  // words alone (what this is); where nothing fits it gives way
+  function nxChipPlace() {
+    const W = nxW();
+    const el = W.el;
+    if (!el) return;
+    const tb = root.querySelector('.nx-bar') || bar;
+    const r = tb.getBoundingClientRect();
+    const key = [W.html, S.barPos ? 1 : 0, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), Math.round(vp().w), UZ].join('|');
+    if (W.key === key) return;
+    W.key = key;
+    const cs = r.width > 0 ? getComputedStyle(tb) : null;
+    const bottom = cs && !S.barPos ? parseFloat(cs.bottom) : NaN;
+    el.style.height = cs ? `${tb.offsetHeight}px` : '';
+    el.style.borderRadius = cs ? cs.borderTopLeftRadius : '';
+    el.style.bottom = Number.isFinite(bottom) ? `${bottom}px` : S.barPos ? '14px' : '';
+    el.hidden = false;
+    el.classList.toggle('nx-tight', vp().w < 720);
+    const under = () => {
+      const c = el.getBoundingClientRect();
+      return r.width > 0 && r.left < c.right + 12 && r.right > c.left - 12 && r.top < c.bottom && r.bottom > c.top;
+    };
+    el.classList.remove('nx-lead', 'nx-above');
+    el.style.maxWidth = '';
+    // (the room beside the toolbar: where there is about 220 px of it, the stops are cut to it, with "…", and nothing folds)
+    const room = r.left - 26;
+    if (under() && room >= 220 && !el.classList.contains('nx-tight')) el.style.maxWidth = `${room / UZ}px`;
+    if (under()) {
+      el.style.maxWidth = '';
+      el.classList.add('nx-tight');
+    }
+    if (under() && W.m?.lead) el.classList.add('nx-lead');
+    if (!under()) return;
+    // No room beside the toolbar (the toolbar with its line of words is wide: under about 1,000 px it leaves none): the chip
+    // stands above the toolbar's line, at the left, with the state alone; its first words alone where it would run under
+    // the ask or what is docked above the toolbar; where even that does not fit, or the toolbar was dragged, it gives way
+    const docked = () => {
+      const c = el.getBoundingClientRect();
+      return [...root.querySelectorAll('.nx-ask[data-at="bar"], .menu, .startwrap > *, .runwrap > *')].some((x) => {
+        const b = x.getBoundingClientRect();
+        return b.width > 0 && b.left < c.right + 12 && b.right > c.left - 12 && b.top < c.bottom && b.bottom > c.top;
+      });
+    };
+    if (S.barPos || !Number.isFinite(bottom) || !cs) {
+      el.hidden = true;
+      return;
+    }
+    el.classList.remove('nx-lead');
+    el.classList.add('nx-tight', 'nx-above');
+    el.style.height = '36px';
+    el.style.borderRadius = '11px';
+    el.style.bottom = `${bottom + tb.offsetHeight + 8}px`;
+    if ((under() || docked()) && W.m?.lead) el.classList.add('nx-lead');
+    if (under() || docked()) el.hidden = true;
+  }
+  // what a tab opened by its address shows in place of the live page, said by the chip's address and state (today: a toast):
+  // 'draft' ({ variant, set, slug }), 'newpage' ({ thread, path, title, written }), 'migrated' ({ path, name, approved })
+  function nxAt(kind, o = {}) {
+    const W = nxW();
+    const v = o.variant || {};
+    if (!W.page) nxPageName();
+    W.at = null;
+    if (kind === 'draft') W.at = { kind, name: v.name || v.title || v.slug || 'A draft', saved: !!v.url, node: v.path ? `variant:${v.path}` : null, set: o.set || null, slug: o.slug || v.slug || null };
+    if (kind === 'newpage') W.at = { kind, name: String(o.path || '').split('/').filter(Boolean).pop() || o.title || 'A new page', saved: !!o.written, node: o.thread ? `newpage:${o.thread}` : null, thread: o.thread || null };
+    if (kind === 'migrated') W.at = { kind, name: o.name || 'A redesign', approved: !!o.approved, node: null };
+    W.gone = null;
+    track('nx-where', { at: W.at ? kind : '' });
+    nxAtNamed();
+    nxWhereDraw();
+  }
+  // the name the person gave it on the board comes first, as on its frame there (what the site keeps of its boards: read from
+  // the board when one was up, else asked for once)
+  function nxAtNamed() {
+    const W = nxW();
+    const node = W.at?.node;
+    if (!node) return;
+    const put = (names) => {
+      const own = String(names?.[node] || '').trim();
+      if (!own || nxW().at?.node !== node || nxW().at.name === own) return false;
+      nxW().at.name = own;
+      return true;
+    };
+    if (BD.store?.names) {
+      put(BD.store.names);
+      return;
+    }
+    if (W.named === node) return;
+    W.named = node;
+    api('elements', {}).then((x) => {
+      if (put(x?.board?.names) && !forwardedOut) nxWhereDraw();
+    }).catch(() => {});
+  }
+  // a link to a draft or a new page that is not there any more (today: a toast): a card that stands in the view until its one
+  // button is pressed. kind is 'draft', 'newpage' or 'migrated'; anything else is taken as the card's words
+  function nxGone(kind) {
+    const W = nxW();
+    const says = { draft: 'This draft is not there any more.', newpage: 'This new page is not there any more.', migrated: 'This migrated page is not there any more.' };
+    W.gone = { kind: says[kind] ? kind : 'words', words: says[kind] || String(kind || says.draft) };
+    track('nx-where', { gone: W.gone.kind });
+    nxWhereDraw();
+  }
+  // its button: the address loses the word that named what is gone, the card goes, and the page's board is stepped out to
+  function nxGoneOut() {
+    nxGoneOff();
+    nxWhereDraw();
+    nxStepOut();
+  }
+  // what is gone is let go: its word leaves the address and the card will not stand again (the card's button, and any step out
+  // beside the card). True when there was something
+  function nxGoneOff() {
+    const W = nxW();
+    if (!W.gone) return false;
+    try {
+      const u = new URL(location.href);
+      for (const k of ['sl-draft', 'sl-df', 'sl-np', 'sl-mig']) u.searchParams.delete(k);
+      history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`);
+    } catch {}
+    W.gone = null;
+    return true;
+  }
+  function nxGoneDraw() {
+    const W = nxW();
+    const g = W.gone;
+    if (!g || CV.on || !S.page || forwardedOut) {
+      W.card?.remove();
+      W.card = null;
+      return;
+    }
+    if (W.card && W.card.dataset.words === g.words) return;
+    W.card?.remove();
+    W.card = document.createElement('div');
+    W.card.className = 'nx-gone';
+    W.card.setAttribute('role', 'status');
+    W.card.dataset.words = g.words;
+    W.card.innerHTML = `<p>${esc(g.words)}</p><button type="button">Step out to the board</button>`;
+    W.card.querySelector('button').onclick = nxGoneOut;
+    ui.append(W.card);
+  }
+  // the address and the state drawn again: the chip and the standing card at full size, the top bar on a board
+  function nxWhereDraw() {
+    nxChip();
+    nxGoneDraw();
+    if (CV.on) bdBar();
+  }
+  if (NEXT) nxOn('drawn', () => {
+    nxWhereDraw();
+  });
+  if (NEXT) window.__slNext.where = () => nxWhere();
+  // the chip follows the toolbar while it is dragged (a drag draws nothing by itself): placed in the frame after the toolbar's
+  // own handler has moved it
+  if (NEXT) {
+    // (the toolbar is dragged by its mark: the new toolbar's, where it is there; today's)
+    for (const el of [$('.nx-bar'), $('.bar .lg')]) {
+      if (!el) continue;
+      for (const k of ['pointermove', 'pointerup', 'dblclick']) el.addEventListener(k, () => requestAnimationFrame(nxChipPlace));
+    }
+  }
+  // the page's own name, read before anything is drawn over the document (this runs before the start does)
+  if (NEXT) nxPageName();
 
   /* ---------- next: out and in ---------- */
+  // A page's board entered and left in place (step 5, the second piece). Stepping out mounts the board in the same document, as
+  // B always did (pvMount, not changed), with the address gaining the board's word as a history entry; stepping in takes the
+  // board down again (nxBoardDown: everything canvasMount and pvStart added, row by row) and goes back over that entry. No document
+  // is loaded either way. What the spike of this step found decides the rest (docs/NEXT.md, "Step 5's spike"):
+  //   the page under a page's board stays in the document and drawn, only not seen (the class sl-nx-pg on <html>: opacity and
+  //     visibility, never display none), so what the site runs on it keeps running; with its parts still having their boxes,
+  //     what Stardust ties to a part is not drawn there (nxPartsOff; the attribute data-nx-pg on the host hides the pins' layer)
+  //     and the ask at a part goes home, its part and words kept, and comes back to the part after stepping in
+  //   a frame still loading gives its turn back (pvTurn keeps each turn's end on its frame)
+  //   the consent manager is hidden by a style and nothing is taken off the page for it: its nodes stay, and so do the
+  //     page's scroll locks (cvNoConsent keeps its observer, so that leaving can stop it)
+  //   the page's parts under the board are inert, so nothing of them takes the cursor or is read while they are not seen
+  //   the board's two style sheets leave the head, so nothing of the board is left in the document
+  //   stepping in waits for the mount to end (nxMounted), whoever started it
+  //   the motion is the board's own view (nxZoom): the page's frame at its real size at the window's corner equals the page
+  // The ways: B (its part on the key handler's seam), a press on the frame that wears the selection, Enter with a frame
+  // selected, the page's name in the top bar and the chip's ancestor (the piece before), Back and Forward (nxPop). A request
+  // made at full size that is made on the board asks first (nxHandTo, nxNewPage). For the pieces after this one, three seams
+  // of the new interface's own (nxOn):
+  //   'stepOut' (o): before stepping out; a part that takes it (a draft at full size puts the page back first) returns true or false
+  //   'stepIn' (n, o): a frame that is not the page's (n: its node); a part that takes it returns true or false
+  //   'pop' (q): Back or Forward, before this piece reads the address (q: its query); a part that took the step returns true
+  // NX.where gains: back the page's scroll and selected part while on the board ({ x, y, sel }), pushed this document pushed
+  // the board's history entry, moving a move is under way, wait its promise, left what the board had when it was taken down
+  const nxO = () => {
+    const W = nxW();
+    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null, hold: null, inert: null, had: null, restoration: null, outQ: null });
+    return W;
+  };
+  // the page's parts are in the document and not seen (a page's board is up): nothing tied to a part is drawn
+  const nxPartsOff = () => NEXT && CV.on && !!CV.page;
+  // the move under way, as a promise (resolved at once when there is none)
+  const nxMoved = () => nxO().wait || Promise.resolve();
+  // the mount of a page's board has ended (pvStart went through): leaving before that lets the rest of the mount run on a page
+  const nxMounted = () => CV.on && !!CV.page && !!CV.stage && PV.on && !!PV.dataP;
+  function nxWhenMounted() {
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const look = () => {
+        if (nxMounted() || !CV.on || Date.now() - t0 > 8000) {
+          ok(nxMounted());
+          return;
+        }
+        setTimeout(look, 40);
+      };
+      look();
+    });
+  }
+  // the part the ask is at, kept while the board is up: the part, where in it the click was, the words, what was attached,
+  // whether the cursor was in the ask. The ask goes home (xrDismiss), so nothing floats over the board
+  function nxPartKeep() {
+    const el = XR.card?._nx ? XR.level?.el : null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const c = XR.click || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const cl = (k) => Math.max(0, Math.min(1, k));
+    const keep = {
+      el,
+      fx: r.width ? cl((c.x - r.left) / r.width) : 0.5,
+      fy: r.height ? cl((c.y - r.top) / r.height) : 0.5,
+      words: XR.card._nx.ta.value,
+      refs: [...(S.attach[XC.id] || [])],
+      cursor: !!root.activeElement && XR.card.contains(root.activeElement),
+    };
+    xrDismiss();
+    delete S.attach[XC.id];
+    return keep;
+  }
+  // back at full size: the ask at that part again, with its words and what was attached (a part that left the page meanwhile,
+  // or Select switched off, and it stays let go)
+  function nxPartBack(k) {
+    if (!k?.el?.isConnected || !xrOn() || XR.card) return false;
+    const r = k.el.getBoundingClientRect();
+    if (!r.width && !r.height) return false;
+    xrPin(k.el, r.left + k.fx * r.width, r.top + k.fy * r.height);
+    const x = XR.card?._nx;
+    if (!x) return false;
+    if (k.refs.length) S.attach[XC.id] = [...k.refs];
+    if (k.words) {
+      x.ta.value = k.words;
+      x.ta.dispatchEvent(new Event('input'));
+    }
+    x.draw();
+    // (the ask at a part takes the cursor when it comes; it had none when the person stepped out by a key)
+    if (!k.cursor) setTimeout(() => {
+      if (XR.card?._nx === x) x.ta.blur();
+    }, 0);
+    return true;
+  }
+  // the comment whose card is open is a part's (not the page's own, not a run's)
+  function nxOpenPart() {
+    const t = S.open && S.exp.has(S.open) ? S.threads.find((x) => x.id === S.open) : null;
+    if (!t || isDock(t) || t.variants || t.newPage) return false;
+    let el = null;
+    try {
+      el = targetOf(t);
+    } catch {}
+    return !!el && el !== document.body && el !== document.documentElement && el.localName !== 'main';
+  }
+  // A page's board is coming, whoever mounts it (B, the menu's row, the address at the start, nxOut): this runs inside
+  // canvasMount, in the same turn that puts the class sl-cv on the page and before anything is drawn, through the one seam of
+  // pvPanels, which only a page's board calls. The softer hiding is on from the first frame; the page's scroll and the part
+  // the ask is at are kept, if nxOut did not keep them already
+  function nxComing() {
+    const W = nxO();
+    document.documentElement.classList.add('sl-nx-pg');
+    host.setAttribute('data-nx-pg', '');
+    if (!W.moving || !W.back) W.back = { x: scrollX, y: scrollY, sel: nxPartKeep() };
+    // what of the page had the cursor, and how the site has the browser restore its scroll: both are put back on leaving
+    const had = document.activeElement;
+    W.had = had && had !== document.body && had !== document.documentElement && had !== host ? had : null;
+    try {
+      W.restoration = history.scrollRestoration;
+    } catch {}
+    // (a part the site itself keeps visible would stay in the Tab order and in the readers' tree under the board: the
+    // page's parts take no cursor and are not read while they are not seen)
+    for (const el of W.inert || []) el.inert = false;
+    W.inert = [];
+    for (const el of [...(document.querySelector('main')?.children || []), ...document.querySelectorAll('body > header, body > footer')]) {
+      if (el.inert || el.classList.contains('sl-cv-stage')) continue;
+      el.inert = true;
+      W.inert.push(el);
+    }
+    // a request the address or the page before hands to this board starts a moment after the mount (pvStart's two timers):
+    // stepping in waits for it, so that it never starts on a page
+    let handed = false;
+    try {
+      handed = !!(new URLSearchParams(location.search).get('sl-ask') || '').trim() || !!sessionStorage.getItem('sl:np-pending');
+    } catch {}
+    if (handed) nxHold(nxWhenMounted().then(() => new Promise((ok) => {
+      setTimeout(ok, 1600);
+    })));
+  }
+  // something is about to start on this board (a request handed to it, one asked with "Step out and make it"): until p ends
+  // a step in waits (nxIn, nxPop), so the request is never dropped and never starts on a page
+  function nxHold(p) {
+    const W = nxO();
+    const mine = Promise.resolve(p).catch(() => {}).then(() => {
+      if (W.hold === mine) W.hold = null;
+    });
+    W.hold = mine;
+    return mine;
+  }
+  if (NEXT) nxOn('pvPanels', () => {
+    nxComing();
+    return undefined;
+  });
+  // the address with the board's word, as a history entry of its own (pvMount then finds the word there and writes nothing)
+  function nxPush() {
+    const W = nxO();
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.has('sl-variants')) return;
+      u.searchParams.set('sl-variants', '');
+      history.pushState({ slNx: 'board' }, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`);
+      W.pushed = true;
+    } catch {}
+  }
+  // the stub's body (nxStepOut): the guards, then the move, which is not waited for
+  function nxOut(o) {
+    if (!NEXT || forwardedOut) return false;
+    const taken = nxSeam('stepOut', o);
+    if (taken !== undefined) return !!taken;
+    if (CV.on || S.off?.has('variants') || !document.querySelector('main')) return false;
+    const W = nxO();
+    if (W.moving) return false;
+    nxOutRun(o);
+    return true;
+  }
+  async function nxOutRun(o) {
+    const W = nxO();
+    let done = null;
+    W.moving = true;
+    W.wait = new Promise((ok) => {
+      done = ok;
+    });
+    const calm = !!o.calm || nxCalm();
+    try {
+      const part = !!(XR.card?._nx && XR.level?.el) || nxOpenPart();
+      W.back = { x: scrollX, y: scrollY, sel: nxPartKeep() };
+      nxGoneOff();
+      if (o.push !== false) nxPush();
+      // (before the mount: the page is at no moment hidden with display none)
+      document.documentElement.classList.add('sl-nx-pg');
+      if (!calm) {
+        nxCoverOn();
+        document.documentElement.classList.add('sl-nx-zoom');
+      }
+      await pvMount();
+      if (!nxMounted()) {
+        nxOutFailed();
+        return false;
+      }
+      const sel = o.select && bdNode(o.select) ? o.select : part && bdNode(pvRootId()) ? pvRootId() : null;
+      if (sel) bdSelect(sel);
+      track('nx-where', { out: true, part, pushed: W.pushed, calm });
+      if (!calm) await nxZoomOut();
+      return true;
+    } catch (e) {
+      console.warn('[stardust live] stepping out', e);
+      return false;
+    } finally {
+      nxZoomEnd();
+      W.moving = false;
+      W.wait = null;
+      done();
+    }
+  }
+  // the board did not come (the sign-in ended meanwhile): what stepping out put on the page is taken off again
+  function nxOutFailed() {
+    const W = nxO();
+    if (CV.on) return;
+    document.documentElement.classList.remove('sl-nx-pg');
+    host.removeAttribute('data-nx-pg');
+    const b = W.back;
+    W.back = null;
+    if (b?.sel) nxPartBack(b.sel);
+  }
+  // the control a note about stepping in stands beside, when the press came from a key: the page's name in the top bar
+  const nxInEl = () => document.querySelector('.sl-cv-bar .crumbs .nx-here') || CV.bar;
+  // the stub's body (nxStepIn)
+  function nxIn(id, o) {
+    if (!NEXT || !CV.on) return false;
+    if (!CV.page) return nxBoardDown();
+    const W = nxO();
+    // (a request about to start on this board: the step is taken up again once it has started, and then says why not)
+    if (W.hold) {
+      W.hold.then(() => {
+        if (CV.on && CV.page && !nxO().moving) nxIn(id, o);
+      });
+      return true;
+    }
+    const n = id ? bdNode(id) : null;
+    if (n && n.kind !== 'page') {
+      const taken = nxSeam('stepIn', n, o);
+      return taken === undefined ? false : !!taken;
+    }
+    if (W.moving || !nxMounted()) return false;
+    // (while a draft is being made its story is the board's: no step in until it ends or is stopped)
+    if (PV.running || PV.checking) {
+      nxNote(o.el || nxInEl(), 'A draft is being made. Stop it, or wait.');
+      return false;
+    }
+    nxInRun(o);
+    return true;
+  }
+  async function nxInRun(o) {
+    const W = nxO();
+    let done = null;
+    W.moving = true;
+    W.wait = new Promise((ok) => {
+      done = ok;
+    });
+    const calm = !!o.calm || nxCalm();
+    try {
+      if (!calm) await nxZoomIn();
+      // (the frame is the page now, pixel for pixel but for what the page fixes to the window: the board goes from under it
+      // and the page is put where it was, in this same turn, so nothing is drawn in between)
+      const b = W.back;
+      nxBoardDown();
+      W.back = null;
+      scrollTo(b?.x || 0, b?.y || 0);
+      await nxAddressIn(o);
+      if (b && (scrollX !== b.x || scrollY !== b.y)) scrollTo(b.x, b.y);
+      if (b?.sel) nxPartBack(b.sel);
+      // (what of the page had the cursor before the board has it again, unless the ask at a part took it)
+      const had = W.had;
+      W.had = null;
+      if (had?.isConnected && !root.activeElement && (document.activeElement === document.body || !document.activeElement)) had.focus({ preventScroll: true });
+      track('nx-where', { in: true, calm, by: o.history === false ? 'history' : 'move' });
+      return true;
+    } catch (e) {
+      console.warn('[stardust live] stepping in', e);
+      return false;
+    } finally {
+      nxZoomEnd();
+      W.moving = false;
+      W.wait = null;
+      done();
+      nxWhereDraw();
+    }
+  }
+  // The address after stepping in. Back or Forward moved it already (o.history false). Where this document pushed the board's
+  // entry and that entry is the one in hand, it goes back over it, and waits for the step to arrive; else (a board opened by
+  // its address, or re-rooted since: nothing to go back over) the entry in hand loses the board's words
+  function nxAddressIn(o) {
+    const W = nxO();
+    if (o.history === false) {
+      W.pushed = false;
+      return Promise.resolve();
+    }
+    if (W.pushed && history.state?.slNx === 'board') {
+      W.pushed = false;
+      return new Promise((ok) => {
+        const end = () => {
+          clearTimeout(t);
+          W.popped = null;
+          ok();
+        };
+        const t = setTimeout(end, 600);
+        W.popped = end;
+        history.back();
+      });
+    }
+    W.pushed = false;
+    try {
+      const u = new URL(location.href);
+      u.searchParams.delete('sl-variants');
+      u.searchParams.delete('sl-root');
+      const mine = history.state && (history.state.slNx || history.state.slPg);
+      history.replaceState(mine ? null : history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`);
+    } catch {}
+    return Promise.resolve();
+  }
+  // The stub's body (nxBoardLeave): what mounting a page's board added, taken off again, in the order that left three real
+  // pages as they were: a drawing under way stops (CV.gen), the turns of frames still loading are given back, the stage, the
+  // bars and every tool the board put in the body go, the board's model is emptied, the classes and attributes, the consent
+  // manager's style, observer and locks, the board's two sheets, the resize listener, the board's and the page board's state;
+  // then one draw, which brings the chip back. The address and the scroll are nxInRun's
+  function nxBoardDown() {
+    if (!NEXT || !CV.on) return false;
+    if (!CV.page) {
+      const back = document.querySelector('.sl-cv-back');
+      if (!back) return false;
+      back.click();
+      return true;
+    }
+    // (a board still mounting is not left: the rest of its mount would put a stage on the page)
+    if (!nxMounted()) return false;
+    const W = nxO();
+    W.zoom = null;
+    W.hold = null;
+    W.left = { sel: BD.sel, root: BD.rootPage || null };
+    CV.gen += 1;
+    bdCompareClose();
+    bdMenuClose();
+    // (a frame that is loading holds one of the two turns until it has loaded, or for 12 s: removed with the stage it never
+    // loads, and the next board would wait. The count is never set by hand: the old timers would take it under zero)
+    pvTurns.waiting.length = 0;
+    for (const fr of CV.stage?.querySelectorAll('iframe') || []) fr._slTurnEnd?.();
+    if (CV.stage) CV.stage.style.top = '';
+    CV.stage?.remove();
+    CV.bar?.remove();
+    CV.nav?.remove();
+    CV.props?.remove();
+    for (const el of [...document.body.children]) {
+      if (el.hasAttribute('data-sl-chrome')) el.remove();
+    }
+    bdReset();
+    BD.tools = null;
+    BD.rootPage = null;
+    BD.rootCls = null;
+    document.documentElement.classList.remove('sl-cv', 'sl-nx-pg', 'sl-nx-zoom', 'sl-nx-zoom-in');
+    document.body.classList.remove('sl-cv');
+    // (a body that had no class is left with none, not with an empty one)
+    if (document.body.getAttribute('class') === '') document.body.removeAttribute('class');
+    for (const el of W.inert || []) el.inert = false;
+    W.inert = null;
+    host.removeAttribute('data-cv');
+    host.removeAttribute('data-props');
+    host.removeAttribute('data-nx-pg');
+    // the consent manager: its style and observer go. Nothing was taken off the page for it (with the switch on the sweep
+    // leaves the page's scroll locks alone: one put back here could be one the page has since taken off itself)
+    document.getElementById('sl-cv-nocmp')?.remove();
+    cvNoConsent.mo?.disconnect();
+    cvNoConsent.mo = null;
+    // (canvasMount puts both sheets back when they are missing; left in the head, the second one's properties would be read
+    // as the page's own)
+    document.getElementById('sl-nx-css')?.remove();
+    document.getElementById('sl-cv-css')?.remove();
+    removeEventListener('resize', bdResized);
+    CV.on = false;
+    CV.page = false;
+    CV.id = '';
+    CV.system = null;
+    CV.stage = null;
+    CV.bar = null;
+    CV.nav = null;
+    CV.props = null;
+    CV.shown = null;
+    CV.frames.clear();
+    PV.on = false;
+    PV.root = null;
+    PV.els = new Map();
+    PV.dataEl = null;
+    PV.knowEl = null;
+    PV.dataP = null;
+    PV.friction = null;
+    PV.shownRun = null;
+    PV.say = null;
+    try {
+      history.scrollRestoration = W.restoration || 'auto';
+    } catch {}
+    W.restoration = null;
+    render();
+    return true;
+  }
+  // Back and Forward (the history listener's first statement). The step back this piece asked for itself; a later piece's
+  // view; then: the address names the board and the view is the page: out, with no motion and no new entry. It does not and a
+  // page's board is up: in, with no motion. On a page's board with the board's word: only the board's start changed (bdRoot's
+  // entries), in place; it is always taken there, so that the listener written for a block's board never draws its list on a
+  // page's board. True when it took the step
+  function nxPop() {
+    const W = nxO();
+    if (W.popped) {
+      W.popped();
+      return true;
+    }
+    const q = new URLSearchParams(location.search);
+    const taken = nxSeam('pop', q);
+    if (taken !== undefined) return !!taken;
+    const board = q.has('sl-variants');
+    if (!CV.on && !board) return false;
+    if (CV.on && !CV.page) return false;
+    if (forwardedOut) return false;
+    // (a step of the browser's during a move: taken once the move has ended, read again from the address as it is then)
+    if (W.moving) {
+      nxMoved().then(() => nxPop());
+      return true;
+    }
+    if (!CV.on) {
+      if (!S.visible || S.off?.has('variants') || !document.querySelector('main')) return false;
+      W.pushed = history.state?.slNx === 'board';
+      nxOutRun({ push: false, calm: true });
+      return true;
+    }
+    if (!board) {
+      // (a draft is being made: the board stays, and so does its address)
+      if (PV.running || PV.checking) {
+        history.forward();
+        nxNote(nxInEl(), 'A draft is being made. Stop it, or wait.');
+        return true;
+      }
+      nxWhenMounted().then(async (ok) => {
+        // (a request about to start on this board starts first; the step back is then undone, as while a draft is made)
+        if (nxO().hold) await nxO().hold;
+        if (!ok || nxO().moving || !nxMounted() || new URLSearchParams(location.search).has('sl-variants')) return;
+        if (PV.running || PV.checking) {
+          history.forward();
+          nxNote(nxInEl(), 'A draft is being made. Stop it, or wait.');
+          return;
+        }
+        nxInRun({ history: false, calm: true });
+      });
+      return true;
+    }
+    const r0 = q.get('sl-root') || '';
+    const start = /^\/[a-z0-9/._-]{1,200}$/i.test(r0) && /\/variants\//.test(r0) ? r0 : null;
+    if (start !== (BD.rootPage || null) && nxMounted()) {
+      BD.rootPage = start;
+      BD.touched = false;
+      BD.free = new Set();
+      bdSelect(null);
+      cvShow();
+    }
+    return true;
+  }
+  // B: out at full size, in on a page's board (until the site exists, step 9: then B steps out from a page's board too). On a
+  // block's or the design system's board the key keeps today's way back
+  function nxB() {
+    if (CV.on) return nxIn(null, {});
+    return nxOut({});
+  }
+  if (NEXT) nxOn('slKeys', (k) => {
+    if (k !== 'b') return undefined;
+    if (CV.on && !CV.page) return undefined;
+    nxB();
+    return true;
+  });
+  // Enter with a frame selected steps in (the key handler's rule for a single key: Stardust open, no field, no modifier, no
+  // menu; a button or a link that has the focus keeps its own Enter)
+  if (NEXT) window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || !CV.on || !CV.page || !BD.sel || !slKeyFree(e)) return;
+    if (e.composedPath().some((x) => x?.matches?.('button, a, summary, [role="button"]'))) return;
+    if (!nxIn(BD.sel, { el: bdEl(BD.sel) })) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+  // A press on the frame that already wears the selection, let go where it was pressed, steps in. The board's own pointer is
+  // not changed: it selects and drags as today, on the rule it has (the frame's card, or its name alone while Select or
+  // Comments is on). These two listen before it, so the selection read here is the one before the press
+  if (NEXT) document.addEventListener('pointerdown', (e) => {
+    const W = nxO();
+    W.press = null;
+    if (e.button !== 0 || !CV.on || !CV.page || forwardedOut) return;
+    const el = e.target?.closest?.('.sl-cv-stage .sl-bd-node');
+    const id = el?.dataset.id;
+    if (!id || id !== BD.sel) return;
+    if (e.target.closest('button, a, input, textarea')) return;
+    if (!e.target.closest('.sl-bd-lbl') && (S.select || S.comments || S.save || S.edit)) return;
+    W.press = { id, x: e.clientX, y: e.clientY };
+  }, true);
+  if (NEXT) document.addEventListener('pointerup', (e) => {
+    const W = nxO();
+    const p = W.press;
+    W.press = null;
+    if (!p || !CV.on || !CV.page || BD.sel !== p.id) return;
+    if (Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) >= 4) return;
+    nxIn(p.id, { el: bdEl(p.id) });
+  }, true);
+  // ---- the motion: the board's own view, moved (the spike's third finding) ----
+  // An easing as CSS writes it (cubic-bezier), solved for its time
+  function nxBezier(x1, y1, x2, y2) {
+    const at = (a, b, u) => 3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u;
+    const slope = (a, b, u) => 3 * (1 - u) * (1 - u) * a + 6 * (1 - u) * u * (b - a) + 3 * u * u * (1 - b);
+    return (t) => {
+      let u = t;
+      for (let i = 0; i < 8; i += 1) {
+        const d = slope(x1, x2, u);
+        if (Math.abs(d) < 1e-6) break;
+        u -= (at(x1, x2, u) - t) / d;
+        u = Math.max(0, Math.min(1, u));
+      }
+      return at(y1, y2, u);
+    };
+  }
+  const NX_OUT = { ms: 480, ease: [0.2, 0.7, 0.2, 1] };
+  const NX_IN = { ms: 430, ease: [0.4, 0, 0.2, 1] };
+  // the stage's own top (under the top bar), whatever a move wrote on it
+  function nxStageTop() {
+    const st = CV.stage;
+    if (!st) return 0;
+    const was = st.style.top;
+    st.style.top = '';
+    const top = parseFloat(getComputedStyle(st).top) || 0;
+    st.style.top = was;
+    return top;
+  }
+  // The view at which a frame is its page at the window: its real size, its corner at the window's, moved up by the page's
+  // scroll, with the stage starting at the window's top. Worked out at that scale (the frame's place inside its node depends
+  // on the zoom): applied, measured, put back, in one turn
+  function nxViewAt(id, y) {
+    const el = bdEl(id);
+    const st = CV.stage;
+    if (!el || !st) return null;
+    const was = { ...BD.view };
+    const s = bdReal(id);
+    BD.view = { s, x: 0, y: 0 };
+    bdApply();
+    const b = bdCard(el).getBoundingClientRect();
+    const r = st.getBoundingClientRect();
+    BD.view = was;
+    bdApply();
+    return { s, x: -b.left, y: -(b.top - r.top) - (y || 0), top: 0 };
+  }
+  // a frame holds its page: loaded, with content, shown by the site's own code, and measured at least `need` px tall (the
+  // frame starts one screen tall and is measured some time after its page has loaded: it is measured here, with its own
+  // function, as soon as it can be; a page scrolled to its middle is only in its frame once the frame is that tall), or ms
+  // went by
+  function nxFrameHeld(el, ms, need = 0) {
+    const held = () => {
+      const fr = el?.querySelector('iframe:last-of-type');
+      let d = null;
+      try {
+        d = fr?.contentDocument;
+      } catch {}
+      if (!fr?.getAttribute('src') || d?.readyState !== 'complete' || !d.body || !d.querySelector('main')?.children.length) return false;
+      if (d.defaultView.getComputedStyle(d.body).display === 'none') return false;
+      if (!need) return true;
+      el._measure?.();
+      return (parseFloat(fr.style.height) || 0) >= need - 8;
+    };
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const look = () => {
+        if (!el?.isConnected || held() || Date.now() - t0 >= ms) {
+          ok(!!el?.isConnected && held());
+          return;
+        }
+        setTimeout(look, 30);
+      };
+      look();
+    });
+  }
+  // The board's view moved from one view to another ({ s, x, y, top }: top is the stage's), each given as it is or as a
+  // function read at every frame. The scale moves on a line of ratios, so the zoom feels even, and the place follows the
+  // scale, so every point of the board runs straight. A layout meanwhile does not fit the board again (BD.touched for the
+  // move). It ends by itself in a window that draws no frames
+  function nxZoom(from, to, ms, ease) {
+    const W = nxO();
+    const st = CV.stage;
+    const e = nxBezier(...ease);
+    const of = (v) => (typeof v === 'function' ? v() : v);
+    return new Promise((ok) => {
+      const t0 = performance.now();
+      const was = { touched: BD.touched, fit: BD.fit };
+      let over = false;
+      const draw = (k) => {
+        const q = e(k);
+        const a = of(from);
+        const b = of(to);
+        const s = a.s * (b.s / a.s) ** q;
+        const w = Math.abs(b.s - a.s) < 1e-6 ? q : (s - a.s) / (b.s - a.s);
+        st.style.top = `${a.top + (b.top - a.top) * w}px`;
+        BD.view = { s, x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w };
+        bdApply();
+      };
+      const end = (whole) => {
+        if (over) return;
+        over = true;
+        clearTimeout(late);
+        if (W.zoom === step) W.zoom = null;
+        // (a board taken down meanwhile has had its state set back: nothing of this move is written on the next one)
+        if (CV.stage === st) {
+          BD.touched = was.touched;
+          BD.fit = was.fit;
+        }
+        if (whole && CV.stage === st && st.isConnected) draw(1);
+        ok(whole);
+      };
+      const step = (now) => {
+        if (over) return;
+        if (W.zoom !== step || CV.stage !== st || !st.isConnected) {
+          end(false);
+          return;
+        }
+        const k = Math.min(1, Math.max(0, (now - t0) / ms));
+        if (k >= 1) {
+          end(true);
+          return;
+        }
+        BD.touched = true;
+        BD.fit = false;
+        draw(k);
+        requestAnimationFrame(step);
+      };
+      const late = setTimeout(() => end(W.zoom === step), ms + 400);
+      W.zoom = step;
+      BD.touched = true;
+      BD.fit = false;
+      draw(0);
+      requestAnimationFrame(step);
+    });
+  }
+  // what a move put on the page and in the overlay, taken off (at its end, and whenever it stops early)
+  function nxZoomEnd() {
+    const W = nxO();
+    W.zoom = null;
+    clearTimeout(W.fade);
+    document.documentElement.classList.remove('sl-nx-zoom', 'sl-nx-zoom-in');
+    if (CV.stage) CV.stage.style.top = '';
+    nxCoverOff(0);
+  }
+  // The layer over the window while the board comes: the page's own ground and its name. Between the press and the moment
+  // the page's frame holds its page (0.05 to 0.15 s on the pages tried) there is nothing of the page to show; the layer
+  // stands for it, then fades as the frame shrinks. It lies under everything else of Stardust
+  function nxCoverOn() {
+    const W = nxO();
+    W.cover?.remove();
+    const ground = [document.body, document.documentElement].map((x) => getComputedStyle(x).backgroundColor).find((c) => c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) || '#fff';
+    const c = document.createElement('div');
+    c.className = 'nx-zoom-cover';
+    c.setAttribute('aria-hidden', 'true');
+    c.style.background = ground;
+    c.style.color = getComputedStyle(document.body).color;
+    c.innerHTML = `<span>${esc(nxPageName())}</span>`;
+    root.insertBefore(c, root.firstChild);
+    W.cover = c;
+  }
+  function nxCoverOff(ms) {
+    const W = nxO();
+    const c = W.cover;
+    if (!c) return;
+    W.cover = null;
+    if (!ms) {
+      c.remove();
+      return;
+    }
+    c.classList.add('nx-off');
+    setTimeout(() => c.remove(), ms);
+  }
+  // Out: once the page's frame holds its page (or 0.7 s went by), the view is the frame as the page at the window, the layer
+  // fades, and the view moves to the board as it opens (fitted, read at every frame: frames grow as their pages load), in
+  // 480 ms. The top bar, the names and the lines come in over 300 ms, 200 ms later
+  async function nxZoomOut() {
+    const W = nxO();
+    const id = pvRootId();
+    const el = bdEl(id);
+    if (!el || !CV.stage || BD.rootPage) return;
+    await nxFrameHeld(el, 700, (W.back?.y || 0) + innerHeight);
+    if (!nxMounted() || !bdEl(id)) return;
+    const top = nxStageTop();
+    const from = nxViewAt(id, W.back?.y || 0);
+    if (!from) return;
+    const fit = () => {
+      bdFitTo();
+      return { ...BD.view, top };
+    };
+    nxCoverOff(120);
+    W.fade = setTimeout(() => {
+      document.documentElement.classList.replace('sl-nx-zoom', 'sl-nx-zoom-in');
+    }, 200);
+    const whole = await nxZoom(from, fit, NX_OUT.ms, NX_OUT.ease);
+    if (!whole || !nxMounted()) return;
+    CV.stage.style.top = '';
+    if (BD.fit || !BD.touched) {
+      bdFitTo();
+      BD.fit = true;
+      bdApply();
+    }
+    bdSettled();
+    // (the bars' fade outlasts the move by 20 ms)
+    await new Promise((ok) => {
+      setTimeout(ok, 40);
+    });
+  }
+  // In: the bars, the names and the lines go, and the view moves to the page's frame as the page at the window, in 430 ms;
+  // nxInRun then takes the board from under it. With no frame of the page on the board (it starts on a variant), or one that
+  // does not hold its page yet, there is no motion
+  async function nxZoomIn() {
+    const W = nxO();
+    const id = pvRootId();
+    const el = bdEl(id);
+    if (!el || !CV.stage || !(await nxFrameHeld(el, 0, (W.back?.y || 0) + innerHeight))) return;
+    const to = nxViewAt(id, W.back?.y || 0);
+    if (!to) return;
+    const from = { ...BD.view, top: nxStageTop() };
+    document.documentElement.classList.add('sl-nx-zoom');
+    await nxZoom(from, to, NX_IN.ms, NX_IN.ease);
+  }
+  // ---- a request made at full size that is made on the board asks first ----
+  // The question, in the shape of act or ask's (xrQuestion draws it where a question is drawn: over the ask today, in a card
+  // once the card's piece is in). It is made here, not sent to the server and not remembered
+  // (o.words, o.refs: the request, which the question's card shows above it and Skip puts back in the ask; o.yes: the
+  // first answer's words). One at a time: a request sent while one waits is not asked, its words go back where they were
+  // typed, and the ask says to answer first, so neither request's words are lost
+  function nxOutAsk(says, go, stay, o = {}) {
+    const W = nxO();
+    if (W.outQ && XR.q === W.outQ) {
+      setTimeout(() => {
+        stay();
+        nxAskNote('Answer the question first.');
+      }, 0);
+      return;
+    }
+    const q = { key: 'step-out', says, options: [{ id: 'go', title: o.yes || 'Step out and make it', likely: true }, { id: 'stay', title: 'Not now' }] };
+    NX.asking = { tid: '', text: String(o.words || ''), refs: [...(o.refs || [])] };
+    xrQuestion(q, (x) => {
+      if (x?.id === 'go') go();
+      else stay();
+    }, NX.ask.at === 'bar' ? NX.ask.el : null);
+    W.outQ = XR.q;
+  }
+  // the question waits for its answer
+  const nxOutWaits = () => {
+    const W = nxO();
+    return !!W.outQ && XR.q === W.outQ;
+  };
+  // Sent while the question waits (the seam of the ask's send). Words that answer it (an option's number or first words,
+  // typed where the question was asked) go on to today's code, which takes them as the answer. Any other words would close
+  // the question and be a new request, and the words of the request that waits would be gone: they are not sent, they stay
+  // where they were typed, and the ask says to answer first ("Not now" and Skip are the ways out)
+  if (NEXT) nxOn('askSend', (at, x) => {
+    if (!nxOutWaits()) return undefined;
+    const v = x.ta.value.trim().toLowerCase();
+    const n = Number.parseInt(v, 10);
+    const opts = XR.qOpts || [];
+    const answers = !!v && at !== 'part' && nxAskQ(at, x.t) && ((n >= 1 && n <= opts.length && String(n) === v) || opts.some((o) => o.title.toLowerCase().startsWith(v) || v.startsWith(o.title.toLowerCase())));
+    if (answers) return undefined;
+    nxAskNote('Answer the question first.');
+    return null;
+  });
+  // on yes: the board, in place, then what was asked for, once the page's frame holds its page (what is made is made from it)
+  // (a step in asked for meanwhile waits until it has started: nxHold)
+  function nxOutThen(fn) {
+    if (!CV.on && !nxO().moving) nxOut({});
+    return nxHold((async () => {
+      await nxMoved();
+      if (!nxMounted()) return;
+      await nxFrameHeld(bdEl(pvRootId()), 4000);
+      if (nxO().moving) await nxMoved();
+      if (nxMounted() && !PV.running) fn();
+    })());
+  }
+  // "Not now": the words are in the ask again (and what was attached), unless the ask holds newer ones
+  function nxOutWords(words, refs) {
+    const A = NX.ask;
+    if (!A.typed.bar.trim()) A.typed.bar = String(words || '');
+    if (refs?.length && !(S.attach[XB.id] || []).length) S.attach[XB.id] = [...refs];
+    nxAskSync();
+    const x = A.at === 'bar' ? A.el?._nx : null;
+    if (!x) return;
+    if (x.ta.value !== A.typed.bar && !x.ta.readOnly) {
+      x.ta.value = A.typed.bar;
+      x.grow();
+    }
+    x.draw();
+    if (!x.ta.disabled) x.ta.focus({ preventScroll: true });
+  }
+  // pvHandTo's seam: a request made on a page that is made on its board (a changed page, variants; what to improve). At full
+  // size it asks first; on yes the board is entered in place and the run starts there, the address carrying no request. "What
+  // to improve" has no question: until the signals live at full size the press steps out and opens them, and says so. True
+  // when it took the request; from another board: false, today's way (a load)
+  function nxHandTo(text, { n = null, output = null } = {}) {
+    if (forwardedOut || S.off?.has('variants') || (CV.on && !CV.page)) return false;
+    // (what was attached above the toolbar goes with the request: a load could not carry it)
+    const refs = [...(S.attach[XB.id] || [])];
+    if (output === 'define') {
+      // (the press: D, the usage tool. Words typed that act or ask reads as "what to improve" are no press: they ask first)
+      if (CV.on || text === IMPROVE) {
+        if (!CV.on) nxBarSay('Usage data is shown on the board.', 4000);
+        nxOutThen(() => usageOpen('handed'));
+        return true;
+      }
+      track('nx-where', { asks: 'define' });
+      nxOutAsk('What to improve is read from the usage data, which is shown on the board.', () => nxOutThen(() => usageOpen('handed')), () => nxOutWords(text, refs), { yes: 'Step out and show it', words: text, refs });
+      return true;
+    }
+    const make = () => pvRun({ text, ...(n ? { n } : {}), ...(output ? { output } : {}), ...(refs.length ? { refs } : {}) });
+    if (CV.on) {
+      make();
+      return true;
+    }
+    track('nx-where', { asks: output || 'variants' });
+    nxOutAsk('This makes a draft of the whole page. Drafts live on the board, beside the page.', () => nxOutThen(make), () => nxOutWords(text, refs), { words: text, refs });
+    return true;
+  }
+  // npStart's seam: a new page asked for. On a page's board it is made at once, as today; at full size it asks first, then
+  // the board is entered in place and the page is made there (nothing waits in sessionStorage, nothing is loaded). "Not now":
+  // the new page's form again, with its words, its path and its files. From another board: false, today's way
+  function nxNewPage(req) {
+    if (CV.on && CV.page) {
+      npRun(req);
+      return true;
+    }
+    if (CV.on || S.off?.has('variants')) return false;
+    track('nx-where', { asks: 'new-page' });
+    nxOutAsk('A new page is made on the board, beside this page.', () => nxOutThen(() => npRun(req)), () => {
+      if ((req.refs || []).length && !(S.attach[XB.id] || []).length) S.attach[XB.id] = [...req.refs];
+      nxAskFocus({ newPage: { path: req.path || '', intent: req.intent } });
+    }, { words: req.intent || '', refs: req.refs || [] });
+    return true;
+  }
+  // for tests: what a move holds
+  if (NEXT) window.__slNext.step = () => {
+    const W = nxO();
+    return { moving: !!W.moving, pushed: !!W.pushed, back: W.back ? { x: W.back.x, y: W.back.y, part: !!W.back.sel } : null, mounted: nxMounted(), partsOff: nxPartsOff() };
+  };
 
   /* ---------- next: a draft at full size ---------- */
+  // A draft opened at full size and left again, in place (step 5, the third piece). From its frame on a page's board ("Open at
+  // full size": the Open tool, a press on the frame that wears the selection, Enter) the frame grows to the window and the draft
+  // is the page; stepping out (B, the page's name in the chip, Back) comes back to the board with the draft's frame selected. No
+  // document is loaded and no tab is opened. The way is the one the spike of this step chose (docs/NEXT.md, "Step 5's spike"):
+  //   the draft is drawn in a main of its own, put before the page's main, by the function that draws a draft today (pvDrawDoc
+  //     takes the document's first main); the page's main stays in the document, drawn and not seen (data-sl-nx-kept), so what
+  //     the site runs on it keeps running; stepping out removes the draft's main and the page is as it was
+  //   the page's changes that are on are taken off while the draft is drawn and put back after (they are the page's: their
+  //     selectors would match the draft's parts); one that arrives meanwhile is kept for the page (the seams in applyPatch
+  //     and removePatch)
+  //   the page's comments are set aside for the time (S.threads), so no pin, card or number of the page is drawn on the draft
+  //     and a press on a part of the draft never opens a comment of the page
+  //   nothing asked at a draft becomes a comment of the page: a request sent there (at a part, or above the toolbar) makes a
+  //     draft from this one, on the board, after the question that every request made on the board asks ("Step out and make
+  //     it"); changes by hand are off, and the ask says so in one line (nxDraftOn() is for the pieces that draw them)
+  //   the address names the draft (sl-draft=<set>:<slug>, sl-np=<thread>) as a history entry of its own, so a reload stays and
+  //     Back and Forward move between the page, its board and the draft; a draft opened by its address is drawn the same way
+  //     (the seams at the start), so stepping out from it needs no load either
+  //   a draft that is written has an address of its own: the frame grows, then the tab goes there (a load, in the same tab)
+  // NX.where gains: draft what is kept while a draft is drawn ({ d, page, main, off, threads, back, … }; shown once it is the view)
+  const NX_DRAFT_CSS = 'html.sl-nx main[data-sl-nx-kept]{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important}';
+  const NX_DRAFT_SAYS = 'A draft is changed by asking.';
+  const NX_DRAFT_ASKS = 'This makes a draft from this one. Drafts live on the board, beside the page.';
+  const NX_DRAFT_PH = 'Ask for a change to the draft…';
+  const NX_DRAFT_VERSIONS = 'Versions are the page\'s. Step out of the draft to open or save one.';
+  const nxDr = () => {
+    const W = nxO();
+    if (!('draft' in W)) W.draft = null;
+    return W;
+  };
+  // a draft is the view (for the pieces that draw sliders, handles or words typed in place: they are off on a draft)
+  const nxDraftOn = () => NEXT && !!nxDr().draft?.shown;
+  // what a frame of a page's board steps into: a draft of the page (a variant, a changed page) or a new page's draft, each
+  // drawn in place; one that is written goes to its own address (url). Null for anything else on the board
+  function nxDraftOf(n) {
+    if (n?.kind === 'variant' && n.set?.id && n.v?.slug) {
+      const drawn = !n.v.url || n.set.output === 'changed-page';
+      return { kind: 'draft', node: n.id, set: n.set.id, slug: n.v.slug, url: drawn ? '' : n.v.url, name: n.name || n.v.title || n.v.slug, variant: n.v };
+    }
+    if (n?.kind === 'newpage' && n.np?.threadId) {
+      return { kind: 'newpage', node: n.id, thread: n.np.threadId, url: n.np.written?.url || '', name: n.name || n.np.title || n.np.path, np: n.np };
+    }
+    return null;
+  }
+  // the draft an address names (the words the start reads), or null
+  function nxDraftNamed(q) {
+    const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(q.get('sl-draft') || '');
+    if (dr) return { kind: 'draft', node: null, set: dr[1], slug: dr[2], url: '', name: dr[2] };
+    const nt = /^[A-Za-z0-9_]{3,60}$/.exec(q.get('sl-np') || '')?.[0];
+    if (nt) return { kind: 'newpage', node: `newpage:${nt}`, thread: nt, url: '', name: 'A new page' };
+    return null;
+  }
+  const nxDraftSame = (a, b) => !!a && !!b && a.kind === b.kind && (a.kind === 'draft' ? a.set === b.set && a.slug === b.slug : a.thread === b.thread);
+  // the page's address with the draft's word (none: the page's own), without the board's
+  function nxDraftAddress(d) {
+    const u = new URL(location.href);
+    for (const key of ['sl-variants', 'sl-root', 'sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(key);
+    if (d?.kind === 'draft') u.searchParams.set('sl-draft', `${d.set}:${d.slug}`);
+    if (d?.kind === 'newpage') u.searchParams.set('sl-np', d.thread);
+    return `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`;
+  }
+  // the draft's document, as the server keeps it (x: what the start already read): its markup with its attached pictures
+  // in, the looks and blocks made for it, its title when it is a new page's; and what the address and the state say of it
+  async function nxDraftDoc(d, x = null) {
+    if (d.kind === 'draft') {
+      const r = x || await pvDraftDoc(d.set, d.slug);
+      if (!r?.html) return null;
+      const v = r.variant || d.variant || { slug: d.slug };
+      if (!d.node && v.path) d.node = `variant:${v.path}`;
+      return { html: r.html, made: { looks: r.made?.looks || [], blocks: r.made?.blocks || [] }, title: '', at: { variant: v, set: d.set, slug: d.slug } };
+    }
+    const r = x || await npDraftOf(d.thread);
+    if (!r?.html) return null;
+    let html = r.html;
+    for (const im of r.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url));
+    return { html, made: { looks: [], blocks: r.blocks || [] }, title: r.title || '', at: { thread: d.thread, path: r.path || d.np?.path || '', title: r.title || d.np?.title || '', written: r.written || null } };
+  }
+  // the first words of a document's content, as it is drawn (a frame holds the draft once it says the same as the window did)
+  function nxDraftSig(doc) {
+    return String(doc?.querySelector('main')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  }
+  // The draft put into the document: the page's changes off (kept, in the order they were applied; one still waiting for its
+  // part too), a main of its own before the page's, the draft drawn in it by the site's own code. Under a board nothing of
+  // this is seen. It answers what is kept (NX.where.draft from here on), or null where the document has no main
+  async function nxDraftDraw(d, doc) {
+    const W = nxDr();
+    const page = document.querySelector('main');
+    if (!page || W.draft) return null;
+    // (in the order they came on (n, the order the page's changes are taken off and put back by): they go back on in it,
+    // so each record is true again; what a change that had lost its part was marked with is kept beside it)
+    const off = [];
+    for (const rec of Object.values(P).sort((a, b) => (a.n || 0) - (b.n || 0))) off.push({ patch: rec.patch, force: true, lost: !!rec.lost });
+    for (const id of Object.keys(waiting)) {
+      if (P[id]) continue;
+      const pr = proposals().find((x) => x.id === id);
+      const c = pr ? null : (S.site || []).find((x) => x.proposalId === id);
+      if (pr?.ops) off.push({ patch: { id, ops: pr.ops }, force: false });
+      else if (c?.ops) off.push({ patch: { id, ops: c.ops }, force: false });
+    }
+    // (last first: none comes off and on again for another's sake)
+    for (const x of [...off].reverse()) removePatch(x.patch.id, true);
+    const main = document.createElement('main');
+    for (const a of page.attributes) main.setAttribute(a.name, a.value);
+    // (an id stays the only one of its name: the draft's main wears it while it stands for the page's)
+    const id = page.getAttribute('id');
+    if (id != null) page.removeAttribute('id');
+    page.before(main);
+    const k = { d, doc, page, main, id, title: document.title, off, heads: new Set(document.head.children), scripts: [], looks: new Set(document.__slLooks || []), threads: null, open: null, back: null, pushed: false, boardPushed: false, shown: false, drawn: false };
+    W.draft = k;
+    // (the one undo line reads what is on the page at every draw: while a draft stands it reads nothing, so the page's
+    // steps are neither dropped nor taken for switched off)
+    NX.lineBusy += 1;
+    try {
+      k.drawn = !!(await pvDrawDoc(document, doc.html));
+    } catch (e) {
+      console.warn('[stardust live] a draft at full size', e);
+    }
+    return W.draft === k ? k : null;
+  }
+  // the looks and blocks made in the draft's run, drawn on it as its frame draws them (a look's script the page is given for
+  // it is kept, to be taken out again)
+  function nxDraftDress(k) {
+    if (nxDr().draft !== k || !k.shown) return;
+    if (!k.doc.made.looks.length && !k.doc.made.blocks.length) return;
+    const had = new Set(document.body.children);
+    pvDressDoc(document, k.doc.made);
+    for (const el of document.body.children) {
+      if (el.localName === 'script' && !had.has(el)) k.scripts.push(el);
+    }
+  }
+  // The draft becomes the view, in one turn: the page's comments set aside, the board (if one is up) taken down, the page's
+  // main marked as kept, the window at the draft's top, the address and the state saying the draft
+  function nxDraftShow(k) {
+    const W = nxDr();
+    k.threads = S.threads;
+    S.threads = [];
+    k.had = W.had;
+    k.open = S.open;
+    S.open = null;
+    xrQuestionClose();
+    if (XR.card) xrDismiss();
+    if (CV.on) nxBoardDown();
+    if (!document.getElementById('sl-nx-kept')) {
+      const st = document.createElement('style');
+      st.id = 'sl-nx-kept';
+      st.textContent = NX_DRAFT_CSS;
+      document.head.append(st);
+    }
+    k.page.setAttribute('data-sl-nx-kept', '');
+    // (as under a board: what the site keeps visible in it takes no cursor and is not read)
+    k.inert = !k.page.inert;
+    if (k.inert) k.page.inert = true;
+    k.shown = true;
+    W.back = null;
+    scrollTo(0, 0);
+    if (k.doc.title) document.title = k.doc.title;
+    // (the grey words above the toolbar are the board's for a draft that is selected)
+    if (k.d.kind === 'draft') NX.ask.ph = NX_DRAFT_PH;
+    for (const ms of [0, 1500, 4000]) setTimeout(() => nxDraftDress(k), ms);
+    nxAt(k.d.kind, k.doc.at);
+    if (nxW().at?.node && !k.d.node) k.d.node = nxW().at.node;
+    if (nxW().at?.name) k.d.name = nxW().at.name;
+    render();
+    remeasure();
+  }
+  // The draft taken out of the document and the page put back as it was: the draft's main, its style, what its looks and the
+  // site's code were given to run it, the page's id and title, the page's comments, then the page's changes on again, in the
+  // order they were applied. True when there was a draft. What is drawn after it is the caller's (the board, or the page)
+  function nxDraftAway() {
+    const W = nxDr();
+    const k = W.draft;
+    if (!k) return false;
+    W.draft = null;
+    xrQuestionClose();
+    // (the ask at a part of the draft: its part leaves the document, its words go to the ask above the toolbar)
+    if (XR.card?._nx) nxAskGone();
+    else if (XR.card) xrDismiss();
+    document.getElementById('sl-pv-made')?.remove();
+    for (const sc of k.scripts) sc.remove();
+    for (const sc of [...document.head.querySelectorAll('script[type="module"]')]) {
+      if (!k.heads.has(sc) && /__slImport/.test(sc.textContent || '')) sc.remove();
+    }
+    if (document.__slLooks) document.__slLooks = k.looks;
+    k.main.remove();
+    if (k.id != null) k.page.setAttribute('id', k.id);
+    k.page.removeAttribute('data-sl-nx-kept');
+    if (k.inert) k.page.inert = false;
+    document.getElementById('sl-nx-kept')?.remove();
+    if (document.title !== k.title) document.title = k.title;
+    if (NX.ask.ph === NX_DRAFT_PH) NX.ask.ph = '';
+    if (k.threads) {
+      // (joined by id: a comment read again meanwhile is the newer one, and there is never two of one id)
+      const now = new Map(S.threads.map((t) => [t.id, t]));
+      const kept = new Set(k.threads.map((t) => t.id));
+      S.threads = [...k.threads.map((t) => now.get(t.id) || t), ...S.threads.filter((t) => !kept.has(t.id))];
+      if (!S.open && k.open && S.threads.some((t) => t.id === k.open)) S.open = k.open;
+    }
+    for (const x of k.off) {
+      applyPatch(x.patch, x.force);
+      if (x.lost && P[x.patch.id]?.missed) P[x.patch.id].lost = true;
+    }
+    NX.lineBusy = Math.max(0, NX.lineBusy - 1);
+    nxW().at = null;
+    remeasure();
+    return true;
+  }
+  // applyPatch's seam: while a draft stands in the document a change of the page is not drawn (its selector would find the
+  // draft's parts): it is kept, and put on the page when the page comes back. True when it was kept
+  function nxDraftHolds(patch, force) {
+    const k = NX.where?.draft;
+    if (!k || !patch?.id) return false;
+    k.off = k.off.filter((x) => x.patch.id !== patch.id);
+    // (it goes back as it came: forced or not)
+    k.off.push({ patch, force: !!force });
+    return true;
+  }
+  // removePatch's seam: a change of the page switched off while a draft stands is not put back on the page after
+  function nxDraftLets(id) {
+    const k = NX.where?.draft;
+    if (!k || !k.off.length) return;
+    k.off = k.off.filter((x) => x.patch.id !== id);
+  }
+  // newThread's seam: at a draft no comment of the page is made (a press with Comments on, a change by hand); the ask says why
+  function nxDraftNoComment() {
+    if (!nxDraftOn()) return false;
+    nxAskNote(NX_DRAFT_SAYS);
+    return true;
+  }
+  // the start's seams (?sl-draft, ?sl-np): the draft the address names, drawn as stepping in draws it, once the start has
+  // drawn the page's own comments and changes. x: what the start read of it
+  async function nxDraftStart(named, x) {
+    const d = { node: named.kind === 'newpage' ? `newpage:${named.thread}` : null, url: '', name: '', ...named };
+    for (let i = 0; i < 160 && !mounted?.ready; i += 1) await pause(50);
+    if (forwardedOut || CV.on || nxDr().draft) return;
+    await pvReady(document);
+    if (CV.on || nxDr().draft) return;
+    const doc = await nxDraftDoc(d, x);
+    if (!doc) {
+      nxGone(d.kind);
+      return;
+    }
+    const k = await nxDraftDraw(d, doc);
+    if (!k) return;
+    if (CV.on) {
+      nxDraftAway();
+      return;
+    }
+    nxDraftShow(k);
+  }
+  // the frame of the draft grows to the window: the board's view moved to the frame at its real size, its corner at the
+  // window's, in 430 ms. No motion where the frame does not hold its page yet
+  async function nxDraftZoomIn(id) {
+    const el = bdEl(id);
+    if (!el || !CV.stage || !(await nxFrameHeld(el, 0))) return;
+    const to = nxViewAt(id, 0);
+    if (!to) return;
+    const from = { ...BD.view, top: nxStageTop() };
+    document.documentElement.classList.add('sl-nx-zoom');
+    await nxZoom(from, to, NX_IN.ms, NX_IN.ease);
+  }
+  // the stub's body for a frame that is a draft's (the seam 'stepIn'): the guards of stepping in, then the move
+  function nxDraftIn(n, o) {
+    const W = nxDr();
+    const d = nxDraftOf(n);
+    if (!d) return undefined;
+    if (W.moving || W.draft || !nxMounted()) return false;
+    if (PV.running || PV.checking) {
+      nxNote(o.el || bdEl(n.id) || nxInEl(), 'A draft is being made. Stop it, or wait.');
+      return false;
+    }
+    nxDraftInRun(d, o);
+    return true;
+  }
+  async function nxDraftInRun(d, o) {
+    const W = nxDr();
+    let done = null;
+    W.moving = true;
+    W.wait = new Promise((ok) => {
+      done = ok;
+    });
+    const calm = !!o.calm || nxCalm();
+    try {
+      // (written: it has its own address. The frame grows, then the tab goes there; Back returns to the board)
+      if (d.url) {
+        const was = { ...BD.view };
+        if (!calm) await nxDraftZoomIn(d.node);
+        track('nx-where', { in: true, draft: d.kind, written: true });
+        nxDraftGo(d.url);
+        // (the grown frame stands until the document goes. A load that never comes, and a document the browser brings back
+        // from its own cache on Back, have the board as it was before the frame grew: at once when the document is shown
+        // again, else after 4 s)
+        await Promise.race([pause(4000), new Promise((ok) => {
+          addEventListener('pageshow', ok, { once: true });
+        })]);
+        if (nxMounted()) {
+          BD.view = was;
+          bdApply();
+        }
+        return true;
+      }
+      const doc = await nxDraftDoc(d);
+      if (!doc) {
+        nxNote(o.el || bdEl(d.node) || nxInEl(), d.kind === 'newpage' ? 'This new page is not there any more.' : 'This draft is not there any more.');
+        return false;
+      }
+      if (!nxMounted()) return false;
+      // (the draft is drawn under the board while its frame grows: when the board goes from under the frame the draft is there)
+      const drawing = nxDraftDraw(d, doc);
+      if (!calm) await nxDraftZoomIn(d.node);
+      const k = await drawing;
+      if (!k) return false;
+      if (!nxMounted()) {
+        nxDraftAway();
+        return false;
+      }
+      k.back = W.back || { x: 0, y: 0, sel: null };
+      k.boardPushed = !!W.pushed;
+      nxDraftShow(k);
+      // (Forward brought the address already: the entry in hand is the draft's, over the board's, as when it was pushed)
+      if (o.history === false) k.pushed = history.state?.slNx === 'draft';
+      else {
+        try {
+          history.pushState({ slNx: 'draft' }, '', nxDraftAddress(d));
+          k.pushed = true;
+        } catch {}
+      }
+      track('nx-where', { in: true, draft: d.kind, calm, by: o.history === false ? 'history' : 'move' });
+      return true;
+    } catch (e) {
+      console.warn('[stardust live] stepping in to a draft', e);
+      return false;
+    } finally {
+      nxZoomEnd();
+      W.moving = false;
+      W.wait = null;
+      done();
+      nxWhereDraw();
+    }
+  }
+  // a written draft's own address, in this tab (with the extension the overlay comes back on the tab by itself; without it
+  // the address names this server, as a tab opened from the board does)
+  function nxDraftGo(href) {
+    const u = new URL(href, location.href);
+    u.searchParams.delete('r');
+    if (!BR && u.origin === location.origin) u.searchParams.set('sl', API);
+    location.href = u.href;
+  }
+  // The address when the draft is left by a move. Where this document pushed the draft's entry over the board's and that
+  // entry is the one in hand, it goes back over it and waits for the step to arrive; else (a draft opened by its address,
+  // or after a reload: nothing to go back over) the entry in hand loses the draft's word, and the board's mount adds its own
+  function nxDraftAddressOut(k, o) {
+    const W = nxDr();
+    if (o.history === false) {
+      W.pushed = k.boardPushed && history.state?.slNx === 'board';
+      return Promise.resolve();
+    }
+    if (k.pushed && history.state?.slNx === 'draft') {
+      return new Promise((ok) => {
+        const end = () => {
+          clearTimeout(t);
+          W.popped = null;
+          W.pushed = k.boardPushed && history.state?.slNx === 'board';
+          ok();
+        };
+        const t = setTimeout(end, 600);
+        W.popped = end;
+        history.back();
+      });
+    }
+    W.pushed = false;
+    try {
+      history.replaceState(null, '', nxDraftAddress(null));
+    } catch {}
+    return Promise.resolve();
+  }
+  // the draft's frame holds the draft as the window showed it (the first words of its content), or ms went by
+  function nxDraftFrameIs(el, sig, ms) {
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const look = () => {
+        if (!el?.isConnected || !sig || nxDraftSig(pvDoc(el)) === sig || Date.now() - t0 >= ms) {
+          ok();
+          return;
+        }
+        setTimeout(look, 30);
+      };
+      look();
+    });
+  }
+  // the draft shrinks into its frame: once the frame holds the draft (it is drawn there a moment after the frame's page has
+  // loaded; or 0.9 s went by) the view is the frame as the draft
+  // at the window, the layer fades, and the view moves to the board as it opens, in 480 ms; the bars come in as for the page
+  async function nxDraftZoomOut(id, y, tall, sig) {
+    const W = nxDr();
+    const el = bdEl(id);
+    if (!el || !CV.stage || BD.rootPage) return;
+    await Promise.all([nxFrameHeld(el, 700, Math.min(y + innerHeight, tall)), nxDraftFrameIs(el, sig, 900)]);
+    if (!nxMounted() || !bdEl(id)) return;
+    const top = nxStageTop();
+    const from = nxViewAt(id, y);
+    if (!from) return;
+    const fit = () => {
+      bdFitTo();
+      return { ...BD.view, top };
+    };
+    nxCoverOff(120);
+    W.fade = setTimeout(() => {
+      document.documentElement.classList.replace('sl-nx-zoom', 'sl-nx-zoom-in');
+    }, 200);
+    const whole = await nxZoom(from, fit, NX_OUT.ms, NX_OUT.ease);
+    if (!whole || !nxMounted()) return;
+    CV.stage.style.top = '';
+    if (BD.fit || !BD.touched) {
+      bdFitTo();
+      BD.fit = true;
+      bdApply();
+    }
+    bdSettled();
+    await new Promise((ok) => {
+      setTimeout(ok, 40);
+    });
+  }
+  // Out of a draft, to the page's board with the draft's frame selected (o.select: another frame): the address first, then
+  // in one turn the page put back and the board mounted over it (the page is at no moment shown), then the motion. What
+  // stepping out from the page remembered (its scroll, the part the ask was at) is the board's again: stepping in to the
+  // page from there finds it
+  async function nxDraftOutRun(o) {
+    const W = nxDr();
+    const k = W.draft;
+    let done = null;
+    W.moving = true;
+    W.wait = new Promise((ok) => {
+      done = ok;
+    });
+    const calm = !!o.calm || nxCalm();
+    const y = scrollY;
+    const tall = document.documentElement.scrollHeight;
+    const sig = nxDraftSig(document);
+    try {
+      if (!calm) {
+        nxCoverOn();
+        const name = W.cover?.querySelector('span');
+        if (name) name.textContent = k.d.name;
+        document.documentElement.classList.add('sl-nx-zoom');
+      }
+      await nxDraftAddressOut(k, o);
+      W.back = k.back || { x: 0, y: 0, sel: null };
+      document.documentElement.classList.add('sl-nx-pg');
+      nxDraftAway();
+      await pvMount();
+      // (what of the page had the cursor before its board is still what stepping in to the page gives it back to)
+      W.had = k.had || null;
+      if (!nxMounted()) {
+        nxOutFailed();
+        return false;
+      }
+      const sel = o.select && bdNode(o.select) ? o.select : bdNode(k.d.node) ? k.d.node : null;
+      if (sel) bdSelect(sel);
+      track('nx-where', { out: true, draft: k.d.kind, calm, by: o.history === false ? 'history' : 'move' });
+      if (!calm && sel && sel === k.d.node) await nxDraftZoomOut(sel, y, tall, sig);
+      return true;
+    } catch (e) {
+      console.warn('[stardust live] stepping out of a draft', e);
+      return false;
+    } finally {
+      nxZoomEnd();
+      W.moving = false;
+      W.wait = null;
+      done();
+    }
+  }
+  // the draft left for the page at full size (a step of the browser's to the page's own address): the page as it was
+  // before the board, its scroll and the part the ask was at
+  function nxDraftToPage() {
+    const W = nxDr();
+    const b = W.draft?.back;
+    if (!nxDraftAway()) return;
+    W.back = null;
+    W.pushed = false;
+    render();
+    scrollTo(b?.x || 0, b?.y || 0);
+    if (b?.sel) nxPartBack(b.sel);
+    nxWhereDraw();
+  }
+  // stepping out (the seam of nxStepOut): from a draft, its own way out
+  if (NEXT) nxOn('stepOut', (o) => {
+    const W = nxDr();
+    if (!W.draft) return undefined;
+    if (W.moving || !W.draft.shown || S.off?.has('variants')) return false;
+    nxDraftOutRun(o || {});
+    return true;
+  });
+  // stepping in (the seam of nxStepIn): a frame that is a draft's
+  if (NEXT) nxOn('stepIn', (n, o) => nxDraftIn(n, o || {}));
+  // the Open tool of a frame on a page's board steps in (bdAct's seam): the page's frame to the page, a draft's to the draft.
+  // Anything else on the board (a block asked for, a made block) keeps today's Open
+  if (NEXT) nxOn('bdAct', (k, b, n) => {
+    if (k !== 'open' || !CV.page) return undefined;
+    if (n.kind !== 'page' && !nxDraftOf(n)) return undefined;
+    nxStepIn(n.id, { el: b || bdEl(n.id) });
+    return null;
+  });
+  // a page's board mounted by another way while a draft is the view (the menu's row): the page is put back first, in the
+  // same turn, and the address loses the draft's word
+  if (NEXT) nxOn('pvPanels', () => {
+    const W = nxDr();
+    const k = W.draft;
+    if (!k || W.moving) return undefined;
+    nxDraftAway();
+    // (what a board that comes does to the page was done to the draft a moment ago: done again, to the page)
+    nxComing();
+    W.back = k.back || { x: 0, y: 0, sel: null };
+    W.had = k.had || null;
+    try {
+      const u = new URL(location.href);
+      for (const key of ['sl-draft', 'sl-df', 'sl-np']) u.searchParams.delete(key);
+      history.replaceState(null, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`);
+    } catch {}
+    return undefined;
+  });
+  // Back and Forward (the seam of nxPop, before it reads the address). The address names a draft: from the board its frame is
+  // stepped into, with no motion and no new entry. It names none and a draft is the view: out, to the board when the address
+  // has its word, else to the page. Anything else is the piece's before this one
+  if (NEXT) nxOn('pop', (q) => {
+    const W = nxDr();
+    const want = nxDraftNamed(q);
+    const k = W.draft;
+    if (!want && !k) return undefined;
+    if (forwardedOut) return undefined;
+    if (W.moving) {
+      nxMoved().then(() => nxPop());
+      return true;
+    }
+    if (k && nxDraftSame(want, k.d)) return true;
+    if (k) {
+      if (!want && q.has('sl-variants') && !S.off?.has('variants')) nxDraftOutRun({ history: false, calm: true });
+      else nxDraftToPage();
+      if (!want) return true;
+    }
+    if (CV.on && !CV.page) return undefined;
+    if (!CV.on) {
+      nxDraftStart(want, null);
+      return true;
+    }
+    nxWhenMounted().then(async (ok) => {
+      if (nxDr().hold) await nxDr().hold;
+      const now = nxDraftNamed(new URLSearchParams(location.search));
+      if (!ok || nxDr().moving || nxDr().draft || !nxDraftSame(now, want)) return;
+      const n = BD.model.find((x) => nxDraftSame(nxDraftOf(x), want));
+      const d = n ? nxDraftOf(n) : null;
+      if (d && !d.url && !PV.running && !PV.checking) {
+        nxDraftInRun(d, { history: false, calm: true });
+        return;
+      }
+      // (its frame is not on the board any more, or a draft is being made: the board stays, and so does its address)
+      history.back();
+    });
+    return true;
+  });
+  // Sent at a draft (the seam of the ask's send): nothing asked there becomes a comment of the page. The request is a change
+  // asked of the draft: it makes a draft from this one, on the board, so it asks first, as every request made on the board
+  // does; on yes the board is entered in place with the draft's frame selected and the run starts from it, with the part
+  // the ask was at named in the words. A new page's draft has nothing made from it yet: the ask says so and keeps the words
+  if (NEXT) nxOn('askSend', (at, x) => {
+    const W = nxDr();
+    const k = W.draft;
+    if (!k?.shown) return undefined;
+    const A = NX.ask;
+    if (at === 'bar' && A.form) return undefined;
+    const v = x.ta.value.trim();
+    const holder = at === 'part' ? XC : at === 'panel' ? x.t : XB;
+    const refs = [...(S.attach[holder?.id] || [])];
+    if (!v && !refs.length) return null;
+    // (an answer typed to a question that waits: today's code takes it)
+    if (at !== 'part' && v && nxAskQ(at, x.t)) return undefined;
+    if (nxAskReading(refs)) {
+      nxAskNote('The files are still being read.', { wait: true });
+      return null;
+    }
+    if (W.moving) return null;
+    if (k.d.kind !== 'draft' || !k.d.node) {
+      nxAskNote('A new page\'s draft cannot be changed by asking yet.');
+      return null;
+    }
+    const parts = at === 'part' && XR.level?.el ? [XR.level.el, ...A.parts.map((p) => p.el).filter((el) => el.isConnected && el !== XR.level.el)] : [];
+    const about = parts.map((el) => `${partName(el).text} (${selectorFor(el)})`).join('; ');
+    const text = [v || 'Make a variant of this draft', about ? `About ${parts.length > 1 ? 'these parts' : 'this part'} of the draft: ${about}.` : ''].filter(Boolean).join('\n\n');
+    const node = k.d.node;
+    track('nx-where', { asks: 'draft', at });
+    // (while the question waits the words are kept: above the toolbar the ask is empty, as for every question; the ask at a
+    // part goes home with its part and its words, and "Not now" brings it back to the part)
+    const keep = at === 'part' ? nxPartKeep() : null;
+    if (at === 'bar') nxAskDone(v, refs);
+    nxOutAsk(NX_DRAFT_ASKS, () => {
+      nxOutThen(() => pvRun({ text, from: node, refs }));
+    }, () => {
+      // (back where they were typed; where the part cannot take them again, above the toolbar)
+      if (keep && nxDr().draft === k && nxPartBack({ ...keep, cursor: true })) return;
+      nxOutWords(v, refs);
+    }, { words: v, refs });
+    return null;
+  });
+  // Changes by hand are off on a draft (words typed in place, a picture dropped on the page: each would make a comment of
+  // the page): the press is taken before today's listeners see it, and the ask says the one line
+  if (NEXT) window.addEventListener('dblclick', (e) => {
+    if (!nxDraftOn() || !S.visible || S.edit || e.composedPath().some(ours) || !(S.select || S.comments)) return;
+    if (!tnTextLeaf(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    nxAskNote(NX_DRAFT_SAYS);
+  }, true);
+  if (NEXT) window.addEventListener('drop', (e) => {
+    if (!nxDraftOn() || !S.visible || S.edit || forwardedOut) return;
+    if (!dzOver(e) || !e.dataTransfer?.files?.[0]) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    dzHide();
+    nxAskNote(NX_DRAFT_SAYS);
+  }, true);
+  // the ask that comes to a part of a draft carries the line from the start (after the press that brought it). An add-on's
+  // tool in the ask at a part would make the part a comment of the page at once, and take the ask down with its words: its
+  // press is taken, and the ask says the line
+  if (NEXT) window.addEventListener('click', (e) => {
+    if (!nxDraftOn()) return;
+    if (e.composedPath().some((x) => x?.matches?.('.nx-ask-tools [data-tool]'))) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      nxAskNote(NX_DRAFT_SAYS);
+      return;
+    }
+    setTimeout(() => {
+      if (nxDraftOn() && XR.card?._nx && NX.ask.at === 'part' && !NX.ask.note) nxAskNote(NX_DRAFT_SAYS);
+    }, 0);
+  }, true);
+  // Versions are the page's. While a draft stands the page's changes are off the page, and a save reads what is on: a
+  // version saved there would be saved empty, and one opened there would keep an empty "Unsaved". So the menu does not
+  // open, nothing is saved and no version is opened (the three seams), each saying why; the button wears no dot
+  function nxDraftNoVersions() {
+    if (!nxDr().draft) return undefined;
+    nxBarSay(esc(NX_DRAFT_VERSIONS), 5000);
+    return null;
+  }
+  if (NEXT) nxOn('versionsMenu', () => nxDraftNoVersions());
+  if (NEXT) nxOn('saveVersion', () => nxDraftNoVersions());
+  if (NEXT) nxOn('applyView', () => nxDraftNoVersions());
+  if (NEXT) nxOn('drawn', () => {
+    if (!nxDr().draft?.shown) return;
+    for (const b of [$('.nx-bar [data-n="versions"]'), $('.views')]) b?.classList.remove('dirty');
+  });
+  // Command-Z is the page's line of undo: at a draft it takes nothing back (a field with words keeps its own)
+  if (NEXT) window.addEventListener('keydown', (e) => {
+    if (!nxDr().draft || !(e.metaKey || e.ctrlKey) || e.altKey || String(e.key).toLowerCase() !== 'z') return;
+    if (typing(e) && e.composedPath()[0]?.value) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    nxBarSay(esc('Undo is the page\'s. Step out of the draft first.'), 4000);
+  }, true);
+  // for tests: the draft at full size, as it stands in the document
+  if (NEXT) window.__slNext.draft = () => {
+    const k = nxDr().draft;
+    if (!k) return null;
+    return { kind: k.d.kind, node: k.d.node || null, shown: !!k.shown, drawn: !!k.drawn, pushed: !!k.pushed, off: k.off.map((x) => x.patch.id), forced: k.off.filter((x) => x.force).map((x) => x.patch.id), kept: (k.threads || []).length };
+  };
 
   /* ---------- next: the boards' conversation ---------- */
 
@@ -12896,15 +15816,15 @@ ${FD_CSS}
     { const mg = /^(ds_[a-z0-9]{6,40}):(\/[a-z0-9/-]{0,200})$/.exec(new URL(location.href).searchParams.get('sl-mig') || ''); if (mg) migShow(mg[1], mg[2]); }
     // a draft opened in a tab of its own (?sl-draft=<set>:<slug>): this page drawn as the draft, its looks and blocks too, and why it is there
     { const dr = /^([A-Za-z0-9_]{3,60}):([a-z0-9-]{1,60})$/.exec(new URL(location.href).searchParams.get('sl-draft') || '');
-      if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return toast('That draft is not there any more.', 4000); PV.explain = x.variant; await pvReady(document); await pvDrawDoc(document, x.html);
-        if (x.made?.looks?.length || x.made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, x.made), ms); toast(`Draft “${x.variant.title || x.variant.slug}”: drawn by Stardust, not written to DA yet.`, 5000); }).catch(() => {}); }
+      if (dr) api('variants/doc', { setId: dr[1], slug: dr[2] }).then(async (x) => { if (!x?.html) return NEXT ? nxGone('draft') : toast('That draft is not there any more.', 4000); PV.explain = x.variant; if (NEXT) return nxDraftStart({ kind: 'draft', set: dr[1], slug: dr[2] }, x); await pvReady(document); await pvDrawDoc(document, x.html);
+        if (x.made?.looks?.length || x.made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, x.made), ms); NEXT ? nxAt('draft', { variant: x.variant, set: dr[1], slug: dr[2] }) : toast(`Draft “${x.variant.title || x.variant.slug}”: drawn by Stardust, not written to DA yet.`, 5000); }).catch(() => {}); }
     // a new page's draft opened in a tab of its own (?sl-np=<thread>): the page it was started from drawn as the new page, its attached
     // images and its new blocks too (until it is written, nothing of it is on the site)
     { const nt = /^[A-Za-z0-9_]{3,60}$/.exec(new URL(location.href).searchParams.get('sl-np') || '')?.[0];
-      if (nt) api('page/draft', { threadId: nt }).then(async (x) => { if (!x?.html) return toast('That new page is not there any more.', 4000); await pvReady(document);
+      if (nt) api('page/draft', { threadId: nt }).then(async (x) => { if (!x?.html) return NEXT ? nxGone('newpage') : toast('That new page is not there any more.', 4000); if (NEXT) return nxDraftStart({ kind: 'newpage', thread: nt }, x); await pvReady(document);
         let html = x.html; for (const im of x.images || []) html = html.split(`attachment:${im.n}`).join(await imgUrl(im.url)); await pvDrawDoc(document, html);
         if (x.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, { looks: [], blocks: x.blocks }), ms); if (x.title) document.title = x.title;
-        toast(x.written ? `The new page ${x.path} is written: ${x.written.url}` : `Draft of the new page ${x.path}: drawn by Stardust, not written to DA yet. Save it from its node on the board of the page it was started from, or from its thread.`, 6000); }).catch(() => {}); }
+        NEXT ? nxAt('newpage', { thread: nt, path: x.path, title: x.title, written: x.written }) : toast(x.written ? `The new page ${x.path} is written: ${x.written.url}` : `Draft of the new page ${x.path}: drawn by Stardust, not written to DA yet. Save it from its node on the board of the page it was started from, or from its thread.`, 6000); }).catch(() => {}); }
     // a variant's own page: why it is there; the looks and blocks made for it, drawn here until their code is on the site
     if (/\/variants\/(set-[a-z0-9]+\/)?[a-z0-9-]+\/?$/.test(location.pathname)) api('variants/explain', {}).then((x) => { if (!x?.variant) return; PV.explain = x.variant; const made = x.variant.made;
       if (made?.looks?.length || made?.blocks?.length) for (const ms of [0, 1500, 4000]) setTimeout(() => pvDressDoc(document, made), ms); }).catch(() => {});
@@ -12954,7 +15874,7 @@ ${FD_CSS}
   // a first visit (nothing kept for this browser, no comment yet): Select is on, the tools are named, one line says what to do; gone at the first pick
   // the first-use line is about editing the page: never on a canvas (the variants', a block's), where it would point at nothing
   const onCanvas = () => PV.on || CV.on || /[?&]sl-(variants|component|new-block)\b/.test(location.search);
-  function firstUse() { if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); if (NEXT) return; bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
+  function firstUse() { if (NEXT) return nxPointAtStart(); if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
     // gone at the first real action: a pick (newThread), any press on the overlay (a tool, a card, a panel, a reply), or a thread you already wrote in
     // (one loaded after this ran); put away, not gone, while a panel or menu sits above the bar where the line would cover it
     root.addEventListener('pointerdown', firstDone, { capture: true, once: true });
@@ -12976,7 +15896,7 @@ ${FD_CSS}
       for (const e of t.entries) if (!had.has(e.id)) { fresh(e.id); if (e.proposal?.ops && shownOf(e.proposal)) applyPatch({ id: e.proposal.id, ops: e.proposal.ops }); } }
     render(); if (!forwardedOut && Object.values(S.working).some((w) => w.resumed)) resume.t = setTimeout(landed, 2500); }
   function openLinkedVersion() { const m = location.hash.match(/[#&]sl-version=([a-z0-9_]{3,60})/i); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
-    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => toast(`Showing “${v.name}”.`, 3000)); }
+    const v = S.views.find((x) => x.id === m[1]); if (!v) return toast('That version is no longer on this page.', 4000); applyView(v.id, false).then(() => (NEXT ? nxBarSay(`Showing “${esc(v.name)}”`, 4000) : toast(`Showing “${v.name}”.`, 3000))); }
   // OpTel collects on this page: EDS's sampleRUM, the RUM script (rum.hlx.page, rum.aem.page, ot.aem.live, the helix-rum packages), or its beacons already sent
   const RUM = /rum\.hlx\.page|rum\.aem\.page|ot\.aem\.live|helix-rum-(js|enhancer)|\/\.rum\//;
   const optelPresent = () => !!(window.hlx?.rum || typeof window.sampleRUM === 'function' || [...document.scripts].some((x) => RUM.test(x.src || '') || (!x.src && RUM.test((x.textContent || '').slice(0, 4000)))) || performance.getEntriesByType('resource').some((e) => RUM.test(e.name)));

@@ -116,7 +116,30 @@ async function readOf(ctx, source) {
   const own = source.own && source.store ? { own: true } : {}; const st = own.own ? source.store : ctx.store;
   const key = `design:${source.id}@${sha}`; const had = await st.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had, ...own };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
-  const pack = parsePack(files, sha); await st.put(key, pack); return { state: 'read', from, sha, key, pack, ...own };
+  // (the files' text is kept beside the pack, by the same SHA: the foundation's view reads it from there, never the folder again: sourceTexts)
+  const pack = parsePack(files, sha); await st.put(key, pack); await keepTexts(st, key, files); return { state: 'read', from, sha, key, pack, ...own };
+}
+// The folder's files as text, kept beside the parsed pack under the same source and SHA (designtexts:<source>@<sha>), so a view that needs
+// the files as written (the foundation: a reference in DESIGN.md's front matter is not in the pack) reads them once for a SHA. A folder of
+// more than 4 MB of text is not kept: it is read each time, as before.
+const TEXTS_MAX = 4e6;
+export const textsKey = (packKey) => `designtexts:${String(packKey || '').replace(/^design:/, '')}`;
+async function keepTexts(st, packKey, files) { try { const obj = Object.fromEntries([...files].filter(([, t]) => typeof t === 'string')); let n = 0; for (const t of Object.values(obj)) n += t.length;
+  if (n <= TEXTS_MAX) await st.put(textsKey(packKey), { files: obj, at: new Date().toISOString() }); } catch { /* the pack stands */ } }
+// sourceTexts(ctx, source, ds): the files of the design system designOf just read (ds: its answer for this same source), as { sha, files:
+// Map } or null. From the store when kept (no call to the source at all); else read once, from the source the pack came from, and kept.
+// A person's own upload keeps to their own store, as its pack does. The SHA is the one designOf resolved: it is not asked for again.
+export async function sourceTexts(ctx, source, ds) {
+  if (!source || ds?.state !== 'read' || !ds.key) return null; const st = ds.own && ctx.ownStore ? ctx.ownStore : ctx.store; const key = textsKey(ds.key);
+  const had = st ? await Promise.resolve(st.get(key)).catch(() => null) : null; if (had?.files && typeof had.files === 'object') return { sha: ds.sha, files: new Map(Object.entries(had.files)) };
+  // (what the creator's browser read is kept with its own files, under their hash)
+  const br = /^design:br:.+@([0-9a-f]+)$/.exec(ds.key); if (br && ctx.store) { const f = await Promise.resolve(ctx.store.get(browserFilesKey(br[1]))).catch(() => null); if (f && typeof f === 'object') return { sha: ds.sha, files: new Map(Object.entries(f)) }; }
+  // the source the pack was read from: the one asked (its repository, a folder, what was uploaded), else the upload a repository with no
+  // design/ falls back to; read otherwise (a read that went another way) as sourceFiles reads, and kept only when it is the same SHA
+  const direct = ds.instead || ds.via ? null : ds.from === (source.kind || 'folder') ? source : ds.from === 'upload' && source.none ? source.none : null;
+  let got = null; if (direct) { try { got = { sha: ds.sha, files: await direct.files() }; } catch { got = null; } } if (!got) got = await sourceFiles(ctx, source);
+  if (got && st && String(got.sha) === String(ds.sha)) await keepTexts(st, ds.key, got.files);
+  return got;
 }
 export async function designOf(ctx, source) {
   if (!source) return { state: 'no-source' };
