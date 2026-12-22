@@ -14986,6 +14986,8 @@ ${FD_CSS}
       return;
     }
     if (at?.kind === 'newpage') {
+      /* (a new page's draft is on the board of the page it was asked from: that page is in the address, and is the way out, as for a draft) */
+      m.crumbs.push({ name: page, way: true, go: 'out' });
       m.crumbs.push({ name: at.name, here: true });
       m.lead = at.saved ? 'Saved' : 'Draft';
       m.rest.push('new page');
