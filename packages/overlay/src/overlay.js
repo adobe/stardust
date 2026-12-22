@@ -117,7 +117,7 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
-  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch)) return; if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level };
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
@@ -8548,7 +8548,7 @@ ${FD_CSS}
   // it shows again. It moves neither the address nor the scroll (nxStepIn does). True when a board was taken down; on a block's
   // or the design system's board: today's link back, a load
   function nxBoardLeave() {
-    return nxLeave();
+    return nxBoardDown();
   }
   // owner: next-06b-board-cards (what is not saved yet). Meanwhile: the open page's changes that are on and in no saved version,
   // each as { id, threadId }; nothing for the site
@@ -12057,7 +12057,7 @@ ${FD_CSS}
   /* ---------- next: out and in ---------- */
   // A page's board entered and left in place (step 5, the second piece). Stepping out mounts the board in the same document, as
   // B always did (pvMount, not changed), with the address gaining the board's word as a history entry; stepping in takes the
-  // board down again (nxLeave: everything canvasMount and pvStart added, row by row) and goes back over that entry. No document
+  // board down again (nxBoardDown: everything canvasMount and pvStart added, row by row) and goes back over that entry. No document
   // is loaded either way. What the spike of this step found decides the rest (docs/NEXT.md, "Step 5's spike"):
   //   the page under a page's board stays in the document and drawn, only not seen (the class sl-nx-pg on <html>: opacity and
   //     visibility, never display none), so what the site runs on it keeps running; with its parts still having their boxes,
@@ -12081,7 +12081,7 @@ ${FD_CSS}
   // the board's history entry, moving a move is under way, wait its promise, left what the board had when it was taken down
   const nxO = () => {
     const W = nxW();
-    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null, hold: null, inert: null, had: null, restoration: null });
+    if (!('moving' in W)) Object.assign(W, { back: null, pushed: false, moving: false, wait: null, left: null, zoom: null, cover: null, press: null, popped: null, hold: null, inert: null, had: null, restoration: null, outQ: null });
     return W;
   };
   // the page's parts are in the document and not seen (a page's board is up): nothing tied to a part is drawn
@@ -12278,7 +12278,7 @@ ${FD_CSS}
   // the stub's body (nxStepIn)
   function nxIn(id, o) {
     if (!NEXT || !CV.on) return false;
-    if (!CV.page) return nxLeave();
+    if (!CV.page) return nxBoardDown();
     const W = nxO();
     // (a request about to start on this board: the step is taken up again once it has started, and then says why not)
     if (W.hold) {
@@ -12314,7 +12314,7 @@ ${FD_CSS}
       // (the frame is the page now, pixel for pixel but for what the page fixes to the window: the board goes from under it
       // and the page is put where it was, in this same turn, so nothing is drawn in between)
       const b = W.back;
-      nxLeave();
+      nxBoardDown();
       W.back = null;
       scrollTo(b?.x || 0, b?.y || 0);
       await nxAddressIn(o);
@@ -12374,7 +12374,7 @@ ${FD_CSS}
   // bars and every tool the board put in the body go, the board's model is emptied, the classes and attributes, the consent
   // manager's style, observer and locks, the board's two sheets, the resize listener, the board's and the page board's state;
   // then one draw, which brings the chip back. The address and the scroll are nxInRun's
-  function nxLeave() {
+  function nxBoardDown() {
     if (!NEXT || !CV.on) return false;
     if (!CV.page) {
       const back = document.querySelector('.sl-cv-back');
@@ -12778,13 +12778,45 @@ ${FD_CSS}
   // ---- a request made at full size that is made on the board asks first ----
   // The question, in the shape of act or ask's (xrQuestion draws it where a question is drawn: over the ask today, in a card
   // once the card's piece is in). It is made here, not sent to the server and not remembered
-  function nxOutAsk(says, go, stay, yes = 'Step out and make it') {
-    const q = { key: 'step-out', says, options: [{ id: 'go', title: yes, likely: true }, { id: 'stay', title: 'Not now' }] };
-    xrQuestion(q, (o) => {
-      if (o?.id === 'go') go();
+  // (o.words, o.refs: the request, which the question's card shows above it and Skip puts back in the ask; o.yes: the
+  // first answer's words). One at a time: a request sent while one waits is not asked, its words go back where they were
+  // typed, and the ask says to answer first, so neither request's words are lost
+  function nxOutAsk(says, go, stay, o = {}) {
+    const W = nxO();
+    if (W.outQ && XR.q === W.outQ) {
+      setTimeout(() => {
+        stay();
+        nxAskNote('Answer the question first.');
+      }, 0);
+      return;
+    }
+    const q = { key: 'step-out', says, options: [{ id: 'go', title: o.yes || 'Step out and make it', likely: true }, { id: 'stay', title: 'Not now' }] };
+    NX.asking = { tid: '', text: String(o.words || ''), refs: [...(o.refs || [])] };
+    xrQuestion(q, (x) => {
+      if (x?.id === 'go') go();
       else stay();
     }, NX.ask.at === 'bar' ? NX.ask.el : null);
+    W.outQ = XR.q;
   }
+  // the question waits for its answer
+  const nxOutWaits = () => {
+    const W = nxO();
+    return !!W.outQ && XR.q === W.outQ;
+  };
+  // Sent while the question waits (the seam of the ask's send). Words that answer it (an option's number or first words,
+  // typed where the question was asked) go on to today's code, which takes them as the answer. Any other words would close
+  // the question and be a new request, and the words of the request that waits would be gone: they are not sent, they stay
+  // where they were typed, and the ask says to answer first ("Not now" and Skip are the ways out)
+  if (NEXT) nxOn('askSend', (at, x) => {
+    if (!nxOutWaits()) return undefined;
+    const v = x.ta.value.trim().toLowerCase();
+    const n = Number.parseInt(v, 10);
+    const opts = XR.qOpts || [];
+    const answers = !!v && at !== 'part' && nxAskQ(at, x.t) && ((n >= 1 && n <= opts.length && String(n) === v) || opts.some((o) => o.title.toLowerCase().startsWith(v) || v.startsWith(o.title.toLowerCase())));
+    if (answers) return undefined;
+    nxAskNote('Answer the question first.');
+    return null;
+  });
   // on yes: the board, in place, then what was asked for, once the page's frame holds its page (what is made is made from it)
   // (a step in asked for meanwhile waits until it has started: nxHold)
   function nxOutThen(fn) {
@@ -12828,7 +12860,7 @@ ${FD_CSS}
         return true;
       }
       track('nx-where', { asks: 'define' });
-      nxOutAsk('What to improve is read from the usage data, which is shown on the board.', () => nxOutThen(() => usageOpen('handed')), () => nxOutWords(text, refs), 'Step out and show it');
+      nxOutAsk('What to improve is read from the usage data, which is shown on the board.', () => nxOutThen(() => usageOpen('handed')), () => nxOutWords(text, refs), { yes: 'Step out and show it', words: text, refs });
       return true;
     }
     const make = () => pvRun({ text, ...(n ? { n } : {}), ...(output ? { output } : {}), ...(refs.length ? { refs } : {}) });
@@ -12837,7 +12869,7 @@ ${FD_CSS}
       return true;
     }
     track('nx-where', { asks: output || 'variants' });
-    nxOutAsk('This makes a draft of the whole page. Drafts live on the board, beside the page.', () => nxOutThen(make), () => nxOutWords(text, refs));
+    nxOutAsk('This makes a draft of the whole page. Drafts live on the board, beside the page.', () => nxOutThen(make), () => nxOutWords(text, refs), { words: text, refs });
     return true;
   }
   // npStart's seam: a new page asked for. On a page's board it is made at once, as today; at full size it asks first, then
@@ -12853,7 +12885,7 @@ ${FD_CSS}
     nxOutAsk('A new page is made on the board, beside this page.', () => nxOutThen(() => npRun(req)), () => {
       if ((req.refs || []).length && !(S.attach[XB.id] || []).length) S.attach[XB.id] = [...req.refs];
       nxAskFocus({ newPage: { path: req.path || '', intent: req.intent } });
-    });
+    }, { words: req.intent || '', refs: req.refs || [] });
     return true;
   }
   // for tests: what a move holds
@@ -12887,6 +12919,7 @@ ${FD_CSS}
   const NX_DRAFT_SAYS = 'A draft is changed by asking.';
   const NX_DRAFT_ASKS = 'This makes a draft from this one. Drafts live on the board, beside the page.';
   const NX_DRAFT_PH = 'Ask for a change to the draft…';
+  const NX_DRAFT_VERSIONS = 'Versions are the page\'s. Step out of the draft to open or save one.';
   const nxDr = () => {
     const W = nxO();
     if (!('draft' in W)) W.draft = null;
@@ -12951,13 +12984,13 @@ ${FD_CSS}
     const page = document.querySelector('main');
     if (!page || W.draft) return null;
     const off = [];
-    for (const id of Object.keys(P)) off.push({ patch: P[id].patch, wait: false });
+    for (const id of Object.keys(P)) off.push({ patch: P[id].patch, force: true });
     for (const id of Object.keys(waiting)) {
       if (P[id]) continue;
       const pr = proposals().find((x) => x.id === id);
       const c = pr ? null : (S.site || []).find((x) => x.proposalId === id);
-      if (pr?.ops) off.push({ patch: { id, ops: pr.ops }, wait: true });
-      else if (c?.ops) off.push({ patch: { id, ops: c.ops }, wait: true });
+      if (pr?.ops) off.push({ patch: { id, ops: pr.ops }, force: false });
+      else if (c?.ops) off.push({ patch: { id, ops: c.ops }, force: false });
     }
     for (const x of [...off].reverse()) removePatch(x.patch.id, true);
     const main = document.createElement('main');
@@ -12968,6 +13001,9 @@ ${FD_CSS}
     page.before(main);
     const k = { d, doc, page, main, id, title: document.title, off, heads: new Set(document.head.children), scripts: [], looks: new Set(document.__slLooks || []), threads: null, open: null, back: null, pushed: false, boardPushed: false, shown: false, drawn: false };
     W.draft = k;
+    // (the one undo line reads what is on the page at every draw: while a draft stands it reads nothing, so the page's
+    // steps are neither dropped nor taken for switched off)
+    NX.lineBusy += 1;
     try {
       k.drawn = !!(await pvDrawDoc(document, doc.html));
     } catch (e) {
@@ -12997,7 +13033,7 @@ ${FD_CSS}
     S.open = null;
     xrQuestionClose();
     if (XR.card) xrDismiss();
-    if (CV.on) nxLeave();
+    if (CV.on) nxBoardDown();
     if (!document.getElementById('sl-nx-kept')) {
       const st = document.createElement('style');
       st.id = 'sl-nx-kept';
@@ -13047,21 +13083,26 @@ ${FD_CSS}
     if (document.title !== k.title) document.title = k.title;
     if (NX.ask.ph === NX_DRAFT_PH) NX.ask.ph = '';
     if (k.threads) {
-      S.threads = [...k.threads, ...S.threads.filter((t) => !k.threads.includes(t))];
+      // (joined by id: a comment read again meanwhile is the newer one, and there is never two of one id)
+      const now = new Map(S.threads.map((t) => [t.id, t]));
+      const kept = new Set(k.threads.map((t) => t.id));
+      S.threads = [...k.threads.map((t) => now.get(t.id) || t), ...S.threads.filter((t) => !kept.has(t.id))];
       if (!S.open && k.open && S.threads.some((t) => t.id === k.open)) S.open = k.open;
     }
-    for (const x of k.off) applyPatch(x.patch, !x.wait);
+    for (const x of k.off) applyPatch(x.patch, x.force);
+    NX.lineBusy = Math.max(0, NX.lineBusy - 1);
     nxW().at = null;
     remeasure();
     return true;
   }
   // applyPatch's seam: while a draft stands in the document a change of the page is not drawn (its selector would find the
   // draft's parts): it is kept, and put on the page when the page comes back. True when it was kept
-  function nxDraftHolds(patch) {
+  function nxDraftHolds(patch, force) {
     const k = NX.where?.draft;
     if (!k || !patch?.id) return false;
     k.off = k.off.filter((x) => x.patch.id !== patch.id);
-    k.off.push({ patch, wait: true });
+    // (it goes back as it came: forced or not)
+    k.off.push({ patch, force: !!force });
     return true;
   }
   // removePatch's seam: a change of the page switched off while a draft stands is not put back on the page after
@@ -13137,8 +13178,11 @@ ${FD_CSS}
         track('nx-where', { in: true, draft: d.kind, written: true });
         nxDraftGo(d.url);
         // (the grown frame stands until the document goes. A load that never comes, and a document the browser brings back
-        // from its own cache on Back, have the board as it was before the frame grew)
-        await pause(4000);
+        // from its own cache on Back, have the board as it was before the frame grew: at once when the document is shown
+        // again, else after 4 s)
+        await Promise.race([pause(4000), new Promise((ok) => {
+          addEventListener('pageshow', ok, { once: true });
+        })]);
         if (nxMounted()) {
           BD.view = was;
           bdApply();
@@ -13418,10 +13462,8 @@ ${FD_CSS}
     const holder = at === 'part' ? XC : at === 'panel' ? x.t : XB;
     const refs = [...(S.attach[holder?.id] || [])];
     if (!v && !refs.length) return null;
-    if (at === 'bar' && v && nxAskQ(at) && askTyped(v)) {
-      nxAskClear();
-      return null;
-    }
+    // (an answer typed to a question that waits: today's code takes it)
+    if (at !== 'part' && v && nxAskQ(at, x.t)) return undefined;
     if (nxAskReading(refs)) {
       nxAskNote('The files are still being read.', { wait: true });
       return null;
@@ -13443,9 +13485,10 @@ ${FD_CSS}
     nxOutAsk(NX_DRAFT_ASKS, () => {
       nxOutThen(() => pvRun({ text, from: node, refs }));
     }, () => {
-      if (at === 'bar') nxOutWords(v, refs);
-      else if (keep && nxDr().draft === k) nxPartBack({ ...keep, cursor: true });
-    });
+      // (back where they were typed; where the part cannot take them again, above the toolbar)
+      if (keep && nxDr().draft === k && nxPartBack({ ...keep, cursor: true })) return;
+      nxOutWords(v, refs);
+    }, { words: v, refs });
     return null;
   });
   // Changes by hand are off on a draft (words typed in place, a picture dropped on the page: each would make a comment of
@@ -13465,18 +13508,48 @@ ${FD_CSS}
     dzHide();
     nxAskNote(NX_DRAFT_SAYS);
   }, true);
-  // the ask that comes to a part of a draft carries the line from the start (after the press that brought it)
-  if (NEXT) window.addEventListener('click', () => {
+  // the ask that comes to a part of a draft carries the line from the start (after the press that brought it). An add-on's
+  // tool in the ask at a part would make the part a comment of the page at once, and take the ask down with its words: its
+  // press is taken, and the ask says the line
+  if (NEXT) window.addEventListener('click', (e) => {
     if (!nxDraftOn()) return;
+    if (e.composedPath().some((x) => x?.matches?.('.nx-ask-tools [data-tool]'))) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      nxAskNote(NX_DRAFT_SAYS);
+      return;
+    }
     setTimeout(() => {
       if (nxDraftOn() && XR.card?._nx && NX.ask.at === 'part' && !NX.ask.note) nxAskNote(NX_DRAFT_SAYS);
     }, 0);
+  }, true);
+  // Versions are the page's. While a draft stands the page's changes are off the page, and a save reads what is on: a
+  // version saved there would be saved empty, and one opened there would keep an empty "Unsaved". So the menu does not
+  // open, nothing is saved and no version is opened (the three seams), each saying why; the button wears no dot
+  function nxDraftNoVersions() {
+    if (!nxDr().draft) return undefined;
+    nxNote($('.views'), NX_DRAFT_VERSIONS);
+    return null;
+  }
+  if (NEXT) nxOn('versionsMenu', () => nxDraftNoVersions());
+  if (NEXT) nxOn('saveVersion', () => nxDraftNoVersions());
+  if (NEXT) nxOn('applyView', () => nxDraftNoVersions());
+  if (NEXT) nxOn('drawn', () => {
+    if (nxDr().draft?.shown) $('.views')?.classList.remove('dirty');
+  });
+  // Command-Z is the page's line of undo: at a draft it takes nothing back (a field with words keeps its own)
+  if (NEXT) window.addEventListener('keydown', (e) => {
+    if (!nxDr().draft || !(e.metaKey || e.ctrlKey) || e.altKey || String(e.key).toLowerCase() !== 'z') return;
+    if (typing(e) && e.composedPath()[0]?.value) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    nxBarSay('Undo is the page\'s. Step out of the draft first.', 4000);
   }, true);
   // for tests: the draft at full size, as it stands in the document
   if (NEXT) window.__slNext.draft = () => {
     const k = nxDr().draft;
     if (!k) return null;
-    return { kind: k.d.kind, node: k.d.node || null, shown: !!k.shown, drawn: !!k.drawn, pushed: !!k.pushed, off: k.off.map((x) => x.patch.id), kept: (k.threads || []).length };
+    return { kind: k.d.kind, node: k.d.node || null, shown: !!k.shown, drawn: !!k.drawn, pushed: !!k.pushed, off: k.off.map((x) => x.patch.id), forced: k.off.filter((x) => x.force).map((x) => x.patch.id), kept: (k.threads || []).length };
   };
 
   /* ---------- next: the boards' conversation ---------- */
