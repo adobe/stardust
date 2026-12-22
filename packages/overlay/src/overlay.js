@@ -3026,7 +3026,7 @@
     const named = refs.length ? 'stardust' : (text.match(/@(optel|stardust)\b/i) || [])[1]?.toLowerCase() || null;
     const routed = named ? Promise.resolve(named) : api('route', { threadId: t.id, text }).then((r) => r.agent || null).catch(() => null);
     const mine = { id: `e_${Date.now()}`, author: 'designer', text, at: new Date().toISOString(), refs: refs.map((id) => { const b = S.board.find((r) => r.id === id); const f = S.files?.[id]; return b ? { id, label: b.label, host: refHost(b), thumb: b.thumb } : f ? { id, label: f.label, host: '', thumb: f.thumb, file: f.mime } : null; }).filter(Boolean) };
-    t.entries.push(mine); fresh(mine.id); S.working[t.id] = { thinking: '', agent: named }; S.scroll[t.id] = 1e6; (S.stuck = S.stuck || {})[t.id] = true; if (NEXT) nxSeam('reply:sent', t, mine, opts); render();
+    t.entries.push(mine); fresh(mine.id); S.working[t.id] = { thinking: '', agent: named }; S.scroll[t.id] = 1e6; (S.stuck = S.stuck || {})[t.id] = true; if (NEXT) for (const fn of NXS['reply:sent'] || []) fn(t, mine, opts); render();
     // on the board: the node it is asked from (its lineage, kept by the server), and for a generation a skeleton under it at once
     const bdFrom = CV.on ? bdNodeOf(t) : null; const bdFromId = bdFrom && /^(block|look):/.test(bdFrom) && bdFrom !== 'block:new' ? bdFrom : null; const bdFromCls = bdFromId ? bdClsOf(bdNode(bdFromId)) : [];
     if (CV.on && bdFrom && !opts.review && (BD_GEN.test(text) || (CV.fresh && !CV.b))) { const fromMade = bdFromId ? bdNode(bdFromId)?.made || null : null; BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text, n: bdCountOf(text), before: new Set(bdMades().keys()), ...(fromMade && fromMade !== CV.id ? { made: fromMade, looks: new Set((cvMadeOf(fromMade)?.block.contract?.looks || []).map((l) => l.class || l.name)) } : {}) }); bdRender(); }
@@ -3035,7 +3035,7 @@
     routed.then((a) => { if (a && !forwardedOut) setAgent(t, a); });
     const agent = await routed; if (forwardedOut) { delete S.working[t.id]; return; }
     // OpTel's tool steps replace the thinking line, each fading in
-    const line = (s, step) => { S.working[t.id].thinking = s; if (NEXT) nxSeam('reply:line', t, s, step); const th = cardNodes.get(t.id)?.el.querySelector('.thinking, .tnw .lbl, .nx-live'); if (!th) return; follow(t, th, () => { th.textContent = s; }); if (step) { th.classList.remove('step'); void th.offsetWidth; th.classList.add('step'); } };
+    const line = (s, step) => { S.working[t.id].thinking = s; if (NEXT) for (const fn of NXS['reply:line'] || []) fn(t, s, step); const th = cardNodes.get(t.id)?.el.querySelector('.thinking, .tnw .lbl, .nx-live'); if (!th) return; follow(t, th, () => { th.textContent = s; }); if (step) { th.classList.remove('step'); void th.offsetWidth; th.classList.add('step'); } };
     // the page map with the neighbours' CSS (a section the designer's words point at gets more room) and the blocks' own scripts
     const map = window.__SL_NOMAP ? null : await mapScripts(pageMap(el, { text, skip: tcss ? new Set(tcss.used) : null })); if (forwardedOut) { delete S.working[t.id]; return; } let got = null, before = null; let took = [...(opts.replaces || [])];
     // how far the change reaches, with the CSS of that level as the page has it: the block's whole CSS, or the shared styles
@@ -3068,7 +3068,7 @@
       else if (ev.type === 'error') { if (!NEXT || nxSeam('reply:failed', t, ev) === undefined) toast(ev.message, 6000); }
       else if (ev.type === 'design') dsSay(ev);
       else if (ev.type === 'engine') t.engine = { ...ev.engine, done: false }; // a run on the engine: followed if this stream breaks
-      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { if (NEXT) nxSeam('reply:before', t, ev.entry); took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); if (NEXT) nxSeam('reply:after', t, ev.entry);
+      else if (ev.type === 'result') { tnAdopt(t, ev.thread); fresh(ev.entry.id); S.scroll[t.id] = 1e6; if (ev.entry.proposal) { if (NEXT) for (const fn of NXS['reply:before'] || []) fn(t, ev.entry); took = [...new Set([...took, ...(ev.entry.proposal.replaces || [])])]; for (const id of took) if (id !== ev.entry.proposal.id) removePatch(id); got = ev.entry; before = snapBefore(ev.entry.proposal.ops); applyPatch({ id: ev.entry.proposal.id, ops: ev.entry.proposal.ops }); if (NEXT) for (const fn of NXS['reply:after'] || []) fn(t, ev.entry);
           // a new look: the thread goes on in it, and the canvas shows it beside the instance it came from
           const lk = ev.entry.proposal.reach?.look; if (lk) { S.reach[t.id] = 'variant'; if (CV.on) cvLookShow(lk.class); } if (ev.entry.proposal.block) { cvMadeTakeOver(ev.entry.proposal); if (CV.on) cvMadeShow(ev.entry.proposal.block.name); } if (CV.on) cvDraftDone(t, ev.entry.proposal); }
         if (ev.entry.plan && CV.on) cvPlan(t, ev.entry.plan);
@@ -3088,7 +3088,7 @@
     // step 2: a variant or block change is checked on every variant of the library (the card says which it reached)
     { const last = [...t.entries].reverse().find((x) => x.author === 'stardust' && x.proposal?.reach && P[x.proposal.id]); if (last && !last.proposal.block && /^(block|variant)$/.test(last.proposal.reach.level)) reachCheck(last.proposal).then((res) => { if (!res) return; (S.reachRes ||= {})[last.proposal.id] = res; S.reachV = (S.reachV || 0) + 1; render(); }).catch((e) => console.warn('[stardust live] reach check', e)); }
     if ((t.engine && !t.engine.done) || broke) followRun(t); // a run goes on without this stream (or may: it broke): the card follows its thread
-    delete S.working[t.id]; if (NEXT) nxSeam('reply:end', t); else if (!(S.exp.has(t.id) && (shows(t) || dockId() === t.id))) toast('A thread has an answer', 2500); render(); }
+    delete S.working[t.id]; if (NEXT) { for (const fn of NXS['reply:end'] || []) fn(t); } else if (!(S.exp.has(t.id) && (shows(t) || dockId() === t.id))) toast('A thread has an answer', 2500); render(); }
   // A run on the engine (engine.mjs) goes on without the stream that started it (a closed tab, a reload, a restart of the server): the card
   // follows its thread until it settles, putting each change on the page as it arrives, as the stream would have
   async function followRun(t) { if ((S.following ||= new Set()).has(t.id)) return; S.following.add(t.id); const t0 = Date.now();
@@ -3209,7 +3209,7 @@
     if (!got) { ck(miss0.length ? 'no-repair-off' : 'no-repair'); const m0 = CKM.get(id) || []; applyPatch({ id, ops: e.proposal.ops }); CKM.set(id, m0); if (miss0.length) setShown({ [id]: false }); const r0 = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: `Checked on the page: ${found[0]}${miss0.length ? ' Switched off.' : ''}` }] }); if (forwardedOut) return; if (r0.thread) Object.assign(t, r0.thread); ckShow(t, id); return; }
     // Stardust asks instead: the changes the first one took the place of are back on (the server switched them on again)
     if (!got.proposal) { ck('repair-asked'); for (const pr of proposals()) if (took.includes(pr.id) && shownOf(pr) && !P[pr.id]) applyPatch({ id: pr.id, ops: pr.ops }); render(); return; }
-    if (NEXT) nxSeam('reply:before', t, got); const b2 = snapBefore(got.proposal.ops); applyPatch({ id: got.proposal.id, ops: got.proposal.ops }); if (NEXT) nxSeam('reply:after', t, got); if (!P[got.proposal.id]) { ck('repair-not-applied', { next: got.proposal.id }); return; } line('Checking the change on the page…'); await pause(1200); if (forwardedOut) return;
+    if (NEXT) for (const fn of NXS['reply:before'] || []) fn(t, got); const b2 = snapBefore(got.proposal.ops); applyPatch({ id: got.proposal.id, ops: got.proposal.ops }); if (NEXT) for (const fn of NXS['reply:after'] || []) fn(t, got); if (!P[got.proposal.id]) { ck('repair-not-applied', { next: got.proposal.id }); return; } line('Checking the change on the page…'); await pause(1200); if (forwardedOut) return;
     const miss = reachFindings(got.proposal); const still = [...miss, ...checkChange(got.proposal.id, b2)]; ck(still.length ? (miss.length ? 'still-broken-off' : 'still-broken') : 'repaired', { next: got.proposal.id, still: still.map((f) => String(f).slice(0, 200)) }); if (!still.length) return;
     if (miss.length) setShown({ [got.proposal.id]: false });
     const r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: `Checked on the page: ${still[0]}${miss.length ? ' Switched off.' : ''}` }] }); if (forwardedOut) return; if (r.thread) Object.assign(t, r.thread); ckShow(t, got.proposal.id); }
@@ -8386,7 +8386,8 @@ ${FD_CSS}
   // (S.cmp mirrors it for the handles) with cmpOff the changes taken off meanwhile, fail, wait and q (the second half fills them: a
   // failure, the requests waiting, a question; the card reads them for its kind and its tag's word), work the latest work of a card
   // (the steps seen in this tab), workOpen the cards whose work is unfolded, vals the value lines measured in this tab (by change),
-  // snaps what was read before a change went on, redo what a card's Undo did (so the button can do it again), said one grey line a
+  // snaps what was read before a change went on, cardRedo what a card's Undo did (so the button can do it again; the name redo is
+  // the undo line's, for its own list), said one grey line a
   // card was told (the second half's nxTell), mk the marks on the parts
   NX.panel = { open: false, day: false, menu: false, el: null, list: null, foot: null, wait: null, none: null, title: null };
   NX.cmp = null;
@@ -8398,7 +8399,7 @@ ${FD_CSS}
   NX.workOpen = new Set();
   NX.vals = {};
   NX.snaps = {};
-  NX.redo = {};
+  NX.cardRedo = {};
   NX.said = {};
   NX.mk = { layer: null, key: '', items: [], edge: null, away: null, raf: 0 };
   const NX_UNDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 13.5 4 9l4.5-4.5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -8689,15 +8690,15 @@ ${FD_CSS}
   const nxSig = (t) => `${t.entries.length}|${t.entries.map((e) => (e.proposal ? `${e.proposal.id}${P[e.proposal.id] ? 1 : 0}` : '')).join(',')}`;
   // A card is built again only when its key changes: what it shows, and whether it is the open one
   function nxCardKey(t) {
-    const R = NX.redo[t.id];
-    if (R && R.sig !== nxSig(t)) delete NX.redo[t.id];
+    const R = NX.cardRedo[t.id];
+    if (R && R.sig !== nxSig(t)) delete NX.cardRedo[t.id];
     const w = S.working[t.id];
     const entry = (e) => {
       const pr = e.proposal;
       const held = pr ? (NX.vals[pr.id]?.lines || []).join('~') : '';
       return `${e.id}:${pr ? `${pr.id}${P[pr.id] ? 1 : 0}${pr.replacedBy ? 'r' : ''}` : ''}${e.did || ''}${(e.values || []).length}${held}${String(e.text || '').length}${hookHtml('entryKey', e)}${e.edit ? `e${e.edit.edits}${e.edit.live ? 'L' : ''}` : ''}${e.tuners ? `t${e.tuners.length}${e.tunes || ''}` : ''}${(e.tuned || []).join('~')}${e.tunote ? 'N' : ''}${e.checks ? 'K' : ''}${(e.suggest || []).length}`;
     };
-    const state = `${nxIsOpen(t) ? 'o' : 'f'}${nxNumber(t)}${nxWord(t)}${NX.cmp === t.id ? 'c' : ''}${NX.redo[t.id] ? 'r' : ''}${w ? (w.tuning ? `wt${w.tuning}` : 'w') : ''}${NX.workOpen.has(t.id) ? 'W' : ''}${(NX.work[t.id]?.steps || []).length}`;
+    const state = `${nxIsOpen(t) ? 'o' : 'f'}${nxNumber(t)}${nxWord(t)}${NX.cmp === t.id ? 'c' : ''}${NX.cardRedo[t.id] ? 'r' : ''}${w ? (w.tuning ? `wt${w.tuning}` : 'w') : ''}${NX.workOpen.has(t.id) ? 'W' : ''}${(NX.work[t.id]?.steps || []).length}`;
     const told = `${NX.said[t.id] || ''}${NX.q[t.id] ? 'q' : ''}${NX.fail[t.id] ? 'x' : ''}${(NX.wait[t.id] || []).length}`;
     return [t.id, state, told, nxParts(t).map((_, i) => nxPart(t, i).name).join('+'), t.title || '', CV.on ? 'C' : '', S.reachV || 0, t.entries.map(entry).join(';')].join('|');
   }
@@ -8730,7 +8731,7 @@ ${FD_CSS}
     const cmp = undo && !many && !A.off;
     const lit = NX.cmp === t.id;
     const cmpB = cmp ? `<button type="button" class="nx-btn sm nx-cmp${lit ? ' on' : ''}" data-nx="compare" aria-pressed="${lit}">Compare</button>` : '';
-    const undoB = undo ? `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || NX.redo[t.id] ? 'Redo' : 'Undo'}</button>` : '';
+    const undoB = undo ? `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || NX.cardRedo[t.id] ? 'Redo' : 'Undo'}</button>` : '';
     /* next-02b, the second half: the small "more" (Done with this, Delete) goes into .nx-card-more, the last piece of the head */
     const head = `<div class="nx-card-head"><span class="nx-twins">${twins}</span><span class="nx-sp"></span><button type="button" class="nx-btn sm nx-show" data-nx="show" hidden>Show</button>${cmpB}${undoB}<span class="nx-card-more"></span></div>`;
     const live = w ? `<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span></div>` : '';
@@ -8791,7 +8792,7 @@ ${FD_CSS}
   function nxCardAct(t, what) {
     if (what === 'show') nxShowPart(t);
     else if (what === 'compare') nxCompare(t, NX.cmp !== t.id);
-    else if (what === 'undo') nxCardUndo(t);
+    else if (what === 'undo') nxCardUndo(t).catch((e) => console.warn('[stardust live] undo', e));
     else if (what === 'leave') nxLeave(t);
     else if (what === 'fix') nxFix(t);
     else if (what === 'work') {
@@ -9003,30 +9004,38 @@ ${FD_CSS}
     render();
     return !!NX.cmp;
   }
-  // A card's Undo: its latest change that is on comes off the page and the changes it had replaced are back (nxUndoCard). The
-  // button then reads Redo, which does the reverse, until something else changes in the card. A change that is off with nothing to
-  // do again (after a reload) is put back on by Redo
-  function nxCardUndo(t) {
+  // A card's Undo: its latest change that is on comes off the page and the changes it had replaced are back (nxUndoCard, whose
+  // answer may be a promise once the undo line runs its steps one at a time: it is waited for before the page is read). The
+  // button then reads Redo until something else changes in the card. Redo is the undo line's (nxRedo) where the line exists
+  // (its list is an array at NX.redo); until then the card does the reverse itself. A change that is off with nothing to do
+  // again (after a reload) is put back on by Redo
+  async function nxCardUndo(t) {
     nxCompareEnd();
-    const R = NX.redo[t.id];
+    const R = NX.cardRedo[t.id];
     if (R) {
-      delete NX.redo[t.id];
+      delete NX.cardRedo[t.id];
+      if (Array.isArray(NX.redo)) {
+        await nxRedo();
+        render();
+        return true;
+      }
       const map = {};
       for (const id of R.put) map[id] = true;
       for (const id of R.took) map[id] = false;
-      setShown(map);
+      await setShown(map);
       return true;
     }
     const A = nxAnswerOf(t);
     if (A.e && A.off) {
-      setShown({ [A.e.proposal.id]: true });
+      await setShown({ [A.e.proposal.id]: true });
       return true;
     }
     const onNow = () => t.entries.map((e) => e.proposal).filter((pr) => pr && P[pr.id]).map((pr) => pr.id);
     const before = onNow();
-    if (!nxUndoCard(t)) return false;
+    const ok = await nxUndoCard(t);
+    if (!ok || forwardedOut) return false;
     const after = onNow();
-    NX.redo[t.id] = { put: before.filter((id) => !after.includes(id)), took: after.filter((id) => !before.includes(id)), sig: nxSig(t) };
+    NX.cardRedo[t.id] = { put: before.filter((id) => !after.includes(id)), took: after.filter((id) => !before.includes(id)), sig: nxSig(t) };
     render();
     return true;
   }
@@ -9042,7 +9051,7 @@ ${FD_CSS}
     const w = !!S.working[t.id];
     const lit = NX.cmp === t.id;
     const cmp = !w && !A.off ? `<button type="button" class="nx-btn sm nx-cmp${lit ? ' on' : ''}" data-nx="compare" aria-pressed="${lit}">Compare</button>` : '';
-    const undo = w ? '' : `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || NX.redo[t.id] ? 'Redo' : 'Undo'}</button>`;
+    const undo = w ? '' : `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || NX.cardRedo[t.id] ? 'Redo' : 'Undo'}</button>`;
     return `<span class="nx-report-v">${first}</span>${rest ? `<span class="nx-report-r">${esc(rest)}</span>` : ''}<span class="nx-sp"></span>${cmp}${undo}`;
   }
   // the report row kept over the words of the ask at a part that has a card (NX.ask.has); gone with it
@@ -9433,10 +9442,13 @@ ${FD_CSS}
       nxOpen(t);
       return null;
     });
+    // reply's named points. One is a call a part takes over, through nxSeam: 'reply:failed' (the part that answers says the
+    // failure, and today's toast is not raised). The others are events every part hears, whatever a part returns: 'reply:sent',
+    // 'reply:line', 'reply:before', 'reply:after', 'reply:end' (reply runs each part registered for the name)
     // reply, a request sent: the panel opens, a comparison ends, the card's work starts again
     nxOn('reply:sent', (t, mine, opts) => {
       nxCompareEnd();
-      delete NX.redo[t.id];
+      delete NX.cardRedo[t.id];
       delete NX.said[t.id];
       NX.work[t.id] = { steps: [], t0: Date.now() };
       if (!opts?.review) nxPanelOpen('sent');

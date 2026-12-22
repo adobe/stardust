@@ -60,160 +60,160 @@ export default async function card({ page, $, step, open, tags, shut, API, T, PA
   };
 
   try {
-  await step('a change, its card', async () => {
-    await fresh();
-    const heading = page.locator('.hero h1');
-    const was = await style(heading, ['font-weight', 'font-size']);
-    const before = await panel();
-    if (before.open || before.cards.length) throw new Error(`before the request the panel is ${JSON.stringify({ open: before.open, cards: before.cards.length })}`);
-    await choose(heading);
-    await $('.nx-ask textarea').fill('Make it bolder');
-    await $('.nx-ask textarea').press('Enter');
-    // while it works: the panel is open, one card, open, working: one live line of whole sentences, no Undo, no Compare; its part
-    // wears the tag with a spinner on a dashed outline
-    await page.waitForFunction(() => { const p = window.__slNext.panel(); return p.open && p.cards.length === 1 && p.cards[0].kind === 'working' && p.cards[0].requests.length === 1; }, null, { timeout: T(15) }).catch(() => { throw new Error('the panel did not open with the card at work when the request was sent'); });
-    const lives = [];
-    for (let i = 0; i < 40; i += 1) {
+    await step('a change, its card', async () => {
+      await fresh();
+      const heading = page.locator('.hero h1');
+      const was = await style(heading, ['font-weight', 'font-size']);
+      const before = await panel();
+      if (before.open || before.cards.length) throw new Error(`before the request the panel is ${JSON.stringify({ open: before.open, cards: before.cards.length })}`);
+      await choose(heading);
+      await $('.nx-ask textarea').fill('Make it bolder');
+      await $('.nx-ask textarea').press('Enter');
+      // while it works: the panel is open, one card, open, working: one live line of whole sentences, no Undo, no Compare; its part
+      // wears the tag with a spinner on a dashed outline
+      await page.waitForFunction(() => { const p = window.__slNext.panel(); return p.open && p.cards.length === 1 && p.cards[0].kind === 'working' && p.cards[0].requests.length === 1; }, null, { timeout: T(15) }).catch(() => { throw new Error('the panel did not open with the card at work when the request was sent'); });
+      const lives = [];
+      for (let i = 0; i < 40; i += 1) {
+        const p = await panel();
+        const c = p.cards[0];
+        if (c?.kind !== 'working') break;
+        if (c.live.length !== 1) throw new Error(`while it works the card has ${c.live.length} live lines`);
+        if (c.buttons.some((b) => /^(Undo|Redo|Compare)$/.test(b.words))) throw new Error(`while it works the card offers ${JSON.stringify(c.buttons)}`);
+        lives.push(c.live[0]);
+        await page.waitForTimeout(120);
+      }
+      const odd = lives.filter((l) => !/^(Working…|[A-Z].*[.!?…])$/.test(l));
+      if (!lives.length || odd.length) throw new Error(`the live line while it worked: ${JSON.stringify([...new Set(lives)])}`);
+      await idle('the first request');
+      // the values are measured two frames and then 300 ms after the change went on
+      await page.waitForFunction(() => window.__slNext.panel().cards[0]?.values.length >= 2, null, { timeout: T(10) }).catch(() => { throw new Error('the card has no value lines'); });
+      const now = await style(heading, ['font-weight', 'font-size']);
       const p = await panel();
       const c = p.cards[0];
-      if (c?.kind !== 'working') break;
-      if (c.live.length !== 1) throw new Error(`while it works the card has ${c.live.length} live lines`);
-      if (c.buttons.some((b) => /^(Undo|Redo|Compare)$/.test(b.words))) throw new Error(`while it works the card offers ${JSON.stringify(c.buttons)}`);
-      lives.push(c.live[0]);
-      await page.waitForTimeout(120);
-    }
-    const odd = lives.filter((l) => !/^(Working…|[A-Z].*[.!?…])$/.test(l));
-    if (!lives.length || odd.length) throw new Error(`the live line while it worked: ${JSON.stringify([...new Set(lives)])}`);
-    await idle('the first request');
-    // the values are measured two frames and then 300 ms after the change went on
-    await page.waitForFunction(() => window.__slNext.panel().cards[0]?.values.length >= 2, null, { timeout: T(10) }).catch(() => { throw new Error('the card has no value lines'); });
-    const now = await style(heading, ['font-weight', 'font-size']);
-    const p = await panel();
-    const c = p.cards[0];
-    if (!p.open || p.cards.length !== 1 || !c.open || c.kind !== 'change' || c.n !== 1) throw new Error(`after the answer: ${JSON.stringify({ open: p.open, cards: p.cards.map((x) => ({ open: x.open, kind: x.kind, n: x.n })) })}`);
-    // twins: the part wears one tag, with the same words as the card's
-    const m = await marks();
-    const tags = m.filter((x) => !x.quiet);
-    if (tags.length !== 1 || tags[0].tag !== c.tag || !/^1\s*Heading$/.test(c.tag) || !tags[0].seen) throw new Error(`the part's tag and the card's: ${JSON.stringify({ marks: m, card: c.tag })}`);
-    // what was done, bold; the values, equal to what the page's styles say before and after; the note; one grey line at most
-    if (c.did !== 'Made the heading bolder' || !c.bold) throw new Error(`what was done: ${JSON.stringify({ did: c.did, bold: c.bold })}`);
-    // (as drawn: the no-break space between a line's label and its first value reads as a space)
-    const want = [`Weight ${was['font-weight']} → ${now['font-weight']}`, `Size ${was['font-size']} → ${now['font-size']}`];
-    if (now['font-weight'] !== '600' || now['font-size'] !== '58px' || want.some((w) => !c.values.includes(w))) throw new Error(`the value lines are ${JSON.stringify(c.values)}, the page went ${JSON.stringify(want)}`);
-    if (c.note !== 'Made the hero heading semibold and a touch larger.' || c.greys > 1) throw new Error(`the note and the grey lines: ${JSON.stringify({ note: c.note, greys: c.greys, grey: c.grey })}`);
-    if (c.requests.join('|') !== 'Make it bolder' || !/^Worked for \d+s/.test(c.work)) throw new Error(`the requests and the work: ${JSON.stringify({ requests: c.requests, work: c.work })}`);
-    if (!c.buttons.some((b) => b.words === 'Undo') || !c.buttons.some((b) => b.words === 'Compare') || c.buttons.filter((b) => b.filled).length > 1) throw new Error(`the open card's buttons: ${JSON.stringify(c.buttons)}`);
-    // no card of today's, no face, no time; and the ask is the panel's foot, about this part
-    const old = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; return { cards: r.querySelectorAll('.card').length, faces: r.querySelectorAll('.av').length, times: r.querySelectorAll('time').length, asks: r.querySelectorAll('.nx-ask').length, foot: !!r.querySelector('.nx-panel-foot > .nx-ask'), words: window.__slNext.ask().words }; });
-    if (old.cards || old.faces || old.times || old.asks !== 1 || !old.foot || old.words !== 'Ask for another change to Heading…') throw new Error(`with the card drawn: ${JSON.stringify(old)}`);
-    // the lines are kept with the entry (proposal/values), so a reload shows the same
-    await page.waitForFunction(() => { const s = window.__stardustLive.state; return s.threads.some((t) => t.entries.some((e) => (e.values || []).length >= 2)); }, null, { timeout: T(10) }).catch(() => { throw new Error('the value lines were not kept with the entry'); });
-    await page.reload();
-    await page.addScriptTag({ url: `${API}/capture.js` });
-    await page.addScriptTag({ url: `${API}/overlay.js` });
-    await page.waitForFunction(() => window.__stardustLive?.ready === true && window.__slNext.panel().cards.length === 1, null, { timeout: T(15) });
-    const again = await panel();
-    if (!again.open || !again.cards[0].open || want.some((w) => !again.cards[0].values.includes(w))) throw new Error(`after a reload: ${JSON.stringify({ open: again.open, card: again.cards[0].open, values: again.cards[0].values })}`);
-  });
+      if (!p.open || p.cards.length !== 1 || !c.open || c.kind !== 'change' || c.n !== 1) throw new Error(`after the answer: ${JSON.stringify({ open: p.open, cards: p.cards.map((x) => ({ open: x.open, kind: x.kind, n: x.n })) })}`);
+      // twins: the part wears one tag, with the same words as the card's
+      const m = await marks();
+      const tags = m.filter((x) => !x.quiet);
+      if (tags.length !== 1 || tags[0].tag !== c.tag || !/^1\s*Heading$/.test(c.tag) || !tags[0].seen) throw new Error(`the part's tag and the card's: ${JSON.stringify({ marks: m, card: c.tag })}`);
+      // what was done, bold; the values, equal to what the page's styles say before and after; the note; one grey line at most
+      if (c.did !== 'Made the heading bolder' || !c.bold) throw new Error(`what was done: ${JSON.stringify({ did: c.did, bold: c.bold })}`);
+      // (as drawn: the no-break space between a line's label and its first value reads as a space)
+      const want = [`Weight ${was['font-weight']} → ${now['font-weight']}`, `Size ${was['font-size']} → ${now['font-size']}`];
+      if (now['font-weight'] !== '600' || now['font-size'] !== '58px' || want.some((w) => !c.values.includes(w))) throw new Error(`the value lines are ${JSON.stringify(c.values)}, the page went ${JSON.stringify(want)}`);
+      if (c.note !== 'Made the hero heading semibold and a touch larger.' || c.greys > 1) throw new Error(`the note and the grey lines: ${JSON.stringify({ note: c.note, greys: c.greys, grey: c.grey })}`);
+      if (c.requests.join('|') !== 'Make it bolder' || !/^Worked for \d+s/.test(c.work)) throw new Error(`the requests and the work: ${JSON.stringify({ requests: c.requests, work: c.work })}`);
+      if (!c.buttons.some((b) => b.words === 'Undo') || !c.buttons.some((b) => b.words === 'Compare') || c.buttons.filter((b) => b.filled).length > 1) throw new Error(`the open card's buttons: ${JSON.stringify(c.buttons)}`);
+      // no card of today's, no face, no time; and the ask is the panel's foot, about this part
+      const old = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; return { cards: r.querySelectorAll('.card').length, faces: r.querySelectorAll('.av').length, times: r.querySelectorAll('time').length, asks: r.querySelectorAll('.nx-ask').length, foot: !!r.querySelector('.nx-panel-foot > .nx-ask'), words: window.__slNext.ask().words }; });
+      if (old.cards || old.faces || old.times || old.asks !== 1 || !old.foot || old.words !== 'Ask for another change to Heading…') throw new Error(`with the card drawn: ${JSON.stringify(old)}`);
+      // the lines are kept with the entry (proposal/values), so a reload shows the same
+      await page.waitForFunction(() => { const s = window.__stardustLive.state; return s.threads.some((t) => t.entries.some((e) => (e.values || []).length >= 2)); }, null, { timeout: T(10) }).catch(() => { throw new Error('the value lines were not kept with the entry'); });
+      await page.reload();
+      await page.addScriptTag({ url: `${API}/capture.js` });
+      await page.addScriptTag({ url: `${API}/overlay.js` });
+      await page.waitForFunction(() => window.__stardustLive?.ready === true && window.__slNext.panel().cards.length === 1, null, { timeout: T(15) });
+      const again = await panel();
+      if (!again.open || !again.cards[0].open || want.some((w) => !again.cards[0].values.includes(w))) throw new Error(`after a reload: ${JSON.stringify({ open: again.open, card: again.cards[0].open, values: again.cards[0].values })}`);
+    });
 
-  await step('Undo and Compare', async () => {
-    const heading = page.locator('.hero h1');
-    const c0 = await openCard();
-    if (!c0 || c0.kind !== 'change') throw new Error(`the card of the step before is not open: ${JSON.stringify(c0)}`);
-    const shows = calls('show');
-    try {
-      const weight = async () => (await style(heading, ['font-weight']))['font-weight'];
-      if ((await weight()) !== '600') throw new Error(`before Compare the heading's weight is ${await weight()}`);
-      // Compare: the page shows the part as it was, the tag and its twin say so, nothing is told to the server
-      await $('.nx-card.open [data-nx="compare"]').click();
-      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && /as it was$/.test(c.tag)), null, { timeout: T(5) }).catch(() => { throw new Error('Compare did not say "as it was" in the card\'s tag'); });
-      let c = await openCard();
-      let m = (await marks()).filter((x) => !x.quiet);
-      if ((await weight()) !== '400' || m.length !== 1 || m[0].tag !== c.tag || !/as it was\.$/.test(c.grey) || shows.seen.length) throw new Error(`Compare lit: ${JSON.stringify({ weight: await weight(), mark: m[0]?.tag, card: c.tag, grey: c.grey, show: shows.seen.length })}`);
-      await $('.nx-card.open [data-nx="compare"]').click();
-      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && !/as it was$/.test(x.tag)), null, { timeout: T(5) });
-      if ((await weight()) !== '600' || shows.seen.length) throw new Error(`Compare pressed again: the weight is ${await weight()}, ${shows.seen.length} calls of show`);
-      // Undo: the change is off the page, show was called once, the button reads Redo
-      await $('.nx-card.open [data-nx="undo"]').click();
-      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.buttons.some((b) => b.words === 'Redo')), null, { timeout: T(5) }).catch(() => { throw new Error('after Undo the button does not read Redo'); });
-      await page.waitForTimeout(300);
-      c = await openCard();
-      if ((await weight()) !== '400' || shows.seen.length !== 1 || c.buttons.some((b) => b.words === 'Undo' || b.words === 'Compare')) throw new Error(`after Undo: ${JSON.stringify({ weight: await weight(), show: shows.seen, buttons: c.buttons })}`);
-      // Redo: on again
-      await $('.nx-card.open [data-nx="undo"]').click();
-      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.buttons.some((b) => b.words === 'Undo')), null, { timeout: T(5) }).catch(() => { throw new Error('after Redo the button does not read Undo'); });
-      await page.waitForTimeout(300);
-      if ((await weight()) !== '600' || shows.seen.length !== 2) throw new Error(`after Redo: the weight is ${await weight()}, ${shows.seen.length} calls of show`);
-    } finally {
-      shows.off();
-    }
-  });
+    await step('Undo and Compare', async () => {
+      const heading = page.locator('.hero h1');
+      const c0 = await openCard();
+      if (!c0 || c0.kind !== 'change') throw new Error(`the card of the step before is not open: ${JSON.stringify(c0)}`);
+      const shows = calls('show');
+      try {
+        const weight = async () => (await style(heading, ['font-weight']))['font-weight'];
+        if ((await weight()) !== '600') throw new Error(`before Compare the heading's weight is ${await weight()}`);
+        // Compare: the page shows the part as it was, the tag and its twin say so, nothing is told to the server
+        await $('.nx-card.open [data-nx="compare"]').click();
+        await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && /as it was$/.test(c.tag)), null, { timeout: T(5) }).catch(() => { throw new Error('Compare did not say "as it was" in the card\'s tag'); });
+        let c = await openCard();
+        let m = (await marks()).filter((x) => !x.quiet);
+        if ((await weight()) !== '400' || m.length !== 1 || m[0].tag !== c.tag || !/as it was\.$/.test(c.grey) || shows.seen.length) throw new Error(`Compare lit: ${JSON.stringify({ weight: await weight(), mark: m[0]?.tag, card: c.tag, grey: c.grey, show: shows.seen.length })}`);
+        await $('.nx-card.open [data-nx="compare"]').click();
+        await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && !/as it was$/.test(x.tag)), null, { timeout: T(5) });
+        if ((await weight()) !== '600' || shows.seen.length) throw new Error(`Compare pressed again: the weight is ${await weight()}, ${shows.seen.length} calls of show`);
+        // Undo: the change is off the page, show was called once, the button reads Redo
+        await $('.nx-card.open [data-nx="undo"]').click();
+        await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.buttons.some((b) => b.words === 'Redo')), null, { timeout: T(5) }).catch(() => { throw new Error('after Undo the button does not read Redo'); });
+        await page.waitForTimeout(300);
+        c = await openCard();
+        if ((await weight()) !== '400' || shows.seen.length !== 1 || c.buttons.some((b) => b.words === 'Undo' || b.words === 'Compare')) throw new Error(`after Undo: ${JSON.stringify({ weight: await weight(), show: shows.seen, buttons: c.buttons })}`);
+        // Redo: on again
+        await $('.nx-card.open [data-nx="undo"]').click();
+        await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.buttons.some((b) => b.words === 'Undo')), null, { timeout: T(5) }).catch(() => { throw new Error('after Redo the button does not read Undo'); });
+        await page.waitForTimeout(300);
+        if ((await weight()) !== '600' || shows.seen.length !== 2) throw new Error(`after Redo: the weight is ${await weight()}, ${shows.seen.length} calls of show`);
+      } finally {
+        shows.off();
+      }
+    });
 
-  await step("the note's cap", async () => {
-    const c0 = await openCard();
-    if (!c0 || c0.kind !== 'change') throw new Error(`the card of the steps before is not open: ${JSON.stringify(c0)}`);
-    // a second request in the same card, in the panel's foot: the fake's second reply, whose note runs to 31 words
-    await $('.nx-panel .nx-ask textarea').fill('Say it in many words');
-    await $('.nx-panel .nx-ask textarea').press('Enter');
-    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.requests.length === 2), null, { timeout: T(15) });
-    await idle('the second request');
-    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.did === 'Made the heading lighter' && c.values.some((v) => /^Weight /.test(v))), null, { timeout: T(10) }).catch(() => { throw new Error('the second answer did not show its parts'); });
-    const p = await panel();
-    const c = p.cards.find((x) => x.open);
-    const words = c.note.split(/\s+/).filter(Boolean);
-    if (p.cards.length !== 1 || c.n !== 1 || !words.length || words.length > 20 || !/([.!?]|…)$/.test(c.note)) throw new Error(`the note of the second answer: ${JSON.stringify({ cards: p.cards.length, note: c.note, words: words.length })}`);
-    const over = await page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return t.entries.filter((e) => e.proposal).map((e) => e.over ?? null); });
-    if (over.at(-1) !== 31 || over[0] !== null) throw new Error(`the entries' count of words over the cap: ${JSON.stringify(over)}`);
-    // one card for the part: the value runs from the first value to the last, and what the first change set and this one left stays
-    if (!c.values.includes('Weight 400 → 300') || !c.values.includes('Size 52px → 58px') || c.greys > 1) throw new Error(`the value lines after the second request: ${JSON.stringify({ values: c.values, greys: c.greys })}`);
-    if (c.requests.join('|') !== 'Make it bolder|Say it in many words') throw new Error(`the requests in the card: ${JSON.stringify(c.requests)}`);
-  });
+    await step("the note's cap", async () => {
+      const c0 = await openCard();
+      if (!c0 || c0.kind !== 'change') throw new Error(`the card of the steps before is not open: ${JSON.stringify(c0)}`);
+      // a second request in the same card, in the panel's foot: the fake's second reply, whose note runs to 31 words
+      await $('.nx-panel .nx-ask textarea').fill('Say it in many words');
+      await $('.nx-panel .nx-ask textarea').press('Enter');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.requests.length === 2), null, { timeout: T(15) });
+      await idle('the second request');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.did === 'Made the heading lighter' && c.values.some((v) => /^Weight /.test(v))), null, { timeout: T(10) }).catch(() => { throw new Error('the second answer did not show its parts'); });
+      const p = await panel();
+      const c = p.cards.find((x) => x.open);
+      const words = c.note.split(/\s+/).filter(Boolean);
+      if (p.cards.length !== 1 || c.n !== 1 || !words.length || words.length > 20 || !/([.!?]|…)$/.test(c.note)) throw new Error(`the note of the second answer: ${JSON.stringify({ cards: p.cards.length, note: c.note, words: words.length })}`);
+      const over = await page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return t.entries.filter((e) => e.proposal).map((e) => e.over ?? null); });
+      if (over.at(-1) !== 31 || over[0] !== null) throw new Error(`the entries' count of words over the cap: ${JSON.stringify(over)}`);
+      // one card for the part: the value runs from the first value to the last, and what the first change set and this one left stays
+      if (!c.values.includes('Weight 400 → 300') || !c.values.includes('Size 52px → 58px') || c.greys > 1) throw new Error(`the value lines after the second request: ${JSON.stringify({ values: c.values, greys: c.greys })}`);
+      if (c.requests.join('|') !== 'Make it bolder|Say it in many words') throw new Error(`the requests in the card: ${JSON.stringify(c.requests)}`);
+    });
 
-  await step('with the panel closed: the number on the part, and the report at the part', async () => {
-    const heading = page.locator('.hero h1');
-    // closed by its cross: no card is open, the changed part wears its quiet number, and the ask is above the toolbar
-    await shut();
-    await page.waitForFunction(() => window.__slNext.ask().at === 'bar' && !window.__slNext.ask().fading, null, { timeout: T(5) });
-    let p = await panel();
-    let m = await marks();
-    if (p.open || p.cards.some((c) => c.open) || m.length !== 1 || !m[0].quiet || m[0].n !== 1 || m[0].tag) throw new Error(`with the panel closed: ${JSON.stringify({ open: p.open, cards: p.cards.map((c) => c.open), marks: m })}`);
-    const pin = await $('.nx-pin').first().evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, words: el.textContent }; });
-    const h = await heading.boundingBox();
-    if (pin.words !== '1' || Math.abs(pin.x - (h.x - 9)) > 2 || Math.abs(pin.y - (h.y - 11)) > 2) throw new Error(`the quiet number is at ${JSON.stringify(pin)}, the heading at ${JSON.stringify(h)}`);
-    // the part selected: its card is the open one, the part wears the tag, the ask is at the part with the card's report over the
-    // words; the panel stays closed, and no second comment is made
-    const n0 = await page.evaluate(() => window.__stardustLive.state.threads.length);
-    await choose(heading);
-    await $('.nx-ask[data-at="part"] .nx-report').waitFor({ timeout: T(5) });
-    p = await panel();
-    m = (await marks()).filter((x) => !x.quiet);
-    const a = await page.evaluate(() => window.__slNext.ask());
-    const report = await $('.nx-ask .nx-report').evaluate((el) => ({ value: el.querySelector('.nx-report-v').textContent.replace(/\s+/g, ' '), rest: el.querySelector('.nx-report-r')?.textContent || '', buttons: [...el.querySelectorAll('button')].map((b) => b.textContent.trim()), width: el.parentElement.getBoundingClientRect().width }));
-    if (p.open || a.at !== 'part' || a.n !== 1 || a.words !== 'Ask for another change…' || m.length !== 1 || !/^1\s*Heading$/.test(m[0].tag) || (await page.evaluate(() => window.__stardustLive.state.threads.length)) !== n0) throw new Error(`the part selected with the panel closed: ${JSON.stringify({ panel: p.open, ask: { at: a.at, n: a.n, words: a.words }, marks: m })}`);
-    if (report.value !== 'Weight 400 → 300' || report.rest !== 'and 1 more' || report.buttons.join('|') !== 'Compare|Undo' || Math.abs(report.width - 404) > 1.5) throw new Error(`the report at the part: ${JSON.stringify(report)}`);
-    // Compare from the report: the page shows the part as it was, and its tag says so; again: back
-    const weight = async () => heading.evaluate((el) => getComputedStyle(el).fontWeight);
-    await $('.nx-ask .nx-report [data-nx="compare"]').click();
-    await page.waitForFunction(() => window.__slNext.marks().some((x) => /as it was$/.test(x.tag)), null, { timeout: T(5) }).catch(() => { throw new Error('Compare in the report did not mark the part "as it was"'); });
-    if ((await weight()) !== '400') throw new Error(`Compare in the report: the heading's weight is ${await weight()}`);
-    await $('.nx-ask .nx-report [data-nx="compare"]').click();
-    await page.waitForFunction(() => !window.__slNext.marks().some((x) => /as it was$/.test(x.tag)), null, { timeout: T(5) });
-    if ((await weight()) !== '300') throw new Error(`Compare in the report, pressed again: the heading's weight is ${await weight()}`);
-    // a request sent from the part goes into the part's card, and the panel opens
-    await $('.nx-ask textarea').fill('And again');
-    await $('.nx-ask textarea').press('Enter');
-    await page.waitForFunction(() => { const q = window.__slNext.panel(); return q.open && q.cards.length === 1 && q.cards[0].open && q.cards[0].requests.length === 3; }, null, { timeout: T(15) }).catch(() => { throw new Error('a request sent from a part that has a card did not go into its card, with the panel open'); });
-    await idle('the third request');
-    if ((await page.evaluate(() => window.__stardustLive.state.threads.length)) !== n0) throw new Error('a request sent from a part that has a card made another comment');
-    // the part out of sight: its tag waits at the window's edge, and the card's head offers Show; a click brings the part back
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.waitForFunction(() => /above$/.test(window.__slNext.marks().find((x) => !x.quiet)?.edge || ''), null, { timeout: T(5) }).catch(() => { throw new Error('with its part scrolled out of sight the tag did not wait at the edge'); });
-    const edge = await $('.nx-edge').evaluate((el) => ({ words: el.textContent.replace(/\s+/g, ' ').trim(), top: el.getBoundingClientRect().top, h: el.getBoundingClientRect().height }));
-    if (!/^↑\s*1\s*Heading · above$/.test(edge.words) || edge.top > 12 || Math.abs(edge.h - 26) > 1 || !(await $('.nx-card.open .nx-show').isVisible())) throw new Error(`the tag at the edge: ${JSON.stringify(edge)}, Show ${await $('.nx-card.open .nx-show').isVisible()}`);
-    await $('.nx-edge').click();
-    await page.waitForFunction(() => { const x = window.__slNext.marks().find((k) => !k.quiet); return !!x && x.seen && !x.edge; }, null, { timeout: T(8) }).catch(() => { throw new Error('a click on the tag at the edge did not bring the part into view'); });
-    if (await $('.nx-card.open .nx-show').isVisible()) throw new Error('Show stayed in the card with its part in sight');
-  });
+    await step('with the panel closed: the number on the part, and the report at the part', async () => {
+      const heading = page.locator('.hero h1');
+      // closed by its cross: no card is open, the changed part wears its quiet number, and the ask is above the toolbar
+      await shut();
+      await page.waitForFunction(() => window.__slNext.ask().at === 'bar' && !window.__slNext.ask().fading, null, { timeout: T(5) });
+      let p = await panel();
+      let m = await marks();
+      if (p.open || p.cards.some((c) => c.open) || m.length !== 1 || !m[0].quiet || m[0].n !== 1 || m[0].tag) throw new Error(`with the panel closed: ${JSON.stringify({ open: p.open, cards: p.cards.map((c) => c.open), marks: m })}`);
+      const pin = await $('.nx-pin').first().evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, words: el.textContent }; });
+      const h = await heading.boundingBox();
+      if (pin.words !== '1' || Math.abs(pin.x - (h.x - 9)) > 2 || Math.abs(pin.y - (h.y - 11)) > 2) throw new Error(`the quiet number is at ${JSON.stringify(pin)}, the heading at ${JSON.stringify(h)}`);
+      // the part selected: its card is the open one, the part wears the tag, the ask is at the part with the card's report over the
+      // words; the panel stays closed, and no second comment is made
+      const n0 = await page.evaluate(() => window.__stardustLive.state.threads.length);
+      await choose(heading);
+      await $('.nx-ask[data-at="part"] .nx-report').waitFor({ timeout: T(5) });
+      p = await panel();
+      m = (await marks()).filter((x) => !x.quiet);
+      const a = await page.evaluate(() => window.__slNext.ask());
+      const report = await $('.nx-ask .nx-report').evaluate((el) => ({ value: el.querySelector('.nx-report-v').textContent.replace(/\s+/g, ' '), rest: el.querySelector('.nx-report-r')?.textContent || '', buttons: [...el.querySelectorAll('button')].map((b) => b.textContent.trim()), width: el.parentElement.getBoundingClientRect().width }));
+      if (p.open || a.at !== 'part' || a.n !== 1 || a.words !== 'Ask for another change…' || m.length !== 1 || !/^1\s*Heading$/.test(m[0].tag) || (await page.evaluate(() => window.__stardustLive.state.threads.length)) !== n0) throw new Error(`the part selected with the panel closed: ${JSON.stringify({ panel: p.open, ask: { at: a.at, n: a.n, words: a.words }, marks: m })}`);
+      if (report.value !== 'Weight 400 → 300' || report.rest !== 'and 1 more' || report.buttons.join('|') !== 'Compare|Undo' || Math.abs(report.width - 404) > 1.5) throw new Error(`the report at the part: ${JSON.stringify(report)}`);
+      // Compare from the report: the page shows the part as it was, and its tag says so; again: back
+      const weight = async () => heading.evaluate((el) => getComputedStyle(el).fontWeight);
+      await $('.nx-ask .nx-report [data-nx="compare"]').click();
+      await page.waitForFunction(() => window.__slNext.marks().some((x) => /as it was$/.test(x.tag)), null, { timeout: T(5) }).catch(() => { throw new Error('Compare in the report did not mark the part "as it was"'); });
+      if ((await weight()) !== '400') throw new Error(`Compare in the report: the heading's weight is ${await weight()}`);
+      await $('.nx-ask .nx-report [data-nx="compare"]').click();
+      await page.waitForFunction(() => !window.__slNext.marks().some((x) => /as it was$/.test(x.tag)), null, { timeout: T(5) });
+      if ((await weight()) !== '300') throw new Error(`Compare in the report, pressed again: the heading's weight is ${await weight()}`);
+      // a request sent from the part goes into the part's card, and the panel opens
+      await $('.nx-ask textarea').fill('And again');
+      await $('.nx-ask textarea').press('Enter');
+      await page.waitForFunction(() => { const q = window.__slNext.panel(); return q.open && q.cards.length === 1 && q.cards[0].open && q.cards[0].requests.length === 3; }, null, { timeout: T(15) }).catch(() => { throw new Error('a request sent from a part that has a card did not go into its card, with the panel open'); });
+      await idle('the third request');
+      if ((await page.evaluate(() => window.__stardustLive.state.threads.length)) !== n0) throw new Error('a request sent from a part that has a card made another comment');
+      // the part out of sight: its tag waits at the window's edge, and the card's head offers Show; a click brings the part back
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForFunction(() => /above$/.test(window.__slNext.marks().find((x) => !x.quiet)?.edge || ''), null, { timeout: T(5) }).catch(() => { throw new Error('with its part scrolled out of sight the tag did not wait at the edge'); });
+      const edge = await $('.nx-edge').evaluate((el) => ({ words: el.textContent.replace(/\s+/g, ' ').trim(), top: el.getBoundingClientRect().top, h: el.getBoundingClientRect().height }));
+      if (!/^↑\s*1\s*Heading · above$/.test(edge.words) || edge.top > 12 || Math.abs(edge.h - 26) > 1 || !(await $('.nx-card.open .nx-show').isVisible())) throw new Error(`the tag at the edge: ${JSON.stringify(edge)}, Show ${await $('.nx-card.open .nx-show').isVisible()}`);
+      await $('.nx-edge').click();
+      await page.waitForFunction(() => { const x = window.__slNext.marks().find((k) => !k.quiet); return !!x && x.seen && !x.edge; }, null, { timeout: T(8) }).catch(() => { throw new Error('a click on the tag at the edge did not bring the part into view'); });
+      if (await $('.nx-card.open .nx-show').isVisible()) throw new Error('Show stayed in the card with its part in sight');
+    });
 
   } finally {
     await back();
