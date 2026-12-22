@@ -1711,7 +1711,8 @@ the card that was open, or closes if the signals had opened it. On a board: the 
 
 Step 7, part B: the signals on a page's board and on a block's board. “As it is used” on the toolbar, and D, open the signals in
 the panel, where one stands: the view does not move and nothing is loaded. With the switch on a page's board builds no Usage data
-panel (and no run panel: the boards' conversation), and the top bar's button for it is not drawn. Nothing of a finding is on a
+panel (and no run panel: the boards' conversation); the board's left panel is the navigator, and the top bar's left button is
+the navigator's. Nothing of a finding is on a
 frame at rest. The suggested action selected in the panel marks its place on its frame, and only that; it leaves with the signals.
 
 - Where one stands, for the signals (`nxSgbReach`): `''` at full size, `'board'` on a page's board, `'block'` on a block's board,
@@ -1719,8 +1720,10 @@ frame at rest. The suggested action selected in the panel marks its place on its
   D does nothing, the place is drawn off with its reason, just ask's move is refused in words. A view that changes turns the
   signals off (`nxSgbAt`, kept as `NX.sig.at` when they turn on).
 - A page's board, “<page> · Signals”. The face is the page's own (the piece above), with three differences. The flow comes first,
-  and shows from the start where the window is 1,240 px wide or more (the panel is then 640 px); in a narrower window the panel
-  starts at 360 px with the line “How visits flow”. The three shares are behind one line (“On what · What they do · Where they
+  and shows from the start where the window is 1,240 px wide or more and the flow's line is drawn (the panel is then 640 px);
+  in a narrower window the panel starts at 360 px with the line “How visits flow”. The panel is wide only while that line is
+  drawn (`nxSgFlows`, at full size too): with too few views, or none, there is no flow and no line, and the panel is 360 px
+  whatever was pressed before. The three shares are behind one line (“On what · What they do · Where they
   come from”), and how far they get and what they click behind another: a line names what it holds, and a press opens it.
   “Look closer at each section” is not offered on a board. Nothing is marked on the page (it is under the board).
 - What is read, and when. The page's data is read when the board opens, as today's board reads it, whether or not the signals are
@@ -1755,15 +1758,44 @@ frame at rest. The suggested action selected in the panel marks its place on its
   tick twice a second while a mark shows (`nxSgbWatch`, `nxSgbFollow`). At rest nothing runs. When the signals leave a page's
   board the action is no longer the selected one (today's frame draws the place of a selected action each time it is sized);
   it is remembered, and selected again when they come back.
-- “Do these” on a board starts runs that cost, so it counts only as the person's own press: the trusted click itself, on the
-  button (`nxSgbDoThese`, given the event; a script's click starts nothing). Once: while something is being made the button is
+- “Do these” starts runs that cost, so it counts only as the person's own press on the button itself, at full size, on a
+  page's board and on a block's: one test, `nxSgOwn(e, b)`, in the signals' section. The browser's own event (`isTrusted`),
+  read while it is dispatched, begun on the control or inside it (`composedPath()`), the control in Stardust's own shadow root
+  and named or held by no label (`b.labels`), and a pointer's click inside the control's own box. So a script's click starts
+  nothing, and neither does a person's click on a label a script made for the button, away from it. The rule is the one of
+  the site's signals (`nxSsOwn`): the two are written alike so that they can become one function. What it does not hold: the
+  root is open, so a script that moves the real button under the pointer gets the person's click on it.
+- A tick, a side (the chip) and rewording change what is sent, and take the same test. A tick is taken from its press, never
+  from the change that follows (the browser's own `change` after a script's `click()` on the box would pass); words are taken
+  from the person's own typing, and when the field is left it is what was taken that stays, not what the field holds. A tick
+  or words a script put on screen leave: the face is drawn again as Stardust holds it. What is posted is what Stardust holds
+  and shows. (Words a script wrote into the field before the person types there are taken with the person's next letter:
+  they are in the field the person is typing in.)
+- What a run of variants is sent that nobody typed is in sight before the press: one line above “Do these” (“Also sent with a
+  variant: who visits, from the usage data”), which opens the words as text, with “Change it in Your notes” (`nxSgbSentHtml`).
+  “Your notes” is among the sources whenever its box holds words. The start is put in when the data is read, at full size too,
+  so it is on screen there before the press that steps out. The line is not drawn once the person wrote their own there, nor
+  on a block's board (its request carries none).
+- A page's board whose data answers after today's 30 s: the board's start stops waiting, as today, and reads what is suggested
+  without it; the work line says “The usage data is slow to answer. Still reading it…”, and when the data answers the
+  suggested actions are read again and the read ends (`nxSgbReadEnd`).
+- On a block's board an answer is the block's only when it says so: it names the block, carries `evidence`, and every action
+  is the block's (`nxSgbNot`). A server on older code does not know the block in the request and answers for the page (an
+  engine or a Worker can run older code for some minutes after a deploy): nothing of that answer is listed, the face says
+  “This block's signals could not be read: the server did not answer for this block…” with “Read again”, and there is no “Do
+  these”. The split and the run are checked the same way before anything is sent.
+- Once: while something is being made the button is
   off, with the reason beside it. What it will do is said above it before the press, in the server's words. On a page's board
   today's `pvDoThese` makes them where one stands, and the run's card tells it (the boards' conversation). On a block's board it
   is one request there, sent as a request handed to the board is sent (`askHere`). The signals give way to the request's card
   once the runs have come back from the server. What stops it (“Nothing was started: <why>”) stands beside the button, never in a
   toast; when the press was made at full size and the board has come, on the toolbar's line.
-- “Do these” at full size still steps out to the page's board (the piece above): a run needs the board's frames, so staying at
-  full size is not built. The board reads the actions again as it opens; the wait in `nxSgDoThese` ends when it has.
+- “Do these” at full size is not as the plan words it (step 7, task 23: stay at full size, the run's card tells it, with “Open
+  the draft”). Not built: a run needs the board's frames. What a person sees today: the press moves the view to the page's
+  board, in place; the toolbar's line says “Making 1 draft on the board”; the frames being made come on the board and the
+  run's card tells the run in the panel there. Stepping back in (B) shows the page at full size, where the same card stands in
+  the panel with “Open the draft”. Whether to build the plan's wording is open. The board reads the actions again as it opens; the wait in
+  `nxSgDoThese` ends when it has.
 - Fit beside the wide panel. `bdRoom` counted a card or the panel at the right only when its left edge is in the right half of
   the board. The 640 px panel starts left of that in a window under 1,304 px, so Fit put the frames under it. With the switch on
   the panel is counted wherever it starts.
@@ -1771,7 +1803,16 @@ frame at rest. The suggested action selected in the panel marks its place on its
   `nxSgbSplit`; on and off (`nxSgbShown`, `nxSgbOff`); what a page's board reads (`nxSgbData`, `nxSgbActs`, `nxSgbFromData`,
   `nxSgbKnowStart`); the face (`nxSgbFolds`, `nxSgbPress`, `nxSgbBody`, `nxSgbBlockRead`); the place (`nxSgbMark`, `nxSgbUnmark`,
   `nxSgbWatch`, `nxSgbFollow`); “Do these” (`nxSgbDoThese`, `nxSgbSaid`, `nxSgbBlockDo`); `nxPgPanels`. Its rules are under
-  “next: the signals on boards” in `NX_CSS` (`.nx-sgb-…`) and in `NX_PAGE_CSS` (the mark; the top bar's button).
+  “next: the signals on boards” in `NX_CSS` (`.nx-sgb-…`) and in `NX_PAGE_CSS` (the mark). After the review the section also
+  holds `nxSgbNot`, `nxSgbReadEnd`, `nxSgbKnowHolds`, `nxSgbSentHtml`, and the signals' section `nxSgOwn`, `nxSgNotOwn`,
+  `nxSgFlows`.
+- With the navigator in (the piece “the navigator and a block in place”). The navigator is made before `pvPanels` is called
+  and is the board's left panel (`CV.nav`); `nxPgPanels` touches nothing of it, and Fit leaves it its room. The top bar's
+  left button is the navigator's on a page's board too (the rule that hid it is gone, and so is the navigator's rule for
+  standing beside the Usage data panel). The line that lights “as it is used” reads `CV.nav` open on a page's board, which
+  is the navigator now: one more line of this piece's own after it (`if (CV.page) lit('used', !!NX.sig?.on);`). A block's
+  board entered in place (`nxBlockOpen`) changes where one stands, so the signals and the mark leave with the view; D there
+  is the block's face; back on the page's board D is the page's own.
 - Seams added in today's functions, each naming `NEXT`, today's branch as it was:
   - `pvData`, first statement: `if (NEXT) return nxSgbData();` (plain form: only this piece enters it).
   - `pvDoThese`, where the server said no: `if (NEXT) nxSgbSaid(…); else toast(…, 5000);` (the same words).
@@ -1794,15 +1835,21 @@ frame at rest. The suggested action selected in the panel marks its place on its
   toolbar, and the second half of the line that lights the place is never true there (no Usage data panel is built).
 - `window.__slNext.signals()` on a board: `reach` is `'board'` or `'block'`; `marks.place` counts the marks on frames; `board`
   holds `reach`, `folds`, `lines` (the lines' words), `on` and `says` (a block's two lines), `nav` and `run` (whether today's two
-  panels exist). `board` is `null` at full size.
-- Tests: `test/smoke/next.d/07c-signals-boards.mjs`, six steps, with a made-up data view kept by the server's own route and a
+  panels, the Usage data panel and the run panel, exist). `board` is `null` at full size.
+- Tests: `test/smoke/next.d/07c-signals-boards.mjs`, nine steps, with a made-up data view kept by the server's own route and a
   block's evidence made by the server's own `blockFriction` and kept through `block/evidence/keep`. A page's board at rest and
   with the signals (the figures against the kept view, Fit beside the 640 px panel, D, the toolbar, just ask's move); a narrower
   window and the light theme; the place on its frame while the board is panned, zoomed, the framed page moves and the frames
   are drawn again, and gone with the signals; “Do these” (a script's click, the server's no, the person's press twice, what the
   run is sent); a block's board; the switch off. `packages/server/test/actions.test.mjs` holds the block's reach. Changed in
   other files, where a check read what this piece replaces: `03a-toolbar.mjs` (two steps: D on a block's board and on a page's
-  board is the signals'), `05b-out-and-in.mjs` (a page's board has no panel at the left), `06b-board-cards.mjs` (the same).
+  board is the signals'), `05b-out-and-in.mjs` (the five rounds: the navigator and the signals open on the board, and the
+  signals gone at full size), `06b-board-cards.mjs` (Fit beside the navigator and the conversation; no Usage data panel).
+  After the review: thirty clicks on a label of “Do these” (fifteen on a label that names the button, far from it, fifteen
+  on a label put around it) start nothing, on a page's board, on a block's board and at full size; a script's tick and a
+  script's words are not taken; what a run is sent is in sight before the press; a server that ignores the block; too few
+  views in a panel 360 px wide, and the wide panel back to 360 px when the flow leaves; a read that fails on a board; data
+  that answers after 31 s; a block's board entered in place from the page's board and left again.
   Not held by the smoke: the extension's reads on a board, an audiences skill's view, a run that makes its variants.
 
 ### just ask (`next-08d-just-ask`)
