@@ -688,18 +688,34 @@ export default async function toolbar({ browser, page, $, step, problems, before
     }
   });
 
-  await step("D and B on a page's board: its Usage data panel, D closes and opens it, B is the way back and the way out again", async () => {
+  await step("D on a page is the signals'; B to its board: the Usage data panel there, D closes and opens it, B is the way back and the way out again", async () => {
     // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: on the board both keys do what they do today)
     const was = await page.evaluate(() => localStorage.getItem('sl:space'));
     await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
     const blur = () => page.evaluate(() => { document.activeElement?.blur(); document.getElementById('stardust-host')?.shadowRoot.activeElement?.blur(); });
-    const loaded = async () => { await page.waitForLoadState('load'); await tags(page); await $('.nx-bar').waitFor({ timeout: T(15) }); await blur(); };
+    // the view arrived: by a load, as today (the overlay is added again), or in place, once out and in is there (the document
+    // is the same one: the mark set after the last arrival is still on its window, and a move under way has ended)
+    const loaded = async () => {
+      await page.waitForLoadState('load');
+      const same = await page.evaluate(() => window.__nxBarSame === 1).catch(() => false);
+      if (!same) await tags(page);
+      await $('.nx-bar').waitFor({ timeout: T(15) });
+      await page.waitForFunction(() => !window.__slNext.step || !window.__slNext.step().moving, null, { timeout: T(15) });
+      await page.evaluate(() => { window.__nxBarSame = 1; });
+      await blur();
+    };
     try {
       await page.goto(`${API}/blocks`);
       await loaded();
-      // the page's board, with its Usage data panel, by its address (D from the page no longer goes there: at full size D is
-      // the signals', where one stands, and next.d/07b-signals.mjs holds that; on the board D is today's still)
-      await page.goto(`${API}/blocks?sl-variants`);
+      // D from the page no longer goes to the board: at full size D is the signals', where one stands (next.d/07b-signals.mjs
+      // holds them whole). Here: the address stays, "as it is used" is lit, and D again puts it out
+      await page.keyboard.press('d');
+      await lit('used', true, 'D on the page did not turn on "as it is used"');
+      if (/sl-variants/.test(page.url())) throw new Error(`D on the page went to ${page.url()}`);
+      await page.keyboard.press('d');
+      await lit('used', false, 'D again on the page did not turn "as it is used" off');
+      // B from the page: the page's board, with its Usage data panel (a load, as today; in place once out and in is there)
+      await page.keyboard.press('b');
       await page.waitForURL(/sl-variants/, { timeout: T(15) });
       await loaded();
       await page.locator('.sl-cv-nav').waitFor({ timeout: T(20) });
@@ -723,7 +739,7 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await lit('used', !first, 'a press on "as it is used" did not switch the panel');
       await place('used').click();
       await lit('used', first, 'a second press on "as it is used" did not switch the panel back');
-      // B: back to the page (a load), and from the page to its board again, in place
+      // B: back to the page (a load, or in place), and from the page to its board again, in place
       await page.keyboard.press('b');
       await page.waitForURL((u) => !/sl-variants/.test(u.href), { timeout: T(15) });
       await loaded();
