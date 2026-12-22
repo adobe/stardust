@@ -92,6 +92,9 @@ the site's system as Stardust reads it), made to hold for a system that is incom
   can be changed there: a token's value at once (`design/draft/change`), then looked at on the board's frames as a request's change
   is; a value read from the CSS, which has no token, as a request (below), which makes its token and points the site's rules to it.
   What the last change did (its words, the answer, the numbers) is the card's first part, kept for the tab; the toast is one line.
+- **With the new interface** (`docs/NEXT.md`) an item of the foundations is selected like a part of a page: its outline, its tag,
+  the ask at it. A request there, or a value alone typed there (a colour as it is written, one to four numbers with their
+  units), is a card of the conversation. Nothing is said in a toast, and the system's card has no "last change".
 - **In the menu's Design system** the same view, read-only, for the site's current system.
 - **What an open reads.** The design folder is read once for each SHA: its text is kept beside the design files as read
   (`design.mjs` `sourceTexts`, `designtexts:<source>@<sha>`), so an open with a GitHub token makes one call, for the SHA. The site's
@@ -135,6 +138,18 @@ and reaches too far. So a request works from what the site's CSS writes (`packag
   width the frames do not have is not measured.
 - A site whose stylesheets the server cannot read (behind a login) gets the request as before, on the draft alone, and the answer
   says so.
+- **Kept.** What a request did is kept with the version it made (`draft_says`, the store's `designsay:` keys without a database;
+  the route `design/draft/says`): the request and what it was asked at, Stardust's words, each token's value before and after
+  (read in code where the token is set, never written by the model), the counts above, the numbers measured after drawing, and
+  how far the change reached on the board's frames. A value set by hand keeps the same, marked as by hand. The last 30 are
+  kept, as versions are. The overlay sends the request's version (`n`) with every measure, so the numbers join their own request.
+- **Said on a card** (the new interface). The card of a request is built from that record: the values ("Red #e1163c → #c8102e"),
+  then how far it reaches and what needs a look, then Stardust's words. "Reaches" counts the page types whose example drew a
+  change (the board's measure answers the count for each frame, `by`), and says their pages only when the server says it holds
+  every page of the site; it never says a page was updated, since a draft changes no page. "Need a look" counts what the
+  coverage finds after the change that it did not find before, in the places measured before it. The counts of declarations
+  and of elements stay, word for word, under the card's folded work. Undo brings back the version before the request, as a
+  new version.
 
 ## Coverage
 

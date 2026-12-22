@@ -1078,7 +1078,102 @@ Not built yet.
 
 ### a system request is a card (`next-10b-system-cards`)
 
-Not built yet.
+On the design system's board a request is a card of the panel, as a change to a page is. Nothing is said in a toast.
+
+**The card.** Its tag (the card's number, a swatch for a colour, the name of the item the ask was at, else the design's name);
+Undo; then the value lines, four and "and n more" ("brand #e1163c → #c8102e"; a new token "New: color.brand.deep #c8102e";
+"12 rules overridden in 5 stylesheets"; a token back at the value it had, "brand #ffffff, as it was"); how far the change
+reaches; one grey paragraph (Stardust's own sentences, what needs a look, the page types not drawn yet; a value set by hand:
+"By hand."); "Leave it" and the filled "Fix it" ("Leave them", "Fix the two", "Fix the n") while something needs a look; then,
+under a hairline, the request in its box and the work folded to one line ("Worked for 21s · 4 steps"). Opened, the work keeps
+today's numbers word for word: the sentence of the declarations a request touched, the sentence of what the frames drew, what a
+round after drawing said, what was written, who asked. A request that changed nothing shows Stardust's words and "Nothing is
+changed."; one that did not go shows "Not changed.", the server's sentence, "The draft is as it was." and "Send again". Both are
+cards of this tab alone (the first lasts for the tab: `sessionStorage['sl:nx-sys-asked:<draft>']`). Compare is not offered.
+
+**Built from what is kept.** `design/draft/says` is read when a draft's board loads (`nxSysCards`, sysLoad's part), and the
+draft's versions come with every answer that gives the draft (the event `sysTake`). One card for each say that is no round
+after drawing, in the order of the versions (`nxSysCardList`); a round folds into its request's card. A version with no say is
+a card with its request alone and "Made before answers were kept."; version 1 and a version brought back are none. What the tab
+was answered is used as it came: the store's read only fills what the tab does not hold, and says how many pages a reach is
+and whether the site's map is whole. A request sent from a card ("Fix it") folds into that card in this tab
+(`sessionStorage['sl:nx-sys-tab:<draft>']`, with what the frames found before the newest change, the offer put away and how long
+each request took); elsewhere it is a card of its own.
+
+**What is sent.** `design/draft/ask` and `design/draft/change` get `on` (what the ask was at: `{ group, name, path, css }`, the
+group being the foundations' own key, `colours`, `sizes`, …). Every measure (`checked`) gets the request's version `n`, `on` and
+`checked.reach`: `{ types, blocks, notDrawn, pages }`, counted on the frames from what `sysCompare` now answers for each frame's
+node (`by`). A measure's answer joins the say of its own version, and never over the numbers of a measure sent after it for
+the same card (`nxSysMeasured`).
+
+**"Reaches …"** (`nxSysReachLine`): "Reaches n pages" only when the say's `reach.whole` is true, which the server alone says;
+else "Reaches 1 of 2 page types"; with only blocks' own frames changed, "Reaches n blocks"; with no page type drawn, "Not seen on
+a page yet". Then "· 1 needs a look", or "· looking at how it reads…" while the frames are measured again.
+
+**What needs a look** (`nxSysLookOf`): the findings of the coverage's own measure (`RP.cov`) after the change that were not there
+before it, in the places measured before it; a finding is told from another by its words with the numbers taken out. Only for the
+newest change, while the draft stands at it. "Fix it" sends "Put right what this change made worse: …", each finding with its
+place, as the card's next request (`nxSysFix`).
+
+**An item of the foundations, selected** (`nxSysPick`, fdEditOpen's seam): its outline (square, 2 px, outside), its tag, and the
+one ask at it, in its place at a part (step 1's piece, held in `XR.card`: Escape and a press elsewhere let it go). Its reach is
+lit and fixed ("The change reaches the whole site"). Attach and the add-ons' tools are not drawn there: a request on the system
+takes words alone. A value alone typed there is set at once (a token: `nxSysSet`; a value read from the CSS goes as a request
+that makes its token, in today's words). The open card's item wears the card's tag ("2 brand"), and the ask in the panel's foot
+then reads "Ask for another change to brand…"; a request sent from there is about that item.
+
+**Undo.** A system's change is a step on the one line of undo, of kind `version` with `sys: true` (`nxSysStep`): taking it back
+posts `design/draft/restore` with the version before the request, putting it back with the request's last version, each a new
+version of the draft. The card's Undo is that step ("Redo" once the change is off the draft, and the card says "This change is
+off the draft."). Whether the draft holds a change is read from the versions' notes (`nxSysHolds`). After a reload each change the
+draft holds is a step again.
+
+**The state after the address** (`nxSysState`, a part on `where`): "Draft of the system · 2 changes · 1 to look at" (the changes
+the draft holds; what the coverage found, in today's words). `nxCovLines(c)` gives the coverage as one line and a list, for the
+design's card of the next piece.
+
+Lines added to old functions (none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `fdEditOpen`, first statement | `if (NEXT) return nxSysPick(box, g, i);` |
+| `sysEdit`, first statement | `if (NEXT) return nxSysSet(changes, note);` |
+| `sysTake`, last statement | `if (NEXT) nxEach('sysTake', r);` (the draft as an answer gives it: the load, a request, a value by hand, a version brought back) |
+
+Shared code changed in place: `sysCompare` answers `by: [{ node, changed }]` too, for each frame the id of its node on the board
+and how many of its elements look different. It rides in `checked` with the switch off too; the server reads no field it does
+not know.
+
+Parts added with `nxOn`: `sysAsk` (the request is a card; the same answer, `{ say, drawn, rounds, version }`), `sysLoad` (the says
+are read; the call passes on), `sysTake`, `fdHtml` ("The last change" is not drawn: the call is made again with `last: null`),
+`threads` (on the design system's board the comments of the page under it are not its cards; one made on that board in this tab
+stays), `list`, `card`, `drawn`, `where`, and the three below. The part on `number` is put before the boards' conversation's
+(which answers every call): `NXS.number.unshift(…)`.
+
+Seams of the new interface's own, added to the undo line's section as lines of their own (no line of that section is changed):
+
+| Name | Where | Kind | Given | What a part does |
+|---|---|---|---|---|
+| `step:ok` | `nxStepOk`, first statements | a call | `step, back` | answers whether a step of its own can run |
+| `step:now` | `nxLineNow`, first statements | a call | `step, back` | answers its step's words |
+| `step:stays` | `nxLineStays`, first statement | a call | `step, back` | answers anything to keep its step where it was when it did not run |
+
+The section is "next: a system request is a card"; its rules stand under the comment of the same name in `NX_CSS`. Its state is
+`NX.sys`. `nxSysSave(id)` stays the stub (the next piece's). The card is open by `NX.bd.open` (an id that starts `sys:`), so one
+card is open at most, with the comments', the overlay's own and the runs'.
+
+For tests, `window.__slNext.system()` answers `{ draft, version, state, busy, cards: [{ id, n, last, num, tag, on, kind, values,
+reach, line, look, held, live, open, requests, text }], picked, mark, coverage, steps, designs, roll, prompt }` (`designs`, `roll`
+and `prompt` are `null` until their pieces land); `panel()` lists the system's cards, each of kind `system`. With the switch on
+`window.__slSystem.last` reads the newest say, in the shape today's "last change" has.
+
+`test/smoke/next.d/10b-system-cards.mjs` holds six steps, on a server of its own (the tenth port after `next.mjs`'s), with a
+draft made through the routes and two page types whose examples are the smoke's own pages: a request at a colour is a card (no
+toast, the ask at the item, the value before and after, how far it reaches, what it made worse, the state, `n` and `on` sent
+with every measure); after a reload the cards are there, and Command-Z and Shift-Command-Z each make a version; a value alone
+is set by hand, and the card's Undo; "Fix it" on the same card, "Leave it", a question and a failure as cards of the tab, with
+markup in the words drawn as words; another window and the light theme; and with the switch off, and on a phone, today's
+board (the field under an item, the toast, "The last change").
 
 ### roll-out and save (`next-10c-rollout-save`)
 
