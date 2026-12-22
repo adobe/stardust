@@ -56,7 +56,7 @@ import { pageTypesOf } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
 import { MIGRATE_SYSTEM, migrateContent, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
-import { parsePack, designOf, designFor, designNote, designEvent, sourceFiles, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
+import { parsePack, designOf, designFor, designNote, designEvent, sourceFiles, sourceTexts, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { cleanHtml, cleanCss, cleanOps, browserChecked, timed, codeFindings } from './change-checks.mjs';
@@ -70,7 +70,7 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, directionArgs, sampleOf, BLOCK_NAME } from './block.mjs';
-import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
+import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers, SITE_CSS_V } from './site-css.mjs';
 import { inventoryOf, readSiteSheets } from './design-inventory.mjs';
 import { foundationOf } from './foundation.mjs';
 import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
@@ -396,11 +396,19 @@ export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, wait
 // The site's own CSS (site-css.mjs): its custom properties, its button, its fonts. Read from the site once and kept ten minutes where it was
 // read (an Edge Delivery site only: the server reads no other host's files for this); where the server cannot read it (a site behind a
 // login), what the creator's browser saw on the page's root (seen: "--name: value" lines) stands in. null: nothing of it is known.
-const SITE_CSS = new Map();
-export async function siteCssFor(url, get = globalThis.fetch, seen = '') { let origin; try { origin = new URL(url).origin; } catch { return null; }
-  const had = SITE_CSS.get(origin); let site = had && Date.now() - had.at < (had.site ? 600e3 : 60e3) ? had.site : undefined;
-  if (site === undefined) { site = edsOf(url) ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
-    SITE_CSS.set(origin, { at: Date.now(), site }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value); }
+// keep ({ store, again? }): asked for by the views that open on it (design/foundation; NEXT.md, step 9's spike): what was read is also kept
+// a day in that store (sitecss:<org/site>@<ref>), so a server instance that has not read the site yet answers from there. again: read from
+// the site whatever is kept. A run's own read passes none and is as it was: ten minutes, in memory.
+const SITE_CSS = new Map(); const KEPT_DAY = 86400e3;
+const keptSiteKey = (kind, e) => `${kind}:${e.org}/${e.site}@${e.ref}`;
+export async function siteCssFor(url, get = globalThis.fetch, seen = '', keep = null) { let origin; try { origin = new URL(url).origin; } catch { return null; }
+  const e = edsOf(url); const st = keep?.store && e ? keep.store : null; const key = st ? keptSiteKey('sitecss', e) : null;
+  const had = keep?.again ? null : SITE_CSS.get(origin); let site = had && Date.now() - had.at < (had.site ? 600e3 : 60e3) ? had.site : undefined;
+  if (site === undefined && st && !keep.again) { const k = await Promise.resolve(st.get(key)).catch(() => null); if (k?.site?.v === SITE_CSS_V && Date.now() - Date.parse(k.at) < KEPT_DAY) { site = k.site; SITE_CSS.set(origin, { at: Date.now(), site, kept: true }); } }
+  else if (site && st && !had.kept) { had.kept = true; await Promise.resolve(st.put(key, { at: new Date(had.at).toISOString(), site })).catch(() => {}); }
+  if (site === undefined) { site = e ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
+    SITE_CSS.set(origin, { at: Date.now(), site, ...(site && st ? { kept: true } : {}) }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value);
+    if (site && st) await Promise.resolve(st.put(key, { at: new Date().toISOString(), site })).catch(() => {}); }
   return site || siteFromVars(seen); }
 // what a run on a new block says first when the site's design system was not read (F38): what could not be read and why, what the block is
 // made on instead, and how to give the design system. '' when it was read.
@@ -419,10 +427,15 @@ export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') re
 // What the site's stylesheets write for its design (design-inventory.mjs): the shared ones and each block's own, read from the site (an Edge
 // Delivery site only) and kept ten minutes where they were read. [] when none could be read (a site behind a login: the request then
 // changes the draft alone, and says so).
+// keep ({ day: true, again? }): as siteCssFor's, for the views that open on it: what was read is also kept a day in ctx.store
+// (siteinv:<org/site>@<ref>). A request that changes a draft passes none: it reads what the stylesheets write within the last ten minutes.
 const SITE_INV = new Map();
-export async function siteInventory(ctx, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const had = SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) return had.inv;
+export async function siteInventory(ctx, url, get = globalThis.fetch, keep = null) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const st = keep?.day && ctx.store ? ctx.store : null; const key = st ? keptSiteKey('siteinv', e) : null;
+  const had = keep?.again ? null : SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) { if (st && had.inv.length && !had.kept) { had.kept = true; await Promise.resolve(st.put(key, { at: new Date(had.at).toISOString(), inv: had.inv })).catch(() => {}); } return had.inv; }
+  if (st && !keep.again) { const k = await Promise.resolve(st.get(key)).catch(() => null); if (Array.isArray(k?.inv) && k.inv.length && Date.now() - Date.parse(k.at) < KEPT_DAY) { SITE_INV.set(origin, { at: Date.now(), inv: k.inv, kept: true }); return k.inv; } }
   const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set(['header', 'footer', ...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])]; // (the header and the footer are blocks of every page, though no page's content names them)
-  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value); return inv; }
+  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv, ...(st && inv.length ? { kept: true } : {}) }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value);
+  if (st && inv.length) await Promise.resolve(st.put(key, { at: new Date().toISOString(), inv })).catch(() => {}); return inv; }
 // A move as an entry of a thread (moves.mjs): { id, author: 'stardust', text, at, move, callId? }, or why there is none ({ error }, said to the
 // model). allowed: the overlay said it runs moves. A card must be one of this page's; three moves at most since the person's last words.
 export function moveEntry(t, threads, raw, { allowed = false, callId = null } = {}) {
@@ -1493,10 +1506,12 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'design/foundation') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
     let pack = null, texts = {}, of = null;
     if (typeof body.id === 'string' && DRAFT_ID.test(body.id)) { const d = await draftStore(ctx).get(ctx.siteKey(`${e.org}/${e.site}`), body.id); if (!d) return err('No such draft.', 404); pack = parsePack(new Map(Object.entries(d.files || {})), ''); texts = d.files || {}; of = { draft: d.id, name: d.name, version: d.version }; }
-    else { const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); pack = ds.pack || null; of = { state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}) };
-      // (its files as they are written, where they can be read again: a reference in DESIGN.md's front matter is not in the parsed pack)
-      if (pack) { const got = await sourceFiles(ctx, sourceFor(ctx, url, ctx.ghToken)).catch(() => null); texts = got?.files ? Object.fromEntries(got.files) : { 'DESIGN.md': JSON.stringify(pack.design || {}), ...Object.fromEntries(Object.entries(pack.components || {}).map(([n, c]) => [`components/${n}.json`, `${JSON.stringify(c.contract || {})}\n${c.doc || ''}`])) }; } }
-    const [site, inv] = await Promise.all([siteCssFor(url).catch(() => null), siteInventory(ctx, url).catch(() => [])]);
+    else { const source = sourceFor(ctx, url, ctx.ghToken); const ds = await designOf(ctx, source).catch((er) => ({ state: 'error', error: er.message })); pack = ds.pack || null; of = { state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}) };
+      // (its files as they are written, where they can be read again: a reference in DESIGN.md's front matter is not in the parsed pack.
+      // Kept by the folder's SHA beside the pack, so the folder is read once for a SHA and not at every open: design.mjs sourceTexts)
+      if (pack) { const got = await sourceTexts(ctx, source, ds).catch(() => null); texts = got?.files ? Object.fromEntries(got.files) : { 'DESIGN.md': JSON.stringify(pack.design || {}), ...Object.fromEntries(Object.entries(pack.components || {}).map(([n, c]) => [`components/${n}.json`, `${JSON.stringify(c.contract || {})}\n${c.doc || ''}`])) }; } }
+    // (the site's CSS reading and what its stylesheets write are kept a day in the store for this view; { again: true } reads the site again)
+    const again = body.again === true; const [site, inv] = await Promise.all([siteCssFor(url, globalThis.fetch, '', { store: ctx.store, again }).catch(() => null), siteInventory(ctx, url, globalThis.fetch, { day: true, again }).catch(() => [])]);
     return ok({ of, foundation: foundationOf({ pack, texts, site, inv }), css: { read: !!site, properties: Object.keys(site?.vars || {}).length, declarations: inv.length } }); }
   if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
