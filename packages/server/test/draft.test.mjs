@@ -117,8 +117,29 @@ describe('a token\'s value before', () => {
     assert.equal('value' in applyChange({ ...FILES }, {}, { rule: 'Cards are flat' }), false, 'only a token has a value before and after');
     const twice = await changeDraft(d, [{ token: 'radius.card', value: '8px' }, { token: 'radius.card', value: '12px' }]); assert.deepEqual(twice.values, [{ token: 'radius.card', name: 'card', from: '4px', to: '12px' }], 'a token set twice in one request: once, from where it started to where it ended');
     const odd = { ...FILES, 'tokens/tokens.json': JSON.stringify({ color: { brand: { $value: '<b>red</b>\u202e' }, pair: { $value: { a: 1 } } } }) };
-    assert.deepEqual(applyChange(odd, {}, { token: 'color.brand', value: '#a30000' }).value.from, 'b red /b', 'what a card draws is one plain line'); assert.equal(applyChange(odd, {}, { token: 'color.pair', value: '1' }).value.from, '{"a":1}');
+    assert.deepEqual(applyChange(odd, {}, { token: 'color.brand', value: '#a30000' }).value.from, 'b red /b', 'what a card draws is one plain line'); assert.equal(applyChange(odd, {}, { token: 'color.pair', value: '1' }).value.from, '1', 'an object is said by its parts, never as JSON (the test below)');
     const many = await changeDraft(d, Array.from({ length: 14 }, (_, i) => ({ token: `scale.s${i}`, value: `${i}px`, type: 'dimension' }))); assert.equal(many.values.length, 12, '12 at most'); assert.equal(many.said.length, 14); });
+  // a token whose value is an object (the newer form of design tokens: a colour with its colour space and its hex, a size with its
+  // unit, a shadow or a type style in parts) is said as a value a person reads, the way the tokens' reader gives it: never its record
+  test('a token whose value is an object: its hex, its number and unit, its parts in a row; never JSON', async () => {
+    const tokens = { color: { $type: 'color', plum: { $value: { colorSpace: 'srgb', components: [0.38, 0.07, 0.42], alpha: 1, hex: '#61126b' } }, bare: { $value: { colorSpace: 'srgb', components: [0.38, 0.07, 0.42] } }, ink: { $value: '{color.plum}' } },
+      space: { gap: { $type: 'dimension', $value: { value: 1.5, unit: 'rem' } } }, font: { body: { $type: 'fontFamily', $value: ['Source Sans', 'sans-serif'] } },
+      shadow: { card: { $type: 'shadow', $value: { color: { colorSpace: 'srgb', hex: '#00000033' }, offsetX: { value: 0, unit: 'px' }, offsetY: { value: 4, unit: 'px' }, blur: '12px', spread: null } } },
+      type: { title: { $type: 'typography', $value: { fontFamily: ['Source Serif', 'serif'], fontSize: '32px', fontWeight: 700, lineHeight: 1.2 } } },
+      odd: { hex: { $value: { hex: { a: 1 } } }, deep: { $value: { a: { b: { c: { d: { e: { f: 1 } } } } } } }, none: { $value: {} }, mark: { $value: { note: '<b>x</b>\u202e', list: [{ k: 'v' }] } } } };
+    const files = () => ({ ...FILES, 'tokens/tokens.json': JSON.stringify(tokens) }); const from = (token) => applyChange(files(), {}, { token, value: '#0a7d5a' }).value.from;
+    assert.equal(from('color.plum'), '#61126b'); assert.equal(from('space.gap'), '1.5rem'); assert.equal(from('font.body'), 'Source Sans, sans-serif');
+    assert.equal(from('shadow.card'), '#00000033 0px 4px 12px'); assert.equal(from('type.title'), 'Source Serif, serif 32px 700 1.2'); assert.equal(from('color.bare'), 'srgb 0.38, 0.07, 0.42');
+    // (a value that is plain already is said as it was: a reference stays the reference written)
+    assert.equal(from('color.ink'), '{color.plum}');
+    for (const t of ['color.plum', 'color.bare', 'space.gap', 'font.body', 'shadow.card', 'type.title', 'odd.hex', 'odd.deep', 'odd.none', 'odd.mark']) { const v = from(t); assert.equal(typeof v, 'string', t); assert.doesNotMatch(v, /[{}"<>\u202e]|\[object/, `${t}: ${v}`); assert.ok(v.length <= 120, t); }
+    assert.deepEqual(['odd.hex', 'odd.deep', 'odd.none', 'odd.mark'].map(from), ['1', '…', '', 'b x /b v'], 'a value no form fits is still one plain line, cut where it nests too deep');
+    // the card's line, whole: what the change says and what the request's say keeps
+    const d = await newDraft({ site: 'acme/web', name: 'Greener', files: files(), by: 'Ana' }); const r = await changeDraft(d, [{ token: 'color.plum', value: '#0a7d5a' }], { by: 'Ana' });
+    assert.deepEqual(r.values, [{ token: 'color.plum', name: 'plum', from: '#61126b', to: '#0a7d5a' }]);
+    // what the CSS is given of such a value is what it was (the reader's own answer, which the line now shares)
+    const { cssValueOf, tokensOf } = await import('../src/design-pack.mjs'); assert.equal(cssValueOf({ a: 1 }), '{"a":1}'); assert.equal(cssValueOf([{ a: 1 }, '2px', ['x', { b: 2 }]]), '{"a":1}, 2px, x, {"b":2}');
+    assert.equal(tokensOf(tokens).find((t) => t.path === 'shadow.card').value, JSON.stringify(tokens.shadow.card.$value)); assert.equal(tokensOf(tokens).find((t) => t.path === 'color.plum').value, '#61126b'); });
 });
 
 describe('the answer kept with its version (design/draft/says)', () => {

@@ -17,7 +17,7 @@
 //   draft   { id, site, name, from, base: { sha, from }, files: { 'DESIGN.md', 'tokens/tokens.json', 'components/<block>.json', … }, css: { path:
 //           text }, version, at, by, versions: [{ n, at, by, note, files, css }] }; kept in the memory database, else the store (draftStore below)
 // Plain JavaScript: kept by the server (handlers.mjs design/draft*), drawn by the overlay with draftCss.
-import { uploadOf, parsePack } from './design-pack.mjs';
+import { uploadOf, parsePack, cssValueOf } from './design-pack.mjs';
 import { rulesMd, rulesOf } from './site-write.mjs';
 import { cleanCss } from './change-checks.mjs';
 import { pageTypesForContext } from './pagetypes.mjs';
@@ -34,7 +34,12 @@ export const draftId = () => `ds_${Date.now().toString(36)}${Math.random().toStr
 const CSS_PATH = /^(styles\/[a-z0-9-]{1,40}\.css|blocks\/([a-z0-9-]{1,60})\/\2\.css)$/;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // a token's value as one plain line (what a card draws): no control or direction character, no angle bracket, 120 characters
-const valueLine = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+// (a value that is an object, the newer form of design tokens, is said as the tokens' reader gives it: a colour's hex, a size's number
+// and unit, a list's items. One of no form the reader knows (a shadow, a type style, a colour with no hex) is said by its parts in
+// their order, each read the same way: never its record as JSON, which no person reads)
+const partsLine = (v, deep) => (deep > 3 ? '…' : Object.values(v).map((x) => readable(x, deep + 1)).filter(Boolean).join(' '));
+const readable = (v, deep = 0) => { const r = v && typeof v === 'object' ? cssValueOf(v, (y) => partsLine(y, deep)) : v; return r && typeof r === 'object' ? partsLine(r, deep) : String(r ?? ''); };
+const valueLine = (v) => (v && typeof v === 'object' ? readable(v) : String(v ?? '')).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 // an empty system to start from when the site has none yet
 export const EMPTY = Object.freeze({ 'DESIGN.md': '---\nname: A new direction\n---\n\n# Design System\n\n## Overview\n\n## Colors\n\n## Typography\n\n## Do\'s and Don\'ts\n', 'tokens/tokens.json': '{}\n' });
 
