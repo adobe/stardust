@@ -14444,7 +14444,7 @@ ${FD_CSS}
       }
       await api('proposal/tune', { threadId: t.id, entryId: e.id, tuners: [], tuned: [] });
     };
-    T.chain = T.chain.then(run, run).catch(() => {});
+    nxHandTurn(run);
     render();
   }
   // a choice's row among the card's sliders (4d's nxTunerRow hands over here): its name, its start value in grey once it moved, the
