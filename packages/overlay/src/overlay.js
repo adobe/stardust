@@ -15511,7 +15511,9 @@ ${FD_CSS}
   // the threads of the page's runs: variants' and changed pages' (kept apart from the page's comments), and a new page's (among them)
   function nxRunThreads() {
     const out = [...(S.runs || [])];
-    for (const t of S.threads || []) {
+    /* (at a draft at full size the page's comments are set aside: a new page's thread is among them, and its run's card stays) */
+    const aside = nxDraftOn() ? nxDr().draft?.threads || [] : [];
+    for (const t of [...(S.threads || []), ...aside]) {
       if (t.newPage) out.push(t);
     }
     return out;
@@ -15859,6 +15861,8 @@ ${FD_CSS}
       return { word, fill: act?.words ? { words: act.words, k: act.k, node: n.id } : null, quiet: (act?.quiet || []).map((q) => ({ ...q, node: n.id })) };
     }
     if (CV.on || M.c.explain) return { word: M.c.explain ? '' : word, fill: null, quiet: [] };
+    /* (at the draft itself, at full size: nothing to open; the way out is the address's) */
+    if (M.one && M.one.id === nxW().at?.node) return { word, fill: null, quiet: [] };
     const drafts = M.frames.filter((f) => f.draft);
     const quiet = M.one?.draft ? [{ words: 'Discard', k: 'discard', node: M.one.id }] : [];
     const first = (M.one || drafts[0] || M.frames[0]).id;
@@ -16336,7 +16340,7 @@ ${FD_CSS}
     return { words: fill?.words || '', k: fill?.k || '', quiet };
   }
   // a button of the way forward pressed: the frame is selected (its toolbar and its card say the same thing) and its own tool
-  // is pressed. "Open at full size" steps in (the next piece draws a draft at full size: until then, the frame's Open, a tab).
+  // is pressed. "Open at full size" steps into the draft, in place (nxStepIn; where that answers false, the frame's own Open).
   // At full size: "Open the draft" steps out to the board with the draft selected; Discard takes one draft off
   function nxActRun(id, k, el) {
     if (k === 'out') {

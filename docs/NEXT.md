@@ -1316,7 +1316,7 @@ are today's until step 11.
 |---|---|---|---|
 | a changed page, a draft | “Save as a version of the page” | `da` | “Discard” |
 | a variant, a draft | “Save to DA” | `da` | “Discard” |
-| a new page, a draft | “Open at full size” | `nxStepIn(id, { el })`; where that answers false (a draft at full size is the next piece's, by the seam `stepIn`), the frame's Open, a tab | “Discard” |
+| a new page, a draft | “Open at full size” | `nxStepIn(id, { el })`: the draft at full size, in place (“a draft at full size”); where that answers false, the frame's own Open | “Discard” |
 | a look, a direction, a block spun off, not known to be saved | “Save code” | `code` | “Discard” where Delete allows it |
 | a block fix waiting on a page's board | “Open its board” | `open` | “Discard” |
 | anything saved, the page, the block as it is | none | | “Open” where the toolbar has it |
@@ -1335,7 +1335,7 @@ back, held, each with Send and its cross: nothing starts by itself.
 **Everything | In progress** (`nxProgSet`; kept for the tab). The switch stands after the state: in a board's top bar (5a's slot)
 and in the chip at full size. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
 ground around it (Draft; Needs review when its review says so), and what was saved lately the Saved pair with its age (“saved
-today”, “saved 12 Dec”); at full size a part wears the same band and a chip. A status stays a filled form: never an outline, and
+today”, “saved 12 Dec”); at full size a part wears the same band and a chip, while the switch is in sight or the panel is open (in a narrow window the chip stands above the toolbar's line and, beside the ask, has no room for the switch: nothing stands on the page that cannot be turned off there). A status stays a filled form: never an outline, and
 the amber ring stays the selection's alone. Nothing is hidden and nothing is faded; Fit frames what is highlighted. The panel's
 subtitle reads “In progress” and its list is two groups of rows, “Not saved yet” and “Recent” (the last ten); a press on a row
 selects its thing. `nxProgress()` works out both lists. For a page (at full size and on its board) from what the overlay holds:

@@ -488,6 +488,16 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       const t = await tools(p);
       if (j(t) !== j(['Save it first: variants of a new page are asked for on its own board, once it is a page', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Save to DA', 'Delete', 'More'])) throw new Error(`its tools: ${j(t)}`);
       await shot(p, 'a-new-page');
+      // "Open at full size" pressed: the draft is stepped into, in this tab (no new one); its run's card is still in the list,
+      // speaks for it, and offers nothing to open there
+      const tabs = p.context().pages().length;
+      await host(p)('.nx-card.nx-run.open .nx-btn.fill').click();
+      await p.waitForFunction(() => { const w = window.__slNext.where(); return w.view === 'full' && /new page/.test(w.state || ''); }, null, { timeout: T(20) }).catch(async () => {
+        throw new Error(`"Open at full size" did not step into the draft: ${j(await nx(p, 'where'))}`);
+      });
+      await p.waitForTimeout(600);
+      const at = await nx(p, 'run', SEEDED_NEWPAGE.thread);
+      if (p.context().pages().length !== tabs || !at || at.first !== SEEDED_NEWPAGE.title || at.action.words || at.action.quiet.length) throw new Error(`at the draft at full size: ${j({ tabs: p.context().pages().length, was: tabs, card: at && { first: at.first, action: at.action } })}`);
       clean(problems, 'problems');
     });
 
