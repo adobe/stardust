@@ -15,6 +15,7 @@
 // (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
+import * as llm from '../../packages/server/src/llm.mjs';
 
 // (the reply in parts: a title, what was done in a few words, the note, the patch)
 export const REPLY = '<title>Hero heading weight</title>\n<did>Made the heading bolder</did>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
@@ -144,9 +145,45 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     if (refuse.crowd && /\/blocks\/cards\//.test(url.pathname) && asked.filter((t) => Date.now() - t < 300).length > refuse.crowd) { refuse.refused += 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; }
     if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
+  // /quick, /quick-b … /quick-z: the quick edit's page (next.d/04e-quick-edit.mjs)
+  if (/^\/quick(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(QUICK_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
+
+// ---- the quick edit (next.d/04e-quick-edit.mjs): tuners for a part with no request ----
+// /quick: a page with a part of each kind the quick edit meets: a heading; a picture in a frame that clips and one in a frame that
+// does not; a title whose answer is not to be trusted; a rule, which has nothing to tune; a title whose answer comes late
+export const QUICK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Quick</title><style>body{margin:0;font:16px system-ui}main>section{padding:24px 40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.frames{display:flex;gap:24px}.clip{width:120px;height:80px;overflow:hidden}.loose{width:120px;height:80px}.frames img{display:block;width:120px;height:80px;background:#ccd}.odd h2{margin:0;font-size:28px}.rules hr{margin:0;height:12px;border:0;background:#ccd}.slow h3{margin:0;font-size:22px}</style></head><body><header></header><main>
+<section class="hero"><h1>A heading</h1><p>Its words.</p></section>
+<section class="frames"><div class="clip"><img src="/line.gif" alt="A framed picture"></div><div class="loose"><img src="/line.gif" alt="A loose picture"></div></section>
+<section class="odd"><h2>A marked title</h2></section>
+<section class="rules"><hr></section>
+<section class="slow"><h3>A slow one</h3></section>
+</main><footer></footer></body></html>`;
+// The model's answer to the quick edit's call, from what the part is (the call names the part's selector and holds its markup). A
+// heading: its size and its weight. A picture: its zoom and its corners. A rule: nothing, and why. "A marked title": an answer not
+// to be trusted: a label and a why with markup in them, a tuner on the page's body, one on the part and on another title too, one
+// on a part that is not on the page.
+// "A slow one" is answered after 2.5 s (QUICK_SLOW), so that a step can see the choosing and stop it
+export const QUICK_SLOW = 2500;
+export const QUICK_NONE_SAYS = 'A rule has nothing to tune by hand.';
+const quickTo = (text) => { const sel = (/^The part \((.*)\):$/m.exec(text) || [])[1] || ''; const t = (label, property, more = {}) => ({ label, selector: sel, property, ...more });
+  if (/<hr\b/.test(text)) return JSON.stringify({ tuners: [], none: QUICK_NONE_SAYS });
+  if (/^```html\n\s*<img\b/m.test(text)) return JSON.stringify({ tuners: [t('Zoom', 'scale', { min: 0.5, max: 4, step: 0.01, why: 'a picture is framed first' }), t('Corners', 'border-radius', { unit: 'px', min: 0, max: 80, step: 1, why: 'then its corners' })] });
+  if (text.includes('A marked title')) return JSON.stringify({ tuners: [t('<img src=x onerror=window.__nxBad=1>Size', 'font-size', { unit: 'px', min: 10, max: 96, step: 1, why: '<b>why</b> a title is tuned by its size' }), { label: 'Page ground', selector: 'body', property: 'background-color', why: 'not the part' }, { label: 'Every title', selector: 'h2, h3', property: 'letter-spacing', unit: 'px', min: -4, max: 12, step: 0.1, why: 'the part and more' }, { label: 'Nowhere', selector: '.nowhere h2', property: 'font-size', unit: 'px', min: 10, max: 96, step: 1, why: 'no such part' }] });
+  return JSON.stringify({ tuners: [t('Heading size', 'font-size', { unit: 'px', min: 24, max: 96, step: 1, why: 'a heading is tuned by its size first' }), t('Heading weight', 'font-weight', { unit: '', min: 100, max: 900, step: 100, why: 'then its weight' })] }); };
+const userText = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); return typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n'); };
+const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+// (the model, where the server has the route tune/offer: its call is told by its own instructions, before any other short call)
+{ const create = fake.messages.create;
+  fake.messages.create = async (req) => { if (!JSON.stringify(req.system || '').includes('they have just selected')) return create(req); const text = userText(req); if (text.includes('A slow one')) await sleep(QUICK_SLOW); return message(quickTo(text)); }; }
+// (the route itself, where the server does not have it yet: the same answer, read by the server's own tunerList, in the route's shape,
+// { tuners, tunote, from }; nothing is stored. It steps aside by itself once llm.mjs has quickTuners)
+const REAL_QUICK = typeof llm.quickTuners === 'function';
+const quickOffer = async (req) => { const b = req.body || {}; const text = `The part (${String(b.selector || '')}):\n\`\`\`html\n${String(b.html || '').slice(0, 8000)}\n\`\`\``; if (text.includes('A slow one')) await sleep(QUICK_SLOW);
+  const j = JSON.parse(quickTo(text)); const tuners = llm.tunerList(j.tuners, 6); return { status: 200, body: { tuners, tunote: tuners.length ? '' : j.none || 'Nothing here can be tuned by hand: ask for a change in words.', from: 'model' } }; };
+const wrap = (h) => async (req, ctx) => { if (req.route === 'tune/offer' && req.method === 'POST' && !REAL_QUICK) return quickOffer(req); return h(req, ctx); };
 
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
 const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there
-await startServer({ ...signedOut, llm: fake, profiles: { pages: [DIRECT] }, routes, skillFetch: async () => new Response(null, { status: 200 }) });
+await startServer({ ...signedOut, llm: fake, profiles: { pages: [DIRECT] }, routes, wrap, skillFetch: async () => new Response(null, { status: 200 }) });
