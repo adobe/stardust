@@ -141,6 +141,53 @@ async function keepRecord(ctx, page, url, rec) { const mem = memoryFor(ctx); con
 // this person's records on the page's site (every action, the comments too), newest first
 async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const pages = site ? (await mem.sitePages(site).catch(() => [])).map((p) => p.pid) : [];
   return mem.records({ site, pages: [...new Set([...pages, page.id])] }).catch((e) => { console.error('[records]', e?.message || e); return []; }); }
+// What is not saved yet, for a site (the new interface's "In progress"). It stores nothing and reads what exists: the pages of the site this
+// person worked on (the memory's, the last 40; without the memory's database the open page only, said as partial), each page's threads,
+// versions and variant sets in the space they were made in, the site's list of changes with the records' statuses, the design system's
+// drafts with their pushes and migrated pages. "Saved" is Stardust's own save, whatever the destination. A run still going is in neither
+// list: it is the agent's work. Other people's work is not read. { unsaved: [{ kind, on, page, title, at, thread? }], saved: [the 12 most
+// recent, each with where], partial? }; kind: change | variant | page | look | block | system | migrated; on: the board's node id
+async function siteProgress(ctx, page, url) { const site = siteOf(url, ctx.profiles); const mem = memoryFor(ctx); const partial = !ctx.db; const own = ctx.space || '';
+  const known = !partial && site ? await mem.sitePages(site).catch(() => []) : []; const seen = new Set();
+  const pages = [{ pid: page.id, url, name: known.find((p) => p.pid === page.id && p.name)?.name || page.name, space: own }, ...known.map((p) => ({ ...p, space: p.space ?? own }))].filter((p) => p.pid && !seen.has(`${p.pid}|${p.space}`) && seen.add(`${p.pid}|${p.space}`)).slice(0, 41);
+  const read = await Promise.all(pages.map(async (p) => { const at = { ...ctx, space: p.space }; const list = (x) => x.then((v) => (Array.isArray(v) ? v : [])).catch(() => []);
+    const [threads, views, sets] = await Promise.all([list(loadThreads(at, p.pid)), list(loadViews(at, p.pid)), list(ctx.store.get(varKey(at, p.pid)))]); return { p, threads, views, sets }; }));
+  const unsaved = []; const saved = []; const going = (t) => !!t && (!!t.busy || (!!t.engine && !t.engine.done)); const names = new Map(pages.map((p) => [p.pid, clip(p.name, 120)]));
+  for (const { p, threads, views, sets } of read) { const pg = { path: pathOf(p.url) || '/', name: clip(p.name, 120) }; const far = p.space !== own ? { elsewhere: true } : {}; const on = `page:${pg.path.toLowerCase()}`;
+    // a change on a page (Stardust's, a tuning, by hand): not saved while it is on, not replaced, and in no version; a saved version is one row
+    const kept = new Set(views.filter((v) => v.kind === 'version').flatMap((v) => (v.patches || []).map((x) => x.id)));
+    for (const t of threads) { if (t.variants || t.newPage) continue;
+      for (const e of t.entries || []) { const pr = e.proposal; if (!pr || pr.shown === false || pr.replacedBy || kept.has(pr.id) || e.node || pr.block || pr.reach?.look || (pr.reach?.level === 'block' && pr.reach.block)) continue; // (a look, a block, a block's revision: the site's list, below)
+        unsaved.push({ kind: 'change', on, page: pg, title: clip(t.title || t.label || 'A change', 80), ...(t.label ? { part: clip(t.label, 80) } : {}), at: e.updatedAt || e.at, thread: t.id, id: pr.id, ...far }); } }
+    for (const v of views) if (v.kind === 'version') saved.push({ kind: 'change', on, page: pg, title: clip(v.name || 'A version', 80), at: v.at, where: 'a version', version: v.id, ids: (v.patches || []).map((x) => x.id).slice(0, 60), ...far });
+    // a variant, a changed page: a draft until it is written (a changed page is saved as a version of the page)
+    for (const set of sets) { if (going(threads.find((t) => t.id === set.threadId))) continue; const changed = set.output === 'changed-page';
+      for (const v of set.variants || []) { const row = { kind: 'variant', on: `variant:${v.path}`, page: pg, title: clip(v.name || v.title || v.slug, 80), ...(changed ? { changed: true } : {}), ...(set.threadId ? { thread: set.threadId } : {}), ...far };
+        if (v.draft) unsaved.push({ ...row, at: set.at }); else if (v.url) saved.push({ ...row, at: v.savedAt || set.at, where: changed && set.version ? 'a version' : 'the site' }); } }
+    // a new page: its page as made last, not written yet
+    for (const t of threads) { if (!t.newPage || going(t)) continue; const np = newPageIn(threads, t.id); if (!np) continue; const n = np.e.newPage; const path = String(n.path || t.newPage.path || '');
+      const row = { kind: 'page', on: np.e.node || `page:${path.toLowerCase()}`, page: pg, title: clip(n.title || path, 80), thread: t.id, ...far };
+      if (n.written) saved.push({ ...row, at: n.written.at, where: n.written.branch ? 'a branch' : 'the site' }); else unsaved.push({ ...row, at: np.e.at }); } }
+  // a look, a block, a block's revision made on a board: an item of the site's list that is on, saved when the records say so since it was made
+  const spaces = [...new Set(pages.map((p) => p.space))]; const made = new Map();
+  for (const c of (await Promise.all(spaces.map((sp0) => siteChanges({ ...ctx, space: sp0 }, url).then((l) => l.map((c) => ({ ...c, far: sp0 !== own }))).catch(() => [])))).flat()) { if (!c || c.shown === false) continue; const b = typeof c.block === 'string' ? c.block : c.block?.name;
+    const on = nodeId(c.node) || (c.look?.class && b ? `look:${b}:${c.look.class}` : c.level === 'block' && b ? `block:${b}` : null); if (!on || !/^(look|block):/.test(on)) continue;
+    const was = made.get(on); if (!was || String(c.at) >= String(was.at)) made.set(on, c); }
+  if (made.size) { const now = new Map(fold(await siteRecords(ctx, page, url)).filter((c) => c.on).map((c) => [c.on, c]));
+    for (const [on, c] of made) { const st = now.get(on); if (st?.status === 'discarded') continue; const look = on.startsWith('look:');
+      const row = { kind: look ? 'look' : 'block', on, page: { path: pathOf(c.pageUrl) || '/', name: names.get(c.page) || '' }, title: clip(look ? c.look?.class || on.split(':')[2] : c.block?.title || on.slice(6), 80), ...(c.threadId ? { thread: c.threadId } : {}), ...(c.far ? { elsewhere: true } : {}) };
+      if (st?.status === 'saved' && String(st.at) >= String(c.at)) saved.push({ ...row, at: st.at, where: /^kept in the version/.test(st.reason || '') ? 'a version' : 'a branch' }); else unsaved.push({ ...row, at: c.at }); } }
+  // the design system's drafts this person changed last: not saved while the draft is ahead of its last push, or has none; its migrated
+  // pages: a draft until approved (a review state kept in the draft, which travels with the next push)
+  const e = edsOf(url);
+  if (e) { try { const key = ctx.siteKey ? ctx.siteKey(`${e.org}/${e.site}`) : `${e.org}/${e.site}`; const drafts = draftStore(ctx); const who = ctx.user?.name || ctx.user?.email || ''; const mine = (x) => !who || !x?.by || x.by === who;
+      for (const d of ((await drafts.list(key)) || []).filter(mine).slice(-24)) { const [pushes, migrated] = await Promise.all([drafts.pushes(key, d.id), drafts.pages(key, d.id)]); const last = (pushes || [])[0] || null; const on = `system:${d.id}`;
+        if (!last || d.version > (Number(last.version) || 0)) unsaved.push({ kind: 'system', on, title: clip(d.name, 80), at: d.at });
+        if (last) saved.push({ kind: 'system', on, title: clip(d.name, 80), at: last.at, where: 'a branch' });
+        for (const m of (migrated || []).filter((x) => x?.path && mine(x))) { const row = { kind: 'migrated', on: `mpage:${String(m.path).toLowerCase()}`, page: { path: m.path, name: '' }, title: clip(m.path, 80), draft: d.id };
+          if (m.status === 'approved') saved.push({ ...row, at: m.at, where: 'the draft' }); else unsaved.push({ ...row, at: m.at }); } } } catch (er) { console.error('[progress]', er?.message || er); } }
+  const newest = (x, y) => String(y.at || '').localeCompare(String(x.at || ''));
+  return { unsaved: unsaved.sort(newest).slice(0, 200), saved: saved.sort(newest).slice(0, 12), ...(partial ? { partial: 'no memory' } : {}) }; }
 // ---------- the site's memory (sitememory.mjs) ----------
 // Whether this person may change the site's memory now: GitHub's answer for the site's repository, as this server last asked it (with the
 // token the extension sent on memory/site/access), within its time. { has, repo, why, at }
@@ -1436,6 +1483,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'elements') { if (!url) return err('no page'); return ok({ board: await elementsLoad(ctx.store, elementsKey(ctx, url)) }); }
   if (route === 'elements/save') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401); const r = await elementsSave(ctx.store, elementsKey(ctx, url), body); return r.error ? err(r.error) : ok(r); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
+  // what is not saved yet and what was saved lately, for the site of this page (the new interface's "In progress"): a read, nothing stored
+  if (route === 'site/progress') { const bad = needPage(); if (bad) return bad; return ok(await siteProgress(ctx, page, url)); }
   // Duplicate (the board): a look of a block copied as a look of its own, a class of its own on the same block with the same CSS and behaviour,
   // shown where the look it copies is; the board connects it as that look's sibling
   if (route === 'elements/duplicate') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401);
