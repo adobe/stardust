@@ -25,7 +25,9 @@ const NEWPAGE = 'sp_smokenewpage';
 const PROG = 'sp_smokeprogress';
 const ASKS = 'sp_smokeboardask';
 
-export default async function boardCards({ browser, step, before, watch, up, API, OUT, T }) {
+export default async function boardCards({ browser, step: step0, before, watch, up, API, OUT, T }) {
+  // (NEXT_GO_ON=1: a step that fails does not stop the ones after it, so that one run shows every failure)
+  const step = process.env.NEXT_GO_ON ? (label, fn) => step0(label, fn).catch(() => {}) : step0;
   const port = Number(new URL(API).port) + 5;
   const MINE = `http://127.0.0.1:${port}`;
   const j = (x) => JSON.stringify(x);
@@ -264,6 +266,63 @@ export default async function boardCards({ browser, step, before, watch, up, API
       if (await host(p)('.toast').count()) throw new Error(`a toast was raised by the run: ${await host(p)('.toast').first().textContent()}`);
       b = await nx(p, 'board');
       if (b.frames.some((x) => x.state === 'making')) throw new Error(`a frame is still being made: ${j(b.frames)}`);
+      clean(problems, 'problems');
+    });
+
+    await step('a run that could not do all it planned says so in the first lines of its card, open and folded, never only in the folded work', async () => {
+      const { p, problems } = await tab({ space: PAGES });
+      await board(p, '/blocks?sl-variants', 5);
+      await p.route('**/api/engine/stop', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, done: false }) }));
+      await panelOn(p);
+      // a run that did all it planned says nothing of the kind
+      await select(p, qf);
+      const whole = await nx(p, 'run', 't_a');
+      if (whole.faults.length || await host(p)('.nx-card.nx-run.open .nx-run-told.failed').count()) throw new Error(`a run that did all it planned: ${j(whole.faults)}`);
+      await select(p, null);
+      // planned three, the design system not read, one made, stopped, the drafts not looked at
+      const thread = { id: 't_short', kind: 'designer', selector: 'main', label: 'Variants of this page', createdAt: new Date().toISOString(), variants: { setId: 'vs_short' }, entries: [{ id: 'e_short0', author: 'designer', text: 'Make 3 variants', at: new Date().toISOString() }] };
+      const v = { setId: 'vs_short', path: '/blocks/variants/set-short1/one', slug: 'one', title: 'One', intent: 'The first of three.', audience: 'Everyone' };
+      await nx(p, 'runTry', 'start', 'Make 3 variants');
+      await nx(p, 'runTry', 'thread', thread);
+      await nx(p, 'runTry', 'say', 'Reading the page, the site and its design system…');
+      await nx(p, 'runTry', 'say', "<b>The site's design system could not be read</b>: no GitHub token was given. Add one in the extension's options (GitHub), or upload design/. These variants are made without it.");
+      await nx(p, 'runTry', 'plan', [{ slug: 'one', title: 'One' }, { slug: 'two', title: 'Two' }, { slug: 'three', title: 'Three' }]);
+      await nx(p, 'runTry', 'say', 'Planned: One · Two · Three');
+      await p.waitForTimeout(200);
+      // (while it goes, what it could not do is on the card too)
+      const live = await host(p)('.nx-card.nx-run.open').innerText();
+      if (!/design system could not be read/.test(live)) throw new Error(`while the run goes its card does not say what it could not read: ${j(live)}`);
+      await p.evaluate(([tid, vv]) => {
+        window.__stardustLive.state.runs.find((x) => x.id === tid).entries.push({ id: 'e_short1', author: 'stardust', text: 'One', at: new Date().toISOString(), variant: vv });
+      }, ['t_short', v]);
+      await nx(p, 'runTry', 'say', 'Variant <b>one</b>: The first of three.');
+      await host(p)('.nx-ask .nx-send').click();
+      await until(p, () => window.__slNext.run('t_short').lines.at(-1) === 'Stopped: what was made so far stays.', null, 'the run was not told it stopped');
+      await nx(p, 'runTry', 'say', 'The tab stayed in the background: the variants were not looked at.');
+      await nx(p, 'runTry', 'say', '<b>1 variant made</b>: draft, nothing written to DA yet, in 12 s.', 'done');
+      await nx(p, 'runTry', 'end');
+      await p.waitForTimeout(500);
+      const r = await nx(p, 'run', 't_short');
+      const card = await host(p)('.nx-card.nx-run.open').evaluate((el) => ({ text: el.innerText.replace(/\s+/g, ' ').trim(), work: el.querySelector('.nx-reqs > .nx-work')?.getAttribute('aria-expanded'), failed: [...el.querySelectorAll('.nx-answer .nx-run-told.failed')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()), icons: el.querySelectorAll('.nx-answer .nx-run-told.failed svg').length }));
+      const want = ['Made 1 of the 3 planned.', 'Stopped: what was made so far stays.', "The site's design system could not be read: no GitHub token was given. Add one in the extension's options (GitHub), or upload design/. These variants are made without it.", 'The tab stayed in the background: the variants were not looked at.'];
+      if (!r.open || r.live || r.first !== '1 variant beside the page' || card.work !== 'false') throw new Error(`the card of the run that stopped: ${j({ open: r.open, live: r.live, first: r.first, work: card.work })}`);
+      if (j(r.faults) !== j(want) || j(card.failed) !== j(want) || card.icons !== want.length) throw new Error(`what the run could not do, on its card with the work folded: ${j({ faults: r.faults, drawn: card.failed, text: card.text })}`);
+      await shot(p, 'a-run-that-stopped');
+      // folded: how many of how many, and the first thing it could not do
+      await select(p, null);
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(300);
+      const pn = await nx(p, 'panel');
+      const folded = pn.cards.find((c) => c.id === 'run:t_short');
+      if (folded.open || folded.count !== '1 of 3 made' || folded.line !== 'Stopped: what was made so far stays.') throw new Error(`the folded card of the run that stopped: ${j(folded)}`);
+      // a run that made nothing: its last word is its card's line, once
+      await nx(p, 'runTry', 'start', 'Another');
+      await nx(p, 'runTry', 'say', 'Reading the page, the site and its design system…');
+      await nx(p, 'runTry', 'say', 'It stopped: the model did not answer');
+      await nx(p, 'runTry', 'end');
+      await p.waitForTimeout(400);
+      const none = await host(p)('.nx-card.nx-run.open').innerText();
+      if ((none.match(/It stopped: the model did not answer/g) || []).length !== 1) throw new Error(`a run that made nothing: ${j(none)}`);
       clean(problems, 'problems');
     });
 

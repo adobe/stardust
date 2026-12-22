@@ -8007,6 +8007,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-run-told{display:flex;align-items:flex-start;gap:7px;margin-top:4px;color:var(--nx-ink-2);font-size:12px;line-height:18px;overflow-wrap:anywhere}
     :host([data-ui="next"]) .nx-run-told .nx-spin{margin-top:3px}
     :host([data-ui="next"]) .nx-run-told svg{flex:none;width:14px;height:14px;margin-top:2px}
+    :host([data-ui="next"]) .nx-run.folded .nx-fold-line>svg{width:13px;height:13px;margin-right:6px;vertical-align:-2px;color:var(--nx-ink-2)}
     :host([data-ui="next"]) .nx-run :is(.nx-run-told,.nx-run-steps,.nx-plain) a{color:var(--nx-ink);text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px}
     :host([data-ui="next"]) .nx-run .muted{color:var(--nx-ink-3)}
     /* what it rests on, under an open line: who it is for, each finding in its sentence with its number bold, its changes by kind */
@@ -13272,7 +13273,7 @@ ${FD_CSS}
       } else if (e.variant) lines.push({ html: `Variant <b>${esc(e.variant.slug)}</b>: ${esc(e.variant.intent || '')}` });
       else if (e.proposal?.reach?.look?.class && e.proposal.reach.block) lines.push({ html: `New look <b>${esc(e.proposal.reach.look.class)}</b> of ${esc(e.proposal.reach.block)}: ${esc(e.proposal.reach.look.note || e.proposal.note || '')}` });
       else if (e.proposal?.block) lines.push({ html: `New block <b>${esc(e.proposal.block.name)}</b>${e.proposal.block.note ? `: ${esc(e.proposal.block.note)}` : ''}` });
-      else if (e.text) lines.push({ html: bold(e.text) });
+      else if (e.text) lines.push({ html: bold(e.text), cls: e.stopped ? 'stopped' : '' });
     }
     if (set) {
       const changed = set.output === 'changed-page';
@@ -13285,7 +13286,7 @@ ${FD_CSS}
   }
   // every sentence of a card, in order: each run as it was told in this tab, else from its thread; then what was said of it
   // since (a save)
-  function nxRunSaid(c) {
+  function nxRunSaid(c, now = false) {
     const out = [];
     const loose = nxRunLoose();
     if (loose && nxRunRecs(c).includes(loose)) out.push(...loose.lines, ...loose.after);
@@ -13293,9 +13294,55 @@ ${FD_CSS}
       const rec = NX.run[t.id];
       if (rec?.lines.length) out.push(...rec.lines);
       else out.push(...nxRunLines(t, nxSetOf(t)));
-      if (rec) out.push(...rec.after);
+      if (rec) out.push(...(now ? rec.after.slice(rec.since || 0) : rec.after));
     }
     return out;
+  }
+  // The sentences that say what a run, or a save, could not do. They are today's own words (a run that stopped, a design system
+  // that could not be read, drafts that were not looked at or could not be drawn, a draft taken back, a save that failed): a card
+  // says them in its first lines, open and folded, and never only in the folded work
+  const NX_FAULT = /^(It stopped|Stopped:|No variant was made|No page was made|The look (at the variants )?stopped|Still broken|Something is still broken|Its behaviour cannot|Its code cannot|Not saved|Not written|These variants have no)|could not be (read|drawn)|(was|were) not (looked at|checked)/;
+  // how many things a run made of how many it planned, when fewer: [made, planned], else null. Planned: its plan as kept in
+  // its thread, else as counted while it ran in this tab. Made: the most of what its thread, its set and that count say (a
+  // draft discarded afterwards was made)
+  function nxRunShort(c) {
+    let made = 0;
+    let planned = 0;
+    for (const t of c.threads) {
+      if (t.newPage) continue;
+      const rec = NX.run[t.id];
+      const plan = [...(t.entries || [])].reverse().find((e) => e.plans?.items)?.plans.items.length || rec?.planned || 0;
+      if (!plan) continue;
+      const kept = new Set((t.entries || []).filter((e) => e.variant && !e.variant.replacedBy).map((e) => e.variant.slug)).size;
+      const did = Math.max(kept, rec?.made || 0, (nxSetOf(t)?.variants || []).length);
+      planned += plan;
+      made += Math.min(did, plan);
+    }
+    return planned && made < planned ? [made, planned] : null;
+  }
+  // what a card must say of what did not happen: how many of the planned things were made, when fewer (once the run is over);
+  // then the run's own sentences, and those of the last save, a stop first, the others in the order they were said
+  function nxRunFaults(M) {
+    const out = [];
+    const seen = new Set();
+    const add = (html) => {
+      const words = nxWords(html);
+      if (!words || seen.has(words)) return;
+      seen.add(words);
+      out.push({ html, words });
+    };
+    const short = M.live ? null : nxRunShort(M.c);
+    if (short && short[0] > 0) add(`Made ${short[0]} of the ${short[1]} planned.`);
+    const said = nxRunSaid(M.c, true).filter((l) => l.cls !== 'np-lists' && (l.cls === 'stopped' || NX_FAULT.test(nxWords(l.html))));
+    const stop = (l) => l.cls === 'stopped' || /^(It stopped|Stopped:)/.test(nxWords(l.html));
+    for (const l of said.filter(stop)) add(l.html);
+    for (const l of said.filter((x) => !stop(x))) add(l.html);
+    return out;
+  }
+  function nxFaultsHtml(faults) {
+    const rows = faults.slice(0, 5).map((x) => `<p class="nx-run-told failed">${bdSvg('alert')}<span>${x.html}</span></p>`);
+    if (faults.length > 5) rows.push(`<p class="nx-grey">and ${faults.length - 5} more, in the work below</p>`);
+    return rows.join('');
   }
   // what the checks of a new page left out, each list whole: its title and its items; as words, "title: item; item"
   function nxRunListsOf(c) {
@@ -13532,24 +13579,30 @@ ${FD_CSS}
     if (M.live) {
       const L = nxRunLive(M);
       rows.push(`<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(L.now)}</span></div>`);
+      /* (what it could not do so far is said while it goes too) */
+      const sofar = nxFaultsHtml(nxRunFaults(M));
+      if (sofar) rows.push(`<div class="nx-answer">${sofar}</div>`);
       if (L.steps.length) rows.push(`<ul class="nx-plan">${L.steps.map((s) => `<li class="${s.state}"><i aria-hidden="true">${s.state === 'done' ? bdSvg('check') : ''}</i><span><b>${esc(s.kind)}</b> · ${esc(s.what)}</span></li>`).join('')}</ul>`);
     } else {
       const bold = nxRunBold(M);
       const ans = [];
       if (bold) ans.push(`<p class="nx-did"><b>${esc(bold)}</b></p>`);
+      /* (what the run, or the last save, could not do: right under the first words, before anything else the card says) */
+      const faults = nxRunFaults(M);
+      ans.push(nxFaultsHtml(faults));
       if (M.frames.length > 1) {
         const what = (f) => (f.kind === 'changed' ? `for everyone${f.what ? `: ${f.what}` : ''}` : f.kind === 'newpage' ? f.title : `a variant${f.audience && !/^everyone$/i.test(f.audience) ? ` for ${f.audience}` : ''}${f.what ? `: ${f.what}` : ''}`);
         ans.push(`<ul class="nx-run-frames">${M.frames.map((f) => `<li class="${M.on === f ? 'on' : ''}"><button type="button" data-nx-act="frame" data-node="${esc(f.id)}">${bdSvg('check')}<span><b>${esc(f.name)}</b> · ${esc(what(f))}</span></button></li>`).join('')}</ul>`);
       } else if (M.frames.length === 1 && M.frames[0].what) ans.push(`<p class="nx-note">${esc(M.frames[0].what)}</p>`);
       const told = nxRunTold(M);
-      if (!M.frames.length) {
+      if (!M.frames.length && !faults.length) {
         const last = nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1);
         if (last) ans.push(`<p class="nx-plain">${last.html}</p>`);
       }
       const grey = nxRunGreys(M)[0];
       if (grey) ans.push(`<p class="nx-grey">${esc(grey)}</p>`);
-      if (told) ans.push(`<p class="nx-run-told ${told.kind}">${told.kind === 'work' ? '<i class="nx-spin" aria-hidden="true"></i>' : told.kind === 'failed' ? bdSvg('alert') : ''}<span>${told.html}</span></p>`);
-      if (ans.length) rows.push(`<div class="nx-answer">${ans.join('')}</div>`);
+      if (told && told.kind !== 'failed') ans.push(`<p class="nx-run-told ${told.kind}">${told.kind === 'work' ? '<i class="nx-spin" aria-hidden="true"></i>' : ''}<span>${told.html}</span></p>`);
+      if (ans.join('')) rows.push(`<div class="nx-answer">${ans.join('')}</div>`);
       const R = nxRunRests(M);
       if (R && (R.rests.length || R.changes.length)) {
         const open = NX.bd.rests.has(c.id);
@@ -13570,10 +13623,15 @@ ${FD_CSS}
     const M = nxRunModel(c);
     const T = nxRunTag(M);
     const k = M.frames.length;
-    const count = M.live ? '' : M.kind === 'newpage' ? T.word : M.kind === 'changed' && k === 1 ? (M.frames[0].saved ? 'a version' : 'a draft') : k ? `${k} made` : '';
+    const short = M.live ? null : nxRunShort(c);
+    const faults = M.live ? [] : nxRunFaults(M);
+    const count = M.live ? '' : short && short[0] > 0 ? `${short[0]} of ${short[1]} made` : M.kind === 'newpage' ? T.word : M.kind === 'changed' && k === 1 ? (M.frames[0].saved ? 'a version' : 'a draft') : k ? `${k} made` : '';
     let line = esc(nxRunBold(M));
     if (M.frames.length === 1 && M.frames[0].what) line = esc(topLine(M.frames[0].what));
     if (!k && !M.live) line = esc(nxWords(nxRunSaid(c).filter((l) => l.cls !== 'np-lists').at(-1)?.html || ''));
+    /* (folded too, a card never reads better than what happened: its line is the first thing that could not be done) */
+    const fault = faults.find((x) => !/^Made \d+ of the \d+ planned\.$/.test(x.words)) || faults[0];
+    if (fault) line = `${bdSvg('alert')}<span>${esc(fault.words)}</span>`;
     if (M.live) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxRunLive(M).now)}</span>`;
     const mark = M.n ? `<i class="nx-n quiet">${M.n}</i>` : `<span class="nx-tag-ic">${T.icon}</span>`;
     return `<div class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(T.name)}</span>${count ? `<span class="nx-fold-count">${esc(count)}</span>` : ''}</div><p class="nx-fold-line">${line}</p>`;
@@ -13685,7 +13743,16 @@ ${FD_CSS}
     }
     rec.lines.push({ html: String(h ?? ''), cls: cls || '' });
     if (cls !== 'np-lists') rec.now = nxWords(h);
+    nxRunCount(rec);
     nxRunTick();
+  }
+  // how many things the run under way planned and how many of them are made so far, kept with its record (the plan goes
+  // when the run ends)
+  function nxRunCount(rec) {
+    if (!rec.live || rec !== NX.run.live) return;
+    const plan = (PV.planned || []).filter((v) => !v.newPage);
+    rec.planned = Math.max(rec.planned || 0, plan.length);
+    rec.made = Math.max(rec.made || 0, plan.filter((v) => v.state === 'made').length);
   }
   // A run starts (the seam in pvRunPanel): its telling is a record, not a log. It sets PV.say and PV.card as the run panel did,
   // so every line said through them reaches the card
@@ -13698,7 +13765,10 @@ ${FD_CSS}
     PV.shownRun = null;
     const say = (h, cls = '') => nxRunLine(rec, h, cls);
     PV.say = say;
-    PV.card = () => nxRunTick();
+    PV.card = () => {
+      nxRunCount(rec);
+      nxRunTick();
+    };
     /* (its card is the open one, as the card of any request sent is) */
     if (S.open) {
       S.exp.clear();
@@ -13735,7 +13805,9 @@ ${FD_CSS}
     const rec = NX.run[threadId] || (NX.run[threadId] = { lines: [], after: [], live: false, t0: 0, t1: 0, tid: threadId, text: '', group: null, np: false, now: '', told: null });
     return (h, cls = '') => {
       const words = nxWords(h);
-      const kind = /…$/.test(words) ? 'work' : /^(Not saved|Not written|Their documents could not|Its document could not|These variants have no)/.test(words) ? 'failed' : 'done';
+      const kind = /…$/.test(words) ? 'work' : NX_FAULT.test(words) ? 'failed' : 'done';
+      /* (a save that starts: what an earlier save could not do leaves the card's first lines, and stays in the work) */
+      if (kind === 'work') rec.since = rec.after.length;
       rec.after.push({ html: String(h ?? ''), cls: cls || '' });
       rec.told = { html: String(h ?? ''), kind };
       delete NX.bd.note[c.id];
@@ -13896,7 +13968,7 @@ ${FD_CSS}
     }
     const rec = NX.run[tid] || (NX.run.live?.tid === tid ? NX.run.live : null);
     if (rec) {
-      nxRunLine(rec, esc(words), 'stopped');
+      nxRunLine(rec, esc(words), /^Stopped/.test(words) ? 'stopped' : '');
       return;
     }
     const t = S.threads.find((x) => x.id === tid);
@@ -14663,7 +14735,7 @@ ${FD_CSS}
       const L = M.live ? nxRunLive(M) : null;
       const el = cardNodes.get(c.id)?.el || null;
       const said = nxRunSaid(c);
-      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, open: nxRunIsOpen(c), tag: nxWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxWords(l.html)), lists: nxRunLists(c), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
+      return { id: c.id, n: M.n, kind: M.kind, live: !!M.live, open: nxRunIsOpen(c), tag: nxWords(nxRunTagHtml(M, true)), first: nxRunBold(M), lines: said.filter((l) => l.cls !== 'np-lists').map((l) => nxWords(l.html)), lists: nxRunLists(c), faults: nxRunFaults(M).map((x) => x.words), requests: nxRunAsked(M).map(nxWords), from: M.recs.some((r) => r.lines.length) ? 'told' : 'thread', grey: nxRunGreys(M)[0] || '', now: L?.now || '', plan: L?.steps || [], of: L?.of || null, frames: M.frames.map((f) => ({ id: f.id, name: f.name, saved: f.saved })), threads: c.threads.map((t) => t.id), action: { words: w?.fill?.words || '', quiet: (w?.quiet || []).map((q) => q.words), review: w?.word || '' }, why: nxRunRests(M), told: nxRunTold(M) ? { kind: nxRunTold(M).kind, words: nxWords(nxRunTold(M).html) } : null, drawn: el ? { open: el.classList.contains('open'), filled: el.querySelectorAll('.nx-btn.fill').length, buttons: [...el.querySelectorAll('.nx-btn')].map(nxText), text: nxText(el) } : null };
     };
     window.__slNext.waiting = () => NX.bd.wait.map((w) => ({ kind: w.kind, text: w.text }));
     window.__slNext.progress = (on) => {
