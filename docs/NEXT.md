@@ -240,7 +240,7 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxSayFor(threadId)` | the boards' conversation | returns the run panel's line, else a toast |
 | `nxFrameAct(n)` | the boards' conversation | `null`: the frame keeps its own tools |
 | `nxLabel(n)` | the boards' conversation | today's label, drawn again |
-| `nxGoPage(path)` | the first of just ask and the site as found | on a board the page's frame is selected; at full size the page is loaded |
+| `nxGoPage(path)` | the first of just ask and the site as found | built (under “the site as found”): a path of this site only; at full size the page is loaded; on a page's board its frame is selected; from the site and from a block's board the page is gone into |
 | `nxMove(m)` | just ask | refuses in words; `false` |
 | `nxSysSave(id)` | roll-out and save | today's push |
 
@@ -1274,7 +1274,172 @@ Not built yet.
 
 ### the site as found (`next-09b-site`)
 
-Not built yet.
+One step out from a page's board is the site: what it is made of, as Stardust reads it, with no draft and nothing set up. It is
+the design system's board with another root. The root is the site's design system as read, on one card. Its descendants are one
+page for each page type and the site's blocks. `CV.system` is `'site'` while the site is as found and a draft's id while one is
+open; `sysDraft()` is the id or null, and `RP.d` is the draft or null. The first change made there starts a draft by itself, and
+the same board is then drawn with it.
+
+What a person sees, with the switch on:
+
+- **The address and the state.** The site's name, and “As found · read from the site”. With a draft open: “Draft of the system ·
+  1 change” (the draft's version less one; “no changes yet” at version 1). On a host that is not an Edge Delivery address: “As
+  found · read from this page”.
+- **The root's card, on the board.** The foundations in one order: Colour, How text reads, Type (families, sizes, weights, line
+  heights, letter spacing), Space (the spacing of sections, the gaps), Shape, Elevation, Lines, Measures, Breakpoints, Motion,
+  Buttons. A group is drawn only when the reading gives it. Colour and Type are open; the others are one line each with their
+  count and where their values were read (“from the tokens”, “read from the CSS”), opened by a press, in place. What a group
+  lacks is one grey line, in the reading's own sentence. “What Stardust could not find” closes the card: each sentence a row,
+  with “Ask” where a change could put it right. “Ask” writes the sentence as a request into the ask above the toolbar and sends
+  nothing. Where the site's stylesheets could not be read the card says so in its first line.
+- **An item of the card** is chosen like a part of a page: the outline, its tag, the one ask at it. Sent, the request goes to
+  the site with the item named, and never becomes a comment of the page.
+- **The areas.** A title over each grid. “Page types · 12 · 22 of 38 pages” where the site's map is whole (the server's own
+  word, `pages.whole`); where it is not, “Page types · 12”, with no count of pages. Under it, in grey, how the types were found:
+  “As the design system names them”, “From the pages' templates”, “Grouped by the blocks they use”, or “No page types found: this
+  page stands for the site”; it ends “, among the pages read” where the map is not whole. “Blocks · 24 of 61 · the others are in
+  the navigator”. A page type's frame is named by the type; its pages are its grey word (`word` on the node, for the piece that
+  draws the row above a frame) and are in its state's tooltip, both only where the map is whole.
+- **The standing line**, only when the design system itself was not read. It stands on the toolbar's line (`nxBarStand`, key
+  `site`): the slot is 268 px, so the line holds short words and its one button, and the whole sentence is its tooltip and the
+  first line of the root's card in the panel. No design folder: “No design folder” (“This site has no design folder. Stardust
+  shows what its CSS says.”) with “Add a design folder”. No way to the repository: “Repository not read” (“Stardust cannot read
+  this site's repository.”) with “Connect GitHub” (the extension) or “Add a design folder”. A read that went another way: “Read
+  another way” (the server's note), with “Use another token”. A draft started from nothing: “The draft starts from nothing”. A
+  host that is not an Edge Delivery address: “Not an Edge Delivery site”. It stays until it is true no more.
+- **The first change.** A request on the site as found first makes a draft (`design/draft/new`, named from the request's first
+  six words), then changes it with today's `sysAsk`. The address becomes `?sl-system=<draft>`, the draft is remembered as the one
+  open in this browser, the root keeps its element under its new id, the arrangement people made is carried to the draft's board
+  with one save, and every frame is given the draft's CSS in place. One draft is started at a time: a request sent while it
+  is on its way waits for it and goes to the same draft, in the order sent. A site with no design system starts from nothing. Where a
+  design system exists and could not be read, nothing starts: the standing line says why, with “Start from nothing”.
+- **Nothing acts on a draft the screen does not show.** As found the root has Ask only, a page type Ask and Open (no
+  Migrate), and `sysProject()` on the system's board is the draft on screen or none, never the one the browser remembers. A
+  request in the address (`?sl-system&sl-ask=…`) is put in the ask, unsent: an address never starts work.
+- **A site that could not be read** says so: “As found · the site could not be read”, the same under the area's title and on
+  the root's card, and “Try again” on the toolbar's line. A re-read that fails is said over what was read before.
+- **The site's menu**: “As found”, then the drafts, each with its version, who and when, and “an alternative to …”. A press draws
+  the same board with that draft, or with none, with no frame loaded again. Behind a draft's “more”: “An alternative” and
+  “Remove” (a second press within four seconds). Its button stands in the top bar after the state until the navigator's head
+  takes it.
+- **The root's card in the panel**, open while the root is selected: what Stardust follows, in the sentence the Design system
+  window said it in; “The design folder” (the upload and its removal, and who gets it); with a draft, “What needs a look” (the
+  coverage in words) and “For the developers” (what was pushed, and the prompt for the whole site, read only, with “Copy the
+  prompt”).
+- **“versions” on the site** lists the open draft's versions, newest first, each with “Bring back”. As found: “As found: nothing
+  to go back to yet”.
+- **A host that is not an Edge Delivery address**: the card is drawn from what the browser reads on the open page (every custom
+  property of its root, and the values the page draws with: the text and its ground, the body's and the first heading's type, a
+  link, a button), that page is the one example, there are no blocks, and the one standing line says “Stardust reads a design
+  system on Edge Delivery sites. Here it shows what this page gives.” Nothing can be chosen or changed there.
+- **What a board cannot draw is said on the toolbar's line** (`nxBarStand`, key `site-cannot`), standing with one button at
+  most until it is put right: a draft that is gone (“See the site as found”), a block this page or no page has (“Back to the
+  site”), components that did not load (“Try again”), a page with nothing to draw a board from (“Try again”). The count of
+  instances that differs is a passing line (`nxBarSay`).
+
+In and out. The site is entered in place from a page's board (the site's name in its address) and from full size (the menu's
+row “Design system”, which no longer opens the window), and the address gains `?sl-system` or `?sl-system=<draft>` as a history
+entry. B on the site goes back to where one came from; Back and Forward leave and come back; the page is where it was, at its
+scroll, with the ask at its part. It opens on the draft last open in this browser for this site when there is one, else as
+found. From a block's board the site is reached by a load until a block's board is taken down in place. Open on a page type's
+frame goes into its example page: its board, in place when it is the page this document is, else by a load of
+`<path>?sl-variants`.
+
+The load, in this order: `site/read` with `keep: true` (the read that looks at the navigation and the footer, after which the
+server alone can call the map whole), then `design/site`, then `design/foundation` with `keep: true`. With a draft:
+`design/draft/board` after the map. No route of a draft is called as found.
+
+The lines added to old functions (`packages/overlay/src/overlay.js`; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| beside `sysProject` | `const sysDraft = () => (CV.system && CV.system !== 'site' ? CV.system : null);`, used in `sysProject`, `migHref` and the test hook's `state.id` |
+| `sysStart`, first statement | `if (NEXT) return nxSiteStart();` |
+| `sysModel`, first statement | `if (NEXT) return nxSiteModel();` |
+| `fdLoad`, first statement | `if (NEXT) return nxFdLoad();` |
+| `sysNodeEl`, the root's branch | `if (NEXT) return nxSiteRootEl(el, n, box);` |
+| `sysPlace`, last statement | `if (NEXT) nxSiteAreas(P);` |
+| `bdKind` | `NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : NEXT && n.kind === 'ptype' && !sysDraft() ? 'typefound' : …`, with `found: ['ask']` and `typefound: ['ask', 'open']` in `BD_TOOLS` |
+| `sysProject`, `sysMigrate` | `if (CV.system) return sysDraft();` (on the system's board the project is the draft on screen); `if (!sysDraft()) return;` |
+| the start, before the draft's board | `else if (NEXT && /[?&]sl-system(?=[&#=]\|$)/.test(location.search)) nxSiteMount(nxSiteIdIn(location.search), { start: true });` |
+| `dsOpen`, first statement | `if (NEXT) return nxSiteOpen();` |
+| `dsPushFrom`, first statement | `if (NEXT) return nxSitePush(id, name);` |
+| `nxBarBoard` (the toolbar's board place), first statement | `if (CV.on && CV.system) { nxSiteLeave(); return; }`: the site has no link back, it is left in place |
+| `cvSwitch`, a block no page has | `NEXT ? nxStand(said, { button: 'Back to the site', run: 'site' }) : toast(said, 7000)` |
+| `canvasMount`, four toasts | `NEXT ? nxStand(…) : toast(…)` for a block this page does not have, components that did not load and a component that is not there; `NEXT ? nxStandLine(said) : toast(said, 6000)` for the count of instances |
+| the start, a page with no content | `NEXT ? nxStand(…, { button: 'Try again', run: 'again' }) : toast(…)` |
+
+Shared code changed in place, neutral with the switch off (`RP.gen` changes only when the site's board is taken down):
+
+| Where | What |
+|---|---|
+| `sysLive` | it keeps `RP.gen` as it was when the frame was made; its `end` and its load handler do nothing more once the board has changed; the 30 s timer is kept on the node (`el._end`) so that it can be stopped |
+| `sysFrame` | after each of its waits it returns when the board has changed |
+| `covPost` | `RP.d?.version` where it read `RP.d.version` after its wait |
+
+Added with `nxOn`: `sysLoad` (the site's load, every call), `sysAsk` (as found: a draft first), `sysPrompt` (the root's card,
+“For the developers”), `versionsMenu` (on the site only), `bdAct` (Open on a page type's frame), `askSend` (the ask at an item),
+`slKeys` (B on the site), `pop`, `where`, `where:switch`, `where:wire`, `drawn`. `fdHtml`'s one seam is not used: with the switch
+on the root's card is drawn by `nxSiteRootEl`, so `fdHtml` is not called.
+
+The stub replaced in place: `nxGoPage(path)`. A path of this site only. At full size the page is loaded. On a page's board the
+frame whose page it is is selected. From the site, and from a block's board, the page is gone into (`nxSiteToPage`).
+
+The section “next: the site as found”, its rules under the same comment in `NX_CSS` (the root's card in the panel, “versions”)
+and in `NX_PAGE_CSS` (the root's card, the areas' titles, the site's menu). For tests: `window.__slNext.site()` answers null where no site is up, else `{ draft, state: 'found' | 'draft',
+up, eds, reading, types, typesFrom, blocks, more, pages, drawn, groups, gaps, find, standing, stand, areas, frames, loading,
+sel, drafts, card, menu, from, pushed }`. `window.__slSystem` keeps its name and works with no draft (`state.id` is null).
+
+For the pieces after this one:
+
+- **The navigator** takes the site's menu behind its head (`nxSiteMenu(from)`; the part on `where:switch` then goes), opens a
+  group of the root's card with `nxFdOpen(key)`, and takes a block's Open in place (`bdAct`'s part passes it on today).
+- **The panel on boards** puts the root's card where a selected frame's card stands: `nxSiteCardHtml()` is its markup,
+  `nxSiteCardAct(b)` its presses, `nxSiteCardDraw()` what draws it today at the foot of the panel's list (the selection has no
+  seam yet, so it is drawn again after a press and a key).
+- **A request on the design system as a card** hangs on `sysAsk` after this piece's part, which passes the call on once a draft
+  is open. “The last change” is still the card's first part with a draft.
+- **A picture of a frame** (`shotOf`) does not yet hide the site's menu.
+
+Tests: `test/smoke/next.d/09b-site.mjs`, on a made-up Edge Delivery site of the smoke's server (`/acme/…`: four pages, a query
+index with two templates, a navigation and a footer, one stylesheet; `window.__SL_PAGE_URL` names the page's address on that
+site, and what the server asks of the site is answered by the same server). Eighteen steps: the site as found; the foundations;
+an item and the first change; the site's menu; the root's card and the upload; a draft's versions; a draft that is gone; a
+design system that could not be read; out and in ten times (frames, nodes and listeners counted); into a page; a host that is
+not Edge Delivery; what a board cannot draw; and, after the review: the tools as found; a request in the address; two requests
+before the first draft is back; a map that is not whole; a site that could not be read; then the switch off and a phone. Three checks of `05a-where.mjs` follow: on a page's board the site's name is a way now (a link to
+`?sl-system`), where it was drawn and no way.
+
+#### Step 9's spike: what it costs to draw the site with no draft (22 December 2026)
+
+Tried on five Edge Delivery sites (38 to 103 pages read; one with a query index of 189 rows; one behind a login) and on three hosts
+that are not Edge Delivery addresses, on the Node server, with no model call. The site's map, read by the server for the first time,
+took 0.7 s to 12.3 s (41 to 106 requests) and is a store read after that. One site of five had a query index and none had a template
+column. With a GitHub token every design route makes one call to GitHub (about 0.35 s) even when everything is kept.
+`design/foundation` with no draft answered in 2.3 s to 3.6 s cold and 1.3 s to 2.4 s warm where the site has a design folder, because
+the folder is read again on every call; 3.0 s cold and 0.35 s warm where it has none. The site's CSS reading and its inventory cost
+0.4 s to 2.6 s and 22 to 41 requests each time they are not in memory; kept, they are 1 to 8 KB and 260 to 350 KB. Asked before the
+map is there, `design/foundation` reads the site's pages itself. With no draft, `design/draft/board`, `coverage`, `pages` and `prompt`
+answer 404 "No such draft.". On a host that is not an Edge Delivery address `design/foundation` and every `design/draft` route answer
+400, `site/read` answers 400 "This page is not on a site Stardust knows.", and `design/state` and `design/blocks` answer with nothing
+in them; two of the three pages had no custom property on their root. The page types of real design folders have names and no example
+page, so they were never taken: on five of five sites the types were grouped by blocks, always 12 of 17 to 36 groups, 1 to 9 of the 12
+a single page. A draft's board, which draws the same frames, showed its root's card 0.2 s to 1.2 s after the address, the first page
+type at 0.9 s to 1.8 s, all 12 at 2.8 s to 4.7 s, and all 33 to 36 frames as pictures at 6 s to 8 s (13 s where one block never
+draws). It made 2,556 to 3,490 requests and the tab grew by 60 MB to 490 MB. At Fit, 36 frames sit at 34% to 37% in a window of 1440
+by 900. Taken down in place and mounted again ten times, the board left nothing behind for good. For 30 seconds after a leave the old
+frames' documents stay, held by one timer a frame, and those timers change the next board's count of frames loading (one at a time,
+or six) unless they are told the board has changed.
+
+What this decides. Three frames at a time, 24 blocks and the order (page types first) stay. The folder's text is kept by its SHA and
+the SHA already resolved is passed on, which brings the warm card to about 0.4 s. The CSS reading and the inventory are kept in the
+store for a day. The site asks for the map before the foundation, and `design/site` reads the map from the store only. The site keeps
+to 18% at Fit. Taking the board down sets the count of frames loading to zero and stops the old frames' timers. On a host that is not
+an Edge Delivery address the card is drawn from what the browser reads on the open page, computed values included.
+
+As built, on one site of 38 pages with no way to its repository (the server's own state fresh): the root's card 1.0 s after the
+overlay started and the first page type a picture at 1.3 s; the second time 0.2 s and 0.8 s; entered in place from the page's
+board 0.1 s and 0.7 s. All 12 page types at 2.7 s to 3.3 s. 36 frames at 40% at Fit.
 
 ### the navigator and a block in place (`next-09c-navigator-block`)
 
