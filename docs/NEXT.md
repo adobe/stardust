@@ -346,7 +346,84 @@ Not built yet.
 
 ### where you are (`next-05a-where`)
 
-Not built yet.
+One address and one state, in sight in every view. The address is Site, then the page or the block, then a draft. The state says
+in words what that is and what it holds (“Live page · 2 changes · 1 changed page · 2 variants, 1 saved”). On a board both stand in
+the top bar. At full size they stand in a chip at the bottom left, on the toolbar's line. One model gives the words to both, and to
+the tests. Stepping out and in is the next piece's: a stop that is a way calls `nxStepOut`, `nxStepIn` or `bdRoot`, and does nothing
+else.
+
+The words, by view:
+
+| Where | The address | The state |
+|---|---|---|
+| the live page at full size | Site, the page | “Live page”, then “n changes”: the parts with a change that is on |
+| a draft at full size (`?sl-draft`) | Site, the page, the draft | “Draft”, or “Saved” once it is written |
+| a new page's draft at full size (`?sl-np`) | Site, the last part of its path | “Draft · new page”, or “Saved · new page” |
+| a migrated page (`?sl-mig`) | Site, the page, the design's name | “Draft of the system”, then “approved” |
+| a page's board | Site, the page | “Live page”, the changes, then what the board holds, each kind by its name, with “, n saved” after a kind |
+| a page's board that starts on a variant | Site, the page, the variant | the variant's own state, then what was made from it |
+| a block's board | the page it was opened from, the block | “Used on n pages” where the site's map knows them, then today's counts |
+| the design system's board | the page, Redesign, the draft's name | today's words |
+
+The chip shows the last two stops. Which stops are ways: at full size the page above a draft (it steps out); on a page's board the
+page's own name (it steps in) and, above a variant, the page (the board one level up, `bdRoot`); on a block's and the design
+system's board the first stop, which keeps today's way back. The site's name is drawn and is no way until the site is a stop.
+
+The lines added to old functions (seven; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `bdBar`, where its markup is built | `${NEXT ? nxCrumbsHtml() : …}` in place of the crumbs and the count |
+| `bdBar`, after its markup is set | `if (NEXT) nxCrumbsWire(bar);` |
+| `migShow`, its last statement | `NEXT ? nxAt('migrated', { path, name, approved }) : toast(…)` |
+| the start, a draft opened by its address (`sl-draft`), the draft missing | `return NEXT ? nxGone('draft') : toast(…)` |
+| the same, the draft drawn | `NEXT ? nxAt('draft', { variant, set, slug }) : toast(…)` |
+| the start, a new page's draft opened by its address (`sl-np`), the draft missing | `return NEXT ? nxGone('newpage') : toast(…)` |
+| the same, the draft drawn | `NEXT ? nxAt('newpage', { thread, path, title, written }) : toast(…)` |
+
+The part added with `nxOn`: `drawn`, which draws the chip and the standing card again, and on a board the top bar (`nxWhereDraw`).
+
+Three seams of the new interface's own, for the pieces after this one:
+
+- `where`, given the model before it is drawn: `{ view, crumbs, lead, rest, on }`. A part changes it in place and returns nothing.
+  `crumbs` are the stops, each `{ name, here, way }` with what the screen needs to take its way (`go`, `href`, `key`, `title`);
+  `lead` is the state's first words, drawn bold; `rest` the words after it. The site and the design system's cards give their
+  address and their state here.
+- `where:switch`, given the model and `'bar'` or `'chip'`: the markup of a switch that stands after the state (in the top bar it
+  is drawn after the gap, before the zoom). The first part that returns markup gives it.
+- `where:wire`, given the switch's slot once its markup is in the document, the model and `'bar'` or `'chip'`. A part wires it and
+  returns nothing.
+
+`nxWhereDraw()` draws the address and the state again: call it after anything that changes them.
+
+The section “next: where you are” holds: `NX.where` (through `nxW`); `nxSiteName`, `nxPageName`, `nxWhereChanges`, `nxWhereHolds`;
+`nxWhereFull`, `nxWherePage`, `nxWhereBlock`, `nxWhereSystem`, `nxWhereModel`; `nxStateHtml`; `nxCrumbHtml`, `nxCrumbsHtml`,
+`nxCrumbGo`, `nxCrumbsWire`; `nxChipStop`, `nxChip`, `nxChipPlace`; `nxAt`, `nxGone`, `nxGoneOut`, `nxGoneDraw`; `nxWhereDraw`.
+Its rules: the chip (`.nx-where`), the state (`.nx-state`) and the standing card (`.nx-gone`) in `NX_CSS`; the stops, the state
+and the switch's slot in a board's top bar in `NX_PAGE_CSS`.
+
+The stub replaced, in place: `nxWhere()`. It answers `{ view: 'full' | 'board', crumbs: [{ name, here, way }], state, on }`:
+`state` is the words as drawn, or `null` where there are none; `on` is the id of what one is on (`page:/…`, `variant:/…`,
+`newpage:<thread>`, a block), or `null`. `window.__slNext.where()` answers the same.
+
+What a person sees, beside the address:
+
+- The chip takes the toolbar's height, corners and line from the toolbar as it is drawn, and the toolbar's ground. Where the
+  address would run under the toolbar, and in a window under 720 px, it shows the state alone; where that has no room, the state's
+  first words alone; where nothing has room beside the toolbar, it is not drawn. It is not drawn on a board, on a phone, or while
+  Stardust is closed.
+- A link to a draft or a new page that is not there any more shows a card that stands in the view: “This draft is not there any
+  more.” and one button, “Step out to the board”. The button takes the word that named the draft out of the address and steps
+  out. `nxGone` also takes other words as the card's words.
+- A board's top bar is navy in both themes, as before this piece. The address and the state keep the bar's own inks there, named
+  once as four properties on the bar; the piece that makes the bar follow the theme sets them again for the light theme.
+
+The tests: `test/smoke/next.d/05a-where.mjs`, eight steps, on a server of its own with the smoke's seeded pages (the port after
+the three of `next.mjs`). The chip on the live page with its place beside the toolbar; a draft and a new page's draft opened by
+their address; a draft that is gone; a page's board and one opened on a variant; a block's board opened by its address (the twin
+of the first smoke's step on the block's board); the light theme; a narrow window and a phone; and the switch off, where the top
+bar, the page and the toasts are today's. The smoke's loader takes a piece's letter after its step's number
+(`NNa-<piece>.mjs`), so that the pieces of one step each have a file.
 
 ### out and in (`next-05b-out-and-in`)
 
