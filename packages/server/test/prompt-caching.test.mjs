@@ -95,6 +95,15 @@ describe('a comment\'s reply (the one call)', () => {
     await reply(ctx, { text: 'more room', reach: { level: 'block', block: 'cards', blockCss: CSS } }); await reply(ctx, { text: 'rounder' });
     const [a, b] = replies(llm); assert.equal(marks(a), 4); assert.match(a.system.at(-1).text, /^How far this change reaches: every cards block/); assert.deepEqual(a.system.at(-1).cache_control, MARK);
     assert.deepEqual(kept(a).slice(0, 2), kept(b).slice(0, 2), 'a request that chose otherwise still reads the instructions and the page\'s own'); assert.equal(marks(b), 3); });
+  // the moves' paragraph (moves.mjs): only for an overlay that says it runs moves, after everything that does not change
+  test('with the moves\' paragraph: the unchanging part first and the same bytes, four marks at most; without moves the request is today\'s, character for character', async () => {
+    const run = async (body) => { const llm = replyStub(); const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm }); await reply(ctx, { text: 'more room', ...body }); return replies(llm)[0]; };
+    const plain = await run({}), off = await run({ moves: false }), on = await run({ moves: true }), far = await run({ moves: true, reach: { level: 'block', block: 'cards', blockCss: CSS } });
+    assert.equal(JSON.stringify(off), JSON.stringify(plain)); assert.doesNotMatch(JSON.stringify(plain), /Showing instead of telling/); assert.equal(marks(plain), 3);
+    assert.equal(marks(on), 4); assert.ok(marks(far) <= MARKS && marks(far) === 4, `${marks(far)} marks`); assert.deepEqual(kept(on).slice(0, 2), kept(plain).slice(0, 2), 'the instructions and the page\'s own are read from cache as before');
+    assert.match(on.system.at(-1).text, /^Showing instead of telling: /); assert.deepEqual(on.system.at(-1).cache_control, MARK); assert.equal(JSON.stringify(on.system.slice(0, -1).map(bare)), JSON.stringify(plain.system.map(bare)));
+    assert.match(far.system.at(-2).text, /^How far this change reaches: every cards block/); assert.equal(far.system.at(-2).cache_control, undefined); assert.match(far.system.at(-1).text, /^Showing instead of telling: /);
+    assert.equal(JSON.stringify(on.messages), JSON.stringify(plain.messages), 'the message is the same'); });
   test('the instructions in the order of what changes least', () => {
     const s = system({ pageName: 'Home', audience: 'phone visitors', design: { name: 'Warm', brief: 'BRIEF' }, designSystem: 'THE SYSTEM', reach: { level: 'style' }, canvas: 'cards', infuse: 1, attach: 2, memory: true });
     assert.deepEqual(s.map((b) => b.text.slice(0, 28)), ['You are Stardust, the design', 'The page you are working on:', 'The designer is shaping this', 'THE SYSTEM', 'This page is a redesign you ', 'How far this change reaches:', 'This is the cards block\'s ca', 'The designer attached a refe', 'The designer attached 2 file']);

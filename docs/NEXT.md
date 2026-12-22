@@ -232,7 +232,7 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
 | `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when it was handled (Edit's own stack answers `true` with nothing to take back) |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
-| `nxWidth(w)` | width | says that the page at another width is not here yet; `false` |
+| `nxWidth(w)` | width | built: the page at a phone's or a tablet's width (“width”, under “The pieces”); `true` when it then shows as asked, `false` where it cannot |
 | `nxWhere()` | where you are | built: the address and the state as the screen says them (under “where you are”) |
 | `nxStepOut(o)` | out and in | built: from a page to its board, in place (under “out and in”) |
 | `nxStepIn(id, o)`, `nxBoardLeave()` | out and in | built: from a page's board into the page, in place; on a block's and the design system's board still today's link back, a load |
@@ -327,7 +327,64 @@ Not built yet.
 
 ### width (`next-03b-width`)
 
-Not built yet.
+The page at a phone's or a tablet's width, at full size. It is a still: the open page as it stands, with its changes, written as a
+document (`nxSnapPage`, made the way `bdSnapHtml` makes one of a page's frame) and drawn by `bdStill` in a frame 390 or 768 px wide,
+on a ground that covers the page, its name above it (“Phone · 390 px wide · a picture”). The site's styles lay it out again at that
+width. No script of the site runs for it: the frame runs none, and the copy of the page is made in a document of its own, so no
+picture is asked for again in the page and no `onload` or `onerror` of the page runs again. A layout a script makes does not follow
+the width; the name says “a picture” and its tooltip says why. Nothing in it can be pointed at. `bdStill`, `bdCss` and `bdSnapHtml`
+are used as they are.
+
+- The stub replaced, in “next: the stubs”: `nxWidth(w)`. `w` is `'phone'` or `'tablet'` (or `390`, `768`); `'desktop'` or `null`
+  leaves the view. It answers `true` when the page then shows as asked, `false` where it cannot. `nxWidthWhyNot(w)` has the words
+  for each case: a word that is no width, a board, Stardust hidden, the sign-in gate, a wall's frame, the switch off.
+- The section “next: width” holds `NX_WIDTHS`, `NX.width`; `nxWidthOf`, `nxWidthName`, `nxWidthSays`, `nxWidthWhyNot`; `nxSnapPage`;
+  `nxWidthPath`, `nxWidthIn`, `nxWidthAt`, `nxWidthPlace`; `nxWidthSettle`, `nxWidthSwap`, `nxWidthDraw`, `nxWidthAsk`;
+  `nxWidthAfter`; `nxWidthShow`, `nxWidthOff`; `nxWidthTick`; `nxWidthMenu`; one listener for Escape. Its rules are under
+  “next: width” in `NX_CSS`; `NX_PAGE_CSS` has none (the view is not for boards).
+- Added with `nxOn`: one part on `drawn`. The view is left where it cannot show, and a change that just landed is in the still at once.
+- One line in an old function: `grab` (the picture of the tab, for `captureScreen` and `takeBg`), first statement,
+  `if (NEXT && NX.width?.w) return null;`. While a width shows, a picture of the tab would be a picture of the view, so none goes
+  with a request and none is kept as the page's. A request then goes as it does without the extension.
+- Called as they are: `bdStill`, `bdCss`, `pvHold` (the still's screen-height units are held at one screen of the device: 844 px
+  for the phone, 1024 px for the tablet), `openMenu`, `closeMenu`, `nxAskGone`, `xrDismiss`, `nxBarSay`. Read: `patchedAt`, which
+  `applyPatch` and `removePatch` set.
+- What the still keeps of the page: the head's stylesheets and styles, the changes' styles, the rules a script wrote into a `style`
+  element that has no text, and what the page wrote on its `html` and `body` elements. What it leaves out of the body: scripts,
+  `noscript`, frames, `object`, `embed`, a `link` that is no stylesheet, Stardust's own pieces. A `video` or an `audio` does not
+  start and is not asked for (`preload="none"`). In a still narrower than 900 px a header's menu that the site's script opened for
+  a desktop is closed (`header nav[aria-expanded]`), as that script leaves it there.
+- It opens where the person is on the page: a part that was in the window's upper half (the smallest under a few points) is as far
+  from the window's top in the view as it was on the page. At the page's top the view starts at its top.
+- It does not wait for every picture. The first still shows at once and gets its height, its held units and its place as soon as
+  its parts and its styles are there. A still made again takes the place of the one before when it is drawn, or after four seconds
+  as it is.
+- It is made again when a change lands or is taken off while it shows, and once more 1.6 s later for what a change's script did.
+  One still is made at a time, and at most one every 150 ms.
+- How it is left: Escape; `nxWidth(null)`; “As wide as the window” in its menu; Stardust hidden; a board; the sign-in gate. Escape
+  goes to what is nearer first: a field of Stardust's that has the cursor, a menu, the references, a start card, the first-time
+  card, a dialog, the memory view, Edit. Then the view, then an open part, then Stardust. A part that was pointed at is let go when
+  the view comes, and the ask is above the toolbar again with its words. An open card stays.
+- The view takes the focus when it comes, unless the cursor is in a field of Stardust's: Page Down, Space and End scroll the view,
+  and Tab starts from it.
+- The view never draws inside a draw: leaving and coming ask for the next draw (`nxWidthAfter`).
+- For the toolbar's place (the toolbar's piece): a press calls `nxWidthMenu(button)`, which opens “As wide as the window”,
+  “Tablet · 768 px wide”, “Phone · 390 px wide” with `openMenu`, the one that shows ticked. The place is lit while `NX.width?.w`
+  holds a width (read with `?.`: this section runs after the toolbar's). The line of words is `nxWidthSays()` (“Phone · 390 wide”,
+  “Tablet · 768 wide”, or nothing). Where `nxWidthWhyNot()` answers words the place is drawn off, with those words in its tooltip.
+  The view keeps to the room the panel leaves through `--nx-room` on the host.
+- Tracked: `width`, with `w` (390, 768, or 0 when it is left).
+- `window.__slNext.width()` answers `{ w, name, line, h, stills, why }`: the width that shows or `null`, the frame's name, the
+  toolbar's line, the frame's height, the stills made for this view, why it cannot show here. `width.show(w)` is `nxWidth(w)`;
+  `width.why(w)` is `nxWidthWhyNot(w)`; `width.menu()` is the place pressed.
+- Tests: `test/smoke/next.d/03-width.mjs`, four steps. A phone's width shows the page in one column with a change that is on, as tall
+  as the page, with a part 1.2 screens tall held at 1.2 of a phone's screen, also while a picture has not come; no script, no
+  object, embed or link, the film not started, the rules a script wrote kept; the view has the focus; the pointer names no part
+  and a click follows no link. A change of styles and one of the page's parts land and leave while it shows; thirteen changes in a
+  row make few stills; a still whose picture does not come shows after four seconds; the page's own pictures are loaded once and
+  their handlers run once. A tablet's width. The menu's three rows. Escape closes the menu first, then the view, and Stardust
+  stays open; from the ask it is the field's first. With the page scrolled, a part keeps its place. Hidden, it is left. Not on a
+  board. Not held by the smoke: the line in `grab` (it needs the extension).
 
 ### the first-time card (`next-03c-first-time`)
 
