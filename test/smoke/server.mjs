@@ -118,6 +118,15 @@ export const LINE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 <section class="hero"><h1>A heading</h1><p>Its words.</p><img src="/line.gif" alt="A picture"></section>
 <section class="second"><h2>A second heading</h2><p>More words.</p></section>
 </main><footer></footer></body></html>`;
+// /ask, /ask-b … /ask-z: a page for "just ask" (next.d/08d-just-ask.mjs), the same at each address so that each of its steps has
+// comments of its own: three blocks as an Edge Delivery page has them once decorated (act or ask is sent the page's blocks and the
+// named pieces inside them): a hero with a heading the fake's change is about (.hero h1), a teaser with a title of its own, so that
+// "the title" fits two parts, and a quote with no heading
+export const ASK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Ask</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.teaser{padding:24px;background:#eef}.teaser h2{margin:0 0 8px;font-size:28px}.quote{font-style:italic}</style></head><body><header></header><main>
+<div class="section"><div class="hero-wrapper"><div class="hero block" data-block-name="hero" data-block-status="loaded"><h1>An opening</h1><p>Its words.</p></div></div></div>
+<div class="section"><div class="teaser-wrapper"><div class="teaser block" data-block-name="teaser" data-block-status="loaded"><h2>A teaser title</h2><p>Its words.</p></div></div></div>
+<div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
+</main><footer></footer></body></html>`;
 const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
@@ -128,6 +137,7 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
   if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (/^\/line(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(LINE_PAGE); return true; }
+  if (/^\/ask(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(ASK_PAGE); return true; }
   if (url.pathname === '/line.gif') { res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
   if (url.pathname === '/eds') { asked.push(Date.now()); if (asked.length > 50) asked.shift(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
   if (url.pathname === '/eds-site/refuse' && url.searchParams.has('peek')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
