@@ -1046,4 +1046,38 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await page.keyboard.press('Escape');
     await shut();
   });
+  // two smaller places where the words of a request went with its question
+  await step('Skip with other words in the ask keeps both; the cross of the page\'s own card puts its request back in the ask', async () => {
+    await line('/line-x');
+    await page.route(`${API}/api/ask/route`, (r) => {
+      const b = r.request().postDataJSON();
+      if (b.answer) return r.continue();
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ask: { key: 'kept-words', says: 'Which way?', options: [{ id: 'o1', title: 'One' }, { id: 'o2', title: 'Two' }] } }) });
+    });
+    try {
+      // a question in a part's card, other words typed in the ask and not sent, then Skip: the ask holds both
+      await choose(page.locator('.hero h1'));
+      await send('The first words');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'question'), null, { timeout: T(15) }).catch(() => { throw new Error('the question did not come'); });
+      await $('.nx-ask textarea').fill('Other words');
+      await $('.nx-card.open [data-nx="skip"]').click();
+      await page.waitForFunction(() => !window.__slNext.panel().cards.some((x) => x.kind === 'question'), null, { timeout: T(5) }).catch(() => { throw new Error('Skip did not take the question away'); });
+      const a = await ask();
+      if (a.text !== 'Other words\nThe first words' || !(await cursor())) throw new Error(`after Skip with other words in the ask: ${JSON.stringify({ text: a.text, cursor: await cursor() })}`);
+      await $('.nx-ask textarea').fill('');
+      await page.keyboard.press('Escape');
+      await shut();
+      // a request with no part, a question in the page's own card, its cross: the card goes, the request is in the ask
+      await page.mouse.move(720, 40);
+      await send('A request with no part');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.own === 'page' && c.kind === 'question'), null, { timeout: T(15) }).catch(() => { throw new Error("the question did not come in the page's own card"); });
+      await $('.nx-card.open [data-nx="drop"]').click();
+      await page.waitForFunction(() => !window.__slNext.panel().cards.some((x) => x.own), null, { timeout: T(5) }).catch(() => { throw new Error("the cross did not close the page's own card"); });
+      await page.waitForFunction(() => window.__slNext.ask().text === 'A request with no part', null, { timeout: T(5) }).catch(async () => { throw new Error(`after the cross of the page's own card the ask holds ${JSON.stringify((await ask()).text)}`); });
+      await $('.nx-ask textarea').fill('');
+    } finally {
+      await page.unroute(`${API}/api/ask/route`);
+    }
+    await shut();
+  });
 }

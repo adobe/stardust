@@ -8814,6 +8814,8 @@ ${FD_CSS}
   }
   // an own card closed by its cross: what it held goes with it
   function nxOwnDrop(t) {
+    /* (a question that waits in it: the words of its request go back to the ask with no card) */
+    nxQuestionBack(t.id);
     if (NX.q[t.id]) xrQuestionClose();
     for (const m of [NX.q, NX.held, NX.said, NX.told, NX.fail, NX.live]) delete m[t.id];
     t.entries = [];
@@ -9815,6 +9817,8 @@ ${FD_CSS}
     track('ask', { skipped: Q.q.key });
     xrQuestionClose();
     if (!t.own && Q.refs.length && !(S.attach[t.id] || []).length) S.attach[t.id] = [...Q.refs];
+    /* (an ask that already holds other words keeps them: the request's words go after them, nxWordsKeep) */
+    nxWordsKeep(t, Q.words);
     nxAskPut(t, Q.words);
   }
   // A comment's first request is the one a question is asked for, so the comment is still a draft with nothing in it while its
