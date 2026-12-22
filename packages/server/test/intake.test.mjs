@@ -16,7 +16,8 @@ import assert from 'node:assert/strict';
 import { readInput, decide, RULES, REMEMBERED, slugOf } from '../src/intake.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { makeCtx, post } from './helpers.mjs';
+import { makeCtx, post, THREADS_KEY } from './helpers.mjs';
+import * as BEFORE from './fixtures/intake-before.mjs';
 
 const run = (text, scope = { where: 'page' }, ctx = {}) => decide(readInput({ text }), scope, { base: '/cargo', blocks: ['cards', 'discover-more', 'hero'], tools: [{ id: 'figma', name: 'Figma' }], ...ctx });
 // [input, where it came from (and what is selected), act or ask, the output (or the question's key), more]
@@ -191,10 +192,19 @@ describe('act or ask: a tool asked for by name', () => {
 });
 
 // Words inside quotes (straight or curly, single or double, guillemets) are what the person points at: a heading's own words, a label,
-// content for the page. What is asked is read from the words outside them (intake.mjs outside). Each row: a request whose quoted words
-// hold a word a rule reads, what it was answered before (was: the rule that read the quoted words), and what it is answered now.
-describe('act or ask: what is asked is read outside the quoted words', () => {
-  // [the request, act or ask, the output (or the question's key), the rule now, the rule before]
+// content for the page. What is asked is read from the words outside them (intake.mjs outside), for a request of the new interface
+// only: one that comes with the page (ask/route), or says outsideQuotes (the suggested actions). A request of today's interface is
+// read whole, and answered as the code before answered it: compared here with that code itself (fixtures/intake-before.mjs), never
+// with a list. Each row: a request whose quoted words hold a word a rule reads, the answer of the new interface, and the rule that
+// answers today's (was).
+describe('act or ask: what is asked is read outside the quoted words, for the new interface only', () => {
+  const CTX = { base: '/cargo', blocks: ['cards', 'discover-more', 'hero'], tools: [{ id: 'figma', name: 'Figma' }] }; const PAGE = { where: 'page' };
+  // the new interface's request; today's request, through today's code (run, above) and through the code of before
+  const next = (text, scope = PAGE, ctx = {}) => decide(readInput({ text, outsideQuotes: true }), scope, { ...CTX, ...ctx });
+  const before = (text, scope = PAGE, ctx = {}) => BEFORE.decide(BEFORE.readInput({ text }), scope, { ...CTX, ...ctx });
+  const today = (text) => { assert.deepEqual(readInput({ text }), BEFORE.readInput({ text }), 'read as before: its parts and every signal'); assert.deepEqual(run(text), before(text), 'answered as before, whole');
+    for (const scope of [{ where: 'board-page' }, { where: 'comment', selected: { kind: 'element', selector: '.cards' } }, { where: 'board-block', selected: { kind: 'block', name: 'cards' } }, { where: 'board-system' }]) assert.deepEqual(run(text, scope), before(text, scope), scope.where); };
+  // [the request, act or ask, the output (or the question's key), the rule of the new interface, the rule of today's]
   const NOW = [
     // "explore" (try, ideas, what if) inside the quotes: no longer asked "variants or one change?"
     ['Make “Explore our product range” bolder', 'act', 'changed-page', 'page', 'explore'],
@@ -234,15 +244,20 @@ describe('act or ask: what is asked is read outside the quoted words', () => {
     ['Visitors say "I never find the price"', 'act', 'define', 'define', 'page'],
     ['Feedback: "we don\'t like the hero"', 'act', 'define', 'define', 'page'],
   ];
-  for (const [text, kind, out, rule, was] of NOW) test(`"${text}" → ${kind} ${out} (the rule ${rule}; was ${was})`, () => {
-    const d = run(text); assert.equal(d.rule, rule); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out); assert.notEqual(rule, was);
+  for (const [text, kind, out, rule, was] of NOW) test(`"${text}" → the new interface: ${kind} ${out} (the rule ${rule}); today's: as before (the rule ${was})`, () => {
+    const d = next(text); assert.equal(d.rule, rule); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out); assert.notEqual(rule, was);
     // the words stay whole in what goes on: the quoted ones are content, as before
-    if (d.act) { assert.equal(d.act.text, text); assert.equal(d.act.n ?? null, null); } });
-  test('the request\'s parts: a sentence is a constraint or a finding by its words outside the quotes', () => {
-    const a = readInput({ text: 'Use “Never miss a flight” as the heading' }); assert.deepEqual([a.parts.intent, a.parts.constraints, a.parts.findings], ['Use “Never miss a flight” as the heading', '', []]); assert.equal(a.parts.content, '"Never miss a flight"');
-    const b = readInput({ text: 'Title it “We found 3 ways to save”. Keep the “Try it” button.' }); assert.deepEqual([b.parts.intent, b.parts.constraints, b.parts.findings, b.signals.explore, b.signals.dataOnly], ['Title it “We found 3 ways to save”.', 'Keep the “Try it” button.', [], false, false]);
-    const c = readInput({ text: 'Visitors say "I never find the price"' }); assert.deepEqual([c.parts.intent, c.parts.constraints, c.parts.findings, c.signals.dataOnly], ['', '', ['Visitors say "I never find the price"'], true]); });
-  // every request below is answered as it was
+    if (d.act) { assert.equal(d.act.text, text); assert.equal(d.act.n ?? null, null); }
+    today(text); assert.equal(before(text).rule, was, 'the rule of before, by the code of before'); assert.equal(run(text).rule, was); });
+  test('the request\'s parts: for the new interface a sentence is a constraint or a finding by its words outside the quotes; for today\'s, as before', () => {
+    const read = (text) => readInput({ text, outsideQuotes: true }); const T = ['Use “Never miss a flight” as the heading', 'Title it “We found 3 ways to save”. Keep the “Try it” button.', 'Visitors say "I never find the price"'];
+    const a = read(T[0]); assert.deepEqual([a.parts.intent, a.parts.constraints, a.parts.findings], ['Use “Never miss a flight” as the heading', '', []]); assert.equal(a.parts.content, '"Never miss a flight"');
+    const b = read(T[1]); assert.deepEqual([b.parts.intent, b.parts.constraints, b.parts.findings, b.signals.explore, b.signals.dataOnly], ['Title it “We found 3 ways to save”.', 'Keep the “Try it” button.', [], false, false]);
+    const c = read(T[2]); assert.deepEqual([c.parts.intent, c.parts.constraints, c.parts.findings, c.signals.dataOnly], ['', '', ['Visitors say "I never find the price"'], true]);
+    for (const text of T) { today(text); assert.notDeepEqual(read(text).parts, BEFORE.readInput({ text }).parts); }
+    // the input says how it was read only when it was read outside the quotes: today's input has the fields of before, no other
+    assert.equal(a.outsideQuotes, true); assert.deepEqual(Object.keys(readInput({ text: T[0] })), ['text', 'parts', 'signals']); for (const no of [false, undefined, null, 'true', 1, {}]) assert.deepEqual(readInput({ text: T[0], outsideQuotes: no }), BEFORE.readInput({ text: T[0] })); });
+  // every request below is answered as it was, in both interfaces
   const SAME = [
     // what is asked stands outside the quotes
     ['Try “Explore our range” in bold', 'ask', 'explore', 'explore'], ['Make 3 variants of “Explore our range”', 'act', 'variants', 'variants'], ['Is “Explore” the right word?', 'act', 'answer', 'question'],
@@ -255,19 +270,46 @@ describe('act or ask: what is asked is read outside the quoted words', () => {
     // a quote that is not closed takes nothing out
     ['Make “Explore our range bolder and try ideas', 'ask', 'explore', 'explore'], ['Make the image 5" wide and try ideas', 'ask', 'explore', 'explore'],
   ];
-  for (const [text, kind, out, rule] of SAME) test(`as before: "${text}" → ${kind} ${out}`, () => { const d = run(text); assert.equal(d.rule, rule); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out); });
+  for (const [text, kind, out, rule] of SAME) test(`as before in both: "${text}" → ${kind} ${out}`, () => { const d = next(text); assert.equal(d.rule, rule); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out);
+    assert.deepEqual(d, before(text), 'the new interface\'s answer is the one of before, whole'); today(text); });
+  test('every request of the table above this one, as today\'s interface sends it: answered as before, whatever was selected and wherever', () => {
+    for (const [text, scope] of TABLE) { assert.deepEqual(readInput({ text }), BEFORE.readInput({ text }), text); assert.deepEqual(run(text, scope), before(text, scope), text); } });
   test('the words outside the quotes: the pair stays where it stood, so no two words that were apart come together', async () => {
-    const { outside } = await import('../src/intake.mjs');
+    const { outside, namedBlock } = await import('../src/intake.mjs');
     assert.equal(outside('Make “Explore our range” bolder'), 'Make “” bolder'); assert.equal(outside('Make a “Summer” version, «Try it» and ‹Ideas›'), 'Make a “” version, «» and ‹›');
     assert.equal(outside("Rename 'Try our team's ideas' to 'Options'"), "Rename '' to ''"); assert.equal(outside('Rename ‘Try our team’s ideas’ to "Options"'), 'Rename ‘’ to ""');
     assert.equal(outside("the visitors' page, the block's title, don't"), "the visitors' page, the block's title, don't"); assert.equal(outside('“Try a bolder hero”'), '“Try a bolder hero”'); assert.equal(outside(null), '');
     // (a count next to quoted words is not made by taking them out)
-    assert.equal(run('Make a “Summer” version of the hero').act.n ?? null, null); });
-  test('ask/route with the page: the quoted heading is the part, and nothing is asked', async () => {
+    assert.equal(next('Make a “Summer” version of the hero').act.n ?? null, null);
+    // a named block's reach: outside the quotes only when asked so
+    const t = "Make the cards block's heading “Everywhere you go” bigger"; assert.deepEqual([namedBlock(t, ['cards']), namedBlock(t, ['cards'], true), namedBlock(t, ['cards'], 'yes'), BEFORE.namedBlock(t, ['cards'])], ['cards', null, 'cards', 'cards']); });
+  // ask/route: the request that comes with the page is the new interface's (page: { outline, index }, which only it sends); with no
+  // page it is today's. The page here has one block and no piece, so no part is found and the rules alone answer
+  const SENT = { outline: '', index: { blocks: [{ block: 'table', text: 'Opening hours', selector: 'main .table', links: [], media: [], heads: [], ids: [] }], parts: [] } };
+  const routed = async (text, more = {}) => JSON.parse(JSON.stringify((await post(makeCtx({}), 'ask/route', { text, where: 'page', ...more })).body));
+  const beforeRouted = (text) => JSON.parse(JSON.stringify(before(text, PAGE, { base: '/attend', blocks: [], tools: [], unread: [], near: [], answers: {}, answer: null })));
+  // (the route's own context: this page's path, a site with no map, no tool, nothing answered)
+  test('ask/route, every row both ways: with the page the answer of the new interface, with no page the answer of the code before', async () => {
+    const ROUTE = { base: '/attend', blocks: [], tools: [], unread: [], near: [], answers: {}, answer: null };
+    for (const [text, kind, out, rule] of [...NOW, ...SAME]) { const on = await routed(text, { page: SENT }); assert.deepEqual(on, JSON.parse(JSON.stringify(next(text, PAGE, ROUTE))), text);
+      // (the site here has no map, so no block of it can be named: that one request is a change to the page)
+      if (rule === 'named-block') assert.deepEqual([on.rule, on.act.output], ['page', 'changed-page'], text); else { assert.equal(on.rule, rule, text); assert.equal(kind === 'act' ? on.act.output : on.ask.key, out, text); }
+      assert.deepEqual(await routed(text), beforeRouted(text), text);
+      // (a page that is no object is no page: read as today's)
+      for (const page of ['yes', 1, true, null]) assert.deepEqual(await routed(text, { page }), beforeRouted(text), `${text} ${JSON.stringify(page)}`); } });
+  test('ask/route with the page: the quoted heading is the part, and nothing is asked; with no page, asked as before', async () => {
     const page = { outline: '', index: { blocks: [{ block: 'hero', text: 'A made-up shop', selector: 'main .hero', links: [], media: [], heads: ['A made-up shop'], ids: [] }, { block: 'default-content', text: 'Explore our product range', selector: 'main > div:nth-of-type(2) > .default-content-wrapper', links: [], media: [], heads: ['Explore our product range'], ids: [] }],
       parts: [{ kind: 'heading', text: 'A made-up shop', selector: 'main .hero h1', block: 0 }, { kind: 'heading', text: 'Explore our product range', selector: 'main > div:nth-of-type(2) h2', block: 1 }] } };
-    const d = (await post(makeCtx({}), 'ask/route', { text: 'Make “Explore our product range” bolder', where: 'page', page })).body;
+    const text = 'Make “Explore our product range” bolder'; const d = await routed(text, { page });
     assert.equal(d.ask, undefined); assert.equal(d.rule, 'part'); assert.equal(d.act.output, 'element'); assert.equal(d.act.selector, 'main > div:nth-of-type(2) h2'); assert.equal(d.act.part.label, 'Explore our product range');
-    // with no page sent (the interface of before): one draft of the page, nothing asked
-    const old = (await post(makeCtx({}), 'ask/route', { text: 'Make “Explore our product range” bolder', where: 'page' })).body; assert.equal(old.ask, undefined); assert.deepEqual([old.rule, old.act.output], ['page', 'changed-page']); });
+    const old = await routed(text); assert.deepEqual(old, beforeRouted(text)); assert.equal(old.ask.key, 'explore'); assert.equal(old.ask.says, 'Variants of this page to compare, or one change to the page itself?'); });
+  // the suggested actions route an action's words in advance (define/actions, define/split, define/do). Their bodies hold nothing that
+  // tells the interfaces apart, so the words are routed as before unless the body says outsideQuotes: true (no overlay sends it yet)
+  test('define/actions: an action\'s words are routed as before; outside their quoted words only when the body says so', async () => {
+    const issue = { id: 't_1', sourceId: 'issue:t_1', kind: 'issue', device: 'desktop', status: 'red', selector: 'main > div:nth-child(1)', fix: true, title: 'The heading is cut', fixText: "Change the heading 'Our options' to one line", createdAt: '2026-12-01T10:00:00.000Z', resolved: false, entries: [{ id: 'e_1', author: 'optel', text: 'It wraps on phones.', at: '2026-12-01T10:00:00.000Z' }] };
+    const acts = async (more) => (await post(makeCtx({ seed: { [THREADS_KEY]: [issue] } }), 'define/actions', more)).body.actions; const does = "Change the heading 'Our options' to one line.";
+    const was = await acts({}); assert.deepEqual(was.map((a) => [a.does, a.output]), [[does, BEFORE.decide(BEFORE.readInput({ text: does }), PAGE, { base: '/attend', blocks: [], answers: {} }).act.output]]); assert.equal(was[0].output, 'variants');
+    const now = await acts({ outsideQuotes: true }); assert.equal(now[0].output, 'changed-page'); assert.deepEqual([was[0].side, now[0].side], ['variant', 'page'], 'the side follows the output');
+    assert.deepEqual(now.map((a) => ({ ...a, output: '', side: '' })), was.map((a) => ({ ...a, output: '', side: '' })), 'nothing else of the action differs');
+    for (const no of ['true', 1, {}, null, false]) assert.deepEqual(await acts({ outsideQuotes: no }), was, JSON.stringify(no)); });
 });

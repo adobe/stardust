@@ -1666,7 +1666,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ decisions, ledger: ledger({ threads, decisions, views, current }), site: await siteMemory(ctx, page, url, block), siteChanges: siteChangesText(await siteChanges(ctx, url), pid) }); }
   // Act or ask (intake.mjs): any input read, and either acted on (the output that is clear, what was assumed) or one question asked; an
   // answer (answer: { key, id }) is recorded with its question (records, action question) and not asked again where it holds
-  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [] });
+  // (A request that comes with the page (page: { outline, index }: only the new interface sends it, at full size with nothing selected)
+  // is read outside its quoted words: what is quoted is what the person points at, intake.mjs outside. A request with no page, every
+  // one of today's interface, is read whole as before, and answered as before)
+  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [], outsideQuotes: !!body.page && typeof body.page === 'object' });
     if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
     const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300) } : null;
     const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
@@ -1724,7 +1727,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       return ok({ split, chosen: kept, runs: siteRunsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
     const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
+    // (outsideQuotes: true in the body: an action's words are routed outside their quoted words, as ask/route reads a request of the
+    // new interface. No overlay sends it yet, and nothing else in these three bodies tells the interfaces apart: without it, as before)
+    const routeOf = (text) => decide(readInput({ text, outsideQuotes: body.outsideQuotes === true }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
     // (an issue is pinned to its section: the read that found it kept which block that section holds)
     const reads = await Promise.all(['mobile', 'desktop'].map((d) => ctx.store.get(`optelread:${sp(ctx, pid)}:${d}`).catch(() => null))); const blockAtSel = (t) => reads[(t.device || 'mobile') === 'desktop' ? 1 : 0]?.sections?.find((x) => x.sel && x.sel === t.selector)?.block || '';
     const issues = threads.filter((t) => t.kind === 'issue' && t.fix && !t.resolved && ['red', 'yellow'].includes(t.status) && t.fixText).map((t) => ({ id: t.sourceId || t.id, title: t.title, fix: t.fixText, text: t.entries?.[0]?.text || '', selector: t.selector || '', block: blockAtSel(t) }));
