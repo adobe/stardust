@@ -13,7 +13,7 @@
 // place and a dropped picture are each a line of that card, one line for each property from its first value to its last, with one
 // grey sentence that says what was by hand; the weight has a handle of its own ("B"); a tuning is kept with `learn`. Read through
 // window.__slNext.panel(), .tuners(), .marks() and .line(), on the page itself (computed styles, words, a picture's address) and in
-// what is posted. Each step has a page of its own (/line-h … /line-l and /line-v … /line-z: server.mjs), so none starts on another's comments. The last
+// what is posted. Each step has a page of its own (/line-h … /line-l, /line-v4, /line-w4, /line-x4, /line-y, /line-z: server.mjs; the card's file has /line-m … /line-x), so none starts on another's comments. The last
 // step is today's interface, in a context of its own: today's rows, no handle for the weight, a tuning kept without `learn`.
 export default async function byHand({ browser, page, $, step, open, tags, before, watch, problems, API, T }) {
   const inHost = (p) => (s) => p.locator(`#stardust-host ${s}`);
@@ -133,7 +133,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   const row = (prop, p = page) => inHost(p)(`.nx-card.open .nx-tnf[data-tk$="|${prop}"]`);
 
   await step('the sliders in the card: a label dragged, a value typed, one line for each property, Command-Z in the field', async () => {
-    await fresh(`${API}/line-v`);
+    await fresh(`${API}/line-v4`);
     const kept = tunes();
     try {
       const tid = await request('.hero h1', 'Make it bolder, and its weight too', 2);
@@ -205,7 +205,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   });
 
   await step('the handles on the part: "Aa", and "B" for the weight; each drag is one step and a line of the card', async () => {
-    await fresh(`${API}/line-w`);
+    await fresh(`${API}/line-w4`);
     const tid = await request('.hero h1', 'Make it bolder, and its weight too', 2);
     await card(tid, (x) => x.open && x.values.length === 2, 'after the request');
     const size = await handle('font-size');
@@ -258,7 +258,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
   });
 
   await step('words typed in place: a card by hand with its number, a Words line, the sentence, the tag\'s words; kept across a reload', async () => {
-    await fresh(`${API}/line-x`);
+    await fresh(`${API}/line-x4`);
     await toasts();
     await typeInPlace('.hero p', 'Other words.');
     await shows({ words: 'Other words.' }, 'words typed in place');
@@ -279,7 +279,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
     if ((await toasted()).length) throw new Error(`toasts: ${j(await toasted())}`);
     // kept: after a reload the card says the same (the server kept the entry's kind and where the hand was)
     await page.waitForTimeout(1300);
-    await open(page, `${API}/line-x`);
+    await open(page, `${API}/line-x4`);
     await $('.nx-bar').waitFor({ timeout: T(15) });
     await page.waitForFunction((id) => window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(15) });
     c = await card(tid, (x) => x.values.length === 1, 'after a reload');
