@@ -298,6 +298,41 @@ async function demo(browser, { off, out }) {
         // a menu opened: the ask gives way, and the menu no longer offers New page; closed: the ask is back
         await $('.bar .more').click(); await $('.menu').waitFor({ timeout: T(5) }); await settled(null, 'a menu open'); if (await $('.menu [data-a="newpage"]').isVisible()) throw new Error('the menu still offers New page');
         await page.keyboard.press('Escape'); await settled('bar', 'the menu closed'); });
+
+      // attach is first on the ask's row, and the tools an add-on brings for the part come right after it (FEEDBACK F57), at the part and
+      // in its card. The smoke's own add-on answers partTools with one button and has a hand-off of that id
+      await step('attach, then the add-ons\' tools (F57)', async () => {
+        await page.evaluate(() => { window.__slToolGot = []; window.__slPartTools = []; window.Stardust.use({ name: 'smoke-tool', setup: () => ({
+          partTools: (el, t) => { window.__slPartTools.push([el?.localName || null, t?.id || null]); return '<button type="button" class="ic fg" data-tool="smoketool" title="Open it in the smoke tool">T</button>'; },
+          handoff: () => ({ id: 'smoketool', name: 'Smoketool', open: (t, o) => { window.__slToolGot.push({ id: t.id, from: o?.from, entries: t.entries.length, card: !!document.querySelector('#stardust-host').shadowRoot.querySelector('.card:not(.min)') }); } }) }) }); });
+        const row = () => $('.nx-ask .nx-ask-row').evaluate((r) => [...r.querySelectorAll('button, textarea')].map((x) => (x.dataset.tool ? `tool:${x.dataset.tool}` : x.localName === 'textarea' ? 'words' : [...x.classList].find((k) => k.startsWith('nx-') && k !== 'nx-ic') || x.className)));
+        const toasts = () => $('.toastwrap .toast').count(); const pick = async (file) => { const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: T(5) }), $('.nx-ask .nx-at').click()]); await fc.setFiles(file); };
+        // above the toolbar there is no part: attach alone, then the words and send
+        await page.mouse.move(720, 40); let a = await settled('bar', 'at rest'); let r = await row(); if (a.tools.length || a.reach || r.join(' ') !== 'nx-at words nx-send') throw new Error(`above the toolbar the row is ${r.join(' | ')}: ${JSON.stringify(a.tools)}`);
+        // at a part: attach, the add-on's button right after it (asked with the part), the words, send
+        const part = page.locator('.features article p').first(); const n0 = await threads(); await part.scrollIntoViewIfNeeded(); await part.hover(); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); a = await settled('part', 'a part chosen'); r = await row();
+        if (r[0] !== 'nx-at' || r[1] !== 'tool:smoketool' || r[2] !== 'words' || r.at(-1) !== 'nx-send' || a.tools.join() !== 'smoketool') throw new Error(`at the part the row is ${r.join(' | ')}`);
+        { const asked = await page.evaluate(() => window.__slPartTools.at(-1)); if (asked[0] !== 'p' || asked[1] !== null) throw new Error(`at the part partTools was asked with ${JSON.stringify(asked)}`); }
+        // attach: with nothing else to offer (the references are not on here) the file chooser opens at once, and no list. A file that
+        // cannot be read is said in the ask: its label stays, struck through, the sentence under the words, and no toast; × takes it off
+        await pick({ name: 'brief.key', mimeType: 'application/octet-stream', buffer: Buffer.from('not a file Stardust reads') }); await page.waitForFunction(() => window.__slNext.ask().refused.length === 1, null, { timeout: T(5) }).catch(() => { throw new Error('a file that cannot be read left no label in the ask'); });
+        a = await settled('part', 'a file refused'); const struck = await $('.nx-ask .nx-ask-file.refused s').evaluate((x) => getComputedStyle(x).textDecorationLine);
+        if (a.menu || a.refused.join() !== 'brief.key' || a.files.length || a.note !== "Can't read brief.key: attach an image, a PDF or a text file." || struck !== 'line-through' || await toasts()) throw new Error(`a file that cannot be read: ${JSON.stringify({ menu: a.menu, refused: a.refused, files: a.files, note: a.note, struck, toasts: await toasts() })}`);
+        await $('.nx-ask .nx-ask-file.refused .nx-x').click(); a = await ask(); if (a.refused.length || a.note) throw new Error(`× on the refused file's label left ${JSON.stringify({ refused: a.refused, note: a.note })}`);
+        // a file it can read is attached: its label before the words, and with it alone there is something to send
+        await pick({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('A short note.') }); await page.waitForFunction(() => { const x = window.__slNext.ask(); return x.files.join() === 'notes.txt' && x.send === 'send'; }, null, { timeout: T(10) }).catch(() => { throw new Error('a text file was not attached at the part'); });
+        if (await toasts()) throw new Error('attaching a file raised a toast'); await $('.nx-ask .nx-ask-file .nx-x').click(); await page.waitForFunction(() => window.__slNext.ask().files.length === 0, null, { timeout: T(5) });
+        // the add-on's button pressed at the part: the part becomes a comment at once (no words, no model call) and the tool opens on
+        // it; its card is open, and the ask is in it, with the same button right after attach (asked with the part and its comment)
+        const posts = []; const onRq = (rq) => { if (rq.method() === 'POST') posts.push(new URL(rq.url()).pathname); }; page.on('request', onRq);
+        try { await $('.nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction(() => window.__slToolGot.length > 0, null, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called"); });
+          a = await settled('panel', "an add-on's tool pressed at a part"); r = await row(); const got = await page.evaluate(() => ({ opened: window.__slToolGot, asked: window.__slPartTools.at(-1) })); const made = (await threads()) - n0;
+          if (made !== 1 || got.opened.length !== 1 || got.opened[0].from !== 'part' || got.opened[0].entries !== 0 || !got.opened[0].card || posts.some((u) => /\/api\/reply$/.test(u))) throw new Error(`pressed at the part: ${JSON.stringify({ made, opened: got.opened, posts })}`);
+          if (r[0] !== 'nx-at' || r[1] !== 'tool:smoketool' || a.tools.join() !== 'smoketool' || got.asked[0] !== 'p' || got.asked[1] !== got.opened[0].id) throw new Error(`in the card the row is ${r.join(' | ')}, partTools asked with ${JSON.stringify(got.asked)}`);
+          // pressed in the card: the tool opens on that card's comment, and no other comment is made
+          await $('.card:not(.min) .nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction(() => window.__slToolGot.length > 1, null, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called from the card"); });
+          const again = await page.evaluate(() => window.__slToolGot[1]); if (again.id !== got.opened[0].id || again.from !== 'comment' || (await threads()) - n0 !== 1 || posts.some((u) => /\/api\/reply$/.test(u))) throw new Error(`pressed in the card: ${JSON.stringify(again)}`);
+          await settled('panel', "an add-on's tool pressed in a card"); await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
     } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
   }
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });
