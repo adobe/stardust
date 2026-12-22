@@ -374,7 +374,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       clean(problems, 'turns given back');
     });
 
-    await step('the rule: five rounds with the board\'s two panels open, and the document holds what it held before any board', async () => {
+    await step('the rule: five rounds with the board\'s panel open, and the document holds what it held before any board', async () => {
       const { p, problems } = await tab();
       await open(p, '/blocks');
       await p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
@@ -384,7 +384,8 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       for (let round = 1; round <= 5; round += 1) {
         await p.keyboard.press('b');
         await settled(p, 'board', `round ${round}: out`);
-        // both panels open (the usage data, the run), a frame selected so that its tools are in the body, and its menu
+        // the board's panel open (the usage data; the run panel is not made since the boards' conversation: a run is told in its
+        // card, in Stardust's own host), a frame selected so that its tools are in the body, and its menu
         await p.evaluate(() => {
           for (const q of ['.sl-cv-nav', '.sl-cv-props']) document.querySelector(q)?.classList.remove('shut');
           window.__slBoard.select('variant:/blocks/variants/set-aaaaa1/short');
@@ -393,7 +394,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         await p.locator('.sl-bd-tools button[data-t="more"]').click().catch(() => {});
         await p.waitForTimeout(150);
         const open2 = await p.evaluate(() => ({ nav: !!document.querySelector('.sl-cv-nav:not(.shut)'), props: !!document.querySelector('.sl-cv-props:not(.shut)'), tools: !!document.querySelector('.sl-bd-tools'), body: document.body.children.length }));
-        if (!open2.nav || !open2.props || !open2.tools || open2.body <= s0.nBody) throw new Error(`round ${round}: the board's panels and tools: ${JSON.stringify(open2)}`);
+        if (!open2.nav || open2.props || !open2.tools || open2.body <= s0.nBody) throw new Error(`round ${round}: the board's panels and tools: ${JSON.stringify(open2)}`);
         await p.keyboard.press('Escape');
         await p.keyboard.press('b');
         await settled(p, 'full', `round ${round}: in`);
@@ -449,7 +450,8 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await q.locator('.opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
       // (the smoke's fake model makes no page variants: the run is asked of the server from the board, and ends in words there)
-      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0, null, { timeout: T(15) }).catch(() => {
+      // (the run is told in its card since the boards' conversation; before it, in the run panel's log)
+      await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0 || (window.__slNext.run?.()?.lines.length || 0) > 0, null, { timeout: T(15) }).catch(() => {
         throw new Error('the run did not start on the board');
       });
       const run = sent.find((x) => x.body.includes('Two variants of this page for people in a hurry'));
@@ -464,9 +466,11 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await rootHeld(p, T(5));
       await blur(p);
       await p.evaluate(() => window.__slNpTry('start'));
-      const said = () => p.waitForFunction(() => /A draft is being made\. Stop it, or wait\./.test(document.getElementById('stardust-host').shadowRoot.querySelector('.toast')?.textContent || ''), null, { timeout: T(5) });
+      // (said in a note beside the control since the boards' conversation built nxNote; before it, in a toast)
+      const said = () => p.waitForFunction(() => /A draft is being made\. Stop it, or wait\./.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-note-at, .toast')?.textContent || ''), null, { timeout: T(5) });
       const unsay = () => p.evaluate(() => {
         document.getElementById('stardust-host').shadowRoot.querySelector('.toastwrap').innerHTML = '';
+        document.getElementById('stardust-host').shadowRoot.querySelector('.nx-note-at')?.remove();
       });
       await p.keyboard.press('b');
       await said().catch(() => {
