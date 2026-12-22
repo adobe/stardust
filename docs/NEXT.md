@@ -487,9 +487,17 @@ switch the server does not keep; no marks
 on a node; with the switch off, the same words as today's toasts; then what a review found: a question that waits is kept with its
 request; a request sent from a part while its card works waits; the list by day gives way to the cards; the taste question not seen
 is asked again; “Done with this” is off while the card works; the cursor after Delete, Cancel and a row of the list by day; Skip
-and the cross of the page's own card keep the request's words. In `test/smoke/forwarded.mjs`, three steps that need a card's picture
-to fail use, with `E2E_UI=next`, the picture of an add-on's entry in the open card: the new card draws no older redesign run, so no
-thumbnail of one. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
+and the cross of the page's own card keep the request's words. In `test/smoke/forwarded.mjs`, the steps that need a card's picture
+use, with `E2E_UI=next`, the picture of an add-on's entry in the open card: the new card draws no older redesign run, so no
+thumbnail of one (three steps where the picture fails; four more: the picture keeps the API's own address and makes no blob URL, a
+401 on it asks who is signed in once and raises the gate, a picture of another origin is given its address and not fetched, a card
+drawn behind the gate gives its pictures no address of the API's). Two more of its steps read the new interface with the switch on:
+a passcode's refusal is read in the request's card (no gate), and Resolve is “Done with this” (it stops when the gate comes while
+an add-on keeps). One step is not made with the switch on, and says so (`◌`, “not made: …”, never a plain pass): “an overlay-built
+bare-origin image outside api is not requested after the gate” is about an address the overlay builds for an older redesign run's
+thumbnail, which the new card never draws; it shows in its place that the address is on no picture and is not asked for, and that
+the new card's own pictures of the API's are neither asked for nor given their address behind the gate.
+`packages/figma/test/ui.test.mjs` holds the Figma add-on's
 part: its entry with no face in the new interface and as it was with it off, and its words about a comment through `kit.say`.
 
 ### the toolbar (`next-03a-toolbar`)
@@ -847,6 +855,9 @@ handle on the part, words typed in place and a dropped picture are each a line o
   pictures, how many, whether every gesture was on the page) and `nxHandSays` makes the one sentence of the grey line; `nxHandAnswer(t, A)` puts them in the
   card's answer (a holder entry's own words are not drawn; "Picture replaced" with the two pictures); `nxHandCount(t, reqs)` is the
   folded card's count; `nxHandWord(t)` the tag's words ("words changed"); `nxHandCard(t)` gives a card made by hand its number.
+- Behind a host's sign-in (forwarded): the second of the two pictures has an address of the API's (the API keeps a dropped
+  picture). Once that sign-in has ended, `nxHandPics` gives no picture an address of the API's, so a card drawn behind the gate
+  asks the API for nothing (as `imgUrl` gives none to a card's other pictures). Before the gate the markup is what it was.
 - The weight's handle: `nxWeightHandle` ("B" after "Aa"; a drag sideways steps the weight by 100 for every 14 px) and
   `nxWeightShift` (the tracking's chip steps aside for it).
 - What the toasts of words and pictures become: `nxHandSay(kind, el, words)`. `part` and `drop` are notes (`nxNote`); `placing` is
@@ -890,7 +901,10 @@ line for a second one, one that does not arrive); two requests on one card, then
 back, there after a reload); a change by hand that a request follows (it stays in the card); words typed twice with a request
 between (one slider, from the page's own words), and words on a part whose change is off (it stays off); two pictures on their way
 at once; and, with the switch off, today's rows, no handle for the weight, a
-tuning kept without `learn`, today's entry and today's toasts.
+tuning kept without `learn`, today's entry and today's toasts. In `test/smoke/forwarded.mjs`, with `E2E_UI=next`, three steps hold
+a card with a picture replaced by hand: drawn behind the gate it asks the API for nothing (under a path of the host, and with the
+API at the bare origin), and before the gate its second picture keeps the API's own address, makes no blob URL, and a failure of
+it is followed by the check of who is signed in.
 
 ### the quick edit (`next-04e-quick-edit`)
 

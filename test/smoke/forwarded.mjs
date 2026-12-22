@@ -248,17 +248,40 @@ const whoShown = (x) => who(x).then((p) => p.shown); const whoOn = (x) => who(x)
 // panel"): the picture an entry has in the new card is the one an add-on's entry hook draws, so the step adds an add-on with that hook,
 // opens the panel and the card (a card asks for its pictures only when it is open), and reads that the picture is drawn there. The
 // address is the same either way (the API's own, /api/card-thumb.png), so the failure and the check that follows are the same
-const pictureCard = async (x, tid, eid) => {
-  await x.page.evaluate(({ tid, eid, next, src }) => {
+// With the switch on a step may ask for more (`o`; off, nothing of it is read and the card is the one above):
+//   picture: another address for the entry's picture (one of another origin);
+//   hand: the new card has a second kind of picture, which today's card has not: the two small pictures of a picture replaced by hand
+//     (the one it was, and the one it is, whose address is the API's: the API keeps a dropped picture). `hand` is that address: the card
+//     then holds both kinds, the comment having the entry a drop on the page's picture leaves;
+//   seen: false where the picture's failure brings the gate, which closes the panel: the step then reads the request itself
+const PICTURE = NEXT ? '.nx-card.open .smoke-pic img' : '.card img';
+const handEntry = (eid, address) => ({ id: `${eid}_hand`, author: 'stardust', kind: 'hand', text: 'Edited on the page.',
+  tuners: [{ label: 'Image', selector: 'img', property: 'image', kind: 'image', unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: address, from: '' }] });
+const pictureCard = async (x, tid, eid, o = {}) => {
+  await x.page.evaluate(({ tid, eid, next, src, hand }) => {
     const s = window.__stardustLive.state; s.comments = true;
     if (next) window.Stardust.use({ name: 'forwarded-picture', setup: () => ({ entry: (t, e) => (e.smokePicture ? `<div class="smoke-pic"><img data-src="${e.smokePicture}" alt=""></div>` : null) }) });
     const entry = next ? { id: eid, author: 'stardust', text: 'Image', at: new Date().toISOString(), smokePicture: src } : { id: eid, author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } };
-    s.threads.push({ id: tid, kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(), entries: [entry] }); window.__forwardedKit.render();
-  }, { tid, eid, next: NEXT, src: `${PREFIX}/api/card-thumb.png` });
+    const byHand = next && hand ? [{ ...hand, at: new Date().toISOString(), tuners: hand.tuners.map((tn) => ({ ...tn, from: document.querySelector('img').src })) }] : [];
+    s.threads.push({ id: tid, kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(), entries: [entry, ...byHand] }); window.__forwardedKit.render();
+  }, { tid, eid, next: NEXT, src: o.picture || `${PREFIX}/api/card-thumb.png`, hand: o.hand ? handEntry(eid, o.hand) : null });
   if (!NEXT) return;
   if (!(await x.page.evaluate(() => window.__slNext.panel().open))) await x.$('.nx-bar [data-n="changes"]').click();
-  await x.$('.nx-card.folded').first().click(); await x.$('.nx-card.open .smoke-pic img').waitFor({ state: 'attached', timeout: 3000 });
+  await x.$('.nx-card.folded').first().click(); if (o.seen !== false) await x.$('.nx-card.open .smoke-pic img').waitFor({ state: 'attached', timeout: 3000 });
 };
+// The same card made behind the gate, with E2E_UI=next. The add-on that draws an entry's picture is added before the gate comes (one
+// added after it is not set up); the comment is put in the state after it, as its step does today, as the open card (the gate closes the
+// panel and nothing opens it after: the card is still built, in the panel that is not shown, when the overlay draws). `o`: picture and
+// hand as above, and redesign: an older redesign run's entry, as today's step gives it (the new card draws none of it)
+const pictureAddon = (x) => x.page.evaluate(() => { window.Stardust.use({ name: 'forwarded-picture', setup: () => ({ entry: (t, e) => (e.smokePicture ? `<div class="smoke-pic"><img data-src="${e.smokePicture}" alt=""></div>` : null) }) }); });
+const lateCard = (x, tid, eid, o) => x.page.evaluate(({ tid, eid, o, hand }) => {
+  const s = window.__stardustLive.state, at = new Date().toISOString(); s.comments = true;
+  const entries = [{ id: eid, author: 'stardust', text: 'Late', at, ...(o.redesign ? { redesign: o.redesign } : {}), ...(o.picture ? { smokePicture: o.picture } : {}) }];
+  if (hand) entries.push({ ...hand, at, tuners: hand.tuners.map((tn) => ({ ...tn, from: document.querySelector('img').src })) });
+  s.threads.push({ id: tid, kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries }); s.exp = new Set([tid]); s.open = tid;
+}, { tid, eid, o, hand: o.hand ? handEntry(eid, o.hand) : null });
+// (the two small pictures of the open card: the address each was given, null where none)
+const handPair = (x) => x.page.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open .nx-answer .nx-pics img')].map((im) => im.getAttribute('src')));
 // (a press on the person: today the button itself; with E2E_UI=next the mark's menu, and its "Try again" where the check failed)
 const whoPress = async (x) => { if (!(await nxBar(x))) { await x.$('.bar .ims').click(); return; } await x.$('.nx-bar [data-n="mark"]').click(); await x.$('.menu').waitFor({ timeout: 3000 }); const again = x.$('.menu [data-a="who"]'); if (await again.count()) await again.click(); };
 const menuOpen = async (x) => { await x.$((await nxBar(x)) ? '.nx-bar [data-n="mark"]' : '.bar .more').click(); };
@@ -288,11 +311,13 @@ async function step(label, setup, run) {
   if (MATCH && !label.toLowerCase().includes(MATCH.toLowerCase())) return;
   reset(setup); let x;
   let running;
-  try { x = await open(setup?.kind, setup); running = run(x); await Promise.race([running, new Promise((_, reject) => setTimeout(() => reject(new Error('step timed out')), 25000))]);
-    if (x.problems.length) fail(`page errors: ${x.problems.join('; ')}`); if (x.away.length) fail(`unexpected requests: ${x.away.join(', ')}`); results.push({ label, ok: true }); }
+  // (a step whose fact cannot be made in the interface it runs on answers "not made: …", with what it showed in its place: it is listed
+  // with ◌ and its sentence, never as a plain pass)
+  try { x = await open(setup?.kind, setup); running = run(x); const said = await Promise.race([running, new Promise((_, reject) => setTimeout(() => reject(new Error('step timed out')), 25000))]);
+    if (x.problems.length) fail(`page errors: ${x.problems.join('; ')}`); if (x.away.length) fail(`unexpected requests: ${x.away.join(', ')}`); results.push({ label, ok: true, ...(typeof said === 'string' && said.startsWith('not made: ') ? { note: said } : {}) }); }
   catch (e) { results.push({ label, ok: false, error: String(e.message || e).split('\n')[0] }); if (/step timed out/.test(String(e.message || e))) await x?.ctx.close().catch(() => {}); }
   finally { for (const h of [state.hold, state.bodyHold, state.resourceHold, state.scriptHold]) { h?.arrived?.(); h?.release?.(); h?.finished?.(); } state.hold = null; state.bodyHold = null; state.resourceHold = null; state.scriptHold = null; await running?.catch?.(() => {}); await x?.page.screenshot({ path: path.join(OUT, `${String(++shot).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.png`) }).catch(() => {}); await x?.ctx.close().catch(() => {});
-    const r = results.at(-1); console.log(`${r.ok ? '✓' : '✗'} ${label}${r.error ? `: ${r.error}` : ''}`); }
+    const r = results.at(-1); console.log(`${r.ok ? (r.note ? '◌' : '✓') : '✗'} ${label}${r.error ? `: ${r.error}` : r.note ? `: ${r.note}` : ''}`); }
 }
 
 try {
@@ -728,11 +753,15 @@ try {
   });
 
   await step('a card rendered behind the gate does not assign an API thumbnail', { kind: 'addon' }, async (x) => {
-    await settle(x); await focusFail(x); await gate(x); const before = state.resources.length;
+    // (E2E_UI=next: the card's pictures are the one an add-on's entry draws and the two of a picture replaced by hand, lateCard above:
+    // both of the API's addresses, neither asked for nor given to its picture behind the gate)
+    await settle(x); if (NEXT) await pictureAddon(x); await focusFail(x); await gate(x); const before = state.resources.length;
+    if (NEXT) await lateCard(x, 't_late', 'e_late', { picture: `${PREFIX}/api/card-thumb.png`, hand: `${PREFIX}/api/card-thumb-hand.png` }); else
     await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_late', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_late', author: 'stardust', text: 'Late', at: new Date().toISOString(), redesign: { name: 'Late', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); });
-    await x.$('.card img').waitFor({ state: 'attached', timeout: 3000 }); await turn(x); if (state.resources.slice(before).some((u) => /card-thumb/.test(u))) fail('the late card requested its API thumbnail');
-    const src = await x.$('.card img[data-src], .card img').first().getAttribute('src').catch(() => null); if (src) fail(`the late card assigned ${src}`);
+    await x.$(NEXT ? PICTURE : '.card img').waitFor({ state: 'attached', timeout: 3000 }); await turn(x); if (state.resources.slice(before).some((u) => /card-thumb/.test(u))) fail(`the late card requested its API thumbnail${NEXT ? `: ${state.resources.slice(before).filter((u) => /card-thumb/.test(u)).join(', ')}` : ''}`);
+    const src = await x.$(NEXT ? PICTURE : '.card img[data-src], .card img').first().getAttribute('src').catch(() => null); if (src) fail(`the late card assigned ${src}`);
+    if (NEXT) { const pair = await handPair(x); if (pair.length !== 2) fail(`the late card drew ${pair.length} of the 2 pictures of a picture replaced by hand`); if (pair[1]) fail(`the late card assigned ${pair[1]} to the picture replaced by hand`); }
   });
 
   const staleMe = holding('auth/me');
@@ -877,7 +906,8 @@ try {
 
   await step('a passcode reply stream toasts without raising the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'passcode' } } } }, async (x) => {
     await settle(x); const input = await askInput(x); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
-    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$('.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
+    // (E2E_UI=next: what a request says back is said in its card, as in "later 503s toast each time …" above: the passcode's words are read there)
+    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$(NEXT ? '.nx-card.open .nx-fail' : '.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
     state.fail.reply = undefined; const after = state.hostReqs.length; const next = await askInput(x); await next.fill('Try again'); await next.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', after)), 'the reply after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode reply raised the gate');
@@ -1031,7 +1061,7 @@ try {
     await settle(x); await x.page.evaluate(() => { window.__keepPromise = new Promise((resolve) => { window.__releaseKeep = resolve; }); const s = window.__stardustLive.state, at = new Date().toISOString();
       s.comments = true; s.threads.push({ id: 't_resolve', kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries: [{ id: 'e_resolve', author: 'designer', text: 'Resolve me', at }] }); window.__forwardedKit.render(); });
     // (E2E_UI=next: Resolve is "Done with this", behind the small "more" at the head of the comment's card, in the panel)
-    if (NEXT) { await x.$('.bar .cmt').click(); await x.$('.nx-card.folded').first().click(); await x.$('.nx-card.open [data-nx="more"]').click(); await x.$('.nx-card.open .nx-menu [data-nx="done"]').click(); } else await x.$('.card .res').click();
+    if (NEXT) { await x.$('.nx-bar [data-n="changes"]').click(); await x.$('.nx-card.folded').first().click(); await x.$('.nx-card.open [data-nx="more"]').click(); await x.$('.nx-card.open .nx-menu [data-nx="done"]').click(); } else await x.$('.card .res').click();
     await waitFor(x.page, () => x.page.evaluate(() => window.__keepStarted === 1), 'the add-on keep'); await focusFail(x); await gate(x);
     const refused = await x.page.evaluate(() => window.__localRefusals); await x.page.evaluate(() => window.__releaseKeep()); await turn(x);
     if (await x.page.evaluate(() => window.__localRefusals) !== refused) fail('Resolve called the gated API after add-on keep');
@@ -1105,16 +1135,25 @@ try {
   });
 
   await step('forwarded images keep their own API address and make no blob URL', { kind: 'addon' }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_image', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    const image = x.$('.card img').first(); await waitFor(x.page, () => image.count().then(Boolean), 'the card image'); await waitFor(x.page, () => image.getAttribute('src').then(Boolean), 'the card image address');
-    const got = await x.page.evaluate(() => ({ src: document.getElementById('stardust-host').shadowRoot.querySelector('.card img')?.src, blobs: window.__objectUrls }));
+    // (E2E_UI=next: the card's picture is the one an add-on's entry draws in the open card, pictureCard above: the same address, read
+    // there. The card also holds a picture replaced by hand, whose second small picture has an address of the API's: it keeps that
+    // address too, and makes no blob URL. The API refuses that one (503), to see that its failure is followed by the check of who is
+    // signed in, as the failure of any picture of the API's is)
+    const handPicture = `${PREFIX}/api/card-thumb-hand.png`; if (NEXT) state.assetFail[handPicture] = 503; const asked = () => state.hostReqs.filter((r) => r.route === 'auth/me').length;
+    await settle(x); const before = asked(); await pictureCard(x, 't_image', 'e_image', NEXT ? { hand: handPicture } : {});
+    const image = x.$(PICTURE).first(); await waitFor(x.page, () => image.count().then(Boolean), 'the card image'); await waitFor(x.page, () => image.getAttribute('src').then(Boolean), 'the card image address');
+    const got = await x.page.evaluate((picture) => ({ src: document.getElementById('stardust-host').shadowRoot.querySelector(picture)?.src, blobs: window.__objectUrls }), PICTURE);
     if (!got.src?.endsWith(`${PREFIX}/api/card-thumb.png`) || got.src.startsWith('blob:') || got.blobs) fail(`forwarded image ${JSON.stringify(got)}`);
+    if (NEXT) { await waitFor(x.page, () => handPair(x).then((pair) => pair.length === 2 && !!pair[1]), 'the address of the picture replaced by hand'); const pair = await handPair(x);
+      if (pair[1] !== handPicture || await x.page.evaluate(() => window.__objectUrls)) fail(`forwarded picture replaced by hand ${JSON.stringify(pair)}`);
+      await waitFor(x.page, () => Promise.resolve(state.resources.some((u) => u.includes('card-thumb-hand'))), 'the request for the picture replaced by hand'); await waitFor(x.page, () => Promise.resolve(asked() === before + 1), 'auth/me after the refused picture replaced by hand');
+      if (/Your sign-in has ended/i.test(await gateText(x))) fail('a 503 on the picture replaced by hand raised the gate'); }
   });
 
   await step('an API image 401 asks auth me once and raises the gate', { kind: 'addon', me: ['person', 401], assetFail: { [`${PREFIX}/api/card-thumb.png`]: 401 } }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image401', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_image401', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
+    // (E2E_UI=next: the refused picture is the one an add-on's entry draws in the open card, pictureCard above. The gate its refusal
+    // brings closes the panel, so the picture is not looked for in the card: the request for it is read, as today)
+    await settle(x); await pictureCard(x, 't_image401', 'e_image401', { seen: false });
     await waitFor(x.page, () => Promise.resolve(state.resources.some((u) => /card-thumb/.test(u))), 'the refused image'); await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the refused image'); await waitFor(x.page, () => gateText(x).then((t) => /Your sign-in has ended/i.test(t)), 'the image gate'); await gate(x);
     const asks = state.hostReqs.filter((r) => r.route === 'auth/me').length; if (asks !== 2) fail(`the failed image caused ${asks - 1} auth/me checks`);
   });
@@ -1173,9 +1212,10 @@ try {
   });
 
   await step('an image of another origin is assigned directly, not fetched by the overlay', { kind: 'addon', allowAway: ['https://images.example.test/'] }, async (x) => {
-    await settle(x); const before = state.hostReqs.filter((r) => r.route === 'auth/me').length; await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_external', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
+    // (E2E_UI=next: the picture of another origin is the one an add-on's entry draws in the open card, pictureCard above, with that address)
+    await settle(x); const before = state.hostReqs.filter((r) => r.route === 'auth/me').length; if (NEXT) await pictureCard(x, 't_external', 'e_external', { picture: 'https://images.example.test/picture.png' }); else await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_external', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_external', author: 'stardust', text: 'External', at: new Date().toISOString(), redesign: { name: 'External', thumbnail: 'https://images.example.test/picture.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    const image = x.$('.card img').first(); await waitFor(x.page, () => image.count().then(Boolean), 'the external image'); await waitFor(x.page, () => image.getAttribute('src').then((src) => src?.startsWith('https://images.example.test/')), 'the external image address'); await turn(x);
+    const image = x.$(PICTURE).first(); await waitFor(x.page, () => image.count().then(Boolean), 'the external image'); await waitFor(x.page, () => image.getAttribute('src').then((src) => src?.startsWith('https://images.example.test/')), 'the external image address'); await turn(x);
     const fetched = await x.page.evaluate(() => window.__windowFetches.filter((u) => u.startsWith('https://images.example.test/'))); if (fetched.length) fail(`the overlay fetched the other origin: ${fetched.join(', ')}`);
     if (state.hostReqs.filter((r) => r.route === 'auth/me').length !== before) fail('the other-origin image asked auth/me');
   });
@@ -1187,6 +1227,19 @@ try {
   });
 
   await step('an overlay-built bare-origin image outside api is not requested after the gate', { kind: 'origin' }, async (x) => {
+    // E2E_UI=next: not made. The address this step is about is one the overlay builds for an older redesign run's thumbnail, outside
+    // /api/ of an API at the bare origin; the new card draws no older redesign run (docs/NEXT.md, "The card and the panel"), so the new
+    // interface builds no such address in a card. What is shown in its place, with the same entry in the open card behind the gate: no
+    // picture of the overlay's names that address and nothing asks for it; and the pictures the new card does draw (an add-on's entry's
+    // and a picture replaced by hand, both under /api/ of the bare origin) are neither asked for nor given their address
+    if (NEXT) { await settle(x); await pictureAddon(x); await focusFail(x); await gate(x); const before = state.resources.length;
+      await lateCard(x, 't_late_origin', 'e_late_origin', { redesign: { name: 'Late', thumbnail: '/cases/one/late.png', draftUrl: x.page.url() }, picture: '/api/card-thumb-late.png', hand: '/api/card-thumb-hand.png' });
+      await x.page.evaluate(() => { window.__stardustLive.toggle(); window.__stardustLive.toggle(); }); await x.$(PICTURE).waitFor({ state: 'attached', timeout: 3000 }); await turn(x);
+      const drawn = await x.page.evaluate(() => { const root = document.getElementById('stardust-host').shadowRoot; return { late: [...root.querySelectorAll('img')].filter((im) => /\/cases\/one\/late\.png/.test(`${im.dataset.src || ''} ${im.getAttribute('src') || ''}`)).length, card: root.querySelectorAll('.nx-card.open').length, entry: root.querySelector('.nx-card.open .smoke-pic img')?.getAttribute('src') || null }; });
+      if (drawn.card !== 1) fail(`${drawn.card} open cards behind the gate`); if (drawn.late) fail('the new card drew the older redesign run\'s thumbnail');
+      const asked = state.resources.slice(before).filter((u) => /\/cases\/one\/late\.png|card-thumb/.test(u)); if (asked.length) fail(`pictures were requested after the gate: ${asked.join(', ')}`);
+      const pair = await handPair(x); if (drawn.entry || pair.length !== 2 || pair[1]) fail(`the late card assigned ${JSON.stringify({ entry: drawn.entry, hand: pair })}`);
+      return 'not made: the new card draws no older redesign run, so the overlay builds no thumbnail address outside /api/ in a card. Shown in its place: that address is on no picture and is not requested, and the new card\'s own pictures of the API are neither requested nor assigned after the gate'; }
     await settle(x); await focusFail(x); await gate(x); const before = state.resources.length;
     await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_late_origin', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_late_origin', author: 'stardust', text: 'Late', at: new Date().toISOString(), redesign: { name: 'Late', thumbnail: '/cases/one/late.png', draftUrl: location.href } }] });
@@ -1308,6 +1361,7 @@ try {
 }
 
 console.log('\nOverlay forwarded mode\n');
-for (const result of results) console.log(`  ${result.ok ? '✓' : '✗'} ${result.label}${result.error ? `\n      ${result.error}` : ''}`);
-const failed = results.filter((r) => !r.ok); console.log(`\n${failed.length ? `${failed.length} of ${results.length} steps failed` : `All ${results.length} steps passed`}. Screenshots: ${path.relative(process.cwd(), OUT)}/`);
+for (const result of results) console.log(`  ${result.ok ? (result.note ? '◌' : '✓') : '✗'} ${result.label}${result.error ? `\n      ${result.error}` : result.note ? `\n      ${result.note}` : ''}`);
+const failed = results.filter((r) => !r.ok); const notMade = results.filter((r) => r.note);
+console.log(`\n${failed.length ? `${failed.length} of ${results.length} steps failed` : `All ${results.length} steps passed`}${notMade.length ? ` (${notMade.length} of ${results.length} not made in this interface: ◌)` : ''}. Screenshots: ${path.relative(process.cwd(), OUT)}/`);
 process.exit(failed.length ? 1 : 0);
