@@ -70,3 +70,32 @@ describe('design/foundation', () => {
         assert.equal((await post(ctx, 'design/foundation', { url, id: 'ds_nosuchdraft' })).status, 404); });
     } finally { globalThis.fetch = real; } });
 });
+
+// The foundations beyond colour and type (the new interface, NEXT.md step 9): five more groups read from what the stylesheets write, and
+// the site's shared button; today's nine groups and their counts are as they were
+describe('five more groups, from the site\'s CSS', () => {
+  const MORE = [{ path: 'styles/styles.css', css: `body { font-weight: 400; line-height: 1.6; }
+h1 { font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; } h2 { font-weight: bold; line-height: 1.1; } h3 { font-weight: var(--heavy); line-height: normal; letter-spacing: normal; }
+.eyebrow { letter-spacing: 0.08em; font-weight: 600; } .grid { gap: 24px; } .row { column-gap: 16px; row-gap: 0; } .pair { gap: 8px 16px; } .odd { gap: calc(1rem + 2px); line-height: calc(1em + 4px); }
+a.button, button.button { background-color: #0c6cce; padding: 12px 24px; } a.button.secondary { background-color: transparent; } a.button.quiet { border: 0; }
+@media (width >= 900px) { h1 { font-weight: 700; } .grid { gap: 32px; } }
+@media (min-width: 600px) { .grid { gap: 24px; } }
+@media (600px <= width < 1200px) { .row { column-gap: 16px; } }
+@media (prefers-reduced-motion: reduce) { .grid { gap: 24px; } }` }];
+  const pick = (xs) => xs.map((x) => `${x.value} ×${x.uses}`);
+  test('the weights, line heights, letter spacing, gaps and breakpoints, each with how often it is written; the buttons', () => {
+    const f = foundationOf({ pack: null, site: siteCssOf(MORE), inv: inventoryOf(MORE) });
+    assert.deepEqual(pick(f.weights), ['400 ×1', '600 ×1', '700 ×3'], 'by their number, lightest first: bold and 700 are one weight; a weight that is a token is not a value of its own');
+    assert.deepEqual(pick(f.lineHeights), ['1.1 ×2', '1.6 ×1'], 'most used first; normal and a calculation are no value to show');
+    assert.deepEqual(pick(f.letterSpacing), ['-0.02em ×1', '0.08em ×1']); assert.deepEqual(pick(f.gaps), ['24px ×3', '16px ×2', '8px 16px ×1', '32px ×1'], 'most used first, then as written; a gap of 0 is none');
+    assert.deepEqual(pick(f.breakpoints), ['600px ×2', '900px ×2', '1200px ×1'], 'the widths the media queries name, narrowest first; a range names both its ends; a query that names no width is none');
+    assert.deepEqual(f.buttons, { selector: 'a.button', kinds: ['secondary', 'quiet'] });
+    for (const g of [f.weights, f.lineHeights, f.letterSpacing, f.gaps, f.breakpoints]) for (const x of g) { assert.deepEqual([x.name, x.from], ['', 'css']); assert.equal(/^[\w .%-]+$/.test(x.value), true, 'a value is of a plain shape'); }
+    assert.equal(f.counts.drawn, Object.values({ a: f.colours, b: f.families, c: f.sizes, d: f.radii, e: f.spacing, f: f.measures, g: f.shadows, h: f.borders, i: f.others }).flat().length, 'the counts count the nine groups, as before'); });
+  test('each is empty when the inventory has none, and the buttons are null; eight at most; the missing and broken sentences do not change', () => {
+    const none = foundationOf({ pack: PACK() }); assert.deepEqual([none.weights, none.lineHeights, none.letterSpacing, none.gaps, none.breakpoints, none.buttons], [[], [], [], [], [], null]);
+    const with5 = foundationOf({ pack: PACK(), site: SITE(), inv: INV() }); assert.deepEqual([with5.weights, with5.lineHeights, with5.letterSpacing, with5.gaps, with5.breakpoints], [[], [], [], [], []], 'a site whose CSS writes none of them');
+    assert.deepEqual(with5.buttons, { selector: 'a.button', kinds: [] }); assert.deepEqual(with5.missing, ['No type scale in the tokens: 4 read from the CSS', 'No corner radii in the tokens: 2 read from the CSS', '3 tokens have no type and are read by their value']); assert.deepEqual([with5.counts.fromCss, with5.counts.drawn], [10, 20]);
+    const many = inventoryOf([{ path: 'styles/styles.css', css: Array.from({ length: 12 }, (_, i) => `.g${i} { gap: ${i + 1}px; line-height: ${i + 10}px; }`).join('\n') }]); const m = foundationOf({ inv: many }); assert.deepEqual([m.gaps.length, m.lineHeights.length], [8, 8]);
+    assert.deepEqual(Object.keys(foundationOf({}).counts), ['tokens', 'drawn', 'fromTokens', 'fromCss', 'untyped', 'missing', 'broken']); });
+});
