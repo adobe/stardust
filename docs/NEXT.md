@@ -77,7 +77,8 @@ From step 1 there is one line to type in, and one at a time. It is one piece, `.
   and is not drawn. What is typed in the ask is written through to the composer's field and read from it, so what reads that field
   keeps working (an empty draft is dropped only when really empty, a card that is built again keeps the words, a reload brings them back);
 - above the toolbar (`at: 'bar'`) when neither is there: 460 px wide, centred over the toolbar wherever it was dragged, 12 px above it,
-  under it when there is no room. It gives way while a menu, the references or a start card is docked on the toolbar.
+  under it when there is no room. A menu, the references or a start card is docked over it and it stays in sight (“the toolbar”,
+  under “The pieces”); it gives way only under the sign-in gate's card and under the older redesign's docked card.
 
 `nxAskWhere()` says the place. `nxAskSync()` makes the screen agree: one piece, in that place, with its grey words, labels and send. It
 never calls `render`. `nxAskTick()` queues one sync after the work in hand; `render`, `xrDismiss` and `xrAskBarScope` each ask for one,
@@ -226,8 +227,8 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxPanelOpen(why)`, `nxPanelClose(why)`, `nxPanelToggle()` | the card and the panel | landed: the panel opens and closes (“the card and the panel”, below) |
 | `nxTell(t, o, ms)` | the card and the panel | landed: said in the comment's card; a toast with the switch off or with no comment |
 | `nxFail(t, o)` | the card and the panel | landed: a failure in the comment's card, through `nxTell` |
-| `nxBarSay(html, ms)` | the toolbar | a toast with the markup's words |
-| `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | a toast once for each key; off forgets the key |
+| `nxBarSay(html, ms)` | the toolbar | landed: the toolbar's passing line, as markup, for 4 s when no time is given (“the toolbar”, below); a toast where the line cannot be read |
+| `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | landed: a state that stands on the toolbar's line with at most one small button, `o` is `{ html, button, run, tip }`; a toast once where the line cannot be read |
 | `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
 | `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when it was handled (Edit's own stack answers `true` with nothing to take back) |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
@@ -514,9 +515,9 @@ it on the line when it is pressed. Tooltips are today's one white label (`barTip
   away (`.nx-tight`) so that the places still fit.
 - **Docked over the ask.** A menu, the references or a start card is docked over the ask when the ask stands above the toolbar, and
   the ask stays in sight (until this piece it gave way). A menu and a start card are as wide as the ask (460 px, more when they ask
-  for more), the references as wide as the toolbar; none has a notch (the place that opened it is lit). So the sentence under “The
-  one ask” above, “It gives way while a menu, the references or a start card is docked on the toolbar”, holds only for the sign-in
-  gate's card and the older redesign's docked card. A press on Stardust outside a menu and outside the toolbar closes the menu.
+  for more), the references as wide as the toolbar; none has a notch (the place that opened it is lit). The ask gives way only
+  under the sign-in gate's card and the older redesign's docked card; and, by the card's rule, the panel's foot holds no ask
+  while a start card is up and no card is open. A press on Stardust outside a menu and outside the toolbar closes the menu.
 - **Escape.** A menu or the key card closes before anything else, before Save mode ends (a listener of the toolbar's own; a field of
   the menu keeps its own Escape). `nxEsc()` closes the first-time card, else the width view, when neither closed by its own
   listener, before Stardust closes.
@@ -535,7 +536,7 @@ The lines added to old functions (plain form: only this piece enters them), and 
 | the last Escape handler, before `toggle()` | `if (NEXT && nxEsc()) return;` |
 | `firstUse`, first statement | `if (NEXT) return nxPointAtStart();` (the first-time card's line after `setCm` is gone) |
 | `openLinkedVersion` | `NEXT ? nxBarSay(…) : toast(…)`: “Showing ‘name’” on the line |
-| `nxAskWhere` (step 1's) | the ask is nowhere only under the older redesign's docked card and the sign-in gate's card, no longer under every menu, the references or a start card |
+| `nxAskWhere` (step 1's) | one clause: `if ($('.startwrap > *') && (NX.panel?.open || gated || $('.startwrap > .card.docked'))) return null;`. The ask is nowhere under a start card only while the panel is open (the card's rule), under the sign-in gate's card and under the older redesign's docked card; no longer under every menu, the references or a start card |
 | `captureScreen`, its list | `.nx-bar` joins the pieces of the interface a picture of the screen names (kind “toolbar”) |
 | the menu's handler | the reset is lifted out, word for word, into `resetPage()`; today's row calls it, and so does the new menu |
 | the person's menu | the sign-out is lifted out, word for word, into `imsSignOut()`; today's row calls it, and so does the new menu |
@@ -562,8 +563,8 @@ docked, and the key card's inside a menu. Nothing in `NX_PAGE_CSS`. Tracked: `ba
 mark, `moved` for a drag); `says` with `text` and `kind` (`passing`, `standing`).
 
 What it calls of other pieces: `nxPanelToggle` (Changes); `nxStepOut`, or `nxB` when out and in is there (the board); `nxWidthMenu`,
-`nxWidthWhyNot`, `nxWidthSays` and `NX.width.w` when width is there, else the stub `nxWidth` (Width); `nxFirstAway` (Escape, the
-gate); `usageBtn` (“As it is used”, in `nxBarUsed`: the signals replace that one body, and what lights the place and draws it off
+`nxWidthWhyNot`, `nxWidthSays`, `NX.width.w` and `nxWidth(null)` (Width: its menu, why it is off, its words on the line, whether it
+is lit, and leaving the view at Escape and at the gate); `nxFirstAway` (Escape, the gate); `usageBtn` (“As it is used”, in `nxBarUsed`: the signals replace that one body, and what lights the place and draws it off
 in `nxBarSync` and `nxBarUsedWhy`).
 
 For tests, `window.__slNext.bar()`: `items` (the places drawn, in order), `lit`, `off`, `words` and `button` (the line's words, and
@@ -576,8 +577,7 @@ the line and its order; Versions and a version opened from a link; the mark drag
 narrow window; and today's toolbar, menu and keys with the switch off. The steps of `next.mjs` and of the pieces before this one
 that pressed today's toolbar press the new one.
 
-Until the pieces around it land: Width says that its view is not here yet; the board is today's way out and back (a load on the
-way back); “As it is used” is today's Usage data tool; the standing line has no real state.
+Until the pieces around it land: the board is today's way out and back (a load on the way back); “As it is used” is today's Usage data tool; the standing line has no real state.
 
 ### width (`next-03b-width`)
 
@@ -663,7 +663,7 @@ The lines added to old functions (plain form: only this piece enters them):
 | `tourStart`, first statement | `if (NEXT) return;` (the tour never starts with the switch on, from anywhere) |
 | `maybeTour`, first statement | `if (NEXT) return nxFirst();` (each start, once the sign-in is done) |
 | `askName`, first statement | `if (NEXT) return Promise.resolve('');` (boot does not wait for a name: the card asks it) |
-| `firstUse`, after `setCm('select', true);` | `if (NEXT) return;` (pointing is turned on as today, and the first-use line is not drawn). The toolbar's piece moves this to the first statement with its own rule for pointing at a start |
+| `firstUse` | no line of this piece any more: the toolbar's `if (NEXT) return nxPointAtStart();` is its first statement, so the first-use line is not drawn and pointing is turned on by the toolbar's rule (“the toolbar”, above) |
 
 The parts, all three passing the call on:
 

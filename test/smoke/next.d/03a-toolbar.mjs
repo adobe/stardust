@@ -463,6 +463,63 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await page.waitForFunction(() => window.__slNext.bar().words === '1 part changed', null, { timeout: T(12) }).catch(async () => { throw new Error(`once the passing line is over: ${j(await bar())}`); });
     });
 
+    await step('Width, from its place: its menu over the ask, the view lit and said on the line, the width kept; Escape leaves it and Stardust stays', async () => {
+      await fresh();
+      await rest();
+      const w0 = (await bar()).width;
+      const words0 = (await bar()).words;
+      const view = () => page.evaluate(() => window.__slNext.width().w);
+      // its menu: three rows, over the ask; the place is lit while it is open; a second press closes it
+      await place('width').click();
+      await $('.menu [data-w="390"]').waitFor({ timeout: T(5) });
+      const rows = await $('.menu [data-w]').evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
+      if (rows.length !== 3 || !/^As wide as the window/.test(rows[0]) || !rows.some((r) => /^Tablet/.test(r)) || !rows.some((r) => /^Phone/.test(r))) throw new Error(`Width's menu: ${j(rows)}`);
+      await lit('width', true, 'its menu open: Width is not lit');
+      const m = await box('.menu');
+      const a = await box('.nx-ask');
+      if (m.b > a.y || a.y - m.b > 14) throw new Error(`Width's menu is at ${j(m)}, the ask at ${j(a)}`);
+      await place('width').click();
+      await $('.menu').waitFor({ state: 'detached', timeout: T(5) });
+      await lit('width', false, 'its menu closed and no width shown: Width is still lit');
+      // with the mark's menu open, one press on Width opens Width's
+      await place('mark').click();
+      await $('.menu [data-a="theme"]').waitFor({ timeout: T(5) });
+      await place('width').click();
+      await $('.menu [data-w="390"]').waitFor({ timeout: T(5) }).catch(() => { throw new Error("with the mark's menu open a press on Width did not open Width's menu"); });
+      // a phone's width: the view shows, Width is lit, the line says so, and the toolbar is as wide as it was
+      await $('.menu [data-w="390"]').click();
+      await page.waitForFunction(() => window.__slNext.width().w === 390, null, { timeout: T(10) }).catch(() => { throw new Error('"Phone" did not show the page at 390 px'); });
+      await lit('width', true, 'a phone\'s width shown: Width is not lit');
+      await says('Phone · 390 wide', 'the line at a phone\'s width');
+      let b = await one('at a phone\'s width');
+      if (b.width !== w0 || b.items.join() !== NINE.join()) throw new Error(`at a phone's width the toolbar is ${j(b)} (its width was ${w0})`);
+      if (!(await $('.nx-width').count())) throw new Error('no view of the page at another width is drawn');
+      // the panel beside it: the toolbar centres in the room that is left, the view still shows
+      await page.keyboard.press('c');
+      await $('.nx-panel.open').waitFor({ timeout: T(5) });
+      await page.waitForTimeout(400);
+      const t = await box('.nx-bar');
+      if ((await view()) !== 390 || !near(t.x + t.w / 2, (1440 - 372) / 2, 2)) throw new Error(`with the panel beside the view: the width ${await view()}, the toolbar at ${j(t)}`);
+      await page.keyboard.press('c');
+      await $('.nx-panel.open').waitFor({ state: 'detached', timeout: T(5) });
+      // Escape leaves the view and nothing else: Stardust stays, Width is no longer lit, the line is what it was
+      await page.mouse.move(720, 40);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => window.__slNext.width().w === null, null, { timeout: T(5) }).catch(() => { throw new Error('Escape did not leave the width view'); });
+      if (!(await shown())) throw new Error('the Escape that left the width view closed Stardust');
+      await lit('width', false, 'the view left: Width is still lit');
+      await says(words0, 'the view left: the line');
+      // "As wide as the window" leaves it too
+      await place('width').click();
+      await $('.menu [data-w="768"]').click();
+      await page.waitForFunction(() => window.__slNext.width().w === 768, null, { timeout: T(10) });
+      await says('Tablet · 768 wide', 'the line at a tablet\'s width');
+      await place('width').click();
+      await $('.menu [data-w="0"]').click();
+      await page.waitForFunction(() => window.__slNext.width().w === null, null, { timeout: T(5) }).catch(() => { throw new Error('"As wide as the window" did not leave the view'); });
+      await lit('width', false, 'as wide as the window: Width is still lit');
+    });
+
     await step('the mark dragged moves the toolbar and opens no menu; a double press puts it back; Tab shows a ring on each place and each row', async () => {
       await fresh();
       await rest();

@@ -10891,10 +10891,15 @@ ${FD_CSS}
     if (CV.on && !CV.page) return;
     usageBtn(from);
   }
-  // Width: next-03b-width's menu (until it is there, its stub says so)
+  // Width: next-03b-width's menu. (That menu, asked for while any menu is open, closes it and stops there: another place's menu
+  // is closed first, so that one press on Width opens Width's)
   function nxBarWidth(b) {
-    if (typeof nxWidthMenu === 'function') nxWidthMenu(b);
-    else nxWidth(390);
+    if (typeof nxWidthMenu !== 'function') {
+      nxWidth(390);
+      return;
+    }
+    if (S.menu) closeMenu();
+    nxWidthMenu(b);
   }
   // The single keys (F22), as a part of the key handler's one seam. This part takes no key. While the switch is on today's table
   // does what the places do: V is setCm('select', …) (the handler of today's Select), C is nxPanelToggle (the card's seam in
@@ -11055,6 +11060,12 @@ ${FD_CSS}
       const c = nxChanged();
       const day = nxBarDay(c.last);
       if (c.n) html = `<b class="nx-fig">${c.n}</b> ${c.n === 1 ? 'part' : 'parts'} changed${day ? `, the last ${day}` : ''}`;
+    }
+    /* (behind the sign-in gate the toolbar cannot be used: it says nothing) */
+    if (forwardedOut) {
+      html = '';
+      button = '';
+      run = null;
     }
     const sig = `${html}\n${button}`;
     B.btn.onclick = run ? () => {

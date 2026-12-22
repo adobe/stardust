@@ -264,7 +264,7 @@ export default async function firstTime({ browser, step, problems, before, watch
         await $('.nx-card.open .nx-q-opt').last().click();
         await p.waitForFunction(() => !window.__slNext.panel().cards.some((c) => c.kind === 'question'), null, { timeout: T(5) });
       };
-      await $('.bar .cmt').click();
+      await $('.nx-bar [data-n="changes"]').click();
       await $('.nx-panel.open').waitFor({ timeout: T(5) });
       await p.waitForTimeout(300);
       if (await asked()) await answer();

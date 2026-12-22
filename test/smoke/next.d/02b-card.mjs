@@ -303,7 +303,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
   const reload = async () => { await page.reload(); await tags(page); };
   const line = async (path) => {
     await open(page, `${API}${path}`);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     const p = await panel();
     if (p.open || p.cards.length) throw new Error(`${path} does not start with the panel closed and no card: ${JSON.stringify({ open: p.open, cards: p.cards.length })}`);
   };
@@ -600,7 +600,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await choose(page.locator('.hero h1'));
     await $('.nx-ask[data-at="part"] .nx-report').waitFor({ timeout: T(5) });
     await $('.nx-ask textarea').fill('Typed at the part');
-    await $('.bar .cmt').click();
+    await $('.nx-bar [data-n="changes"]').click();
     await $('.nx-panel.open').waitFor({ timeout: T(5) });
     await page.waitForFunction(() => window.__slNext.ask().at === 'panel', null, { timeout: T(5) });
     const a = await ask();
