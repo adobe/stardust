@@ -2168,7 +2168,9 @@ What a person sees, with the switch on:
   page types otherwise; a page's action always by its path, “Reaches the page /contact.”, whatever page type holds it) and what the press uses (“The press sends one request on the design
   system: 1 to 3 of the requests you can make to the model in an hour. The first change starts a draft.”). The button is off
   until the split is read.
-- **A tick, a rewording, a file read, a decline, a way and “Do these” take the person's own press** (`nxSsOwn`): the browser's
+- **A tick, a rewording, a file read, a decline, a way and “Do these” take the person's own press** (`nxSsOwn`; a tick is
+  taken from the click on its box, never from the box's `change`, which the browser sends as its own also after a script's
+  `click()`): the browser's
   own event, read while it is dispatched, begun on the control itself, the control in Stardust's own shadow root, no label
   naming or holding it, a pointer's click inside its box. No flag outlives the event and nothing waits on a timer. A change or
   a click a script makes, and a click on a label the page adds for the control, do nothing; a box a script ticked is put
@@ -2225,7 +2227,18 @@ With the switch off none of this exists: no face, no hook, no request with `site
 | `nxBarSync` (the toolbar) | `lit('used', !!NX.sig?.on \|\| nxSsShown() \|\| …)` |
 | `nxNavProgress` (the navigator), after its own read of `site/progress` | `const late = nxSeam('nav:progress');` and, when it answers a number, that count (seven lines): the seam is asked again when the read ends, so the count is the list's whichever read ended last |
 
-No line of today's interface is touched: the five are in sections of the new interface.
+| `render` (today's function), its second statement | `if (XR && (XR.card \|\| XR.ghost) && !xrOn() && !(NEXT && nxFdAsked())) xrClear();` (the condition `&& !(NEXT && nxFdAsked())` added): a draw does not let go the ask at an item of the root's card. With the switch off the test is as it was |
+| “the site as found”, before `nxFdPick` | the new `nxFdAsked()`: the ask is at an item of the root's card that is still on the card |
+
+One line of today's interface is touched, `render`'s, and it is the same with the switch off; the other five are in sections
+of the new interface.
+
+**An item of the root's card stays chosen when Stardust draws again.** An item is chosen with pointing off, and `render` let
+go any ask at a part while pointing is off. So the draw `boot` makes 2.5 s after a load, and any draw an answer brings
+(the work in progress read again, a late read), let the item go while the person typed: the ask went back above the toolbar
+without its words and without the cursor, and the next Escape closed Stardust. Found at the join: the design system's
+cards' first step failed whenever its board came up in under 2.5 s. Now the item stays, with its words and the cursor, until
+Escape, a press elsewhere, a send, the card drawn again without it, or the site left.
 
 **Parts added with `nxOn`:** `slKeys` (D on the site), `progress:mark` (new: a frame's mark on the site, `{ kind, at }` or
 `null`), `where:switch` (the switch in the top bar's slot on the site), `where:wire`, `drawn`, `nav:signals`, `nav:signals:open`; and,
@@ -2254,12 +2267,13 @@ It never sends.
 `cost`, `note`, `go`, `doing`, `sent`, `place`, `lit`, `declined`, and `progress` (`on`, `answered`, `failed`, `where`,
 `listed`, `text`, `unsaved`, `saved`, `count`, `marks`). It starts nothing.
 
-**Tests:** `test/smoke/next.d/09d-site-signals.mjs`, fourteen steps on the smoke's made-up site, with a server of its own. The
+**Tests:** `test/smoke/next.d/09d-site-signals.mjs`, fifteen steps on the smoke's made-up site, with a server of its own. The
 files are read by the smoke's fake model (`SITE_FINDINGS` in `test/smoke/server.mjs`). It holds: D and the toolbar's place;
 a file read only on the press, with `site: true`, and never by a click a script makes; markup, a script, an address and a
 climbing path drawn as text and as no way; the three kinds of mark, none at rest and none with the panel closed; the reach
-(a page of a page type by its path) and the cost before the press; a tick and a rewording a script makes, and a click on a
-label the page adds, doing nothing, and the words posted being the words typed; one `define/do`, one draft and one request
+(a page of a page type by its path) and the cost before the press; a tick and a rewording a script makes (a `change`, and `click()` on
+the box, after which the browser's own `change` says nothing of who pressed: the tick is taken from the press), and a click
+on a label the page adds, doing nothing, and the words posted being the words typed; one `define/do`, one draft and one request
 for a double press, none for a script's click; the block's and the page's not started, said first, each with its way on its
 row, still there after two loads; “asked for” only on the rows whose request was answered, “ticked before” after a load;
 a refused request said first and on its row; the request in the ask of the page gone to, unsent, the cursor not in it, the
@@ -2269,7 +2283,8 @@ and the rows, then the server's “nothing”, and not “nothing” while a req
 (a time ahead refused, empty lines taken out, too long refused, Enter sending nothing); a block's way in place (its board
 with no load, the request in its ask, unsent and whole, Back to the site with the face as it was; a block on no page with
 no way); the navigator's Signals and In progress on the site, the same count in both, the switch in the top bar at 1,440
-and 860 px with the navigator open and shut; the light theme; the switch off and
+and 860 px with the navigator open and shut; an item of the root's card chosen, words typed, the work in progress read
+meanwhile: the item, the words and the cursor stay, and Escape lets the item go without closing Stardust; the light theme; the switch off and
 a phone, on a page and on the site's address. One step of `07b-signals.mjs` reads
 the site's board anew: D and the place show the site's signals there, and the page's own stay off.
 
