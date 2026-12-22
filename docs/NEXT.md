@@ -2750,7 +2750,13 @@ box; for a key, it was Enter or Space on the control, which still holds the focu
 click, and a control a label names is never pressed. So none of these is a press: a click made by code, at any moment; the
 click the browser gives a control when a label for it is pressed; the click that follows a key pressed elsewhere when a script
 moved the focus onto the control inside the key. The card's buttons that roll out, redraw a page or save ask it of their own
-click; `nxRollOut` and `nxMigrate` of `o.press` and `o.el`.
+click; `nxRollOut` and `nxMigrate` of `o.press` and `o.el`. It is the one test of a press of the new interface: the designs'
+(`nxRdPress`), the signals' (`nxSgOwn`), the site's signals' (`nxSsOwn`) and the navigator's click on an answer (`nxOwnPress`)
+call it. Their extra conditions are its options or their own lines: `o.own` (the control is in Stardust's own shadow root),
+`o.event` (another event of the browser's own than a click: the pointer down that chooses a design, a tick's change, typed
+words' input: held to the rest of the rule, with no start to match); the navigator's key of an answer's number stays its own
+line. From them it gained: the control is in the document, the event is aimed at it or at what is in it, and a control of
+Stardust's own tree takes no event aimed outside that tree.
 
 The tools of a frame's toolbar hand no event to `bdAct`, and their toolbar is in the page's own document. When a press starts
 on one, this piece keeps which tool it was and which frame was selected (`NX.sys.roll.tool`). The part on `bdAct` lets a page
@@ -2767,8 +2773,6 @@ presses it; nothing in the press says who put the focus there (Stardust's own re
 screen reader). The control moved or restyled so that it lies under the pointer before the person presses. The control, or
 the selection it acts on, rewritten by a listener of the page's that runs before Stardust's. It is not a wall against a
 page's script, which can ask the server itself through the add-ons' kit.
-The other pieces' tests of a press (`nxOwnPress` in the navigator's section, `nxSsOwn` in the site's signals', one in the
-signals on boards) are their own until the last join; this one is meant to take their place.
 
 **The server read before anything starts** (`nxRollGate`). A roll-out, one page redrawn and a save read `design/draft` and
 `design/draft/pages` first, and the board's pages are made to follow the server's (`nxRollPagesTake`: a page redrawn, approved,
@@ -2789,10 +2793,9 @@ again every five seconds: when the server holds another page for it, its row say
 another tab, in a tab opened anew, or for another person it reads "Not redrawn yet" and the press is offered: two tabs that
 roll one design out at once make two calls for each page (6 calls for 3 pages), each a request of the hour. One page is kept
 for a path and the last answer wins, so an answer that comes late can turn a page redrawn and approved meanwhile back into a
-draft, unsaid. For a save, a change made elsewhere between this tab's read and the plan goes with it: the card says so first
-and cannot refuse it. Both close only on the server: `design/draft/migrate` and `design/draft/push/plan` take `base` (the
-version the person saw) and answer 409 with the newer one; `design/draft/pages` says the paths being made, with their start,
-and `design/draft/migrate` refuses a path that is being made.
+draft, unsaid. It closes only on the server: `design/draft/migrate` takes `base` (the version the person saw) and answers 409
+with the newer one, as `design/draft/push/plan` does now; `design/draft/pages` says the paths being made, with their start,
+and `design/draft/migrate` refuses a path that is being made. A save is closed: its plan takes the base.
 
 **What it could not do** (`nxRollFaults`), each a sentence with the alert icon, right under the first words and first in the
 folded line: a save that took another version than the board shows; a design that moved on; why nothing started; a read that
@@ -2816,9 +2819,24 @@ sentence `pushSaid` makes today, less its last one, and the pull request's link 
 `nxDetails`), the toolbar's line (`nxSaved('developers', name)`) and the state. A note beside a control goes through
 `nxNoteAt`. `nxSaveSays` has no kind for a design: the save card's words for it are the save card's own, by its kind. A record that could not be kept and a pull request that was not opened are said in the card's first
 lines. Not confirmed: "The save was not confirmed: nothing was written." Failed or refused: "Not saved." and the server's words,
-under the buttons. Each ends the card's work. A save that gets no answer has a way out: "Stop waiting" on its live line, and
-by itself after four minutes: the design takes requests again and the card says "The save has not answered. Whether it was
-written is not known: this card says so when its answer comes."; the answer, if it comes, is said then.
+under the buttons. Each ends the card's work.
+
+**The plan takes a base.** With the switch on `dsPush(id, base)` asks `design/draft/push/plan` with `base`, the version the
+board shows; with the switch off it sends none (today's bytes). The server plans that version or refuses (409, the version it
+holds): a plan refused saves nothing, and the card says the design moved on, with "Show version N". So a change made elsewhere
+between this tab's read and the plan no longer goes with the save.
+
+**A save that gets no answer** has a way out: "Stop waiting" on its live line; where no extension holds a save card, also by
+itself after four minutes. Letting go stops the waiting, not the save, whose request cannot be taken back. So it is not
+forgotten (`NX.sys.prompt.left`): the design takes requests again, the card says "The save has not answered. A save is still
+on its way: it may yet land. This card says what it wrote when its answer comes.", no other save starts meanwhile ("The
+earlier save has not answered yet: it may yet land."), and when its answer comes the card says what it wrote.
+
+**On the Redesign view** (the designs piece's, `nxRdOn()`) one card speaks for a design: the designs piece's own. This card is
+not drawn there. Its "Roll out to the page types" (the seam `design:way`) is the person's press on that button and goes to
+the design's own board with this card open, where the count is said and the press that starts a roll-out is made. A save
+asked for there (the frame's tool) is made the same way (the hold, the base) and says what came of it on the toolbar's line
+or beside it. The prompt asked for there opens on the site's card (the designs piece's own way: no part on `design:prompt`).
 
 **Saved, or changed since** (`nxRollSavedAs`): saved when the design's version holds what the saved one held (a version brought
 back holds what the one it names held) and the approved examples are the ones the save sent (their paths, and none approved
@@ -2844,7 +2862,7 @@ Lines changed in old functions (none is in a `see-frame` part):
 | `migShow`, the "gone" toast | `NEXT ? nxGone('migrated') : toast('That migrated page is not there any more.', 4000)` |
 | `sysPush` | `(NEXT ? nxSysSave(sysDraft()) : dsPushFrom(CV.system, RP.d?.name))` |
 | the site's card, "For the developers" (the site's section, `nxSiteCardHtml`) | `const pushed = nxRollSavedLine(p?.pushed);` in place of its own two sentences |
-| `dsPush`, its answer | `...(NEXT ? { version: plan.version, paths: plan.examples.map((x) => x.path) } : {})` (what was written, for the card; nothing is sent) |
+| `dsPush(id, base)` | the plan's call gains `...(NEXT && Number.isInteger(base) ? { base } : {})`; a refusal's answer `...(NEXT && Number.isInteger(plan.version) ? { version: plan.version } : {})`; its answer `...(NEXT ? { version: plan.version, paths: plan.examples.map((x) => x.path) } : {})` (what was written, for the card). With the switch off nothing is sent or answered that today's code does not |
 | `bdAct`, the toast after Approve | `NEXT ? nxSysApproved(n, r.page) : toast(…)` |
 | `bdTools`, two tooltips | `NEXT ? 'Redraw its page in this design' : 'Migrate its page to the draft system'`; `NEXT ? 'Save for the developers' : 'Push it to a design branch'` |
 | `sysFrame`, a redrawn page's frame, before its document is drawn | `if (NEXT && !doc.defaultView) return;` (a frame taken off the board while its page was being read: today's code throws there) |
